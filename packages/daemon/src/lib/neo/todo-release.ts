@@ -9,6 +9,7 @@ import {
   WORKTREE_IN_USE,
   WORKTREE_REFERENCED,
   WORKTREE_UNVERIFIED,
+  WORKTREE_MARKED,
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
 import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
@@ -102,12 +103,24 @@ export function planReleaseRetry(
   return now < retryAt ? { reason: { waiting: retryAt } } : { value: ref };
 }
 
+const keptWorktree = (released: unknown) =>
+  (released as { value?: { worktree?: { directory?: string; reason?: string } } })?.value?.worktree;
+
 export function unsavedWorkReport(released: unknown): string | null {
-  const worktree = (released as { value?: { worktree?: { directory?: string; reason?: string } } })
-    ?.value?.worktree;
+  const worktree = keptWorktree(released);
   return worktree?.directory && worktree.reason && worktreeKeptUnsaved(worktree.reason)
     ? `was archived with unsaved work kept at ${worktree.directory}: ${worktree.reason} Neo decides with the human whether to save or discard it`
     : null;
+}
+
+export function unsavedWorkAlreadyTold(released: unknown, others: readonly unknown[]): boolean {
+  const worktree = keptWorktree(released);
+  return (
+    worktree?.reason === WORKTREE_MARKED &&
+    others.some(
+      (other) => !!unsavedWorkReport(other) && keptWorktree(other)?.directory === worktree.directory
+    )
+  );
 }
 
 export function followSessionReuse(
@@ -297,12 +310,20 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     'result:release'
   )
   .pipe(
-    async (released: Released, row: FinishedWorker, wake: Wake | undefined) => {
+    async (
+      released: Released,
+      row: FinishedWorker,
+      wake: Wake | undefined,
+      sessions: NeoTodoSessionRepository
+    ) => {
       const unsaved = unsavedWorkReport(released.released);
-      if (unsaved && wake) await wake(row, unsaved);
+      if (unsaved && wake) {
+        const others = await sessions.read('otherReleases', row.todoId);
+        if (!unsavedWorkAlreadyTold(released.released, others)) await wake(row, unsaved);
+      }
       return { value: released };
     },
-    ['release', 'row', 'wake'],
+    ['release', 'row', 'wake', 'sessions'],
     'result:release'
   )
   .pipe(

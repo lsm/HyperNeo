@@ -31,7 +31,7 @@ function adapter(sessions: CopilotSession[], own: string[] = [], deps = {}) {
     machine: 'laptop',
     now: () => NOW,
     listSessions: async () => sessions,
-    ownSessions: () => new Set(own),
+    ownSessions: async () => new Set(own),
     projectFolder: (folder) => folder.replace(/\/\.wt\/[^/]+$/, ''),
     ...deps,
   };

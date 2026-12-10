@@ -97,9 +97,6 @@
   "packages/daemon/src/lib/drivers/claude-desktop-adapter.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/drivers/claude-feed.ts": {
-    "db": 2
-  },
   "packages/daemon/src/lib/drivers/codex-app-server.ts": {
     "io": 2
   },
@@ -712,7 +709,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 86
+    "db": 84
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 44
