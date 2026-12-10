@@ -6,7 +6,7 @@ import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import { renderAddress } from '../mailbox/address.ts';
 import type { MailboxHandoffArgs, MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import type { CreateSessionParams } from '../session/session-lifecycle.ts';
-import { roundPromptUuid } from './goal-round-admit.ts';
+import { ROUND_PROMPT_LOST, roundPromptUuid } from './goal-round-admit.ts';
 
 export interface GoalRoundStartDeps {
   readonly rounds: GoalRoundRepository;
@@ -93,7 +93,7 @@ export async function endGoalRoundOnFailedPrompt(
 ) {
   const roundId = await deps.rounds.openBySession(sessionId);
   if (!roundId || !(await deps.rounds.promptFailed(sessionId, roundId))) return;
-  await deps.rounds.end(roundId, generateUUID(), 'its prompt was not delivered', Date.now());
+  await deps.rounds.end(roundId, generateUUID(), ROUND_PROMPT_LOST, Date.now());
   void deps.releaseSession(sessionId).catch(() => {});
 }
 

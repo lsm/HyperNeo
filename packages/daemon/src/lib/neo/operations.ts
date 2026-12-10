@@ -680,9 +680,7 @@ export function createNeoOperations(
     const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map(
       (question) => ({
         ...projectNeoCardActions(question, service.installedPacks()),
-        ...(question.kind === 'choice'
-          ? neoSystemCardCodes(question, [], service.installedPacks())
-          : {}),
+        ...neoSystemCardCodes(question, [], service.installedPacks()),
       })
     );
     const humanQueue = detailed ? await service.humanQueue(standaloneQuestions) : null;

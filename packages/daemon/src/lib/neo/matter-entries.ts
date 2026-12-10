@@ -274,13 +274,13 @@ export function projectNeoMatterEntries(
       doneCount: todos.filter((todo) => todo.state === 'done').length,
       questions: questions.map((card) => {
         const question = projectNeoCardActions(card, packs);
-        if (question.kind === 'choice' && question.options)
-          return {
-            ...question,
-            optionLabels: neoOptionLabels(question.options),
-            ...neoSystemCardCodes(question, allTodos, packs),
-          };
-        return question;
+        return {
+          ...question,
+          ...(question.kind === 'choice' && question.options
+            ? { optionLabels: neoOptionLabels(question.options) }
+            : {}),
+          ...neoSystemCardCodes(question, allTodos, packs),
+        };
       }),
     };
   });

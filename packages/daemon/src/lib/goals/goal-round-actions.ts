@@ -15,6 +15,7 @@ import {
   type GoalRoundAction,
   type GoalRoundActFacts,
   MAX_OPEN_STEPS,
+  STEP_SUBMIT_FAILED,
 } from './goal-round-admit.ts';
 import type { GoalSink } from './goal-steps.ts';
 
@@ -242,6 +243,6 @@ export async function runGoalStepSubmit(
 
 export async function settleDeadGoalStepSubmit(job: Job, steps: GoalStepRepository) {
   const { stepId } = job.payload as { stepId: string };
-  const reason = `submit_failed: the step could not be handed to its sink: ${job.error ?? 'unknown error'}`;
+  const reason = `${STEP_SUBMIT_FAILED}${job.error ?? 'unknown error'}`;
   await steps.applyReceipt(stepId, { reason }, Date.now());
 }

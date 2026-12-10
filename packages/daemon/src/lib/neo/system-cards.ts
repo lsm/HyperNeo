@@ -6,6 +6,8 @@ import {
   NEO_MESSAGE_TURN_OVERDUE,
   NEO_TURN_OVERDUE,
 } from './daemon-cards.ts';
+import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
+import { NEO_GOAL_QUESTION, neoGoalQuestionCodes } from './goal-question-card.ts';
 import { NEO_HOME_CONFLICT, homeConflictCodes } from './home/conflict-binding.ts';
 import type {
   NeoPack,
@@ -28,6 +30,8 @@ const NEO_SYSTEM_CARDS: Readonly<Record<string, CoreCard>> = {
   [NEO_ASK_TURN_OVERDUE]: overdue,
   [NEO_MESSAGE_TURN_OVERDUE]: overdue,
   [NEO_CODEX_SETUP]: { codes: codexSetupCodes },
+  [NEO_GOAL_CONFIRM]: { codes: () => ({}) },
+  [NEO_GOAL_QUESTION]: { codes: neoGoalQuestionCodes },
   [NEO_HOME_CONFLICT]: { codes: homeConflictCodes },
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },
   [NEO_PLAN_SIGNOFF]: { codes: neoPlanSignoffCodes },

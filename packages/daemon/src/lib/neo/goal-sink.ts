@@ -1,6 +1,7 @@
 import { neoSourcePlanAfter } from './source-plan.ts';
 import type {
   NeoAsk,
+  NeoPackCardSubject,
   NeoQuestion,
   NeoQuestionAnswer,
   NeoTodo,
@@ -8,17 +9,27 @@ import type {
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
-import { type GoalQuestion, GoalRoundRows } from '../../storage/repositories/goal-round-worker.ts';
-import { type GoalStepReopen, GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
+import {
+  type GoalQuestion,
+  type GoalRound,
+  GoalRoundRows,
+} from '../../storage/repositories/goal-round-worker.ts';
+import type { GoalStepRepository } from '../../storage/repositories/goal-step-repository.ts';
+import {
+  type GoalStep,
+  type GoalStepReopen,
+  GoalStepRows,
+} from '../../storage/repositories/goal-step-worker.ts';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
+import { NEO_GOAL_QUESTION, NO_OPEN_ASK, neoGoalQuestionSubject } from './goal-question-card.ts';
 import { openHumanCard } from './human-card.ts';
 import { type Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { GOAL_NEEDS_HUMAN, GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
+import { GOAL_NEEDS_HUMAN, GOAL_STEP_SUBMIT, REFUSED_STEP } from '../goals/goal-round-admit.ts';
 import type { GoalSinks } from '../goals/goal-round-actions.ts';
 import type { GoalSink, GoalSinkReceipt, GoalStepSubmit } from '../goals/goal-steps.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
@@ -232,7 +243,8 @@ export const NEO_GOAL_ANSWER = 'neo.goal.answer';
 
 type CardFacts = {
   question: GoalQuestion | null;
-  observed: string | undefined;
+  round: GoalRound | null;
+  refused: GoalStep | null;
   card: NeoQuestion | null;
   goal: SessionGoal | null;
   asks: readonly NeoAsk[];
@@ -243,12 +255,14 @@ type CardPlan = {
   neo: string;
   question: GoalQuestion;
   observed: string | undefined;
+  subject: NeoPackCardSubject | null;
   goal: SessionGoal;
   retired: NeoQuestion | null;
 };
 type CardDeps = {
   store: NeoMatterRepository;
   rounds: GoalRoundRepository;
+  steps: GoalStepRepository;
   goals: Pick<SessionGoalRepository, 'get'>;
   neoSession: () => string | undefined | Promise<string | undefined>;
 };
@@ -256,18 +270,21 @@ type CardDeps = {
 export function planGoalCard(
   facts: CardFacts
 ): { value: CardPlan } | { reason: { skipped: string } } {
-  const { question, observed, card, goal, asks } = facts;
+  const { question, round, refused, card, goal, asks } = facts;
   if (!question || !goal) return { reason: { skipped: 'gone' } };
   if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: { skipped: 'finished' } };
   if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };
   if (card && card.state !== 'retired') return { reason: { skipped: 'carded' } };
+  const observed = question.purpose === 'confirm' ? round?.measure?.observed : undefined;
   if (question.purpose === 'confirm' && observed === undefined)
     throw new Error('No measured round to confirm');
   const neo = facts.neo ?? asks.at(-1)?.sessionId;
   if (!neo) throw new Error('No Neo session to ask the human');
   const ask = asks.find((item) => item.status === 'open') ?? null;
-  return { value: { ask, neo, question, observed, goal, retired: card } };
+  const subject =
+    observed === undefined ? neoGoalQuestionSubject(goal.title, question, round, refused) : null;
+  return { value: { ask, neo, question, observed, subject, goal, retired: card } };
 }
 
 function currentCard(store: NeoMatterRepository, id: string): NeoQuestion | null {
@@ -354,13 +371,13 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
         );
         const card = question && currentCard(deps.store, question.id);
         const needed = question?.answeredAt === null && (!card || card.state === 'retired');
-        const round =
-          needed && question.purpose === 'confirm' && question.roundId
-            ? await deps.rounds.get(question.roundId)
-            : null;
         return {
           question,
-          observed: round?.measure?.observed,
+          round: needed && question.roundId ? await deps.rounds.get(question.roundId) : null,
+          refused:
+            needed && question.id.startsWith(REFUSED_STEP)
+              ? await deps.steps.get(question.id.slice(REFUSED_STEP.length))
+              : null,
           card,
           goal: question && deps.goals.get(question.goalId),
           asks: question ? deps.store.listGoalMatters(question.goalId) : [],
@@ -372,7 +389,7 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
     )
     .pipe(planGoalCard, 'facts', 'result:outcome')
     .pipe(
-      ({ ask, neo, question, observed, goal, retired }: CardPlan) => {
+      ({ ask, neo, question, observed, subject, goal, retired }: CardPlan) => {
         const now = Date.now();
         const id = retired ? crypto.randomUUID() : question.id;
         deps.store.inTransaction(() => {
@@ -392,7 +409,9 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
           const draft = {
             text: observed === undefined ? text : `${text}\n\n${observed}`,
             kind: observed === undefined ? ('reply' as const) : ('yesno' as const),
-            cause: observed === undefined ? undefined : NEO_GOAL_CONFIRM,
+            cause:
+              observed !== undefined ? NEO_GOAL_CONFIRM : subject ? NEO_GOAL_QUESTION : undefined,
+            ...(subject ? { subject } : {}),
             options: null,
             multiple: false,
             noLabel: null,
@@ -479,10 +498,7 @@ export function neoGoalSinks(asks: (goalId: string) => readonly NeoAsk[], reads:
     if (!ask)
       return {
         id,
-        submit: async () => ({
-          reason:
-            'no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.',
-        }),
+        submit: async () => ({ reason: NO_OPEN_ASK }),
       };
     const { target } = settings as { target: NeoTodoAddTarget };
     return createNeoTodoSink({ askId: ask.id, sessionId: ask.sessionId, target }, reads);
