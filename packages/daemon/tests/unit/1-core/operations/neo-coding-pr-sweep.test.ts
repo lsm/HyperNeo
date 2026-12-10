@@ -68,6 +68,9 @@ function setup() {
     unreachable: () => {
       reachable = false;
     },
+    reachableAgain: () => {
+      reachable = true;
+    },
   };
 }
 
@@ -197,15 +200,22 @@ describe('PR sweep ladder', () => {
     db.close();
   });
 
-  test('an owner that cannot be reached wakes Neo once instead', async () => {
-    const { insert, told, woken, at, unreachable, db } = setup();
+  test('an owner that could not be reached is reminded again at the next step', async () => {
+    const { insert, told, woken, at, unreachable, reachableAgain, db } = setup();
     insert(7, 'dirty');
     unreachable();
     await at(20);
-    await at(40);
     expect(told).toEqual([]);
     expect(woken).toHaveLength(1);
     expect(woken[0].text).toContain('could not be reached');
+    reachableAgain();
+    await at(39);
+    expect(told).toEqual([]);
+    await at(40);
+    expect(told.map((item) => item.key)).toEqual([
+      'neo-pr-sweep:lsm/hyperneo#7:abc1234def:dirty:2',
+    ]);
+    expect(woken).toHaveLength(1);
     db.close();
   });
 });
