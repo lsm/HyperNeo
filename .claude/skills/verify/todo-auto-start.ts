@@ -155,7 +155,7 @@ const ask = (id: string) =>
     request: 'Synthetic ordered work',
     sessionId: root,
     projectId: null,
-    originMessageId: null,
+    originMessageId: `neo-track:${id}`,
     createdAt: at,
   });
 const seedUnapproved = (askId: string) => {

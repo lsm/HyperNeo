@@ -35,7 +35,7 @@ export type NeoStepReason =
   | 'wait_failed'
   | 'wait_review';
 
-const ATTENTION_BLOCKERS = ['environment', 'stalled', 'worker', 'check'] as const;
+const ATTENTION_BLOCKERS = ['environment', 'stalled', 'worktree', 'worker', 'check'] as const;
 type NeoAttentionBlocker = (typeof ATTENTION_BLOCKERS)[number];
 
 export type NeoStepOwner =
@@ -63,6 +63,8 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
     if (wait?.failed) return neo('wait_failed', wait.failed.at);
     if (wait?.reviewAt !== undefined && facts.now >= wait.reviewAt)
       return wait.until || wait.probe ? neo('wait_review', wait.reviewAt) : { owner: 'daemon' };
+    if (facts.packStuck && worker?.status !== 'running' && worker?.status !== 'queued')
+      return neo('pack_stuck', facts.packStuck.since, facts.packStuck.detail);
     return wait?.probe ? { owner: 'daemon' } : { owner: 'nobody' };
   }
   if (failed(todo)) return neo('failed', facts.failedAt ?? latest(began, worker?.since));

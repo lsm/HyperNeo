@@ -35,7 +35,6 @@ export function packWorkerStartFixture(
     todos: {
       schema: () => {},
       check: async () => ({ done: false, evidence: null }),
-      statusLine: () => null,
       doneWhen: () => 'Synthetic result recorded',
     },
   };

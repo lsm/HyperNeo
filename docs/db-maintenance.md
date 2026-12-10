@@ -23,7 +23,7 @@ uses `<db>.lock.takeover` only while publishing that compatibility record.
 The same locking code leaves an owner lease beside the runtime descriptor and
 desktop connection file, and one per project beside the Codex state database.
 These companion files persist after the lock is released.
-A clean shutdown runs `PRAGMA optimize` followed by `wal_checkpoint(TRUNCATE)`, so the `-wal`
+A clean shutdown runs `wal_checkpoint(TRUNCATE)`, so the `-wal`
 file is normally empty or absent while the daemon is stopped.
 
 ## Diagnosis (read-only, safe while the daemon runs)
@@ -123,9 +123,10 @@ count while `0x10002` refreshed them), and bit `0x00002` runs `ANALYZE` on table
 are missing stats or whose row counts changed roughly 10-fold. ANALYZE samples a bounded
 number of rows, so this stays fast even on multi-million-row tables.
 
-The daemon runs plain `PRAGMA optimize` on every clean shutdown — the periodic,
-connection-aware form SQLite recommends for long-lived connections — so this manual step
-only matters after killed daemons or right after a VACUUM.
+The daemon refreshes every table's row counts in its hourly cleanup job, with a sampled
+`ANALYZE` per table, so this manual step only matters right after a VACUUM. Open
+connections keep the counts they loaded; the rest of the daemon uses the new ones after
+its next restart.
 
 A full `ANALYZE` is **not** part of the routine: on the 3.69 M-row production clone it
 ran for minutes without completing. Only run it if query plans remain bad after
@@ -209,8 +210,8 @@ every boot, checkpoint, and page-cache warm-up paying the dead-pages tax.
    and fails closed when it was.
 
 `sqlite_stat1` cannot be created or copied into a fresh database (the name is reserved), so
-the rebuilt DB starts without planner statistics. The daemon's regular shutdown
-`PRAGMA optimize` rebuilds them; if plans look bad immediately after a swap, run the
+the rebuilt DB starts without planner statistics. The daemon's hourly cleanup job
+rebuilds them; if plans look bad immediately after a swap, run the
 one-shot `PRAGMA optimize=0x10002` from step 5 of the VACUUM procedure above.
 
 A caveat on `auto_vacuum = INCREMENTAL`: it does **not** shrink the file by itself. Deletes
@@ -322,9 +323,10 @@ after a future batch of rewrite migrations leaves a large freelist again.
   **without running `VACUUM`**: the freelist pages a rewrite leaves behind are dead weight the
   daemon never shrinks on its own, so run the offline VACUUM procedure above when the file's
   high-water mark matters. Future table rewrites must use this declaration.
-- **Stats:** plain `PRAGMA optimize` on every clean daemon shutdown — the periodic,
-  connection-aware form SQLite recommends for long-lived connections
-  (`packages/daemon/src/storage/database-core.ts`, `DatabaseCore.close()`).
+- **Stats:** the hourly cleanup job runs `ANALYZE` on one table at a time in the write
+  worker, sampling at most 1,000 rows per index
+  (`packages/daemon/src/storage/repositories/table-statistics-worker.ts`). `PRAGMA optimize`
+  is not used: it skips tables that grew less than about tenfold.
 - **WAL growth:** SQLite's default auto-checkpoint keeps the WAL bounded during operation,
   and clean shutdown truncates it.
 - **Space reuse:** free pages left by ordinary deletes are reused for future writes before the
@@ -421,7 +423,7 @@ sqlite 3.50.2). Clone built with the daemon's own schema: 30,000 `sdk_messages` 
 | ------------------------- | -------- | --------------------------------------------- |
 | `.backup` of 263 MB       | 1.1 s    | consistent 263 MB snapshot                    |
 | `VACUUM`                  | 2.5 s    | 263 MB → 157 MB, freelist 26,665 → 0          |
-| shutdown `PRAGMA optimize`| ~0       | `sqlite_stat1` 0 → 20 entries (in daemon close) |
+| shutdown `PRAGMA optimize` (since removed) | ~0 | `sqlite_stat1` 0 → 20 entries (in daemon close) |
 | `PRAGMA optimize=0x10002` | 0.02 s   | `sqlite_stat1` 20 → 27 (covers unqueried tables) |
 | full `ANALYZE` (18k rows) | 0.04 s   | 42 entries (minutes at production row counts) |
 | `PRAGMA integrity_check`  | 0.3 s    | ok                                            |

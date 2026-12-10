@@ -809,6 +809,9 @@ export async function openHyperneoWork(
       ...(request.exclusiveWorkspace
         ? workExecutionLocation(row.directory ?? undefined, deps.machine)
         : {}),
+      ...(!request.inPlace && row.directory && row.directory !== row.folder
+        ? { checkout: row.directory }
+        : {}),
       ...(work.status === 'done' ? { status: 'queued' as const } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),

@@ -1,3 +1,4 @@
+import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts';
@@ -96,7 +97,6 @@ import {
   type WorkerActionScope,
 } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
-import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
@@ -172,7 +172,13 @@ import {
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
-import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './pack-contract.ts';
+import {
+  type NeoPack,
+  type NeoPackBrief,
+  type NeoPackRuntime,
+  type NeoTodoCheckPeer,
+  readNeoTodoStatusLines,
+} from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
@@ -457,11 +463,11 @@ export class NeoService {
         recallWorkerBriefMemories(query, (text, limit) => memory.searchForInjection(text, limit)),
       store: this.todos,
       sessions: this.todoSessions,
-      queueFollowUp: (todoId, message, origin, ref) =>
+      queueFollowUp: (todoId, message, origin, ref, continuation = true) =>
         gatewayFor(db.getDatabase()).call(
           workerInputWrites,
           'accept',
-          { todoId, message, ref, continuation: true },
+          { todoId, message, ref, continuation },
           selectSendOrigin({}, { source: 'internal', role: 'neo', sessionId: origin }),
           { source: 'internal', role: 'neo', sessionId: origin }
         ),
@@ -541,27 +547,35 @@ export class NeoService {
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
       clone: this.attentionClone,
-      turns: neoTurnEffects(this.todos, this.runDbOp, {
-        posted: (id) => {
-          const conversation = this.repo.readConversationId();
-          return !!conversation && !!this.publications.get(conversation, id);
+      turns: neoTurnEffects(
+        this.todos,
+        this.runDbOp,
+        {
+          posted: (id) => {
+            const conversation = this.repo.readConversationId();
+            return !!conversation && !!this.publications.get(conversation, id);
+          },
+          post: async (publicationId, cardQuestionId, text) => {
+            const conversationId = this.repo.conversationId();
+            if (!conversationId) return false;
+            const receipt = await this.writePublication(
+              { conversationId, publicationId, shortText: text, fullText: text, links: [] },
+              undefined,
+              cardQuestionId
+            );
+            if (!receipt.accepted) {
+              this.log.warn('Stuck step card not raised', {
+                cardQuestionId,
+                reason: receipt.reason,
+              });
+              return false;
+            }
+            if (receipt.created) this.notifyPublicationsChanged(conversationId);
+            return true;
+          },
         },
-        post: async (publicationId, cardQuestionId, text) => {
-          const conversationId = this.repo.conversationId();
-          if (!conversationId) return false;
-          const receipt = await this.writePublication(
-            { conversationId, publicationId, shortText: text, fullText: text, links: [] },
-            undefined,
-            cardQuestionId
-          );
-          if (!receipt.accepted) {
-            this.log.warn('Stuck step card not raised', { cardQuestionId, reason: receipt.reason });
-            return false;
-          }
-          if (receipt.created) this.notifyPublicationsChanged(conversationId);
-          return true;
-        },
-      }),
+        this.todoSessions
+      ),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
@@ -632,13 +646,8 @@ export class NeoService {
       }
     };
     const publicationRuntime: Parameters<typeof createNeoPublicationOperation>[0] = {
-      receivedHumanInput: (sessionId, id) => {
-        const conversation = this.repo.readConversationId();
-        return conversation && sessionId === frontSessionId(conversation)
-          ? !!this.asks.find(conversation, id) &&
-              this.db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(sessionId, [id]).length > 0
-          : !!receivedNeoHumanInput(this, sessionId, id);
-      },
+      receivedHumanInputs: (sessionId, ids) =>
+        this.db.gateway.call(neoHumanInputReads, 'receivedAll', sessionId, ids),
       sourceSession: (sessionId) => {
         const conversation = this.repo.conversationId();
         if (!conversation) return undefined;
@@ -775,6 +784,10 @@ export class NeoService {
       offStatus();
       offDeleted();
     };
+  }
+
+  receivedHumanInputs(sessionId: string, messageIds: readonly string[]) {
+    return this.db.gateway.call(neoHumanInputReads, 'received', sessionId, messageIds);
   }
 
   private currentInputIds(sessionId: string): string[] {
@@ -1471,6 +1484,7 @@ export class NeoService {
         }
         const line = await planBreakdownLine(packs, ask.projectId);
         if (!line) return reject('breakdown_model_unavailable');
+        const folder = await this.todoRunner.readFolder(job);
         const stored = await this.todos.write(
           'recordBreakdown',
           job.id,
@@ -1478,10 +1492,13 @@ export class NeoService {
           ref,
           drafts,
           line,
-          Date.now()
+          Date.now(),
+          folder
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');
         this.notifyChanged();
+        if (stored.todo && stored.leftovers)
+          await this.todoRunner.tellLeftovers(stored.todo, stored.leftovers);
         return { reason: { kind: 'recorded', todoId: job.id } };
       },
       ['input', 'origin'],
@@ -2277,20 +2294,15 @@ export class NeoService {
       return null;
     });
     if (!steps) return null;
-    const packs = this.installedPacks();
-    const todos = new Map(steps.map((row) => [row.todo.id, row.todo]));
+    const statusLines = await readNeoTodoStatusLines(
+      steps.map((row) => row.todo),
+      this.installedPacks()
+    );
     return neoHumanQueue({
       questions: [...facts.cards, ...standaloneQuestions],
       todos: steps.map((row) => row.todo),
       owners: neoStepOwners(steps, facts.cards),
-      packStatus: (todoId) => {
-        const todo = todos.get(todoId);
-        return (
-          (todo &&
-            packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo)?.status) ??
-          null
-        );
-      },
+      packStatus: (todoId) => statusLines.get(todoId)?.status ?? null,
     });
   }
 

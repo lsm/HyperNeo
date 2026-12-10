@@ -65,6 +65,7 @@ import {
 } from './daemon-merge-gates.ts';
 import { prepareCodingMerge } from './merge-gates.ts';
 import { deliverCodingHealth } from './health-delivery.ts';
+import { CODING_WAIT_PREFERENCES } from './wait-limits.ts';
 import { CODING_REVIEW_AFTER_PREFERENCE, CODING_STAGE_PREFERENCES } from './stage-preferences.ts';
 import { decideCodingSessionTarget } from './session-target.ts';
 import { CODING_WORK_KINDS, type CodingLines } from './stage-lines.ts';
@@ -188,7 +189,6 @@ export function createCodingPack(deps: {
   const todos = createCodingTodoPack(
     deps.todoPrs,
     deps.readPrs,
-    (url) => deps.prLedger.stateOf(url),
     deps.readRefStates ?? createCodingRefReader(() => deps.prLedger.refFacts),
     async (url, persist) => {
       const result = await checkCodingPrApproved(
@@ -338,6 +338,7 @@ export function createCodingPack(deps: {
         ask: 'Which repositories should this instance watch?',
       },
       ...CODING_STAGE_PREFERENCES,
+      ...CODING_WAIT_PREFERENCES,
       'review.after': CODING_REVIEW_AFTER_PREFERENCE,
       provenance: {
         label: { en: 'Independent model provenance', 'zh-Hans': '独立模型来源' },

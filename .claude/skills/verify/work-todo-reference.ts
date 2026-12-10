@@ -35,7 +35,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   for (const id of ['open', 'closed', 'foreign']) {
-    const ask = store.openMatter({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Synthetic admission proof', createdAt: Date.now() });
+    const ask = store.openMatter({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: `neo-track:${id}`, title: 'Synthetic ask', sourcePlan: null, request: 'Synthetic admission proof', createdAt: Date.now() });
     store.addTodo(id + '-todo', ask.id, { title: 'Synthetic todo', doneWhen: 'Tracked', instruction: null, named: null, check: null }, Date.now());
     if (id === 'closed') store.settleMatter(ask, 'done', 'Synthetic closure', Date.now());
   }

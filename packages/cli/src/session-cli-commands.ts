@@ -11,6 +11,7 @@ const commands = {
   send: `  hyperneo send <session-id> [--from <your-session-id>] [--kind done|blocked|question|failed] <text>
   hyperneo send <session-id> [--from <your-session-id>] --check pass|fail --steps <id,id,…> [--attempt <id>] <text>
   hyperneo send <session-id> [--from <your-session-id>] --breakdown '<steps JSON>' <text>
+  hyperneo send <session-id> [--from <your-session-id>] --remaining '{"todoId":"<id>","items":[…]}' <text>
                                       Message another session; --from names the sender, --kind marks a milestone report`,
   wake: `  hyperneo wake in|every <minutes> <note>  Wake this worker session with the note once after, or every, <minutes> (at least 1)
   hyperneo wake list | wake delete <schedule-id>  List or delete this session's wake`,

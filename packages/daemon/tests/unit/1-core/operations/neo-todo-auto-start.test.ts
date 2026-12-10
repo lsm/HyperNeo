@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { stepCardDraft } from '../../helpers/step-card.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
@@ -43,6 +44,8 @@ function setup(
     attend: async () => {},
     changed: () => {},
     invoke: async (_caller, name, input) => {
+      if (name === 'work.folder.status')
+        return { kind: 'completed', value: { ok: true, value: { state: 'clean' } } };
       if (name === 'work.send') {
         sent.push(input);
         return {
@@ -113,16 +116,19 @@ function setup(
       draft.request &&
       !store.findMatter(caller.sessionId!, null, draft.title)
     )
-      store.openMatter({
-        id: crypto.randomUUID(),
-        projectId: null,
-        sessionId: caller.sessionId!,
-        originMessageId: null,
-        title: draft.title,
-        sourcePlan: null,
-        request: draft.request,
-        createdAt: 1,
-      });
+      approveMatter(
+        store,
+        store.openMatter({
+          id: crypto.randomUUID(),
+          projectId: null,
+          sessionId: caller.sessionId!,
+          originMessageId: null,
+          title: draft.title,
+          sourcePlan: null,
+          request: draft.request,
+          createdAt: 1,
+        })
+      );
     return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), caller)) as {
       ok: boolean;
       reason?: string;

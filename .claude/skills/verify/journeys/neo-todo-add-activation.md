@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-a
 ```
 
 This owns an isolated daemon, real reader/writer workers, the actual todo-add
-WebSocket RPC, ask-open agent MCP handler and public Work-card reader. It uses
+and ask-open agent MCP handlers and public Work-card reader. It uses
 no model, native worker, browser, real GitHub, credentials or port 8399.
 
 The committed red proof fails on a visible partial todo after a synthetic late

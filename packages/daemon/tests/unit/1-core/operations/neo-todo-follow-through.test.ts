@@ -586,7 +586,6 @@ describe('a doing todo never sits idle without someone on it', () => {
           todos: {
             schema: () => {},
             check: async () => ({ done: false, evidence: null }),
-            statusLine: () => null,
           },
         },
       ]));

@@ -282,7 +282,7 @@ test('the coding pack exposes the same approval outcome to checks and fact judge
   const f = fixture(),
     r = reader();
   try {
-    const pack = createCodingTodoPack(f.repository, async () => [], undefined, undefined, r.check);
+    const pack = createCodingTodoPack(f.repository, async () => [], undefined, r.check);
     const todo = f.store.addTodo(
       'todo',
       'ask',

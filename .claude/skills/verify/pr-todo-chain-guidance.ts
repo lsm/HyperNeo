@@ -42,7 +42,7 @@ try {
   const pack = await invoke('neo.pack.read', { id: 'coding' });
   for (const term of ['one PR per todo', 'queue starts', 'Example:', 'addUrls']) assert(pack.instructions.includes(term));
   const store = new NeoAskTodoRepository(db);
-  store.openMatter({ id: 'ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Parser and callers', sourcePlan: null, request: 'Track two PRs separately', createdAt: 1 });
+  store.openMatter({ id: 'ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:ask', title: 'Parser and callers', sourcePlan: null, request: 'Track two PRs separately', createdAt: 1 });
   const check = { pack: 'coding', kind: 'pr_merged', params: {} };
   const first = await invoke('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Extract parser', check });
   const second = await invoke('neo.todo.add', { askId: 'ask', title: 'Update callers', plan: false, after: [first.todo.id], check });

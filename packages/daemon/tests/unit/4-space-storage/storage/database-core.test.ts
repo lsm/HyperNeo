@@ -232,52 +232,6 @@ describe('DatabaseCore', () => {
 
       expect(existsSync(dbPath + '.lock')).toBe(false);
     });
-
-    it('refreshes stale query statistics on close for tables only the workers read', async () => {
-      dbCore = new DatabaseCore(dbPath);
-      await dbCore.initialize();
-      const db = dbCore.getDb();
-      const add = db.prepare(
-        "INSERT INTO message_send_receipts (key, fingerprint, receipt) VALUES (?, 'f', '{}')"
-      );
-      add.run('first');
-      db.exec('ANALYZE message_send_receipts');
-      db.transaction(() => {
-        for (let i = 0; i < 2000; i++) add.run(`key-${i}`);
-      })();
-      dbCore.close();
-      dbCore = null as unknown as typeof dbCore;
-
-      const reopened = new RawDatabase(dbPath);
-      const plan = reopened
-        .prepare(
-          "EXPLAIN QUERY PLAN SELECT receipt FROM message_send_receipts WHERE key >= 'a' AND key < 'b'"
-        )
-        .all() as { detail: string }[];
-      reopened.close();
-      expect(plan.map((step) => step.detail).join()).toMatch(/^SEARCH message_send_receipts/);
-    });
-
-    it('should run PRAGMA optimize before the final WAL checkpoint', async () => {
-      dbCore = new DatabaseCore(dbPath);
-      await dbCore.initialize();
-
-      const db = dbCore.getDb();
-      const originalExec = db.exec.bind(db);
-      const executed: string[] = [];
-      db.exec = (sql: string) => {
-        executed.push(sql);
-        return originalExec(sql);
-      };
-
-      dbCore.close();
-      dbCore = null as unknown as typeof dbCore;
-
-      const optimizeIndex = executed.indexOf('PRAGMA optimize=0x10012');
-      const checkpointIndex = executed.indexOf('PRAGMA wal_checkpoint(TRUNCATE)');
-      expect(optimizeIndex).toBeGreaterThanOrEqual(0);
-      expect(checkpointIndex).toBeGreaterThan(optimizeIndex);
-    });
   });
 
   describe('backup creation', () => {

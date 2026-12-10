@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { NeoAsk } from '@hyperneo/shared/types/neo-ask';
-import { receivedNeoHumanInput } from '../../lib/neo/human-input.ts';
 import type { NeoPack } from '../../lib/neo/pack-contract.ts';
 import { findNeoMatterByKey } from '../../lib/neo/proposal.ts';
 import {
+  neoFollowUpMatter,
   neoFollowUpOrigin,
   type NeoTodoPlacement,
   type NeoTodoPlacementFacts,
@@ -11,12 +11,10 @@ import {
   planNeoTodoPlacement,
 } from '../../lib/neo/todo-placement.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';
+import { NeoHumanInputRepository } from './neo-human-input-worker.ts';
 import { neoMatterInputReads } from './neo-matter-input-worker.ts';
 import type { NeoMatterRepository } from './neo-matter-repository.ts';
-import { NeoRepository } from './neo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
-import { SDKMessageRepository } from './sdk-message-repository.ts';
 
 export type NeoTodoPlacementWrite = {
   request: NeoTodoPlacementRequest;
@@ -36,22 +34,14 @@ function placementFacts(
       asks.flatMap((ask) => store.listFamilyTodos(ask.id)).map((todo) => [todo.id, todo])
     ).values(),
   ];
-  const repo = new NeoRepository(db);
-  const inputs = {
-    repo: {
-      conversationId: () => repo.readConversationId(),
-      defaultBinding: () => repo.defaultBinding(),
-    },
-    asks: new NeoConversationAskRepository(db),
-    db: { getSDKMessageRepo: () => new SDKMessageRepository(db) },
-  };
+  const inputs = new NeoHumanInputRepository(db);
   return {
     matters: asks.map((ask) => ({
       ask,
       questions: store.gateQuestions(ask),
       consumedHumanOrigin:
         ask.originMessageId !== null &&
-        receivedNeoHumanInput(inputs, ask.sessionId, ask.originMessageId) !== null,
+        inputs.received(ask.sessionId, [ask.originMessageId])[0] !== null,
       standaloneProposal: store.matterProposals.proposalAnswer(ask.id) ?? undefined,
     })),
     todos,
@@ -61,7 +51,7 @@ function placementFacts(
   };
 }
 
-function decideNeoTodoPlacement(
+export function decideNeoTodoPlacement(
   db: Database,
   store: NeoMatterRepository,
   request: NeoTodoPlacementRequest,
@@ -116,16 +106,7 @@ export function placeNeoTodo(
     };
   return {
     value: {
-      ask: {
-        ...placement.matter,
-        id: crypto.randomUUID(),
-        parentId: null,
-        status: 'open',
-        outcome: null,
-        createdAt: now,
-        updatedAt: now,
-        settledAt: null,
-      },
+      ask: neoFollowUpMatter(placement.matter, now),
       after: placement.after,
       opens: true,
     },

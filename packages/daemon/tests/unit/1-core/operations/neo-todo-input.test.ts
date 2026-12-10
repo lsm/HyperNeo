@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { afterEach, expect, test } from 'bun:test';
@@ -22,16 +23,19 @@ function fixture() {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openMatter({
-    id: 'ask',
-    sessionId: 'neo',
-    projectId: null,
-    originMessageId: null,
-    title: 'Observe result',
-    sourcePlan: null,
-    request: 'Observe',
-    createdAt: 1,
-  });
+  approveMatter(
+    store,
+    store.openMatter({
+      id: 'ask',
+      sessionId: 'neo',
+      projectId: null,
+      originMessageId: null,
+      title: 'Observe result',
+      sourcePlan: null,
+      request: 'Observe',
+      createdAt: 1,
+    })
+  );
   const ops = createNeoTodoOperations(
     store,
     new NeoTodoSessionRepository(db),

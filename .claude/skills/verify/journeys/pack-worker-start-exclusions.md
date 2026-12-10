@@ -16,7 +16,7 @@ with a synthetic candidate chooser; this is a hook construction proof, not the
 coding pack's public assignment wiring or a native worker reuse proof. The pack
 reads excluded workers from existing todo bindings; it writes no core state.
 
-Observe `pack-worker-start-exclusions.json`: the RPC adds work in the existing
+Observe `pack-worker-start-exclusions.json`: the operations MCP door adds work in the existing
 ask, excludes the author and earlier actor, and core records the independent
 worker's binding and acknowledged delivery. Its todo is doing without a blocker.
 A missing required binding makes the next todo fail with the pack's refusal,

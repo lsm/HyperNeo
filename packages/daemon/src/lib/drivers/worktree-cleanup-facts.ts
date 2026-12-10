@@ -37,7 +37,7 @@ export async function fetchVerificationTips(git: SimpleGit, remote: string, tips
   ]);
 }
 
-const CLAUDE_SETTINGS = '.claude/settings.local.json';
+export const CLAUDE_SETTINGS = '.claude/settings.local.json';
 
 export function generatedWorktreePaths(
   status: string,

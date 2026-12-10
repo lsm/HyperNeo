@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +6,7 @@ import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import { admitNeoConversationAsk } from '../../../../src/lib/neo/conversation-ask.ts';
 import { toMailboxMessage } from '../../../../src/lib/mailbox/entry.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { Database as DaemonDatabase } from '../../../../src/storage/database.ts';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
@@ -64,6 +65,43 @@ describe('durable public ask storage', () => {
     expect(repo.list(conversationId)).toEqual([first.ask]);
     expect(mailbox.sdkRows()).toEqual([]);
     expect(mailbox.rows()).toEqual([]);
+  });
+
+  test('worker reads match the direct reads and prepare nothing on the calling connection', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ask-reads-'));
+    const path = join(dir, 'synthetic.db');
+    const db = new Database(path);
+    const worker = new Database(path);
+    try {
+      createNeoTables(db);
+      runMigration289(db);
+      const asks = new NeoConversationAskRepository(db);
+      const { requestId, askOrigin } = input(1);
+      asks.append(input(1));
+      asks.append(input(2));
+      asks.recordImages(conversationId, requestId, [
+        { index: 1, width: 4, height: 3, thumbnail: { mediaType: 'image/png', data: 'AAAA' } },
+      ]);
+      const found = asks.find(conversationId, requestId);
+      const images = asks.images(conversationId, [requestId]);
+      const newest = asks.newestFrom(conversationId, askOrigin.sessionId);
+      expect([found?.requestId, images.length, newest?.requestId]).toEqual([
+        requestId,
+        1,
+        input(2).requestId,
+      ]);
+      bindGateway(db, new DbGateway(path, worker));
+      const onMain = spyOn(db, 'prepare');
+      expect(await asks.read('find', conversationId, requestId)).toEqual(found);
+      expect(await asks.read('find', foreignId, requestId)).toBeNull();
+      expect(await asks.read('images', conversationId, [requestId])).toEqual(images);
+      expect(await asks.read('newestFrom', conversationId, askOrigin.sessionId)).toEqual(newest);
+      expect(onMain).not.toHaveBeenCalled();
+    } finally {
+      worker.close();
+      db.close();
+      rmSync(dir, { recursive: true });
+    }
   });
 
   test('identical replay and equivalent text-block representation retain original time and sequence', () => {

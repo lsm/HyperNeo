@@ -39,6 +39,17 @@ export type NeoTodoPlacement =
 
 export const neoFollowUpOrigin = (after: readonly string[]) => `todo:${after.toSorted()[0]}`;
 
+export const neoFollowUpMatter = (matter: OpenMatter, now: number): NeoAsk => ({
+  ...matter,
+  id: crypto.randomUUID(),
+  parentId: null,
+  status: 'open',
+  outcome: null,
+  createdAt: now,
+  updatedAt: now,
+  settledAt: null,
+});
+
 const refuse = (reason: string): NeoTodoPlacement => ({ kind: 'refuse', reason });
 const notAuthorized = () =>
   refuse('not_authorized: the human has not agreed to this work. Use neo.matter.propose.');

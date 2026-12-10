@@ -12,9 +12,8 @@ port:
 node .claude/skills/verify/neo-todo-done-when-wording.mjs 9386 "$RUN"
 ```
 
-The helper seeds one synthetic ask in the run's DB, adds a metadata-only todo
-with a completion check over the RPC door, and rewords its done-when with
-neo.todo.edit; the edit succeeds instead of refusing. Evidence:
+The helper seeds one synthetic ask and a metadata-only todo with a completion
+check in the run's DB, and rewords its done-when with neo.todo.edit over the RPC door; the edit succeeds instead of refusing. Evidence:
 evidence/neo-todo-done-when-wording.json.
 No instruction or worker target is needed for a wording check; do not invent a
 placeholder worker reference, because todo targets must resolve before add.

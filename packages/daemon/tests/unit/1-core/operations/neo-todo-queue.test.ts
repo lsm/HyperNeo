@@ -47,6 +47,7 @@ function world(
     store,
     sessions,
     invoke: async (_caller, name, input) => {
+      if (name === 'work.folder.status') return completed({ ok: true, value: { state: 'clean' } });
       if (name === 'work.start') {
         if (throwStart.on) throw new Error('synthetic start fault');
         if (refuseStart)

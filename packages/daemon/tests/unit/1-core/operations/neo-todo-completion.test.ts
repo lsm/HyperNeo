@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks.ts';
@@ -47,16 +48,19 @@ function setup(
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo',
-    originMessageId: 'm1',
-    title: 'Two PRs',
-    sourcePlan: null,
-    request: 'Land both PRs',
-    createdAt: 1,
-  });
+  approveMatter(
+    store,
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: 'm1',
+      title: 'Two PRs',
+      sourcePlan: null,
+      request: 'Land both PRs',
+      createdAt: 1,
+    })
+  );
   const states = new Map<number, NeoWorkPr['state']>([
     [1, 'MERGED'],
     [2, 'OPEN'],
@@ -418,11 +422,12 @@ describe('coding todo PR ownership through add and edit', () => {
     const { db, store, call } = setup();
     try {
       const old = store.addTodo('old', 'ask', draft([url(2)]), 1);
-      store.updateTodo(old, { state }, 2);
+      const now = Date.now();
+      store.updateTodo(old, { state, finishedAt: now }, now);
       expect(
         await call('neo.todo.add', {
           plan: false,
-          after: [],
+          after: state === 'done' ? ['old'] : [],
           askId: 'ask',
           ...draft([url(2)]),
           instruction: 'Land it.',
@@ -551,16 +556,19 @@ describe('coding todo PR ownership through add and edit', () => {
     const { db, store, call } = setup();
     try {
       store.addTodo('old', 'ask', draft([url(2)]), 1);
-      store.openMatter({
-        id: 'other',
-        projectId: null,
-        sessionId: 'neo',
-        originMessageId: null,
-        title: 'Other',
-        sourcePlan: null,
-        request: 'Other',
-        createdAt: 2,
-      });
+      approveMatter(
+        store,
+        store.openMatter({
+          id: 'other',
+          projectId: null,
+          sessionId: 'neo',
+          originMessageId: null,
+          title: 'Other',
+          sourcePlan: null,
+          request: 'Other',
+          createdAt: 2,
+        })
+      );
       expect(
         await call('neo.todo.add', {
           plan: false,

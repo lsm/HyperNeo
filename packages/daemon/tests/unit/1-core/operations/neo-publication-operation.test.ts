@@ -81,7 +81,7 @@ describe('Neo publication without runtime input attribution', () => {
     current = [];
     runtime = {
       ...{ currentHumanInputs: () => current },
-      receivedHumanInput: (_sessionId, id) => received.has(id),
+      receivedHumanInputs: (_sessionId, ids) => ids.every((id) => received.has(id)),
       getBinding: (id) => repo.getBindingBySession(id),
       getRootBinding: () => repo.defaultBinding(),
       hasProject: (id) => !!repo.getProject(id),

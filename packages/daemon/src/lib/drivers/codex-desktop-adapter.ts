@@ -1965,6 +1965,7 @@ export async function startCodexThread(
           title: sessionTitle,
           place: { machine: deps.machine, folder, name: request.place.name },
           ...workExecutionLocation(workFolder.cwd, deps.machine),
+          ...(workFolder.cwd !== folder ? { checkout: workFolder.cwd } : {}),
           status: 'running',
           lastActivityAt: deps.now(),
           link: `codex://threads/${threadId}`,

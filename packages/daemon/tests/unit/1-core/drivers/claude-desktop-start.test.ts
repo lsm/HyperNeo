@@ -924,7 +924,7 @@ describe('claude-desktop start', () => {
     );
     expect(result).toMatchObject({
       ok: true,
-      value: { place, execution: { directory, machine: place.machine } },
+      value: { place, execution: { directory, machine: place.machine }, checkout: directory },
     });
     expect(spawned[0]).toContain('--worktree');
     expect(spawned[0]).toContain('neo-u1');
@@ -932,12 +932,12 @@ describe('claude-desktop start', () => {
   });
 
   test('keeps a shared non-coding home in place despite its Git parent', async () => {
-    expect(
-      await adapter({ checkout: { repo: '/focus', linked: false } }).start?.(
-        { ...request, inPlace: true },
-        user
-      )
-    ).toMatchObject({ ok: true });
+    const result = await adapter({ checkout: { repo: '/focus', linked: false } }).start?.(
+      { ...request, inPlace: true },
+      user
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(result).not.toHaveProperty('value.checkout');
     expect(spawned[0]).not.toContain('--worktree');
     expect(cwds).toEqual([place.folder, place.folder]);
   });

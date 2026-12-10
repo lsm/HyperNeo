@@ -8,6 +8,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { WorkRef } from '../drivers/types.ts';
 import type { NeoTodoJudgement } from './pack-contract.ts';
+import { type NeoWorkerFolder, requireWorkerFolderClean } from './todo-completion.ts';
 
 export const NEO_TODO_HOLD_RELEASED = 'The hold was released.';
 
@@ -22,6 +23,7 @@ export interface TodoStateFacts {
   live: string | null;
   change: NeoTodoPatch;
   judgement: NeoTodoJudgement;
+  folder: NeoWorkerFolder | null;
 }
 
 export function isNeoFocusedWorker(ask: Pick<NeoAsk, 'focusedSession'>, ref: WorkRef): boolean {
@@ -138,7 +140,7 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
       todo.blockedReason !== NEO_TODO_HOLD_RELEASED &&
       !(
         todo.state === 'blocked' &&
-        ['failure', 'stalled', 'held', 'waiting', 'check', 'environment'].includes(
+        ['failure', 'stalled', 'worktree', 'held', 'waiting', 'check', 'environment'].includes(
           todo.blockedBy ?? ''
         )
       )
@@ -156,10 +158,11 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
     }
   }
   patch = applyCardWait(todo, patch, facts.cardOpen, now);
+  patch = requireWorkerFolderClean({ todo, patch }, facts.folder);
   const state = patch.state ?? todo.state;
   if (patch.state && state !== 'blocked')
     patch = { ...patch, blockedBy: null, blockedReason: null, nextAction: null };
-  if (!Object.keys(change).length)
+  if (!Object.keys(change).length || patch.blockedBy === 'worktree')
     patch = Object.fromEntries(
       Object.entries(patch).filter(([key, value]) => value !== todo[key as keyof NeoTodo])
     ) as NeoTodoPatch;

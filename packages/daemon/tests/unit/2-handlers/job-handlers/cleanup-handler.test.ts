@@ -144,6 +144,24 @@ describe('createCleanupHandler', () => {
     }
   });
 
+  it('refreshes the stored row count of a table that only grew fourfold', async () => {
+    db.exec('CREATE TABLE grown (id TEXT PRIMARY KEY)');
+    const add = db.prepare('INSERT INTO grown (id) VALUES (?)');
+    const fill = (from: number, to: number) =>
+      db.transaction(() => {
+        for (let i = from; i < to; i++) add.run(`row-${i}`);
+      })();
+    fill(0, 500);
+    db.exec('ANALYZE');
+    fill(500, 2000);
+
+    await createCleanupHandler(jobQueue)(fakeJob);
+
+    expect(db.prepare("SELECT stat FROM sqlite_stat1 WHERE tbl = 'grown'").get()).toEqual({
+      stat: '2000 1',
+    });
+  });
+
   it('self-schedules the next cleanup job ~1 hour from now', async () => {
     const handler = createCleanupHandler(jobQueue);
     const before = Date.now();

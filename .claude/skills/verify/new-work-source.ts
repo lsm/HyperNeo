@@ -156,7 +156,7 @@ try {
   evidence.relayAnswer = await human('neo.question.answer', { questionId: relayed.id, answer: ['First'] });
   assert.equal((evidence.relayAnswer as { ok: boolean }).ok, true);
   evidence.relayAfter = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Relayed step', askId: 'new-relay' });
-  assert.equal((evidence.relayAfter as { ok: boolean }).ok, true);
+  assert.match((evidence.relayAfter as { reason: string }).reason, /^not_authorized:/);
   const goal = new SessionGoalRepository(db).create(sender, { title: 'Synthetic goal', doneTest: 'Observed', mandateRef: 'mandate.md', mandateRev: '0123456789012345678901234567890123456789' }, 1);
   const cycle = await mcp('neo.matter.propose', { title: 'Goal proposal', sourcePlan: null, request: 'Advance the goal because it is due', goalId: goal.id });
   const cycleCards = [store.getQuestion(cycle.proposal.questionId)];

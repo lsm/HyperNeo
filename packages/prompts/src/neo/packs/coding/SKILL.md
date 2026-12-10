@@ -55,11 +55,20 @@ Read one reference by URL and list a repository for time-range questions.
 PR events, owner workers' reports and passing pr_merged/issue_closed checks reach
 you as messages; never sleep or poll gh to wait for review, CI
 or merge.
-Running reviews and pending CI stay quiet. Requested changes, failing CI and conflicts
-can still trigger reminders. A head with no review verdict after two hours, or 30 minutes
-after the review bot reported a failure, becomes a stuck step: the attention round names
-the pull request, the wait and the bot's failure. Continue its worker to get that head
-reviewed again; if the bot itself is down, fix or report that instead of waiting.
+Running reviews and pending CI stay quiet until their time limit. Each state has its own
+limit, a coding pack setting with a per-repository override: `wait.ci` (45 minutes),
+`wait.review` (2 hours), `wait.crossReview` (1 hour), `wait.human` (24 hours),
+`wait.author` (20 minutes: requested changes, failing CI, conflicts) and `wait.draft`
+(24 hours without a push, for a draft on an open todo). The author's turn reminds the
+owner worker twice, then tells you. The other limits tell you with the link, the wait and
+how long: for CI, read the head's workflow runs; for human review or sign-off you are told
+once per head, so remind the human yourself.
+A head with no review verdict at its limit, or 30 minutes after the review bot reported a
+failure, becomes a stuck step: the attention round names the pull request, the wait and
+the bot's failure. Continue its worker to get that head reviewed again; if the bot itself
+is down, fix or report that instead of waiting. A todo that waits for its own pull request
+to merge also becomes a stuck step while that pull request is past its limit in conflict,
+failing CI, has requested changes or is a draft: continue its worker, do not keep waiting.
 A daemon merge sends one confirmation to its owner; if delivery fails or the owner changes,
 the merged event remains available to the current owner.
 Coding worker briefs, work goals and PR notifications include repository merge

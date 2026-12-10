@@ -16,7 +16,6 @@ import { createNeoCardSearchOperation } from './card-search-operation.ts';
 import { readNeoReply } from './intake.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
-import { receivedNeoHumanInput } from './human-input.ts';
 import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './message-status.ts';
 import { WorkerIdentitySchema, WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { createNeoRuleQuestions } from './rule-questions.ts';
@@ -102,6 +101,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
+import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
 import { createNeoPreferenceOperation } from './model-preference.ts';
 import { createNeoFrontModelOperation } from './front-model-preference.ts';
@@ -570,19 +570,26 @@ export const readNeoMatterHistory = (superpipe({})('neo.matter.history') as Pipe
   .pipe(neoMatterHistoryPage, 'page', 'selected')
   .pipe((service: NeoService) => service.installedPacks(), 'service', 'packs')
   .pipe(
+    (page: MatterPage, packs: ReturnType<NeoService['installedPacks']>) =>
+      readNeoTodoStatusLines(page.facts.todos, packs),
+    ['page', 'packs'],
+    'statusLines'
+  )
+  .pipe(
     (
       page: MatterPage,
       { entries, nextCursor }: ReturnType<typeof neoMatterHistoryPage>,
-      packs: ReturnType<NeoService['installedPacks']>
+      packs: ReturnType<NeoService['installedPacks']>,
+      statusLines: Awaited<ReturnType<typeof readNeoTodoStatusLines>>
     ) => ({
       ok: true as const,
       entries: neoSnapshotMatterEntries(
-        projectNeoMatterEntries(entries, page.facts, packs),
+        projectNeoMatterEntries(entries, page.facts, packs, statusLines),
         20
       ).todoAsks.map(summarizeNeoMatterEntry),
       nextCursor,
     }),
-    ['page', 'selected', 'packs'],
+    ['page', 'selected', 'packs', 'statusLines'],
     'admission'
   )
   .endAsync('admission') as NeoRunner<HistoryInput, MatterHistoryResult>;
@@ -704,8 +711,10 @@ export function createNeoOperations(
       [...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId])))],
       { id: membershipId, readAnswers: detailed }
     );
+    const packs = service.installedPacks();
+    const statusLines = await readNeoTodoStatusLines(facts.todos, packs);
     const { todoAsks, pinned } = neoSnapshotMatterEntries(
-      projectNeoMatterEntries(matters, facts, service.installedPacks()),
+      projectNeoMatterEntries(matters, facts, packs, statusLines),
       detailed ? 20 : undefined
     );
     const open = todoAsks.filter(
@@ -955,8 +964,8 @@ export function createNeoOperations(
     caller: OperationCaller
   ) => Promise<z.infer<typeof RulesResult>>;
   const inputReads: NeoInputReads = {
-    input: (caller, id) =>
-      caller.sessionId ? receivedNeoHumanInput(service, caller.sessionId, id) : null,
+    input: async (caller, id) =>
+      caller.sessionId ? (await service.receivedHumanInputs(caller.sessionId, [id]))[0] : null,
     publication: (id) => {
       const conversationId = service.repo.conversationId();
       return conversationId ? service.publications.get(conversationId, id) : null;
@@ -1097,6 +1106,8 @@ export function createNeoOperations(
         resolveTarget: todoControls.resolveTarget,
         identity: todoControls.identity,
         desktopModels: todoControls.desktopModels,
+        readFolder: (todo) => service.todoRunner.readFolder(todo),
+        tellLeftovers: (todo, message) => service.todoRunner.tellLeftovers(todo, message),
         advance: () => service.todoRunner.advance(),
         askDoer: (todoId) =>
           service.todoRunner.checkNow([todoId], (message, error) =>
@@ -1159,14 +1170,18 @@ export function createNeoOperations(
           owner,
           'event'
         ),
-      (caller, id) => !!caller.sessionId && !!receivedNeoHumanInput(service, caller.sessionId, id),
+      async (caller, ids) => {
+        if (!caller.sessionId) return [];
+        const received = await service.receivedHumanInputs(caller.sessionId, ids);
+        return ids.filter((_id, index) => received[index]);
+      },
       createArtifactRefReader(() => service.db.getDatabase()),
       (ref) => service.readQuestionSource(ref),
-      (caller, ids, askId) => {
+      async (caller, ids, askId) => {
         const consumed = caller.consumedInputId;
         const source = ids ?? (consumed ? [consumed] : []);
         const inputs = caller.sessionId
-          ? source.map((id) => receivedNeoHumanInput(service, caller.sessionId!, id))
+          ? await service.receivedHumanInputs(caller.sessionId, source)
           : [];
         const conversationId = service.repo.conversationId();
         const related = inputs.every(
