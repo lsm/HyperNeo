@@ -69,38 +69,45 @@ export function isNeoPlumbingFolder(
   );
 }
 
+export interface NeoWorkspaceChanges {
+  created: { id: string; title: string }[];
+  owners: (readonly [alias: string, projectId: string])[];
+}
+
+export const neoWorkspaceOwner = (db: Database) => {
+  const read = db.prepare('SELECT project_id FROM neo_project_workspaces WHERE alias = ?');
+  return (alias: string) => (read.get(alias) as { project_id: string } | null)?.project_id ?? null;
+};
+
+export function planNeoWorkspaceChanges(
+  projects: readonly NeoWorkspaceProject[],
+  held: (alias: string) => string | null
+): NeoWorkspaceChanges {
+  const created: NeoWorkspaceChanges['created'] = [];
+  const planned = new Map<string, string>();
+  const owner = (alias: string) => planned.get(alias) ?? held(alias);
+  for (const project of projects) {
+    const known = project.identityAliases.map(owner).find((id) => id !== null);
+    if (!known && !project.create) continue;
+    const id = known ?? `project:${crypto.randomUUID()}`;
+    if (!known) created.push({ id, title: project.title });
+    for (const alias of project.aliases)
+      if (/^(folder|work):/.test(alias) || owner(alias) === null) planned.set(alias, id);
+  }
+  return { created, owners: [...planned].filter(([alias, id]) => held(alias) !== id) };
+}
+
 export function persistNeoWorkspaceProjects(
   db: Database,
-  projects: readonly NeoWorkspaceProject[]
+  { created, owners }: NeoWorkspaceChanges
 ): boolean {
   const repo = new NeoRepository(db);
-  return db.transaction(() => {
-    let changed = false;
-    for (const project of projects) {
-      const keys = project.identityAliases;
-      const known = keys.flatMap((alias) => {
-        const row = db
-          .prepare('SELECT project_id FROM neo_project_workspaces WHERE alias = ?')
-          .get(alias) as { project_id: string } | null;
-        return row ? [row.project_id] : [];
-      });
-      if (!known.length && !project.create) continue;
-      const id = known[0] ?? `project:${crypto.randomUUID()}`;
-      if (!known.length) {
-        changed = true;
-        repo.saveProject(
-          { id, title: project.title, summary: `Project: ${project.title}`, context: '' },
-          0
-        );
-      }
-      for (const alias of project.aliases) {
-        db.prepare(
-          `INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)
-          ON CONFLICT(alias) DO UPDATE SET project_id = excluded.project_id
-          WHERE excluded.alias LIKE 'folder:%' OR excluded.alias LIKE 'work:%'`
-        ).run(alias, id);
-      }
-    }
-    return changed;
-  })();
+  for (const { id, title } of created)
+    repo.saveProject({ id, title, summary: `Project: ${title}`, context: '' }, 0);
+  const own = db.prepare(
+    `INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)
+      ON CONFLICT(alias) DO UPDATE SET project_id = excluded.project_id`
+  );
+  for (const [alias, id] of owners) own.run(alias, id);
+  return created.length > 0;
 }

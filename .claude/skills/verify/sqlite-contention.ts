@@ -41,6 +41,8 @@ CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
 CREATE TABLE neo_todos(id TEXT, matter_id TEXT, state TEXT);
 CREATE TABLE neo_matters(id TEXT, status TEXT);
 CREATE TABLE sessions(id TEXT PRIMARY KEY);
+INSERT INTO sessions VALUES ('worker');
+INSERT INTO neo_project_workspaces VALUES ('tool:synthetic:tool', 'project');
 CREATE VIRTUAL TABLE message_search_fts USING fts5(body);`);
 const gateway = new DbGateway(path, null, observed, () =>
   new Worker(new URL('./fixtures/sqlite-contention-worker.ts', import.meta.url).href, { type: 'module' })
@@ -107,8 +109,12 @@ try {
   assert.equal(await runMessageSearchMerge(path).promise, 'merged');
   await third.call;
   const fourth = await hold(500);
-  assert.equal(await mirrorNeoWorkspaceProjectsAsync({ getDbPath: () => path, getDatabase: () => db } as never, []), false);
+  const place = { machine: 'synthetic', folder: '/synthetic/project', name: 'Synthetic', toolProject: { id: 'tool', name: 'Synthetic' } };
+  const unmirrored = [{ place, lastActivityAt: 1, openCount: 1, archivedCount: 0, adapters: ['hyperneo'],
+    work: [{ ref: { adapter: 'hyperneo', id: 'worker' }, title: 'Synthetic', status: 'idle' as const, lastActivityAt: 1, place }] }];
+  assert.equal(await mirrorNeoWorkspaceProjectsAsync({ getDbPath: () => path, getDatabase: () => db } as never, unmirrored), false);
   await fourth.call;
+  assert.equal((db.prepare("SELECT project_id FROM neo_project_workspaces WHERE alias LIKE 'folder:%'").get() as { project_id: string }).project_id, 'project');
   for (const workerKind of ['message-search-merge', 'project-mirror']) {
     const log = events.find((e) => e.metadata.workerKind === workerKind && e.metadata.event === 'slow');
     assert(log, `${workerKind} forwards slow SQL`);

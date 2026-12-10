@@ -74,6 +74,8 @@ import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
 import { createCodingPlanFacts } from './plan-facts.ts';
 import { codingMergeCardPolicy } from './merge-card.ts';
 import { codingApprovedHead } from './work-account-worker.ts';
+import { codingPrRowReads } from './pr-rows-worker.ts';
+import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { createCodingWorkAccounts } from './work-account.ts';
 
 export const CODING_PACK_BRIEF: NeoPackBrief = {
@@ -553,13 +555,7 @@ export function createCodingPack(deps: {
       ).length,
     }),
     snapshotRows: (repos, now, openTodoIds) =>
-      deps.prLedger.snapshot(
-        repos,
-        now,
-        openTodoIds.flatMap((todoId) =>
-          deps.todoPrs.prs(todoId).map((pr) => ({ todoId, url: pr.url, state: pr.state }))
-        )
-      ),
+      gatewayFor(deps.database()).call(codingPrRowReads, 'snapshot', repos, now, openTodoIds),
     instructions: () => NEO_PACK_CODING_INSTRUCTIONS,
     workerRules: NEO_PACK_CODING_WORKER_RULES,
     workerStartBrief: withCodingWorkerStartBrief,

@@ -161,7 +161,7 @@ class NeoMemoryRows {
       this.db
         .prepare(
           `SELECT m.* FROM neo_memories_fts
-           JOIN neo_memories m ON m.id = neo_memories_fts.rowid
+           CROSS JOIN neo_memories m ON m.id = neo_memories_fts.rowid
            WHERE neo_memories_fts MATCH ?
            ORDER BY bm25(neo_memories_fts), m.updated_at DESC, m.key
            LIMIT ?`

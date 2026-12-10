@@ -37,6 +37,7 @@ import {
 } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker';
 import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker';
+import { codingLedgerReads } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
 import { codingTurnPrReads } from '../../../../src/lib/neo/packs/coding/turn-prs';
 import { recordOperationRefusal } from '../../../../src/storage/repositories/operation-refusal-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -111,6 +112,7 @@ describe('DbGateway', () => {
       gateway.call(workCleanupReads, 'owners'),
       gateway.run(readCatchUpWorkers, 0),
       gateway.call(codingTurnPrReads, 'mentions', []),
+      gateway.call(codingLedgerReads, 'ownerFacts'),
     ];
     const trusted = gateway.call(workStartedSessionReads, 'trustedWorker', worker);
     const kept = gateway.call(workCleanupReads, 'protection', '/synthetic', worker);
