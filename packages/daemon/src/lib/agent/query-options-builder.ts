@@ -59,7 +59,7 @@ import {
 } from '../model-service.ts';
 import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
-import { neoReadTools } from '../neo/session-config.ts';
+import { neoHelperTools, neoReadTools } from '../neo/session-config.ts';
 import {
   NEO_NIGHTLY_PREFIX,
   neoCloneParent,
@@ -438,6 +438,8 @@ export class QueryOptionsBuilder {
         : (this.operationServer ?? (await this.ctx.getOperationMcpServer?.()));
     if (this.ctx.session.config.toolProfile === 'desktop')
       return operationServer ? { [DESKTOP_MCP_SERVER_NAME]: operationServer } : undefined;
+    if (this.isNeoHelper())
+      return operationServer ? { [OPERATIONS_MCP_SERVER_NAME]: operationServer } : undefined;
     const runtimeServers = this.getMcpServers() as Record<string, SdkMcpServerConfig> | undefined;
     const { servers, renamed } = mergeSessionMcpServers<SdkMcpServerConfig>({
       registryServers: await (inputs
@@ -584,12 +586,13 @@ export class QueryOptionsBuilder {
       workerSandbox?.permissions.disableBypassPermissionsMode === 'disable'
         ? 'default'
         : requestedPermissionMode;
-    const pluginsFromSkills = desktop
-      ? []
-      : [
-          ...this.buildPluginsFromSkills(toolInputs),
-          ...this.buildPluginsFromBuiltinSkills(toolInputs),
-        ];
+    const pluginsFromSkills =
+      desktop || this.isNeoHelper()
+        ? []
+        : [
+            ...this.buildPluginsFromSkills(toolInputs),
+            ...this.buildPluginsFromBuiltinSkills(toolInputs),
+          ];
     const sessionHasAutoCompactWindow =
       hasExplicitAutoCompactWindow(config) && (!rootNeo || neoCompactPercent === undefined);
     const providerSettings = buildProviderSettings(
@@ -1380,10 +1383,14 @@ export class QueryOptionsBuilder {
     if (!neoRuntimeBinding(this.ctx.db, session.id)) return config;
     return {
       ...config,
-      ...neoReadTools(
-        session.id.startsWith(NEO_NIGHTLY_PREFIX) || !!neoCloneParent(this.ctx.db, session.id)
-      ),
+      ...(this.isNeoHelper(session)
+        ? neoHelperTools()
+        : neoReadTools(session.id.startsWith(NEO_NIGHTLY_PREFIX))),
     };
+  }
+
+  private isNeoHelper(session: Session = this.ctx.session): boolean {
+    return !!neoCloneParent(this.ctx.db, session.id);
   }
 
   private async getSDKCliPath(): Promise<string | undefined> {

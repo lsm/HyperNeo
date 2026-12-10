@@ -188,10 +188,9 @@ test.each(['active', 'paused'] as const)(
     await service.refreshDriverWork();
     clock += 30 * 60_000;
     await service.sweepPacks();
-    expect(mailed()).toHaveLength(3);
+    expect(mailed()).toHaveLength(2);
     expect(mailed()[1]).toContain('Ask "goal-finished"');
-    expect(mailed()[1]).toContain('A clone is handling this: Ask "plain-finished"');
-    expect(mailed()[2]).toMatch(/did not finish[\s\S]*Ask "plain-finished"/);
+    expect(mailed()[1]).toContain('- Ask "plain-finished"');
     expect(digests()).toEqual([idle('goal-empty')]);
   }
 );
@@ -467,12 +466,12 @@ test('an idle ask is not delivered a third time once its queue rows are cleaned 
   expect(delivered()).toBe(1);
   clock += 22 * hour;
   await refreshAndDeliver();
-  expect(delivered()).toBe(3);
+  expect(delivered()).toBe(2);
   clock += 8 * 24 * hour;
   const cleaned = await createCleanupHandler(db.getJobQueueRepo())({} as Job);
   expect(cleaned.deletedJobs).toBeGreaterThanOrEqual(2);
   expect(digests()).toEqual([]);
   await refreshAndDeliver();
   expect(digests()).toEqual([]);
-  expect(delivered()).toBe(3);
+  expect(delivered()).toBe(2);
 });

@@ -26,6 +26,21 @@ export function neoReadTools(clone = false) {
   };
 }
 
+export function neoHelperTools() {
+  const tools = ['Read', 'Grep', 'Glob'];
+  return {
+    ...neoReadTools(true),
+    sdkToolsPreset: tools,
+    allowedTools: [
+      ...tools,
+      ...['invoke', 'neo_work', 'neo_todo', 'neo_matter', 'neo_question'].map(
+        (name) => `mcp__${OPERATIONS_MCP_SERVER_NAME}__${name}`
+      ),
+    ],
+    plugins: undefined,
+  };
+}
+
 export function neoPromptTools(
   packs: readonly NeoPackBrief[],
   rules: readonly string[] = [],

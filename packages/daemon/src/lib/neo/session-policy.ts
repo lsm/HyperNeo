@@ -1,10 +1,14 @@
 import { neoCompactPercentFor, type Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
+import type { OperationCaller } from '../operations/registry.ts';
 import { isMainNeoBinding } from './binding-roles.ts';
 
 export const NEO_CLONE_PREFIX = 'neo:clone:';
 export const NEO_NIGHTLY_PREFIX = 'neo:nightly:';
+
+export const isNeoHelper = ({ cloneSessionId }: Pick<OperationCaller, 'cloneSessionId'>) =>
+  !!cloneSessionId?.startsWith(NEO_CLONE_PREFIX);
 
 export function neoNightlyParent(db: Pick<Database, 'getDatabase' | 'getSession'>, id: string) {
   if (!id.startsWith(NEO_NIGHTLY_PREFIX)) return null;
