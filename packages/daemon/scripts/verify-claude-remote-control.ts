@@ -285,12 +285,18 @@ const holder = {
   sessionId: 'local_slot-holder',
   cliSessionId: 'slot-holder',
   title: 'Worker with an open Remote Control link',
+  cwd: home,
   remoteControlUserEnabled: true,
   bridgeSessionIds: ['session_ProbeSlotHolder'],
   lastActivityAt: 0,
   isArchived: false,
 };
 writeFileSync(join(scope, `${holder.sessionId}.json`), JSON.stringify(holder));
+writeFileSync(
+  claudeTranscriptPath(projectsDir, holder)!,
+  JSON.stringify({ type: 'user', timestamp: new Date(1).toISOString(), entrypoint: 'sdk-cli' }) +
+    '\n'
+);
 
 for (const viaPeer of [false, true]) {
   for (const blocker of ['outside-turn', 'no-slot', 'archive-pending']) {
@@ -321,6 +327,45 @@ for (const viaPeer of [false, true]) {
       ],
       sendInbox: async (id, message) => {
         assert.equal(id, helper.cliSessionId);
+        if (message.startsWith('Please turn off Remote Control')) {
+          assert.equal(blocker, 'archive-pending');
+          const inputId = crypto.randomUUID();
+          const toolId = crypto.randomUUID();
+          writeRows(
+            [
+              { type: 'user', uuid: inputId, message: { content: message } },
+              {
+                type: 'assistant',
+                message: {
+                  content: [
+                    {
+                      type: 'tool_use',
+                      id: toolId,
+                      name: 'mcp__ccd_session_mgmt__set_remote_control',
+                      input: { session_id: holder.sessionId, enabled: false },
+                    },
+                  ],
+                },
+              },
+              {
+                type: 'user',
+                message: {
+                  content: [
+                    {
+                      type: 'tool_result',
+                      tool_use_id: toolId,
+                      content: '{}',
+                    },
+                  ],
+                },
+              },
+              { type: 'assistant', message: { stop_reason: 'end_turn' } },
+            ],
+            'a'
+          );
+          calls.push('disconnect');
+          return { ok: true, value: { delivered: true, receipt: { executionId: id, inputId } } };
+        }
         if (message.startsWith('Please archive')) {
           assert.equal(blocker, 'archive-pending');
           const inputId = crypto.randomUUID();
@@ -386,7 +431,7 @@ for (const viaPeer of [false, true]) {
       /no free slot|running a turn outside Claude Desktop|Desktop has not done it yet/
     );
     assert.deepEqual(initial.retryRef, worker);
-    const beforeRetry = blocker === 'archive-pending' ? ['archive'] : [];
+    const beforeRetry = blocker === 'archive-pending' ? ['disconnect', 'archive'] : [];
     assert.deepEqual(calls, beforeRetry);
     outside = false;
     blocked = false;

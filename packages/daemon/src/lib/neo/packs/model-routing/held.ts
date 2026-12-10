@@ -3,7 +3,7 @@ import type { NeoLine, NeoLineRanking } from '../../pack-contract.ts';
 import { names } from './rank.ts';
 
 export type HoldRule = {
-  reason: RateLimitHoldReason;
+  reason: Exclude<RateLimitHoldReason, 'server_error'>;
   line?: NeoLine;
   action: 'wait' | 'move';
   afterMinutes: number;
@@ -33,7 +33,8 @@ export function onLineHeld(input: {
   const { hold, rules, ranking, now, told } = input;
   if (told === hold.since) return { action: 'wait' };
   if (ranking.exhausted) return { action: 'tellNeo', exhausted: true };
-  const forReason = rules.filter((rule) => rule.reason === hold.reason);
+  const ruled = hold.reason === 'server_error' ? 'overloaded' : hold.reason;
+  const forReason = rules.filter((rule) => rule.reason === ruled);
   const rule =
     forReason.find((entry) => entry.line && names(entry.line, hold.line)) ??
     forReason.find((entry) => !entry.line);

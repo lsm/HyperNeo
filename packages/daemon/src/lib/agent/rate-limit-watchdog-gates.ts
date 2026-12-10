@@ -20,12 +20,12 @@ export type RateLimitTripDecision =
 
 export const DEFAULT_PARK_AFTER_EXHAUSTED_CYCLES = 3;
 
-const OVERLOAD_HOLD_MS = 5 * 60 * 1000;
+const PROVIDER_HOLD_MS = 5 * 60 * 1000;
 
-function overloadHold(now: number): CooldownDecision {
+function providerHold(now: number): CooldownDecision {
   return {
-    delayMs: OVERLOAD_HOLD_MS,
-    retryAtMs: now + OVERLOAD_HOLD_MS,
+    delayMs: PROVIDER_HOLD_MS,
+    retryAtMs: now + PROVIDER_HOLD_MS,
     reason: 'parsed-reset',
     ladderIndex: -1,
     freeWait: true,
@@ -53,8 +53,8 @@ export function decideRateLimitTrip(input: {
       ? hintedReset
       : null;
   const decision =
-    input.hint?.hold === 'overloaded'
-      ? overloadHold(input.now)
+    input.hint?.hold !== undefined
+      ? providerHold(input.now)
       : usableHintedReset !== null
         ? cooldownFromReset(usableHintedReset, input.now)
         : computeCooldown(input.errorMessage, input.retryCount, input.now);

@@ -4,9 +4,12 @@ import {
   GLM_TRANSIENT_BODY_SUBSTRINGS,
   OVERLOAD_MESSAGE_PATTERN,
   RATE_LIMIT_MESSAGE_PATTERN,
+  SERVER_FAILURE_CODES,
+  SERVER_FAILURE_MESSAGE_PATTERN,
   TRANSIENT_OVERLOAD_CODES,
   TRANSIENT_RATE_LIMIT_CODES,
 } from '@hyperneo/shared/provider/error-taxonomy';
+import { serverFailureMessage } from './server-failure.js';
 
 export type NormalizedUpstreamError = {
   type: AnthropicErrorType;
@@ -22,6 +25,15 @@ function rateLimit(message: string): NormalizedUpstreamError {
 
 function overloaded(message: string): NormalizedUpstreamError {
   return { type: 'overloaded_error', status: 529, message };
+}
+
+function serverFailure(
+  detail: string | undefined,
+  status: number,
+  code?: string
+): NormalizedUpstreamError {
+  const own = [status, Number(code)].find((value) => value >= 500 && value < 600) ?? 500;
+  return { type: 'api_error', status: own, message: serverFailureMessage(detail, own) };
 }
 
 function tryParseJsonObject(text: string): Record<string, unknown> | undefined {
@@ -100,14 +112,19 @@ const TRANSIENT_OVERLOAD_TYPES = TRANSIENT_OVERLOAD_CODES;
 
 export function isOpenAiTransientErrorType(type: string): boolean {
   const t = type.toLowerCase();
-  return TRANSIENT_RATE_LIMIT_TYPES.has(t) || TRANSIENT_OVERLOAD_TYPES.has(t);
+  return (
+    TRANSIENT_RATE_LIMIT_TYPES.has(t) ||
+    TRANSIENT_OVERLOAD_TYPES.has(t) ||
+    SERVER_FAILURE_CODES.has(t)
+  );
 }
 
 export function normalizeOpenAiUpstreamError(
   body: string,
   status: number
 ): NormalizedUpstreamError | null {
-  if (!body) return null;
+  const isServerStatus = status >= 500 && status !== 501 && status !== 529;
+  if (!body) return isServerStatus ? serverFailure(undefined, status) : null;
 
   const parsed = tryParseJsonObject(body);
   const errorValue = parsed?.error;
@@ -134,30 +151,24 @@ export function normalizeOpenAiUpstreamError(
     errorString;
   const messageField = messageForMatching ?? body;
 
-  const isRateType =
-    (typeField !== undefined && TRANSIENT_RATE_LIMIT_TYPES.has(typeField)) ||
-    (codeField !== undefined && TRANSIENT_RATE_LIMIT_TYPES.has(codeField));
-  const isServerType =
-    (typeField !== undefined && TRANSIENT_OVERLOAD_TYPES.has(typeField)) ||
-    (codeField !== undefined && TRANSIENT_OVERLOAD_TYPES.has(codeField));
-
-  const isRateMessage =
-    messageForMatching !== undefined && OPENAI_RATE_LIMIT_PATTERN.test(messageForMatching);
-  const isOverloadMessage =
-    messageForMatching !== undefined && OPENAI_OVERLOAD_PATTERN.test(messageForMatching);
-
-  const isRate = isRateType || isRateMessage;
-  const isOverload = isServerType || isOverloadMessage;
-
-  if (!isRate && !isOverload) return null;
+  const hasCode = (codes: ReadonlySet<string>) =>
+    [typeField, codeField].some((value) => value !== undefined && codes.has(value));
+  const isRateType = hasCode(TRANSIENT_RATE_LIMIT_TYPES);
+  const isOverloadType = hasCode(TRANSIENT_OVERLOAD_TYPES);
+  const isServerType = hasCode(SERVER_FAILURE_CODES);
 
   const isExplicitClientStatus = status >= 400 && status < 500;
-  if (isExplicitClientStatus && !isRateType && !isServerType) return null;
+  if (isExplicitClientStatus && !isRateType && !isOverloadType && !isServerType) return null;
 
+  const plainText = isServerStatus && !parsed && !body.trimStart().startsWith('<') ? body : '';
+  const messageEvidence = messageForMatching ?? plainText;
   if (isRateType) return rateLimit(messageField);
-  if (isServerType) return overloaded(messageField);
-  if (isRateMessage) return rateLimit(messageField);
-  return overloaded(messageField);
+  if (isOverloadType || status === 529) return overloaded(messageField);
+  if (OPENAI_RATE_LIMIT_PATTERN.test(messageEvidence)) return rateLimit(messageField);
+  if (OPENAI_OVERLOAD_PATTERN.test(messageEvidence)) return overloaded(messageField);
+  if (isServerType || isServerStatus || SERVER_FAILURE_MESSAGE_PATTERN.test(messageEvidence))
+    return serverFailure(messageForMatching ?? (parsed ? undefined : body), status, codeField);
+  return null;
 }
 
 export function normalizeUpstreamError(

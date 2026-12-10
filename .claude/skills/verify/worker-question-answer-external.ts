@@ -29,9 +29,14 @@ const codexHome = join(run, 'home/.codex');
 mkdirSync(codexHome, { recursive: true });
 const rollout = join(run, 'peer-rollout.jsonl');
 writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { id: 'synthetic', cwd: join(run, 'workspace') } }) + '\n');
+appendFileSync(rollout, JSON.stringify({
+  type: 'event_msg',
+  timestamp: new Date().toISOString(),
+  payload: { type: 'task_complete', turn_id: 'prior-turn', last_agent_message: 'Waiting for a decision.' },
+}) + '\n');
 const native = new Database(join(codexHome, 'state_5.sqlite'));
 native.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
-CREATE TABLE projects (id TEXT, name TEXT); CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
+CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER); CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
 native.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)').run('synthetic', 'Synthetic worker', '', '', join(run, 'workspace'), 'desktop', Date.now(), rollout);
 native.close();
 const peerInputs: string[] = [];
@@ -81,42 +86,90 @@ try {
     assert(report.ok, JSON.stringify(report));
     return report.question;
   };
-  const first = await seed('target', 'codex-desktop', 'synthetic');
-  assert.equal((await rpc('neo.question.answer', { questionId: first.id, answer: ['Staging'] })).ok, true);
-  const immediate = await rpc('neo.question.get', { questionId: first.id });
-  writeFileSync(join(run, 'evidence/immediate.json'), JSON.stringify(immediate, null, 2));
-  assert.equal(immediate.answerDelivery[0].state, 'accepted', 'external card answers must reach their assigned worker directly');
-  assert.equal(store.getTodo('target')?.state, 'doing');
-  const next = async (title: string) => {
-    const reported = await write({ adapter: 'codex-desktop', id: 'synthetic' }, { todoId: 'target', kind: 'blocked', title, options: ['Staging', 'Production'], language: 'en', report: 'Need another decision' });
-    assert(reported.ok); return reported.question;
+  const tick = async (queue: string) => {
+    const db = app.db.getDatabase();
+    db.prepare("UPDATE job_queue SET run_at = ? WHERE status = 'pending'").run(Date.now() + 3600000);
+    db.prepare("UPDATE job_queue SET run_at = ? WHERE queue = ? AND status = 'pending'").run(Date.now(), queue);
+    await app.jobProcessor.tick();
+    await app.jobProcessor.stop();
+  };
+  const refuseBeforeDispatch = async () => {
+    await stopPeer?.();
+    stopPeer = undefined;
+    writeFileSync(join(run, 'bin/ps'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
   };
   const refresh = async () => {
     const db = app.db.getDatabase();
     await feedCodexFiles(db, [{ path: rollout, size: statSync(rollout).size, mtime: Math.floor(statSync(rollout).mtimeMs) }]);
-    db.prepare("UPDATE job_queue SET run_at = ? WHERE status = 'pending'").run(Date.now() + 3600000);
-    db.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
-    await app.jobProcessor.tick();
-    await app.jobProcessor.stop();
+    const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+    const deadline = Date.now() + 15000;
+    while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline) await Bun.sleep(25);
+    assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed', 'the driver refresh must run');
   };
-  await stopPeer(); stopPeer = undefined;
+  const first = await seed('target', 'codex-desktop', 'synthetic');
+  assert.equal((await rpc('neo.question.answer', { questionId: first.id, answer: ['Staging'] })).ok, true);
+  await tick('worker_input');
+  await refresh();
+  const immediate = await rpc('neo.question.get', { questionId: first.id });
+  writeFileSync(join(run, 'evidence/immediate.json'), JSON.stringify(immediate, null, 2));
+  assert.equal(immediate.answerDelivery[0].state, 'accepted', JSON.stringify({
+    inputs: sessions.inputs.list('target'),
+    jobs: app.jobQueue.listJobs({ queue: 'worker_input' }),
+    peerInputs,
+  }));
+  assert.equal(store.getTodo('target')?.state, 'doing');
+  const line = peerInputs[0]?.split('\n').find((text) => text.startsWith('Question '));
+  assert.equal(line, `Question ${first.id}. Verify with: hyperneo question ${first.id}`);
+  const questionId = line.split(' ').at(-1)!;
+  const lookups = [];
+  for (const [name, workerEnv] of [
+    ['Codex', { CODEX_THREAD_ID: 'synthetic' }],
+    ['Claude Desktop', { CLAUDE_CODE_SESSION_ID: crypto.randomUUID() }],
+    ['HyperNeo', { HYPERNEO_SESSION_ID: 'synthetic-worker' }],
+  ] as const) {
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, '../../../packages/cli/main.ts'), 'question', questionId], {
+      env: { ...process.env, ...workerEnv }, stdout: 'pipe', stderr: 'inherit',
+    });
+    const output = await new Response(child.stdout).text();
+    const exitCode = await child.exited;
+    assert.equal(exitCode, 0, `${name}: ${output}`);
+    const read = JSON.parse(output);
+    assert.equal(read.question.id, first.id);
+    assert.equal(read.answeredByHuman, true);
+    assert.deepEqual(read.question.answer, ['Staging']);
+    lookups.push({ name, exitCode, read });
+  }
+  writeFileSync(join(run, 'evidence/worker-lookups.json'), JSON.stringify(lookups, null, 2));
+  const next = async (title: string) => {
+    const reported = await write({ adapter: 'codex-desktop', id: 'synthetic' }, { todoId: 'target', kind: 'blocked', title, options: ['Staging', 'Production'], language: 'en', report: 'Need another decision' });
+    assert(reported.ok); return reported.question;
+  };
+  await refuseBeforeDispatch();
   const refusedQuestion = await next('Choose after a refused send');
   await rpc('neo.question.answer', { questionId: refusedQuestion.id, answer: ['Production'] });
+  await tick('worker_input');
+  await refresh();
   const refused = await rpc('neo.question.get', { questionId: refusedQuestion.id });
   assert.equal(refused.answerDelivery[0].state, 'pending');
   assert.equal(refused.answerDelivery[0].receipt, null, 'a definite pre-dispatch refusal must release its claim for retry');
-  assert.equal(store.getTodo('target')?.blockedBy, 'needs-human');
+  assert.equal(store.getTodo('target')?.state, 'doing');
   stopPeer = await startPeer();
+  await refresh();
+  await tick('worker_input');
   await refresh();
   const retried = await rpc('neo.question.get', { questionId: refusedQuestion.id });
   assert.equal(retried.answerDelivery[0].state, 'accepted');
   assert.equal(store.getTodo('target')?.state, 'doing');
-  await stopPeer(); stopPeer = undefined;
+  await refuseBeforeDispatch();
   const uncertainQuestion = await next('Choose the destination for this worker after the pending dependency is resolved'.padEnd(80, '?'));
   await rpc('neo.question.answer', { questionId: uncertainQuestion.id, answer: ['Staging'] });
+  await tick('worker_input');
+  await refresh();
   for (let index = 0; index < 60; index++) record(`Before dispatch ${index}`);
   await Bun.sleep(10);
   loseReply = true; stopPeer = await startPeer();
+  await refresh();
+  await tick('worker_input');
   await refresh();
   const attempted = store.questionAnswers.list(uncertainQuestion.id)[0] as { attemptedAt?: number };
   const uncertain = await rpc('neo.question.get', { questionId: uncertainQuestion.id });

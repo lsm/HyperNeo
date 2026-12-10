@@ -1836,7 +1836,7 @@ describe('openai-responses-bridge server', () => {
   });
 
   it.skipIf(!isBun)(
-    'surfaces a retryable overloaded_error for an empty upstream 200 SSE stream',
+    'surfaces a retryable api_error for an empty upstream 200 SSE stream',
     async () => {
       server = await createOpenAIResponsesBridgeServer({
         auth: { source: 'api_key', apiKey: 'sk-test' },
@@ -1859,7 +1859,7 @@ describe('openai-responses-bridge server', () => {
       expect(resp.status).toBe(200);
       expect(events.find((event) => event.event === 'error')?.data).toMatchObject({
         type: 'error',
-        error: { type: 'overloaded_error' },
+        error: { type: 'api_error' },
       });
       expect(events.at(-1)?.event).toBe('message_stop');
       expect(messageDeltaEvent(events)).toBeUndefined();
@@ -1868,7 +1868,7 @@ describe('openai-responses-bridge server', () => {
   );
 
   it.skipIf(!isBun)(
-    'surfaces a retryable overloaded_error when a 200 stream yields only non-content events',
+    'surfaces a retryable api_error when a 200 stream yields only non-content events',
     async () => {
       server = await createOpenAIResponsesBridgeServer({
         auth: { source: 'api_key', apiKey: 'sk-test' },
@@ -1904,7 +1904,7 @@ describe('openai-responses-bridge server', () => {
       const errorData = events.find((event) => event.event === 'error')?.data as
         | { error?: { type?: string } }
         | undefined;
-      expect(errorData?.error?.type).toBe('overloaded_error');
+      expect(errorData?.error?.type).toBe('api_error');
       expect(events.at(-1)?.event).toBe('message_stop');
       expect(messageDeltaEvent(events)).toBeUndefined();
 
@@ -2371,7 +2371,7 @@ describe('openai-responses-bridge server', () => {
       const events = await readSSEEvents(resp.body);
       expect(resp.status).toBe(200);
       expect(events.find((event) => event.event === 'error')?.data).toMatchObject({
-        error: { type: 'overloaded_error' },
+        error: { type: 'api_error' },
       });
     }
   );
@@ -2449,7 +2449,7 @@ describe('openai-responses-bridge server', () => {
 
     const events = await readSSEEvents(resp.body);
     expect(events.find((event) => event.event === 'error')?.data).toMatchObject({
-      error: { type: 'overloaded_error' },
+      error: { type: 'api_error' },
     });
     expect(messageDeltaEvent(events)).toBeUndefined();
   });
@@ -2503,7 +2503,7 @@ describe('openai-responses-bridge server', () => {
         )
       ).toHaveLength(0);
       expect(events.find((event) => event.event === 'error')?.data).toMatchObject({
-        error: { type: 'overloaded_error' },
+        error: { type: 'api_error' },
       });
       expect(messageDeltaEvent(events)).toBeUndefined();
     }
@@ -2717,7 +2717,7 @@ describe('openai-responses-bridge server', () => {
       });
       const secondEvents = await readSSEEvents(second.body);
       expect(secondEvents.find((e) => e.event === 'error')?.data).toMatchObject({
-        error: { type: 'overloaded_error' },
+        error: { type: 'api_error' },
       });
 
       const third = await fetch(`http://127.0.0.1:${server.port}/v1/messages`, {
@@ -3621,7 +3621,7 @@ describe('openai-responses-bridge server', () => {
     expect(events.at(-1)?.event).toBe('message_stop');
   });
 
-  it('emits a retryable overloaded_error for an empty upstream stream (direct)', async () => {
+  it('emits a retryable api_error for an empty upstream stream (direct)', async () => {
     const openAIStream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.close();
@@ -3643,7 +3643,7 @@ describe('openai-responses-bridge server', () => {
     const events = await readSSEEvents(anthropicStream);
     expect(events.find((event) => event.event === 'error')?.data).toMatchObject({
       type: 'error',
-      error: { type: 'overloaded_error' },
+      error: { type: 'api_error' },
     });
     expect(events.at(-1)?.event).toBe('message_stop');
     expect(messageDeltaEvent(events)).toBeUndefined();
@@ -3797,7 +3797,7 @@ describe('openai-responses-bridge server', () => {
 
     const events = await readSSEEvents(anthropicStream);
     expect(events.find((event) => event.event === 'error')?.data).toMatchObject({
-      error: { type: 'overloaded_error' },
+      error: { type: 'api_error' },
     });
     expect(messageDeltaEvent(events)).toBeUndefined();
     expect(reasoningCalls).toEqual([]);

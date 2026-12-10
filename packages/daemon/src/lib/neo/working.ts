@@ -17,7 +17,7 @@ export const NeoWorkingSessionSchema = z.object({
   modelHold: z
     .object({
       provider: z.string(),
-      reason: z.enum(['network', 'login', 'limit', 'overloaded']),
+      reason: z.enum(['network', 'login', 'limit', 'overloaded', 'server_error']),
       since: z.number(),
       resetAt: z.number().optional(),
     })

@@ -22,11 +22,12 @@ describe('ModelHoldLine', () => {
     expect(navigateToSettings).toHaveBeenCalledWith('providers');
   });
 
-  it('shows a retrying hold as one line without a sign-in button', () => {
-    const app = render(
-      <ModelHoldLine hold={{ provider: 'anthropic', reason: 'overloaded', since: 1 }} />
-    );
-    expect(app.container.textContent).toBe('Claude is overloaded · retrying');
+  it.each([
+    ['overloaded', 'Claude is overloaded · retrying'],
+    ['server_error', 'The Claude model server failed · retrying'],
+  ] as const)('shows a %s hold as one line without a sign-in button', (reason, text) => {
+    const app = render(<ModelHoldLine hold={{ provider: 'anthropic', reason, since: 1 }} />);
+    expect(app.container.textContent).toBe(text);
     expect(app.queryByRole('button')).toBeNull();
   });
 });

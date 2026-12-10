@@ -490,6 +490,7 @@ describe('Neo MVP', () => {
       'neo.todo.done',
       'neo.matter.search',
       'neo.matter.read',
+      'neo.helper.report',
       'neo.todo.accounts',
       'neo.todo.read',
       'neo.matter.doneTodos',

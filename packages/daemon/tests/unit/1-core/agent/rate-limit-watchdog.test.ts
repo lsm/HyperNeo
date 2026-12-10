@@ -1734,7 +1734,7 @@ describe('RateLimitWatchdog', () => {
       }
     });
 
-    it.each(['limit', 'overloaded'] as const)(
+    it.each(['limit', 'overloaded', 'server_error'] as const)(
       'keeps a restored %s hold reason and start on its next cooldown',
       async (reason) => {
         const since = Date.now() - 20 * 60 * 1000;

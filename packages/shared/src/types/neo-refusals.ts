@@ -11,6 +11,9 @@ const WRITING_RULE = `Write at most ${NEO_REPLY_WORD_LIMIT} words:`;
 export const NEO_REFUSALS: Readonly<Record<string, string>> = {
   not_failed: 'Only a failed message can be retried.',
   already_retried: 'This message has already been retried.',
+  helper_only: 'Only the running helper reports the items it was given.',
+  not_given: 'You were not given an item about this todo.',
+  already_reported: 'Neo already has your sentence about this todo.',
   reply_needs_details: `The reply text is over the server ceiling of ${REPLY_LIMIT}. ${WRITING_RULE} keep the title, the conclusion and any decision the human must make in text, and move supporting material to details.`,
   reply_summary_too_long: `The reply text is over the server ceiling of ${REPLY_LIMIT}. ${WRITING_RULE} shorten text to the title, the conclusion and any decision, and keep supporting material in details.`,
   deliverable_with_details:

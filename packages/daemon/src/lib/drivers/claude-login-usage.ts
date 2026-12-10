@@ -11,20 +11,20 @@ import { usageWindowsFromControl, WINDOW_LABELS } from '../providers/anthropic-u
 import { runClaudeControlQuery } from '../providers/claude-control-query.ts';
 import { findExecutable } from './find-executable.ts';
 
-const CACHE_MS = 5 * 60_000;
+export const PLAN_USAGE_CACHE_MS = 5 * 60_000;
 const UNKNOWN = 'unknown' as const;
 
-const ClaudeWindowSchema = z.union([
+const PlanWindowSchema = z.union([
   z.object({ usedPercent: z.number(), resetAt: z.string().nullable() }),
   z.literal(UNKNOWN),
 ]);
-export const ClaudeUsageSchema = z.object({
-  fiveHour: ClaudeWindowSchema,
-  weekly: ClaudeWindowSchema,
+export const PlanUsageSchema = z.object({
+  fiveHour: PlanWindowSchema,
+  weekly: PlanWindowSchema,
   reason: z.string().optional(),
   checkedAt: z.number(),
 });
-export type ClaudeUsage = z.infer<typeof ClaudeUsageSchema>;
+export type PlanUsage = z.infer<typeof PlanUsageSchema>;
 
 const LoginSchema = z.object({
   loggedIn: z.literal(true),
@@ -32,7 +32,7 @@ const LoginSchema = z.object({
   orgId: z.string().min(1).optional(),
 });
 type Login = z.infer<typeof LoginSchema>;
-type Reading = { login: Login | null; usage: ClaudeUsage };
+type Reading = { login: Login | null; usage: PlanUsage };
 
 export interface ClaudeLoginUsageDeps {
   login(env: NodeJS.ProcessEnv): Promise<unknown>;
@@ -41,7 +41,7 @@ export interface ClaudeLoginUsageDeps {
   now(): number;
 }
 
-const unknownUsage = (reason: string, checkedAt: number): ClaudeUsage => ({
+export const unknownUsage = (reason: string, checkedAt: number): PlanUsage => ({
   fiveHour: UNKNOWN,
   weekly: UNKNOWN,
   reason,
@@ -81,7 +81,7 @@ function describeUsage(
 function usageByDriver(
   { login, usage }: Reading,
   desktopOrganization: string | null
-): Record<string, ClaudeUsage> {
+): Record<string, PlanUsage> {
   return {
     'claude-code': usage,
     'claude-desktop':
@@ -114,10 +114,10 @@ const readClaudeLogin = (superpipe({})('claude-login-usage') as PipelineAPI)
 
 export function createClaudeLoginUsage(
   deps: ClaudeLoginUsageDeps
-): () => Promise<Record<string, ClaudeUsage>> {
+): () => Promise<Record<string, PlanUsage>> {
   let cached: { at: number; reading: Promise<Reading> } | undefined;
   return async () => {
-    if (!cached || deps.now() - cached.at >= CACHE_MS)
+    if (!cached || deps.now() - cached.at >= PLAN_USAGE_CACHE_MS)
       cached = {
         at: deps.now(),
         reading: readClaudeLogin(withoutCopiedClaudeToken(process.env), deps),

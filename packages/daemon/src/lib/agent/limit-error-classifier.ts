@@ -1,3 +1,4 @@
+import type { ProviderHoldReason } from '@hyperneo/shared/provider/error-taxonomy';
 import type { LimitErrorKind } from '@hyperneo/shared/provider/limit-error';
 import { type CooldownDecision, RESET_BUFFER_MS } from './fallback-recovery.ts';
 
@@ -15,7 +16,7 @@ export interface LimitRetryHint {
   resetAtMs?: number | null;
   kind?: LimitErrorKind | null;
   billingTerminal?: boolean | null;
-  hold?: 'overloaded';
+  hold?: ProviderHoldReason;
 }
 
 export function cooldownFromReset(resetAtMs: number, now: number = Date.now()): CooldownDecision {

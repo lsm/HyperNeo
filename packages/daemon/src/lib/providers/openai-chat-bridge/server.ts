@@ -29,6 +29,7 @@ import {
   isOpenAiTransientErrorType,
   normalizeOpenAiUpstreamError,
 } from '../shared/normalize-upstream-error.js';
+import { serverFailureMessage } from '../shared/server-failure.js';
 import { Logger } from '../../logger.js';
 import { createMessagesBridgeServer } from '../anthropic-non-streaming.ts';
 
@@ -76,7 +77,7 @@ const UPSTREAM_SILENCE_MS = 120_000;
 
 class UpstreamSilenceError extends Error {
   constructor(ms: number) {
-    super(`Upstream sent nothing for ${Math.round(ms / 1000)}s`);
+    super(serverFailureMessage(`it sent nothing for ${Math.round(ms / 1000)}s`, 504));
     this.name = 'UpstreamSilenceError';
   }
 }
@@ -657,16 +658,20 @@ async function streamChatToAnthropic(params: {
     const normalized = upstreamErrorBody
       ? normalizeOpenAiUpstreamError(upstreamErrorBody, 200)
       : undefined;
-    const errorType: AnthropicErrorType =
-      normalized?.type ??
-      (error instanceof UpstreamSilenceError ? 'overloaded_error' : 'api_error');
+    const errorType: AnthropicErrorType = normalized?.type ?? 'api_error';
+    const errorMessage =
+      normalized?.type === 'api_error'
+        ? normalized.message
+        : error instanceof Error
+          ? error.message
+          : 'OpenAI stream failed';
     try {
       ensureStarted();
       closeThinkingBlock();
       closeTextBlock();
     } catch {}
     try {
-      send(errorSSE(errorType, error instanceof Error ? error.message : 'OpenAI stream failed'));
+      send(errorSSE(errorType, errorMessage));
     } catch {}
     try {
       send(messageStopSSE());
@@ -780,8 +785,8 @@ export async function createOpenAIChatBridgeServer(
         upstreamAbort.abort();
         logger.warn(`openai-chat-bridge: ${error.message}; returning a retryable error`);
         return sendRetryableUpstreamError({
-          type: 'overloaded_error',
-          status: 529,
+          type: 'api_error',
+          status: 504,
           message: error.message,
         });
       };

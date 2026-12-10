@@ -61,7 +61,7 @@ workers report the reason and stay eligible for retry when an outside turn or
 a full Desktop prevents activation. Expect zero helper requests while blocked,
 then one wake and one read. If an eligible worker can be archived to free a
 slot, expect one archive request before a delayed confirmation keeps the retry
-pending.
+pending. A native off acknowledgment precedes that archive request.
 
 ## Follow when the live helper compacted
 
@@ -80,12 +80,18 @@ withholds the retained link, and sends one switch request with no follow-up read
 Follow a stopped worker at capacity. The live helper completes the full brief
 before it archives a released worker, wakes the target, and confirms the link.
 Free one synthetic slot and follow another stopped worker. The worker takes
-that slot, and the helper stays live. Free a slot and follow a running worker
-while Desktop imports the replacement but leaves it stopped. The same Follow
-call completes through the live helper. Follow again during cooldown with a
-thinking row and a `ready.` text row, both marked `end_turn`.
-Expect four Follow links, five completed briefs, one archive, one stopped
-replacement import, one Auto Mode refusal, and exit code zero. The fixture simulates native Desktop.
+that slot, and the helper stays live. At capacity, pin the live helper with
+Remote Control before any replacement attempt and Follow a new stopped
+worker. Expect zero replacement attempts, one released worker disconnected
+and archived, and a confirmed link. The helper and the worker with human
+input keep Remote Control on.
+
+Free a slot and follow a running worker while Desktop imports the replacement
+but leaves it stopped. The same Follow call completes through the live
+helper. Follow again during cooldown with a thinking row and a `ready.`
+text row, both marked `end_turn`. Expect five Follow links, six completed
+briefs, two archives, one stopped replacement import, and one Auto Mode refusal.
+Expect exit code zero. The fixture simulates native Desktop.
 A real phone connection requires a separate live check.
 
 ## Exercise the checked Open action in Chromium

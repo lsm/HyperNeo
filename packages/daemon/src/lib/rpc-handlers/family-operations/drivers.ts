@@ -45,6 +45,7 @@ import {
   claudeLoginUsageSource,
   createClaudeLoginUsage,
 } from '../../drivers/claude-login-usage.ts';
+import { codexLoginUsageSource, createCodexLoginUsage } from '../../drivers/codex-login-usage.ts';
 import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { gateLimitedDriver } from '../../drivers/driver-limit-gate.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
@@ -1042,10 +1043,15 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     )
   );
   const pendingReuseQuestions = new Map<string, Promise<void>>();
+  const claudeUsage = createClaudeLoginUsage(claudeLoginUsageSource(CLAUDE_DESKTOP_SESSIONS));
+  const codexUsage = createCodexLoginUsage(codexLoginUsageSource);
   const deps = {
     adapters: currentAdapters,
     health: health.read,
-    usage: createClaudeLoginUsage(claudeLoginUsageSource(CLAUDE_DESKTOP_SESSIONS)),
+    usage: async () => {
+      const [claude, codex] = await Promise.all([claudeUsage(), codexUsage()]);
+      return { ...claude, ...codex };
+    },
     remote: remoteDaemons,
     daemonName: machine,
     syncSessions,

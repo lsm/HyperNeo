@@ -101,6 +101,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
+import { createNeoHelperReportOperation } from './helper-report-operation.ts';
 import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
@@ -1126,6 +1127,13 @@ export function createNeoOperations(
       (todos) => service.todoWorkers(todos),
       (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
     ),
+    createNeoHelperReportOperation({
+      admit: (caller) => admitNeoCaller(service, caller, 'neo.helper.report'),
+      given: (sessionId) => service.attentionClone.given(sessionId),
+      todo: (id) => service.todos.getTodo(id),
+      runDbOp: service.runDbOp,
+      holds: service.matterHolds,
+    }),
     createNeoTodoAccountsOperation(service, mutationGateway),
     createNeoTodoReadOperation(
       service.todos,

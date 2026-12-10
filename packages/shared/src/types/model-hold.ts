@@ -52,6 +52,8 @@ export function modelHoldLine(
       return { text: `Can't reach ${name} · retrying`, signIn: false };
     case 'overloaded':
       return { text: `${name} is overloaded · retrying`, signIn: false };
+    case 'server_error':
+      return { text: `The ${name} model server failed · retrying`, signIn: false };
   }
 }
 

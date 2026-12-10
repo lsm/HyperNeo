@@ -236,6 +236,30 @@ try {
   assert.equal(approvals.length, 0);
   assert.equal(record(target).remoteControlUserEnabled, true);
 
+  const released = seed('Released worker with Remote Control', 'Synthetic worker', 'running');
+  const releasedRef = { ...ref, id: `local_${released}` };
+  app.db.getDatabase().prepare(
+    `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
+     VALUES ('claude-desktop', ?, 1, 2, 'worker')`
+  ).run(releasedRef.id);
+  const releasedPath = join(scope, `local_${released}.json`);
+  writeFileSync(releasedPath, JSON.stringify({
+    ...record(released),
+    remoteControlUserEnabled: true,
+    bridgeSessionIds: ['session_SyntheticReleased'],
+  }));
+  setSession(released, { remoteActive: true });
+  writeFileSync(join(evidence, 'fault'), `refuse-rc-off:${released}`);
+  const deniedOff = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
+  writeFileSync(join(evidence, 'fault'), '');
+  const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
+  console.log(JSON.stringify({ deniedOff, archivedReleased }));
+  assert(!deniedOff.ok && deniedOff.detail === 'Desktop refused to disconnect this client.');
+  assert.deepEqual(archivedReleased, { ok: true, value: { archived: true } });
+  assert.deepEqual(readEvents().filter(({ target }) => target === released).map(({ kind }) => kind),
+    ['rc-off-refused', 'rc-off', 'archive']);
+  assert.equal(record(released).remoteControlUserEnabled, false);
+
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
   const pendingRef = { ...ref, id: `local_${pending}` };
   const retiredWhileWaiting = seed('Worker archived during approval', 'Pending Remote Control', 'running');

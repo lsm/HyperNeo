@@ -41,7 +41,7 @@ const AgentState = z.discriminatedUnion('status', [
     retryAt: z.number(),
     messageId: z.string().optional(),
     manualRetry: z.boolean().optional(),
-    reason: z.enum(['network', 'login', 'limit', 'overloaded']).optional(),
+    reason: z.enum(['network', 'login', 'limit', 'overloaded', 'server_error']).optional(),
   }),
   z.object({ status: z.literal('interrupted') }),
 ]);

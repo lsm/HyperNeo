@@ -15,8 +15,8 @@ The daemon prefers a live, unarchived helper with the current brief. It skips
 helpers pinned by Remote Control and compacted or failed helpers. A replacement
 starts under a distinct relay name and retires the old helper once it can receive
 requests. For wake, the daemon checks its Desktop process estimate before
-opening a helper. Archive and reopen let Desktop try the helper open directly and report a
-refusal if it cannot start. Read-only selection check:
+opening a replacement. At capacity, wake can use the same idle helper as
+archive. Read-only selection check:
 
 ```bash
 bun .claude/skills/verify/claude-desktop-helper-pick.ts [sessionsDir]
@@ -44,33 +44,24 @@ any helper request:
 
 Expect `session_unavailable` for both sessions and both operation names listed.
 
-## Existing Remote Control links stay on
+## Archive a released worker with Remote Control
 
-An idle worker keeps its Remote Control link. If Desktop refuses to archive a
-worker with an active Remote Control client, the helper reports the archive
-result and the daemon returns `not_delivered` when Desktop leaves it open.
-The [wake recovery journey](claude-desktop-wake-recovery.md) checks that the
-archive refusal leaves Remote Control on without an off request.
+The [wake recovery journey](claude-desktop-wake-recovery.md) exercises archive
+through daemon RPC. For a released worker with no human input, expect
+`set_remote_control` with `enabled: false` before `archive_session`. A native
+off refusal reaches the caller without an archive request. A linked session
+without release provenance keeps its Remote Control state.
 
 ## Remote Control frees a Desktop slot first
 
 `claude-remote-control-ensure` plans a slot before it wakes a target Desktop
 does not run. Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and
 only pauses idle ones without Remote Control. When every slot is held, the
-plan archives a released HyperNeo worker if one is eligible. Otherwise the
-request reports why no slot is free and existing links stay on.
-Sessions the human named, opened or started
-are never picked. Read-only plan against this Mac (DB opened read-only; the
-optional third argument lowers the cap to see the refusal):
-
-```bash
-bun .claude/skills/verify/claude-desktop-slot-plan.ts \
-  "$HOME/Library/Application Support/Claude/claude-code-sessions" <daemon.db> [cap]
-```
-
-Expect `plan=room`, `plan=free` with its archive actions, or
-`plan=blocked` with the holders. The unit proof is `when Claude Desktop has no
-free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
+plan uses the same live helper as archive. It disconnects and archives an
+eligible released worker before waking the requested worker. Sessions the
+human named, recently opened, started, or wrote in are excluded.
+The [isolated capacity journey](claude-desktop-remote-control-native.md#follow-when-the-live-helper-compacted)
+checks this with a synthetic Desktop at its cap.
 
 ## Remote Control on is confirmed, not assumed
 
