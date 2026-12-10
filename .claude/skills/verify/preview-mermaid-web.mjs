@@ -108,6 +108,7 @@ try {
     const diagrams = page.locator('iframe[title="Mermaid diagram"]');
     const iframe = diagrams.first();
     try {
+      await iframe.waitFor({ state: 'visible', timeout: 8000 });
       await iframe.contentFrame().locator('svg').getByText('Diagram', { exact: true }).waitFor({ timeout: 8000 });
     } catch (error) {
       const source = await page.locator('pre').evaluateAll((blocks) =>
@@ -118,6 +119,7 @@ try {
     }
     assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
     assert.equal(await iframe.contentFrame().locator('body').evaluate(() => self.origin), 'null');
+    await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Document]' }).waitFor({ state: 'hidden' });
     for (const [name] of probes) {
       await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor();
     }
