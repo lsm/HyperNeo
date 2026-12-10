@@ -35,22 +35,41 @@ describe('syncCustomEndpointProviders - diff skip', () => {
     expect(second).toBe(first);
   });
 
-  it('routes an existing SDK connection to the edited address and key', async () => {
-    const serve = (label: string) =>
+  it.each([
+    ['anthropic-messages', 'anthropic-messages'],
+    ['ollama-native', 'ollama-native'],
+    ['anthropic-messages', 'ollama-native'],
+    ['ollama-native', 'anthropic-messages'],
+  ] as const)('refreshes an existing SDK route from %s to %s', async (beforeType, afterType) => {
+    const serve = (label: string, type: typeof beforeType) =>
       createHttpWsServer({
         hostname: '127.0.0.1',
         port: 0,
-        fetch: (request) =>
-          new Response(label, {
-            status: request.headers.get('x-api-key') === `synthetic-${label}` ? 200 : 401,
-          }),
+        fetch: (request) => {
+          const { pathname } = new URL(request.url);
+          if (type === 'ollama-native') {
+            if (
+              pathname !== '/api/chat' ||
+              request.headers.get('authorization') !== `Bearer synthetic-${label}`
+            )
+              return new Response(null, { status: 401 });
+            return new Response(JSON.stringify({ message: { content: label }, done: true }) + '\n');
+          }
+          return new Response(label, {
+            status:
+              pathname === '/v1/messages' &&
+              request.headers.get('x-api-key') === `synthetic-${label}`
+                ? 200
+                : 401,
+          });
+        },
       });
-    const before = await serve('before');
-    const after = await serve('after');
+    const before = await serve('before', beforeType);
+    const after = await serve('after', afterType);
     try {
       const config: CustomEndpointConfig = {
         ...baseConfig,
-        type: 'anthropic-messages',
+        type: beforeType,
         baseUrl: `http://127.0.0.1:${before.port}`,
         apiKey: 'synthetic-before',
       };
@@ -62,7 +81,12 @@ describe('syncCustomEndpointProviders - diff skip', () => {
       const send = () =>
         fetch(`${ANTHROPIC_BASE_URL}/v1/messages`, {
           method: 'POST',
-          body: JSON.stringify({ model, messages: [], max_tokens: 1 }),
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: 'Hello' }],
+            max_tokens: 1,
+            stream: true,
+          }),
           headers: {
             Authorization: `Bearer ${ANTHROPIC_AUTH_TOKEN}`,
             'Content-Type': 'application/json',
@@ -70,14 +94,19 @@ describe('syncCustomEndpointProviders - diff skip', () => {
         });
       const first = await send();
       expect(first.status).toBe(200);
-      expect(await first.text()).toBe('before');
+      expect(await first.text()).toContain('before');
 
       await syncCustomEndpointProviders([
-        { ...config, baseUrl: `http://127.0.0.1:${after.port}`, apiKey: 'synthetic-after' },
+        {
+          ...config,
+          type: afterType,
+          baseUrl: `http://127.0.0.1:${after.port}`,
+          apiKey: 'synthetic-after',
+        },
       ]);
       const second = await send();
       expect(second.status).toBe(200);
-      expect(await second.text()).toBe('after');
+      expect(await second.text()).toContain('after');
 
       await syncCustomEndpointProviders([]);
       await expect(send()).rejects.toThrow();

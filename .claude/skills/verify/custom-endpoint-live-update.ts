@@ -17,6 +17,7 @@ mkdirSync(join(run, 'evidence'));
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 
 type Turn = 'before' | 'after';
+const type = process.argv.includes('--ollama') ? 'ollama-native' : 'anthropic-messages';
 const calls: { server: Turn; turn: Turn; correctKey: boolean }[] = [];
 const markers = { before: 'initial model turn', after: 'follow-up model turn' };
 const syntheticKey = (turn: Turn) => 'synthetic-loopback-' + turn;
@@ -28,16 +29,25 @@ const serve = (server: Turn) =>
       const { pathname } = new URL(request.url);
       if (pathname === '/v1/models') return Response.json({ data: [{ id: 'fixture' }] });
       if (pathname.endsWith('/count_tokens')) return Response.json({ input_tokens: 20 });
-      if (pathname !== '/v1/messages') return new Response('Unknown route', { status: 404 });
+      const isOllama = type === 'ollama-native';
+      if (pathname !== (isOllama ? '/api/chat' : '/v1/messages'))
+        return new Response('Unknown route', { status: 404 });
       const { model, messages } = (await request.json()) as { model: string; messages: unknown };
       const content = JSON.stringify(messages);
       const turn = Object.keys(markers)
         .reverse()
         .find((key): key is Turn => content.includes(markers[key as Turn]));
-      const correctKey = request.headers.get('x-api-key') === syntheticKey(server);
+      const correctKey = isOllama
+        ? request.headers.get('authorization') === `Bearer ${syntheticKey(server)}`
+        : request.headers.get('x-api-key') === syntheticKey(server);
       if (turn) calls.push({ server, turn, correctKey });
       if (!correctKey) return Response.json({ error: { message: 'Wrong fixture key' } }, { status: 401 });
       const reply = `reply from ${server}`;
+      if (isOllama)
+        return new Response(
+          JSON.stringify({ message: { role: 'assistant', content: reply }, done: true }) + '\n',
+          { headers: { 'content-type': 'application/x-ndjson' } }
+        );
       const usage = { input_tokens: 20, output_tokens: 1 };
       const events = [
         { type: 'message_start', message: { id: 'msg_' + crypto.randomUUID(), type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage } },
@@ -55,7 +65,7 @@ const serve = (server: Turn) =>
 
 const before = await serve('before');
 const after = await serve('after');
-const evidence: Record<string, unknown> = { calls, passed: false };
+const evidence: Record<string, unknown> = { type, calls, passed: false };
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let transport: WebSocketClientTransport | undefined;
 try {
@@ -79,7 +89,7 @@ try {
     if (server.enabled) await hub.request('mcp.registry.setEnabled', { id: server.id, enabled: false });
   const endpoint = {
     id: 'loopback-fixture',
-    type: 'anthropic-messages',
+    type,
     name: 'Loopback fixture',
     models: [{ id: 'fixture' }],
   };

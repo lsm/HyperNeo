@@ -12,6 +12,9 @@ synthetic key was sent. After the session receives the first reply, the proof
 saves a new address and key through the same RPC as provider Settings and sends
 a follow-up in the same session.
 
+Repeat in a fresh evidence directory with `--ollama` after the helper path to
+exercise the Ollama Native bridge and its bearer key.
+
 The baseline receives the first reply, then fails to receive the second.
 Require exit zero, both replies in the same session, and each prompt reaching
 only its corresponding server with the right key. Keep
