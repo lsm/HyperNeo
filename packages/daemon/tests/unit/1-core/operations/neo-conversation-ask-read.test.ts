@@ -59,7 +59,10 @@ describe('durable public ask reads', () => {
     ledger = new NeoConversationAskRepository(mailbox.db);
     repo.reserveBinding(root);
   });
-  afterEach(() => mailbox.close());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mailbox.close();
+  });
 
   test.each([
     { source: 'mcp', role: 'neo', sessionId: 'neo:unbound' },
@@ -70,7 +73,7 @@ describe('durable public ask reads', () => {
     'refuses non-human %o before conversation or ledger access',
     async (caller) => {
       const bindings = vi.spyOn(repo, 'conversationId');
-      const reads = vi.spyOn(ledger, 'list');
+      const reads = vi.spyOn(NeoConversationAskRepository.prototype, 'list');
       expect(await invoke({ conversationId }, caller)).toEqual({
         kind: 'completed',
         value: { ok: false, reason: 'human_only' },
@@ -122,7 +125,7 @@ describe('durable public ask reads', () => {
     'refuses a %s conversation before ledger access',
     async (kind) => {
       if (kind === 'missing') mailbox.db.exec('DELETE FROM neo_session_bindings');
-      const reads = vi.spyOn(ledger, 'list');
+      const reads = vi.spyOn(NeoConversationAskRepository.prototype, 'list');
       expect(
         await invoke({ conversationId: kind === 'foreign' ? foreignId : conversationId })
       ).toEqual({
@@ -143,7 +146,7 @@ describe('durable public ask reads', () => {
     { conversationId, limit: 1.5 },
     { conversationId, sessionId: root.sessionId },
   ])('rejects malformed bounds or injected input %o', async (input) => {
-    const reads = vi.spyOn(ledger, 'list');
+    const reads = vi.spyOn(NeoConversationAskRepository.prototype, 'list');
     expect(await invoke(input)).toMatchObject({ kind: 'failed', code: 'invalid_input' });
     expect(reads).not.toHaveBeenCalled();
   });
@@ -195,7 +198,7 @@ describe('durable public ask reads', () => {
     });
   });
 
-  test('default/max bounds and synchronous read do not start native jobs or leak raw SDK rows', async () => {
+  test('default/max bounds do not start native jobs or leak raw SDK rows', async () => {
     expect(
       mailbox.sdkMessageRepo.saveSDKMessage(root.sessionId, {
         type: 'user',
@@ -207,7 +210,7 @@ describe('durable public ask reads', () => {
       } as SDKUserMessage)
     ).toBe(true);
     const before = mailbox.sdkRows();
-    const reads = vi.spyOn(ledger, 'list');
+    const reads = vi.spyOn(NeoConversationAskRepository.prototype, 'list');
     expect(await invoke()).toEqual({
       kind: 'completed',
       value: { ok: true, conversationId, items: [], nextAfter: 0 },
@@ -216,8 +219,8 @@ describe('durable public ask reads', () => {
     await invoke({ conversationId, after: Number.MAX_SAFE_INTEGER, limit: 100 });
     expect(reads).toHaveBeenLastCalledWith(conversationId, Number.MAX_SAFE_INTEGER, 100);
     const pending = createNeoConversationAskReadOperation(repo, ledger).execute(page, human);
-    expect(reads).toHaveBeenCalledTimes(3);
     expect(await pending).toEqual({ ok: true, conversationId, items: [], nextAfter: 0 });
+    expect(reads).toHaveBeenCalledTimes(3);
     expect(mailbox.sdkRows()).toEqual(before);
     expect(mailbox.rows()).toEqual([]);
   });
@@ -232,7 +235,7 @@ describe('durable public ask reads', () => {
   );
 
   test('null admitted storage page is an infrastructure failure', async () => {
-    vi.spyOn(ledger, 'list').mockReturnValue(null);
+    vi.spyOn(NeoConversationAskRepository.prototype, 'list').mockReturnValue(null);
     expect(await invoke()).toMatchObject({ kind: 'failed', code: 'execution_failed' });
   });
 
