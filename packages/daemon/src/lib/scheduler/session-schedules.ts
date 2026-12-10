@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import {
   type NewSessionSchedule,
   type SessionSchedule,
@@ -219,15 +219,10 @@ export class SessionScheduler {
     return this.repo.delete(schedule.id, schedule.pendingJobId);
   }
 
-  startRun(schedule: SessionSchedule, jobId: string, dueAt: number) {
-    return gatewayFor(this.db).call(
-      sessionScheduleRunWrites,
-      'start',
-      schedule.id,
-      jobId,
-      dueAt,
-      Date.now()
-    );
+  startRun({ id, runAt, payload }: Job): Promise<SessionSchedule | null> {
+    const { scheduleId } = payload as { scheduleId: string };
+    const job = { id, runAt };
+    return gatewayFor(this.db).call(sessionScheduleRunWrites, 'start', scheduleId, job, Date.now());
   }
 
   finishRun(
@@ -237,15 +232,8 @@ export class SessionScheduler {
     messageId = schedule.lastMessageId,
     now = Date.now()
   ): Promise<boolean> {
-    return gatewayFor(this.db).call(
-      sessionScheduleRunWrites,
-      'finish',
-      schedule,
-      outcome,
-      digest,
-      messageId,
-      now
-    );
+    const run = { schedule, outcome, digest, messageId, now };
+    return gatewayFor(this.db).call(sessionScheduleRunWrites, 'finish', run);
   }
 
   recover(now = Date.now()): number {

@@ -1,12 +1,15 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { MIN_EVERY_MS, nextScheduleRun } from '../../lib/scheduler/session-schedule-cadence.ts';
 import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { JobQueueRepository } from './job-queue-repository.ts';
+import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
 const MAX_BACKOFF_MS = 28_800_000;
+
+type DueJob = Pick<Job, 'id' | 'runAt'>;
 
 function nextRunAfter(
   schedule: SessionSchedule,
@@ -25,6 +28,83 @@ function nextRunAfter(
   return now + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
 }
 
+type Finish = {
+  schedule: SessionSchedule;
+  outcome: string;
+  digest: string | null;
+  messageId: string | null;
+  now: number;
+};
+
+const startRun = (superpipe({})('sessionSchedule.startRun') as PipelineAPI)
+  .input(['schedules', 'id', 'job', 'now'])
+  .pipe(
+    (schedules: SessionScheduleRepository, id: string, job: DueJob) =>
+      schedules.get(id)?.nextRunAt ?? job.runAt,
+    ['schedules', 'id', 'job'],
+    'dueAt'
+  )
+  .pipe(
+    (schedules: SessionScheduleRepository, id: string, job: DueJob, dueAt: number, now: number) =>
+      schedules.countDue(id, job.id, dueAt, now),
+    ['schedules', 'id', 'job', 'dueAt', 'now'],
+    'run'
+  )
+  .end('run') as (
+  schedules: SessionScheduleRepository,
+  id: string,
+  job: DueJob,
+  now: number
+) => SessionSchedule | null;
+
+const finishRun = (superpipe({})('sessionSchedule.finishRun') as PipelineAPI)
+  .input(['schedules', 'jobs', 'run'])
+  .pipe(
+    (schedules: SessionScheduleRepository, { schedule, outcome, messageId, now }: Finish) => {
+      const newMessage = messageId !== schedule.lastMessageId ? messageId : null;
+      if (outcome !== 'progress') schedules.recordRun(schedule, outcome, newMessage, now);
+    },
+    ['schedules', 'run']
+  )
+  .pipe(
+    (schedules: SessionScheduleRepository, run: Finish) =>
+      schedules.recordOutcome(run.schedule, run.outcome, run.digest, run.messageId)
+        ? { value: true }
+        : { reason: false },
+    ['schedules', 'run'],
+    'result:done'
+  )
+  .pipe(
+    (schedules: SessionScheduleRepository, { schedule, outcome, messageId, now }: Finish) => {
+      const receipt = !!messageId && !!schedules.deliveryReceipt(schedule.id, messageId);
+      return { runAt: nextRunAfter(schedule, outcome, receipt, now) };
+    },
+    ['schedules', 'run'],
+    'following'
+  )
+  .pipe(
+    (
+      schedules: SessionScheduleRepository,
+      jobs: JobQueueRepository,
+      { schedule: { id, pendingJobId } }: Finish,
+      { runAt }: { runAt: number | null }
+    ) => {
+      if (runAt === null) return schedules.setStatus(id, 'active', 'done', pendingJobId, null);
+      const payload = { scheduleId: id };
+      const job = jobs.enqueue({ queue: SESSION_SCHEDULE_FIRE, payload, runAt });
+      if (schedules.setPending(id, pendingJobId, job.id, runAt)) return true;
+      jobs.deleteJob(job.id);
+      return false;
+    },
+    ['schedules', 'jobs', 'run', 'following'],
+    'done'
+  )
+  .end('done') as (
+  schedules: SessionScheduleRepository,
+  jobs: JobQueueRepository,
+  run: Finish
+) => boolean;
+
 export class SessionScheduleRunWriter {
   private readonly schedules: SessionScheduleRepository;
   private readonly jobs: JobQueueRepository;
@@ -34,45 +114,25 @@ export class SessionScheduleRunWriter {
     this.jobs = new JobQueueRepository(db);
   }
 
-  start(id: string, jobId: string, dueAt: number, now: number): SessionSchedule | null {
-    return this.schedules.countDue(id, jobId, dueAt, now);
+  start(id: string, job: DueJob, now: number): SessionSchedule | null {
+    return startRun(this.schedules, id, job, now);
   }
 
-  finish(
-    schedule: SessionSchedule,
-    outcome: string,
-    digest: string | null,
-    messageId: string | null,
-    now: number
-  ): boolean {
-    const { id, pendingJobId } = schedule;
-    const newMessage = messageId !== schedule.lastMessageId ? messageId : null;
-    if (outcome !== 'progress') this.schedules.recordRun(schedule, outcome, newMessage, now);
-    if (!this.schedules.recordOutcome(schedule, outcome, digest, messageId)) return false;
-    const receipt = !!messageId && !!this.schedules.deliveryReceipt(id, messageId);
-    const runAt = nextRunAfter(schedule, outcome, receipt, now);
-    if (runAt === null) return this.schedules.setStatus(id, 'active', 'done', pendingJobId, null);
-    const job = this.jobs.enqueue({
-      queue: SESSION_SCHEDULE_FIRE,
-      payload: { scheduleId: id },
-      runAt,
-    });
-    if (this.schedules.setPending(id, pendingJobId, job.id, runAt)) return true;
-    this.jobs.deleteJob(job.id);
-    return false;
+  finish(run: Finish): boolean {
+    return finishRun(this.schedules, this.jobs, run);
   }
 
   progress(id: string, jobId: string, now: number): boolean {
-    const current = this.schedules.get(id);
+    const schedule = this.schedules.get(id);
     if (
-      current?.status !== 'active' ||
-      !current.dueCount ||
-      current.pendingJobId !== jobId ||
+      schedule?.status !== 'active' ||
+      !schedule.dueCount ||
+      schedule.pendingJobId !== jobId ||
       this.jobs.getJob(jobId)?.status !== 'pending'
     )
       return false;
-    if (!this.finish(current, 'progress', current.factsDigest, current.lastMessageId, now))
-      return false;
+    const { factsDigest: digest, lastMessageId: messageId } = schedule;
+    if (!this.finish({ schedule, outcome: 'progress', digest, messageId, now })) return false;
     this.jobs.deleteJob(jobId);
     return true;
   }

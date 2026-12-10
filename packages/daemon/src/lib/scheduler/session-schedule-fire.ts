@@ -58,12 +58,8 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     .input(['job'])
     .pipe(
       async (job: Job): Promise<Gate<SessionSchedule>> => {
-        const { scheduleId } = job.payload as { scheduleId: string };
-        const row = scheduler.repo.get(scheduleId);
-        if (!row || row.status !== 'active' || row.pendingJobId !== job.id)
-          return { reason: { outcome: 'superseded' } };
-        const counted = await scheduler.startRun(row, job.id, row.nextRunAt ?? job.runAt);
-        return counted ? { value: counted } : { reason: { outcome: 'superseded' } };
+        const schedule = await scheduler.startRun(job);
+        return schedule ? { value: schedule } : { reason: { outcome: 'superseded' } };
       },
       'job',
       'result:run'
