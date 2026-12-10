@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { once } from 'node:events';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -59,10 +60,16 @@ describe('prod server /pair2 forwarding', () => {
   });
 
   afterEach(async () => {
-    if (serverProcess && !serverProcess.killed) {
-      serverProcess.kill('SIGKILL');
-    }
+    const server = serverProcess;
     serverProcess = null;
+    if (server?.pid) {
+      const exited =
+        server.exitCode === null && server.signalCode === null ? once(server, 'exit') : null;
+      try {
+        process.kill(-server.pid, 'SIGKILL');
+      } catch {}
+      await exited;
+    }
     if (proxy) {
       await new Promise<void>((resolve) => proxy?.close(() => resolve()));
       proxy = null;
@@ -74,6 +81,13 @@ describe('prod server /pair2 forwarding', () => {
     const port = await findAvailablePort();
     const dataDir = join(root, 'data');
     const mainPath = join(__dirname, '../../../../../cli/main.ts');
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'claude'),
+      '#!/bin/sh\nend=$(($(date +%s) + 10))\ni=0\nwhile [ "$(date +%s)" -lt "$end" ]; do i=$((i + 1)); mkdir -p "$HOME" && : > "$HOME/.claude.json.$$.$i"; done\n'
+    );
+    chmodSync(join(bin, 'claude'), 0o755);
 
     serverProcess = spawn(
       'bun',
@@ -89,7 +103,7 @@ describe('prod server /pair2 forwarding', () => {
       ],
       {
         env: {
-          PATH: process.env.PATH,
+          PATH: `${bin}:${process.env.PATH}`,
           HOME: join(root, 'home'),
           TMPDIR: process.env.TMPDIR,
           NODE_ENV: 'test',
@@ -98,6 +112,7 @@ describe('prod server /pair2 forwarding', () => {
           HYPERNEO_PAIRING_V2: 'on',
         },
         stdio: 'pipe',
+        detached: true,
       }
     );
 
