@@ -1,10 +1,10 @@
-import type { NeoAsk, NeoQuestion, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 
 export type NeoReply = {
   replyTo: NeoReplyTo;
   ask: NeoAsk | null;
-  question: NeoQuestion | null;
+  question: ReturnType<NeoMatterRepository['getQuestion']>;
   owner?: string | null;
   todo: NeoTodo | null;
 };

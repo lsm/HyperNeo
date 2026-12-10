@@ -946,6 +946,8 @@ export function createCodingTodoPack(
     schema: createCodingPackTables,
     check: (todo, context) => check(todo, !context?.readOnly),
     checkStandalone: (condition, id) => check({ id, check: condition }, false),
+    supportsStandaloneCheck: (condition) =>
+      condition.kind !== 'pr_merged' || codingCheckRefs(condition).length > 0,
     statusLines: async (todos) => {
       const prLines = await repo.readPrStatusLines(todos.map((todo) => todo.id));
       return new Map(
