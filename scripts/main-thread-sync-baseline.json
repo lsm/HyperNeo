@@ -282,7 +282,7 @@
     "db": 4
   },
   "packages/daemon/src/lib/neo/packs/coding/project-mirror.ts": {
-    "db": 10
+    "db": 6
   },
   "packages/daemon/src/lib/neo/packs/coding/query-facts.ts": {
     "db": 6
@@ -333,7 +333,7 @@
     "db": 4
   },
   "packages/daemon/src/lib/neo/project-mirror.ts": {
-    "db": 6
+    "db": 4
   },
   "packages/daemon/src/lib/neo/read-access.ts": {
     "io": 1
