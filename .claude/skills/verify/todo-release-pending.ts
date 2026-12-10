@@ -23,6 +23,10 @@ git('init', '-q');
 writeFileSync(join(workspace, 'initial'), 'initial');
 git('add', 'initial');
 git('commit', '-q', '--no-gpg-sign', '-m', 'initial');
+execFileSync('git', ['init', '-q', '--bare', join(run, 'origin.git')], { stdio: 'ignore' });
+git('remote', 'add', 'origin', join(run, 'origin.git'));
+git('push', '-q', 'origin', 'HEAD:main');
+git('fetch', '-q', 'origin');
 const linked = join(getWorktreeBaseDir(workspace), 'pending-worker');
 git('worktree', 'add', '-q', '--detach', linked);
 const busy = spawn('sleep', ['600'], { cwd: linked, stdio: 'ignore' });
@@ -62,10 +66,12 @@ try {
   service.todoSessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: worker }), todo.id);
   service.todos.updateTodo(todo, { state: 'done', finishedAt: start }, start);
-  const sibling = service.todos.addTodo('pending-sibling', ask.id, { title: 'Same worker', doneWhen: 'Done', instruction: null, named: null, check: null }, start);
-  service.todoSessions.create(sibling.id, { verb: 'start', adapter: 'hyperneo' });
-  db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: worker }), sibling.id);
-  service.todos.updateTodo(sibling, { state: 'done', finishedAt: start }, start);
+  for (const id of ['pending-sibling', 'pending-third', 'pending-fourth']) {
+    const sibling = service.todos.addTodo(id, ask.id, { title: 'Same worker', doneWhen: 'Done', instruction: null, named: null, check: null }, start);
+    service.todoSessions.create(sibling.id, { verb: 'start', adapter: 'hyperneo' });
+    db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: worker }), sibling.id);
+    service.todos.updateTodo(sibling, { state: 'done', finishedAt: start }, start);
+  }
   const reusedRef = { adapter: 'hyperneo', id: reused };
   recordWorkerStarted(db, reusedRef);
   const initial = service.todos.addTodo('initial-todo', ask.id, { title: 'Initial', doneWhen: 'Done', instruction: null, named: null, check: null }, start);
@@ -75,7 +81,7 @@ try {
   const followUp = service.todos.addTodo('follow-up', ask.id, { title: 'Follow up', doneWhen: 'Done', instruction: null, named: null, check: null }, start);
   service.todoSessions.create(followUp.id, { verb: 'send', ref: reusedRef });
   service.todoSessions.queueOn(followUp.id, reusedRef, 'Follow up');
-  const mailbox = (text: string) => (db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox' ORDER BY rowid").all() as { payload: string }[]).filter(row => row.payload.includes(text)).map(row => JSON.parse(row.payload));
+  const mailbox = (text: string) => (db.prepare("SELECT payload FROM job_queue WHERE queue IN ('mailbox', 'neo_notes') ORDER BY rowid").all() as { payload: string }[]).filter(row => row.payload.includes(text)).map(row => JSON.parse(row.payload));
   const notices = () => mailbox('pending release for 24 hours');
   await service.refreshDriverWork();
   assert.equal((await app.db.getSession(reused))?.status, 'active');
@@ -101,6 +107,11 @@ try {
   await service.refreshDriverWork();
   evidence.releasedAfterAWeek = db.prepare("SELECT value_json FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(todo.id);
   assert(evidence.releasedAfterAWeek, 'a pending worker must still be retried after the 7-day window');
+  evidence.stillPending = db.prepare(`SELECT s.todo_id, p.value_json FROM neo_todo_sessions s
+    JOIN pack_facts p ON p.todo_id = s.todo_id AND p.pack = 'core' AND p.key = 'release_pending'
+    WHERE json_extract(s.ref, '$.id') = ? AND NOT EXISTS (SELECT 1 FROM pack_facts r
+      WHERE r.todo_id = s.todo_id AND r.pack = 'core' AND r.key = 'released')`).all(worker);
+  assert.deepEqual(evidence.stillPending, [], 'every todo of the worker must be released');
   evidence.draftKept = existsSync(join(linked, 'draft'));
   assert.equal(evidence.draftKept, true, 'releasing must keep unsaved work');
   evidence.unsavedNotices = mailbox('archived with unsaved work kept at');
