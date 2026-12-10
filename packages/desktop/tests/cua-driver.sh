@@ -17,7 +17,7 @@ refuses() {
 
 mkdir -p "$fixture/HyperNeo.app/Contents/MacOS"
 driver="$fixture/HyperNeo.app/Contents/MacOS/cua-driver"
-printf '#!/bin/sh\necho "cua-driver 0.67.0"\n' > "$driver"
+printf '#!/bin/sh\necho "cua-driver 0.73.3"\n' > "$driver"
 chmod +x "$driver"
 
 failed=0
