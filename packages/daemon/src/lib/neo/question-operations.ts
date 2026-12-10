@@ -847,6 +847,14 @@ export function planNeoQuestion(
       policies
     );
     if ('reason' in checked) return checked;
+    const check = input.retireWhen;
+    if (
+      !ask &&
+      !policies.find((pack) => pack.id === check.pack)?.todos?.supportsStandaloneCheck?.(check)
+    )
+      return fail(
+        'retire_when_needs_matter: pick a check that can run without a matter, or attach the question to an open matter.'
+      );
     checkRecords = checked.value.records;
   }
   const records =

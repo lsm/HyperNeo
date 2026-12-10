@@ -184,6 +184,7 @@ export type NeoTodoPolicy = Pick<NeoPack, 'matterKey'> & {
   todos?: Pick<
     NonNullable<NeoPack['todos']>,
     | 'doneWhen'
+    | 'supportsStandaloneCheck'
     | 'addUrls'
     | 'refuse'
     | 'record'

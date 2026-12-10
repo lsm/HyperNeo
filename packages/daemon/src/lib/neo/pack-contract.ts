@@ -86,6 +86,7 @@ export interface NeoTodoPack {
   planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;
   checkStandalone?(check: NeoTodoCheck, questionId: string): Promise<NeoTodoCheckResult | null>;
+  supportsStandaloneCheck?(check: NeoTodoCheck): boolean;
   statusLines?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoStatusLine>>;
   repository?(draft: NeoTodoRepositoryDraft, scope?: NeoTodoPolicyScope): string | null;
   openPr?(todoId: string): Promise<string | null>;

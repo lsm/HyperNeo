@@ -8,7 +8,8 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/neo-st
 ```
 
 Send a synthetic human message through the registered operation and mark it
-consumed in the fixture. Invoke Neo's question tool with that input. The
+consumed in the fixture. A matter-only retirement check must be refused.
+Invoke Neo's question tool with the same input and a file evidence check. The
 publication references the human message and the standalone card. Read the
 prompt and its question in paired browser chat. A chat reply cannot add work
 and the tool refusal must give the original input's ID. Click the choice in
