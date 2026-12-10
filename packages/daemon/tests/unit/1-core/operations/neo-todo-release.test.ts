@@ -149,7 +149,7 @@ function setup() {
     }
     if (name === 'work.find') {
       searches.push(input);
-      return completed(found);
+      return completed(typeof found === 'function' ? found(input) : found);
     }
     if (name === 'work.status') onStatus();
     if (name === 'work.status')
@@ -662,6 +662,16 @@ describe('neo todo runner refresh releases finished workers', () => {
   test.each([
     { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 1 },
     { name: 'a search that gave no answer', found: null, searches: 3 },
+    {
+      name: 'a search one app did not answer',
+      found: { places: [], unreachable: [{ source: 'codex-desktop', reason: 'closed' }] },
+      searches: 3,
+    },
+    {
+      name: 'a search cut short without a next page',
+      found: { places: [], unreachable: [], more: true },
+      searches: 3,
+    },
   ])(
     'retrying an archive after $name looks for probe sessions $searches time(s)',
     async (given) => {
@@ -684,6 +694,25 @@ describe('neo todo runner refresh releases finished workers', () => {
       }
     }
   );
+
+  test('finds a probe session on a later page of the search', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-desktop', id: 'local_probe' };
+      const folder = join(workerWorkLocations(h.folder()).scratch, 'probe');
+      const place = { machine: 'laptop', folder, name: 'probe' };
+      h.setFound(({ cursor }: { cursor?: string }) =>
+        cursor
+          ? { places: [{ place, work: [{ ref: probe, title: 'probe', place }] }], unreachable: [] }
+          : { places: [], unreachable: [], more: true, cursor: '50.0' }
+      );
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+    } finally {
+      h.db.close();
+    }
+  });
 
   test('looks for probe sessions again when the todo finished again after the last search', async () => {
     const h = setup();
