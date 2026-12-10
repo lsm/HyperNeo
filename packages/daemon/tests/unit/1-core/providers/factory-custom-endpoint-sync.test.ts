@@ -119,7 +119,7 @@ describe('syncCustomEndpointProviders - diff skip', () => {
           });
           try {
             const response = await send().catch(() => null);
-            expect(response?.ok ?? false).toBe(false);
+            expect(response?.status).toBe(502);
             expect(refresh).toHaveBeenCalledTimes(1);
             await response?.body?.cancel();
           } finally {

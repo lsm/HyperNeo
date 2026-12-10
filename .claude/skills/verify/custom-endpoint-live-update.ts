@@ -153,7 +153,8 @@ try {
       });
     try {
       const response = await fetch(health).catch(() => null);
-      assert(!response?.ok, 'The refresh must surface the injected failure');
+      evidence.refreshFailureStatus = response?.status;
+      assert.equal(response?.status, 502, 'The refresh must surface a retryable HTTP error');
       await response?.body?.cancel();
     } finally {
       refresh.mockRestore();

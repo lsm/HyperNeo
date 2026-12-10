@@ -43,6 +43,7 @@ import {
   type ServerHandle,
 } from '../runtime-server/index.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { sendJsonError } from './shared/json-error-response.js';
 
 let readDesktopObservationCollapse = () => false;
 
@@ -454,22 +455,22 @@ export class CustomEndpointProvider implements Provider {
             const nextConfig = this.config;
             const refresh = Promise.resolve(
               this.createBridgeForType(this.bridgeParamsFor(modelId, sessionConfig).params, listen)
-            ).then(
-              (next) => {
-                for (const [id, level] of thinking) next.setSessionThinkingConfig?.(id, level);
-                if (bridge === refresh) activeBridge = next;
-                return next;
-              },
-              (error) => {
-                if (bridge === refresh) config = undefined;
-                throw error;
-              }
-            );
+            ).then((next) => {
+              for (const [id, level] of thinking) next.setSessionThinkingConfig?.(id, level);
+              if (bridge === refresh) activeBridge = next;
+              return next;
+            });
             bridge = refresh;
             config = nextConfig;
           }
           const fetch = handler;
-          await bridge;
+          const ready = bridge;
+          try {
+            await ready;
+          } catch {
+            if (bridge === ready) config = undefined;
+            return sendJsonError(502, 'api_error', 'Failed to refresh custom endpoint bridge');
+          }
           return fetch(request, upgrade, client);
         },
       });
