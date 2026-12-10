@@ -1,11 +1,10 @@
 import { expect, mock, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import type { MessageHub } from '@hyperneo/shared';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { vi } from 'vitest';
-import { runSessionCommand } from '../../../../../cli/src/session-cli.ts';
 import {
   InternalEventBus,
   type DaemonInternalEventMap,
@@ -55,8 +54,6 @@ test('a command worker closes its todo with the command the daemon asks it to ru
     });
   });
   await new Promise<void>((resolve) => server.listen(door, resolve));
-  const output = vi.spyOn(console, 'log').mockImplementation(() => {});
-  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
     service.repo.reserveBinding({ sessionId: 'neo', projectId: null, kind: 'neo' });
     service.todos.openMatter({
@@ -98,20 +95,33 @@ test('a command worker closes its todo with the command the daemon asks it to ru
       args: [todo.id, { ...asked.asked, at: Date.now() - 1, input: null }],
     });
 
-    const env = { HYPERNEO_SESSION_DOOR: door };
     const send = (json: string) =>
-      runSessionCommand(
-        ['send', 'neo', '--from', 'claude-desktop:w1', command[1], json, 'All done'],
-        env
-      );
-    expect(await send('{"todoId":"todo"}')).toBe(1);
-    expect(errors.mock.calls.flat().join(' ')).toContain('items');
+      new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
+        const child = spawn(
+          'bun',
+          [
+            join(__dirname, '../../../../../cli/main.ts'),
+            ...['send', 'neo', '--from', 'claude-desktop:w1', command[1], json, 'All done'],
+          ],
+          {
+            env: { PATH: process.env.PATH, HOME: dir, HYPERNEO_SESSION_DOOR: door },
+            stdio: ['ignore', 'ignore', 'pipe'],
+          }
+        );
+        let stderr = '';
+        child.stderr.on('data', (chunk: Buffer) => {
+          stderr += chunk.toString('utf8');
+        });
+        child.on('error', reject);
+        child.on('close', (code) => resolve({ code, stderr }));
+      });
+    const refused = await send('{"todoId":"todo"}');
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain('items');
     expect((await close()).todo?.state).toBe('doing');
-    expect(await send(command[2])).toBe(0);
+    expect((await send(command[2])).code).toBe(0);
     expect((await close()).todo?.state).toBe('done');
   } finally {
-    output.mockRestore();
-    errors.mockRestore();
     server.close();
     service.dispose();
     db.close();
