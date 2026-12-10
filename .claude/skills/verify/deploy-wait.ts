@@ -55,7 +55,7 @@ if (args[0] === 'agents' && args[1] === '--json') {
     message: { role: 'user', content: args.at(-1) },
   }) + '\\n');
   writeFileSync(${JSON.stringify(workerPid)}, String(process.pid));
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + 60_000;
   while (!existsSync(${JSON.stringify(workerRelease)}) && Date.now() < deadline)
     await Bun.sleep(20);
 } else {
@@ -120,10 +120,11 @@ try {
     return { code, value: JSON.parse(text) as { ok: boolean; reason?: string; pid?: number; expiresAt?: number } };
   };
   const refused = async (name: string, reason: string) => {
+    const before = restarts;
     const result = await reserve();
     cases.push({ name, restarts, ...result });
     assert.equal(result.code, 1, name); assert.equal(result.value.reason, reason);
-    assert.equal(restarts, 0);
+    assert.equal(restarts, before);
   };
   await rpc('settings.global.update', { updates: { voice: { enabled: true, mode: 'batch',
     endpoint: 'http://127.0.0.1:1/transcriptions', model: 'fixture', allowPrivateNetwork: true } } });
@@ -209,6 +210,22 @@ try {
   cases.push({ name: 'headless worker dispatch waits until lease expiry', sentAt, expiresAt, startedAt });
   assert(startedAt >= expiresAt, 'worker spawned during the restart lease');
   assert.equal(restarts, 1);
+  await state.setIdle();
+  const cutPid = Number(readFileSync(workerPid, 'utf8'));
+  await refused('next update waits for the running worker turn', 'worker_busy');
+  try {
+    Date.now = () => clock() + 5 * 60_000 - 10_000;
+    await refused('worker turn still holds the update just before five minutes', 'worker_busy');
+    Date.now = () => clock() + 5 * 60_000;
+    const bounded = await reserve();
+    cases.push({ name: 'five minutes after the first refusal the update is granted', restarts, ...bounded });
+    process.kill(cutPid, 0);
+    assert.equal(bounded.code, 0); assert(bounded.value.ok);
+    restarts++;
+  } finally {
+    Date.now = clock;
+  }
+  assert.equal(restarts, 2);
   passed = true;
 } finally {
   try {

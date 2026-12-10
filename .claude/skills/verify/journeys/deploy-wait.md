@@ -13,10 +13,13 @@ running. After the child exits, a terminal speech ack and a text-only listener p
 restart. When reservation wins the race, voice starts and listens return updating, a Neo input
 stays durably queued, and a second worker dispatch spawns only after the lease expires. The
 second dispatch must receive a delivery receipt.
+That second child keeps running, so the next update is refused with `worker_busy`, refused again
+just before five minutes on an advanced clock, and granted at five minutes with the child alive.
+`desktop-worker-restart.md` proves the cut turn is continued after the restart.
 A settings probe refuses during the lease, and an expired stream cannot revive through chunk
 or begin final transcription through stop.
 The unit regressions also cover unavailable state, expiration and session-socket authorization.
 
-Require `passed: true`, eleven cases, one fake restart and a zero wrapper exit. The journey closes
+Require `passed: true`, fourteen cases, two fake restarts and a zero wrapper exit. The journey closes
 its socket and daemon in finally. The coordinator's bounded wait and real deployment are the
 subsequent rollout step after this command is live.

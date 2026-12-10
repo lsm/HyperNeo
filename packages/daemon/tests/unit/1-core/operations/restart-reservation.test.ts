@@ -46,6 +46,35 @@ test('reservation expires without extending on a repeated request', () => {
   expect(reservation.reserve(() => clear, 15_100)).toHaveProperty('ok', true);
 });
 
+test('a running worker turn holds a restart for five minutes from the first refusal', async () => {
+  const reservation = new RestartReservation();
+  const limit = 5 * 60_000;
+  const busy = { ok: false, reason: 'worker_busy' };
+  const first = Promise.withResolvers<number>();
+  reservation.trackWorkerTurn(first.promise);
+  expect(reservation.reserve(() => clear, 100)).toEqual(busy);
+  reservation.trackWorkerTurn(new Promise(() => {}));
+  first.resolve(0);
+  await first.promise;
+  expect(reservation.reserve(() => clear, 99 + limit)).toEqual(busy);
+  expect(reservation.reserve(() => ({ ...clear, neo: 'busy' }), 100 + limit)).toEqual({
+    ok: false,
+    reason: 'neo_busy',
+  });
+  expect(reservation.reserve(() => clear, 101 + limit)).toHaveProperty('ok', true);
+  expect(reservation.reserve(() => clear, 20_000 + limit)).toEqual(busy);
+});
+
+test('a restart is granted as soon as the worker turn ends', async () => {
+  const reservation = new RestartReservation();
+  const turn = Promise.withResolvers<number>();
+  reservation.trackWorkerTurn(turn.promise);
+  expect(reservation.reserve(() => clear, 100)).toEqual({ ok: false, reason: 'worker_busy' });
+  turn.resolve(0);
+  await turn.promise;
+  expect(reservation.reserve(() => clear, 200)).toHaveProperty('ok', true);
+});
+
 test('missing status fails closed and leaves no reservation', () => {
   const reservation = new RestartReservation();
   expect(
