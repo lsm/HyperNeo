@@ -13,12 +13,12 @@ type Result = { accepted: true; requestId: string } | { accepted: false; reason:
 const retry = (superpipe({})('neo.message.retry') as PipelineAPI)
   .input(['input', 'caller', 'service'])
   .pipe(
-    (input: Input, caller: OperationCaller, service: NeoService) => {
+    async (input: Input, caller: OperationCaller, service: NeoService) => {
       if (!isLocalUser(caller))
         return { reason: { accepted: false as const, reason: 'human_only' } };
       if (service.repo.conversationId() !== input.conversationId)
         return { reason: { accepted: false as const, reason: 'conversation_not_found' } };
-      const ask = service.asks.find(input.conversationId, input.requestId);
+      const ask = await service.asks.read('find', input.conversationId, input.requestId);
       if (
         !ask ||
         service.db
@@ -46,23 +46,22 @@ const retry = (superpipe({})('neo.message.retry') as PipelineAPI)
     ) => {
       const { ask, session } = target;
       const requestId = neoDerivedId(`neo-retry:${ask.conversationId}:${ask.requestId}`);
-      const thumbnails = service.asks
-        .images(ask.conversationId, [ask.requestId])
-        .flatMap((image) => {
-          const mediaType = z
-            .enum(['image/jpeg', 'image/png', 'image/webp'])
-            .safeParse(image.thumbnail?.mediaType);
-          if (!image.thumbnail || !mediaType.success) return [];
-          return [
-            {
-              index: image.index,
-              mediaType: mediaType.data,
-              data: image.thumbnail.data,
-              ...(image.width !== null ? { width: image.width } : {}),
-              ...(image.height !== null ? { height: image.height } : {}),
-            },
-          ];
-        });
+      const images = await service.asks.read('images', ask.conversationId, [ask.requestId]);
+      const thumbnails = images.flatMap((image) => {
+        const mediaType = z
+          .enum(['image/jpeg', 'image/png', 'image/webp'])
+          .safeParse(image.thumbnail?.mediaType);
+        if (!image.thumbnail || !mediaType.success) return [];
+        return [
+          {
+            index: image.index,
+            mediaType: mediaType.data,
+            data: image.thumbnail.data,
+            ...(image.width !== null ? { width: image.width } : {}),
+            ...(image.height !== null ? { height: image.height } : {}),
+          },
+        ];
+      });
       const receipt = await retryNeoIntake(
         {
           sessionId: session.id,

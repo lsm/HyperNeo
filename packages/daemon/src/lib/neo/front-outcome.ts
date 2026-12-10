@@ -19,7 +19,7 @@ export async function settleConvoInput(
 ) {
   const owner = await service.db.gateway.call(neoFrontInputReads, 'get', conversationId, messageId);
   if (owner?.owner === 'neo') return { delivered: true, outcome: 'handed_off' };
-  const ask = service.asks.find(conversationId, messageId);
+  const ask = await service.asks.read('find', conversationId, messageId);
   if (!ask) return { delivered: false };
   const sdk = service.db.getSDKMessageRepo();
   const status = sdk.getUserSendStatus(ask.askOrigin.sessionId, messageId);
@@ -74,7 +74,7 @@ export async function settleConvoInput(
       origin
     );
   const handOff = async (id: string) => {
-    const openAsk = id === messageId ? ask : service.asks.find(conversationId, id);
+    const openAsk = id === messageId ? ask : await service.asks.read('find', conversationId, id);
     if (!openAsk) return 'settled' as const;
     const origin = openAsk.askOrigin.sessionId;
     if (!service.db.getSession(origin)) return markFailed(id, origin);
