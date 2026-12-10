@@ -111,7 +111,7 @@ try {
     clock = at + minutes * MINUTE;
     await service!.sweepPacks();
     await service!.sweepPacks();
-    await finishNeoClones(app!);
+    await finishNeoClones(app!, service!);
     const seen = {
       name,
       minutes,

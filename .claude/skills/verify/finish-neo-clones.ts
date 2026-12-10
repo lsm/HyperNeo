@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import type { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 type App = Awaited<ReturnType<typeof createDaemonApp>>;
 
@@ -12,7 +13,11 @@ export const neoClones = (app: App) =>
     )
     .all() as { id: string; parent: string; status: string }[];
 
-export async function finishNeoClones(app: App, events = app.internalEventBus) {
+export async function finishNeoClones(
+  app: App,
+  service: ReturnType<typeof createNeoService>,
+  events = app.internalEventBus
+) {
   for (const { id } of neoClones(app).filter(({ status }) => status !== 'ended')) {
     await events.publish('session.updated', {
       sessionId: id,
@@ -27,11 +32,10 @@ export async function finishNeoClones(app: App, events = app.internalEventBus) {
       sessionId: id,
       processingState: { status: 'idle' },
     });
-    const deadline = performance.now() + 10_000;
-    while (neoClones(app).find((clone) => clone.id === id)?.status !== 'ended') {
-      assert(performance.now() < deadline, 'the finished clone did not end');
-      await delay(10);
-    }
-    await delay(50);
+  }
+  const deadline = performance.now() + 10_000;
+  while (service['attentionClone'].state().running) {
+    assert(performance.now() < deadline, 'the finished clone did not release its items');
+    await delay(25);
   }
 }

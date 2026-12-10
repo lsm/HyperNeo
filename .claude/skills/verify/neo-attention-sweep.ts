@@ -174,11 +174,18 @@ try {
     (db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
       WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?`).all(id) as { text: string }[])
       .map(({ text }) => String(text));
-  const clonesRanAs = new Map<string, string | null>();
+  const waitUntil = async (ready: () => boolean, scenario: string) => {
+    const until = performance.now() + 10_000;
+    while (!ready()) {
+      assert(performance.now() < until, scenario);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  const ranAs = new Map<string, string | null>();
   const finishClones = async () => {
-    for (const { id, status } of clones())
-      if (status !== 'ended') clonesRanAs.set(id, neoCloneParent(app!.db, id));
-    await finishNeoClones(app!, events);
+    for (const { id } of clones())
+      if (!ranAs.has(id)) ranAs.set(id, neoCloneParent(app!.db, id));
+    await finishNeoClones(app!, service!, events);
   };
   const handedToClone = async (todo: string) => {
     await finishClones();
@@ -189,7 +196,7 @@ try {
     assert.match(brief[0]!, /You are a clone of Neo/);
     assert(brief[0]!.includes(`(${todo})`), 'the brief carries the stuck item');
     assert.match(brief[0]!, /told 1 time before this round/);
-    assert.equal(clonesRanAs.get(clone.id), root, 'the clone runs as Neo');
+    assert.equal(ranAs.get(clone.id), root, 'the clone runs as Neo');
     const tools = neoReadTools(true).allowedTools;
     assert(!tools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
     assert(tools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
@@ -481,15 +488,36 @@ try {
       cause === 'neo_turn_overdue' && subject && 'params' in subject && subject.params.id === stalled);
   for (const todo of todos.listTodos('ask').filter(({ id }) => id !== stalled))
     todos.updateTodo(todo, { state: 'removed', reason: 'Synthetic' }, clock);
-  for (const card of todos.listQuestions('ask').filter(({ state }) => state === 'open'))
-    todos.answerQuestion(card, 'Synthetic answer', 'chat', clock);
+  todos.askQuestion(
+    'matter-card', 'ask',
+    { text: 'Which region?', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null, todos: [] },
+    clock
+  );
+  const chatRaises = async () => {
+    const page = await hub.request<{ ok: boolean; items: { shortText: string; card?: { questionId: string } }[] }>(
+      'operation.invoke',
+      { name: 'neo.publication.read', input: { conversationId: root.slice('neo:'.length), limit: 100 } }
+    );
+    assert.equal(page.ok, true);
+    return page.items.filter(({ card }) => card?.questionId === 'matter-card').map(({ shortText }) => shortText);
+  };
   await stallLines(restartedAt + 24 * HOUR - 1);
+  assert.deepEqual(await chatRaises(), [], 'an unchanged stall gets a day before its open card is raised');
   assert.deepEqual(stallCards(), [], 'an unchanged stall gets a day before escalation');
   await stallLines(restartedAt + 24 * HOUR + 1);
+  const raised = await chatRaises();
+  assert.equal(raised.length, 1, 'two tells and a day raise the open card in the human chat once');
+  assert(raised[0]!.startsWith(`Neo has not moved "${stalled}" for a day: `));
+  assert.equal(todos.getQuestion('matter-card')?.state, 'open', 'the raised card still waits for the human');
+  assert.deepEqual(stallCards(), [], 'an open card on the matter is reused, not joined by another');
+  for (const card of todos.listQuestions('ask').filter(({ state }) => state === 'open'))
+    todos.answerQuestion(card, 'Synthetic answer', 'chat', clock);
+  await stallLines(restartedAt + 24 * HOUR + 2);
   const escalated = stallCards();
-  assert.equal(escalated.length, 1, 'two tells and a day open a single human card');
+  assert.equal(escalated.length, 1, 'with no open card left, the stall opens a single human card');
+  assert.deepEqual(await chatRaises(), raised, 'the answered card is not raised again');
   assert.match(escalated[0]!.text, /its worker stopped and no new worker could take over/);
-  (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
+  (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, raised, card: escalated[0]!.text });
 
   clock = realNow();
   const legacyId = 'legacy-progress';
@@ -534,13 +562,6 @@ try {
     assert.equal(enqueueMailboxEntry(jobs, entry).kind, 'enqueued');
   }
   const sdk = app.db.getSDKMessageRepo();
-  const waitUntil = async (ready: () => boolean, scenario: string) => {
-    const until = performance.now() + 10_000;
-    while (!ready()) {
-      assert(performance.now() < until, scenario);
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-  };
   app.jobProcessor.start();
   await waitUntil(
     () => notes().some(({ payload }) => payload.messageUuid === 'new-progress'),
