@@ -12,9 +12,9 @@ NODE_PATH=<directory containing playwright> VERIFY_BROWSER=<Chromium executable>
   node .claude/skills/verify/system-cards-apply-or-keep-web.mjs <port> "$RUN"
 ```
 
-Each rule or setting card opens on an ask of its own (topic 规则 or 设置), whatever
-`askId` is passed. Apply settles that ask done and keep settles it dropped; the ask
-that was passed keeps no card and stays open.
+Each rule or setting card stands alone in `standaloneQuestions`, whatever `askId` is
+passed, and leaves it once answered. The ask that was passed keeps no card and stays
+open.
 
 The first helper drives the real RPC doors and checks this in the snapshot. A `neo.rule.ask` card reaches the
 snapshot as a choice of `Apply these rule changes` or `Keep current rules`. Chat

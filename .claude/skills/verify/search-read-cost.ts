@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Database as AppDatabase } from '../../../packages/daemon/src/storage/index.ts';
+import { createReactiveDatabase } from '../../../packages/daemon/src/storage/reactive-database.ts';
+
+const run = process.argv.at(-1)!;
+assert.equal(process.env.NODE_ENV, 'test');
+mkdirSync(join(run, 'evidence'), { recursive: true });
+const path = join(run, 'search-reads.db');
+const turns = 200_000, dimensions = 384, model = 'synthetic-model', start = 1_800_000_000_000;
+const db = new AppDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
+await db.initialize(createReactiveDatabase(db));
+const raw = db.getDatabase();
+raw.exec('DROP TRIGGER IF EXISTS message_search_content_ai');
+const vector = (seed: number) =>
+  Float32Array.from({ length: dimensions }, (_, i) => Math.sin(seed * 0.37 + i * (1 + (seed % 7))));
+raw.transaction(() => {
+  const session = raw.prepare(`INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata)
+    VALUES (?, 'Synthetic', '/synthetic', 'now', 'now', 'active', '{}', '{}')`);
+  for (let i = 0; i < 2000; i++) session.run(`session-${i}`);
+  const content = raw.prepare(`INSERT INTO message_search_content (id, kind, source_id, message_id, session_id, message_type, title, body, timestamp)
+    VALUES (?, ?, ?, ?, ?, ?, '', ?, ?)`);
+  const embedded = raw.prepare(`INSERT INTO message_search_vectors (content_id, model, dimensions, embedding, embedded_at)
+    VALUES (?, '${model}', ${dimensions}, ?, 1)`);
+  const embeddings = Array.from({ length: 500 }, (_, i) => Buffer.from(vector(i).buffer));
+  for (let i = 1; i <= turns; i++) {
+    const kind = ['message', 'codex', 'claude'][i % 3]!;
+    content.run(i, kind, `turn-${i}`, `turn-${i}`, `session-${i % 2000}`, i % 2 ? 'user' : 'assistant', `${i} synthetic words `.repeat(90), start + i);
+    if (i <= turns - 50) embedded.run(i, embeddings[i % 500]!);
+  }
+})();
+raw.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+
+const timed = async <T>(name: string, read: () => Promise<T>) => {
+  const began = performance.now();
+  const value = await read();
+  const ms = Math.round((performance.now() - began) * 10) / 10;
+  const hash = Bun.hash(JSON.stringify(value)).toString(16);
+  console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
+  return { name, ms, hash };
+};
+const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250 };
+const semantic = { model, vector: vector(42) };
+const results = [];
+try {
+  await db.getNeoMessageStatusFactsAsync([]);
+  await db.searchWorkChatsAsync('warm', 1);
+  results.push(await timed('countPendingTurns', () => db.countPendingTurnsAsync(model, dimensions)));
+  results.push(await timed('readPendingTurns', () => db.readPendingTurnsAsync(model, dimensions, 10)));
+  results.push(await timed('search', () => db.searchWorkChatsAsync('zzz', 20, semantic)));
+  const searching = db.searchWorkChatsAsync('zzz', 20, semantic);
+  const behind = timed('status read during a search', () => db.getNeoMessageStatusFactsAsync([]));
+  const first = await Promise.race([searching.then(() => 'search'), behind.then(() => 'status')]);
+  results.push(await behind);
+  await searching;
+  console.log(`finished first: ${first}`);
+  writeFileSync(join(run, 'evidence/search-read-cost.json'), JSON.stringify({ bytes: statSync(path).size, turns, first, results }, null, 2));
+  assert.deepEqual(results.filter(({ name, ms }) => ms > (limits[name] ?? Infinity)).map(({ name }) => name), [], 'Reads over 250 ms');
+  assert.equal(first, 'status', 'A status read waited for a search');
+  console.log('PASS: search reads stay under 250 ms and a status read does not wait for a search');
+} finally {
+  await db.close();
+}

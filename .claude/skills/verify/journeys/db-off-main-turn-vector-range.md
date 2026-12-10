@@ -11,8 +11,8 @@ input, excluded short/task rows, stored full body/preexisting vector hashes and 
 vector values. A separate process sends actual health RPCs. Commit the failing
 reproduction before implementation. Require main lag below1s and health below250ms; the
 modeled-wait job still exceeds250ms and is not a latency pass or physical-disk
-attribution. The ordinary-data control checks job latency separately. All reads reuse the
-existing shared reader, with no disk fallback on failure. The helper closes its probe, app
+attribution. The ordinary-data control checks job latency separately. All reads use the
+search reader, with no disk fallback on failure. The helper closes its probe, app
 and worker resources in finally. Dispatch waits for the worker's handler-ready
 acknowledgement, with the existing request deadline covering startup; no sleep, retry or
 synchronous fallback is used.

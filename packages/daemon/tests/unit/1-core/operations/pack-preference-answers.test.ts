@@ -15,6 +15,7 @@ import type { SessionManager } from '../../../../src/lib/session/session-manager
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 import { attachLegacyApproval } from '../../../helpers/legacy-approval-card.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 let promptUpdated: (() => void) | undefined;
@@ -335,13 +336,12 @@ describe('immutable human settings proposals', () => {
     expect(result).toMatchObject({ value: { ok: true } });
     const questionId = (result as { value: { questionId: string } }).value.questionId;
     const text = service.todos.getQuestion(questionId)!.text;
-    expect(text).toContain('### All repositories');
-    expect(text).toContain('### Project: Synthetic');
-    expect(text).toContain('| Enabled | Off |');
-    expect(text).toContain('| Count | ` 0 ` |');
-    expect(text).toContain('docs/a\\|b/**');
-    expect(text).toContain('`` docs/`draft`/** ``');
-    expect(text).toContain('docs\\windows/**');
+    expect(text.split('\n').slice(2)).toEqual([
+      '- Set “Merge policy” for all repositories to “Human approval”.',
+      '- Set “Enabled” for project `Synthetic` to “Off”.',
+      '- Set “Count” for project `Synthetic` to `0`.',
+      '- Set “Human sign-off paths or labels” for `synthetic/one` to `docs/a|b/**`, `` docs/`draft`/** ``, `docs\\windows/**`.',
+    ]);
     await invoke('neo.question.answer', { questionId, answer: option(questionId, 0) }, human);
     expect(await saved()).toMatchObject({
       value: {
@@ -393,56 +393,46 @@ describe('immutable human settings proposals', () => {
       value: { preference: { value: 'human' } },
     });
   });
-  test.each([
-    [
-      'en',
-      'Apply these settings?',
-      'Setting',
-      'Value',
-      'Merge policy',
-      'CI and review bot approval',
-      'Review bot',
-      'CI passes',
-      'Apply these settings',
-      'Keep current settings',
-    ],
-    [
-      'zh-Hans',
-      '应用这些设置？',
-      '设置',
-      '值',
-      '合并规则',
-      'CI 通过且审查机器人批准',
-      '审查机器人',
-      'CI 通过',
-      '应用这些设置',
-      '保留当前设置',
-    ],
-  ] as const)(
-    'renders the bound repo-grouped proposal in %s',
-    async (language, title, setting, value, policy, review, bot, ci, apply, keep) => {
+  const proposalCard = {
+    en: {
+      text: [
+        'Apply these settings?',
+        '',
+        '- Set “Merge policy” for `synthetic/one` to “CI and review bot approval”.',
+        '- Set “Review bot” for `synthetic/one` to `synthetic-bot`.',
+        '- Set “Merge policy” for `synthetic/two` to “CI passes”.',
+      ].join('\n'),
+      options: ['Apply these settings', 'Keep current settings'],
+    },
+    'zh-Hans': {
+      text: [
+        '应用这些设置？',
+        '',
+        '- 把 `synthetic/one` 的「合并规则」设为「CI 通过且审查机器人批准」。',
+        '- 把 `synthetic/one` 的「审查机器人」设为：`synthetic-bot`。',
+        '- 把 `synthetic/two` 的「合并规则」设为「CI 通过」。',
+      ].join('\n'),
+      options: ['应用这些设置', '保留当前设置'],
+    },
+  };
+  const setting = (en: string, zh: string) => ({ code: 'question.setting', params: { en, zh } });
+  test.each(['en', 'zh-Hans'] as const)(
+    'stores one sentence per change in %s and codes both languages',
+    async (language) => {
       db.updateGlobalSettings({ language });
       const questionId = await propose();
       const question = service.todos.getQuestion(questionId)!;
-      expect(question.text).toBe(
-        [
-          title,
-          '',
-          '### synthetic/one',
-          '',
-          `| ${setting} | ${value} |`,
-          '| --- | --- |',
-          `| ${policy} | ${review} |`,
-          `| ${bot} | \` synthetic-bot \` |`,
-          '',
-          '### synthetic/two',
-          '',
-          `| ${setting} | ${value} |`,
-          '| --- | --- |',
-          `| ${policy} | ${ci} |`,
-        ].join('\n')
-      );
-      expect(question).toMatchObject({ kind: 'choice', options: [apply, keep], multiple: false });
+      const card = proposalCard[language];
+      expect(question).toMatchObject({ kind: 'choice', multiple: false, ...card });
+      const { en, 'zh-Hans': zh } = proposalCard;
+      const codes = {
+        textCodes: [setting(en.text, zh.text)],
+        optionCodes: en.options.map((option, index) => setting(option, zh.options[index])),
+      };
+      expect(neoSystemCardCodes(question, [])).toEqual(codes);
+      expect(neoSystemCardCodes({ ...question, text: 'Something else?' }, [])).toEqual({
+        optionCodes: codes.optionCodes,
+      });
       db.updateGlobalSettings({ language: language === 'en' ? 'zh-Hans' : 'en' });
       expect(await propose()).toBe(questionId);
       expect(service.todos.getQuestion(questionId)!.text).toBe(question.text);
@@ -454,6 +444,91 @@ describe('immutable human settings proposals', () => {
       });
     }
   );
+
+  const routing = (key: string, value: unknown) => ({
+    pack: 'model-routing',
+    scope: { kind: 'global', key: '' },
+    key,
+    value,
+  });
+  const routes = [
+    {
+      kind: 'review',
+      repos: ['synthetic/one'],
+      lines: [
+        { provider: 'p1', model: 'm1', harness: 'h1', effort: 'high', stopAtPercent: 80 },
+        { provider: 'p2', model: 'm2' },
+      ],
+    },
+  ];
+  const rules = [
+    {
+      line: { provider: 'p1', model: 'm1' },
+      only: { kinds: ['review'], repos: ['synthetic/one'] },
+      never: { projects: ['demo'] },
+    },
+  ];
+  const onHold = [
+    { reason: 'limit', line: { provider: 'p1', model: 'm1' }, action: 'move', afterMinutes: 30 },
+    { reason: 'network', action: 'wait', afterMinutes: 0 },
+  ];
+
+  test('reads routes, line rules and hold rules as sentences and applies them unchanged', async () => {
+    db.updateGlobalSettings({ language: 'en' });
+    const proposal = [
+      routing('routes', routes),
+      routing('rules', rules),
+      routing('onHold', onHold),
+    ];
+    const reply = await invoke('pack.preferences.ask', {
+      requestId: 'routing',
+      values: proposal,
+    });
+    const { questionId } = (reply as { value: { questionId: string } }).value;
+    const question = service.todos.getQuestion(questionId)!;
+    expect(question.text.split('\n').slice(2)).toEqual([
+      '- Set “Which lines does each kind of work prefer?” to `review` work in `synthetic/one` uses `m1` from `p1` on `h1` at `high` effort up to 80% usage, then `m2` from `p2`.',
+      '- Set “Where may each line be used?” to `m1` from `p1` only for `review` work in `synthetic/one`, never for any work in project `demo`.',
+      '- Set “When a worker is held on a line, how long should it wait before Neo hears?” to tell Neo after 30 minutes when `m1` from `p1` reaches a usage limit; keep waiting when a line has a network problem.',
+    ]);
+    const [text] = neoSystemCardCodes(question, []).textCodes!;
+    expect(text.params.zh.split('\n').slice(2)).toEqual([
+      '- 把「各类工作优先用哪些模型线路？」设为：`synthetic/one` 的 `review` 工作用 `p1` 的 `m1`（工具 `h1`，思考等级 `high`，用量上限 80%），然后 `p2` 的 `m2`。',
+      '- 把「每条线路可以用在哪里？」设为：`p1` 的 `m1` 只用于 `synthetic/one` 的 `review` 工作，不用于 项目 `demo` 的任何工作。',
+      '- 把「工作者被某条线路挡住时，等多久再告诉 Neo？」设为：`p1` 的 `m1` 用量到上限时，30 分钟后告诉 Neo；线路网络出问题时，一直等待。',
+    ]);
+    await invoke('neo.question.answer', { questionId, answer: option(questionId, 0) }, human);
+    for (const value of proposal)
+      expect(await invoke('pack.preferences.get', value)).toMatchObject({
+        value: { preference: { value: value.value, setBy: 'human' } },
+      });
+  });
+
+  test('offers structured alternatives without raw JSON and applies the picked one', async () => {
+    db.updateGlobalSettings({ language: 'zh-Hans' });
+    const reply = await invoke('pack.preferences.ask', {
+      requestId: 'routing-choice',
+      alternatives: [[routing('onHold', onHold)], [routing('onHold', [])]],
+    });
+    const { questionId } = (reply as { value: { questionId: string } }).value;
+    const question = service.todos.getQuestion(questionId)!;
+    expect(question.options).toEqual([
+      'p1 的 m1 用量到上限时，30 分钟后告诉 Neo；线路网络出问题时，一直等待',
+      '无',
+      '暂时使用默认设置',
+    ]);
+    expect(question.text).not.toMatch(/[{[]|object Object/);
+    const codes = neoSystemCardCodes(question, []);
+    expect(codes.textCodes![0].params.zh).toBe(question.text);
+    expect(codes.optionCodes![2].params).toEqual({
+      en: 'Use the default for now',
+      zh: '暂时使用默认设置',
+    });
+    await invoke('neo.question.answer', { questionId, answer: option(questionId, 0) }, human);
+    expect(await invoke('pack.preferences.get', routing('onHold', null))).toMatchObject({
+      value: { preference: { value: onHold } },
+    });
+  });
 
   test('labels every merge choice and empty sign-off paths without raw enum names', async () => {
     db.updateGlobalSettings({ language: 'zh-Hans' });
@@ -469,8 +544,8 @@ describe('immutable human settings proposals', () => {
     });
     const id = (reply as { value: { questionId: string } }).value.questionId;
     const text = service.todos.getQuestion(id)!.text;
-    expect(text).toContain('| 合并规则 | 人工批准 |');
-    expect(text).toContain('| 人工审批路径或标签 | 无额外人工审批路径或标签 |');
+    expect(text).toContain('把 `synthetic/two` 的「合并规则」设为「人工批准」。');
+    expect(text).toContain('的「人工审批路径或标签」设为「无额外人工审批路径或标签」。');
     expect(text).not.toContain('review_bot');
     expect(text).not.toContain('humanSignoff');
     expect(text).not.toContain('[]');

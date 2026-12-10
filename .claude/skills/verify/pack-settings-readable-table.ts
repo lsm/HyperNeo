@@ -7,7 +7,6 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
-import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
 const [portText, runText] = process.argv.slice(2);
 assert(runText);
@@ -57,7 +56,6 @@ try {
   const root = await rpc('neo.open');
   assert(root.ok);
   const db = app.db.getDatabase();
-  const store = new NeoAskTodoRepository(db);
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
   const mcp = async (name: string, input: unknown) => {
     const reply = await handler({ name, input });
@@ -65,39 +63,45 @@ try {
     assert(!reply.isError, JSON.stringify(reply));
     return JSON.parse(reply.content[0].text);
   };
+  const routing = (key: string, value: unknown) => ({ pack: 'model-routing', scope: { kind: 'global', key: '' }, key, value });
   for (const language of ['en', 'zh-Hans'] as const) {
+    const other = language === 'en' ? 'zh-Hans' : 'en';
     app.db.updateGlobalSettings({ language });
-    const askId = `synthetic-settings-${language}`;
-    store.openMatter({ id: askId, projectId: null, sessionId: root.sessionId, originMessageId: null, title: language === 'en' ? 'Repository settings' : '仓库设置', request: 'Synthetic verification only', createdAt: Date.now() });
     const values = [
       { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/one' }, key: 'mergePolicy', value: 'review_bot' },
       { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/two' }, key: 'mergePolicy', value: 'human' },
       { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/one' }, key: 'reviewBot', value: 'synthetic-bot' },
       { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/one' }, key: 'humanSignoff', value: ['docs/**', 'label:needs-human', 'docs/a|b/**', 'docs/`draft`/**', 'docs\\windows/**'] },
+      routing('routes', [{ kind: 'review', repos: ['synthetic/one'], lines: [{ provider: 'p1', model: 'm1', harness: 'h1', effort: 'high', stopAtPercent: 80 }, { provider: 'p2', model: 'm2' }] }]),
+      routing('onHold', [{ reason: 'limit', action: 'move', afterMinutes: language === 'en' ? 30 : 45 }]),
     ];
-    const receipt = await mcp('pack.preferences.ask', { askId, requestId: askId, values });
+    const request = { requestId: `synthetic-settings-${language}`, values };
+    const receipt = await mcp('pack.preferences.ask', request);
     assert(receipt.ok);
     const { question } = await rpc('neo.question.get', { questionId: receipt.questionId });
     const bound = db.prepare('SELECT values_json, question_text FROM neo_pack_preference_proposals WHERE question_id=?').get(question.id) as { values_json: string; question_text: string };
     assert.equal(bound.values_json, JSON.stringify(values));
     assert.equal(bound.question_text, question.text);
-    app.db.updateGlobalSettings({ language: language === 'en' ? 'zh-Hans' : 'en' });
-    assert.equal((await mcp('pack.preferences.ask', { askId, requestId: askId, values })).questionId, question.id);
-    assert.equal((await rpc('neo.question.get', { questionId: question.id })).question.text, question.text);
-    app.db.updateGlobalSettings({ language });
-    const { code } = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic settings browser' });
-    assert(code, 'no pairing code');
-    writeFileSync(join(run, 'fixture.json'), JSON.stringify({ code, askId: store.getQuestion(question.id)!.askId, question: store.getQuestion(question.id), language }));
-    const browser = Bun.spawn([process.env.VERIFY_NODE!, '.claude/skills/verify/pack-settings-readable-table.mjs', String(port), run], { stdout: 'inherit', stderr: 'inherit' });
-    assert.equal(await browser.exited, 0, 'headless question render failed');
+    const browsers: unknown[] = [];
+    for (const shown of [other, language]) {
+      app.db.updateGlobalSettings({ language: shown });
+      assert.equal((await mcp('pack.preferences.ask', request)).questionId, question.id);
+      assert.equal((await rpc('neo.question.get', { questionId: question.id })).question.text, question.text);
+      const { code } = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic settings browser' });
+      assert(code, 'no pairing code');
+      writeFileSync(join(run, 'fixture.json'), JSON.stringify({ code, questionId: question.id, stored: language, language: shown, apply: shown === language }));
+      const browser = Bun.spawn([process.env.VERIFY_NODE!, '.claude/skills/verify/pack-settings-readable-table.mjs', String(port), run], { stdout: 'inherit', stderr: 'inherit' });
+      assert.equal(await browser.exited, 0, 'headless question render failed');
+      browsers.push(JSON.parse(readFileSync(join(run, `evidence/setting-${language}-shown-${shown}.json`), 'utf8')));
+    }
     const answer = await rpc('neo.question.get', { questionId: question.id });
-    assert.deepEqual(answer.question.answer, [store.getQuestion(question.id)!.options![0]]);
+    assert.deepEqual(answer.question.answer, [question.options[0]]);
     assert.equal(answer.answeredByHuman, true);
-    const saved = (await rpc('pack.preferences.list')).preferences.filter((row: { key: string }) => row.key !== 'watchedRepos');
+    const saved = (await rpc('pack.preferences.list')).preferences;
     for (const value of values) assert(saved.some((row: any) => row.pack === value.pack && row.scope.key === value.scope.key && row.key === value.key && JSON.stringify(row.value) === JSON.stringify(value.value) && row.setBy === 'human'));
-    evidence.push({ language, bound, saved, browser: JSON.parse(readFileSync(join(run, `evidence/table-${language}.json`), 'utf8')) });
+    evidence.push({ language, bound, saved, browsers });
   }
-  console.log(`PASS: bilingual tables and real browser approval apply exact bound values. ${run}/evidence/observed.json`);
+  console.log(`PASS: setting cards read as one sentence per change in both languages, whichever one they were stored in, and real browser approval applies exact bound values. ${run}/evidence/observed.json`);
 } finally {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
   ws?.close();

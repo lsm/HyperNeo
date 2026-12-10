@@ -251,9 +251,13 @@ export type NeoHomeConflictSubject = {
 
 export type NeoPackCardSubject = { params: Record<string, string> };
 
+export type NeoBilingualText = { en: string; zh: string };
+
+export type NeoSettingCardSubject = { text: NeoBilingualText; options: NeoBilingualText[] };
+
 export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
-  subject?: NeoPlanSubject | NeoHomeConflictSubject | NeoPackCardSubject;
+  subject?: NeoPlanSubject | NeoHomeConflictSubject | NeoPackCardSubject | NeoSettingCardSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;
