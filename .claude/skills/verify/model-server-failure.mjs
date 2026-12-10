@@ -70,13 +70,6 @@ const until = async (label, minutes, read) => {
   }
 };
 
-const retries = process.env.VERIFY_CLI_RETRIES ?? '3';
-mkdirSync(join(run, 'home/.claude'), { recursive: true });
-writeFileSync(
-  join(run, 'home/.claude/settings.json'),
-  JSON.stringify({ env: { CLAUDE_CODE_MAX_RETRIES: retries } })
-);
-
 let browser;
 let record;
 try {
@@ -112,7 +105,7 @@ try {
   };
   const sentAt = Date.now();
   rpc('rpc:message.send', { sessionId, content: PROMPT });
-  evidence.hold = await until('the failed turn is held', Number(process.env.VERIFY_HOLD_MINUTES ?? 3), () => {
+  evidence.hold = await until('the failed turn is held within a minute', 1, () => {
     const now = state();
     return now.status === 'rate_limit_cooldown' && now;
   });

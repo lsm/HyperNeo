@@ -32,10 +32,9 @@ Run all three modes. Each takes about six minutes, because the five-minute hold
 runs at its real pace. `observed-<mode>.json` and the screenshots hold the
 evidence.
 
-The helper caps the CLI at three retries through the run home's settings. With
-the CLI's default of ten, the daemon's recovery for a message without any model
-output can end the turn before the last retry. `VERIFY_CLI_RETRIES` changes the
-cap and `VERIFY_HOLD_MINUTES` the wait for the hold.
+The CLI runs with HyperNeo's own settings. The turn must be held within a
+minute of the message: the CLI's quiet retries of a custom endpoint have to end
+before the daemon's recovery for a message without model output restarts it.
 
 If the headless browser aborts on the host, keep its log and set
 `VERIFY_DAEMON_ONLY=1`. That still checks the retries, the chat message, the hold
