@@ -480,9 +480,10 @@ export async function openCurrentDesktopHelper(
     target
   );
   if (reuse) return rebriefHelper(reuse, live.value, deps, context);
+  const idle =
+    !hasSlot && (purpose === 'lifecycle' || target) && findIdleHelper(records, live.value);
+  if (idle) return useIdleLifecycleHelper(idle, live.value, deps, context);
   if (purpose === 'wake' && !hasSlot) {
-    const helper = target && findIdleHelper(records, live.value);
-    if (helper) return useIdleLifecycleHelper(helper, live.value, deps, context);
     return {
       reason: reject(
         'not_delivered',
