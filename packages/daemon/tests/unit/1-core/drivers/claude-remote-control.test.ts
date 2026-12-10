@@ -710,6 +710,42 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(relayed()).toContain('Please archive the Claude Code session local_old');
   });
 
+  test('a stuck helper from the old folder is never asked again and gives way once a slot is free', async () => {
+    const title = `desktop-helper-${'0'.repeat(12)}-cli-old`;
+    write(record('old', { title, cwd: '/Users/test' }));
+    write(record('t1'));
+    live = [{ sessionId: 'cli-old', status: 'waiting', name: title, pid: 1, owner: 'desktop' }];
+    const base = deps();
+    const asked = () =>
+      spawned
+        .filter((call) => call.args.includes('HyperNeo relay'))
+        .map((call) => /session named "([^"]+)"/.exec(call.args.at(-1)!)?.[1]);
+    let full = true;
+    const shared: ClaudeDesktopAdapterDeps = {
+      ...base,
+      processCap: 1,
+      spawn: (args, options) => {
+        const before = [...live];
+        const child = base.spawn(args, options);
+        if (full) live = before;
+        return child;
+      },
+    };
+    expect(await runClaudeHelperArchive(target, shared)).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+    });
+    expect(asked()).toEqual([]);
+
+    full = false;
+    shared.processCap = 2;
+    await shared.sleep(10 * 60_000);
+    await runClaudeHelperArchive(target, shared);
+    expect(asked()).toContain(desktopHelperTitle('new-rc'));
+    expect(asked()).not.toContain(title);
+    expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(1);
+  });
+
   test('a helper stopped on a prompt is reported with the tool it waits on', async () => {
     const transcript = helperTranscript();
     const name = 'mcp__ccd_session_mgmt__archive_session';

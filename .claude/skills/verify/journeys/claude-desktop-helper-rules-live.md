@@ -9,10 +9,13 @@ bun .claude/skills/verify/claude-desktop-helper-rules-live.ts /absolute/fresh/di
 
 The production driver creates a helper in the fresh directory and writes its
 allow rules there. The helper then works on the other disposable session.
-Expect `remote control on`, `remote control off`, `read`, `archive` and `reopen`
-in the output, each helper tool called at least once, and the final `pass` line.
+Expect `archive`, `reopen`, `remote control on` and `read` in the output, each
+helper tool called at least once, and the final `pass` line.
 Any permission prompt or auto mode refusal fails the run. `calls.json` holds
 the native calls and their errors.
+
+Turning Remote Control off is left out. Desktop always asks a person before it
+cuts a link that was turned on for a session, and no allow rule skips that card.
 
 If the helper does not open, Desktop is at its session limit and nothing was
 proved. Free two slots and use a new directory.

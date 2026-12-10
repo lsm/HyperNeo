@@ -3,13 +3,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  awaitClaudeReceiptTurn,
   claudeTranscriptPath,
   type ClaudeDesktopAdapterDeps,
   importClaudeDesktopSession,
   readClaudeDesktopRecords,
   runToExit,
-  sendClaudeMessage,
   sharedLiveSessions,
 } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
 import { HELPER_TOOLS } from '../../../packages/daemon/src/lib/drivers/claude-helper-permissions.ts';
@@ -99,27 +97,6 @@ try {
   assert('value' in opened, JSON.stringify(opened));
   const helper = opened.value.record;
   assert.equal(helper.cwd, deps.helperDir);
-  const read = async () =>
-    probeClaudeRemoteControl(helper, await deps.liveSessions(), target.sessionId, deps);
-  const on = await step('remote control on', async () => {
-    const { state } = await runClaudeRemoteControlEnsure(target, deps, new Map()).then(
-      (value) => ('state' in value ? value : Promise.reject(new Error(value.detail)))
-    );
-    return state;
-  });
-  assert.equal(on, 'on');
-  await step('remote control off', async () => {
-    const sent = await sendClaudeMessage(
-      helper,
-      await deps.liveSessions(),
-      `Please turn off Remote Control for the Claude Code session ${target.sessionId}. Call the native Desktop tool set_remote_control once with that session id and enabled false, then reply with its result.`,
-      deps
-    );
-    assert(sent.ok, JSON.stringify(sent));
-    await awaitClaudeReceiptTurn(helper, sent.value.receipt, deps);
-    return sent.value.delivered;
-  });
-  assert.equal(await step('read', read), 'off');
   assert.deepEqual(await step('archive', () => runClaudeHelperArchive(target, deps)), {
     ok: true,
     value: { archived: true },
@@ -128,6 +105,16 @@ try {
     ok: true,
     value: { unarchived: true },
   });
+  const on = await step('remote control on', async () => {
+    const { state } = await runClaudeRemoteControlEnsure(target, deps, new Map()).then(
+      (value) => ('state' in value ? value : Promise.reject(new Error(value.detail)))
+    );
+    return state;
+  });
+  assert.equal(on, 'on');
+  const read = async () =>
+    probeClaudeRemoteControl(helper, await deps.liveSessions(), target.sessionId, deps);
+  assert.equal(await step('read', read), 'on');
 
   const rows = readFileSync(claudeTranscriptPath(projectsDir, helper)!, 'utf8')
     .split('\n')
