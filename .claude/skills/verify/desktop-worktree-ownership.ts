@@ -10,6 +10,7 @@ import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/driv
 import {
   WorkArchivedSchema,
   WorkStartedSchema,
+  type WorkRef,
 } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
 import { createNeoSessionArchiveOperation } from '../../../packages/daemon/src/lib/neo/session-archive-operation.ts';
@@ -192,6 +193,18 @@ try {
   const start = verbs.find(({ name }) => name === 'work.start')!;
   const archive = createNeoSessionArchiveOperation({ ...deps, db: app.db });
   const caller = { source: 'rpc', principal: 'local' } as const;
+  const registry = createOperationRegistry([...verbs, archive]);
+  const finished: WorkRef[] = [];
+  const runtime = createWorkCleanupRuntime({
+    deps: {
+      db: app.db,
+      config,
+      jobProcessor: { register: () => {} },
+      sessionManager: { getOperationRegistry: () => registry },
+    },
+    neoPacks: () => [{ finishedWorktreeOwners: async () => finished }],
+  } as unknown as FamilyOperationContext);
+  const pins = () => git(source, 'for-each-ref', '--format=%(objectname)', 'refs/hyperneo/kept/').toString().trim().split('\n').filter(Boolean).sort();
   for (const adapter of adapters()) {
     const result = (await start.execute(
       {
@@ -249,16 +262,7 @@ try {
       appendFileSync(fetchHead, `${localHistory}\t\tlocal history\n`);
       history.push(tag, localHistory);
     } else {
-      const registry = createOperationRegistry([...verbs, archive]);
-      const runtime = createWorkCleanupRuntime({
-        deps: {
-          db: app.db,
-          config,
-          jobProcessor: { register: () => {} },
-          sessionManager: { getOperationRegistry: () => registry },
-        },
-        neoPacks: () => [{ finishedWorktreeOwners: async () => [started.ref] }],
-      } as unknown as FamilyOperationContext);
+      finished.push(started.ref);
       const swept = await runtime.execute({}, caller);
       sweepEvidence.reopened = { swept, exists: existsSync(directory) };
       assert(existsSync(directory), JSON.stringify(sweepEvidence));
@@ -296,10 +300,7 @@ try {
     const archived = await archive.execute({ ref: started.ref }, caller).finally(() => {
       if (adapter === codex) renameSync(hiddenSessions, sessionsDir);
     });
-    if (!existsSync(directory)) {
-      for (const object of history)
-        assert.equal(git(source, 'rev-parse', `refs/hyperneo/kept/neo-proof-wo/${object}`).toString().trim(), object);
-    }
+    if (history.length && !existsSync(directory)) assert.deepEqual(pins(), [...history].sort());
     evidence.push({
       adapter: adapter.id,
       directory,
@@ -309,6 +310,20 @@ try {
       wrongProject,
       exists: existsSync(directory),
     });
+    if (history.length && !existsSync(directory)) {
+      const [tag, commit] = history;
+      git(source, 'push', 'origin', ':refs/tags/proof-tag');
+      const tip = git(source, 'commit-tree', 'HEAD^{tree}', '-p', commit, '-m', 'Published tip').toString().trim();
+      git(source, 'push', 'origin', `${tip}:refs/heads/history-proof`);
+      await runtime.execute({}, caller);
+      sweepEvidence.pinsAfterBranchPush = pins();
+      assert.deepEqual(pins(), [tag]);
+
+      git(source, 'push', 'origin', `${tag}:refs/tags/proof-tag`);
+      await runtime.execute({}, caller);
+      sweepEvidence.pinsAfterTagPush = pins();
+      assert.deepEqual(pins(), []);
+    }
   }
   for (const row of evidence) {
     assert.deepEqual(row.worker, { folder: row.directory });
@@ -329,7 +344,7 @@ try {
   }
   assert(existsSync(source));
   console.log(
-    'PASS: removed 2 published Desktop worktrees, preserved local Git history, and kept the folders in 7 protected archive or sweep cases.'
+    'PASS: removed 2 published Desktop worktrees, pruned 2 pins after publication, and kept the folders in 7 protected archive or sweep cases.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
