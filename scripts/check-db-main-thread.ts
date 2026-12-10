@@ -19,6 +19,7 @@ const workers = new Set([
   'lib/neo/packs/coding/review-comment-marks-worker.ts',
   'lib/neo/packs/coding/review-after-worker.ts',
   'lib/neo/packs/coding/review-merge-hold-worker.ts',
+  'lib/neo/packs/coding/review-stall-worker.ts',
   'lib/neo/packs/coding/session-assignments-worker.ts',
   'lib/neo/packs/coding/unowned-claims-worker.ts',
   'lib/neo/packs/coding/work-account-worker.ts',

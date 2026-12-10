@@ -6,9 +6,9 @@ import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
 import type { NeoStepRow } from './sweep.ts';
 import {
-  NEO_TURN_REASONS,
   type NeoTurnEntry,
   type NeoTurnTold,
+  neoTurnReason,
   neoTurnTimes,
   planNeoTurnEscalation,
 } from './turn-list.ts';
@@ -111,7 +111,7 @@ export const neoTurnEffects = (
     chat.post(
       raisedId(cardId),
       cardId,
-      `Neo has not moved "${entry.title}" for a day: ${NEO_TURN_REASONS[entry.reason]}. This card is still waiting on you.`
+      `Neo has not moved "${entry.title}" for a day: ${neoTurnReason(entry)}. This card is still waiting on you.`
     ),
   escalate: (entry, now, toldAt) => {
     const lastTold =
@@ -141,7 +141,7 @@ export const neoTurnEffects = (
       crypto.randomUUID(),
       askId,
       {
-        text: `Neo has not moved "${entry.title}" for a day: ${NEO_TURN_REASONS[entry.reason]}. What should happen to it?${lastTold}`,
+        text: `Neo has not moved "${entry.title}" for a day: ${neoTurnReason(entry)}. What should happen to it?${lastTold}`,
         kind: 'reply',
         options: null,
         multiple: false,
