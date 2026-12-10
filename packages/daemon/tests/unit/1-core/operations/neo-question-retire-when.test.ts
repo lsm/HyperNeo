@@ -171,7 +171,6 @@ function fixture(path = ':memory:') {
       instructions: () => null,
       todos: {
         schema: () => {},
-        statusLine: () => null,
         check: async () => {
           await observe();
           return result;
@@ -223,7 +222,6 @@ test('a matter-only pack cannot retire a standalone question with a missing matt
         instructions: () => null,
         todos: {
           schema: () => {},
-          statusLine: () => null,
           check: async (todo) => ({
             done: !f.store.getMatter(todo.askId),
             evidence: 'The matter was removed.',

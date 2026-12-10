@@ -411,7 +411,6 @@ test('a pack whose wait check fails leaves the human queue out, not the snapshot
       todos: {
         schema: () => {},
         check: async () => null,
-        statusLine: () => null,
         waiting: async () => {
           throw new Error('synthetic waiting failure');
         },
@@ -421,6 +420,50 @@ test('a pack whose wait check fails leaves the human queue out, not the snapshot
   const value = await snapshot(rpc);
   expect(value.todoAsks?.map((entry) => entry.ask.id)).toEqual(['index-0']);
   expect(value).not.toHaveProperty('humanQueue');
+});
+
+test('the overview, its queue and the history show the status a pack gives for a todo', async () => {
+  seed(1);
+  db.getDatabase().exec(`UPDATE neo_todos SET approved_at = 1, state = 'doing', started_at = 1,
+    check_json = '{"pack":"synthetic","kind":"result","params":{}}' WHERE id = 'todo-0'`);
+  service.todoSessions.create('todo-0', { verb: 'start', adapter: 'codex-desktop' });
+  const asked: string[][] = [];
+  const packs = service.installedPacks();
+  spyOn(service, 'installedPacks').mockReturnValue([
+    ...packs,
+    {
+      id: 'synthetic',
+      describe: 'Synthetic',
+      instructions: () => null,
+      todos: {
+        schema: () => {},
+        check: async () => null,
+        waiting: async (todos) => new Set(todos.map((todo) => todo.id)),
+        statusLines: async (todos) => {
+          asked.push(todos.map((todo) => todo.id));
+          return new Map(todos.map((todo) => [todo.id, { status: 'Result due', statusCodes: [] }]));
+        },
+      },
+    },
+  ]);
+  const value = await snapshot(rpc);
+  expect(value.todoAsks?.[0].todos[0].status).toBe('Result due');
+  expect(value.humanQueue?.items).toEqual([
+    expect.objectContaining({ todoId: 'todo-0', waitingOn: 'pack', reason: 'Result due' }),
+  ]);
+  db.getDatabase().exec(`UPDATE neo_matters SET status = 'done', settled_at = 1;
+    UPDATE neo_todos SET state = 'done' WHERE id = 'todo-0'`);
+  const history = await invokeOperation(
+    registry,
+    'neo.matter.history',
+    { before: { updatedAt: 9, id: 'z' } },
+    rpc
+  );
+  expect(history).toMatchObject({
+    kind: 'completed',
+    value: { entries: [{ todos: [{ status: 'Result due' }] }] },
+  });
+  expect(asked).toEqual([['todo-0'], ['todo-0'], ['todo-0']]);
 });
 
 test('unapproved pending work and a tracked session both have an owner in the human queue', async () => {

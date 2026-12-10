@@ -288,7 +288,6 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       check,
       checkStandalone: (condition) => checkFact(null, condition),
       ...coreTodoPolicy,
-      statusLine: () => null,
     },
   };
 }
