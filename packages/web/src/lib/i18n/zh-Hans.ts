@@ -488,7 +488,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.stuck.work_missing': '还没有写清楚要做什么',
   'question.stuck.environment': '负责的会话在机器上遇到了问题',
   'question.stuck.stalled': '负责的会话停了，也没有新会话能接手',
-  'question.stuck.worktree': '负责的会话在文件夹里留下了文件',
+  'question.stuck.worktree': '负责的会话的文件夹里还有没处理完的文件',
   'question.stuck.worker': '负责的会话失败了，或在等答复',
   'question.stuck.check': '结果的检查卡住了',
   'question.stuck.idle_worker': '负责的会话停了，现在没有人在做',
