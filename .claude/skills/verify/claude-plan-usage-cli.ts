@@ -11,7 +11,13 @@ if (args.includes('--version')) {
   console.log('2.1.337 (Claude Code)');
 } else if (args[0] === 'auth') {
   log('auth status');
-  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', orgId: plan.org, email: 'person@example.test' }));
+  console.log(
+    JSON.stringify(
+      process.env.CLAUDE_CODE_OAUTH_TOKEN
+        ? { loggedIn: true, authMethod: 'oauth_token' }
+        : { loggedIn: true, authMethod: 'claude.ai', orgId: plan.org, email: 'person@example.test' }
+    )
+  );
 } else if (args.includes('stream-json')) {
   for await (const line of createInterface({ input: process.stdin })) {
     const message = JSON.parse(line);

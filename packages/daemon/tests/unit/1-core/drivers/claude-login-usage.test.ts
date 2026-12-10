@@ -6,6 +6,7 @@ import {
   createClaudeLoginUsage,
   readDesktopOrganization,
 } from '../../../../src/lib/drivers/claude-login-usage.ts';
+import { discoverCredentials } from '../../../../src/lib/credential-discovery.ts';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
@@ -121,6 +122,70 @@ describe('createClaudeLoginUsage', () => {
     state.now += 1;
     expect((await read())['claude-code'].checkedAt).toBe(301_000);
     expect(state.asked).toBe(2);
+  });
+});
+
+describe('createClaudeLoginUsage beside credential discovery', () => {
+  const KEYS = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'] as const;
+  const original = KEYS.map((key) => [key, process.env[key]] as const);
+  let claudeDir: string;
+  beforeEach(() => {
+    claudeDir = mkdtempSync(join(tmpdir(), 'claude-login-'));
+    for (const key of KEYS) delete process.env[key];
+  });
+  afterEach(() => {
+    rmSync(claudeDir, { recursive: true, force: true });
+    for (const [key, value] of original) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const stored = JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-stored' } });
+  const cli = (env: NodeJS.ProcessEnv) =>
+    env.CLAUDE_CODE_OAUTH_TOKEN ? { loggedIn: true, authMethod: 'oauth_token' } : login;
+  const readings = async () => {
+    const tokens: unknown[] = [];
+    const { deps } = fixture({
+      login: async (env: NodeJS.ProcessEnv) => cli(env),
+      usage: async (env: NodeJS.ProcessEnv) => {
+        tokens.push(env.CLAUDE_CODE_OAUTH_TOKEN);
+        return limits({ five_hour: five, seven_day: week });
+      },
+    });
+    return { usage: await createClaudeLoginUsage(deps)(), tokens };
+  };
+
+  test.each([
+    [
+      'the credentials file',
+      () => {
+        writeFileSync(join(claudeDir, '.credentials.json'), stored);
+        discoverCredentials(claudeDir, { platformName: 'linux' });
+      },
+    ],
+    [
+      'the keychain',
+      () =>
+        discoverCredentials(claudeDir, { platformName: 'darwin', keychainReader: () => stored }),
+    ],
+  ])('reads the CLI login after the daemon copied its token from %s', async (_name, discover) => {
+    discover();
+    expect(process.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('synthetic-stored');
+    const { usage, tokens } = await readings();
+    expect(usage['claude-code']).toMatchObject(known);
+    expect(usage['claude-desktop']).toMatchObject(known);
+    expect(tokens).toEqual([undefined]);
+    expect(process.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('synthetic-stored');
+  });
+
+  test('leaves a login that is only a token unknown', async () => {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'synthetic-given';
+    writeFileSync(join(claudeDir, '.credentials.json'), stored);
+    discoverCredentials(claudeDir, { platformName: 'linux' });
+    const { usage, tokens } = await readings();
+    for (const driver of ['claude-code', 'claude-desktop'])
+      expect(usage[driver]).toMatchObject({ fiveHour: 'unknown', weekly: 'unknown' });
+    expect(tokens).toEqual([]);
   });
 });
 

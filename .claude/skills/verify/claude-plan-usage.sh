@@ -32,13 +32,15 @@ prepare() {
   mkdir -p "$RUN/$1/home" "$RUN/$1/data"
   echo "{\"org\":\"org-$1\",\"rateLimits\":$2}" > "$RUN/$1/home/claude-plan.json"
   desktop_session "$1" "org-$1"
+  mkdir "$RUN/$1/home/.claude"
+  echo '{"claudeAiOauth":{"accessToken":"synthetic-stored-token"}}' > "$RUN/$1/home/.claude/.credentials.json"
 }
 WEEK='"seven_day":{"utilization":17,"resets_at":"2030-01-08T00:00:00Z"}'
 prepare a "{\"five_hour\":null,$WEEK}"
 prepare b "{\"five_hour\":{\"utilization\":72,\"resets_at\":\"2030-01-01T05:00:00Z\"},$WEEK}"
 start() {
   env -i HOME="$RUN/$1/home" PATH="$RUN_PATH" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test \
-    HYPERNEO_DATA_DIR="$RUN/$1/data" \
+    HYPERNEO_TEST_USE_HUMAN_LOGIN=1 HYPERNEO_DATA_DIR="$RUN/$1/data" \
     bun run packages/cli/main.ts --port "$2" --host 127.0.0.1 --db-path "$RUN/$1/data/daemon.db" \
     < /dev/null > "$RUN/$1/daemon.log" 2>&1 &
   PIDS+=($!)
