@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
-import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
+import {
+  type DaemonInternalEventMap,
+  InternalEventBus,
+} from '../../../../src/lib/internal-event-bus.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb } from '../../../helpers/database.ts';
@@ -8,15 +11,17 @@ import { createTestDb } from '../../../helpers/database.ts';
 const hour = 3_600_000;
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
+let events: InternalEventBus<DaemonInternalEventMap>;
 let clock: number;
 let now: ReturnType<typeof spyOn>;
 beforeEach(async () => {
   db = await createTestDb();
+  events = new InternalEventBus<DaemonInternalEventMap>();
   service = createNeoService(
     db,
     {} as SessionManager,
     { event: mock(() => {}) } as unknown as MessageHub,
-    new InternalEventBus()
+    events
   );
   spyOn(service.todoRunner, 'refresh').mockResolvedValue(undefined);
   spyOn(service.sessionWatcher, 'watchSessions').mockResolvedValue(undefined);
@@ -97,6 +102,11 @@ test('the round owns stalls in a busy ask and hands the four-hour repeat to a cl
   expect(stallRounds()).toHaveLength(1);
   expect(stallRounds()[0]).toContain('Todo "stuck" (stuck) is still stalled (told 0 times');
   expect(stallRounds()[0]).not.toContain('Todo "busy"');
+  for (const status of ['processing', 'idle'])
+    await events.publish('session.updated', {
+      sessionId: 'neo',
+      processingState: { status } as never,
+    });
 
   clock += 4 * hour - 1;
   await service.refreshDriverWork();
