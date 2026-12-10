@@ -129,13 +129,11 @@ describe('materializeMailboxFailuresForSession', () => {
 
   test('tells Neo nothing when closing its helper cancels the brief the daemon sent it', async () => {
     bindGateway(mailbox.db, new DbGateway(':memory:', mailbox.db));
-    await sendNeoChildBrief(mailbox.jobQueue, SESSION_ID, 'neo:root', 'brief-1', 'Handle these');
+    await sendNeoChildBrief(mailbox.jobQueue, SESSION_ID, 'brief-1', 'Handle these');
     const db = {
       getDatabase: () => mailbox.db,
       getJobQueueRepo: () => mailbox.jobQueue,
       getSDKMessageRepo: () => mailbox.sdkMessageRepo,
-      saveUserMessage: async (sessionId: string, message: never, status: string, origin?: string) =>
-        mailbox.sdkMessageRepo.saveUserMessage(sessionId, message, status, origin),
     } as unknown as Database;
 
     await materializeMailboxFailuresForSession(SESSION_ID, {

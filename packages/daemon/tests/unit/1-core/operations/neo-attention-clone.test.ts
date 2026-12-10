@@ -5,7 +5,6 @@ import {
   NEO_CLONE_LIMIT,
 } from '../../../../src/lib/neo/attention/clone.ts';
 import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
-import { renderAddress } from '../../../../src/lib/mailbox/address.ts';
 import { admitCreateSessionConfig } from '../../../../src/lib/session/create-session-config.ts';
 import type { CreateSessionParams } from '../../../../src/lib/session/session-lifecycle.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -141,7 +140,7 @@ describe('createNeoAttentionClone', () => {
     expect(briefs()).toEqual([
       {
         sessionId: params.sessionId,
-        origin: renderAddress({ kind: 'session', sessionId: neo.id }),
+        origin: 'system',
         text: expect.stringMatching(/You are a clone of Neo[\s\S]*still stalled/),
       },
     ]);
