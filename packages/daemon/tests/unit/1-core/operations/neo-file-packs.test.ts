@@ -1,3 +1,4 @@
+import { MODEL_ROUTING_PACK_BRIEF } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { DELEGATION_PACK_BRIEF } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { COMPUTER_USE_PACK_BRIEF } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 import { VOICE_PACK_BRIEF } from '../../../../src/lib/neo/packs/voice/pack.ts';
@@ -173,6 +174,7 @@ describe('neoSettingsPackBriefs', () => {
       },
       DELEGATION_PACK_BRIEF,
       VOICE_PACK_BRIEF,
+      MODEL_ROUTING_PACK_BRIEF,
       COMPUTER_USE_PACK_BRIEF,
     ]);
     adoptNeoFilePacks(
@@ -192,6 +194,7 @@ describe('neoSettingsPackBriefs', () => {
       'coding',
       'delegation',
       'voice',
+      'model-routing',
       'computer-use',
     ]);
     expect(neoSettingsPackBriefs({ packs: [] }).map((brief) => brief.id)).toEqual([
