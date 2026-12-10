@@ -27,9 +27,10 @@ The `retire` field lists compacted current helpers.
 
 ## Opening a worker turns Remote Control on
 
-A new linked publication or source card requests activation in the background.
-The [link warmup journey](claude-desktop-link-warmup.md) checks that both writes
-finish before activation. A source read shows the last state without a bridge URL.
+A new linked publication or source card leaves Remote Control as it is, so a
+finished worker nobody opened can be archived. The
+[links stay off journey](claude-desktop-links-stay-off.md) checks this. A source
+read shows the last state without a bridge URL.
 
 Each Desktop Open click calls `neo.session.follow`, which checks the worker on
 its owner daemon. A browser reserves one blank tab and opens the returned URL

@@ -608,13 +608,13 @@ jobs:
           name: desktop-wake-recovery
           path: ${{ runner.temp }}/desktop-wake-recovery
 
-      - name: Verify background Remote Control for new Neo session links
+      - name: Verify new Neo session links leave Remote Control off
         if: matrix.shard == 'shared'
         run: |
-          evidence="$RUNNER_TEMP/desktop-link-warmup"
+          evidence="$RUNNER_TEMP/desktop-links-stay-off"
           status=0
           TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
-            .claude/skills/verify/claude-desktop-link-warmup.ts || status=$?
+            .claude/skills/verify/claude-desktop-links-stay-off.ts || status=$?
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 

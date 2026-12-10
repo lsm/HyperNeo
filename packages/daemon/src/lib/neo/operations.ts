@@ -1227,8 +1227,7 @@ export function createNeoOperations(
       (messageId) => {
         const conversationId = service.repo.conversationId();
         return conversationId ? service.asks.read('find', conversationId, messageId) : null;
-      },
-      (source) => service.warmLinkedSession(source)
+      }
     ),
     defineOperation({
       name: 'neo.open',

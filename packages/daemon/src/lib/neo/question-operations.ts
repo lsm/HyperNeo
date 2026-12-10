@@ -185,7 +185,6 @@ export function createNeoWorkerQuestionWriter(
   stored: (question: NeoQuestion) => void = () => {},
   cause?: string,
   answerInApp = false,
-  linkCreated: (source: NeoQuestionSource) => void = () => {},
   turnStage?: TurnQuestionStage,
   snapshot?: NeoQuestionActionSnapshot
 ) {
@@ -321,7 +320,6 @@ export function createNeoWorkerQuestionWriter(
           stored(card);
           return card;
         });
-        if (question?.id === id && question.sourceSession) linkCreated(question.sourceSession);
         return question
           ? { ok: true as const, question }
           : { ok: false as const, reason: rejection };
@@ -1081,8 +1079,7 @@ export function createNeoQuestionOperations(
     isNeoButtonOnlyCard(question, store),
   readReply: (
     messageId: string
-  ) => NeoConversationAsk | null | Promise<NeoConversationAsk | null> = () => null,
-  linkCreated: (source: NeoQuestionSource) => void = () => {}
+  ) => NeoConversationAsk | null | Promise<NeoConversationAsk | null> = () => null
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
@@ -1382,7 +1379,6 @@ export function createNeoQuestionOperations(
             : openHumanCard(store, id, input.standalone ?? plan.ask!.id, draft, Date.now());
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
-        if (question?.sourceSession) linkCreated(question.sourceSession);
         return question
           ? {
               ok: true,
