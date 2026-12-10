@@ -26,7 +26,7 @@ const adapter = createAntigravityDesktopDiscovery(
   { homeDir: home, available: () => antigravityDesktopControlAvailable(home) }
 );
 const context: WorkCallContext = { caller: { source: 'rpc' }, from: 'chat' };
-const endpoint = readAntigravityDesktopEndpoint(home);
+const endpoint = await readAntigravityDesktopEndpoint(home);
 assert(endpoint, 'Open Antigravity Desktop first.');
 type Summaries = { trajectorySummaries: Record<string, { annotations?: Record<string, unknown> }> };
 const raw = <T>() => ({ safeParse: (data: unknown) => ({ success: true, data: data as T }) }) as never;
