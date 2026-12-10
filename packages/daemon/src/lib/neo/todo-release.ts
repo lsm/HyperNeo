@@ -5,7 +5,9 @@ import {
   checksArchiveInput,
   NEO_TODO_RELEASE_PRINCIPAL,
 } from './session-archive-operation.ts';
+import { NEO_CLEAN_FOLDER_STEPS } from './todo-completion.ts';
 import {
+  WORKER_FOLDER_DIRTY,
   WORKTREE_IN_USE,
   WORKTREE_REFERENCED,
   WORKTREE_UNVERIFIED,
@@ -33,6 +35,7 @@ export type WorkerCompact = (
 ) => Pick<WorkAdapter, 'compact' | 'cacheUntil'> | undefined;
 type ReuseDecision = ReturnType<typeof followSessionReuse>;
 type Wake = (row: FinishedWorker, reason: string) => Promise<void>;
+type AskWorker = (row: FinishedWorker, message: string) => Promise<void>;
 type KeptWorker = {
   ref: WorkRef;
   decision: ReuseDecision;
@@ -64,7 +67,9 @@ type Kept = {
 type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
 type Pending = {
   pending: string;
+  archivedInApp?: true;
   code:
+    | typeof WORKER_FOLDER_DIRTY
     | 'archive_refused'
     | 'archive_not_delivered'
     | 'input_unverified'
@@ -78,6 +83,7 @@ type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_RETRY_WAIT_MS = 10 * 60_000;
+const PENDING_NOTICE_MS = 24 * 60 * 60 * 1000;
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -104,6 +110,26 @@ export function planReleaseRetry(
   const retryAt = at + Math.min(failingFor, MAX_RETRY_WAIT_MS);
   return now < retryAt ? { reason: { waiting: retryAt } } : { value: ref };
 }
+
+export function planPendingNotice(
+  pending: { code: string; since: number; at: number },
+  told: { notified: boolean; leftoversTold: boolean }
+): 'leftovers' | 'delay' | null {
+  if (pending.code === WORKER_FOLDER_DIRTY) return told.leftoversTold ? null : 'leftovers';
+  return !told.notified && pending.at - pending.since >= PENDING_NOTICE_MS ? 'delay' : null;
+}
+
+const pendingNoticeText = (notice: 'leftovers' | 'delay', outcome: Pending) =>
+  notice === 'delay'
+    ? `has been pending release for 24 hours: ${outcome.pending}`
+    : `cannot be archived yet (${outcome.pending}). ${
+        outcome.archivedInApp
+          ? 'Its session is already archived in its own app, so nobody was asked to clean the folder: decide with the human whether to save or delete the files'
+          : 'The daemon asks the worker to clean the folder and archives it once it is clean; step in only if the worker cannot settle the files'
+      }`;
+
+const cleanFolderRequest = (pending: string) =>
+  `Your work is finished, but your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} The daemon archives the session by itself once nothing is uncommitted, untracked or ignored; do not report that it is clean.`;
 
 const keptWorktree = (released: unknown) =>
   (released as { value?: { worktree?: { directory?: string; reason?: string } } })?.value?.worktree;
@@ -196,7 +222,9 @@ async function readWorkerReleaseStatus(
   ref: WorkRef,
   row: FinishedWorker,
   invoke: Invoke
-): Promise<{ value: { ref: WorkRef; folder?: string } } | { reason: Kept | Pending }> {
+): Promise<
+  { value: { ref: WorkRef; folder?: string; archived: boolean } } | { reason: Kept | Pending }
+> {
   const since = checksArchiveInput(ref) ? row.finishedAt : undefined;
   const outcome = await invoke(
     daemon,
@@ -216,7 +244,13 @@ async function readWorkerReleaseStatus(
       ? { reason: { kept: 'human_input' } }
       : { reason: { code: 'input_unverified', pending: refused.detail } };
   const directory = status?.ok ? status.value.execution?.directory : undefined;
-  return { value: { ref, folder: directory && existsSync(directory) ? directory : undefined } };
+  return {
+    value: {
+      ref,
+      folder: directory && existsSync(directory) ? directory : undefined,
+      archived: status?.ok === true && status.value.archived === true,
+    },
+  };
 }
 
 export function readNeoTodoArchive(
@@ -245,8 +279,8 @@ export function readNeoTodoArchive(
               ? 'worktree_unverified'
               : result?.reason === 'not_delivered'
                 ? 'archive_not_delivered'
-                : result?.reason === 'input_unverified'
-                  ? 'input_unverified'
+                : result?.reason === 'input_unverified' || result?.reason === WORKER_FOLDER_DIRTY
+                  ? result.reason
                   : 'archive_refused',
           pending:
             [result?.reason, result?.detail, kept, result?.value?.worktree?.directory]
@@ -262,6 +296,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   .pipe(planReleaseRetry, ['release', 'row', 'now'], 'result:release')
   .pipe(readWorkerReleaseStatus, ['release', 'row', 'invoke'], 'result:release')
   .pipe((checked: { ref: WorkRef; folder?: string }) => checked.folder, 'release', 'folder')
+  .pipe((checked: { archived: boolean }) => checked.archived, 'release', 'archivedInApp')
   .pipe((checked: { ref: WorkRef }) => ({ value: checked.ref }), 'release', 'result:release')
   .pipe(
     async (
@@ -310,7 +345,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     'result:release'
   )
   .pipe(
-    async ({ ref, searchedAt }: Searched, invoke: Invoke) => {
+    async ({ ref, searchedAt }: Searched, invoke: Invoke, archivedInApp: boolean) => {
       const outcome = await invoke(daemon, 'neo.session.archive', { ref });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
@@ -319,9 +354,11 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
         return { reason: kept };
       }
       const archived = readNeoTodoArchive(outcome);
-      return 'reason' in archived ? { reason: { ...archived.reason, searchedAt } } : archived;
+      return 'reason' in archived
+        ? { reason: { ...archived.reason, searchedAt, ...(archivedInApp && { archivedInApp }) } }
+        : archived;
     },
-    ['release', 'invoke'],
+    ['release', 'invoke', 'archivedInApp'],
     'result:release'
   )
   .pipe(
@@ -364,13 +401,18 @@ export async function releaseNeoTodoWorkers(
   warn: (message: string, error: unknown) => void,
   now = Date.now(),
   wake?: Wake,
-  workerCompact?: WorkerCompact
+  workerCompact?: WorkerCompact,
+  askWorker?: AskWorker
 ): Promise<void> {
   const rows = await sessions.read('finishedWorkers', now - RELEASE_WINDOW_MS);
   const notified = new Set(
     rows.filter((row) => row.pending?.notified).map((row) => neoWorkerKey(row.ref))
   );
+  const leftoversTold = new Set(
+    rows.filter((row) => row.pending?.leftoversTold).map((row) => neoWorkerKey(row.ref))
+  );
   for (const row of rows) {
+    const worker = neoWorkerKey(row.ref);
     try {
       const outcome = await releaseWorker(row, invoke, sessions, workerCompact, now, wake).catch(
         (error: unknown): Pending => ({
@@ -390,22 +432,28 @@ export async function releaseNeoTodoWorkers(
           at: now,
           searchedAt: outcome.searchedAt,
           notified: row.pending?.notified ?? false,
+          leftoversTold: leftoversTold.has(worker),
         };
         if (row.pending?.code !== pending.code)
           warn(`Finished todo ${row.todoId} worker archive pending`, pending.reason);
         await sessions.write('recordReleasePending', row.todoId, pending, row.releaseScope);
-        if (
-          wake &&
-          !notified.has(neoWorkerKey(row.ref)) &&
-          now - pending.since >= 24 * 60 * 60 * 1000
-        ) {
+        const notice = planPendingNotice(pending, {
+          notified: notified.has(worker),
+          leftoversTold: pending.leftoversTold,
+        });
+        if (wake && notice) {
           try {
-            await wake(row, `has been pending release for 24 hours: ${pending.reason}`);
-            notified.add(neoWorkerKey(row.ref));
+            await wake(row, pendingNoticeText(notice, outcome));
+            notified.add(worker);
+            if (notice === 'leftovers') {
+              if (!outcome.archivedInApp)
+                await askWorker?.(row, cleanFolderRequest(pending.reason));
+              leftoversTold.add(worker);
+            }
             await sessions.write(
               'recordReleasePending',
               row.todoId,
-              { ...pending, notified: true },
+              { ...pending, notified: true, leftoversTold: leftoversTold.has(worker) },
               row.releaseScope
             );
           } catch (error) {

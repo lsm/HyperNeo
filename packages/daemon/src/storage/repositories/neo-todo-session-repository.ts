@@ -847,6 +847,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       at?: number;
       searchedAt?: number;
       notified: boolean;
+      leftoversTold?: boolean;
     } | null;
   }[] {
     const bound = (key: string) =>
@@ -1051,6 +1052,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       at: number;
       searchedAt?: number;
       notified: boolean;
+      leftoversTold: boolean;
     },
     scope: string | null = null
   ): void {

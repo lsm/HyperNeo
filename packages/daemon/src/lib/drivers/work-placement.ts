@@ -131,8 +131,11 @@ export const worktreeKeepMarker = (reason: string) =>
   (WORKTREE_UNSAVED as readonly string[]).includes(reason) ||
   reason === WORKTREE_SUBMODULES ||
   reason === WORKTREE_MARKED;
+export const WORKER_FOLDER_DIRTY = 'worker_folder_dirty';
 export const worktreeKeptUnsaved = (reason: string) =>
-  worktreeKeepMarker(reason) || reason.startsWith(WORKTREE_UNVERIFIED);
+  worktreeKeepMarker(reason) ||
+  reason.startsWith(WORKTREE_UNVERIFIED) ||
+  reason.startsWith(`${WORKER_FOLDER_DIRTY}: `);
 
 export const WORKTREE_IN_USE =
   'A running process is inside the worktree, or the process check failed; kept.';

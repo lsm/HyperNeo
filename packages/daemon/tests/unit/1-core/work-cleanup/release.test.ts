@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { worktreeKeptUnsaved } from '../../../../src/lib/drivers/work-placement.ts';
 import { releaseWorkCleanup } from '../../../../src/lib/work-cleanup/release.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'cleanup-release-'));
@@ -48,5 +49,24 @@ describe('releaseWorkCleanup', () => {
       )
     ).toEqual({ keep: 'live' });
     expect(archives).toBe(0);
+  });
+
+  test('a dirty folder is kept with its file list and counts as unsaved work', async () => {
+    const recorded: string[] = [];
+    const result = await releaseWorkCleanup(
+      root,
+      ['todo'],
+      async () => true,
+      async () => ({
+        kind: 'completed',
+        value: { ok: false, reason: 'worker_folder_dirty', detail: '1 file left: draft.txt' },
+      }),
+      async (id) => {
+        recorded.push(id);
+      }
+    );
+    expect(result).toEqual({ keep: 'worker_folder_dirty: 1 file left: draft.txt' });
+    expect(result !== true && worktreeKeptUnsaved(result.keep)).toBe(true);
+    expect(recorded).toEqual([]);
   });
 });
