@@ -264,6 +264,7 @@ import {
   codingSmokeWrites,
 } from '../../lib/neo/packs/coding/smoke-admission-db.ts';
 import { sessionScheduleCreateWrites } from '../repositories/session-schedule-create-write.ts';
+import { neoHumanInputReads } from '../repositories/neo-human-input-worker.ts';
 import { workflowRunPinWrites } from '../repositories/workflow-run-pin-write.ts';
 import { agentReminderDeleteWrites } from '../repositories/agent-reminder-delete-write.ts';
 import { refreshTableStatistics } from '../repositories/table-statistics-worker.ts';
@@ -522,6 +523,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingSmokeWrites,
     sessionScheduleCreateWrites,
     workflowRunPinWrites,
+    neoHumanInputReads,
     agentReminderDeleteWrites,
     workflowDeleteWrites,
     taskSchedulePauseWrites,
@@ -545,6 +547,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     browserJoinWrites,
     connectedDeviceReads,
     pairingStateReads,
+    neoIntakeLookupReads,
     humanDeviceResetWrites,
     humanDeviceResetReads,
     workspaceHistoryRemoveWrites,
@@ -569,6 +572,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     writeUsageChunk,
   ].map((op) => [op.name, op])
 );
+import { neoIntakeLookupReads } from '../repositories/neo-intake-lookup-worker.ts';
 import { workCleanupReads, workCleanupWrites } from '../repositories/work-cleanup-worker.ts';
 import {
   readUsageCursors,

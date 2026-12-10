@@ -1129,7 +1129,8 @@ export function createNeoTodoOperations(
         const refused = admitNeoTodoHold(
           input,
           neoTodoHolder(caller),
-          input.humanMessage !== undefined && inputs.input(caller, input.humanMessage) !== null
+          input.humanMessage !== undefined &&
+            (await inputs.input(caller, input.humanMessage)) !== null
         );
         if (refused) return fail(refused);
         return { value: { todoId: input.todoId, hold: input.reason } };
