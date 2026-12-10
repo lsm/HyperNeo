@@ -61,7 +61,7 @@ starts with zero prior tells. After two tells and a day with no progress, the
 matter's open card is posted into the human's chat once, naming the stall, and
 no second card opens. The helper reads that post through the authenticated
 `neo.publication.read` RPC the chat uses. Once the human has answered every open
-card and the stall remains, one human card shows when Neo was last told.
+card and the stall remains, one human card names the stall and offers one button.
 
 The upgrade fixture seeds a level-less worker note with its original receipt.
 Human intake preserves the exact human text, and an already-enqueued wake
