@@ -1581,6 +1581,26 @@ describe('card reply inside the card', () => {
     expect(scroll.mock.contexts[0]).toBe(container.querySelector('[data-message-ref="p1"]'));
   });
 
+  it('asks in the language of the screen when the closed card has text codes', () => {
+    const closed = question({
+      state: 'answered',
+      answer: 'Send',
+      textCodes: [
+        { code: 'question.overdueMessage', params: { title: 'Cache' } },
+        { code: 'question.overdueNeo', params: {} },
+      ],
+    });
+    const { container } = show(
+      [ask()],
+      [reply('p1', 1)],
+      [],
+      new Map([['ask-card', card([closed])]])
+    );
+    expect(container.querySelector('[data-card-reply-line]')?.firstChild?.textContent).toBe(
+      'Asked: Neo has not followed up on "Cache" for a day; let Neo take it up now'
+    );
+  });
+
   it('shows only the title while the card is unread, once per question', () => {
     const { container } = show(
       [ask()],

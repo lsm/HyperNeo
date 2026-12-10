@@ -147,6 +147,43 @@ describe('Work search input and retry', () => {
     }
   );
 
+  it('reads a closed system card from search in the language of the screen', async () => {
+    locale.value = 'zh-Hans';
+    const question = {
+      id: 'overdue',
+      text: 'Neo has not followed up on "Cache" for a day; let Neo take it up now',
+      textCodes: [
+        { code: 'question.overdueMessage', params: { title: 'Cache' } },
+        { code: 'question.overdueNeo', params: {} },
+      ],
+      kind: 'choice',
+      state: 'answered',
+      options: ['Let Neo handle it now'],
+      optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
+      answer: ['Let Neo handle it now'],
+    };
+    const request = vi.fn(async (_method: string, params: { name: string }) => {
+      if (params.name === 'neo.matter.search')
+        return {
+          ok: true,
+          results: [{ questionId: question.id, snippet: 'Cache match' }],
+          nextCursor: null,
+        };
+      if (params.name === 'neo.question.get') return { ok: true, question };
+      return { schedules: [] };
+    });
+    vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    mount(true, true);
+    fireEvent.click(screen.getByRole('button', { name: '搜索工作', exact: true }));
+    fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'Cache' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cache match' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('让 Neo 现在处理')).toBeTruthy();
+    expect(
+      await within(dialog).findByText('你说的“Cache”，Neo 一天了还没有跟进；可以让 Neo 现在处理')
+    ).toBeTruthy();
+  });
+
   it.each(['to do', 'ok?'])(
     'keeps short local query %s usable without a false server error',
     async (query) => {

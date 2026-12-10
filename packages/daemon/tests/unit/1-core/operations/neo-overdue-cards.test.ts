@@ -289,7 +289,7 @@ describe('the one-day cards', () => {
     });
   });
 
-  test('an answered card outside any matter is still read with its button code', async () => {
+  test('an answered card outside any matter is still read with its question and button codes', async () => {
     open(message);
     await answer(MESSAGE_CARD, NEO);
     const read = await invokeOperation(
@@ -302,6 +302,10 @@ describe('the one-day cards', () => {
       value: {
         question: {
           answer: [NEO],
+          textCodes: [
+            { code: 'question.overdueMessage', params: { title: message.title } },
+            { code: 'question.overdueNeo', params: {} },
+          ],
           optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
         },
       },
