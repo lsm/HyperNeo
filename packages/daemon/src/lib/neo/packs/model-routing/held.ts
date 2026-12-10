@@ -45,7 +45,13 @@ export function onLineHeld(input: {
 }
 
 const lineName = (line: NeoLine) =>
-  [line.provider, line.model, line.harness && `via ${line.harness}`, line.effort]
+  [
+    line.provider,
+    line.model,
+    line.harness && `via ${line.harness}`,
+    line.effort,
+    line.daemon && `on ${line.daemon}`,
+  ]
     .filter(Boolean)
     .join(' ');
 

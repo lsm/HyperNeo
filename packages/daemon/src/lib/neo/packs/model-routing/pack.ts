@@ -1,8 +1,12 @@
+import { neoToolDescription } from '@hyperneo/prompts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { type RateLimitHoldReason } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
+import { defineOperation } from '../../../operations/registry.ts';
 import { readProviderUsage } from '../../../rpc-handlers/family-operations/settings.ts';
 import type { NeoAttentionEvent } from '../../attention/decide.ts';
 import type {
@@ -19,6 +23,7 @@ import {
   type Availability,
   type LineHold,
   type LineRule,
+  loginOf,
   type RankInput,
   type Route,
   names,
@@ -27,6 +32,7 @@ import {
   type UsageReading,
   USAGE_STALE_MS,
   usageCurrent,
+  usesProviderLogin,
 } from './rank.ts';
 
 const PACK = 'model-routing';
@@ -72,11 +78,69 @@ export const MODEL_ROUTING_PACK_BRIEF: NeoPackBrief = {
 export interface ModelRoutingDeps {
   database: () => Database;
   provider: (providerId: string) => Provider | undefined;
+  workAdapters?: (daemon?: string) => Promise<unknown>;
   now?: () => number;
   readDeadlineMs?: number;
 }
 
 const READ_DEADLINE_MS = 3_000;
+const ADAPTERS_DEADLINE_MS = 20_000;
+
+const Line = z.object({
+  harness: z.string().min(1),
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  effort: z.string().min(1).optional(),
+  daemon: z.string().min(1).optional(),
+});
+const RankLinesInput = z.object({
+  kind: z.string().min(1),
+  lines: z
+    .array(Line)
+    .min(1)
+    .meta({
+      examples: [[{ harness: 'claude-desktop', provider: 'anthropic', model: 'claude-opus-5-5' }]],
+    }),
+  repo: z.string().min(1).optional(),
+  projectId: z.string().min(1).optional(),
+});
+const Places = z
+  .array(z.object({ line: Line.partial({ harness: true }), reason: z.string().optional() }))
+  .readonly();
+const RankLinesResult = z.union([
+  z.object({ ranked: Places, skipped: Places, exhausted: z.boolean() }),
+  z.object({ ok: z.literal(false), reason: z.string() }),
+]);
+
+type Adapters = Extract<z.infer<typeof WorkAdaptersResultSchema>, { ok: true }>['value'];
+
+function driverAccess(line: NeoLine, adapters: Adapters | null, readAt: number) {
+  const adapter = adapters?.find((entry) => entry.id === (line.harness ?? 'hyperneo'));
+  const health = adapter?.health;
+  const availability: Availability = !adapters
+    ? 'availability unknown'
+    : !adapter
+      ? 'not configured'
+      : health && health.status !== 'ok'
+        ? `driver ${health.status}: ${health.reason}`
+        : 'ready';
+  const usage = adapter?.usage;
+  if (!usage) return { availability };
+  const windows = [
+    { label: '5 hours', window: usage.fiveHour },
+    { label: '7 days', window: usage.weekly },
+  ].flatMap(({ label, window }) =>
+    window === 'unknown'
+      ? []
+      : [{ label, used: window.usedPercent, limit: 100, resetAt: window.resetAt }]
+  );
+  const reading: UsageReading = {
+    readAt,
+    result: { supported: true, provider: line.provider, windows },
+    note: usage.reason,
+  };
+  return { availability, reading };
+}
 
 function within<T>(promise: Promise<T>, ms: number, expired: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -271,17 +335,60 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       )
     );
 
-  const rank = (superpipe({})('model-routing.rank-lines') as PipelineAPI)
-    .input(['kind', 'candidates', 'scope'])
+  const readAdapters = async (daemon: string | undefined) => {
+    const reply = await within(
+      Promise.resolve(deps.workAdapters?.(daemon)).catch(() => null),
+      deps.readDeadlineMs ?? ADAPTERS_DEADLINE_MS,
+      null
+    );
+    const parsed = WorkAdaptersResultSchema.safeParse(reply).data;
+    return parsed?.ok ? parsed.value : null;
+  };
+
+  const readDrivers = async (candidates: readonly NeoLine[]) => {
+    const lines = candidates.filter((line) => !usesProviderLogin(line));
+    const machines = new Map(
+      [...new Set(lines.map((line) => line.daemon))].map(
+        (daemon) => [daemon, readAdapters(daemon)] as const
+      )
+    );
+    return Promise.all(
+      lines.map(async (line) => ({
+        login: loginOf(line),
+        ...driverAccess(line, await machines.get(line.daemon)!, now()),
+      }))
+    );
+  };
+  type Drivers = Awaited<ReturnType<typeof readDrivers>>;
+
+  const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
+    .input(['kind', 'candidates', 'scope', 'byRoom'])
     .pipe(() => readPrefs(deps.database()), 'kind', 'prefs')
     .pipe(() => readHolds(deps.database()), 'kind', 'holds')
-    .pipe(readAccesses, 'candidates', 'access')
-    .pipe(readUsage, ['candidates', 'access'], 'usage')
     .pipe(
-      (access: Record<string, Access>) =>
-        Object.fromEntries(Object.entries(access).map(([id, entry]) => [id, entry.availability])),
-      'access',
+      (candidates: readonly NeoLine[]) => candidates.filter(usesProviderLogin),
+      'candidates',
+      'own'
+    )
+    .pipe(readAccesses, 'own', 'access')
+    .pipe(readUsage, ['own', 'access'], 'providerUsage')
+    .pipe(readDrivers, 'candidates', 'drivers')
+    .pipe(
+      (access: Record<string, Access>, drivers: Drivers) =>
+        Object.fromEntries([
+          ...Object.entries(access).map(([id, entry]) => [id, entry.availability]),
+          ...drivers.map((driver) => [driver.login, driver.availability]),
+        ]),
+      ['access', 'drivers'],
       'availability'
+    )
+    .pipe(
+      (providerUsage: RankInput['usage'], drivers: Drivers): RankInput['usage'] => ({
+        ...providerUsage,
+        ...Object.fromEntries(drivers.map((driver) => [driver.login, driver.reading])),
+      }),
+      ['providerUsage', 'drivers'],
+      'usage'
     )
     .pipe(() => now(), 'kind', 'now')
     .pipe(
@@ -293,7 +400,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         holds: LineHold[],
         usage: RankInput['usage'],
         available: RankInput['availability'],
-        at: number
+        at: number,
+        byRoom: boolean
       ) =>
         rankLines({
           kind,
@@ -304,14 +412,16 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           usage,
           availability: available,
           now: at,
+          byRoom,
         }),
-      ['kind', 'candidates', 'scope', 'prefs', 'holds', 'usage', 'availability', 'now'],
+      ['kind', 'candidates', 'scope', 'prefs', 'holds', 'usage', 'availability', 'now', 'byRoom'],
       'ranking'
     )
     .endAsync('ranking') as (
     kind: string,
     candidates: readonly NeoLine[],
-    scope: NeoLineScope
+    scope: NeoLineScope,
+    byRoom: boolean
   ) => Promise<NeoLineRanking>;
 
   const scan = (superpipe({})('model-routing.line-held') as PipelineAPI)
@@ -328,7 +438,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
             const route = routeFor(routes, kind, scope);
             const others = (route?.lines ?? []).filter((line) => !names(line, entry.hold.line));
             const key = JSON.stringify([kind, scope, entry.hold.line]);
-            if (!rankings.has(key)) rankings.set(key, rank(kind, others, scope));
+            if (!rankings.has(key)) rankings.set(key, rank(kind, others, scope, true));
             const ranking = await rankings.get(key)!;
             return {
               ...entry,
@@ -398,7 +508,17 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   return {
     ...MODEL_ROUTING_PACK_BRIEF,
     preferences,
-    rankLines: rank,
+    rankLines: (kind, candidates, scope) => rank(kind, candidates, scope, false),
+    operations: [
+      defineOperation({
+        name: 'neo.model.rank',
+        description: neoToolDescription('neo.model.rank'),
+        inputSchema: RankLinesInput,
+        resultSchema: RankLinesResult,
+        policy: { safetyClass: 'read', roles: ['neo'] },
+        execute: ({ kind, lines, repo, projectId }) => rank(kind, lines, { repo, projectId }, true),
+      }),
+    ],
     attention: {
       kinds: [
         {

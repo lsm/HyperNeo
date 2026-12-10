@@ -26,6 +26,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.matter.topic',
   'neo.message.retry',
   'neo.message.send',
+  'neo.model.rank',
   'neo.open',
   'neo.pack.read',
   'neo.peer.accept',
