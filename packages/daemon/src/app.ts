@@ -1189,7 +1189,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         credentialStore: credentialManager.getCredentialStore(),
         autoReconcileWebhooks: true,
         sessionWatchRepos: () => watchInventory.list(),
-        sessionRepoReferenced: (owner, repo) => watchInventory.references(owner, repo),
         reportPollingHealth: (repos, reached, now) =>
           reportGitHubWatchHealth(
             new CodingPrLedgerRepository(db.getDatabase()),

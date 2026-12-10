@@ -138,7 +138,6 @@ interface GitHubEventExtensionOptions {
   fetchImpl?: typeof fetch;
   credentialStore?: CredentialStore;
   autoReconcileWebhooks?: boolean;
-  sessionRepoReferenced?: (owner: string, repo: string) => boolean | Promise<boolean>;
   sessionWatchRepos?: () => WatchedRepoName[] | Promise<WatchedRepoName[]>;
   reportPollingHealth?: (
     repos: GitHubWatchedRepo[],
@@ -1055,7 +1054,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     const cycle = crypto.randomUUID();
     for (const [index, repo] of repos.entries()) {
       if (Date.now() < this.rateLimitedUntil) break;
-      if (await this.reapUnreferencedSessionRepo(repo)) continue;
       const spaceConfig = await this.context.config.getSpaceConfig(repo.spaceId, this.sourceId);
       if (spaceConfig && !spaceConfig.enabled) continue;
       count += await this.pollWatchedRepo(repo, fetchImpl, repos.length - index, cycle);
@@ -1118,9 +1116,10 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     if (!(await this.isPollingGloballyEnabled())) return 0;
     await this.reconcileSessionWatches();
     const repos = this.repo.listPollingRepos(spaceId);
+    const referenced = await this.options.sessionWatchRepos?.();
     const eligible: GitHubWatchedRepo[] = [];
     for (const repo of repos) {
-      if (await this.reapUnreferencedSessionRepo(repo)) continue;
+      if (referenced && this.reapUnreferencedSessionRepo(repo, referenced)) continue;
       const config = await this.context!.config.getSpaceConfig(repo.spaceId, this.sourceId);
       if (config?.enabled !== false) eligible.push(repo);
     }
@@ -1151,10 +1150,13 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return global.globallyEnabled && global.capabilities.webhooks !== false;
   }
 
-  private async reapUnreferencedSessionRepo(watched: GitHubWatchedRepo): Promise<boolean> {
-    const referenced = this.options.sessionRepoReferenced;
-    if (watched.spaceId !== SESSION_EVENT_SCOPE || !referenced) return false;
-    if (await referenced(watched.owner, watched.repo)) return false;
+  private reapUnreferencedSessionRepo(
+    watched: GitHubWatchedRepo,
+    referenced: WatchedRepoName[]
+  ): boolean {
+    const name = ({ owner, repo }: WatchedRepoName) => `${owner}/${repo}`.toLowerCase();
+    if (watched.spaceId !== SESSION_EVENT_SCOPE) return false;
+    if (referenced.some((repo) => name(repo) === name(watched))) return false;
     this.repo.removeWatchedRepo(SESSION_EVENT_SCOPE, watched.owner, watched.repo);
     return true;
   }

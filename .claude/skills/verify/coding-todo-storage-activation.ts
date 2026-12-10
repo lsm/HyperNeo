@@ -88,7 +88,7 @@ async function phase(reopen:boolean){
   assert(!('repo' in (await visible()).entry.todos.find(t=>t.id===first.id)!));
   result.publicReceiptsAndIndependentGatewayReaders=true;result.homogeneousInheritanceAndNoDualWrites=true;
   const watched=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', { plan: false, after: [],instruction:'Complete this synthetic step.',askId:'work',title:'Watch canonical',check:{pack:'coding',kind:'pr_merged',params:{urls:['https://github.com/synthetic/watch/pull/1']}}}))).todo as NeoTodo;
-  const inventory=new GitHubWatchInventory(db);assert(await inventory.references('synthetic','watch'));assert(!(await inventory.references('synthetic','stale')));result.watcherUsesPackFact=true;
+  const inventory=new GitHubWatchInventory(db);const watchedRepos=(await inventory.list()).map(({repo})=>repo);assert(watchedRepos.includes('watch'));assert(!watchedRepos.includes('stale'));result.watcherUsesPackFact=true;
   const before=await visible();db.exec("CREATE TRIGGER refuse_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late pack failure'); END");
   recording=true;const failed=await mcp({name:'neo.todo.add',input:withTodoOperationWork('neo.todo.add', input('Fail after core insert','synthetic/failure'))});recording=false;
   assert(failed.isError);assert.equal(tables.length,0);assert.deepEqual(await visible(),before);db.exec('DROP TRIGGER refuse_pack');result.publicAddRollbackBeforeNotification=true;

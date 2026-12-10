@@ -31,14 +31,6 @@ export class GitHubWatchInventory {
       ).values(),
     ];
   }
-
-  async references(owner: string, repo: string): Promise<boolean> {
-    return (await this.list()).some(
-      (row) =>
-        row.owner.toLowerCase() === owner.toLowerCase() &&
-        row.repo.toLowerCase() === repo.toLowerCase()
-    );
-  }
 }
 
 export const reportGitHubWatchHealth = (superpipe({})('github-watch-health') as PipelineAPI)

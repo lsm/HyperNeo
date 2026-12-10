@@ -36,7 +36,6 @@ describe('GitHub watch reconciliation', () => {
     const extension = new GitHubEventExtension(db, undefined, {
       pollIntervalMs: 0,
       sessionWatchRepos: () => inventory.list(),
-      sessionRepoReferenced: (owner, repo) => inventory.references(owner, repo),
       fetchImpl: (async () => Response.json([])) as typeof fetch,
     });
     const config = createExternalEventConfigStore(db);
@@ -135,9 +134,62 @@ describe('GitHub watch reconciliation', () => {
     try {
       const inventory = new GitHubWatchInventory(main);
       expect(await inventory.list()).toEqual([{ owner: 'fixture', repo: 'subscribed' }]);
-      expect(await inventory.references('Fixture', 'Subscribed')).toBe(true);
-      expect(await inventory.references('fixture', 'other')).toBe(false);
     } finally {
+      db.close();
+    }
+  });
+
+  test('a poll reads the watch list a fixed number of times and keeps a repository added meanwhile', async () => {
+    const db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    const listed = ['one', 'two', 'three'].map((repo) => ({ owner: 'fixture', repo }));
+    let reads = 0;
+    let during = () => {};
+    const list = async () => {
+      reads++;
+      during();
+      return listed;
+    };
+    const extension = new GitHubEventExtension(db, undefined, {
+      pollIntervalMs: 0,
+      sessionWatchRepos: list,
+      fetchImpl: (async () => Response.json([])) as typeof fetch,
+    });
+    const config = createExternalEventConfigStore(db);
+    await config.setGlobalConfig('github', {
+      source: 'github',
+      globallyEnabled: true,
+      capabilities: { polling: true },
+    });
+    await extension.start({
+      config,
+      publisher: { publish: async () => ({}) },
+      onSourceConfigChanged: () => {},
+    });
+    const watch = (repo: string) =>
+      extension.repo.upsertWatchedRepo({
+        spaceId: 'sessions',
+        owner: 'fixture',
+        repo,
+        pollingEnabled: true,
+      });
+    try {
+      watch('stale');
+      reads = 0;
+      during = () => {
+        if (reads === 2) watch('added');
+      };
+      await extension.pollOnce();
+      expect(reads).toBe(2);
+      expect(
+        extension.repo
+          .listPollingRepos()
+          .map((row) => row.repo)
+          .sort()
+      ).toEqual(['added', 'one', 'three', 'two']);
+    } finally {
+      await extension.stop();
       db.close();
     }
   });
@@ -152,7 +204,6 @@ describe('GitHub watch reconciliation', () => {
     const extension = new GitHubEventExtension(db, undefined, {
       pollIntervalMs: 1,
       sessionWatchRepos: () => inventory.list(),
-      sessionRepoReferenced: (owner, repo) => inventory.references(owner, repo),
       fetchImpl: (async () => Response.json([])) as typeof fetch,
     });
     extension.repo.upsertWatchedRepo({
