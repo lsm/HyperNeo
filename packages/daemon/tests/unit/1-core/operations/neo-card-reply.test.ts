@@ -32,7 +32,7 @@ function setup() {
   const ops = createNeoQuestionOperations(
     store,
     async () => {},
-    (_caller, id) => [human1, human2].includes(id),
+    (_caller, ids) => ids.filter((id) => [human1, human2].includes(id)),
     undefined,
     undefined,
     (caller, ids) => {
