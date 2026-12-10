@@ -35829,6 +35829,202 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "kind": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "lines": {
+            "examples": [
+              [
+                {
+                  "harness": "claude-desktop",
+                  "model": "claude-opus-5-5",
+                  "provider": "anthropic"
+                }
+              ]
+            ],
+            "items": {
+              "properties": {
+                "daemon": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "effort": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "harness": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "model": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "provider": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "harness",
+                "provider",
+                "model"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "projectId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "repo": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "lines"
+        ],
+        "type": "object"
+      },
+      "name": "neo.model.rank",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "exhausted": {
+                "type": "boolean"
+              },
+              "ranked": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "line": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "daemon": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "effort": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "harness": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "model": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "provider": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "provider",
+                        "model"
+                      ],
+                      "type": "object"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "line"
+                  ],
+                  "type": "object"
+                },
+                "readOnly": true,
+                "type": "array"
+              },
+              "skipped": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "line": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "daemon": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "effort": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "harness": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "model": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "provider": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "provider",
+                        "model"
+                      ],
+                      "type": "object"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "line"
+                  ],
+                  "type": "object"
+                },
+                "readOnly": true,
+                "type": "array"
+              }
+            },
+            "required": [
+              "ranked",
+              "skipped",
+              "exhausted"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "default": {},
         "properties": {
           "projectId": {

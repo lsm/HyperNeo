@@ -146,7 +146,13 @@ export interface NeoPackPreferenceDeclaration {
   askWhen?: { key: string; equals: unknown };
 }
 
-export type NeoLine = { provider: string; model: string; harness?: string; effort?: string };
+export type NeoLine = {
+  provider: string;
+  model: string;
+  harness?: string;
+  effort?: string;
+  daemon?: string;
+};
 export type NeoLineScope = { repo?: string; projectId?: string };
 export type NeoLineRanking = {
   ranked: readonly { line: NeoLine; reason?: string }[];
@@ -216,6 +222,8 @@ export type NeoTodoWorkAccount = {
   rework?: Readonly<Record<string, number>>;
 };
 
+type NeoPackRow = Record<string, string | number | null>;
+
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   readWorkAccounts?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoTodoWorkAccount>>;
   buttonOnlyCard?(question: NeoQuestion): boolean;
@@ -248,7 +256,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     repos: readonly string[] | null,
     now: number,
     openTodoIds: readonly string[]
-  ): Record<string, string | number | null>[];
+  ): NeoPackRow[] | Promise<NeoPackRow[]>;
   workerRules?: string;
   workerContext?(): string | null;
   workerTemplate?(todo: NeoTodo): string | undefined;

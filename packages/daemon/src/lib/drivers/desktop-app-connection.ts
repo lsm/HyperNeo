@@ -20,7 +20,7 @@ export function desktopAppLauncher(appPath: string) {
 }
 
 export function createDesktopAppConnection<Endpoint>(
-  readEndpoint: () => Endpoint | null,
+  readEndpoint: () => Promise<Endpoint | null>,
   bundleId: string,
   launcher?: string
 ) {
@@ -30,14 +30,14 @@ export function createDesktopAppConnection<Endpoint>(
     await run(command, ['-g', '-b', bundleId], { timeout: 5_000 });
     const deadline = performance.now() + 15_000;
     do {
-      const endpoint = readEndpoint();
+      const endpoint = await readEndpoint();
       if (endpoint) return endpoint;
       await sleep(250);
     } while (performance.now() < deadline);
     return null;
   }
   return async () => {
-    const endpoint = readEndpoint();
+    const endpoint = await readEndpoint();
     if (endpoint) {
       retryAt = 0;
       return endpoint;

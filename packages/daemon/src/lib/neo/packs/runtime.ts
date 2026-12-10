@@ -40,6 +40,7 @@ import { createDelegationPack } from './delegation/pack.ts';
 import { createVoicePack } from './voice/pack.ts';
 import { createComputerUsePack } from './computer-use/pack.ts';
 import { createModelRoutingPack } from './model-routing/pack.ts';
+import type { OperationCaller } from '../../operations/registry.ts';
 import { getProviderRegistry } from '../../providers/registry.ts';
 import { createCoreTodoPack, neoLinkExists } from '../core-todo-checks.ts';
 import type { NeoPack } from '../pack-contract.ts';
@@ -151,6 +152,8 @@ export function createNeoService(...args: NeoServiceArgs) {
           !!configured.defaultSessionId() && 'told' in (await configured.attend(event)),
         projectRepos: (projectId) => configured.repo.allRepositories(projectId),
       });
+      const invoke = (...[name, input, caller]: [string, unknown, OperationCaller]) =>
+        invokeOperation(core.sessions.getOperationRegistry(), name, input, caller);
       coding.operations = [
         ...(coding.operations ?? []),
         createCodingMergeOperation({
@@ -164,8 +167,7 @@ export function createNeoService(...args: NeoServiceArgs) {
           ledger: new CodingPrLedgerRepository(db.getDatabase()),
           todos: todoPrs,
           review: coding.review,
-          invoke: (name, input, caller) =>
-            invokeOperation(core.sessions.getOperationRegistry(), name, input, caller),
+          invoke,
           lines,
         }),
         createCodingSmokeOperation(
@@ -187,6 +189,14 @@ export function createNeoService(...args: NeoServiceArgs) {
         createModelRoutingPack({
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),
+          workAdapters: async (daemon) => {
+            const outcome = await invoke(
+              'work.adapters',
+              { usage: true, ...(daemon ? { daemon } : {}) },
+              { source: 'internal', role: 'neo' }
+            );
+            return outcome.kind === 'completed' ? outcome.value : null;
+          },
         }),
       ];
       packs.push(

@@ -45,7 +45,13 @@ export function onLineHeld(input: {
 }
 
 const lineName = (line: NeoLine) =>
-  [line.provider, line.model, line.harness && `via ${line.harness}`, line.effort]
+  [
+    line.provider,
+    line.model,
+    line.harness && `via ${line.harness}`,
+    line.effort,
+    line.daemon && `on ${line.daemon}`,
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -54,8 +60,10 @@ export function lineHeldText(
   hold: HeldLine,
   ranking: NeoLineRanking
 ): string {
-  const usable = ranking.ranked.map((entry) => lineName(entry.line));
-  const unusable = ranking.skipped.map((entry) => `${lineName(entry.line)} (${entry.reason})`);
+  const explained = ({ line, reason }: NeoLineRanking['ranked'][number]) =>
+    reason ? `${lineName(line)} (${reason})` : lineName(line);
+  const usable = ranking.ranked.map(explained);
+  const unusable = ranking.skipped.map(explained);
   return [
     `Todo "${todo.title}" (${todo.id}) is held on ${lineName(hold.line)} (${hold.reason}) since ${new Date(hold.since).toISOString()}.`,
     usable.length

@@ -278,8 +278,10 @@ describe('a Codex follow-up after a stop', () => {
   test('two follow-ups sent together after a stop start one turn and queue the other', async () => {
     const f = await fixture(['daemon-1']);
     const sent = await Promise.all([f.send(), f.send()]);
-    expect(sent).toMatchObject([
-      { ok: true, value: { startedTurnId: 'turn-1' } },
+    const started = sent.filter((reply) => reply.ok && 'startedTurnId' in reply.value);
+    const queued = sent.filter((reply) => !started.includes(reply));
+    expect(started).toMatchObject([{ ok: true, value: { startedTurnId: 'turn-1' } }]);
+    expect(queued).toMatchObject([
       { ok: true, value: { delivered: false, queuedSubmissionId: 'q-follow-up' } },
     ]);
     expect(f.started).toEqual(['follow-up']);
