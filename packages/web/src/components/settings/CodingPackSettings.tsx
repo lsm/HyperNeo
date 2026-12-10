@@ -10,8 +10,8 @@ type Scope = { kind: 'global' | 'repo'; key: string };
 type Key = 'mergePolicy' | 'reviewBot' | 'humanSignoff' | 'watchedRepos' | `wait.${string}`;
 type Declaration = {
   label: { en: string; 'zh-Hans': string };
-  type: { min?: number; max?: number };
-  default: unknown;
+  type?: { min?: number; max?: number };
+  default?: unknown;
 };
 const text = (en: string, zh: string) => (locale.value === 'zh-Hans' ? zh : en);
 const isWait = (key: string): key is `wait.${string}` => key.startsWith('wait.');
@@ -42,7 +42,7 @@ function WaitField({
   label: string;
   state: string;
   saved: string;
-  range: Declaration['type'];
+  range: NonNullable<Declaration['type']>;
   disabled: boolean;
   save: (value: number) => void;
 }) {
@@ -213,7 +213,11 @@ export function CodingPackSettings() {
     );
   }
 
-  function waitField(key: `wait.${string}`, declaration: Declaration) {
+  function waitField(
+    key: `wait.${string}`,
+    declaration: Declaration,
+    range: NonNullable<Declaration['type']>
+  ) {
     const { value, state } = read(key, text('Default', '默认'));
     const saved = String(value ?? declaration.default);
     return (
@@ -222,13 +226,16 @@ export function CodingPackSettings() {
         label={declaration.label[locale.value]}
         state={state}
         saved={saved}
-        range={declaration.type}
+        range={range}
         disabled={saving}
         save={(next) => void save(key, next)}
       />
     );
   }
 
+  const waits = Object.entries(declarations).flatMap(([key, declaration]) =>
+    isWait(key) && declaration.type ? [waitField(key, declaration, declaration.type)] : []
+  );
   const input = 'w-full rounded border border-line bg-surface px-2 py-1 text-sm text-fg';
   return (
     <section
@@ -399,22 +406,22 @@ export function CodingPackSettings() {
               </div>
             </div>
           )}
-          <div class="space-y-4">
-            <div>
-              <h5 class="text-sm font-semibold text-fg">
-                {text('Pull request time limits', '拉取请求等待时限')}
-              </h5>
-              <p class="text-xs text-fg-faint mt-0.5">
-                {text(
-                  "How long a pull request may stay in each state before a reminder goes out. On the author's turn its worker is reminded first; otherwise Neo is told.",
-                  '拉取请求在每种状态下最多等多久，超过就发提醒。轮到作者时先提醒负责的工作会话，其他情况告诉 Neo。'
-                )}
-              </p>
+          {waits.length > 0 ? (
+            <div class="space-y-4">
+              <div>
+                <h5 class="text-sm font-semibold text-fg">
+                  {text('Pull request time limits', '拉取请求等待时限')}
+                </h5>
+                <p class="text-xs text-fg-faint mt-0.5">
+                  {text(
+                    "How long a pull request may stay in each state before a reminder goes out. On the author's turn its worker is reminded first; otherwise Neo is told.",
+                    '拉取请求在每种状态下最多等多久，超过就发提醒。轮到作者时先提醒负责的工作会话，其他情况告诉 Neo。'
+                  )}
+                </p>
+              </div>
+              {waits}
             </div>
-            {Object.entries(declarations).map(([key, declaration]) =>
-              isWait(key) ? waitField(key, declaration) : null
-            )}
-          </div>
+          ) : null}
         </div>
       )}
     </section>

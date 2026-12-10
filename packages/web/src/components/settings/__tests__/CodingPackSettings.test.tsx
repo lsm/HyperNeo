@@ -292,3 +292,16 @@ test('a repository follows the pack global wait limit, in Chinese too', async ()
   expect(state(ui, '等待 CI（分钟）')).toBe('沿用全局设置');
   expect(ui.getByRole('button', { name: '保存等待 CI（分钟）' }).textContent).toBe('保存');
 });
+
+test('an older daemon that sends no range keeps the card usable without the wait limits', async () => {
+  request.mockResolvedValue({
+    preferences: [],
+    declarations: {
+      'wait.ci': { label: { en: 'Waiting for CI (minutes)', 'zh-Hans': '等待 CI（分钟）' } },
+    },
+  });
+  const ui = await page();
+  expect(ui.getByRole('combobox', { name: 'Merge policy' })).toBeTruthy();
+  expect(ui.queryByText('Pull request time limits')).toBeNull();
+  expect(ui.queryByRole('spinbutton')).toBeNull();
+});
