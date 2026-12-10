@@ -195,7 +195,6 @@
     "packages/daemon/tests/unit/1-core/operations/neo-todo-recompute.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-todo-repo.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-todo-runner-activation.test.ts": 1,
-    "packages/daemon/tests/unit/1-core/operations/neo-todo-runner.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-todo-stop-context.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-todo-target.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-todos.test.ts": 1,

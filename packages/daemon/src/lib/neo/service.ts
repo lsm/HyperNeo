@@ -1442,7 +1442,7 @@ export class NeoService {
         if (!sender || this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo')
           return reject('breakdown_worker_required');
         const ref = this.senderRef(sender);
-        const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
+        const bound = await this.todoSessions.read('doingTodoOn', ref, null, ['doing', 'blocked']);
         const job = bound && this.todos.getCheckable(bound.id);
         const ask = job && this.todos.getMatter(job.askId);
         if (!job?.breakdown || ask?.sessionId !== input.sessionId)
@@ -1645,7 +1645,8 @@ export class NeoService {
                 : []),
             ])
           );
-          const assigned = this.todoSessions.doingTodoOn(
+          const assigned = await this.todoSessions.read(
+            'doingTodoOn',
             sessionWorkerRef(sender, !!this.db.getSession(sender)),
             null,
             ['todo', 'doing', 'blocked']

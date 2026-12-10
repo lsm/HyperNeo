@@ -358,7 +358,7 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
       if (!session) return reject('not_found', 'The session is gone.');
       if (context.deps.db.listChildSessions(ref.id).length)
         return reject('unsupported', 'Archive sessions with clones in the session UI.');
-      const refused = admit();
+      const refused = await admit();
       if (refused) return refused;
       const processing = sessionManager.getCachedSession(ref.id)?.getProcessingState().status;
       if (processing && !['idle', 'interrupted'].includes(processing))

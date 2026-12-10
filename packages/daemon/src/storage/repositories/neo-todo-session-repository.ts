@@ -94,72 +94,13 @@ export const neoWorkerKey = (ref: WorkRef | null | undefined) =>
 const LIVE_TODO_STATES = ['todo', 'doing', 'blocked'];
 
 export class NeoTodoSessionRepository extends NeoDriverSessionRows {
-  read(
-    method: 'readCard',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['readCard']>>;
-  read(
-    method: 'unrecordedStarts'
-  ): Promise<ReturnType<NeoTodoSessionRepository['unrecordedStarts']>>;
-  read(
-    method: 'startRecovery',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['startRecovery']>>;
-  read(method: 'awaitingReports'): Promise<ReturnType<NeoTodoSessionRepository['awaitingReports']>>;
-  read(
-    method: 'nudgeContext',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['nudgeContext']>>;
-  read(
-    method: 'nudgeFacts',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['nudgeFacts']>>;
-  read(
-    method: 'stopContext',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['stopContext']>>;
-  read(
-    method: 'queueFacts',
-    trackerHolds?: Record<string, string | null>
-  ): Promise<ReturnType<NeoTodoSessionRepository['queueFacts']>>;
-  read(
-    method: 'neoStepFacts',
-    options?: NeoStepFactsOptions
-  ): Promise<ReturnType<NeoTodoSessionRepository['neoStepFacts']>>;
-  read(method: 'syncedActivity'): Promise<ReturnType<NeoTodoSessionRepository['syncedActivity']>>;
-  read(
-    method: 'syncedLive',
-    ref: WorkRef
-  ): Promise<ReturnType<NeoTodoSessionRepository['syncedLive']>>;
-  read(
-    method: 'finishedWorkers',
-    since: number
-  ): Promise<ReturnType<NeoTodoSessionRepository['finishedWorkers']>>;
-  read(
-    method: 'reusesMatterWorker',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['reusesMatterWorker']>>;
-  read(
-    method: 'reuseFacts',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
-  read(
-    method: 'startedIdentity',
-    ref: WorkRef
-  ): Promise<ReturnType<NeoTodoSessionRepository['startedIdentity']>>;
-  read(
-    method: 'cleanWorkerFacts',
-    todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['cleanWorkerFacts']>>;
-  read(
-    method: (typeof neoTodoSessionReads.methods)[number],
-    key?: string | number | WorkRef | Record<string, string | null> | NeoStepFactsOptions
-  ) {
-    return gatewayFor(this.db).call(
-      neoTodoSessionReads,
-      method,
-      ...((key === undefined ? [] : [key]) as never)
-    );
+  read<K extends (typeof neoTodoSessionReads.methods)[number]>(
+    method: K,
+    ...args: Parameters<NeoTodoSessionRepository[K]>
+  ): Promise<ReturnType<NeoTodoSessionRepository[K]>> {
+    return gatewayFor(this.db).call(neoTodoSessionReads, method, ...(args as never)) as Promise<
+      ReturnType<NeoTodoSessionRepository[K]>
+    >;
   }
 
   write<K extends (typeof neoTodoSessionWrites.methods)[number]>(
@@ -1130,6 +1071,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'syncedActivity',
     'syncedLive',
     'wasNamedByHuman',
+    'doingTodoOn',
     'finishedWorkers',
     'reuseFacts',
     'reusesMatterWorker',
