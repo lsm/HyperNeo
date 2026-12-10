@@ -1,31 +1,19 @@
 # Desktop window on another macOS desktop
 
-Run this on an unlocked Mac with the Developer ID identity of team P5R65T296V in
-its keychain, where the app's window sits on another desktop (Space) than the
-current one. Do not touch the keyboard or mouse while it runs. It quits no app.
+Use a signed HyperNeo Desktop build with the exact pinned driver and its own
+test daemon. Use a Mac where only that HyperNeo Desktop instance is running:
+the app registers a system-wide shortcut during setup. Check the installed
+build through the worker's normal `desktop.call` path.
 
-```bash
-swift .claude/skills/verify/desktop-spaces.swift "Google Chrome"
-VERIFY_CURRENT_SPACE_SIBLING=1 APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY" \
-  bash .claude/skills/verify/desktop-off-space.sh "$RUN/evidence" "Google Chrome" "$WINDOW_ID"
-```
-
-`desktop-spaces.swift` lists the app's windows with their Spaces and the active
-Space; at least one ordinary window must be on a Space other than the active one.
-Set `SIGNING_IDENTITY` to the identity name or SHA-1 and `WINDOW_ID` to a window
-on another ordinary desktop. `VERIFY_CURRENT_SPACE_SIBLING=1` requires a visible
-window from the same app on the active desktop of the target display before the read.
-The helper fails this precondition if the driver omits the target display's active
-Space ID.
-
-The helper signs a copy of the fixture host and the pinned driver as in the
-desktop-driver-private-channel journey, lists the app's windows through the
-host, and reads the chosen window whose `on_current_space` is false while the
-host treats the person as away. Pass prints `desktop off-space read PASS
-space_switched=True on_current_space_after=True`: the active Space changed and
-the window is now on it. The fixture build forwards `fixture_away` to the real
-driver, which refuses that read, so the helper reads the raised window again
-for `read.png`. The freshly signed driver copy has no Screen Recording grant
-unless the Mac gave it one; then `image=False` and `screenshot_error` in
-`desktop-off-space.json` says so. The JSON also keeps the windows, Spaces and
-replies.
+1. Put two windows from the same test app on different macOS desktops on one
+   display. List their native IDs and Spaces with
+   `swift .claude/skills/verify/desktop-spaces.swift "Google Chrome"`.
+2. From the worker, call `list_windows` for the app. Record the exact off-Space
+   window ID and confirm the sibling is on the active Space. Leave the machine
+   idle for at least five seconds before the next call.
+3. In a single `get_window_state` call, request the off-Space window by its native
+   ID. Save the response, elapsed time, and screenshot if returned. List the
+   Spaces again to confirm that the target transitioned to the active Space.
+4. Pass when the original call returns the exact target with a populated
+   accessibility tree and the active Space changes. A raise, an empty snapshot,
+   or a separate read after the switch does not pass.

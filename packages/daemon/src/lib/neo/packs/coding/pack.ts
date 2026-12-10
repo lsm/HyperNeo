@@ -1,14 +1,14 @@
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
-import { codingSystemCards } from './home/github-card.ts';
+import { codingSystemCards } from './system-cards.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { openHumanCard } from '../../human-card.ts';
+import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import {
-  CODING_MERGE_SIGNOFF,
   codingMergeSigned,
   codingMergeSignoffCard,
   codingMergeSignoffId,
