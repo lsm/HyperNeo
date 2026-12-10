@@ -43,6 +43,7 @@ const sessionCalls: Record<string, unknown[]> = {
   wasNamedByHuman: [ref],
   doingTodoOn: [ref, null, ["todo", "doing", "blocked"]],
   finishedWorkers: [now - 7 * 24 * 60 * minute],
+  otherReleases: ["todo-50"],
   reuseFacts: ["todo-50"],
   reusesMatterWorker: ["todo-5050"],
   cleanWorkerFacts: ["todo-50"],
