@@ -21,6 +21,7 @@ import { NeoRepository } from '../../../../src/storage/repositories/neo-reposito
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
 import type { Database } from '../../../../src/storage/database.ts';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { Database as Sqlite } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables } from '../../../../src/storage/schema/index.ts';
 import { runMigration340 } from '../../../../src/storage/schema/m340-neo-session-seen.ts';
@@ -164,6 +165,39 @@ describe('accepted public ask notification', () => {
     expect(ledger.list(conversationId)![0].requestId).toBe(requestId);
     const kept = writer.prepare('SELECT id FROM sdk_messages').get() as { id: string };
     expect(kept.id).toBe(previous.dbMessageId);
+  });
+
+  test('looks up the stored and the quoted message off the main connection', async () => {
+    const worker = new Sqlite(join(directory, 'fictional.db'));
+    const gateway = new DbGateway(join(directory, 'fictional.db'), worker);
+    bindGateway(writer, gateway);
+    try {
+      expect(await receipt()).toMatchObject({ ok: true, created: true });
+      const main = vi.spyOn(writer, 'prepare');
+      const lookups = vi.spyOn(worker, 'prepare');
+      const quoting = {
+        ...input,
+        requestId: '20000000-0000-4000-8000-000000000002',
+        content: 'About that draft',
+        replyTo: { kind: 'message', id: requestId },
+      };
+      expect(await receipt(quoting)).toMatchObject({ ok: true, created: true });
+      const reads = (calls: unknown[][]) =>
+        calls.filter(([sql]) =>
+          /SELECT[\s\S]*FROM neo_(conversation_asks|publications)/.test(String(sql))
+        ).length;
+      expect(reads(main.mock.calls)).toBe(0);
+      expect(reads(lookups.mock.calls)).toBeGreaterThanOrEqual(3);
+      expect(ledger.find(conversationId, quoting.requestId)?.replyTo).toEqual({
+        kind: 'message',
+        id: requestId,
+        author: 'user',
+        excerpt: content,
+      });
+    } finally {
+      await gateway.close();
+      worker.close();
+    }
   });
 
   test('takes an ask into a manual-mode root and notifies root after its commit', async () => {
