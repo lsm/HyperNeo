@@ -498,6 +498,7 @@ export const en = {
   'question.stuck.work_missing': 'it has no instruction yet',
   'question.stuck.environment': 'its worker hit a problem on the machine',
   'question.stuck.stalled': 'its worker stopped and no new worker could take over',
+  'question.stuck.worktree': "its worker's folder still holds unfinished files",
   'question.stuck.worker': 'its worker failed or is waiting for an answer',
   'question.stuck.check': 'the check of its result is blocked',
   'question.stuck.idle_worker': 'its worker stopped and nothing is running',
