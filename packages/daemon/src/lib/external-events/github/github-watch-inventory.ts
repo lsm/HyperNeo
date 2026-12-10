@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../storage/sqlite-compat.ts';
-import type { SessionEventSubscriptionRepository } from '../../../storage/repositories/session-event-subscription-repository.ts';
+import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
+import { githubWatchReads } from '../../neo/packs/coding/github-watch-db.ts';
 import { githubRepoOfTopic } from '../session-event-operations.ts';
 import type { GitHubWatchedRepo } from './github-repository.ts';
 import type { NeoAttentionEvent } from '../../neo/attention/decide.ts';
@@ -10,25 +11,15 @@ import type { CodingPrLedgerRepository } from '../../neo/packs/coding/pr-ledger.
 type Repo = { owner: string; repo: string };
 
 export class GitHubWatchInventory {
-  constructor(
-    private readonly db: Database,
-    private readonly subscriptions: SessionEventSubscriptionRepository
-  ) {}
+  constructor(private readonly db: Database) {}
 
-  list(): Repo[] {
-    const todos = this.db
-      .prepare(`SELECT DISTINCT coalesce(p.repo, a.repo) AS repo
-      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
-      LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
-      JOIN sessions s ON s.id = a.session_id
-      WHERE s.status != 'archived' AND a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked')
-        AND json_extract(t.check_json, '$.pack') = 'coding'`)
-      .all() as { repo: string | null }[];
+  async list(): Promise<Repo[]> {
+    const { topics, repos } = await gatewayFor(this.db).call(githubWatchReads, 'list');
     const candidates = [
-      ...this.subscriptions.listAll().map((sub) => githubRepoOfTopic(sub.topic)),
-      ...todos.map((row) =>
-        row.repo && /^(github\.com\/)?[\w.-]+\/[\w.-]+$/.test(row.repo)
-          ? githubRepoOfTopic(`github/${row.repo.replace(/^github\.com\//, '')}/`)
+      ...topics.map(githubRepoOfTopic),
+      ...repos.map((repo) =>
+        repo && /^(github\.com\/)?[\w.-]+\/[\w.-]+$/.test(repo)
+          ? githubRepoOfTopic(`github/${repo.replace(/^github\.com\//, '')}/`)
           : null
       ),
     ];
@@ -39,14 +30,6 @@ export class GitHubWatchInventory {
           .map((repo) => [`${repo.owner}/${repo.repo}`.toLowerCase(), repo])
       ).values(),
     ];
-  }
-
-  references(owner: string, repo: string): boolean {
-    return this.list().some(
-      (row) =>
-        row.owner.toLowerCase() === owner.toLowerCase() &&
-        row.repo.toLowerCase() === repo.toLowerCase()
-    );
   }
 }
 

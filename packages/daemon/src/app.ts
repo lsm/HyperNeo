@@ -1168,7 +1168,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         readLatestPrState: (subject) => db.gateway.run(readLatestSessionPrState, subject),
         publish: (event) => sessionExternalEventService.publish(event),
       });
-    const watchInventory = new GitHubWatchInventory(db.getDatabase(), sessionEventSubscriptions);
+    const watchInventory = new GitHubWatchInventory(db.getDatabase());
     let attendPollingConcern = async (_event: NeoAttentionEvent): Promise<unknown> => undefined;
     const githubPollingEnabled = getGitHubPollingIntervalSeconds() > 0;
     await syncGitHubPollingCapability(extensionConfigStore, githubPollingEnabled);
@@ -1189,7 +1189,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         credentialStore: credentialManager.getCredentialStore(),
         autoReconcileWebhooks: true,
         sessionWatchRepos: () => watchInventory.list(),
-        sessionRepoReferenced: (owner, repo) => watchInventory.references(owner, repo),
         reportPollingHealth: (repos, reached, now) =>
           reportGitHubWatchHealth(
             new CodingPrLedgerRepository(db.getDatabase()),

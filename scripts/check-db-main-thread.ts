@@ -27,6 +27,7 @@ const workers = new Set([
   'storage/db-gateway/db-gateway-worker.ts',
   'storage/work-feed-worker.ts',
   'storage/repositories/desktop-clipboard-worker.ts',
+  'lib/neo/packs/coding/github-watch-db.ts',
   'storage/repositories/desktop-context-handoff-worker.ts',
   'storage/repositories/google-connections-worker.ts',
   'storage/repositories/remote-daemon-secret-worker.ts',
