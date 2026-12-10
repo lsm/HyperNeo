@@ -289,17 +289,19 @@ class WorkCleanupRepository {
     ).map(({ path }) => path);
   }
 
-  reclaimedProjects(): string[] {
-    return (
-      this.db
-        .prepare(`SELECT DISTINCT CASE WHEN json_valid(s.metadata) THEN
+  reclaimedProjects(): { project: string; historyVersion: number | null }[] {
+    return this.db
+      .prepare(`SELECT project, MAX(historyVersion) AS historyVersion FROM (
+        SELECT CASE WHEN json_valid(s.metadata) THEN
       CASE WHEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
         AND json_extract(s.metadata, '$.worktreeCleanup.removed') = 1
-        THEN json_extract(s.metadata, '$.archivedWorktree.mainRepoPath') END END AS project
+        THEN json_extract(s.metadata, '$.archivedWorktree.mainRepoPath') END END AS project,
+        NULL AS historyVersion
       FROM sessions s JOIN work_started_sessions w ON w.adapter = 'hyperneo' AND w.id = s.id
-      WHERE s.status = 'archived' AND w.exclusive_workspace IS NOT NULL AND project IS NOT NULL`)
-        .all() as { project: string }[]
-    ).map(({ project }) => project);
+      WHERE s.status = 'archived' AND w.exclusive_workspace IS NOT NULL AND project IS NOT NULL
+      UNION ALL SELECT substr(key, 9), gone_at FROM work_cleanup_gone WHERE key GLOB 'history:*'
+      ) GROUP BY project`)
+      .all() as { project: string; historyVersion: number | null }[];
   }
 
   gone(): { key: string; goneAt: number }[] {
@@ -309,15 +311,18 @@ class WorkCleanupRepository {
     }[];
   }
 
-  markGone(key: string, at: number): void {
+  markGone(key: string, at: number, refresh = false): void {
     this.db
-      .prepare('INSERT OR IGNORE INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)')
-      .run(key, at);
+      .prepare(`INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?1, ?2)
+        ON CONFLICT(key) DO UPDATE SET gone_at = excluded.gone_at WHERE ?3`)
+      .run(key, at, Number(refresh));
   }
 
-  forgetGone(keys: readonly string[]): void {
-    const forget = this.db.prepare('DELETE FROM work_cleanup_gone WHERE key = ?');
-    for (const key of keys) forget.run(key);
+  forgetGone(keys: readonly string[], expectedAt: number | null = null): void {
+    const forget = this.db.prepare(
+      'DELETE FROM work_cleanup_gone WHERE key = ?1 AND (?2 IS NULL OR gone_at = ?2)'
+    );
+    for (const key of keys) forget.run(key, expectedAt);
   }
 
   liveBindings(): { ref: WorkRef | null; todoId: string; state: NeoTodo['state'] }[] {

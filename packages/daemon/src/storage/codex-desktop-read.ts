@@ -16,7 +16,7 @@ export const THREAD_COLUMNS = `id, COALESCE(NULLIF(substr(trim(replace(replace($
 const CLOSED_THREADS = 500;
 const BUSY_TIMEOUT_MS = 2_000;
 
-export function codexStatePath(home: string): string {
+export function codexStatePath(home: string, strict = false): string {
   const directory = join(home, '.codex');
   let selected = 'state_5.sqlite';
   let newest = -1n;
@@ -30,11 +30,17 @@ export function codexStatePath(home: string): string {
         selected = entry.name;
       }
     }
-  } catch {}
+  } catch (error) {
+    if (strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
   return join(directory, selected);
 }
 
-function readCodexStateOnce<T>(path: string, read: (db: Database) => T, busyTimeoutMs: number): T {
+function readCodexStateOnce<T>(
+  path: string,
+  read: (db: Database) => T,
+  busyTimeoutMs = BUSY_TIMEOUT_MS
+): T {
   const db = runLagPhase(
     'scanner:codex_desktop:open',
     () => new Database(path, { readonly: true })
@@ -71,13 +77,15 @@ export function readCodexSnapshot(
   includeClosed: boolean,
   idPrefix = '',
   fullTitles = false,
-  indexedOpenIds: readonly string[] = []
+  indexedOpenIds: readonly string[] = [],
+  strict = false
 ): CodexSnapshot {
   const columns = fullTitles
     ? `id, COALESCE(NULLIF(name, ''), NULLIF(title, ''), NULLIF(substr(first_user_message, 1, 200), ''), 'Untitled thread') AS title,
        cwd AS folder, COALESCE(archived, 0) AS archived, COALESCE(updated_at_ms, 0) AS updatedAt`
     : THREAD_COLUMNS;
-  return withCodexState(statePath, (db) => ({
+  const readState = strict ? readCodexStateOnce : withCodexState;
+  return readState(statePath, (db) => ({
     roots: runLagPhase(
       'scanner:codex_desktop:roots',
       () =>

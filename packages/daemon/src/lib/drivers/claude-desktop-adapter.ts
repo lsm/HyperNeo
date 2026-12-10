@@ -188,41 +188,51 @@ export interface ClaudeDesktopAdapterDeps {
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
 
-async function listDir(dir: string): Promise<string[]> {
-  return readdir(dir).catch(() => []);
+async function listDir(dir: string, strict = false, allowMissing = false): Promise<string[]> {
+  return readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (strict && !(allowMissing && error.code === 'ENOENT')) throw error;
+    return [];
+  });
 }
 
 export type { ClaudeDesktopRecord };
 export type ClaudeRecordCache = Map<string, { modifiedAt: number; records: ClaudeDesktopRecord[] }>;
 const STARTED_KEY = 'started:';
 
-async function readRecord(path: string, cache: ClaudeRecordCache): Promise<ClaudeDesktopRecord[]> {
+async function readRecord(
+  path: string,
+  cache: ClaudeRecordCache,
+  strict: boolean
+): Promise<ClaudeDesktopRecord[]> {
   try {
     const modifiedAt = (await stat(path)).mtimeMs;
     const cached = cache.get(path);
-    if (cached?.modifiedAt === modifiedAt) return cached.records;
+    if (!strict && cached?.modifiedAt === modifiedAt) return cached.records;
     const record = ClaudeDesktopRecordSchema.safeParse(JSON.parse(await readFile(path, 'utf8')));
+    if (strict && !record.success) throw record.error;
     const records: ClaudeDesktopRecord[] = record.success
       ? [{ ...record.data, desktopRegistered: true }]
       : [];
     cache.set(path, { modifiedAt, records });
     return records;
-  } catch {
+  } catch (error) {
     cache.delete(path);
+    if (strict) throw error;
     return [];
   }
 }
 
 export async function readClaudeDesktopRecords(
   sessionsDir: string,
-  cache: ClaudeRecordCache
+  cache: ClaudeRecordCache,
+  strict = false
 ): Promise<ClaudeDesktopRecord[]> {
-  const accounts = await listDir(sessionsDir);
+  const accounts = await listDir(sessionsDir, strict, true);
   const scopes = (
     await Promise.all(
       accounts.map(async (account) =>
         (
-          await listDir(join(sessionsDir, account))
+          await listDir(join(sessionsDir, account), strict)
         ).map((scope) => join(sessionsDir, account, scope))
       )
     )
@@ -231,7 +241,7 @@ export async function readClaudeDesktopRecords(
     await Promise.all(
       scopes.map(async (scope) =>
         (
-          await listDir(scope)
+          await listDir(scope, strict)
         )
           .filter((name) => name.startsWith('local_') && name.endsWith('.json'))
           .map((name) => join(scope, name))
@@ -242,7 +252,7 @@ export async function readClaudeDesktopRecords(
   for (const path of cache.keys())
     if (!present.has(path) && !path.startsWith(STARTED_KEY)) cache.delete(path);
   return withStartedRecords(
-    (await Promise.all(files.map((path) => readRecord(path, cache)))).flat(),
+    (await Promise.all(files.map((path) => readRecord(path, cache, strict)))).flat(),
     cache
   );
 }
@@ -383,7 +393,15 @@ export function buildClaudeDesktopGroups(
           (record) =>
             placeMatches || !!hit(record) || record.title.toLowerCase().includes(text ?? '')
         )
-        .map((record) => withChatEvidence(toClaudeWork(record, live, deps.machine), hit(record)))
+        .map((record) =>
+          withChatEvidence(
+            {
+              ...toClaudeWork(record, live, deps.machine),
+              ...workExecutionLocation(record.cwd, deps.machine),
+            },
+            hit(record)
+          )
+        )
         .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
         .slice(0, query.all ? undefined : SESSIONS_PER_PLACE);
       if (!placeMatches && work.length === 0) return [];
@@ -402,10 +420,11 @@ export function buildClaudeDesktopGroups(
 
 export function loadClaudeDesktopRecords(
   deps: ClaudeDesktopAdapterDeps,
-  cache: ClaudeRecordCache
+  cache: ClaudeRecordCache,
+  query?: FindQuery
 ): Promise<ClaudeDesktopRecord[]> {
   return runLagPhase('scanner:claude_desktop', () =>
-    readClaudeDesktopRecords(deps.sessionsDir, cache)
+    readClaudeDesktopRecords(deps.sessionsDir, cache, query?.strict)
   );
 }
 
@@ -492,7 +511,7 @@ export function sharedLiveSessions(spawn: SpawnFn): LiveSessionReaders {
 const runClaudeDesktopFind = (superpipe({})('claude-desktop-find-work') as PipelineAPI)
   .input(['query', 'deps', 'cache', 'chats'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
-  .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
+  .pipe(loadClaudeDesktopRecords, ['deps', 'cache', 'query'], 'records')
   .pipe(loadLiveClaudeSessions, ['deps', 'records'], 'liveSessions')
   .pipe(matchClaudeSessions, 'chats', 'matched')
   .pipe(buildClaudeDesktopGroups, ['records', 'liveSessions', 'query', 'deps', 'matched'], 'groups')
