@@ -276,7 +276,8 @@ export const codingTurnPrReads = defineRepositoryOp(
   'coding.turnPrReads',
   'read',
   CodingTurnPrRepository,
-  ['own', 'mentions'] as const
+  ['own', 'mentions'] as const,
+  ['own', 'mentions']
 );
 
 export const readCodingTurnFacts = (superpipe({})('coding.turn-facts') as PipelineAPI)
