@@ -82,7 +82,7 @@ describe('publication speech follows the committed version', () => {
       (id) => id === sessionId
     );
     const runtime = {
-      receivedHumanInput: () => true,
+      receivedHumanInputs: () => true,
       getBinding: (id: string) => repo.getBindingBySession(id),
       getRootBinding: () => repo.defaultBinding(),
       hasProject: () => false,

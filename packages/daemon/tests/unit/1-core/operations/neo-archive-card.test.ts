@@ -63,7 +63,7 @@ const registry = () =>
     ...createNeoQuestionOperations(
       store,
       async () => {},
-      () => false,
+      () => [],
       () => null,
       async (ref) =>
         ref.id === 'deleted'
