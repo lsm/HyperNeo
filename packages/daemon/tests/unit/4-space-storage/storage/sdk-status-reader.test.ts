@@ -9,6 +9,7 @@ import {
   type SDKReadResult,
   type SDKStatusRequest,
 } from '../../../../src/storage/sdk-status-reader';
+import { Database } from '../../../../src/storage/index';
 import type { WorkChatMatch } from '../../../../src/storage/work-chat-search';
 
 class TestWorker {
@@ -368,6 +369,51 @@ test('status and work search return their own complete output on the same reader
   workers[0].reply(workers[0].requests[1], chats);
   expect(await search).toEqual(chats);
   await reader.close();
+});
+
+test('a running search or embedding read never holds up a status read', async () => {
+  const NativeWorker = globalThis.Worker;
+  const workers: TestWorker[] = [];
+  globalThis.Worker = class {
+    constructor() {
+      const worker = new TestWorker();
+      workers.push(worker);
+      queueMicrotask(() =>
+        worker.onmessage?.({ data: { ready: true } } as MessageEvent<SDKStatusReply>)
+      );
+      return worker;
+    }
+  } as unknown as typeof Worker;
+  const db = new Database('/synthetic.db');
+  const core = {
+    getDbPath: () => '/synthetic.db',
+    waitForSdkMessageColumns: async () => {},
+    close() {},
+  };
+  Object.assign(db, { core });
+  try {
+    const search = db.searchWorkChatsAsync('slow', 20);
+    const pending = db.countPendingTurnsAsync('model', 3);
+    const cards = db.searchNeoCardsAsync('slow', undefined, 20);
+    await tick();
+    expect(workers).toHaveLength(1);
+    const status = db.getNeoMessageStatusFactsAsync([]);
+    await tick();
+    const reads = workers[1]!.requests;
+    expect(reads.map((request) => request.args)).toEqual([{ neoMessageStatus: [] }]);
+    workers[1]!.reply(reads[0]!, []);
+    expect(await status).toEqual([]);
+    workers[0]!.reply(workers[0]!.requests[0]!, []);
+    await tick();
+    workers[0]!.reply(workers[0]!.requests[1]!, 0);
+    await tick();
+    workers[0]!.reply(workers[0]!.requests[2]!, { results: [], nextCursor: null } as never);
+    await Promise.all([search, pending, cards]);
+    await db.close();
+    expect(workers.map((worker) => worker.stopped)).toEqual([true, true]);
+  } finally {
+    globalThis.Worker = NativeWorker;
+  }
 });
 
 test('memory work search retains semantic output and every stored body', async () => {
