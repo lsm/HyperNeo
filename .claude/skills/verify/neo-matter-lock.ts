@@ -147,6 +147,11 @@ try {
   assert.equal((await asHelper('neo.todo.read', { todoId: 'login-stuck' })).heldBy, undefined);
   assert.equal((await asNeo('neo.matter.read', { matterId: 'chart' })).heldBy, undefined);
 
+  const listed = await asHelper('operations.list', {});
+  assert(Array.isArray(listed.prefixes) && listed.prefixes.length > 0, 'the helper may list');
+  const described = await asHelper('operations.describe', { name: 'neo.todo.wait' });
+  assert.equal(described.name, 'neo.todo.wait');
+
   const changeAsHelper = (matterId: string) =>
     asHelper('neo.todo.wait', {
       todoId: `${matterId}-later`,

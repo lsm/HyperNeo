@@ -107,6 +107,7 @@ export function createMessageStatusOperation(readers: MessageStatusReaders) {
       'Read where a message sent with message.send to a session on this daemon is now, by its target sessionId and the messageId from the send receipt: queued, deferred, processing (the target is running a turn on it), delivered (the target consumed it), failed (with the reason, such as an archived target or an expired or erroring delivery) or unknown. Delivered means the target read the message, not that it replied.',
     inputSchema: MessageStatusInputSchema,
     resultSchema: MessageStatusResultSchema,
+    policy: { safetyClass: 'read' },
     execute: async (input) => runMessageStatus(input, readers),
   });
 }

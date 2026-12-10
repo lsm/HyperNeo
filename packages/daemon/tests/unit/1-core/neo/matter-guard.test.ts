@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { createNeoMatterGuard, helperHolder } from '../../../../src/lib/neo/matter-guard.ts';
 import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
+import { createDiscoveryOperations } from '../../../../src/lib/operations/discovery.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import { createMessageStatusOperation } from '../../../../src/lib/messaging/message-status.ts';
 import {
   createOperationRegistry,
   defineOperation,
@@ -64,7 +66,12 @@ describe('the matter lock on operations', () => {
         operation('work.send'),
         operation('work.status', 'read'),
         operation('message.send', null),
-        operation('operations.describe', null),
+        ...createDiscoveryOperations(() => registry),
+        createMessageStatusOperation({
+          readSendStatus: () => 'consumed',
+          readMailboxAdmission: () => null,
+          readDeliveryError: () => null,
+        }),
       ]),
       guard: createNeoMatterGuard(holds, {
         todo: async (id) => todos[id],
@@ -172,7 +179,6 @@ describe('the matter lock on operations', () => {
     for (const name of [
       'neo.todo.read',
       'work.status',
-      'operations.describe',
       'neo.todo.continue',
       'neo.todo.remove',
       'neo.question.ask',
@@ -193,6 +199,23 @@ describe('the matter lock on operations', () => {
       });
     expect(await call(neo(), 'neo.todo.add', { askId: 'chart' })).toEqual(ok);
     expect(await call(nightly(), 'neo.todo.add', { askId: 'chart' })).toEqual(ok);
+  });
+
+  test('the helper may look operations up, which names no matter', async () => {
+    expect(await call(helper(), 'operations.list', { query: 'todo continue' })).toMatchObject({
+      kind: 'completed',
+    });
+    expect(
+      await call(helper(), 'operations.describe', { name: 'neo.todo.continue' })
+    ).toMatchObject({ kind: 'completed', value: { name: 'neo.todo.continue' } });
+  });
+
+  test("Neo checking where its message to a worker is leaves the helper's hold", async () => {
+    holds.give(HELPER, ['login']);
+    expect(
+      await call(neo(), 'message.status', { sessionId: 'worker-1', messageId: 'sent' })
+    ).toEqual({ kind: 'completed', value: { status: 'delivered' } });
+    expect(holds.holder('login')?.by).toBe('helper');
   });
 
   test('a read says since when the helper has the matter, but not to the helper itself', () => {

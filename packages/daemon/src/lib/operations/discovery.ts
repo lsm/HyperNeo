@@ -231,6 +231,7 @@ export function createDiscoveryOperations(
         'List operations available to this caller and advertised by the session tool profile. Pass { all: true } to include eligible operations omitted from the default list. Pass { query } with keywords to keep only operations whose name or description contains every word. Caller and pack restrictions apply even with all: true.',
       inputSchema: ListOperationsInputSchema.default({}),
       resultSchema: z.union([z.array(SummarySchema), CompactDiscoverySchema]),
+      policy: { safetyClass: 'read' },
       execute: async (input, caller) => listOperations(getRegistry(), caller, input),
     }),
     defineOperation({
@@ -238,6 +239,7 @@ export function createDiscoveryOperations(
       description: 'Describe an operation and its input and result schemas.',
       inputSchema: DescribeOperationInputSchema,
       resultSchema: DescriptionSchema,
+      policy: { safetyClass: 'read' },
       execute: async ({ name }, caller) => describeOperation(getRegistry(), name, caller),
     }),
   ];

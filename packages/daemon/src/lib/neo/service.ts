@@ -513,6 +513,11 @@ export class NeoService {
       const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
       return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
     };
+    const matterOf = ({ type, id }: { type: string; id: string }) => {
+      if (type === 'ask') return id;
+      if (type === 'question') return this.todos.getQuestion(id)?.askId;
+      if (type === 'todo' || type === 'request_reply') return this.todos.getTodo(id)?.askId;
+    };
     const busy = (id: string) =>
       parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle';
     this.attentionClone = createNeoAttentionClone({
@@ -580,12 +585,7 @@ export class NeoService {
         readHeldNeoNotes(attentionDb, id, legacyOnly).map((row) => ({
           ...row,
           covered: covered(row.subject),
-          matterId:
-            row.subject.type === 'todo'
-              ? this.todos.getTodo(row.subject.id)?.askId
-              : row.subject.type === 'ask'
-                ? row.subject.id
-                : undefined,
+          matterId: matterOf(row.subject),
         })),
       named: this.matterHolds.name,
       runDbOp: this.runDbOp,

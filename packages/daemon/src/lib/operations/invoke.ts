@@ -167,8 +167,6 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
 };
 
 const NEO_HELPER_OPERATIONS: ReadonlySet<string> = new Set([
-  'operations.list',
-  'operations.describe',
   'neo.todo.continue',
   'neo.todo.wait',
   'neo.todo.done',

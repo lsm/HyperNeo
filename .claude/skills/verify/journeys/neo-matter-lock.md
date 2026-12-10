@@ -19,6 +19,7 @@ Check the wrapper exit code and `neo-matter-lock.json`:
   and `billing` to the helper;
 - reads of a held matter or any of its todos carry `heldBy`, except for the
   helper itself;
+- the helper can look operations up, though those calls name no matter;
 - the helper's change works on `login` and is refused on `chart`;
 - a worker's progress report on `login` stays out of Neo's rounds until its
   failure report ends the hold; then one round carries both;

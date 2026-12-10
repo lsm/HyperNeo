@@ -204,6 +204,62 @@ describe('Neo daemon notes', () => {
     expect(told()).toEqual([]);
   });
 
+  test("a retired card on the helper's matter waits until a failed reply there brings Neo in", async () => {
+    const now = Date.now();
+    service.matterHolds.give('neo:clone:one', ['login']);
+    for (const id of ['login', 'chart']) {
+      service.todos.openMatter({
+        id,
+        sessionId: rootId,
+        projectId: null,
+        originMessageId: null,
+        title: id,
+        request: 'Complete the work',
+        createdAt: now,
+      });
+      service.todos.addTodo(
+        `${id}-todo`,
+        id,
+        { title: id, doneWhen: 'Observed', instruction: null, named: null, check: null },
+        now
+      );
+      const card = service.todos.askQuestion(
+        `${id}-card`,
+        id,
+        {
+          kind: 'choice',
+          text: 'Which one?',
+          options: ['A', 'B'],
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+        },
+        now
+      );
+      expect(service.todos.retireCheckedQuestion(card, null, 'settled', now)).not.toBeNull();
+    }
+    const replyFailed = async (id: string) => {
+      await attention()(
+        {
+          kind: 'request.reply_failed',
+          subject: { type: 'request_reply', id: `${id}-todo` },
+          since: now,
+          facts: { text: `The ${id} reply failed.` },
+        },
+        now
+      );
+      return JSON.stringify(
+        db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': rootId })
+      );
+    };
+    const first = await replyFailed('chart');
+    expect(first).toContain('Retired question chart-card');
+    expect(first).not.toContain('login-card');
+    expect(service.matterHolds.holder('login')?.by).toBe('helper');
+    expect(await replyFailed('login')).toContain('Retired question login-card');
+    expect(service.matterHolds.holder('login')?.by).toBe('neo');
+  });
+
   test('wakeNeo keeps structured PR events immediate', async () => {
     await service.wakeNeo('structured-pr', 'PR requires action.');
     expect(queued('structured-pr')).toEqual(['immediate']);
