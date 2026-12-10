@@ -31,6 +31,7 @@ chmodSync(join(run, 'bin/gh'), 0o755);
 const checks: string[] = [];
 const briefs: string[] = [];
 const completionResults: string[] = [];
+const refusals: string[] = [];
 const modelRequests: { model: string; nightly: boolean; tools: string[] }[] = [];
 const model = 'claude-haiku-4-5-20251001';
 let mode: 'file' | 'hold' | 'skip' = 'file';
@@ -92,11 +93,13 @@ const mock = Bun.serve({
         await new Promise<void>((resolve) => {
           release = resolve;
         });
-      const finished = body.messages.some(
+      const filings = body.messages.filter(
         (message) =>
           message.role === 'assistant' &&
           JSON.stringify(message.content).includes('memory.review.done')
-      );
+      ).length;
+      const populated = brief.includes('Finished fixture');
+      const finished = filings > (populated ? 1 : 0);
       if (mode === 'file' && !finished) {
         if (!name)
           block = tool('ToolSearch', {
@@ -116,10 +119,17 @@ const mock = Bun.serve({
           });
         else {
           assert.match(transcript, /avatar_required/);
+          if (filings) {
+            refusals.push(JSON.stringify(body.messages.at(-1)?.content));
+            assert.match(refusals.at(-1)!, /report_too_long/);
+            assert.match(refusals.at(-1)!, /move the rest to details/);
+          }
           block = tool(name, {
             name: 'memory.review.done',
             input: {
-              summaries: brief.includes('Finished fixture') ? { done: 'Finished fixture' } : {},
+              summaries: populated
+                ? { done: filings ? 'Finished fixture' : 'Finished fixture '.repeat(30) }
+                : {},
               details: 'Synthetic full report.',
             },
           });
@@ -272,7 +282,7 @@ const reader = async () => {
     }
   );
   assert(page.ok);
-  return page.items.map((item) => item.shortText);
+  return page.items;
 };
 const file = (date: string) =>
   join(run, 'data', 'Neo', 'morning-reviews', conversation, `${date}.md`);
@@ -286,11 +296,14 @@ const settled = async (date: string) => {
         .get(conversation, `%${date}%`)
   );
   const reports = await reader();
-  assert.equal(reports.filter((report) => report?.includes(date)).length, 1);
-  const report = reports.find((report) => report?.includes(date));
-  assert.match(report!, /anthropic.*same model as Neo|anthropic.*different model from Neo/);
+  const published = reports.filter((item) => item.shortText?.includes(date));
+  assert.equal(published.length, 1);
+  const report = published[0].shortText;
+  assert.match(report!, /anthropic \/ .*(model as Neo|model from Neo|同一个模型)/);
+  assert.doesNotMatch(report!, /Synthetic full report/);
+  assert.match(published[0].fullText, /Synthetic full report/);
   const requested = modelRequests.findLast((request) => request.nightly && request.tools.length);
-  const chosen = /anthropic \/ ([^ ]+) \(/.exec(report ?? '')?.[1];
+  const chosen = /anthropic \/ ([^ （]+)(?: \(|（)/.exec(report ?? '')?.[1];
   assert(
     chosen &&
       requested &&
@@ -302,6 +315,7 @@ const settled = async (date: string) => {
   );
   assert.match(readFileSync(file(date), 'utf8'), /Synthetic full report/);
   copyFileSync(file(date), join(evidence, `${date}.md`));
+  writeFileSync(join(evidence, `${date}-message.json`), JSON.stringify(published[0], null, 2));
   return report!;
 };
 
@@ -358,7 +372,7 @@ try {
   await daemon.app.internalEventBus.publish('neo.changed', {});
   await tick(first - quarter, 'skipped_not_due');
   await tick(first);
-  assert.match(await settled('2031-12-03'), /Done — Finished fixture/);
+  assert.match(await settled('2031-12-03'), /^- Done: Finished fixture$/m);
   assert(briefs.some((brief) => brief.includes('Synthetic human request')));
   assert.equal(
     daemon.db
@@ -369,12 +383,20 @@ try {
     1
   );
   assert.equal((await reader()).length, 1);
-  checks.push('Normal day and extra publishing denied');
+  assert.equal(refusals.length, 1);
+  checks.push('Normal day, an over-long report refused then shortened, extra publishing denied');
 
+  assert(briefs.at(-1)?.includes('in English'));
+  await daemon.hub.request('settings.global.update', { updates: { language: 'zh-Hans' } });
   await tick(first + day);
-  assert.equal((await settled('2031-12-04')).match(/ — None/g)?.length, 5);
+  const quiet = await settled('2031-12-04');
+  assert.match(quiet, /^早间回顾 · 2031-12-04$/m);
+  assert.equal(quiet.match(/^- /gm)?.length, 1);
+  assert.doesNotMatch(quiet, /Morning review|Model:|Done/);
+  assert(briefs.at(-1)?.includes('in Simplified Chinese'));
+  await daemon.hub.request('settings.global.update', { updates: { language: 'en' } });
   assert(!briefs.at(-1)?.includes('Finished fixture'));
-  checks.push('Empty day publishes all five empty categories');
+  checks.push('Empty day in Chinese folds the empty categories into one line');
 
   mkdirSync(file('2031-12-05'));
   const failedCount = briefs.length;
@@ -468,7 +490,7 @@ try {
   assert.match(briefs.at(-1) ?? '', /Unreviewed earlier activity[\s\S]*Missed-window completion/);
   assert.match(
     readFileSync(file('2031-12-08'), 'utf8'),
-    /Window: 2031-12-07 at 03:00 to 2031-12-08 at 03:00 Eastern/
+    /Covers 2031-12-07 03:00 to 2031-12-08 03:00 Eastern/
   );
   assert.equal((await reader()).length, 5);
   checks.push(
@@ -489,6 +511,13 @@ try {
   assert.doesNotMatch(briefs.at(-1) ?? '', /Missed-window completion/);
   assert.equal((await reader()).length, 6);
   checks.push('A child creation failure leaves the cadence armed and the retry files once');
+  await waitFor(
+    'Last review was not archived',
+    () =>
+      !daemon.db
+        .prepare("SELECT 1 FROM sessions WHERE id LIKE 'neo:nightly:%' AND status <> 'archived'")
+        .get()
+  );
   console.log(
     `PASS ${checks.length} scheduler scenarios, six daily reports and six full Markdown files.`
   );
@@ -512,6 +541,6 @@ try {
   await mock.stop(true);
   writeFileSync(
     join(evidence, 'scheduler-review.json'),
-    JSON.stringify({ checks, briefs, modelRequests, completionResults, sessions, jobs }, null, 2)
+    JSON.stringify({ checks, briefs, modelRequests, refusals, completionResults, sessions, jobs }, null, 2)
   );
 }

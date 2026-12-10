@@ -1,6 +1,8 @@
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
+import { NEO_REPLY_CHAR_LIMIT } from '@hyperneo/shared/types/neo-publication';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoInputText } from './plan-context.ts';
+import type { CardLocale } from './preference-value-text.ts';
 
 export type ReviewAsk = Pick<NeoConversationAsk, 'sequence' | 'content'> &
   Partial<Pick<NeoConversationAsk, 'createdAt'>>;
@@ -83,7 +85,8 @@ export function buildNeoMemoryReview(
   asks: readonly ReviewAsk[],
   memories: readonly ReviewMemory[],
   rules: string,
-  nightly: Activity
+  nightly: Activity,
+  locale: CardLocale
 ): string {
   const existing =
     memories.length <= FULL_LIST_LIMIT
@@ -110,6 +113,10 @@ export function buildNeoMemoryReview(
     '',
     renderReviewActivity(asks, nightly, 'in the review window'),
     '',
-    'Call memory.review.done with summaries and full details to file this review. Leave empty categories out.',
+    'Call memory.review.done with summaries and full details to file this review.',
+    `- The human reads the summaries first. Write them and the details ${locale === 'zh-Hans' ? 'in Simplified Chinese' : 'in English'}. The daemon adds the title, headings and model line, so do not repeat them.`,
+    `- Give each category one or two plain sentences, ${NEO_REPLY_CHAR_LIMIT} characters for all summaries together. A longer report is refused.`,
+    '- Say what happened to which piece of work, in words someone who never saw the work would follow: no refusal codes, internal step names, ids or bare numbers such as a pull request number. Put those, with the evidence, in details.',
+    '- Leave empty categories out.',
   ].join('\n');
 }

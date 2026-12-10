@@ -61,13 +61,13 @@ try {
   const healthy = { healthy: true };
   const cases = [
     { window: spring, models: [rootModel, sibling, other], reason: 'different_provider',
-      otherProvider: healthy, modelLine: 'example / alternate (different provider from Neo)' },
+      otherProvider: healthy, modelLine: 'example / alternate (a different provider from Neo)' },
     { window: fall, models: [rootModel, sibling, other], reason: 'different_model',
       otherProvider: { healthy: true, limitedUntil: fall.until + 1 },
-      modelLine: 'anthropic / sibling (different model from Neo)' },
+      modelLine: 'anthropic / sibling (a different model from Neo)' },
     { window: nightlyReviewWindow(new Date('2026-11-02T08:10:00Z')), models: [rootModel],
       reason: 'same_model', otherProvider: healthy,
-      modelLine: 'anthropic / root (same model as Neo, the only eligible option)' },
+      modelLine: 'anthropic / root (the same model as Neo; no other was available)' },
   ];
   let retries = 0;
   for (const entry of cases) {
@@ -75,14 +75,14 @@ try {
     const chosen = selectNightlyModel(neo, entry.models, facts, entry.window.until);
     assert(chosen);
     assert.equal(chosen.reason, entry.reason);
-    const report = buildNightlyReport(conversationId, entry.window, chosen, {}, '');
+    const report = buildNightlyReport(conversationId, { window: entry.window, selection: chosen }, {}, '', 'en');
     writeFileSync(join(run, 'evidence', report.filename), report.markdown);
     const receipt = await app.db.gateway.call(neoPublicationWrites, 'append', report.publication);
     assert(receipt.accepted && receipt.created);
     const replay = await app.db.gateway.call(neoPublicationWrites, 'append', report.publication);
     assert(replay.accepted && !replay.created);
     assert.equal(replay.publication.sequence, receipt.publication.sequence);
-    const changed = buildNightlyReport(conversationId, entry.window, chosen, { done: 'Changed draft' }, '');
+    const changed = buildNightlyReport(conversationId, { window: entry.window, selection: chosen }, { done: 'Changed draft' }, '', 'en');
     const conflict = await app.db.gateway.call(neoPublicationWrites, 'append', changed.publication);
     assert.deepEqual(conflict, { accepted: false, reason: 'publication_conflict' });
     retries++;
@@ -94,7 +94,8 @@ try {
   for (const entry of cases) {
     const report = page.items.find((item) => item.shortText?.includes(entry.window.date));
     assert(report?.shortText?.includes(entry.modelLine));
-    assert.equal(report.shortText.match(/ — None/g)?.length, 5);
+    assert.equal(report.shortText.match(/^- /gm)?.length, 1);
+    assert.match(report.shortText, /^- Nothing for: Done; .*Suspicious$/m);
     assert(!report.fullText.includes('Changed draft'));
   }
   const evidence = { published: page.items, retries, windows: [spring, fall] };
