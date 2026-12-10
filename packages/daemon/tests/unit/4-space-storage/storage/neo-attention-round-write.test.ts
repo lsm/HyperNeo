@@ -6,10 +6,7 @@ import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { planNeoRound } from '../../../../src/lib/neo/attention/round-plan.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import {
-  neoAttentionCommitRound,
-  neoAttentionRecordClone,
-} from '../../../../src/storage/repositories/neo-attention-round-write.ts';
+import { neoAttentionCommitRound } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
 import {
   NeoWakeQueueRepository,
   readHeldNeoNotes,
@@ -250,19 +247,6 @@ describe('neo.attention.commitRound', () => {
       expect(rows()).toEqual([expect.objectContaining({ id, handed: 2, heldAt: 15 })]);
     });
 
-    it('closes the marked rows and records the tell when the helper ends', async () => {
-      const first = plan();
-      const outcome = await commit(first);
-      assert(first.clone && 'handed' in outcome && outcome.handed);
-      await gateway.run(neoAttentionRecordClone, {
-        told: first.clone.told,
-        consume: outcome.handed,
-        now,
-      });
-      expect(rows()).toEqual([]);
-      expect(told()).toEqual([expect.objectContaining({ id: 'release', times: 2 })]);
-    });
-
     it('hands out nothing when a row changed after the round was planned', async () => {
       await commit(plan());
       const [row] = rows();
@@ -279,29 +263,6 @@ describe('neo.attention.commitRound', () => {
       await expect(commit(plan())).rejects.toThrow('synthetic note failure');
       expect(mailbox()).toEqual([]);
       expect(rows()).toEqual([]);
-    });
-  });
-
-  describe('neo.attention.recordClone', () => {
-    it('consumes the notes a clone held and records its tell when the clone ends', async () => {
-      const row = hold('Handed note');
-      const stale = hold('Changed note');
-      const tell = { kind: 'todo.stalled', subject, since: 10, times: 2, toldAt: now };
-      await gateway.run(neoAttentionRecordClone, {
-        told: [tell],
-        consume: [
-          { id: row.id, version: row.version },
-          { id: stale.id, version: { ...stale.version, payloadHash: 'old' } },
-        ],
-        now,
-      });
-      expect(jobs.getJob(row.version.jobId)).toMatchObject({ status: 'completed' });
-      expect(jobs.submissionReceipt(row.producerKey, row.id)).toEqual({ kind: 'consumed' });
-      expect(jobs.getJob(stale.version.jobId)).toMatchObject({ status: 'pending' });
-      expect(told()).toEqual([
-        expect.objectContaining({ kind: 'todo.stalled', id: 'release', times: 2 }),
-      ]);
-      expect(mailbox()).toEqual([]);
     });
   });
 });

@@ -171,11 +171,11 @@ describe('createNeoAttentionClone', () => {
     expect(toNeo()).toEqual([]);
   });
 
-  test('stops a helper after 30 minutes and leaves its unreported items to the next round', async () => {
+  test('stops a helper after 15 minutes and leaves its unreported items to the next round', async () => {
     const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
     clone.observe(created[0].sessionId!, 'processing');
-    await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT - 1);
+    await vi.advanceTimersByTimeAsync(15 * 60_000 - 1);
     expect(stopped).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(stopped).toEqual([created[0].sessionId]);
