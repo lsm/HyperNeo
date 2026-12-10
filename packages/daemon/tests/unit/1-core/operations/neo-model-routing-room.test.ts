@@ -81,7 +81,7 @@ describe('rankLines by room', () => {
     const prefs = { routes: [{ kind: 'general', lines: [A, B] }], rules: [] };
     const ranking = rank({ a: used(89, 94), b: used(5, 5), c: used(1, 1) }, { prefs });
     expect(order(ranking)).toEqual(['a', 'b', 'c']);
-    expect(ranking.ranked[0].reason).toStartWith('leads, first in the saved route: ');
+    expect(ranking.ranked[0].reason).toStartWith('leads by the saved route order: ');
   });
 
   test.each([
@@ -133,6 +133,33 @@ describe('rankLines by room', () => {
     const ranking = rank({ a: weekly(50, null), b: weekly(50, 6) }, { candidates: [A, B] });
     expect(order(ranking)).toEqual(['b', 'a']);
     expect(ranking.ranked[1].reason).toBe('5 hours unknown, 7 days 50% used (reset unknown)');
+  });
+
+  test.each([
+    ['Weekly limit', 96, 'behind, weekly window at 95% or more: 5 hours unknown, Weekly limit 96%'],
+    ['7-day quota', 96, 'behind, weekly window at 95% or more: 5 hours unknown, 7-day quota 96%'],
+    ['7d limit', 96, 'behind, weekly window at 95% or more: 5 hours unknown, 7d limit 96%'],
+    ['168h limit', 96, 'behind, weekly window at 95% or more: 5 hours unknown, 168h limit 96%'],
+    ['5h limit', 91, 'behind, 5-hour window at 90% or more: 7 days unknown, 5h limit 91%'],
+    [
+      'Spark 5 hours',
+      91,
+      'behind, 5-hour window at 90% or more: 7 days unknown, Spark 5 hours 91%',
+    ],
+    ['15h limit', 96, '5 hours unknown, 7 days unknown, 15h limit 96%'],
+  ])('reads the %s window a provider names its own way', (label, percent, reason) => {
+    const other = used(null, null);
+    other.result.windows.push({ label, used: percent, limit: 100, resetAt: at(2 * DAY) });
+    expect(rank({ a: other }, { candidates: [A] }).ranked[0].reason).toStartWith(reason);
+  });
+
+  test('ranks a provider’s own weekly label by its room per day', () => {
+    const kimi = used(null, null);
+    kimi.result.windows.push({ label: 'Weekly limit', used: 50, limit: 100, resetAt: at(DAY) });
+    expect(order(rank({ a: weekly(40, 5.8), b: kimi }, { candidates: [A, B] }))).toEqual([
+      'b',
+      'a',
+    ]);
   });
 
   test('judges a line by its tightest weekly window', () => {
