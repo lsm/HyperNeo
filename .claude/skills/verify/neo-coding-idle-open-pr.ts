@@ -206,6 +206,43 @@ try {
     resumed.wakes.slice(changed.wakes.length).every((text) => !text.includes('"idle-step"')),
     'the step whose worker resumed never wakes Neo as stuck'
   );
+  const waits = (id: string, number: number, state: string) => {
+    add(id);
+    worker(id, 'done');
+    pr(id, number, state, null);
+    const url = `https://github.com/acme/synthetic/pull/${number}`;
+    todos.updateTodo(
+      todos.getTodo(id)!,
+      {
+        state: 'blocked',
+        blockedBy: 'waiting',
+        wait: {
+          since: at,
+          until: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+          reviewAt: at + 7 * 24 * HOUR,
+          resumeWorker: true,
+        },
+      },
+      at
+    );
+    db.prepare('UPDATE pack_coding_pr_ledger SET state_since = ? WHERE number = ?').run(
+      at + 11 * HOUR,
+      number
+    );
+  };
+  waits('conflict-waits', 7, 'dirty');
+  waits('draft-waits', 8, 'draft');
+  const waited = async (name: string, hours: number, number: number) => {
+    db.prepare('UPDATE pack_coding_pr_ledger SET read_at = ? WHERE number IN (7, 8)').run(
+      at + hours * HOUR
+    );
+    const { wakes } = await sweep(name, hours);
+    return wakes.filter((text) => text.includes(`/pull/${number} has been`)).length;
+  };
+  assert.equal(await waited('just before a waiting conflict passes its limit', 11.9, 7), 0);
+  assert.equal(await waited('a conflict on a todo waiting for its merge', 12, 7), 1);
+  assert.equal(await waited('just before a waiting draft passes its limit', 34.9, 8), 0);
+  assert.equal(await waited('a draft on a todo waiting for its merge', 35, 8), 1);
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

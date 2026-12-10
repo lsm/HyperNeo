@@ -61,9 +61,9 @@ try {
     const ownerInputs = db.prepare("SELECT message FROM work_delivery_inputs WHERE message LIKE '%Read its workflow runs:%' ORDER BY rowid");
     const neoHeld = db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text
       FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.to.sessionId') = 'synthetic-neo'
-      AND json_extract(payload, '$.message.message.content') LIKE 'PR sweep: synthetic/notices#1 %'`);
+      AND json_extract(payload, '$.message.message.content') LIKE 'PR sweep: %/synthetic/notices/pull/1 %'`);
     const observations = [];
-    for (const minutes of [0, 35, 64, 65, 70, 84, 85, 104, 105, 180]) {
+    for (const minutes of [0, 35, 44, 45, 50, 180]) {
       sweepAt = now + minutes * 60_000;
       await pack.sweep!(sweepAt);
       observations.push({ minutes, ownerInputs: ownerInputs.all().length, neoWakes: neoHeld.all().length });
@@ -73,13 +73,12 @@ try {
     const result = { state: ledger.list()[0]?.state, observations, reminders, wakes };
     writeFileSync(join(run, 'evidence/stalled-ci.json'), JSON.stringify(result, null, 2));
     assert.equal(result.state, 'waiting_ci');
-    assert.deepEqual(observations.map(row => row.ownerInputs), [0, 0, 0, 1, 1, 1, 2, 2, 2, 2]);
-    assert.deepEqual(observations.map(row => row.neoWakes), [0, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
-    for (const { message } of reminders) assert.match(message, /Read its workflow runs:.*push an empty commit/);
-    assert.match(wakes[0].text, /synthetic\/notices#1/);
-    console.log('Owner delivery queue: 2 reminders. Neo attention: 1 held escalation.');
+    assert.deepEqual(observations.map(row => row.ownerInputs), [0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(observations.map(row => row.neoWakes), [0, 0, 0, 1, 1, 1]);
+    assert.match(wakes[0].text, /synthetic\/notices\/pull\/1 .*for 45 min.*push an empty commit/);
+    console.log('Owner delivery queue: empty. Neo attention: 1 held notice.');
   } else {
-    for (const minutes of [0, 20, 40, 60]) await pack.sweep!(now + minutes * 60_000);
+    for (const minutes of [0, 20, 40, 44]) await pack.sweep!(now + minutes * 60_000);
     const result = { state: ledger.list()[0]?.state, messages, escalations, ownerMailboxCount: mailboxCount() };
     writeFileSync(join(run, 'evidence/ci-notices.json'), JSON.stringify(result, null, 2));
     assert.equal(result.state, 'waiting_ci');

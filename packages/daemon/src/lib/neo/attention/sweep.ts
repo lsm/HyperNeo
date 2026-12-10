@@ -42,7 +42,11 @@ async function neoPackStuck(
 ): Promise<ReadonlyMap<string, NeoPackStuck>> {
   const found = await Promise.all(
     packs.map((pack) => {
-      const asked = todos.filter((todo) => !todo.check || pack.id === todo.check.pack);
+      const asked = todos.filter((todo) =>
+        todo.blockedBy === 'waiting'
+          ? todo.wait?.until?.pack === pack.id
+          : !todo.check || pack.id === todo.check.pack
+      );
       return asked.length ? pack.todos?.stuck?.(asked, now) : undefined;
     })
   );
@@ -77,17 +81,19 @@ export async function readNeoSteps(
   );
   const stuck = await neoPackStuck(
     deps.packs(),
-    steps.flatMap(({ todo }) => (waiting.has(todo.id) ? [todo] : [])),
+    steps.flatMap(({ todo }) =>
+      waiting.has(todo.id) || todo.blockedBy === 'waiting' ? [todo] : []
+    ),
     now
   );
-  return steps.map((row) =>
-    waiting.has(row.todo.id)
-      ? {
-          ...row,
-          facts: { ...row.facts, packWaiting: true, packStuck: stuck.get(row.todo.id) },
-        }
-      : row
-  );
+  return steps.map((row) => ({
+    ...row,
+    facts: {
+      ...row.facts,
+      packWaiting: waiting.has(row.todo.id),
+      packStuck: stuck.get(row.todo.id),
+    },
+  }));
 }
 
 export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards']) =>

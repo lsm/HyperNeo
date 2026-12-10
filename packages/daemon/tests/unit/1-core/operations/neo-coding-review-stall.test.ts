@@ -284,6 +284,25 @@ describe('a pull request its todo waits on', () => {
     expect(rounds()[0]).toContain('draft');
   });
 
+  test('a repository can shorten the review and draft limits', async () => {
+    const limit = db.prepare(
+      `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+       VALUES ('coding', 'repo', 'acme/app', ?, '1', 'human', ?)`
+    );
+    limit.run('wait.review', T0);
+    limit.run('wait.draft', T0);
+    await at(T0 + HOUR - MINUTE);
+    expect(rounds()).toEqual([]);
+    await at(T0 + HOUR);
+    expect(rounds()).toEqual([expect.stringContaining('waiting for a review verdict')]);
+    waitsForMerge();
+    ledger('draft', T0 + 2 * HOUR);
+    await at(T0 + 3 * HOUR - MINUTE);
+    expect(rounds()).toHaveLength(1);
+    await at(T0 + 3 * HOUR);
+    expect(rounds()[1]).toContain('draft without a push for 1 h');
+  });
+
   test('a conflict stays quiet while the worker runs or the todo waits for another pull request', async () => {
     ledger('dirty', T0);
     waitsForMerge('https://github.com/acme/app/pull/8');

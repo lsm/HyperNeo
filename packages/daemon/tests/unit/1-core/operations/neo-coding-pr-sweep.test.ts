@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   CodingPrSweepRepository,
   codingFindingsText,
-  planCodingPrNudge,
   sweepCodingPrs,
 } from '../../../../src/lib/neo/packs/coding/pr-sweep.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -15,6 +14,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { neoAttentionNotes } from '../../helpers/neo-attention-notes.ts';
 import { planCodingPrEvent } from '../../../../src/lib/neo/packs/coding/pr-events.ts';
 import { CodingPrLedgerRepository } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
+import { saveNeoPackPreference } from '../../../../src/lib/neo/preferences.ts';
 import { SendWorkInputSchema } from '../../../../src/lib/drivers/work-operations.ts';
 
 const MIN = 60_000;
@@ -89,7 +89,7 @@ describe('PR sweep ladder', () => {
     );
     expect(woken).toHaveLength(1);
     expect(woken[0].text).toBe(
-      'PR sweep: lsm/hyperneo#7 "Fix login" has been approved and green since 1970-01-01T00:00:00.000Z on head abc1234, and its owner claude-desktop:worker-1 could not be reached or has made no progress. Reassign it to a free session. If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.'
+      'PR sweep: https://github.com/lsm/hyperneo/pull/7 "Fix login" has been approved and green since 1970-01-01T00:00:00.000Z on head abc1234, and its owner claude-desktop:worker-1 could not be reached or has made no progress. Reassign it to a free session. If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.'
     );
     db.close();
   });
@@ -242,102 +242,133 @@ describe('sweepCodingPrs', () => {
     expect(told.map((item) => item.key)).toEqual([
       'neo-pr-sweep:lsm/hyperneo#2:abc1234def:approved_green:1',
     ]);
-    expect(woken.map((item) => item.text)).toEqual([expect.stringContaining('lsm/hyperneo#1')]);
+    expect(woken.map((item) => item.text)).toEqual([
+      expect.stringContaining('lsm/hyperneo/pull/1 '),
+    ]);
     db.close();
   });
 });
 
-describe('planCodingPrNudge', () => {
-  test('keeps review, CI under 65 minutes, and inactive PR states quiet', () => {
-    const row = (state: string, minutes: number) =>
-      planCodingPrNudge(
-        {
-          repo: 'r/r',
-          number: 1,
-          title: 't',
-          head: 'h',
-          state: state as never,
-          stateSince: 0,
-          readAt: minutes * MIN,
-          nudges: 0,
-          owner,
-        },
-        minutes * MIN
-      );
-    expect(row('approved_pending', 19)).toBeNull();
-    expect(row('approved_pending', 20)).toBeNull();
-    expect(row('waiting_ci', 40)).toBeNull();
-    expect(row('approved_pending', 64)).toBeNull();
-    expect(row('waiting_ci', 64)).toBeNull();
-    expect(row('waiting_ci', 65)).toEqual({ kind: 'remind', nudges: 1 });
-    expect(row('approved_pending', 105)).toEqual({ kind: 'escalate', nudges: 3 });
-    expect(row('waiting_review', 19)).toBeNull();
-    expect(row('waiting_review', 20)).toBeNull();
-    expect(row('waiting_review', 60)).toBeNull();
-    expect(row('merged', 600)).toBeNull();
-    expect(row('unreviewed', 600)).toBeNull();
-  });
-});
-
-describe('sweepCodingPrs stalled CI', () => {
-  test('a head with no CI result tells its owner at 65 and 85 minutes, then wakes Neo once', async () => {
-    const { insert, told, woken, at, db } = setup();
-    insert(11, 'approved_pending');
-    for (const minutes of [20, 40, 64, 65, 70, 84, 85, 104, 105, 180]) await at(minutes);
-    expect(told.map((item) => item.key)).toEqual([
-      'neo-pr-sweep:lsm/hyperneo#11:abc1234def:approved_pending:1',
-      'neo-pr-sweep:lsm/hyperneo#11:abc1234def:approved_pending:2',
-    ]);
-    expect(told[0].text).toBe(
-      'lsm/hyperneo#11 "Fix login" has been approved with CI still pending for 65 min on head abc1234. No CI result has arrived for this head. Read its workflow runs: if a run failed to start or sits queued, push an empty commit to start CI again; if CI is still running, leave it.'
+describe('a pull request that waits past the limit of its state', () => {
+  const HOUR = 60 * MIN;
+  const save = (db: Database, key: string, value: unknown, repo?: string) =>
+    saveNeoPackPreference(
+      db,
+      'coding',
+      repo ? { kind: 'repo', key: repo } : { kind: 'global', key: '' },
+      key,
+      value,
+      0
     );
+
+  test.each([
+    ['waiting_ci', 45, 'waiting for CI for 45 min'],
+    ['approved_pending', 45, 'approved with CI still pending for 45 min'],
+    ['waiting_cross_review', 60, 'waiting for a cross-model review for 1 h'],
+    ['waiting_human', 24 * 60, 'waiting for human review or sign-off for 1 d 0 h'],
+  ])('%s tells Neo once at %i minutes, with the link', async (state, limit, waits) => {
+    const { insert, told, woken, at, db } = setup();
+    runMigrations(db, () => {});
+    insert(11, state);
+    await at(limit - 1);
+    expect(woken).toEqual([]);
+    for (const minutes of [limit, limit + 5, limit * 4]) await at(minutes);
+    expect(told).toEqual([]);
     expect(woken).toEqual([
       {
         kind: 'coding.pr_sweep',
         subject: 'https://github.com/lsm/hyperneo/pull/11@abc1234def',
-        text: 'PR sweep: lsm/hyperneo#11 "Fix login" has been approved with CI still pending since 1970-01-01T00:00:00.000Z on head abc1234 with no CI result, and its owner claude-desktop:worker-1 could not be reached or did not restart CI. Read the head\'s workflow runs; if a run failed to start or sits queued, have its owner push an empty commit to start CI again. Reassign it only if its owner is gone.',
+        text: expect.stringContaining(
+          `https://github.com/lsm/hyperneo/pull/11 "Fix login" has been ${waits}`
+        ),
       },
     ]);
     db.close();
   });
-});
 
-describe('sweepCodingPrs cross-model review', () => {
-  test('a PR waiting for a cross-model review wakes Neo once to assign a reviewer', async () => {
+  test.each(['changes_requested', 'failing', 'dirty'])(
+    '%s reminds the owner at 20 minutes, not Neo',
+    async (state) => {
+      const { insert, told, woken, at, db } = setup();
+      insert(11, state);
+      await at(19);
+      expect(told).toEqual([]);
+      await at(20);
+      expect(told).toHaveLength(1);
+      expect(woken).toEqual([]);
+      db.close();
+    }
+  );
+
+  test.each(['waiting_review', 'draft', 'unreviewed', 'merged', 'closed'])(
+    '%s is never told by the sweep',
+    async (state) => {
+      const { insert, told, woken, at, db } = setup();
+      insert(11, state);
+      await at(30 * 24 * 60);
+      expect([told, woken]).toEqual([[], []]);
+      db.close();
+    }
+  );
+
+  test('a pull request the daemon merges is not its owner’s turn once approved and green', async () => {
     const { insert, told, woken, at, db } = setup();
-    insert(9, 'waiting_cross_review');
-    await at(19);
-    expect(woken).toEqual([]);
-    await at(20);
-    expect(told).toEqual([]);
-    expect(woken).toEqual([
-      {
-        kind: 'coding.pr_sweep',
-        subject: 'https://github.com/lsm/hyperneo/pull/9@abc1234def',
-        text: expect.stringContaining('different model'),
-      },
-    ]);
-    await at(60);
-    expect(woken).toHaveLength(1);
+    save(db, 'mergeBy', 'daemon', 'lsm/hyperneo');
+    insert(11, 'approved_green');
+    await at(300);
+    expect([told, woken]).toEqual([[], []]);
     db.close();
   });
-});
 
-describe('sweepCodingPrs cross-model review without an owner', () => {
-  test('an ownerless PR waiting for a cross-model review still wakes Neo once', async () => {
+  test('a repository limit wins over the global one, for every rung of the owner’s reminders', async () => {
+    const { insert, told, woken, at, db } = setup();
+    save(db, 'wait.ci', 10);
+    save(db, 'wait.ci', 90, 'lsm/hyperneo');
+    save(db, 'wait.author', 30, 'LSM/HyperNeo');
+    insert(11, 'waiting_ci');
+    insert(12, 'dirty');
+    await at(29);
+    expect([told, woken]).toEqual([[], []]);
+    await at(30);
+    await at(60);
+    expect(told.map((item) => item.key.split(':').slice(-2).join(':'))).toEqual([
+      'dirty:1',
+      'dirty:2',
+    ]);
+    await at(89);
+    expect(woken).toEqual([]);
+    await at(90);
+    expect(woken.map((item) => item.subject)).toEqual([
+      'https://github.com/lsm/hyperneo/pull/11@abc1234def',
+      'https://github.com/lsm/hyperneo/pull/12@abc1234def',
+    ]);
+    db.close();
+  });
+
+  test('a head that returns to waiting for the human is not told twice, a new head is', async () => {
+    const { insert, woken, at, db } = setup();
+    runMigrations(db, () => {});
+    insert(11, 'waiting_human');
+    await at(24 * 60);
+    db.prepare('UPDATE pack_coding_pr_ledger SET state_since = ?, nudges = 0').run(25 * HOUR);
+    await at(50 * 60);
+    expect(woken).toHaveLength(1);
+    db.prepare('UPDATE pack_coding_pr_ledger SET head = ?, nudges = 0').run('def5678abc');
+    await at(50 * 60);
+    expect(woken.map((item) => item.subject.split('@')[1])).toEqual(['abc1234def', 'def5678abc']);
+    db.close();
+  });
+
+  test('a pull request without an owner is told only while it waits for a cross-model review', async () => {
     const { insert, told, woken, at, db } = setup();
     insert(10, 'waiting_cross_review', null);
-    await at(20);
+    insert(11, 'waiting_human', null);
+    insert(12, 'waiting_ci', null);
+    await at(48 * 60);
     expect(told).toEqual([]);
-    expect(woken).toEqual([
-      {
-        kind: 'coding.pr_sweep',
-        subject: 'https://github.com/lsm/hyperneo/pull/10@abc1234def',
-        text: expect.stringContaining('different model'),
-      },
+    expect(woken.map((item) => item.subject)).toEqual([
+      'https://github.com/lsm/hyperneo/pull/10@abc1234def',
     ]);
-    await at(60);
-    expect(woken).toHaveLength(1);
     db.close();
   });
 });
