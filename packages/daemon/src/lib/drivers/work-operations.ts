@@ -39,7 +39,7 @@ import type { NeoDeliveryTarget } from '../neo/driver-work.ts';
 import type { RemoteDaemons } from './find-operation.ts';
 import { stampWork } from './places.ts';
 import { readWorkerFolder, type WorkerFolder, WorkerFolderSchema } from './worker-folder-status.ts';
-import { ClaudeUsageSchema, type ClaudeUsage } from './claude-login-usage.ts';
+import { PlanUsageSchema, type PlanUsage } from './claude-login-usage.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import { RemoteControlWorkValueSchema } from './remote-control-state.ts';
@@ -119,7 +119,7 @@ const WORKER_BUSY_DETAIL = {
 export interface WorkVerbDeps {
   adapters(): readonly WorkAdapter[];
   health?: () => Record<string, DriverHealth> | Promise<Record<string, DriverHealth>>;
-  usage?: () => Promise<Record<string, ClaudeUsage>>;
+  usage?: () => Promise<Record<string, PlanUsage>>;
   remote: RemoteDaemons;
   daemonName: string;
   qualifyReplyOrigin?: (from: string) => string;
@@ -408,7 +408,7 @@ export const WorkAdaptersResultSchema = workResultSchema(
       steerBehavior: z.literal('best_effort').optional(),
       identity: AdapterIdentitySchema.optional(),
       health: WorkDriverHealthSchema.optional(),
-      usage: ClaudeUsageSchema.optional(),
+      usage: PlanUsageSchema.optional(),
       unsupportedCapabilities: z.partialRecord(RoutedCapabilitySchema, z.string()).optional(),
     })
   )
