@@ -7,7 +7,8 @@ import { NeoRepository } from '../../../packages/daemon/src/storage/repositories
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { SettingsRepository } from '../../../packages/daemon/src/storage/repositories/settings-repository.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
-import { desktopAppsLine } from '../../../packages/daemon/src/lib/desktop/app-scope.ts';
+import { neoProposalCard } from '../../../packages/daemon/src/lib/neo/proposal-text.ts';
+import { desktopAppNames } from '../../../packages/daemon/src/lib/desktop/app-scope.ts';
 
 const run = resolve(process.argv[2]);
 const language = process.argv[3] === 'en' ? 'en' : 'zh-Hans';
@@ -33,7 +34,7 @@ try {
   const open = (id: string, title: string, request: string, desktopApps?: (typeof chrome)[]) =>
     store.openMatter({ id, title, topic: '其他', sessionId: root, projectId: null, originMessageId: null, request, createdAt: now, ...(desktopApps ? { desktopApps } : {}) });
   open('proposal', 'Synthetic invoice lookup', 'Synthetic: find the March invoice in the browser?', [chrome]);
-  store.askQuestion(proposalQuestionId('proposal'), 'proposal', { text: `Synthetic: find the March invoice in the browser?\n\n${desktopAppsLine([chrome])}`, kind: 'yesno', options: null, multiple: false, yesLabel: null, noLabel: null }, now);
+  store.askQuestion(proposalQuestionId('proposal'), 'proposal', { ...neoProposalCard('Synthetic: find the March invoice in the browser?', null, desktopAppNames([chrome])), kind: 'yesno', options: null, multiple: false, yesLabel: null, noLabel: null }, now);
   for (const [ask, title, apps] of [
     ['with-apps', 'Synthetic: use Chrome to check the order', [chrome]],
     ['no-apps', 'Synthetic: summarize the attached notes', null],
