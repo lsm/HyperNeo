@@ -85,11 +85,10 @@ export function createNeoAttentionClone(deps: {
       'created'
     )
     .pipe(
-      async ({ neo, sessionId, batch }: Claim) => {
+      async ({ sessionId, batch }: Claim) => {
         await sendNeoChildBrief(
           deps.jobQueue(),
           sessionId,
-          neo.id,
           `neo-clone-brief:${sessionId}`,
           fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text })
         );

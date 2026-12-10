@@ -34,14 +34,13 @@ export async function archiveEndedNeoChild(sessions: SessionManager, id: string)
 export async function sendNeoChildBrief(
   jobQueue: JobQueueRepository,
   to: string,
-  from: string,
   messageUuid: string,
   content: string,
   once?: boolean
 ) {
   const outcome = await handoffPromptToMailbox({
     to: renderAddress({ kind: 'session', sessionId: to }),
-    origin: renderAddress({ kind: 'session', sessionId: from }),
+    origin: 'system',
     messageUuid,
     message: {
       type: 'user',

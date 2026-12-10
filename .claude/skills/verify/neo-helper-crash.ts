@@ -192,6 +192,11 @@ try {
   evidence.afterCrash = { briefs: again, rows: rows(app), toNeo: neoRounds(app) };
   const aboutItems = (texts: string[]) => texts.filter((text) => /Todo \\?"(failed|stalled)/.test(text));
   assert.deepEqual(aboutItems(neoRounds(app)), [], 'Neo gets nothing about them while a helper has them');
+  assert.deepEqual(
+    neoRounds(app).filter((text) => text.includes('was not delivered')),
+    [],
+    'closing the crashed helper tells Neo nothing about its cancelled brief'
+  );
   assert.equal(again.length, 1, 'both items come back once, to one fresh helper');
   assert.match(again[0]!.text, /Todo "failed"[\s\S]*Todo "stalled"/);
   assert.equal(again[0]!.text.match(/a helper had this and stopped before reporting/g)?.length, 2);

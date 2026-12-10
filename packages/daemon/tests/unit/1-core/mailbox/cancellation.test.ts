@@ -9,6 +9,7 @@ import { enqueueMailboxEntry } from '../../../../src/lib/mailbox/enqueue';
 import { parseMailboxEntry, type MailboxEntry } from '../../../../src/lib/mailbox/entry';
 import { deterministicMailboxUuid } from '../../../../src/lib/mailbox/failure';
 import { createUlid } from '../../../../src/lib/mailbox/ulid';
+import { sendNeoChildBrief } from '../../../../src/lib/neo/child-session';
 import type { Database } from '../../../../src/storage/database';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
 
@@ -124,6 +125,25 @@ describe('materializeMailboxFailuresForSession', () => {
     expect(notice?.to).toEqual({ kind: 'session', sessionId: 'neo:root' });
     expect(notice?.origin).toBe('system');
     expect(JSON.stringify(notice?.message)).toContain('cancelled by session abort');
+  });
+
+  test('tells Neo nothing when closing its helper cancels the brief the daemon sent it', async () => {
+    bindGateway(mailbox.db, new DbGateway(':memory:', mailbox.db));
+    await sendNeoChildBrief(mailbox.jobQueue, SESSION_ID, 'brief-1', 'Handle these');
+    const db = {
+      getDatabase: () => mailbox.db,
+      getJobQueueRepo: () => mailbox.jobQueue,
+      getSDKMessageRepo: () => mailbox.sdkMessageRepo,
+    } as unknown as Database;
+
+    await materializeMailboxFailuresForSession(SESSION_ID, {
+      db,
+      internalEventBus: { publish: async () => {} } as never,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(mailbox.sdkRows().map((row) => row.send_status)).toEqual(['failed']);
+    expect(mailbox.rows().filter((row) => row.status === 'pending')).toEqual([]);
   });
 
   test('reports the deterministic uuid for entries materialized without messageUuid', async () => {

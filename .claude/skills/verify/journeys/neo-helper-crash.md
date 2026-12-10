@@ -23,8 +23,8 @@ Check the wrapper exit code and `neo-helper-crash.json`:
   once to Neo under P3, each saying a helper had it; both rows close and a
   later sweep sends nothing.
 
-The crash also gives Neo a delivery-failure notice for the old helper's brief;
-the proof leaves it out of its checks.
+Closing the crashed helper cancels the brief the daemon sent it, and Neo gets
+no delivery-failure notice for it.
 
 No model runs: the todo changes and the second helper's finished turn are
 synthetic.

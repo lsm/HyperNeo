@@ -88,14 +88,7 @@ export function createNightlyChild(
     .pipe(
       async (attempt: ReviewAttempt, child: string, run: Running) => {
         run.grant = await sessions.grantNightlyOperationMcp(child);
-        await sendNeoChildBrief(
-          db.getJobQueueRepo(),
-          child,
-          attempt.parentId,
-          child,
-          attempt.brief,
-          true
-        );
+        await sendNeoChildBrief(db.getJobQueueRepo(), child, child, attempt.brief, true);
         return child;
       },
       ['attempt', 'child', 'run'],
