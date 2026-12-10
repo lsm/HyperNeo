@@ -3,6 +3,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'n
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { StreamableHTTPClientTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js';
 
@@ -33,6 +35,27 @@ const boot = async () => {
 };
 
 let app = await boot();
+const status = (id: string) => app.db.getSession(id)?.status;
+const archived = async (id: string) => {
+  const deadline = Date.now() + 30_000;
+  while (status(id) !== 'archived' && Date.now() < deadline) await Bun.sleep(20);
+  assert.equal(status(id), 'archived', id);
+};
+const listed = async () => {
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  const transport = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+    createSocket: (url) => createLocalSocket(url),
+  });
+  hub.registerTransport(transport);
+  try {
+    await transport.initialize();
+    const { sessions } = (await hub.request('session.list', {})) as { sessions: { id: string }[] };
+    return new Set(sessions.map(({ id }) => id));
+  } finally {
+    transport.close();
+  }
+};
 const checks: string[] = [];
 const client = new Client({ name: 'nightly-child-proof', version: '1' });
 try {
@@ -130,18 +153,53 @@ try {
     sessionId: id,
     processingState: { status: 'idle' },
   });
-  assert.equal(app.db.getSession(id)?.status, 'ended');
+  await archived(id);
   await assert.rejects(() => client.listTools(), { code: 401 });
-  checks.push('turn settlement retired the child and revoked its MCP grant');
+  checks.push('turn settlement archived the child and revoked its MCP grant');
 
   const interrupted = await manager.nightlyReview.start({ ...input, runId: 'interrupted-attempt' });
   await app.internalEventBus.publish('session.updated', {
     sessionId: interrupted,
     processingState: { status: 'processing' },
   });
+  const kept = {
+    'neo:clone:running': 'active',
+    'synthetic-goal': 'ended',
+    'synthetic-worker': 'ended',
+  } as const;
+  const left = ['neo:clone:left', 'neo:nightly:left'];
+  for (const sessionId of [...Object.keys(kept), ...left]) {
+    await manager.createSession({
+      sessionId,
+      title: sessionId,
+      ...(sessionId.startsWith('neo:') ? { parentSessionId: root } : {}),
+      config: { provider: 'anthropic', model: 'sonnet' },
+    });
+    if (sessionId !== 'neo:clone:running') await manager.updateSession(sessionId, { status: 'ended' });
+  }
+  await app.db.saveSDKMessage(left[0], {
+    type: 'result', subtype: 'success', is_error: false, uuid: crypto.randomUUID(),
+    session_id: left[0], duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: 'Kept reply',
+    total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 },
+  } as never);
+  const before = await listed();
+  for (const sessionId of left) assert(before.has(sessionId), `${sessionId} is listed while ended`);
+  assert(!before.has(id), 'an archived review leaves the session list');
   await app.cleanup();
   app = await boot();
-  assert.equal(app.db.getSession(interrupted)?.status, 'ended');
+  await archived(interrupted);
+  for (const sessionId of left) await archived(sessionId);
+  const after = await listed();
+  for (const sessionId of [...left, interrupted]) assert(!after.has(sessionId));
+  for (const [sessionId, state] of Object.entries({ ...kept, [root]: 'active' })) {
+    assert.equal(status(sessionId), state, sessionId);
+    assert(after.has(sessionId), sessionId);
+  }
+  assert.equal(
+    (app.db.getSDKMessageRepo().getLastSDKMessage(left[0]) as { result?: string })?.result,
+    'Kept reply'
+  );
+  checks.push('restart archived leftover ended children, kept their messages and left the rest alone');
   await assert.rejects(
     () => app.sessionManager.grantNightlyOperationMcp(interrupted),
     /open nightly/i

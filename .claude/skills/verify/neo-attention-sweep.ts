@@ -177,6 +177,8 @@ try {
       .map(({ text }) => String(text));
   const finishClones = async () => {
     for (const { id } of clones()) {
+      db.prepare(`UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox'
+        AND json_extract(payload, '$.to.sessionId') = ?`).run(id);
       await events.publish('session.updated', { sessionId: id, processingState: { status: 'processing' } });
       await app.db.saveSDKMessage(id, {
         type: 'result', subtype: 'success', is_error: false, uuid: crypto.randomUUID(), session_id: id,
@@ -200,6 +202,9 @@ try {
     assert(tools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
     (evidence.checks as unknown[]).push({ name: `clone for ${todo}`, clone, brief: brief[0] });
     await finishClones();
+    const deadline = realNow() + 30_000;
+    while (app!.db.getSession(clone.id)?.status !== 'archived' && realNow() < deadline) await Bun.sleep(20);
+    assert.equal(app!.db.getSession(clone.id)?.status, 'archived', 'a finished clone is archived');
     return clone.id;
   };
   const sweep = async (name: string, hours: number) => {

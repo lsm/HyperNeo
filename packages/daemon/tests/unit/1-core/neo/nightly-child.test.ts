@@ -20,7 +20,7 @@ describe('createNightlyChild', () => {
   let sqlite: Sqlite;
   let rows: Map<string, Session>;
   let failures: unknown[];
-  let nightly: ReturnType<typeof createNightlyChild>;
+  let deps: Parameters<typeof createNightlyChild>;
   const add = (id: string, status: SessionStatus) =>
     rows.set(id, {
       id,
@@ -64,17 +64,17 @@ describe('createNightlyChild', () => {
       getSession: (id: string) => rows.get(id) ?? null,
       getJobQueueRepo: () => new JobQueueRepository(sqlite),
     } as unknown as Database;
-    nightly = createNightlyChild(db, sessions, (error) => failures.push(error));
+    deps = [db, sessions, (error) => failures.push(error)];
   });
 
   afterEach(() => {
-    nightly.dispose();
     sqlite.close();
   });
 
   test.each(['idle', 'interrupted'])(
     'archives the review once its turn ends %s, not before',
     async (end) => {
+      const nightly = createNightlyChild(...deps);
       const id = await nightly.start(attempt);
       await nightly.observe(id, 'idle');
       await nightly.observe(id, 'processing');
@@ -98,7 +98,7 @@ describe('createNightlyChild', () => {
     for (const id of ['neo:clone:left', 'neo:nightly:left']) add(id, 'ended');
     add('neo:nightly:orphan', 'active');
 
-    await nightly.recover();
+    await createNightlyChild(...deps).recover();
 
     for (const id of ['neo:clone:left', 'neo:nightly:left', 'neo:nightly:orphan'])
       await vi.waitFor(() => expect(status(id)).toBe('archived'));

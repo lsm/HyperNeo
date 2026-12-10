@@ -30,6 +30,7 @@ export function createNeoAttentionClone(deps: {
   succeeded(sessionId: string): boolean;
   children(parentId: string): Session[];
   close(sessionId: string): Promise<void>;
+  archive(sessionId: string): Promise<void>;
   jobQueue(): JobQueueRepository;
 }) {
   let current: Running | undefined;
@@ -42,9 +43,18 @@ export function createNeoAttentionClone(deps: {
     clearTimeout(running.timer);
     return running;
   };
+  const succeeds = (work: Promise<unknown>) =>
+    work.then(
+      () => true,
+      (error: unknown) => {
+        deps.failed(error);
+        return false;
+      }
+    );
   const release = async (running: Running) => {
-    await deps.record(running.done).catch(deps.failed);
+    const recorded = await succeeds(deps.record(running.done));
     if (current === running) current = undefined;
+    return recorded;
   };
   const retire = async (sessionId: string) => {
     await deps.stop(sessionId).catch(deps.failed);
@@ -54,19 +64,22 @@ export function createNeoAttentionClone(deps: {
     const running = end(sessionId);
     if (!running) return;
     await deps.close(sessionId).catch(deps.failed);
-    await release(running);
+    if (await release(running)) await succeeds(deps.archive(sessionId));
   };
   const halt = async (sessionId: string) => {
     const running = end(sessionId);
     if (!running) return;
     await retire(sessionId);
-    await release(running);
-    await send(
-      running.neoId,
-      sessionId,
-      `neo-clone-return:${sessionId}`,
-      fillPrompt(NEO_ATTENTION_CLONE_RETURN, { round: running.text })
-    ).catch(deps.failed);
+    const recorded = await release(running);
+    const returned = await succeeds(
+      send(
+        running.neoId,
+        sessionId,
+        `neo-clone-return:${sessionId}`,
+        fillPrompt(NEO_ATTENTION_CLONE_RETURN, { round: running.text })
+      )
+    );
+    if (recorded && returned) await succeeds(deps.archive(sessionId));
   };
   const claim = (batch: NeoCloneBatch): { value: Claim } | { reason: null } => {
     const neo = deps.neo();
@@ -98,7 +111,10 @@ export function createNeoAttentionClone(deps: {
               child.id.startsWith(NEO_CLONE_PREFIX) &&
               child.status !== 'ended'
           );
-        for (const child of left) await retire(child.id);
+        for (const child of left) {
+          await retire(child.id);
+          await succeeds(deps.archive(child.id));
+        }
         return null;
       },
       'clone',

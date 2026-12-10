@@ -178,6 +178,7 @@ import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attentio
 import { neoTurnEffects } from './attention/turn-beat.ts';
 import { neoAttentionRecordClone } from '../../storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
+import { archiveEndedNeoChild } from './child-session.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
@@ -522,6 +523,7 @@ export class NeoService {
           .interruptInMemorySession(id)
           .catch((error) => this.log.warn(`Neo clone ${id} cleanup failed`, error));
       },
+      archive: (id) => archiveEndedNeoChild(this.sessions, id),
       record: async (done) => {
         if (done.told.length || done.consume.length)
           await this.runDbOp(neoAttentionRecordClone, { ...done, now: Date.now() });
