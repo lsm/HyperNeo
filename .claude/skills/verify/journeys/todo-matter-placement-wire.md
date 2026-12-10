@@ -15,7 +15,8 @@ go through the public RPC. Require all of these in `todo-placement-wire.json`:
   days ago opens one matter in the same project, names that step and shows no card. The
   next follower shares it, and after it settles another is refused `follow_up_settled`.
 - `askId` with unrelated work is refused `not_in_matter`. Work that names nothing is
-  refused `proposal_required`. After a yes, all first steps are accepted by `askId`.
+  refused `proposal_required`. After a yes, all first steps are accepted by `askId`. When one
+  todo of a `neo.matter.propose` batch is refused, none is written.
 - Dropped, unanswered, session-request, relay-tracked and goal-only matters are refused
   `not_authorized`. A matter the human tracked is accepted, live and later.
 - A step with a target that never started is refused; a done step with no target opens.

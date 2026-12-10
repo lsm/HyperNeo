@@ -134,6 +134,9 @@ try {
   assert(looped.ok, JSON.stringify(looped));
   const steps = (await card(guide.id)).todos;
   assert.deepEqual(steps.map(({ title }) => title), ['Draft', 'Check', 'Publish', 'Announce']);
+  store.updateTodo(store.getTodo(steps[0].id)!, { state: 'done', startedAt: Date.now(), finishedAt: Date.now() }, Date.now());
+  accepted.batchUnwritten = await refused('not_in_matter', () =>
+    propose('Tidy the guide', [draft('Next', { after: [steps[0].id] }), draft('Unrelated')]));
   accepted.afterYes = { addedByAskId: 2, addedByPropose: 2 };
 
   accepted.nothingNamed = await refused('proposal_required', () => add('A new idea'));

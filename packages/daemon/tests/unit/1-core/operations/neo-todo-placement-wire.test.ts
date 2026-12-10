@@ -273,6 +273,32 @@ describe('neo.matter.propose todos placement', () => {
     expect(f.counts().todos).toBe(2);
   });
 
+  test('a refused todo leaves the whole batch unwritten', async () => {
+    f.approved('a');
+    f.step('finished', 'a', HOUR);
+    const refused = await f.propose('a', [
+      { title: 'Next', after: ['finished'] },
+      { title: 'Unrelated' },
+    ]);
+    expect(refusal(refused)).toBe('not_in_matter');
+    expect(f.counts().todos).toBe(1);
+  });
+
+  test('a todo may follow an earlier one of the same batch', async () => {
+    f.approved('a');
+    f.step('finished', 'a', 48 * HOUR);
+    f.step('live', 'a');
+    const added = await f.propose('a', [
+      { title: 'Next', after: ['live'] },
+      { title: 'Then', after: [0, 'finished'] },
+      { title: 'Last', after: [1] },
+    ]);
+    if (!added.ok) throw new Error(added.reason);
+    const [next, then, last] = added.todos!.slice(-3);
+    expect(then.dependsOn).toEqual([next.id, 'finished']);
+    expect(last.dependsOn).toEqual([then.id]);
+  });
+
   test('refuses a matter the human did not agree to', async () => {
     f.matter('goal', { originMessageId: null });
     expect(refusal(await f.propose('goal', [{ title: 'One' }]))).toBe('not_authorized');

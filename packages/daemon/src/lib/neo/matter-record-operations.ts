@@ -511,6 +511,23 @@ export function createNeoMatterRecordOperations(
         const rows = drafts.map((todo) => recordedRow(todo, currentScope));
         if (drafts.some((todo, index) => !rows[index] && todo.named?.desktopControl === true))
           return DESKTOP_CONTROL_REFUSAL;
+        const own = new Set(
+          recorded.filter((todo) => todo.askId === matter.id).map((todo) => todo.id)
+        );
+        for (const [index, todo] of drafts.entries()) {
+          const after = todo.after.flatMap((ref) =>
+            typeof ref === 'number' ? (rows[ref]?.id ?? []) : ref
+          );
+          const followsBatch = after.length < todo.after.length;
+          if (rows[index] || (followsBatch && after.every((id) => own.has(id)))) continue;
+          const planned = await planNeoTodoDestination(store, {
+            sessionId,
+            title: todo.title,
+            askId: matter.id,
+            after,
+          });
+          if ('reason' in planned) return planned.reason;
+        }
         for (const [index, todo] of drafts.entries()) {
           const row = rows[index];
           const after = todo.after.map((ref) =>
