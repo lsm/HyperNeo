@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
+import { vi } from 'vitest';
 import {
   CODING_LEDGER_KEEP_MS,
   CodingPrLedgerRepository,
@@ -21,6 +22,7 @@ import { decideCodingDaemonMerge } from '../../../../src/lib/neo/packs/coding/da
 import { createCodingPack } from '../../../../src/lib/neo/packs/coding/pack.ts';
 import { CodingTodoPrRepository } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
+import { bindGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -892,11 +894,60 @@ describe('CodingPrLedgerRepository owners and snapshot', () => {
       prLedger: ledger,
     } as unknown as Parameters<typeof createCodingPack>[0]);
     expect(
-      coding.snapshotRows?.(null, 100, ['live']).map((row) => [row.todoId ?? null, row.pr])
+      (await coding.snapshotRows!(null, 100, ['live'])).map((row) => [row.todoId ?? null, row.pr])
     ).toEqual([
       ['live', 'lsm/hyperneo#1'],
       [null, 'lsm/hyperneo#2'],
     ]);
+    db.close();
+  });
+
+  test('reads the snapshot rows of many todos in the database worker with a fixed number of statements', async () => {
+    const { ledger, db } = setup();
+    const count = 40;
+    const numbers = Array.from({ length: count }, (_, i) => i + 1);
+    const ids = numbers.map((n) => `todo-${n}`);
+    await reconcile(
+      ledger,
+      ['lsm/hyperneo'],
+      async () => response(numbers.map((n) => node(n))),
+      100
+    );
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
+      VALUES ('ask', 'neo', 'A', 'R', 'open', 1, 1)`);
+    const todoPrs = new CodingTodoPrRepository(db);
+    for (const n of numbers) {
+      db.prepare(
+        `INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
+         VALUES (?, 'ask', ?, 'T', 'D', 'doing', 1, 1)`
+      ).run(`todo-${n}`, n);
+      db.prepare(
+        'INSERT INTO pack_coding_todo_prs (todo_id, prs_json, read_at) VALUES (?, ?, 1)'
+      ).run(
+        `todo-${n}`,
+        JSON.stringify([{ url: `https://github.com/lsm/hyperneo/pull/${n}`, state: 'OPEN' }])
+      );
+    }
+    const calls: string[] = [];
+    bindGateway(db, {
+      call: async (op: { name: string }, method: string, ...args: unknown[]) => {
+        calls.push(`${op.name}.${method}`);
+        return (todoPrs as unknown as Record<string, (...values: unknown[]) => unknown>)[method](
+          ...args
+        );
+      },
+    } as never);
+    const coding = createCodingPack({
+      todoPrs,
+      prLedger: ledger,
+    } as unknown as Parameters<typeof createCodingPack>[0]);
+    const prepare = vi.spyOn(db, 'prepare');
+    const rows = await coding.snapshotRows!(null, 100, [...ids].reverse());
+    const statements = prepare.mock.calls.length;
+    prepare.mockRestore();
+    expect(rows.map((row) => row.todoId)).toEqual([...ids].reverse());
+    expect(calls).toEqual(['coding.todoPrReads.snapshotRows']);
+    expect(statements).toBeLessThan(count);
     db.close();
   });
 
