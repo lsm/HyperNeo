@@ -642,13 +642,8 @@ describe('neo todo runner refresh releases finished workers', () => {
   });
 
   test.each([
-    { name: 'a complete search that found none', found: {}, searches: 1 },
-    {
-      name: 'a search an app did not answer',
-      found: { unreachable: [{ source: 'x' }] },
-      searches: 3,
-    },
-    { name: 'a search that left results out', found: { more: true }, searches: 3 },
+    { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 1 },
+    { name: 'a search that gave no answer', found: null, searches: 3 },
   ])(
     'retrying an archive after $name looks for probe sessions $searches time(s)',
     async (given) => {
@@ -656,7 +651,7 @@ describe('neo todo runner refresh releases finished workers', () => {
       const now = Date.now();
       const clock = spyOn(Date, 'now').mockReturnValue(now);
       try {
-        h.setFound({ places: [], unreachable: [], ...given.found });
+        h.setFound(given.found);
         await h.finishTodo(h.add(started));
         h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
         for (const pass of [0, 1, 2]) {

@@ -845,6 +845,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       reason: string;
       since: number;
       at?: number;
+      searchedAt?: number;
       notified: boolean;
     } | null;
   }[] {
@@ -1043,7 +1044,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   recordReleasePending(
     todoId: string,
-    pending: { code: string; reason: string; since: number; at: number; notified: boolean },
+    pending: {
+      code: string;
+      reason: string;
+      since: number;
+      at: number;
+      searchedAt?: number;
+      notified: boolean;
+    },
     scope: string | null = null
   ): void {
     this.writeCoreFact(todoId, `release_pending${scope ?? ''}`, pending);
