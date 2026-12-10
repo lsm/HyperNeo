@@ -45,3 +45,21 @@ export function withClaudeIdentity(
     ...(identity?.identityObservation ? { identityObservation: identity.identityObservation } : {}),
   };
 }
+
+type ClaudeModelChoice = Pick<WorkSummary, 'model' | 'effort'>;
+
+export function claudeResumeChoice(
+  saved: ClaudeModelChoice,
+  imported: string | undefined,
+  started: ClaudeModelChoice | null
+): ClaudeModelChoice {
+  const switched = !!imported && !!saved.model && saved.model !== imported;
+  return {
+    model: switched ? saved.model : (started?.model ?? saved.model),
+    effort: saved.effort ?? started?.effort,
+  };
+}
+
+export function claudeModelArgs({ model, effort }: ClaudeModelChoice): string[] {
+  return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
+}

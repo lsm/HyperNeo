@@ -1,5 +1,5 @@
 import type { NeoAsk, NeoPlanSubject, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { NEO_TURN_OVERDUE, neoAskTurnOverdueCause, neoTurnOverdueCause } from './daemon-cards.ts';
+import { NEO_ASK_TURN_OVERDUE, NEO_TURN_OVERDUE, neoOverdueId } from './daemon-cards.ts';
 import {
   NEO_TODO_NOT_READY,
   NEO_TODO_PREREQUISITE_UNFINISHED,
@@ -90,17 +90,15 @@ export function planNeoQuestionPrune(
       (question.subject && !matchesPlanSubject(question.subject, subject)))
   )
     return { value: { retire: 'plan steps changed' } };
+  const step = neoOverdueId(question, NEO_TURN_OVERDUE);
   if (
-    question.cause?.startsWith(NEO_TURN_OVERDUE) &&
-    !family.some(
-      (todo) =>
-        question.cause === neoTurnOverdueCause(todo.id) && !['done', 'removed'].includes(todo.state)
-    )
+    step !== null &&
+    !family.some((todo) => todo.id === step && !['done', 'removed'].includes(todo.state))
   )
     return { value: { retire: 'the step is finished' } };
   if (
     question.askId !== undefined &&
-    question.cause === neoAskTurnOverdueCause(question.askId) &&
+    neoOverdueId(question, NEO_ASK_TURN_OVERDUE) === question.askId &&
     family.some(
       (todo) => todo.askId === question.askId && ['todo', 'doing', 'blocked'].includes(todo.state)
     ) &&

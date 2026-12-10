@@ -984,7 +984,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     await sweep();
     const escalations = await cards();
     expect(escalations).toEqual([
-      expect.objectContaining({ text: expect.stringContaining('has not followed up for a day') }),
+      expect.objectContaining({ text: expect.stringContaining('Neo has not followed up on') }),
     ]);
     if (process.env.VERIFY_EVIDENCE_DIR)
       await writeFile(

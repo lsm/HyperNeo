@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { runToExit } from './claude-desktop-adapter.ts';
+import { claudeModelArgs } from './claude-runtime-identity.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import type {
   ArchiveAdmission,
@@ -84,8 +85,7 @@ async function launch(
       '--bg',
       '-n',
       request.sessionTitle ?? request.title,
-      ...(request.model ? ['--model', request.model] : []),
-      ...(request.effort ? ['--effort', request.effort] : []),
+      ...claudeModelArgs(request),
       ...(request.permissionMode ? ['--permission-mode', request.permissionMode] : []),
       '--',
       request.message,
