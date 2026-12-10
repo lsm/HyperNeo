@@ -110,7 +110,7 @@ describe('the Neo attention round and one-day card', () => {
       sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
-      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }, sessions),
       messages: async () => {
         if (!reading) {
           reading = true;

@@ -1,6 +1,7 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { neoTurnTold } from '../../../storage/repositories/neo-turn-list-worker.ts';
 import {
   NEO_ASK_TURN_OVERDUE,
@@ -83,12 +84,23 @@ const turnCard = (store: NeoAskTodoRepository, entry: WorkEntry) =>
     ? { askId: entry.askId, kind: NEO_ASK_TURN_OVERDUE, id: entry.askId }
     : { askId: store.getTodo(entry.id)?.askId, kind: NEO_TURN_OVERDUE, id: entry.id };
 
-function stepCard(entry: WorkEntry, todo: Pick<NeoTodo, 'report' | 'blockedReason'> | null) {
+type TurnSessions = Pick<NeoTodoSessionRepository, 'readNudge' | 'readFollowAnchor'>;
+
+function blockerStillStands(sessions: TurnSessions, todoId: string): boolean {
+  const blocker = sessions.readNudge(todoId)?.blockerReport;
+  return blocker?.triagedAt !== undefined && blocker.at >= (sessions.readFollowAnchor(todoId) ?? 0);
+}
+
+function stepCard(
+  entry: WorkEntry,
+  todo: Pick<NeoTodo, 'report' | 'blockedReason'> | null,
+  sessions: TurnSessions
+) {
   const { id, title, reason } = entry;
   if (reason === 'environment')
     return neoOverdueCard(NEO_TURN_OVERDUE, id, entry, todo?.blockedReason);
   const blocker =
-    reason === 'idle_worker' || reason === 'worker'
+    (reason === 'idle_worker' || reason === 'worker') && blockerStillStands(sessions, id)
       ? parseNeoWorkerBlocker(todo?.report ?? '')
       : null;
   return blocker?.kind === 'needs-human'
@@ -101,7 +113,8 @@ const noCards = { open: [], raised: new Set<string>() };
 export const neoTurnEffects = (
   store: NeoAskTodoRepository,
   run: RunDbOp,
-  chat: NeoTurnChat
+  chat: NeoTurnChat,
+  sessions: TurnSessions
 ): NeoTurnEffects => ({
   told: () => run(neoTurnTold, null),
   cards: (list) =>
@@ -153,7 +166,7 @@ export const neoTurnEffects = (
       crypto.randomUUID(),
       askId,
       kind === NEO_TURN_OVERDUE
-        ? stepCard(entry, store.getTodo(id))
+        ? stepCard(entry, store.getTodo(id), sessions)
         : neoOverdueCard(kind, id, entry),
       now
     );

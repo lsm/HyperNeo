@@ -21,7 +21,9 @@ import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 
 const overdue = { codes: neoOverdueCodes, told: neoOverdueTold };
 
-const NEO_SYSTEM_CARDS: NeoSystemCards = {
+type CoreCard = NeoSystemCards[string] & { told?(card: NeoSystemCard): string };
+
+const NEO_SYSTEM_CARDS: Readonly<Record<string, CoreCard>> = {
   [NEO_TURN_OVERDUE]: overdue,
   [NEO_ASK_TURN_OVERDUE]: overdue,
   [NEO_MESSAGE_TURN_OVERDUE]: overdue,
@@ -32,6 +34,11 @@ const NEO_SYSTEM_CARDS: NeoSystemCards = {
   [NEO_RULE_PROPOSAL]: { codes: neoRuleProposalCodes },
   [NEO_SETTING_PROPOSAL]: { codes: neoSettingProposalCodes },
 };
+
+export const neoSystemCardTold = (card: NeoSystemCard): string | null =>
+  card.cause && Object.hasOwn(NEO_SYSTEM_CARDS, card.cause)
+    ? (NEO_SYSTEM_CARDS[card.cause].told?.(card) ?? null)
+    : null;
 
 type PackCards = readonly Pick<NeoPack, 'systemCards'>[];
 

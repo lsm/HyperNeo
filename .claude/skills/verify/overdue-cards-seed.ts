@@ -6,6 +6,7 @@ import {
 } from '../../../packages/daemon/src/lib/neo/attention/turn-beat.ts';
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const [run, sessionId] = process.argv.slice(2);
@@ -19,11 +20,14 @@ const since = now - 25 * 3_600_000;
 const messageId = '10000000-0000-4000-8000-000000000004';
 try {
   const store = new NeoAskTodoRepository(db);
+  const sessions = new NeoTodoSessionRepository(db);
   const gateway = gatewayFor(db);
-  const turns = neoTurnEffects(store, gateway.run.bind(gateway), {
-    posted: () => false,
-    post: async () => true,
-  });
+  const turns = neoTurnEffects(
+    store,
+    gateway.run.bind(gateway),
+    { posted: () => false, post: async () => true },
+    sessions
+  );
   const matter = (id: string, title: string) =>
     store.openMatter({
       id,
@@ -57,6 +61,11 @@ try {
     { state: 'doing', startedAt: since, report: 'Blocked (needs_human): sign in to the registry.' },
     since
   );
+  sessions.recordNudge('human-step', {
+    since,
+    nudges: 0,
+    blockerReport: { id: 'human-report', dispatchId: 'human-dispatch', at: since, triagedAt: since },
+  });
   escalate({ id: 'human-step', title: 'Publish the package', since, reason: 'idle_worker' });
 
   matter('finished-matter', 'Cache layer');

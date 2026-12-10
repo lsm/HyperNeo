@@ -81,14 +81,35 @@ describe('the one-day cards', () => {
       { title, doneWhen: 'Shipped', check: null, named: null, instruction: 'Go', dependsOn },
       at
     );
+  const blockOnHuman = (at: number) => {
+    const worker = { adapter: 'hyperneo', id: 'worker' };
+    service.todoSessions.create('step', { verb: 'send', ref: worker });
+    service.todoSessions.recordRef('step', worker, 1);
+    const blocked = service.todos.updateTodo(
+      service.todos.getTodo('step')!,
+      { report: 'I tried twice.\nBlocked (needs_human): sign in to the registry.' },
+      at
+    );
+    service.todoSessions.recordNudge('step', {
+      since: at,
+      nudges: 0,
+      blockerReport: { id: 'report', dispatchId: 'sent', at, triagedAt: blocked.updatedAt },
+    });
+    return blocked;
+  };
   const finishStep = (at: number) =>
     service.todos.updateTodo(service.todos.getTodo('step')!, { state: 'done', finishedAt: at }, at);
   const open = (entry: NeoTurnEntry) => {
     const gateway = gatewayFor(db.getDatabase());
-    const turns = neoTurnEffects(service.todos, gateway.run.bind(gateway), {
-      posted: () => false,
-      post: async () => true,
-    });
+    const turns = neoTurnEffects(
+      service.todos,
+      gateway.run.bind(gateway),
+      {
+        posted: () => false,
+        post: async () => true,
+      },
+      service.todoSessions
+    );
     for (const due of planNeoStuckCards([entry], turns.cards([entry])).open)
       turns.escalate(due, 20);
   };
@@ -182,11 +203,8 @@ describe('the one-day cards', () => {
   });
 
   test('a step waiting for the human says what is needed, and Done sends its worker on', async () => {
-    service.todos.updateTodo(
-      service.todos.getTodo('step')!,
-      { report: 'I tried twice.\nBlocked (needs_human): sign in to the registry.' },
-      5
-    );
+    blockOnHuman(5);
+    service.todoSessions.recordFollowAnchor('step', 5);
     open({ ...stuck, reason: 'idle_worker' });
     const [card] = cards(stuck);
     expect(card).toMatchObject({
@@ -205,6 +223,21 @@ describe('the one-day cards', () => {
     await answer(card.id, DONE);
     expect(told[0]).toContain('todo step');
     expect(told[0]).toContain('neo.todo.continue');
+  });
+
+  test('a step whose worker has replied since no longer says it needs the human', () => {
+    const { report } = blockOnHuman(5);
+    service.todos.updateTodo(
+      service.todos.getTodo('step')!,
+      { report: `Signed in, the release is building.\n\n${report}` },
+      8
+    );
+    service.todoSessions.recordFollowAnchor('step', 8);
+    open({ ...stuck, reason: 'idle_worker' });
+    expect(cards(stuck)[0]).toMatchObject({
+      text: '"Ship it" has not moved for a day; its worker stopped and nothing is running; let Neo take it up now',
+      options: [NEO],
+    });
   });
 
   test('a machine problem is shown in its worker words and stays with Neo', () => {

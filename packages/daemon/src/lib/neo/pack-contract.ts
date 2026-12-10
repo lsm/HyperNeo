@@ -296,13 +296,7 @@ export type NeoSystemCard = Pick<
 >;
 export type NeoSystemCardCodes = { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] };
 export type NeoSystemCards = Readonly<
-  Record<
-    string,
-    {
-      codes(card: NeoSystemCard, family: readonly NeoTodo[]): NeoSystemCardCodes;
-      told?(card: NeoSystemCard): string;
-    }
-  >
+  Record<string, { codes(card: NeoSystemCard, family: readonly NeoTodo[]): NeoSystemCardCodes }>
 >;
 
 export interface NeoPackRuntime {

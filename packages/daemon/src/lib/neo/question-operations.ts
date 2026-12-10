@@ -51,7 +51,7 @@ import {
   type PlanFacts,
 } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
-import { neoSystemCardKind } from './system-cards.ts';
+import { neoSystemCardTold } from './system-cards.ts';
 
 const ReportLine = z
   .string()
@@ -1015,7 +1015,7 @@ export function neoQuestionAnsweredNote(question: NeoQuestion, matterId?: string
   }
   if (isAgentResolvedQuestion(question))
     return `Neo resolved "${question.text}": ${said}. ${question.retiredReason}`;
-  const next = neoSystemCardKind(question.cause)?.told?.(question);
+  const next = neoSystemCardTold(question);
   return next
     ? `The human pressed ${said} on "${question.text}". ${next}`
     : `The human answered "${question.text}": ${said}.${matterId ? ` Matter ${matterId} is open. Add its todos with neo.todo.add using that id as askId.` : ''}`;

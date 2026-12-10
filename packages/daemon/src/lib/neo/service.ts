@@ -541,27 +541,35 @@ export class NeoService {
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
       clone: this.attentionClone,
-      turns: neoTurnEffects(this.todos, this.runDbOp, {
-        posted: (id) => {
-          const conversation = this.repo.readConversationId();
-          return !!conversation && !!this.publications.get(conversation, id);
+      turns: neoTurnEffects(
+        this.todos,
+        this.runDbOp,
+        {
+          posted: (id) => {
+            const conversation = this.repo.readConversationId();
+            return !!conversation && !!this.publications.get(conversation, id);
+          },
+          post: async (publicationId, cardQuestionId, text) => {
+            const conversationId = this.repo.conversationId();
+            if (!conversationId) return false;
+            const receipt = await this.writePublication(
+              { conversationId, publicationId, shortText: text, fullText: text, links: [] },
+              undefined,
+              cardQuestionId
+            );
+            if (!receipt.accepted) {
+              this.log.warn('Stuck step card not raised', {
+                cardQuestionId,
+                reason: receipt.reason,
+              });
+              return false;
+            }
+            if (receipt.created) this.notifyPublicationsChanged(conversationId);
+            return true;
+          },
         },
-        post: async (publicationId, cardQuestionId, text) => {
-          const conversationId = this.repo.conversationId();
-          if (!conversationId) return false;
-          const receipt = await this.writePublication(
-            { conversationId, publicationId, shortText: text, fullText: text, links: [] },
-            undefined,
-            cardQuestionId
-          );
-          if (!receipt.accepted) {
-            this.log.warn('Stuck step card not raised', { cardQuestionId, reason: receipt.reason });
-            return false;
-          }
-          if (receipt.created) this.notifyPublicationsChanged(conversationId);
-          return true;
-        },
-      }),
+        this.todoSessions
+      ),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
