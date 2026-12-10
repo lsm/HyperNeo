@@ -367,6 +367,42 @@ describe('coding turn PRs', () => {
     db.close();
   });
 
+  test('mentions reads the context resets once for all workers', () => {
+    const { db } = setup();
+    const sessions = new NeoTodoSessionRepository(db);
+    const workers = ['one', 'two', 'three'].map((id) => ({ adapter: 'hyperneo', id }));
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
+      VALUES ('ask', 'neo', 'Ask', 'Request', 'open', 1, 1)`);
+    const addTodo = db.prepare(`INSERT INTO neo_todos
+      (id, matter_id, position, title, done_when, state, created_at, updated_at)
+      VALUES (?, 'ask', ?, 'Todo', 'Done', 'doing', 1, 1)`);
+    workers.forEach((worker, n) => {
+      addTodo.run(`todo-${worker.id}`, n);
+      sessions.recordWorkerReuse(`todo-${worker.id}`, { worker, turnId: `reset-${worker.id}` });
+      recordWorkTurns.run(
+        db,
+        { ref: worker, turns: [fact(`t-${worker.id}`, [], [url], 100 * (n + 1))] },
+        undefined as never
+      );
+    });
+    let reads = 0;
+    const counted = Object.assign(Object.create(db), {
+      prepare: (sql: string) => {
+        const statement = db.prepare(sql);
+        if (!sql.includes("'worker_reuse'")) return statement;
+        return { all: (...args: never[]) => ((reads += 1), statement.all(...args)) };
+      },
+    });
+    const { turns, todos } = new CodingTurnPrRepository(counted).mentions([url]);
+    expect(turns).toHaveLength(3);
+    for (const worker of workers)
+      expect(todos[codingTurnSessionKey(worker)]!.keys).toEqual({
+        [`reset-${worker.id}`]: [`todo-${worker.id}`],
+      });
+    expect(reads).toBe(1);
+    db.close();
+  });
+
   test('an unread turn keeps the check open', async () => {
     const { db, send, record } = setup();
     send('d1', 'a', 'receipt-a');
