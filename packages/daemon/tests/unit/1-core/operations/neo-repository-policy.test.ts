@@ -91,7 +91,7 @@ test('placement dispatch leaves completion-only pack validation to its owner', (
   ).toBeNull();
 });
 
-test('start-place uses its supplied placement policy instead of inferring from the check', () => {
+test('start-place uses its supplied placement policy instead of inferring from the check', async () => {
   const start = neoStartPlace({
     db,
     machine: 'local',
@@ -99,7 +99,7 @@ test('start-place uses its supplied placement policy instead of inferring from t
     policy: () => 'shared-home',
   });
   expect(
-    Reflect.apply(start, undefined, [
+    await Reflect.apply(start, undefined, [
       { todoId: 'todo', adapter: 'synthetic', title: 'Work', message: 'Work' },
       caller,
     ])

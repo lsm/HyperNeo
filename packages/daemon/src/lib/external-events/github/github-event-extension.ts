@@ -126,6 +126,8 @@ const REQUIRED_WEBHOOK_EVENTS = WEBHOOK_EVENTS.filter(
 const REPO_HOOK_WEBHOOK_EVENTS = WEBHOOK_EVENTS.filter((event) => event !== 'merge_group');
 const WEBHOOK_PATH = '/webhook/github/space';
 
+type WatchedRepoName = { owner: string; repo: string };
+
 interface GitHubEventExtensionOptions {
   spaceEvents?: ExternalEventReads;
   recordSessionClosure?: (event: ExternalEvent) => Promise<unknown>;
@@ -136,8 +138,7 @@ interface GitHubEventExtensionOptions {
   fetchImpl?: typeof fetch;
   credentialStore?: CredentialStore;
   autoReconcileWebhooks?: boolean;
-  sessionRepoReferenced?: (owner: string, repo: string) => boolean;
-  sessionWatchRepos?: () => { owner: string; repo: string }[];
+  sessionWatchRepos?: () => WatchedRepoName[] | Promise<WatchedRepoName[]>;
   reportPollingHealth?: (
     repos: GitHubWatchedRepo[],
     reached: Set<string>,
@@ -335,7 +336,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
   async start(context: ExternalEventExtensionContext): Promise<void> {
     this.context = context;
     this.stopped = false;
-    this.reconcileSessionWatches();
+    await this.reconcileSessionWatches();
     if (this.options.autoReconcileWebhooks) {
       this.reconcileSweepPromise = this.reconcileManagedWebhooks()
         .catch((error) => {
@@ -1053,7 +1054,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     const cycle = crypto.randomUUID();
     for (const [index, repo] of repos.entries()) {
       if (Date.now() < this.rateLimitedUntil) break;
-      if (this.reapUnreferencedSessionRepo(repo)) continue;
       const spaceConfig = await this.context.config.getSpaceConfig(repo.spaceId, this.sourceId);
       if (spaceConfig && !spaceConfig.enabled) continue;
       count += await this.pollWatchedRepo(repo, fetchImpl, repos.length - index, cycle);
@@ -1096,8 +1096,8 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return count;
   }
 
-  private reconcileSessionWatches(): void {
-    for (const repo of this.options.sessionWatchRepos?.() ?? []) {
+  private async reconcileSessionWatches(): Promise<void> {
+    for (const repo of (await this.options.sessionWatchRepos?.()) ?? []) {
       if (this.repo.getWatchedRepo(SESSION_EVENT_SCOPE, repo.owner, repo.repo)) continue;
       this.repo.upsertWatchedRepo({
         spaceId: SESSION_EVENT_SCOPE,
@@ -1114,11 +1114,12 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     poll: () => Promise<number>
   ): Promise<number> {
     if (!(await this.isPollingGloballyEnabled())) return 0;
-    this.reconcileSessionWatches();
+    await this.reconcileSessionWatches();
     const repos = this.repo.listPollingRepos(spaceId);
+    const referenced = await this.options.sessionWatchRepos?.();
     const eligible: GitHubWatchedRepo[] = [];
     for (const repo of repos) {
-      if (this.reapUnreferencedSessionRepo(repo)) continue;
+      if (referenced && this.reapUnreferencedSessionRepo(repo, referenced)) continue;
       const config = await this.context!.config.getSpaceConfig(repo.spaceId, this.sourceId);
       if (config?.enabled !== false) eligible.push(repo);
     }
@@ -1149,10 +1150,13 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return global.globallyEnabled && global.capabilities.webhooks !== false;
   }
 
-  private reapUnreferencedSessionRepo(watched: GitHubWatchedRepo): boolean {
-    const referenced = this.options.sessionRepoReferenced;
-    if (watched.spaceId !== SESSION_EVENT_SCOPE || !referenced) return false;
-    if (referenced(watched.owner, watched.repo)) return false;
+  private reapUnreferencedSessionRepo(
+    watched: GitHubWatchedRepo,
+    referenced: WatchedRepoName[]
+  ): boolean {
+    const name = ({ owner, repo }: WatchedRepoName) => `${owner}/${repo}`.toLowerCase();
+    if (watched.spaceId !== SESSION_EVENT_SCOPE) return false;
+    if (referenced.some((repo) => name(repo) === name(watched))) return false;
     this.repo.removeWatchedRepo(SESSION_EVENT_SCOPE, watched.owner, watched.repo);
     return true;
   }

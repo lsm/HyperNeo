@@ -193,9 +193,9 @@ const changeCursorArchive = (superpipe({})('cursor-cli-archive-state') as Pipeli
   .pipe((id: string): FindQuery => ({ id, limit: 1, includeClosed: true }), 'id', 'query')
   .pipe(listSessions, ['command', 'home', 'query', 'current'], 'sessions')
   .pipe(
-    ([session]: Session[], admit?: ArchiveAdmission) => {
+    async ([session]: Session[], admit?: ArchiveAdmission) => {
       if (!session) return { reason: reject('not_found', 'Cursor CLI session not found.') };
-      const refused = admit?.();
+      const refused = await admit?.();
       return refused ? { reason: refused } : { value: session };
     },
     ['sessions', 'admit'],

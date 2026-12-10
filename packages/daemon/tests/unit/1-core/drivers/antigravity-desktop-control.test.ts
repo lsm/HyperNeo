@@ -205,22 +205,32 @@ const context = {} as never;
 describe('readAntigravityDesktopEndpoint', () => {
   test('reads the private advertisement of the app listening on its port', async () => {
     const { home, port } = await app();
-    expect(readAntigravityDesktopEndpoint(home)).toEqual({
+    expect(await readAntigravityDesktopEndpoint(home)).toEqual({
       pid: process.pid,
       httpPort: port,
       csrfToken: TOKEN,
     });
   });
 
+  test('lets the daemon serve other work while it checks who owns the port', async () => {
+    const { home, port } = await app();
+    let served = false;
+    setImmediate(() => {
+      served = true;
+    });
+    expect(await readAntigravityDesktopEndpoint(home)).toMatchObject({ httpPort: port });
+    expect(served).toBe(true);
+  });
+
   test('ignores an advertisement others can read, or one whose port nobody owns', async () => {
     const shared = await app({ mode: 0o644 });
-    expect(readAntigravityDesktopEndpoint(shared.home)).toBeNull();
+    expect(await readAntigravityDesktopEndpoint(shared.home)).toBeNull();
     const stale = await app();
     writeFileSync(
       join(stale.directory, `hub_${stale.port}.json`),
       JSON.stringify({ pid: 999_999, httpPort: stale.port, csrfToken: TOKEN })
     );
-    expect(readAntigravityDesktopEndpoint(stale.home)).toBeNull();
+    expect(await readAntigravityDesktopEndpoint(stale.home)).toBeNull();
     expect(stale.adapter.capabilities).toEqual(['find']);
   });
 });

@@ -40,7 +40,7 @@ let db: Awaited<ReturnType<typeof createTestDb>>;
 let store: NeoAskTodoRepository;
 const archive = mock(
   async (_ref: WorkRef, admit: ArchiveAdmission) =>
-    admit() ?? { ok: true as const, value: { archived: true } }
+    (await admit()) ?? { ok: true as const, value: { archived: true } }
 );
 const registry = () =>
   createOperationRegistry([

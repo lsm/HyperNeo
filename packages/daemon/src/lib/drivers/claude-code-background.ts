@@ -181,8 +181,8 @@ const stopClaudeBackground = (superpipe({})('claude-code-stop') as PipelineAPI)
 const archiveClaudeBackground = (superpipe({})('claude-code-archive') as PipelineAPI)
   .input(['ref', 'admit', 'deps'])
   .pipe(
-    (admit: ArchiveAdmission): Gate<true> => {
-      const refused = admit();
+    async (admit: ArchiveAdmission): Promise<Gate<true>> => {
+      const refused = await admit();
       return refused ? { reason: refused } : { value: true };
     },
     'admit',

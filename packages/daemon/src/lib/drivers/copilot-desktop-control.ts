@@ -459,7 +459,7 @@ export function createCopilotDesktopControl(
     async archive(ref, admit) {
       const found = await target(ref, true);
       if ('reason' in found) return found.reason!;
-      const denied = admit();
+      const denied = await admit();
       if (denied) return denied;
       if (found.value.archived) return { ok: true, value: { archived: true } };
       const requestId = randomUUID();
