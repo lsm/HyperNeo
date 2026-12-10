@@ -273,7 +273,7 @@ describe('DatabaseCore', () => {
       dbCore.close();
       dbCore = null as unknown as typeof dbCore;
 
-      const optimizeIndex = executed.indexOf('PRAGMA optimize');
+      const optimizeIndex = executed.indexOf('PRAGMA optimize=0x10012');
       const checkpointIndex = executed.indexOf('PRAGMA wal_checkpoint(TRUNCATE)');
       expect(optimizeIndex).toBeGreaterThanOrEqual(0);
       expect(checkpointIndex).toBeGreaterThan(optimizeIndex);
