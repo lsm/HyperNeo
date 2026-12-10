@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import * as net from 'node:net';
 import { tmpdir } from 'node:os';
@@ -59,10 +60,13 @@ describe('prod server /pair2 forwarding', () => {
   });
 
   afterEach(async () => {
-    if (serverProcess && !serverProcess.killed) {
-      serverProcess.kill('SIGKILL');
-    }
+    const server = serverProcess;
     serverProcess = null;
+    if (server?.pid && server.exitCode === null && server.signalCode === null) {
+      const exited = once(server, 'exit');
+      process.kill(-server.pid, 'SIGKILL');
+      await exited;
+    }
     if (proxy) {
       await new Promise<void>((resolve) => proxy?.close(() => resolve()));
       proxy = null;
@@ -105,6 +109,7 @@ describe('prod server /pair2 forwarding', () => {
           HYPERNEO_PAIRING_V2: 'on',
         },
         stdio: 'pipe',
+        detached: true,
       }
     );
 
