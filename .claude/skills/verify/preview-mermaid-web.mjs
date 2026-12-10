@@ -117,9 +117,7 @@ try {
       throw error;
     }
     assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
-    const frame = page.frames().find((entry) => entry.url() === 'about:srcdoc');
-    assert(frame);
-    assert.equal(await frame.evaluate(() => self.origin), 'null');
+    assert.equal(await iframe.contentFrame().locator('body').evaluate(() => self.origin), 'null');
     for (const [name] of probes) {
       await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor();
     }
