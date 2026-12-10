@@ -100,6 +100,59 @@ describe('neoQuestionText', () => {
     expect(neoQuestionOption(card, 'Done, continue')).toBe('做好了，继续');
   });
 
+  it.each<{ code: string; params: Record<string, string>; en: string; zh: string }>([
+    {
+      code: 'roundUndecided',
+      params: { number: '3' },
+      en: 'Ten users: Round 3 ended without a decision.',
+      zh: 'Ten users：第 3 轮结束了，但没有做出决定。',
+    },
+    {
+      code: 'roundUndelivered',
+      params: { number: '3' },
+      en: 'Ten users: Round 3 could not start: its prompt was not delivered',
+      zh: 'Ten users：第 3 轮没能开始：任务说明没有送达。',
+    },
+    {
+      code: 'roundFailed',
+      params: { number: '3', detail: 'Model unavailable' },
+      en: 'Ten users: Round 3 could not start: Model unavailable',
+      zh: 'Ten users：第 3 轮没能开始：Model unavailable',
+    },
+    {
+      code: 'noAsk',
+      params: {},
+      en: 'Ten users: This goal has no open ask for its steps: approve a new one or stop the goal.',
+      zh: 'Ten users：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
+    },
+    {
+      code: 'stepRefused',
+      params: { step: 'Set a price', detail: 'place_taken: in use.' },
+      en: 'Ten users: The sink refused step "Set a price": place_taken: in use.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：place_taken: in use.',
+    },
+    {
+      code: 'stepNoAsk',
+      params: { step: 'Set a price' },
+      en: 'Ten users: The sink refused step "Set a price": no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
+    },
+    {
+      code: 'stepSubmitFailed',
+      params: { step: 'Set a price', detail: 'disk full' },
+      en: 'Ten users: The sink refused step "Set a price": submit_failed: the step could not be handed to its sink: disk full',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：交出这一步时出错：disk full',
+    },
+  ])('renders the goal card $code in each language', ({ code, params, en, zh }) => {
+    const card = {
+      text: 'stored text',
+      textCodes: [{ code: `question.goal.${code}`, params: { title: 'Ten users', ...params } }],
+    };
+    expect(neoQuestionText(card)).toBe(en);
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(card)).toBe(zh);
+  });
+
   it('renders a setting card in each language whichever language it was stored in', () => {
     const setting = (en: string, zh: string) => ({ code: 'question.setting', params: { en, zh } });
     const en = 'Apply these settings?\n\n- Set “Merge policy” to “Human approval”.';

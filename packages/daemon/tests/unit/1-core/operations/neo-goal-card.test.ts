@@ -2,7 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { createGoalAnswerOperation } from '../../../../src/lib/goals/goal-answer.ts';
 import { GOAL_NEEDS_HUMAN } from '../../../../src/lib/goals/goal-round-admit.ts';
 import {
+  runGoalStepSubmit,
+  settleDeadGoalStepSubmit,
+} from '../../../../src/lib/goals/goal-round-actions.ts';
+import type { GoalSinkReceipt } from '../../../../src/lib/goals/goal-steps.ts';
+import { previewNeoAnsweredCard } from '../../../../src/lib/neo/answered-cards.ts';
+import { NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
+import { projectNeoMatterEntries } from '../../../../src/lib/neo/matter-entries.ts';
+import { neoSystemCardKind } from '../../../../src/lib/neo/system-cards.ts';
+import {
   NEO_GOAL_ANSWER,
+  neoGoalSinks,
   runNeoGoalAnswer,
   runNeoGoalNeedsHuman,
   planGoalCardSync,
@@ -11,7 +21,11 @@ import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { insertGoalQuestion } from '../../../../src/storage/repositories/goal-round-worker.ts';
-import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
+import {
+  type Job,
+  JobQueueRepository,
+} from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -42,7 +56,8 @@ function setup(
     });
   }
   const registry = createOperationRegistry([createGoalAnswerOperation({ rounds, goals })]);
-  const deps = { store, rounds, goals, neoSession };
+  const steps = new GoalStepRepository(db);
+  const deps = { store, rounds, steps, goals, neoSession };
   const needsHuman = async () => {
     for (const job of jobs.dequeue(GOAL_NEEDS_HUMAN, 100)) await runNeoGoalNeedsHuman(job, deps);
   };
@@ -60,10 +75,28 @@ function setup(
     store
       .listQuestionsForMatters(store.listGoalMatters(goal.id).map((item) => item.id))
       .filter((card) => card.state === 'open');
+  const shown = () =>
+    projectNeoMatterEntries(
+      store.listGoalMatters(goal.id),
+      { todos: [], questions: cards(), links: new Map() } as unknown as Parameters<
+        typeof projectNeoMatterEntries
+      >[1],
+      []
+    ).flatMap(({ questions }) => questions);
+  const startRound = () =>
+    db
+      .prepare(
+        `INSERT INTO goal_rounds (id, goal_id, number, started_at, observed_revision, event_cursor)
+         VALUES ('r1', ?, 1, 1, 1, 0)`
+      )
+      .run(goal.id);
   return {
     db,
     store,
     rounds,
+    steps,
+    shown,
+    startRound,
     goal,
     needsHuman,
     deliverAnswers,
@@ -274,6 +307,216 @@ describe('Neo goal card handler', () => {
       store.answerQuestion(reopened[0]!, 'Berlin', 'button', 5);
       await deliverAnswers();
       expect(goalQuestion('q1')).toEqual({ answer: 'Berlin', answeredAt: expect.any(Number) });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('daemon goal cards in the human language', () => {
+  const title = 'Ten paying users';
+  const step = 'Price the paid plan';
+
+  test.each([
+    {
+      failure: null,
+      text: 'Round 1 ended without a decision.',
+      code: 'question.goal.roundUndecided',
+      params: { title, number: '1' },
+    },
+    {
+      failure: 'its prompt was not delivered',
+      text: 'Round 1 could not start: its prompt was not delivered',
+      code: 'question.goal.roundUndelivered',
+      params: { title, number: '1' },
+    },
+    {
+      failure: 'Model unavailable',
+      text: 'Round 1 could not start: Model unavailable',
+      code: 'question.goal.roundFailed',
+      params: { title, number: '1', detail: 'Model unavailable' },
+    },
+  ])('a round card carries $code and still records the typed answer', async (round) => {
+    const { db, store, rounds, startRound, needsHuman, deliverAnswers, goalQuestion, shown } =
+      setup();
+    try {
+      startRound();
+      await rounds.end('r1', 'q1', round.failure, 3);
+      await needsHuman();
+      const textCodes = [{ code: round.code, params: round.params }];
+      expect(shown()).toEqual([
+        expect.objectContaining({
+          id: 'q1',
+          kind: 'reply',
+          text: `${title}: ${round.text}`,
+          textCodes,
+        }),
+      ]);
+      store.answerQuestion(store.getQuestion('q1')!, 'Try again.', 'button', 5);
+      const answered = store.getQuestion('q1') as Parameters<typeof previewNeoAnsweredCard>[0];
+      expect(previewNeoAnsweredCard(answered, [])).toMatchObject({
+        kind: 'reply',
+        textCodes,
+        picked: [{ value: 'Try again.' }],
+      });
+      await deliverAnswers();
+      expect(goalQuestion('q1')).toEqual({ answer: 'Try again.', answeredAt: expect.any(Number) });
+    } finally {
+      db.close();
+    }
+  });
+
+  const refusedStep = async (
+    settle: (steps: GoalStepRepository, job: Job, rounds: GoalRoundRepository) => Promise<unknown>
+  ) => {
+    const { db, steps, rounds, goal, needsHuman, shown } = setup();
+    try {
+      db.prepare('UPDATE neo_goals SET sink = ? WHERE id = ?').run(
+        JSON.stringify({ id: 'neo.todo', settings: {} }),
+        goal.id
+      );
+      await steps.create({
+        id: 's1',
+        goalId: goal.id,
+        title: step,
+        doneWhen: 'Priced',
+        instruction: 'Price it.',
+        createdAt: 1,
+      });
+      const job = { payload: { stepId: 's1' }, error: 'disk full' } as unknown as Job;
+      await settle(steps, job, rounds);
+      await needsHuman();
+      const [card] = shown();
+      return { id: card?.id, text: card?.text, textCodes: card?.textCodes };
+    } finally {
+      db.close();
+    }
+  };
+
+  test('a refused step card names the step and keeps the recorded reason', async () => {
+    const detail = 'place_taken: folder in use.';
+    const submit = async (): Promise<GoalSinkReceipt> => ({ reason: detail });
+    expect(
+      await refusedStep((steps, job, rounds) =>
+        runGoalStepSubmit(job, { steps, rounds, sinks: async () => ({ id: 'neo.todo', submit }) })
+      )
+    ).toEqual({
+      id: 'step-refused:s1',
+      text: `${title}: The sink refused step "${step}": ${detail}`,
+      textCodes: [{ code: 'question.goal.stepRefused', params: { title, step, detail } }],
+    });
+  });
+
+  test('a step refused because the goal has no open ask has its own code', async () => {
+    const sinks = neoGoalSinks(() => [], {} as Parameters<typeof neoGoalSinks>[1]);
+    expect(
+      await refusedStep((steps, job, rounds) => runGoalStepSubmit(job, { steps, rounds, sinks }))
+    ).toMatchObject({
+      text: `${title}: The sink refused step "${step}": no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.`,
+      textCodes: [{ code: 'question.goal.stepNoAsk', params: { title, step } }],
+    });
+  });
+
+  test('a step that never reached the sink has its own code and keeps the error', async () => {
+    expect(await refusedStep((steps, job) => settleDeadGoalStepSubmit(job, steps))).toMatchObject({
+      text: `${title}: The sink refused step "${step}": submit_failed: the step could not be handed to its sink: disk full`,
+      textCodes: [
+        { code: 'question.goal.stepSubmitFailed', params: { title, step, detail: 'disk full' } },
+      ],
+    });
+  });
+
+  test('a goal left without an open ask by an upgrade carries its code', async () => {
+    const { db, needsHuman, ask, shown } = setup();
+    try {
+      ask('q1', 'This goal has no open ask for its steps: approve a new one or stop the goal.');
+      await needsHuman();
+      expect(shown()[0].textCodes).toEqual([{ code: 'question.goal.noAsk', params: { title } }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('words the goal session wrote stay as they are, even when they match a daemon sentence', async () => {
+    const { db, needsHuman, ask, shown } = setup();
+    try {
+      ask('q1', 'Round 1 ended without a decision.');
+      await needsHuman();
+      const [card] = shown();
+      expect(card.text).toBe(`${title}: Round 1 ended without a decision.`);
+      expect(card).not.toHaveProperty('textCodes');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a round card reopened on another ask keeps its codes', async () => {
+    const { db, store, rounds, startRound, needsHuman, shown } = setup();
+    try {
+      startRound();
+      await rounds.end('r1', 'q1', null, 3);
+      await needsHuman();
+      store.settleMatter(store.getMatter('ask')!, 'done', 'Shipped.', 3);
+      await needsHuman();
+      const [card] = shown();
+      expect(card.id).not.toBe('q1');
+      expect(card.textCodes).toEqual([
+        { code: 'question.goal.roundUndecided', params: { title, number: '1' } },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a card stored without its values keeps its text and is still answered', async () => {
+    const { db, store, needsHuman, deliverAnswers, ask, goalQuestion, shown } = setup();
+    try {
+      ask('q1', 'Round 1 ended without a decision.');
+      const text = `${title}: Round 1 ended without a decision.`;
+      store.askQuestion(
+        'q1',
+        'ask',
+        { text, kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null },
+        2
+      );
+      await needsHuman();
+      expect(shown().map((card) => card.text)).toEqual([text]);
+      store.answerQuestion(store.getQuestion('q1')!, 'Keep going.', 'button', 5);
+      await deliverAnswers();
+      expect(goalQuestion('q1')).toMatchObject({ answer: 'Keep going.' });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the confirm card is a listed kind that shows only what the goal session wrote', async () => {
+    const { db, store, startRound, goal, needsHuman, deliverAnswers, goalQuestion, shown } =
+      setup();
+    try {
+      startRound();
+      db.prepare("UPDATE goal_rounds SET measure = ? WHERE id = 'r1'").run(
+        JSON.stringify({ observed: 'Ten invoices are paid.', verdict: 'met', from: [1] })
+      );
+      insertGoalQuestion(db, {
+        id: 'q1',
+        goalId: goal.id,
+        text: 'Is this done?',
+        askedAt: 2,
+        purpose: 'confirm',
+        roundId: 'r1',
+      });
+      await needsHuman();
+      const [card] = shown();
+      expect(card).toMatchObject({
+        kind: 'yesno',
+        cause: NEO_GOAL_CONFIRM,
+        text: `${title}: Is this done?\n\nTen invoices are paid.`,
+      });
+      expect(card).not.toHaveProperty('textCodes');
+      expect(neoSystemCardKind(card.cause)).not.toBeNull();
+      store.answerQuestion(store.getQuestion('q1')!, 'yes', 'button', 5);
+      await deliverAnswers();
+      expect(goalQuestion('q1')).toMatchObject({ answer: 'yes' });
     } finally {
       db.close();
     }
