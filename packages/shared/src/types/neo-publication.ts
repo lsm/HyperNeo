@@ -1,7 +1,7 @@
 import type { ArtifactRef, PublicHandoffReference } from './artifact-file.ts';
 
 import type { NeoMessageOrigin } from './neo-message.ts';
-import type { NeoQuestionSource } from './neo-ask.ts';
+import type { NeoQuestionSource, NeoStatusCode } from './neo-ask.ts';
 
 export const NEO_SHORT_TEXT_LIMIT = 4000;
 export const NEO_REPLY_FIELD_LIMIT = 16000;
@@ -53,6 +53,7 @@ export interface NeoPublicationInput {
   readonly askOrigin?: NeoMessageOrigin;
   readonly producerInput?: NeoMessageOrigin;
   readonly shortText?: string;
+  readonly textCodes?: readonly NeoStatusCode[];
   readonly verbatim?: true;
   readonly fullText: string;
   readonly deliverable?: true;

@@ -9,6 +9,7 @@ import { invokeOperation } from '../lib/operations.ts';
 import { neoIntakeSnapshots } from './neo-intake-snapshot.ts';
 import { createNeoIntakeStorage } from './neo-intake-storage.ts';
 import { readNeoPreviewReference } from './neo-preview-context.ts';
+import { neoPublicationText } from './todo-status.ts';
 export const NEO_SEND_TIMEOUT_MS = 90_000;
 
 export type NeoQuote = {
@@ -183,9 +184,9 @@ export function neoQuoteExcerpt(text: string): string {
 }
 
 export function neoPublicationQuoteExcerpt(
-  publication: Pick<NeoPublication, 'shortText' | 'fullText'>
+  publication: Pick<NeoPublication, 'shortText' | 'fullText' | 'textCodes'>
 ): string {
-  return neoReplyExcerpt(publication.shortText ?? publication.fullText);
+  return neoReplyExcerpt(neoPublicationText(publication));
 }
 
 export function neoDraftPayload(submission: Submission, thumbnails: readonly NeoThumbnail[] = []) {

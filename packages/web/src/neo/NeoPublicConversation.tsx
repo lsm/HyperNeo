@@ -67,6 +67,7 @@ import {
   neoSessionKind,
   neoSessionLink,
 } from './work-driver.ts';
+import { neoPublicationText } from './todo-status.ts';
 
 export type NeoEditUndelivered = (ask: NeoAskItem) => boolean | void | Promise<boolean | void>;
 export type NeoRetryUndelivered = (ask: NeoAskItem) => Promise<boolean>;
@@ -679,8 +680,8 @@ function PublicEntry({
     () => !!ask && restoredUndelivered().includes(ask.requestId)
   );
   const [restoring, setRestoring] = useState(false);
-  const short = publication?.shortText?.trim() ?? '';
-  const full = publication?.fullText.trim() ?? '';
+  const short = publication ? neoPublicationText(publication).trim() : '';
+  const full = publication?.textCodes ? short : (publication?.fullText.trim() ?? '');
   const hasDetails = !!short && !!full && full !== short && publication?.verbatim !== true;
   const photos = ask ? publicAskPhotos(ask.content) : [];
   const words = ask ? publicAskText(ask.content) : '';

@@ -1,4 +1,5 @@
 import type { NeoQuestionEntry, NeoStatusCode, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { isMessageKey, t } from '../lib/i18n/index.ts';
 
 function neoCodedText(text: string, codes: readonly NeoStatusCode[] = []): string {
@@ -14,6 +15,12 @@ export function neoTodoStatus(todo: Pick<NeoTodoEntry, 'status' | 'statusCodes'>
 
 export function neoQuestionText(question: Pick<NeoQuestionEntry, 'text' | 'textCodes'>): string {
   return neoCodedText(question.text, question.textCodes);
+}
+
+export function neoPublicationText(
+  publication: Pick<NeoPublication, 'shortText' | 'fullText' | 'textCodes'>
+): string {
+  return neoCodedText(publication.shortText ?? publication.fullText, publication.textCodes);
 }
 
 export function neoQuestionOption(

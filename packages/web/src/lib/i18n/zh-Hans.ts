@@ -507,6 +507,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.stuck.needs_you': '负责的会话需要你来做一件事',
   'question.overdueNeo': '可以让 Neo 现在处理',
   'question.overdueDone': '做好后，就让它继续',
+  'question.overdueWaiting': '这张卡片还在等你',
   'question.overdueNeoPress': '让 Neo 现在处理',
   'question.overdueDonePress': '做好了，继续',
   'question.ruleChange': '修改你的常设规则？{changes}',

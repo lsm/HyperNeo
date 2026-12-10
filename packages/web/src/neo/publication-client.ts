@@ -12,6 +12,7 @@ import {
   type NeoPublication,
   type NeoPublicationCard,
 } from '@hyperneo/shared/types/neo-publication';
+import type { NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { invokeOperation } from '../lib/operations.ts';
 
@@ -111,6 +112,23 @@ function optionalOrigin(value: unknown): NeoPublication['askOrigin'] | null | un
   return row && text(row.sessionId, 160) && text(row.messageId, 160)
     ? { sessionId: row.sessionId, messageId: row.messageId }
     : null;
+}
+
+function statusCodes(value: unknown): NeoStatusCode[] | null {
+  if (!Array.isArray(value)) return null;
+  const codes: NeoStatusCode[] = [];
+  for (const entry of value) {
+    const code = object(entry);
+    const params = object(code?.params);
+    if (
+      typeof code?.code !== 'string' ||
+      !params ||
+      !Object.values(params).every((param) => typeof param === 'string')
+    )
+      return null;
+    codes.push({ code: code.code, params: params as Record<string, string> });
+  }
+  return codes;
 }
 
 function revision(value: unknown): NonNullable<NeoPublication['revisions']>[number] | null {
@@ -220,7 +238,8 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
   )
     return null;
   const artifacts = row.artifacts === undefined ? undefined : artifactRefs(row.artifacts);
-  if (artifacts === null) return null;
+  const textCodes = row.textCodes === undefined ? undefined : statusCodes(row.textCodes);
+  if (artifacts === null || textCodes === null) return null;
   const revisions: NonNullable<NeoPublication['revisions']>[number][] = [];
   const revisionIds = new Set([row.revisionId ?? row.publicationId]);
   for (const value of (row.revisions ?? []) as unknown[]) {
@@ -252,6 +271,7 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
     sequence: row.sequence,
     createdAt: row.createdAt,
     ...(shortText !== undefined ? { shortText } : {}),
+    ...(textCodes ? { textCodes } : {}),
     ...(verbatim ? { verbatim: true } : {}),
     ...(deliverable ? { deliverable: true as const } : {}),
     fullText: row.fullText,
