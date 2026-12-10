@@ -352,11 +352,16 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   nudgeFacts(todoId: string) {
     const context = this.nudgeContext(todoId);
+    const prior = this.readNudge(todoId);
+    const delivered =
+      prior?.blockerReport &&
+      this.inputs.list(todoId).findLast(({ outcome }) => outcome && 'ref' in outcome);
     return context
       ? {
           ...context,
           cards: new NeoAskTodoRepository(this.db).todoCards(context.todo),
-          prior: this.readNudge(todoId),
+          prior,
+          lastDeliveryAt: delivered?.acceptedAt ?? null,
         }
       : null;
   }
