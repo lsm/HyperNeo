@@ -45325,6 +45325,20 @@
                       "null"
                     ]
                   },
+                  "answeredBy": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "button",
+                          "chat"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "artifacts": {
                     "items": {
                       "anyOf": [
@@ -45654,6 +45668,31 @@
                   "text": {
                     "type": "string"
                   },
+                  "textCodes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "params"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "todoId": {
                     "type": [
                       "string",
@@ -45678,6 +45717,7 @@
                   "yesLabel",
                   "noLabel",
                   "answer",
+                  "answeredBy",
                   "answeredAt",
                   "retiredReason"
                 ],

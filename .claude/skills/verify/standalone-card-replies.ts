@@ -91,7 +91,7 @@ try {
   const answers = [replacement.id, choice.id, overdue.id].map((id) => store.getQuestion(id)?.answer);
   assert.deepEqual(answers, ['yes', ['Smoke test'], ['Let Neo handle it now']]);
   writeFileSync(join(run, 'evidence/card-replies.json'), JSON.stringify({ publications, answers }, null, 2));
-  console.log('PASS: paired Neo chat followed the retired card, showed every button and displayed the selected labels after answering and after reload, with the one-day card in Chinese on a Chinese screen.');
+  console.log('PASS: paired Neo chat followed the retired card, showed every button and displayed the selected labels after answering and after reload, with the one-day card in Chinese in chat and in the search pop-up on a Chinese screen.');
 } finally {
   await app.cleanup();
 }
