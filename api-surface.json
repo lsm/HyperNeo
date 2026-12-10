@@ -239,7 +239,8 @@
                       "network",
                       "login",
                       "limit",
-                      "overloaded"
+                      "overloaded",
+                      "server_error"
                     ],
                     "type": "string"
                   },
@@ -536,7 +537,8 @@
                     "network",
                     "login",
                     "limit",
-                    "overloaded"
+                    "overloaded",
+                    "server_error"
                   ],
                   "type": "string"
                 },
@@ -39489,7 +39491,8 @@
                             "network",
                             "login",
                             "limit",
-                            "overloaded"
+                            "overloaded",
+                            "server_error"
                           ],
                           "type": "string"
                         },
@@ -53108,7 +53111,8 @@
                             "network",
                             "login",
                             "limit",
-                            "overloaded"
+                            "overloaded",
+                            "server_error"
                           ],
                           "type": "string"
                         },

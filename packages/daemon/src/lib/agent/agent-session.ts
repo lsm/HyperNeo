@@ -1276,7 +1276,9 @@ export class AgentSession
             ? parsed.exhaustedCycles
             : 0;
         const hold: { reason?: RateLimitHoldReason; since?: number } = {
-          ...(parsed.reason === 'limit' || parsed.reason === 'overloaded'
+          ...(parsed.reason === 'limit' ||
+          parsed.reason === 'overloaded' ||
+          parsed.reason === 'server_error'
             ? { reason: parsed.reason }
             : {}),
           ...(typeof parsed.since === 'number' ? { since: parsed.since } : {}),

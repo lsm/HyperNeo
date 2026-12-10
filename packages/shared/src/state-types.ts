@@ -99,7 +99,7 @@ export interface ResolvedQuestion {
 
 export type ProcessingWaiting = 'model' | 'reconnecting';
 
-export type RateLimitHoldReason = 'network' | 'login' | 'limit' | 'overloaded';
+export type RateLimitHoldReason = 'network' | 'login' | 'limit' | 'overloaded' | 'server_error';
 
 export type AgentProcessingState =
   | { status: 'idle' }

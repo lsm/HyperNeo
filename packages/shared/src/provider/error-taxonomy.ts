@@ -50,6 +50,8 @@ export const GLM_RATE_LIMIT_CODE = '1305';
 
 const GLM_RATE_LIMIT_CODE_BRACKETED = '[1305]';
 
+export const MODEL_SERVER_FAILED = 'The model server failed';
+
 export const PROVIDER_ERROR_TAXONOMY: readonly ProviderErrorTaxonomyEntry[] = [
   {
     kind: 'rate_limit',
@@ -80,9 +82,8 @@ export const PROVIDER_ERROR_TAXONOMY: readonly ProviderErrorTaxonomyEntry[] = [
     action: 'retry',
     anthropicType: 'overloaded_error',
     httpStatuses: [529],
-    providerCodes: ['server_error', 'overloaded_error', '500', '502', '503', '504', '529'],
-    messagePattern:
-      /overloaded|service unavailable|temporarily unavailable|try again (?:later|in)|internal server error|bad gateway|gateway timeout/i,
+    providerCodes: ['overloaded_error', '529'],
+    messagePattern: /overloaded|at capacity|server (?:is )?busy/i,
     looseTextSubstrings: ['overloaded'],
     description:
       'Provider capacity overload (Anthropic 529 overloaded_error). Server-side ' +
@@ -105,7 +106,11 @@ export const PROVIDER_ERROR_TAXONOMY: readonly ProviderErrorTaxonomyEntry[] = [
     action: 'retry',
     anthropicType: 'api_error',
     httpStatuses: [500, 502, 503, 504],
+    providerCodes: ['server_error', '500', '502', '503', '504'],
+    messagePattern:
+      /service unavailable|temporarily unavailable|try again (?:later|in)|internal server error|bad gateway|gateway timeout/i,
     looseTextSubstrings: [
+      MODEL_SERVER_FAILED.toLowerCase(),
       'internal server error',
       'bad gateway',
       'gateway timeout',
@@ -253,6 +258,12 @@ export const TRANSIENT_OVERLOAD_CODES: ReadonlySet<string> = new Set(
   ).flatMap((entry) => entry.providerCodes ?? [])
 );
 
+export const SERVER_FAILURE_CODES: ReadonlySet<string> = new Set(
+  PROVIDER_ERROR_TAXONOMY.filter((entry) => entry.kind === 'server_error').flatMap(
+    (entry) => entry.providerCodes ?? []
+  )
+);
+
 export const RATE_LIMIT_MESSAGE_PATTERN: RegExp = PROVIDER_ERROR_TAXONOMY.find(
   (entry) => entry.kind === 'rate_limit' && entry.provider === undefined
 )?.messagePattern as RegExp;
@@ -260,6 +271,20 @@ export const RATE_LIMIT_MESSAGE_PATTERN: RegExp = PROVIDER_ERROR_TAXONOMY.find(
 export const OVERLOAD_MESSAGE_PATTERN: RegExp = PROVIDER_ERROR_TAXONOMY.find(
   (entry) => entry.kind === 'overloaded' && entry.provider === undefined
 )?.messagePattern as RegExp;
+
+export const SERVER_FAILURE_MESSAGE_PATTERN: RegExp = PROVIDER_ERROR_TAXONOMY.find(
+  (entry) => entry.kind === 'server_error'
+)?.messagePattern as RegExp;
+
+export type ProviderHoldReason = 'overloaded' | 'server_error';
+
+export function providerHoldReason(errorText: string): ProviderHoldReason {
+  return /\b529\b/.test(errorText) ||
+    OVERLOAD_MESSAGE_PATTERN.test(errorText) ||
+    GLM_TRANSIENT_BODY_SUBSTRINGS.some((text) => errorText.includes(text))
+    ? 'overloaded'
+    : 'server_error';
+}
 
 export const TRANSIENT_CONNECTION_ERROR_SUBSTRINGS: readonly string[] =
   PROVIDER_ERROR_TAXONOMY.filter((entry) => entry.kind === 'connection').flatMap(

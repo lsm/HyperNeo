@@ -1164,12 +1164,22 @@ describe('classifyQueryRetryHold', () => {
     expect(classifyQueryRetryHold(signal({ isRateLimit: true }), env())).toBe('limit');
   });
 
-  test('every overloaded attempt is an overloaded hold, so none is charged', () => {
-    for (const attempt of [0, 1, 3])
-      expect(
-        classifyQueryRetryHold(signal({ isRetryableProviderError: true }), env({ attempt }))
-      ).toBe('overloaded');
-  });
+  test.each([
+    ['529 overloaded', 'overloaded'],
+    ['访问量过大', 'overloaded'],
+    ['500 The model server failed: engine stopped unexpectedly', 'server_error'],
+  ] as const)(
+    'every attempt that fails with "%s" is a %s hold, so none is charged',
+    (rawText, hold) => {
+      for (const attempt of [0, 1, 3])
+        expect(
+          classifyQueryRetryHold(
+            signal({ rawText, isRetryableProviderError: true }),
+            env({ attempt })
+          )
+        ).toBe(hold);
+    }
+  );
 
   test('everything else is no hold', () => {
     expect(classifyQueryRetryHold(signal(), env())).toBe('none');

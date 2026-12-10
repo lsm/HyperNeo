@@ -120,13 +120,13 @@ describe('normalizeOpenAiUpstreamError', () => {
     expect(result?.status).toBe(429);
   });
 
-  it('maps server_error type to overloaded_error', () => {
+  it('keeps a server_error as a server failure', () => {
     const body = JSON.stringify({
       error: { type: 'server_error', message: 'Internal error' },
     });
     const result = normalizeOpenAiUpstreamError(body, 500);
-    expect(result?.type).toBe('overloaded_error');
-    expect(result?.status).toBe(529);
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(500);
   });
 
   it('maps overload text in a 200-with-body to overloaded_error', () => {
@@ -136,6 +136,19 @@ describe('normalizeOpenAiUpstreamError', () => {
     const result = normalizeOpenAiUpstreamError(body, 200);
     expect(result?.type).toBe('overloaded_error');
     expect(result?.status).toBe(529);
+  });
+
+  it('keeps a busy server and a bare 529 as overloaded', () => {
+    for (const [body, status] of [
+      [JSON.stringify({ error: 'server busy, please try again' }), 503],
+      ['Server overloaded', 503],
+      [JSON.stringify({ error: { message: 'slow' } }), 529],
+    ] as const)
+      expect(normalizeOpenAiUpstreamError(body, status)?.status).toBe(529);
+  });
+
+  it('keeps 501 as a final answer', () => {
+    expect(normalizeOpenAiUpstreamError('Not implemented', 501)).toBeNull();
   });
 
   it('maps rate-limit message text to rate_limit_error', () => {
@@ -177,7 +190,8 @@ describe('normalizeOpenAiUpstreamError', () => {
       error: { type: 'requests', code: 'server_error', message: 'down' },
     });
     const result = normalizeOpenAiUpstreamError(body, 500);
-    expect(result?.type).toBe('overloaded_error');
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(500);
   });
 
   it('recognizes Anthropic rate_limit_error as a structured transient type', () => {
@@ -210,7 +224,8 @@ describe('normalizeOpenAiUpstreamError', () => {
   it('reads a flat top-level server_error type on a hard 4xx', () => {
     const body = JSON.stringify({ type: 'server_error', message: 'down' });
     const result = normalizeOpenAiUpstreamError(body, 400);
-    expect(result?.type).toBe('overloaded_error');
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(500);
   });
 
   it('prefers the structured rate-limit type over overload retry text', () => {
@@ -237,16 +252,18 @@ describe('normalizeOpenAiUpstreamError', () => {
     expect(result?.status).toBe(429);
   });
 
-  it('recognizes a numeric 503 code as overload', () => {
+  it('recognizes a numeric 503 code as a server failure', () => {
     const body = JSON.stringify({ error: { code: 503, message: 'Service Unavailable' } });
     const result = normalizeOpenAiUpstreamError(body, 500);
-    expect(result?.type).toBe('overloaded_error');
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(500);
   });
 
-  it('recognizes a 502 body code as overload', () => {
+  it('takes the status of a server failure from a 502 body code', () => {
     const body = JSON.stringify({ error: { code: 502, message: 'upstream failed' } });
     const result = normalizeOpenAiUpstreamError(body, 200);
-    expect(result?.type).toBe('overloaded_error');
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(502);
   });
 
   it('reads RFC 7807 problem+json detail/status fields', () => {
@@ -258,7 +275,8 @@ describe('normalizeOpenAiUpstreamError', () => {
   it('classifies standard 5xx reason phrases in error.message', () => {
     const body = JSON.stringify({ error: { message: 'Internal Server Error' } });
     const result = normalizeOpenAiUpstreamError(body, 200);
-    expect(result?.type).toBe('overloaded_error');
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(500);
   });
 
   it('treats a string error value as message evidence', () => {
@@ -304,7 +322,8 @@ describe('normalizeUpstreamError (combined)', () => {
       error: { type: 'server_error', message: 'down' },
     });
     const result = normalizeUpstreamError(body, 500);
-    expect(result?.type).toBe('overloaded_error');
+    expect(result?.type).toBe('api_error');
+    expect(result?.status).toBe(500);
   });
 
   it('returns null when no detector matches', () => {

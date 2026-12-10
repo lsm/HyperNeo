@@ -43,6 +43,7 @@ import { Logger } from '../logger.ts';
 import { getProviderCatalogEpoch, resolveSessionContextModelInfo } from '../model-service.ts';
 import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { getProviderContextManager } from '../providers/factory.ts';
+import { MODEL_SERVER_FAILED, providerHoldReason } from '@hyperneo/shared/provider/error-taxonomy';
 import { isRetryableProviderError } from './transient-error-patterns.ts';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import { isTurnEndAckEligible, selectPersistedAckRow } from './ack-selection.ts';
@@ -1511,11 +1512,16 @@ export class SDKMessageHandler {
     if (!assessment.isLimit)
       return apiErrorStatus === 529 ||
         apiErrorStatus === 503 ||
+        errorText.includes(MODEL_SERVER_FAILED) ||
         (this.ctx.movesOverloadsAlongDesktopList?.() &&
           isRetryableProviderError(
             typeof apiErrorStatus === 'number' ? `${apiErrorStatus} ${errorText}` : errorText
           ))
-        ? { errorText, hint: { hold: 'overloaded' }, userMessageUuid }
+        ? {
+            errorText,
+            hint: { hold: providerHoldReason(`${apiErrorStatus ?? ''} ${errorText}`) },
+            userMessageUuid,
+          }
         : null;
     return {
       errorText,

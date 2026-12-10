@@ -716,14 +716,14 @@ describe('provider-bridge conformance replay — OpenAI Responses (Codex) bridge
       expect(msgDelta.usage.output_tokens).toBe(7);
     });
 
-    it('surfaces a retryable overloaded_error for an empty stream (just [DONE])', async () => {
+    it('surfaces a retryable api_error for an empty stream (just [DONE])', async () => {
       const out = await replayResponses('data: [DONE]\n\n');
       const events = parseAnthropicSse(out);
       expect(eventTypes(events)).toEqual(['message_start', 'error', 'message_stop']);
       const err = events.find((e) => e.event === 'error')!.data as {
         error: { type: string };
       };
-      expect(err.error.type).toBe('overloaded_error');
+      expect(err.error.type).toBe('api_error');
     });
   });
 
@@ -799,7 +799,7 @@ describe('provider-bridge conformance replay — OpenAI Responses (Codex) bridge
       const err = events.find((e) => e.event === 'error')!.data as {
         error: { type: string };
       };
-      expect(err.error.type).toBe('overloaded_error');
+      expect(err.error.type).toBe('api_error');
     });
   });
 

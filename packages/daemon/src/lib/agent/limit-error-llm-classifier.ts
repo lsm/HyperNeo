@@ -2,6 +2,7 @@ import { fillPrompt, LIMIT_ERROR_CLASSIFIER_PROMPT } from '@hyperneo/prompts';
 import { getProviderService } from '../provider-service.ts';
 import { Logger } from '../logger.ts';
 import { runOneShotModel } from './one-shot-model.ts';
+import { redactCredentials } from '../providers/shared/server-failure.ts';
 import { normalizeEpochMs } from './limit-error-classifier.ts';
 
 type SdkQueryFunction = typeof import('@anthropic-ai/claude-agent-sdk').query;
@@ -103,18 +104,10 @@ function parseAssessment(payload: Record<string, unknown>): LlmLimitAssessment {
   };
 }
 
-function redactErrorText(rawText: string): string {
-  return rawText
-    .replace(/(https?:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[credentials]@')
-    .replace(/\b(sk|rk|pk|ghp|gho|xox)[-_][A-Za-z0-9_-]{12,}\b/g, '[key]')
-    .replace(/\bBearer\s+[A-Za-z0-9._+/=-]{12,}/gi, 'Bearer [token]')
-    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[jwt]');
-}
-
 function buildPrompt(rawText: string, now: number): string {
   return fillPrompt(LIMIT_ERROR_CLASSIFIER_PROMPT, {
     now: new Date(now).toISOString(),
-    error_text: redactErrorText(rawText).slice(0, 1500),
+    error_text: redactCredentials(rawText).slice(0, 1500),
   });
 }
 

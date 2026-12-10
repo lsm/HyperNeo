@@ -69,20 +69,23 @@ describe('onLineHeld', () => {
       );
   });
 
-  test('overloaded follows onHold: it waits by default and tells when a rule says move', () => {
-    const overloaded = hold(120, 5, 'overloaded');
-    expect(
-      onLineHeld({ hold: overloaded, rules: DEFAULT_ON_HOLD, ranking: usable, now: NOW })
-    ).toEqual({ action: 'wait' });
-    expect(
-      onLineHeld({
-        hold: overloaded,
-        rules: [{ reason: 'overloaded', action: 'move', afterMinutes: 60 }],
-        ranking: usable,
-        now: NOW,
-      })
-    ).toEqual({ action: 'tellNeo', exhausted: false });
-  });
+  test.each(['overloaded', 'server_error'] as const)(
+    '%s follows the overloaded rule: it waits by default and tells when a rule says move',
+    (reason) => {
+      const overloaded = hold(120, 5, reason);
+      expect(
+        onLineHeld({ hold: overloaded, rules: DEFAULT_ON_HOLD, ranking: usable, now: NOW })
+      ).toEqual({ action: 'wait' });
+      expect(
+        onLineHeld({
+          hold: overloaded,
+          rules: [{ reason: 'overloaded', action: 'move', afterMinutes: 60 }],
+          ranking: usable,
+          now: NOW,
+        })
+      ).toEqual({ action: 'tellNeo', exhausted: false });
+    }
+  );
 
   test('a rule for the held line beats the rule for its reason', () => {
     expect(
