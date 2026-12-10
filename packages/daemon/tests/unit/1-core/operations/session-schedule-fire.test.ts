@@ -390,46 +390,11 @@ describe('session schedule firing', () => {
     expect(jobs.getJob(refreshed.pendingJobId!)?.status).toBe('pending');
     expect(writes).toEqual([0, 0, 0, 0]);
   });
-  test('source baselines commit only with confirmed delivery and a live schedule', async () => {
-    let baseline = 'old';
-    scheduler.registerSource({
-      kind: 'goal',
-      facts: async () => ({
-        digest: 'new',
-        summary: 'Changed',
-        commit: () => {
-          baseline = 'new';
-        },
-      }),
-      message: (_id, change) => change.summary,
-    });
-    const row = create();
-    const job = jobs.getJob(row.pendingJobId!)!;
-    now = row.nextRunAt!;
-    await expect(
-      createSessionScheduleFire({
-        ...deps(),
-        deliver: async () => {
-          throw new Error('offline');
-        },
-      })(job)
-    ).rejects.toThrow('offline');
-    expect(baseline).toBe('old');
-    await createSessionScheduleFire({ ...deps(), deliver: async () => 'unconfirmed' as const })(
-      job
-    );
-    expect(baseline).toBe('old');
-    await fire(row.id);
-    expect(baseline).toBe('new');
-    baseline = 'old';
-    digest = 'next';
-    const stale = scheduler.repo.get(row.id)!;
+  test('a run that ends after its schedule was paused changes nothing', async () => {
+    const stale = create();
     scheduler.pause(stale);
-    expect(
-      scheduler.finishRun(stale, 'fired', 'next', 'm', now, () => {
-        baseline = 'next';
-      })
-    ).toBe(false);
-    expect(baseline).toBe('old');
+    const paused = scheduler.repo.get(stale.id);
+    expect(await scheduler.finishRun(stale, 'fired', 'next', 'm', now)).toBe(false);
+    expect(scheduler.repo.get(stale.id)).toEqual(paused);
   });
 });

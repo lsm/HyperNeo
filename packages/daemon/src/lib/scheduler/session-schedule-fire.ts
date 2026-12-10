@@ -28,7 +28,6 @@ type Delivery = {
   outcome: 'fired' | 'skipped_budget';
   digest: string | null;
   text: string;
-  commit?: () => void;
   wakeUpdate?: ScheduleWakeUpdate;
   expiresAt?: number;
 };
@@ -48,28 +47,22 @@ function targetSkip(status: ScheduleTargetStatus, waitProbe: boolean, alwaysFire
 
 export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const { scheduler } = deps;
-  const finish = (
+  const finish = async (
     schedule: SessionSchedule,
-    outcome: string,
-    commit?: () => void
-  ): { reason: Outcome } => {
-    scheduler.finishRun(schedule, outcome, undefined, undefined, Date.now(), commit);
+    outcome: string
+  ): Promise<{ reason: Outcome }> => {
+    await scheduler.finishRun(schedule, outcome);
     return { reason: { outcome } };
   };
   return (superpipe({})('sessionSchedule.fire') as PipelineAPI)
     .input(['job'])
     .pipe(
-      (job: Job): Gate<SessionSchedule> => {
+      async (job: Job): Promise<Gate<SessionSchedule>> => {
         const { scheduleId } = job.payload as { scheduleId: string };
         const row = scheduler.repo.get(scheduleId);
         if (!row || row.status !== 'active' || row.pendingJobId !== job.id)
           return { reason: { outcome: 'superseded' } };
-        const counted = scheduler.repo.countDue(
-          row.id,
-          job.id,
-          row.nextRunAt ?? job.runAt,
-          Date.now()
-        );
+        const counted = await scheduler.startRun(row, job.id, row.nextRunAt ?? job.runAt);
         return counted ? { value: counted } : { reason: { outcome: 'superseded' } };
       },
       'job',
@@ -136,7 +129,6 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             schedule,
             outcome: 'fired',
             digest: facts.digest,
-            commit: facts.commit,
             wakeUpdate: facts.wakeUpdate,
             expiresAt: facts.expiresAt,
             text,
@@ -152,7 +144,6 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         outcome,
         digest,
         text,
-        commit,
         wakeUpdate,
         expiresAt,
       }: Delivery): Promise<Outcome> => {
@@ -175,20 +166,20 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const delivery = bound
           ? await (deliver ?? deps.deliver)(schedule, messageId, text, expiresAt, wakeUpdate)
           : 'unconfirmed';
-        if (delivery === 'target_gone') return finish(schedule, 'target_gone').reason;
+        if (delivery === 'target_gone') return (await finish(schedule, 'target_gone')).reason;
         if (delivery === 'unconfirmed')
           return {
-            outcome: scheduler.finishRun(
+            outcome: (await scheduler.finishRun(
               schedule,
               'skipped_delivery_unconfirmed',
               schedule.factsDigest,
               messageId
-            )
+            ))
               ? 'skipped_delivery_unconfirmed'
               : 'superseded',
           };
         return {
-          outcome: scheduler.finishRun(schedule, outcome, digest, messageId, Date.now(), commit)
+          outcome: (await scheduler.finishRun(schedule, outcome, digest, messageId))
             ? outcome
             : 'superseded',
         };
