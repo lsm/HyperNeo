@@ -632,10 +632,6 @@ export class CodingPrLedgerRepository {
     return this.daemonMerge({ kind: 'merged_head', url })[0]?.head ?? null;
   }
 
-  readMergedHead(url: string) {
-    return gatewayFor(this.db).call(codingLedgerReads, 'mergedHead', url);
-  }
-
   recordStage(fact: CodingStageFact, at = Date.now()): boolean {
     return this.db.transaction(() => this.recordStageOnce(fact, at))();
   }
@@ -1305,7 +1301,6 @@ export const codingLedgerReads = defineRepositoryOp(
     'readStageFacts',
     'readPostedReview',
     'readReviewCommentHold',
-    'mergedHead',
   ] as const,
   ['ownerFacts']
 );
