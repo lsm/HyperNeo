@@ -70674,6 +70674,9 @@
           "daemon": {
             "minLength": 1,
             "type": "string"
+          },
+          "usage": {
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -70832,6 +70835,77 @@
                         ],
                         "type": "string"
                       },
+                      "type": "object"
+                    },
+                    "usage": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "checkedAt": {
+                          "type": "number"
+                        },
+                        "fiveHour": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "resetAt": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "usedPercent": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "usedPercent",
+                                "resetAt"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "const": "unknown",
+                              "type": "string"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "weekly": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "resetAt": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "usedPercent": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "usedPercent",
+                                "resetAt"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "const": "unknown",
+                              "type": "string"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "fiveHour",
+                        "weekly",
+                        "checkedAt"
+                      ],
                       "type": "object"
                     }
                   },
