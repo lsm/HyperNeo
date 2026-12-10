@@ -295,6 +295,17 @@ describe('the attention sweep with model-routing on', () => {
     );
   });
 
+  test('ranks a route line that names this machine as a line here', async () => {
+    db.prepare(
+      `UPDATE neo_pack_preferences SET value_json = ? WHERE pack = 'model-routing' AND key = 'routes'`
+    ).run(JSON.stringify([{ kind: 'general', lines: [HELD, { ...OTHER, daemon: 'local' }] }]));
+    heldTodo(31);
+    await sweep(NOW);
+    expect(heldNotes()[0]).toContain(
+      'Usable lines, best first: kimi k2 via hyperneo (usage unknown).'
+    );
+  });
+
   test('a long hold with no known reset is measured from its start and told once', async () => {
     heldTodo(31, 'active', null);
     await sweep(NOW);

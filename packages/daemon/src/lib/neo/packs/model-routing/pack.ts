@@ -9,13 +9,14 @@ import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
 import { defineOperation } from '../../../operations/registry.ts';
 import { readProviderUsage } from '../../../rpc-handlers/family-operations/settings.ts';
 import type { NeoAttentionEvent } from '../../attention/decide.ts';
-import type {
-  NeoLine,
-  NeoLineRanking,
-  NeoLineScope,
-  NeoPack,
-  NeoPackBrief,
-  NeoPackPreferenceDeclaration,
+import {
+  type NeoLine,
+  type NeoLineRanking,
+  type NeoLineScope,
+  type NeoPack,
+  type NeoPackBrief,
+  type NeoPackPreferenceDeclaration,
+  THIS_MACHINE,
 } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
 import { DEFAULT_ON_HOLD, type HeldLine, type HoldRule, lineHeldText, onLineHeld } from './held.ts';
@@ -82,6 +83,9 @@ export interface ModelRoutingDeps {
   now?: () => number;
   readDeadlineMs?: number;
 }
+
+const placedLine = ({ daemon, ...line }: NeoLine): NeoLine =>
+  daemon === undefined || daemon === THIS_MACHINE ? line : { ...line, daemon };
 
 const READ_DEADLINE_MS = 3_000;
 const ADAPTERS_DEADLINE_MS = 50_000;
@@ -436,7 +440,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           held.map(async (entry) => {
             const { kind, scope } = workOf(entry.todo.named);
             const route = routeFor(routes, kind, scope);
-            const others = (route?.lines ?? []).filter((line) => !names(line, entry.hold.line));
+            const others = (route?.lines ?? [])
+              .filter((line) => !names(line, entry.hold.line))
+              .map(placedLine);
             const key = JSON.stringify([kind, scope, entry.hold.line]);
             if (!rankings.has(key)) rankings.set(key, rank(kind, others, scope, false));
             const ranking = await rankings.get(key)!;
@@ -523,7 +529,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         inputSchema: RankLinesInput,
         resultSchema: RankLinesResult,
         policy: { safetyClass: 'read', roles: ['neo'] },
-        execute: ({ kind, lines, repo, projectId }) => rank(kind, lines, { repo, projectId }, true),
+        execute: ({ kind, lines, repo, projectId }) =>
+          rank(kind, lines.map(placedLine), { repo, projectId }, true),
       }),
     ],
     attention: {

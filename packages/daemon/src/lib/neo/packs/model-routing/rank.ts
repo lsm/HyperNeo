@@ -1,5 +1,10 @@
 import type { ProviderUsageResult } from '@hyperneo/shared/provider';
-import type { NeoLine, NeoLineRanking, NeoLineScope } from '../../pack-contract.ts';
+import {
+  type NeoLine,
+  type NeoLineRanking,
+  type NeoLineScope,
+  THIS_MACHINE,
+} from '../../pack-contract.ts';
 
 type LineFilter = { kinds?: string[]; repos?: string[]; projects?: string[] };
 export type RouteLine = NeoLine & { stopAtPercent?: number };
@@ -21,8 +26,11 @@ export type Availability =
   | `driver ${string}`;
 
 export const USAGE_STALE_MS = 15 * 60 * 1000;
-const CROWDED_PERCENT = 70;
+const FIVE_HOUR_FULL_PERCENT = 90;
+const WEEKLY_FULL_PERCENT = 95;
 const RESET_SOON_MS = 30 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ORDINARY_PERCENT_PER_DAY = 100 / 7;
 
 export interface RankInput {
   kind: string;
@@ -46,7 +54,8 @@ export const names = (route: NeoLine, line: NeoLine) =>
   route.provider === line.provider &&
   route.model === line.model &&
   (route.harness === undefined || route.harness === line.harness) &&
-  (route.effort === undefined || route.effort === line.effort);
+  (route.effort === undefined || route.effort === line.effort) &&
+  (route.daemon === undefined || route.daemon === (line.daemon ?? THIS_MACHINE));
 
 const hasRepo = (repos: readonly string[], repo: string | undefined) =>
   repo !== undefined && repos.some((entry) => entry.toLowerCase() === repo.toLowerCase());
@@ -83,45 +92,63 @@ function usedWindows(reading: UsageReading | undefined, now: number) {
     .map((window) => ({ ...window, percent: (window.used / window.limit) * 100 }));
 }
 
-const highest = (windows: readonly { percent: number }[]) =>
-  Math.max(...windows.map((window) => window.percent));
+type UsedWindow = ReturnType<typeof usedWindows>[number];
 
 function usedPercent(reading: UsageReading | undefined, now: number): number | null {
   const windows = usedWindows(reading, now);
-  return windows.length ? highest(windows) : null;
+  return windows.length ? Math.max(...windows.map((window) => window.percent)) : null;
 }
+
+const isFiveHour = (window: UsedWindow) => /(^|\D)5[ -]?h(ours?)?\b/i.test(window.label);
+const isWeekly = (window: UsedWindow) => /\bweek|(^|\D)(7[ -]?d(ays?)?|168h)\b/i.test(window.label);
+
+function daysLeft(window: UsedWindow, now: number): number | null {
+  const days = (Date.parse(window.resetAt ?? '') - now) / DAY_MS;
+  return days > 0 ? days : null;
+}
+
+const percentPerDay = (window: UsedWindow, now: number) =>
+  (100 - window.percent) / (daysLeft(window, now) ?? 7);
 
 function roomOf(reading: UsageReading | undefined, now: number) {
   const windows = usedWindows(reading, now);
   if (!windows.length)
     return {
-      load: null,
-      crowded: false,
-      reason: reading?.note ? `usage unknown: ${reading.note}` : 'usage unknown',
+      known: false,
+      perDay: null,
+      behind: null,
+      figures: reading?.note ? `usage unknown: ${reading.note}` : 'usage unknown',
     };
-  const resetsSoon = (window: (typeof windows)[number]) =>
-    window.label.endsWith('5 hours') &&
-    !!window.resetAt &&
-    Date.parse(window.resetAt) - now <= RESET_SOON_MS;
-  const lasting = windows.filter((window) => !resetsSoon(window));
-  const load = lasting.length ? highest(lasting) : 0;
-  const crowded = load >= CROWDED_PERCENT;
+  const resetsSoon = (window: UsedWindow) =>
+    isFiveHour(window) && !!window.resetAt && Date.parse(window.resetAt) - now <= RESET_SOON_MS;
+  const weekly = windows.filter(isWeekly);
+  const behind = weekly.some((window) => window.percent >= WEEKLY_FULL_PERCENT)
+    ? `weekly window at ${WEEKLY_FULL_PERCENT}% or more`
+    : windows.some(
+          (window) =>
+            isFiveHour(window) && window.percent >= FIVE_HOUR_FULL_PERCENT && !resetsSoon(window)
+        )
+      ? `5-hour window at ${FIVE_HOUR_FULL_PERCENT}% or more`
+      : null;
+  const reset = (window: UsedWindow) => {
+    if (resetsSoon(window)) return ` (resets ${window.resetAt})`;
+    if (!isWeekly(window)) return '';
+    const days = daysLeft(window, now);
+    return days === null
+      ? ' (reset unknown)'
+      : ` (${Math.round(percentPerDay(window, now))}% a day for ${days.toFixed(1)} days)`;
+  };
   const figures = [
-    ...['5 hours', '7 days']
-      .filter((label) => !windows.some((window) => window.label.includes(label)))
-      .map((label) => `${label} unknown`),
+    ...(windows.some(isFiveHour) ? [] : ['5 hours unknown']),
+    ...(weekly.length ? [] : ['7 days unknown']),
     ...windows.map(
-      (window) =>
-        `${window.label} ${Math.round(window.percent)}% used${
-          resetsSoon(window) ? ` (resets ${window.resetAt})` : ''
-        }`
+      (window) => `${window.label} ${Math.round(window.percent)}% used${reset(window)}`
     ),
   ].join(', ');
-  return {
-    load,
-    crowded,
-    reason: crowded ? `behind, ${CROWDED_PERCENT}% or more used: ${figures}` : figures,
-  };
+  const perDay = weekly.length
+    ? Math.min(...weekly.map((window) => percentPerDay(window, now)))
+    : null;
+  return { known: true, perDay, behind, figures };
 }
 
 function skipReason(line: NeoLine, stopAt: number | undefined, input: RankInput): string | null {
@@ -160,35 +187,51 @@ export function routeFor(
   );
 }
 
+type Place = { position: number; room: ReturnType<typeof roomOf> };
+
+function roomReason({ room, position }: Place, next: Place | undefined): string {
+  if (room.behind) return `behind, ${room.behind}: ${room.figures}`;
+  if (!next) return room.figures;
+  if (next.room.behind) return `leads, the only line not behind: ${room.figures}`;
+  if (position < next.position) return `leads by the saved route order: ${room.figures}`;
+  return room.perDay === null ? room.figures : `leads, most weekly room per day: ${room.figures}`;
+}
+
 export function rankLines(input: RankInput): NeoLineRanking {
   const route = routeFor(input.prefs.routes, input.kind, input.scope);
   const position = (line: NeoLine) => {
     const index = route?.lines.findIndex((entry) => names(entry, line)) ?? -1;
     return index === -1 ? Number.POSITIVE_INFINITY : index;
   };
-  const placed = input.candidates
-    .map((line, index) => {
-      const room = roomOf(input.usage[loginOf(line)], input.now);
-      const byRoom = input.byRoom
-        ? { crowded: Number(room.crowded), load: room.load ?? CROWDED_PERCENT }
-        : { crowded: 0, load: 0 };
-      return { line, index, position: position(line), room, ...byRoom };
-    })
-    .sort(
-      (a, b) =>
-        a.crowded - b.crowded ||
-        (a.position === b.position ? 0 : a.position - b.position) ||
-        a.load - b.load ||
-        a.index - b.index
+  const placed = input.candidates.map((line, index) => {
+    const at = position(line);
+    const skip = skipReason(line, route?.lines[at]?.stopAtPercent, input);
+    return { line, index, position: at, skip, room: roomOf(input.usage[loginOf(line)], input.now) };
+  });
+  const perDay = ({ position, room }: Place) => {
+    const known = placed.flatMap((peer) =>
+      peer.position === position && !peer.skip && !peer.room.behind ? (peer.room.perDay ?? []) : []
     );
-  const ranked: NeoLineRanking['ranked'][number][] = [];
-  const skipped: NeoLineRanking['skipped'][number][] = [];
-  for (const { line, room } of placed) {
-    const stopAt = route?.lines.find((entry) => names(entry, line))?.stopAtPercent;
-    const reason = skipReason(line, stopAt, input);
-    if (reason) skipped.push({ line, reason });
-    else if (input.byRoom) ranked.push({ line, reason: room.reason });
-    else ranked.push(room.load === null ? { line, reason: 'usage unknown' } : { line });
-  }
+    return (
+      room.perDay ??
+      Math.min(ORDINARY_PERCENT_PER_DAY, ...(known.length ? [Math.max(...known)] : []))
+    );
+  };
+  placed.sort(
+    (a, b) =>
+      (input.byRoom ? Number(!!a.room.behind) - Number(!!b.room.behind) : 0) ||
+      (a.position === b.position ? 0 : a.position - b.position) ||
+      (input.byRoom
+        ? perDay(b) - perDay(a) || Number(a.room.perDay === null) - Number(b.room.perDay === null)
+        : 0) ||
+      a.index - b.index
+  );
+  const usable = placed.filter((place) => !place.skip);
+  const ranked = usable.map((place, at) => {
+    const { line, room } = place;
+    if (input.byRoom) return { line, reason: roomReason(place, at === 0 ? usable[1] : undefined) };
+    return room.known ? { line } : { line, reason: 'usage unknown' };
+  });
+  const skipped = placed.flatMap(({ line, skip }) => (skip ? [{ line, reason: skip }] : []));
   return { ranked, skipped, exhausted: input.candidates.length > 0 && ranked.length === 0 };
 }
