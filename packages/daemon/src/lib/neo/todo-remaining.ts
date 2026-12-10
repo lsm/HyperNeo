@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../drivers/types.ts';
+import { repliesByCommand } from '../messaging/session-reply.ts';
 import { neoWorkerKey } from '../../storage/repositories/neo-todo-session-repository.ts';
 
 export type NeoRemainingReport = { at: number; session: string; items: string[] };
@@ -51,11 +52,16 @@ export function neoDoneByDoer(facts: {
   if (facts.confirmed || !doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
   const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
   const { asked, report } = remaining ?? {};
+  const byCommand = repliesByCommand(doer.adapter);
   if (!asked || asked.key !== current.key || asked.doer !== current.doer)
     return {
       kind: 'ask',
       asked: current,
-      message: `Your check passed. Reply with message.send kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}: what in your instruction is still not done, or [] if all of it is. Your instruction:\n\n${todo.instruction ?? ''}`,
+      message: `Your check passed. ${
+        byCommand
+          ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
+          : `Reply with message.send kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}:`
+      } what in your instruction is still not done, or [] if all of it is. Your instruction:\n\n${todo.instruction ?? ''}`,
     };
   if (input?.failure)
     return {
@@ -67,6 +73,6 @@ export function neoDoneByDoer(facts: {
   return {
     kind: 'continue',
     asked: current,
-    message: `Not done yet. Continue with: ${report.items.join('; ')}. When you finish, reply with message.send kind done and remaining, as before.`,
+    message: `Not done yet. Continue with: ${report.items.join('; ')}. When you finish, reply with ${byCommand ? 'hyperneo send --remaining' : 'message.send kind done and remaining'}, as before.`,
   };
 }
