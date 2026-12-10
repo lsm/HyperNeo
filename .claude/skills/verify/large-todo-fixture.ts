@@ -86,7 +86,7 @@ function fill(seed: Database) {
             value: { worktree: { removed: 1, directory: `/synthetic/worker-${i % 6000}` } },
           }),
         );
-      fact.run(`todo-${i}`, "worker_reuse", JSON.stringify({ worker: worker(i), compactions: [] }));
+      fact.run(`todo-${i}`, "worker_reuse", JSON.stringify({ worker: worker(i), compactions: [{ worker: worker(i), turnId: `reset-${i}` }] }));
     }
     const question =
       seed.prepare(`INSERT INTO neo_questions (id, matter_id, text, kind, state, answer, answered_by, answered_at, created_at)
@@ -172,7 +172,7 @@ function fill(seed: Database) {
         session = JSON.stringify(worker(i)),
         at = now - i * minute;
       turn.run(session, `turn-${i}`, at - minute, at, JSON.stringify([url]), JSON.stringify([url]));
-      mentioned.run(url, session, `turn-${i}`);
+      mentioned.run(url.replace("https://", ""), session, `turn-${i}`);
     }
   })();
 }
@@ -204,9 +204,10 @@ export function timeReads(
       const value = op.run(...([db, { method, args }, undefined] as never[]));
       const ms = Math.round((performance.now() - started) * 10) / 10;
       db.close();
-      const hash = Bun.hash(JSON.stringify(value) ?? "none").toString(16);
+      const answer = JSON.stringify(value) ?? "none";
+      const hash = Bun.hash(answer).toString(16);
       results.push({ method: `${op.name}.${method}`, ms, hash });
-      console.log(`${String(ms).padStart(8)} ms  ${op.name}.${method}  ${hash}`);
+      console.log(`${String(ms).padStart(8)} ms  ${op.name}.${method}  ${hash}  ${answer.length} chars`);
     }
   }
   writeFileSync(

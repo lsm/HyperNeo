@@ -98,6 +98,22 @@ describe('coding turn PRs', () => {
     db.close();
   });
 
+  test('a PR number does not match a longer number', () => {
+    const { db, record } = setup();
+    record(
+      fact('t1', [], [url], 100),
+      fact('t2', [], [`${url}#issuecomment-1`], 200),
+      fact('t3', [], [`${url}0`], 300)
+    );
+    expect(
+      new WorkTurnRepository(db)
+        .mentioning([url])
+        .map(({ id }) => id)
+        .sort()
+    ).toEqual(['t1', 't2']);
+    db.close();
+  });
+
   test('a turn showing two looked-up URLs comes back once', () => {
     const { db, record } = setup();
     const other = 'https://github.com/acme/app/pull/8';
