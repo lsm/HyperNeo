@@ -13,6 +13,12 @@ import {
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
@@ -242,4 +248,31 @@ describe('neo.conversation.read', () => {
     db.getDatabase().exec("UPDATE neo_conversation_asks SET payload_json = '{}'");
     expect(await read()).toMatchObject({ kind: 'failed', code: 'execution_failed' });
   });
+});
+
+test('the conversation page is read by the gateway, not on the calling connection', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'neo-conversation-page-'));
+  const path = join(dir, 'fictional.db');
+  const db = new Database(path);
+  const other = new Database(path);
+  try {
+    runMigrations(db, () => {});
+    createTables(db);
+    bindGateway(db, new DbGateway(path, other));
+    const requestId = '30000000-0000-4000-8000-000000000001';
+    new NeoConversationAskRepository(db).append({
+      conversationId,
+      requestId,
+      askOrigin: { sessionId: root.sessionId, messageId: requestId },
+      content: [{ type: 'text', text: 'Read me elsewhere' }],
+    });
+    const prepare = vi.spyOn(db, 'prepare');
+    const page = await new NeoConversationReader(db).read({ conversationId, limit: 10 });
+    expect(page.items).toMatchObject([{ role: 'human', ask: { requestId } }]);
+    expect(prepare.mock.calls.map(([sql]) => sql)).toEqual([]);
+  } finally {
+    other.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
