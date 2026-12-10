@@ -16,7 +16,8 @@ repository.
   listed, the worker gets one message, and the todo finishes on a later sweep once
   the files are gone.
 - `closed`: `neo.todo.done` on a todo without a check blocks the same way, keeps the
-  given evidence and finishes after the cleanup.
+  given evidence and finishes after the cleanup. Its worker is recorded as the one doing
+  the todo, as a runner start does, and is not asked what remains.
 - `shared`: a worker in a plain folder the daemon did not create finishes although
   the folder holds a human file, which stays.
 - `earlier`: a worker recorded without a checkout, as before this rule, finishes.

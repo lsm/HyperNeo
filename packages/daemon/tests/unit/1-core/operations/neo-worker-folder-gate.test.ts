@@ -9,6 +9,7 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { neoTodoMutations } from '../../../../src/storage/repositories/neo-todo-mutation-commit.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { recordTodoRole } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -159,6 +160,25 @@ describe('worker folder done gate', () => {
     expect(todo()).toMatchObject({ state: 'done', evidence: 'Checked by hand' });
     expect(sends).toHaveLength(1);
   });
+
+  test.each([null, checked])(
+    'a closed todo whose worker did the work finishes without asking it what remains (check: %s)',
+    async (check) => {
+      add(check);
+      recordTodoRole(db, 'todo', 'do', ref);
+      await gatewayFor(db).run(neoTodoMutations, {
+        input: { kind: 'done', todoId: 'todo', reason: 'Finished' },
+        folder: dirty.value as { state: 'leftovers'; paths: string[]; count: number },
+        now: 5,
+      });
+      await sweep();
+      expect(todo()).toMatchObject({ state: 'blocked', blockedBy: 'worktree' });
+      folder = clean;
+      await sweep();
+      expect(todo()).toMatchObject({ state: 'done', blockedBy: null });
+      expect(sends).toEqual([]);
+    }
+  );
 
   test('finish paths that overlap during the folder read tell the worker once', async () => {
     add(null);

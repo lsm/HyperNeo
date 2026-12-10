@@ -12,6 +12,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordTodoRole } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { createMockApiServer } from '../../../packages/daemon/tests/helpers/mock-api-server.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -180,6 +181,7 @@ try {
   assert.equal(evidence.checkedTold, 1);
 
   const closed = await start('closed', project);
+  recordTodoRole(db, 'closed', 'do', closed.ref);
   writeFileSync(join(closed.checkout!, 'left.log'), 'left');
   await invoke('neo.todo.done', { todoId: 'closed', reason: 'Synthetic result observed' });
   evidence.closedBlocked = brief('closed');
@@ -189,6 +191,12 @@ try {
   await until('closed todo finishes', () => todos.getTodo('closed')!.state === 'done');
   evidence.closedDone = { ...brief('closed'), evidence: todos.getTodo('closed')!.evidence };
   assert.equal(todos.getTodo('closed')!.evidence, 'Synthetic result observed');
+  evidence.closedAsked = (
+    db
+      .prepare("SELECT COUNT(*) AS n FROM work_delivery_inputs WHERE message LIKE 'Your check passed%'")
+      .get() as { n: number }
+  ).n;
+  assert.equal(evidence.closedAsked, 0);
 
   const shared = await start('shared', plain);
   assert.equal(shared.checkout, undefined);
