@@ -51,8 +51,8 @@ export const publishDroppedWork = (superpipe({})('neo-daily-dropped-work') as Pi
   .pipe((now: number) => new Date(now).toISOString().slice(0, 10), 'now', 'day')
   .pipe((day: string) => neoDerivedId(`dropped-work:${day}`), 'day', 'id')
   .pipe(
-    (service: NeoService, result: { conversation: string }, id: string) =>
-      service.publications.get(result.conversation, id)
+    async (service: NeoService, result: { conversation: string }, id: string) =>
+      (await service.publications.read(result.conversation, id))
         ? { reason: null }
         : { value: { ...result, publicationId: id } },
     ['service', 'result', 'id'],
