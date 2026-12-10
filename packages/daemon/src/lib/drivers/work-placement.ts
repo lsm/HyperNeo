@@ -473,11 +473,12 @@ async function readExclusiveCleanup(
     ? await headIsPushed(canonical, head)
     : await headIsPushed(canonical, head).catch(() => false);
   if (desktop && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
-  for (const commit of history) {
-    if (published && commit === head && !branch?.commits.has(commit)) continue;
-    if ((await git.revparse(['--verify', `${commit}^{commit}`])).trim() !== commit)
+  const historyType = desktop ? 'object' : 'commit';
+  for (const oid of history) {
+    if (published && oid === head && !branch?.commits.has(oid)) continue;
+    if ((await git.revparse(['--verify', `${oid}^{${historyType}}`])).trim() !== oid)
       return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
-    await git.raw(['update-ref', `${KEPT_REF_PREFIX}${basename(canonical)}/${commit}`, commit]);
+    await git.raw(['update-ref', `${KEPT_REF_PREFIX}${basename(canonical)}/${oid}`, oid]);
   }
   return {
     value: {

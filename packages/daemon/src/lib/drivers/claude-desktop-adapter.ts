@@ -188,8 +188,11 @@ export interface ClaudeDesktopAdapterDeps {
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
 
-async function listDir(dir: string, strict = false): Promise<string[]> {
-  return strict ? readdir(dir) : readdir(dir).catch(() => []);
+async function listDir(dir: string, strict = false, allowMissing = false): Promise<string[]> {
+  return readdir(dir).catch((error: NodeJS.ErrnoException) => {
+    if (strict && !(allowMissing && error.code === 'ENOENT')) throw error;
+    return [];
+  });
 }
 
 export type { ClaudeDesktopRecord };
@@ -224,7 +227,7 @@ export async function readClaudeDesktopRecords(
   cache: ClaudeRecordCache,
   strict = false
 ): Promise<ClaudeDesktopRecord[]> {
-  const accounts = await listDir(sessionsDir, strict);
+  const accounts = await listDir(sessionsDir, strict, true);
   const scopes = (
     await Promise.all(
       accounts.map(async (account) =>

@@ -11,12 +11,14 @@ The helper runs the production start, archive and sweep operations with the
 Codex and Claude Desktop adapters, synthetic native responses, an isolated
 daemon database and a local bare Git origin. Both recorded worktrees disappear
 after archive. The Claude worktree has daemon-generated settings, `FETCH_HEAD`
-and `CLAUDE_BASE`. A commit referenced only by `FETCH_HEAD` stays pinned after
-removal. Each receipt records the checkout and its observed presence.
+and `CLAUDE_BASE`. A commit and an annotated tag object referenced only by
+`FETCH_HEAD` stay pinned after removal. Each receipt records the checkout and
+its observed presence.
 
 The sweep keeps a reopened Codex worker's checkout. Archive keeps the Claude
 checkout if its start record lacks the path or Codex state cannot be read.
 Archive keeps the Codex checkout while another Claude chat uses it and when
-Claude's session records cannot be read. The archive cases also substitute legacy rows naming either a subfolder
-of the source project or an unrelated project, which only permits removal for
-the former.
+Claude's session records cannot be read. An absent Claude sessions directory
+allows the eligible Codex checkout to be removed. The archive cases also
+substitute legacy rows naming either a subfolder of the source project or an
+unrelated project, which only permits removal for the former.
