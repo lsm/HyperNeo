@@ -75,6 +75,29 @@ describe('hyperneo send, question and build', () => {
     ])
       expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
   });
+  test('send --remaining submits a done report with what is left of the todo', () => {
+    const remaining = { todoId: 'todo', items: ['next PR'] };
+    const json = JSON.stringify(remaining);
+    expect(
+      planSessionCommand(['send', 'neo:root', '--remaining', json, 'PR 1 merged.'], 'worker')
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'PR 1 merged.', kind: 'done', remaining },
+      },
+    });
+    for (const bad of ['invalid JSON', '[]', 'null', '"todo"'])
+      expect(
+        planSessionCommand(['send', 'neo:root', '--remaining', bad, 'Done.'], 'worker')
+      ).toEqual({ reason: expect.stringContaining('--remaining requires JSON') });
+    for (const args of [
+      ['--remaining', json],
+      ['--kind', 'done', '--remaining', json, 'Done.'],
+      ['--remaining', json, '--kind', 'done', 'Done.'],
+      ['Done.', '--remaining', json],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
   test('a misplaced --from flag fails instead of silently becoming report text', () => {
     for (const args of [
       ['send', 'neo:root', '--kind', 'done', '--from', 'copilot-cli:w1', 'shipped'],

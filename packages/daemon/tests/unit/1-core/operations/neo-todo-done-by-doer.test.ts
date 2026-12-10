@@ -29,6 +29,30 @@ describe('neoDoneByDoer', () => {
     expect('message' in decision && decision.message).toContain('"lane"');
   });
 
+  test('each doer is told the way it really has to answer', () => {
+    const messages = (adapter: string) => {
+      const worker = { adapter, id: 'worker' };
+      const answered = {
+        asked: { ...asked, doer: `${adapter}:worker` },
+        report: { at: 20, session: 'worker', items: ['next PR'] },
+      };
+      return [null, answered].map((remaining) => {
+        const decision = neoDoneByDoer({ todo, remaining, doer: worker, input: null });
+        return 'message' in decision ? decision.message : '';
+      });
+    };
+    for (const adapter of ['hyperneo', 'space'])
+      for (const message of messages(adapter)) {
+        expect(message).toContain('message.send');
+        expect(message).not.toContain('hyperneo send');
+      }
+    for (const adapter of ['claude-desktop', 'codex-desktop', 'cursor-cli'])
+      for (const message of messages(adapter)) {
+        expect(message).toContain('--remaining');
+        expect(message).not.toContain('message.send');
+      }
+  });
+
   test('a report sent before the question does not count', () => {
     expect(decide({ report: { at: 5, session: 'worker', items: [] } })).toBe('ask');
     expect(decide({ asked, report: { at: 5, session: 'worker', items: [] } })).toBe('wait');
