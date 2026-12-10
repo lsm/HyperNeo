@@ -71,6 +71,14 @@ describe('createNightlyChild', () => {
     sqlite.close();
   });
 
+  test('starts the review at the thinking level it was chosen with', async () => {
+    const createSession = vi.spyOn(deps[1], 'createSession');
+    await createNightlyChild(...deps).start({ ...attempt, thinkingLevel: 'max' });
+    expect(createSession.mock.calls.map(([params]) => params.config?.thinkingLevel)).toEqual([
+      'max',
+    ]);
+  });
+
   test.each(['idle', 'interrupted'])(
     'archives the review once its turn ends %s, not before',
     async (end) => {

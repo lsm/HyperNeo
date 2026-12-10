@@ -253,6 +253,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     candidates: readonly NeoLine[],
     scope: NeoLineScope
   ): NeoLineRanking | Promise<NeoLineRanking>;
+  routeLines?(kind: string, scope: NeoLineScope): readonly NeoLine[];
   todos?: NeoTodoPack;
   matterKey?(matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
   tracker?: NeoTrackerAdapter;

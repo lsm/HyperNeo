@@ -1,5 +1,6 @@
 import { findSameModel, type ModelInfo } from '@hyperneo/shared';
 import type { ProviderUsageResult } from '@hyperneo/shared/provider';
+import { decodeLegacyThinking, type Thinking } from '@hyperneo/shared/thinking';
 import {
   NEO_REPLY_CHAR_LIMIT,
   NEO_REPLY_FIELD_LIMIT,
@@ -9,11 +10,20 @@ import {
 import { neoDerivedId } from './derived-id.ts';
 import { memoryReviewDate, memoryReviewStart } from './memory-review.ts';
 import type { CardLocale } from './preference-value-text.ts';
+import type { NeoLine } from './pack-contract.ts';
 import { neoStatusLine } from './status-codes.ts';
 
 type Candidate = Pick<ModelInfo, 'id' | 'alias' | 'provider' | 'available'>;
-type ProviderFacts = { healthy: boolean; limitedUntil?: number; usage?: ProviderUsageResult };
+export type ProviderFacts = {
+  healthy: boolean;
+  limitedUntil?: number;
+  usage?: ProviderUsageResult;
+};
 type ModelRef = { model: string; provider: string };
+type NightlySelection = ModelRef & {
+  reason: 'saved_route' | 'different_provider' | 'different_model' | 'same_model';
+  thinkingLevel?: Thinking;
+};
 
 function providerCanRun(facts: ProviderFacts | undefined, now: number): boolean {
   if (!facts?.healthy || (facts.limitedUntil ?? 0) > now) return false;
@@ -28,33 +38,70 @@ function providerCanRun(facts: ProviderFacts | undefined, now: number): boolean 
   );
 }
 
-export function selectNightlyModel(
+export function nightlyLines(
   neo: ModelRef,
   configured: readonly Candidate[],
   providers: ReadonlyMap<string, ProviderFacts | undefined>,
-  now: number
+  now: number,
+  route: readonly NeoLine[]
 ) {
   const eligible = configured.filter(
     (candidate) => candidate.available && providerCanRun(providers.get(candidate.provider), now)
   );
+  const line = (model: Candidate, effort?: string): NeoLine => ({
+    harness: 'hyperneo',
+    provider: model.provider,
+    model: model.id,
+    ...(effort ? { effort } : {}),
+  });
+  const routed = route.flatMap((entry) => {
+    const model = findSameModel(eligible, entry);
+    return model ? [line(model, entry.effort)] : [];
+  });
+  const custom = (model: Candidate) => Number(model.provider.startsWith('custom:'));
   const same = findSameModel(eligible, neo);
-  const alternateProvider = eligible.find((model) => model.provider !== neo.provider);
-  if (alternateProvider) {
+  const tier = (model: Candidate) => (model.provider !== neo.provider ? 0 : model === same ? 2 : 1);
+  const general = eligible
+    .filter((model) => !route.length || !custom(model))
+    .map((model, index) => ({ model, index }))
+    .sort(
+      (a, b) =>
+        tier(a.model) - tier(b.model) || custom(a.model) - custom(b.model) || a.index - b.index
+    )
+    .map(({ model }) => line(model));
+  return { routed, general, same: same?.id };
+}
+
+export function selectNightlyModel(
+  neo: ModelRef,
+  {
+    routed,
+    general,
+    same,
+  }: { routed: readonly NeoLine[]; general: readonly NeoLine[]; same?: string }
+): NightlySelection | null {
+  const chosen = routed[0];
+  const thinkingLevel = decodeLegacyThinking(chosen?.effort, 'effort');
+  if (chosen)
     return {
-      model: alternateProvider.id,
-      provider: alternateProvider.provider,
-      reason: 'different_provider' as const,
+      model: chosen.model,
+      provider: chosen.provider,
+      reason: 'saved_route',
+      ...(thinkingLevel ? { thinkingLevel } : {}),
     };
-  }
-  const alternateModel = eligible.find((model) => model !== same);
-  if (alternateModel) {
-    return {
-      model: alternateModel.id,
-      provider: alternateModel.provider,
-      reason: 'different_model' as const,
-    };
-  }
-  return same ? { model: same.id, provider: same.provider, reason: 'same_model' as const } : null;
+  const pick = (line: NeoLine | undefined, reason: NightlySelection['reason']) =>
+    line ? { model: line.model, provider: line.provider, reason } : null;
+  return (
+    pick(
+      general.find((line) => line.provider !== neo.provider),
+      'different_provider'
+    ) ??
+    pick(
+      general.find((line) => line.model !== same),
+      'different_model'
+    ) ??
+    pick(general[0], 'same_model')
+  );
 }
 
 export function nightlyReviewWindow(now: Date) {
@@ -82,6 +129,9 @@ const REPORT_TEXT: Record<CardLocale, Readonly<Record<string, string>>> = {
     different_provider: 'Model: {provider} / {model} (a different provider from Neo)',
     different_model: 'Model: {provider} / {model} (a different model from Neo)',
     same_model: 'Model: {provider} / {model} (the same model as Neo; no other was available)',
+    saved_route:
+      'Model: {provider} / {model}, thinking {thinking} (your saved route for the nightly review)',
+    default_thinking: 'default',
     window: 'Covers {from} 03:00 to {until} 03:00 Eastern.',
     earlier: 'Also covers {from} 03:00 to {until} 03:00 Eastern, which no earlier review finished.',
   },
@@ -98,6 +148,8 @@ const REPORT_TEXT: Record<CardLocale, Readonly<Record<string, string>>> = {
     different_provider: '模型：{provider} / {model}（和 Neo 用的不是同一家）',
     different_model: '模型：{provider} / {model}（和 Neo 用的不是同一个模型）',
     same_model: '模型：{provider} / {model}（和 Neo 用的是同一个模型，没有别的可用）',
+    saved_route: '模型：{provider} / {model}，思考 {thinking}（按你为夜间回顾保存的线路）',
+    default_thinking: '默认',
     window: '回顾的时间：美东时间 {from} 03:00 到 {until} 03:00。',
     earlier: '也补上了之前没回顾完的：美东时间 {from} 03:00 到 {until} 03:00。',
   },
@@ -160,7 +212,11 @@ export function buildNightlyReport(
       : []),
   ].join('\n');
   const title = say('title', { date: window.date });
-  const model = say(selection.reason, { provider: selection.provider, model: selection.model });
+  const model = say(selection.reason, {
+    provider: selection.provider,
+    model: selection.model,
+    thinking: selection.thinkingLevel ?? say('default_thinking'),
+  });
   const shortText = [title, sections, model].join('\n\n');
   const findings = [
     range('window', window.from, window.until),

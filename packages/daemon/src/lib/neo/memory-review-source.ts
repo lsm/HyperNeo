@@ -25,17 +25,23 @@ import { nightlyChildId } from './nightly-child.ts';
 import {
   admitNightlySummaries,
   buildNightlyReport,
+  nightlyLines,
   nightlyReviewWindow,
+  type ProviderFacts,
   selectNightlyModel,
 } from './nightly-review-builders.ts';
+import type { NeoLine, NeoPack } from './pack-contract.ts';
+import { chooseLine } from './pack-selection.ts';
 import { expectedReportLanguage } from './question-operations.ts';
 
 export const MEMORY_REVIEW_SOURCE = 'memory_review';
 const CHECK_EVERY_MS = 15 * 60_000;
 const LABEL = 'Neo nightly review';
+const NIGHTLY_REVIEW_KIND = 'nightly-review';
 const log = new Logger('neo-nightly-review');
 
 type Selection = NonNullable<ReturnType<typeof selectNightlyModel>>;
+type ModelRef = Parameters<typeof selectNightlyModel>[0];
 type Window = ReturnType<typeof nightlyReviewWindow>;
 type Attempt = {
   runId: string;
@@ -54,11 +60,10 @@ export interface MemoryReviewDeps {
   memories(): Promise<ReviewMemory[]>;
   rules(): string[];
   notify(conversationId: string): void;
+  packs(): readonly NeoPack[];
 }
 
-async function selectModel(db: Database, sessionId: string, now: number) {
-  const config = db.getSession(sessionId)?.config;
-  if (!config?.provider) return null;
+async function readProviderFacts(db: Database) {
   const providers = sdkFallbackProviders(getProviderRegistry().getAll(), (id) =>
     db.providers.getProviderByProviderId(id)
   );
@@ -73,13 +78,54 @@ async function selectModel(db: Database, sessionId: string, now: number) {
       }
     })
   );
-  return selectNightlyModel(
-    { model: config.model, provider: config.provider },
-    getAvailableModels(),
-    new Map(facts),
-    now
-  );
+  return new Map(facts);
 }
+
+type Lines = ReturnType<typeof nightlyLines>;
+const ranked = async (packs: readonly NeoPack[], kind: string, lines: readonly NeoLine[]) =>
+  lines.length ? (await chooseLine(packs, kind, lines, {})).ranked.map(({ line }) => line) : [];
+
+const selectModel = (superpipe({})('neo.nightly.model.select') as PipelineAPI)
+  .input(['db', 'packs', 'sessionId', 'now'])
+  .pipe(
+    (db: Database, sessionId: string) => {
+      const config = db.getSession(sessionId)?.config;
+      return config?.provider
+        ? { value: { model: config.model, provider: config.provider } }
+        : { reason: null };
+    },
+    ['db', 'sessionId'],
+    'result:neo'
+  )
+  .pipe(readProviderFacts, 'db', 'facts')
+  .pipe(
+    (packs: readonly NeoPack[]) =>
+      packs.find((pack) => pack.routeLines)?.routeLines?.(NIGHTLY_REVIEW_KIND, {}) ?? [],
+    'packs',
+    'route'
+  )
+  .pipe(
+    (neo: ModelRef, facts: Map<string, ProviderFacts>, now: number, route: readonly NeoLine[]) =>
+      nightlyLines(neo, getAvailableModels(), facts, now, route),
+    ['neo', 'facts', 'now', 'route'],
+    'lines'
+  )
+  .pipe(
+    async (neo: ModelRef, packs: readonly NeoPack[], lines: Lines) =>
+      selectNightlyModel(neo, {
+        routed: await ranked(packs, NIGHTLY_REVIEW_KIND, lines.routed),
+        general: await ranked(packs, 'general', lines.general),
+        same: lines.same,
+      }),
+    ['neo', 'packs', 'lines'],
+    'selection'
+  )
+  .endAsync('selection') as (
+  db: Database,
+  packs: readonly NeoPack[],
+  sessionId: string,
+  now: number
+) => Promise<Selection | null>;
 
 export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
   const { scheduler, db, sessions } = deps;
@@ -101,7 +147,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
         if (child && !sessionUnavailable(child.status)) return 'not_due';
       }
       if (now.getTime() < window.until) return 'not_due';
-      const selection = await selectModel(db, id, now.getTime());
+      const selection = await selectModel(db, deps.packs(), id, now.getTime());
       if (!selection) return 'not_due';
       const conversation = id.slice(4);
       const { asks, activity } = await db.gateway.run(readNightlyEvidence, {

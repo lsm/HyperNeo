@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { admitNeoPublication } from '../../../../src/lib/neo/publication.ts';
 import {
   buildNightlyReport,
+  nightlyLines,
   nightlyReviewWindow,
   selectNightlyModel,
 } from '../../../../src/lib/neo/nightly-review-builders.ts';
@@ -10,6 +11,7 @@ const claude = { id: 'claude-sonnet', alias: 'sonnet', provider: 'anthropic', av
 const haiku = { id: 'claude-haiku', alias: 'haiku', provider: 'anthropic', available: true };
 const other = { id: 'alternate-chat', alias: 'alternate', provider: 'alternate', available: true };
 const root = { provider: claude.provider, model: 'sonnet[1m]' };
+type Route = Parameters<typeof nightlyLines>[4];
 const now = Date.parse('2026-03-08T07:20:00Z');
 const healthy = { healthy: true };
 const exhausted = {
@@ -27,7 +29,9 @@ describe('selectNightlyModel', () => {
       [claude.provider, healthy],
       [other.provider, healthy],
     ]);
-    expect(selectNightlyModel(root, [claude, haiku, other], facts, now)).toEqual({
+    expect(
+      selectNightlyModel(root, nightlyLines(root, [claude, haiku, other], facts, now, []))
+    ).toEqual({
       model: other.id,
       provider: other.provider,
       reason: 'different_provider',
@@ -44,7 +48,9 @@ describe('selectNightlyModel', () => {
       [claude.provider, healthy],
       [other.provider, status],
     ]);
-    expect(selectNightlyModel(root, [claude, haiku, other], facts, now)).toEqual({
+    expect(
+      selectNightlyModel(root, nightlyLines(root, [claude, haiku, other], facts, now, []))
+    ).toEqual({
       model: haiku.id,
       provider: claude.provider,
       reason: 'different_model',
@@ -60,12 +66,16 @@ describe('selectNightlyModel', () => {
     expect(
       selectNightlyModel(
         root,
-        [claude, other],
-        new Map([
-          [claude.provider, healthy],
-          [other.provider, resetProvider],
-        ]),
-        now
+        nightlyLines(
+          root,
+          [claude, other],
+          new Map([
+            [claude.provider, healthy],
+            [other.provider, resetProvider],
+          ]),
+          now,
+          []
+        )
       )?.reason
     ).toBe('different_provider');
   });
@@ -74,22 +84,126 @@ describe('selectNightlyModel', () => {
     expect(
       selectNightlyModel(
         root,
-        [claude, { ...other, available: false }],
-        new Map([
-          [claude.provider, healthy],
-          [other.provider, healthy],
-        ]),
-        now
+        nightlyLines(
+          root,
+          [claude, { ...other, available: false }],
+          new Map([
+            [claude.provider, healthy],
+            [other.provider, healthy],
+          ]),
+          now,
+          []
+        )
       )
     ).toEqual({ model: claude.id, provider: claude.provider, reason: 'same_model' });
     expect(
       selectNightlyModel(
         root,
-        [claude],
-        new Map([[claude.provider, { healthy: true, limitedUntil: now + 1 }]]),
-        now
+        nightlyLines(
+          root,
+          [claude],
+          new Map([[claude.provider, { healthy: true, limitedUntil: now + 1 }]]),
+          now,
+          []
+        )
       )
     ).toBeNull();
+  });
+
+  const local = (size: string) => ({
+    id: `qwen-${size}`,
+    alias: `qwen-${size}`,
+    provider: 'custom:local',
+    available: true,
+  });
+  const [tiny, small, qwen4] = [local('4b'), local('9b'), local('35b')];
+  const opus = { id: 'claude-opus-5-5', alias: 'opus', provider: 'anthropic', available: true };
+  const glm = { id: 'glm-5', alias: 'glm-5', provider: 'glm', available: true };
+  const neoOnGlm = { provider: glm.provider, model: glm.id };
+  const route: Route = [
+    { provider: qwen4.provider, model: qwen4.id, effort: 'max' },
+    { provider: opus.provider, model: opus.id, effort: 'medium' },
+  ];
+  const ready = (...ids: string[]) => new Map(ids.map((id) => [id, healthy]));
+
+  test('uses the saved nightly-review route with its thinking level', () => {
+    expect(
+      selectNightlyModel(
+        neoOnGlm,
+        nightlyLines(
+          neoOnGlm,
+          [tiny, small, qwen4, opus, glm],
+          ready('custom:local', 'anthropic', 'glm'),
+          now,
+          route
+        )
+      )
+    ).toEqual({
+      model: qwen4.id,
+      provider: qwen4.provider,
+      reason: 'saved_route',
+      thinkingLevel: 'max',
+    });
+  });
+
+  test('moves to the next route entry and its effort when the first cannot run', () => {
+    expect(
+      selectNightlyModel(
+        neoOnGlm,
+        nightlyLines(
+          neoOnGlm,
+          [tiny, small, qwen4, opus, glm],
+          new Map([
+            ['custom:local', { healthy: false }],
+            ['anthropic', healthy],
+            ['glm', healthy],
+          ]),
+          now,
+          route
+        )
+      )
+    ).toEqual({
+      model: opus.id,
+      provider: opus.provider,
+      reason: 'saved_route',
+      thinkingLevel: 'medium',
+    });
+  });
+
+  test('never falls to an unnamed local model when no saved route entry can run', () => {
+    const facts = new Map([
+      ['custom:local', healthy],
+      ['anthropic', { healthy: false }],
+      ['glm', healthy],
+    ]);
+    expect(
+      selectNightlyModel(
+        neoOnGlm,
+        nightlyLines(neoOnGlm, [tiny, small, qwen4, opus, glm], facts, now, route.slice(1))
+      )
+    ).toEqual({
+      model: glm.id,
+      provider: glm.provider,
+      reason: 'same_model',
+    });
+  });
+
+  test('prefers a signed-in hosted provider over local models listed first', () => {
+    const facts = new Map([
+      ['custom:local', healthy],
+      ['anthropic', healthy],
+      ['glm', { healthy: false }],
+    ]);
+    expect(
+      selectNightlyModel(
+        neoOnGlm,
+        nightlyLines(neoOnGlm, [tiny, small, qwen4, opus, glm], facts, now, [])
+      )
+    ).toEqual({
+      model: opus.id,
+      provider: opus.provider,
+      reason: 'different_provider',
+    });
   });
 });
 
@@ -109,6 +223,24 @@ describe('nightlyReviewWindow', () => {
 
 describe('buildNightlyReport', () => {
   const conversation = '9ef4372e-b9b3-47e2-aa4e-d6a618be53b2';
+
+  test('names the saved route and its thinking level in the model line', () => {
+    const routed = {
+      window: nightlyReviewWindow(new Date(now)),
+      selection: {
+        model: 'qwen-35b',
+        provider: 'custom:local',
+        reason: 'saved_route',
+        thinkingLevel: 'max',
+      } as const,
+    };
+    expect(buildNightlyReport(conversation, routed, {}, '', 'en').publication.shortText).toContain(
+      'Model: custom:local / qwen-35b, thinking max (your saved route for the nightly review)'
+    );
+    expect(
+      buildNightlyReport(conversation, routed, {}, '', 'zh-Hans').publication.shortText
+    ).toContain('模型：custom:local / qwen-35b，思考 max（按你为夜间回顾保存的线路）');
+  });
   const selection = {
     model: haiku.id,
     provider: haiku.provider,

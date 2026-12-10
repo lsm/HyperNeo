@@ -508,6 +508,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   return {
     ...MODEL_ROUTING_PACK_BRIEF,
     preferences,
+    routeLines: (kind, scope) =>
+      routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [],
     rankLines: (kind, candidates, scope) => {
       const { routes, rules } = readPrefs(deps.database());
       return routes.length || rules.length
