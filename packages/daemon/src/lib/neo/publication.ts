@@ -14,6 +14,7 @@ import {
 import { z } from 'zod';
 import { ArtifactRefSchema } from '../artifacts/file-contracts.ts';
 import { PublicHandoffReference } from '../handoffs/outbox.ts';
+import { NeoStatusCodesSchema } from './status-codes.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 
 export const REPLY_CHAR_LIMIT = NEO_REPLY_CHAR_LIMIT;
@@ -80,6 +81,7 @@ export const NeoPublicationObject = z
     shortText: text(NEO_SHORT_TEXT_LIMIT)
       .describe('What the human reads first; it must stand alone and summarize the message.')
       .optional(),
+    textCodes: NeoStatusCodesSchema,
     verbatim: z
       .literal(true)
       .describe(

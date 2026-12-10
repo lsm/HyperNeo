@@ -33,6 +33,10 @@ const expected = {
     message: ['你说的“Is the cache ready for the demo?”，Neo 一天了还没有跟进', '让 Neo 现在处理'],
   },
 };
+const raised = {
+  en: '"Stored step" has not moved for a day; it failed; this card is still waiting on you',
+  'zh-Hans': '“Stored step”已经一天没有进展；这一步失败了；这张卡片还在等你',
+};
 const texts = {};
 try {
   const pairing = await browser.newContext();
@@ -47,6 +51,10 @@ try {
     for (const width of [1280, 390]) {
       const page = await browser.newPage({ storageState, viewport: { width, height: 1400 }, hasTouch: width === 390, locale: 'en-US' });
       await page.goto(`${base}/neo`);
+      const chat = page.locator('[data-public-entry]').getByText(raised[language], { exact: true });
+      await chat.waitFor();
+      await chat.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${run}/evidence/overdue-raised-${language}-${width}.png` });
       if (width === 390) await page.getByRole('button', { name: language === 'en' ? /^Your work/ : /^你的事/ }).click();
       const cardOf = (name) => page.locator('[data-human-queue]').locator(`[data-ask-question="${cards[name]}"]`);
       for (const [name, [text, press]] of Object.entries(rows)) {
@@ -80,6 +88,16 @@ try {
     await page.keyboard.press('Escape');
     await line.waitFor({ state: 'detached' });
   }
+  const message = page.locator('[data-public-entry]').filter({ has: page.getByText(raised['zh-Hans'], { exact: true }) });
+  const messageRef = await message.getAttribute('data-message-ref');
+  await message.getByRole('button', { name: '回复 Neo 的消息' }).click();
+  const composer = page.getByRole('textbox', { name: '给 Neo 发消息' });
+  await composer.fill('我来看');
+  await composer.press('Enter');
+  const quote = page.locator(`[data-reply-to="message:${messageRef}"] [data-quote-bar]`);
+  await quote.waitFor();
+  await page.screenshot({ path: `${run}/evidence/overdue-raised-reply-zh-Hans.png` });
+  assert((await quote.innerText()).includes(raised['zh-Hans']), `the sent reply quotes ${await quote.innerText()}`);
   await page.close();
   writeFileSync(`${run}/evidence/overdue-answered.json`, JSON.stringify(answered, null, 2));
   const stored = rpc('neo.question.answer', { questionId: cards.stored, answer: 'Leave it' });
@@ -106,7 +124,7 @@ try {
   assert.equal(record?.picked[0]?.code?.code, 'question.overdueNeoPress');
   for (const line of ['Move todo stuck-step now', 'Send that worker on now with neo.todo.continue', 'Close matter finished-matter now', 'Answer message 10000000-0000-4000-8000-000000000004 now'])
     assert(told.includes(line), `Neo was not told: ${line}`);
-  console.log('PASS: the one-day cards read in both languages at desktop and phone widths, each Chinese button told Neo what to do, the answered cards show that button, and a stored card was still answered.');
+  console.log('PASS: the chat message raising an open card and the one-day cards read in both languages at desktop and phone widths, each Chinese button told Neo what to do, the answered cards show that button, and a stored card was still answered.');
 } finally {
   writeFileSync(`${run}/evidence/overdue-cards-texts.json`, JSON.stringify(texts, null, 2));
   rpc('rpc:settings.global.update', { updates: { language: 'en' } });

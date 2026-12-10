@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../en.ts';
 import { applyLanguage, locale, systemLocale, t } from '../index.ts';
 import { zhHans } from '../zh-Hans.ts';
@@ -24,6 +24,19 @@ describe('i18n', () => {
     expect(systemLocale(['zh-Hant-TW'])).toBe('zh-Hans');
     expect(systemLocale(['en-US', 'zh-CN'])).toBe('en');
     expect(systemLocale([])).toBe('en');
+  });
+
+  it.each([
+    ['no navigator', undefined],
+    ['a navigator without languages', {}],
+  ])('loads in English with %s', async (_name, value) => {
+    vi.stubGlobal('navigator', value);
+    vi.resetModules();
+    try {
+      expect((await import('../index.ts')).locale.value).toBe('en');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('interpolates named parameters in the current locale', () => {
