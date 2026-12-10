@@ -18,7 +18,7 @@ const Settings = z
   .object({ permissions: z.object({ allow: Rules, ask: Rules, deny: Rules }).loose().optional() })
   .loose();
 type Settings = z.infer<typeof Settings>;
-type HelperSettings = { helper: Settings; user: Settings };
+type HelperSettings = { helper: Settings; user: Settings | null };
 
 function covers(rule: string, tool: string): boolean {
   if (rule === SERVER) return true;
@@ -32,8 +32,8 @@ function planHelperRules({ helper, user }: HelperSettings): {
 } {
   const held = HELPER_TOOLS.flatMap((tool) => {
     const kind = (['deny', 'ask'] as const).find((key) =>
-      [helper, user].some(({ permissions }) =>
-        permissions?.[key]?.some((rule) => covers(rule, tool))
+      [helper, user].some((settings) =>
+        settings?.permissions?.[key]?.some((rule) => covers(rule, tool))
       )
     );
     return kind ? [{ tool, kind }] : [];
@@ -42,13 +42,23 @@ function planHelperRules({ helper, user }: HelperSettings): {
   const missing = HELPER_TOOLS.filter(
     (tool) => !allow.includes(tool) && !held.some((rule) => rule.tool === tool)
   );
+  const problems = [
+    ...(held.length
+      ? [
+          `Your Claude settings have ${held.map(({ kind, tool }) => `${kind === 'ask' ? 'an ask' : 'a deny'} rule for ${tool}`).join(', ')}. The Claude Desktop helper needs these tools, and HyperNeo does not override the rules.`,
+        ]
+      : []),
+    ...(user
+      ? []
+      : [
+          `HyperNeo could not read ~/.claude/settings.json, so it cannot tell whether a deny or ask rule there stops the Claude Desktop helper from using ${HELPER_TOOLS.join(', ')}.`,
+        ]),
+  ];
   return {
     settings: missing.length
       ? { ...helper, permissions: { ...helper.permissions, allow: [...allow, ...missing] } }
       : null,
-    problem: held.length
-      ? `Your Claude settings have ${held.map(({ kind, tool }) => `${kind === 'ask' ? 'an ask' : 'a deny'} rule for ${tool}`).join(', ')}. The Claude Desktop helper needs these tools, and HyperNeo does not override the rules.`
-      : undefined,
+    problem: problems.join(' ') || undefined,
   };
 }
 
@@ -67,7 +77,7 @@ const runHelperRules = (superpipe({})('claude-desktop-helper-rules') as Pipeline
   .pipe(
     async (folder: string, homeDir: string): Promise<HelperSettings> => ({
       helper: await readSettings(helperSettingsPath(folder)),
-      user: await readSettings(join(homeDir, '.claude', 'settings.json')).catch(() => ({})),
+      user: await readSettings(join(homeDir, '.claude', 'settings.json')).catch(() => null),
     }),
     ['folder', 'homeDir'],
     'current'

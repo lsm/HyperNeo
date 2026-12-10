@@ -119,6 +119,17 @@ describe('ensureClaudeHelperRules', () => {
     expect(JSON.parse(readFileSync(join(home, '.claude/settings.json'), 'utf8'))).toEqual(own);
   });
 
+  test.each(['{ "env": { "KEY": "hidden', { permissions: { deny: 'hidden' } }])(
+    'reports user settings it cannot read without quoting them and still prepares the folder',
+    async (value) => {
+      put(home, 'settings.json', value);
+      const problem = await ensureClaudeHelperRules(folder, home);
+      expect(problem).toContain('could not read ~/.claude/settings.json');
+      expect(problem).not.toContain('hidden');
+      expect(read().permissions.allow).toEqual([...HELPER_TOOLS]);
+    }
+  );
+
   test.each(['{ broken', { permissions: { allow: 'everything' } }])(
     'reports settings it cannot extend and leaves them as they were',
     async (value) => {
