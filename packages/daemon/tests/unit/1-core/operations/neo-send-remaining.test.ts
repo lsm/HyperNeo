@@ -87,7 +87,7 @@ test('a command worker closes its todo with the command the daemon asks it to ru
       db.gateway.run(neoTodoRunnerWrites, {
         method: 'recompute',
         args: [todo.id, null, { state: 'done' }, Date.now(), { state: 'no_opinion' }],
-      });
+      }) as Promise<ReturnType<InstanceType<typeof neoTodoRunnerWrites.Repository>['recompute']>>;
 
     const asked = (await close()).remaining!;
     expect(asked.message).not.toContain('message.send');

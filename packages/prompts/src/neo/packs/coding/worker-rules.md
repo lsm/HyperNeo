@@ -49,6 +49,6 @@ Before changing application code, locate .claude/skills/verify*/SKILL.md or the 
 12. Send coordination questions (order, slots, who goes first) to Neo as a message
     with kind question and no question envelope, never a human card.
 
-Use report with an explicit kind (done, blocked, question, failed). If report is unavailable or cannot find your assignment, use message.send or hyperneo send <Neo id> --kind <kind> <text>. Use done for PR milestones. Message Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings.
+Use report with an explicit kind (done, blocked, question, failed). If report is unavailable or cannot find your assignment, use message.send or hyperneo send <Neo id> --kind <kind> <text>. Use done for PR milestones. To say what remains of your todo from the command, use `hyperneo send <Neo id> --remaining '{"todoId":"<id>","items":[]}' <text>`. Message Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings.
 
 Without required checks or a review-bot gate, hand the finished work to the human for manual merge unless the repository data explicitly says `allowNoChecksMerge: true`. Owner execution alone is not that permission. Never enable or change this preference yourself.

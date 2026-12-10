@@ -27,6 +27,7 @@ import {
   replyMessageBodyLength,
   REPLY_ORIGIN_MAX,
   withReplyLine,
+  repliesByCommand,
   withReplySender,
 } from '../messaging/session-reply.ts';
 import {
@@ -620,8 +621,7 @@ export function workReplyInput<
   T extends StartInput | SendInput | z.infer<typeof WithdrawWorkInputSchema>,
 >(input: T, from: string, caller: OperationCaller, deps: WorkVerbDeps): T {
   const adapter = 'adapter' in input ? input.adapter : input.ref.adapter;
-  if (!('message' in input) || caller.role !== 'neo' || ['hyperneo', 'space'].includes(adapter))
-    return input;
+  if (!('message' in input) || caller.role !== 'neo' || !repliesByCommand(adapter)) return input;
   const remote = 'place' in input ? input.place.daemon : input.ref.daemon;
   return {
     ...input,

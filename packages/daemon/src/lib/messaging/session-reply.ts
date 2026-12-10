@@ -7,6 +7,10 @@ const CLI_PREFIX =
 const CLI_SUFFIX =
   ' --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.';
 
+export function repliesByCommand(adapter: string): boolean {
+  return !['hyperneo', 'space'].includes(adapter);
+}
+
 export function replyMessageBodyLength(message: string): number {
   const at = message.lastIndexOf(`\n\n${CLI_PREFIX}`);
   const argumentLength = message.length - at - 2 - CLI_PREFIX.length - CLI_SUFFIX.length;
