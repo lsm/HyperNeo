@@ -151,7 +151,7 @@ export class WorkDeliveryInputRepository {
 
   catchUpWorkerRefs(finishedSince: number): { ref: WorkRef; lastActivityAt: number | null }[] {
     const rows = this.db
-      .prepare(`WITH eligible(id, finishedAt) AS (
+      .prepare(`WITH eligible(id, finishedAt) AS MATERIALIZED (
           SELECT t.id, NULL FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
             WHERE a.status = 'open' AND t.state NOT IN ('done', 'removed')
           UNION ALL
