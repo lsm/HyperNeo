@@ -1,5 +1,6 @@
 import { matterSchema, toMatter } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalCardRecord, proposalQuestionId } from './proposal.ts';
+import { neoProposalCard } from './proposal-text.ts';
 import {
   humanCardTooLong,
   openHumanCard,
@@ -413,11 +414,11 @@ export function createNeoMatterRecordOperations(
             ok: false,
             reason: `app_not_found: no installed app has bundle id ${desktop.missing}. Use the bundleId desktop.access.request returned.`,
           };
-        const cardText = [
+        const proposal = neoProposalCard(
           input.request,
-          input.sourcePlan ? `Source plan: ${input.sourcePlan}` : 'No source plan.',
-          ...(desktop ? [desktopAppsLine(desktop.value)] : []),
-        ].join('\n\n');
+          input.sourcePlan,
+          desktop && desktopAppsLine(desktop.value)
+        );
         if (!current || input.replaces) {
           const card = requireHumanCard(
             {
@@ -429,7 +430,7 @@ export function createNeoMatterRecordOperations(
             settlement.language?.()
           );
           if ('reason' in card) return card.reason;
-          const long = humanCardTooLong(cardText);
+          const long = humanCardTooLong(proposal.text);
           if (long) return { ok: false, reason: long };
           return store.inTransaction(() => {
             const allPending = store.matterProposals.listPendingMatterProposals(sessionId);
@@ -475,7 +476,7 @@ export function createNeoMatterRecordOperations(
             const now = Date.now();
             const questionId = crypto.randomUUID();
             const question = {
-              text: cardText,
+              ...proposal,
               kind: 'yesno' as const,
               options: null,
               multiple: false,
