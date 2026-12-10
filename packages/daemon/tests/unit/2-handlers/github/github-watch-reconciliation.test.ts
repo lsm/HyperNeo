@@ -154,7 +154,7 @@ describe('GitHub watch reconciliation', () => {
     const extension = new GitHubEventExtension(db, undefined, {
       pollIntervalMs: 0,
       sessionWatchRepos: list,
-      fetchImpl: (async () => Response.json([])) as typeof fetch,
+      fetchImpl: (async () => Response.json([])) as unknown as typeof fetch,
     });
     const config = createExternalEventConfigStore(db);
     await config.setGlobalConfig('github', {
@@ -164,7 +164,7 @@ describe('GitHub watch reconciliation', () => {
     });
     await extension.start({
       config,
-      publisher: { publish: async () => ({}) },
+      publisher: { publish: async (event) => ({ outcome: 'published', eventId: event.id }) },
       onSourceConfigChanged: () => {},
     });
     const watch = (repo: string) =>
@@ -173,6 +173,7 @@ describe('GitHub watch reconciliation', () => {
         owner: 'fixture',
         repo,
         pollingEnabled: true,
+        webhookEnabled: false,
       });
     try {
       watch('stale');
