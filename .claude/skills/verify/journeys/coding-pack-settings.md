@@ -25,9 +25,11 @@ inherit it), and picking `CI passes` for `acme/app` reads back at repo scope whi
 pack global stays `review_bot`. Each control fits at 1280 and 390 px. Evidence:
 `evidence/coding-pack-settings.json` and the desktop/mobile PNGs.
 
-The Reminders part lists the six wait limits with their defaults. Saving 90 minutes for
-CI on `acme/app` reads back at repo scope and leaves pack global unset. Evidence:
-`coding-wait-limits-1280.png` and `coding-wait-limits-390.png`.
+The Pull request time limits part lists the six wait limits with their defaults. Saving
+90 minutes for CI on `acme/app` reads back at repo scope and leaves pack global unset;
+saving 72 hours for human review at pack global shows as inherited on `acme/app`. A number
+outside 1 to 720 names the range and cannot be saved. Evidence:
+`coding-wait-limits-<en|zh>-<light|dark>-<1280|390>.png`.
 
 The page writes through the local-human RPC door. Agent writes are refused by the
 `human_only` policy; [pack settings operations](pack-settings-operations-slice-2.md)

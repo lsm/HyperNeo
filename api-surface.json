@@ -60317,6 +60317,24 @@
                   ],
                   "type": "object"
                 },
+                "type": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "max": {
+                      "type": "number"
+                    },
+                    "min": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
                 "valueLabels": {
                   "additionalProperties": {
                     "additionalProperties": false,
@@ -60343,6 +60361,7 @@
               "required": [
                 "label",
                 "valueLabels",
+                "type",
                 "default"
               ],
               "type": "object"

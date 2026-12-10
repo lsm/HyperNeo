@@ -8,7 +8,12 @@ import { Button } from '../ui/Button';
 
 type Scope = { kind: 'global' | 'repo'; key: string };
 type Key = 'mergePolicy' | 'reviewBot' | 'humanSignoff' | 'watchedRepos' | `wait.${string}`;
-type Declaration = { label: { en: string; 'zh-Hans': string }; default?: unknown };
+type Declaration = {
+  label: { en: string; 'zh-Hans': string };
+  type: { min?: number; max?: number };
+  default: unknown;
+};
+const text = (en: string, zh: string) => (locale.value === 'zh-Hans' ? zh : en);
 const isWait = (key: string): key is `wait.${string}` => key.startsWith('wait.');
 
 const MERGE_POLICIES = [
@@ -28,35 +33,55 @@ function hub() {
 
 function WaitField({
   label,
+  state,
   saved,
+  range: { min = 1, max = Infinity },
   disabled,
   save,
 }: {
   label: string;
+  state: string;
   saved: string;
+  range: Declaration['type'];
   disabled: boolean;
   save: (value: number) => void;
 }) {
-  const [text, setText] = useState(saved);
+  const [draft, setDraft] = useState(saved);
+  const value = Number(draft);
+  const valid = Number.isInteger(value) && value >= min && value <= max;
   return (
-    <div class="flex gap-2">
-      <input
-        type="number"
-        min={1}
-        aria-label={label}
-        class="w-full rounded border border-line bg-surface px-2 py-1 text-sm text-fg"
-        value={text}
-        disabled={disabled}
-        onInput={(event) => setText(event.currentTarget.value)}
-      />
-      <Button
-        size="sm"
-        aria-label={`Save ${label}`}
-        disabled={disabled || !(Number(text) >= 1)}
-        onClick={() => save(Number(text))}
-      >
-        Save
-      </Button>
+    <div role="group" aria-label={label} class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-sm text-fg">{label}</div>
+        <div data-state class="break-words text-xs text-fg-faint">
+          {valid
+            ? state
+            : text(`Enter a whole number from ${min} to ${max}`, `请填 ${min} 到 ${max} 的整数`)}
+        </div>
+      </div>
+      <div class="flex shrink-0 items-center gap-2">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          step={1}
+          aria-label={label}
+          aria-invalid={!valid}
+          class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-sm text-fg"
+          value={draft}
+          disabled={disabled}
+          onInput={(event) => setDraft(event.currentTarget.value)}
+        />
+        <Button
+          size="sm"
+          aria-label={text(`Save ${label}`, `保存${label}`)}
+          disabled={disabled || !valid}
+          onClick={() => save(value)}
+        >
+          {text('Save', '保存')}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -102,14 +127,18 @@ export function CodingPackSettings() {
         key: repos.find((key) => key.toLowerCase() === repoName.toLowerCase()) ?? repoName,
       }
     : GLOBAL;
-  const scopeName = scope.kind === 'repo' ? scope.key : 'pack global';
-  const read = (key: Key) => {
+  const scopeName = scope.kind === 'repo' ? scope.key : text('pack global', '全局设置');
+  const read = (key: Key, unset = text('Unanswered', '未设置')) => {
     const own = rows?.find((row) => row.key === key && sameScope(row.scope, scope));
     const inherited = rows?.find((row) => row.key === key && sameScope(row.scope, GLOBAL));
     const saved = own ?? inherited;
     return {
       value: saved?.value,
-      state: own ? `Saved for ${scopeName}` : saved ? 'Inherited from pack global' : 'Unanswered',
+      state: own
+        ? text(`Saved for ${scopeName}`, `已保存：${scopeName}`)
+        : saved
+          ? text('Inherited from pack global', '沿用全局设置')
+          : unset,
     };
   };
   const merge = read('mergePolicy');
@@ -185,16 +214,15 @@ export function CodingPackSettings() {
   }
 
   function waitField(key: `wait.${string}`, declaration: Declaration) {
-    const label = declaration.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en'];
-    const { value, state } = read(key);
-    const saved = String(value ?? declaration.default ?? '');
-    return field(
-      label,
-      value === undefined ? 'Default' : state,
+    const { value, state } = read(key, text('Default', '默认'));
+    const saved = String(value ?? declaration.default);
+    return (
       <WaitField
-        key={`${scopeName} ${saved}`}
-        label={label}
+        key={`${key} ${scopeName} ${saved}`}
+        label={declaration.label[locale.value]}
+        state={state}
         saved={saved}
+        range={declaration.type}
         disabled={saving}
         save={(next) => void save(key, next)}
       />
@@ -259,12 +287,15 @@ export function CodingPackSettings() {
           )
         : null}
       <label class="block space-y-1">
-        <span class="text-xs text-fg-soft">Repository</span>
+        <span class="text-xs text-fg-soft">{text('Repository', '仓库')}</span>
         <input
-          aria-label="Repository"
+          aria-label={text('Repository', '仓库')}
           list="coding-pack-repos"
           class={input}
-          placeholder="owner/name — leave empty for pack global"
+          placeholder={text(
+            'owner/name — leave empty for pack global',
+            'owner/name，留空则修改全局设置'
+          )}
           value={repo}
           onInput={(event) => {
             setRepo(event.currentTarget.value);
@@ -277,7 +308,7 @@ export function CodingPackSettings() {
           ))}
         </datalist>
       </label>
-      <p class="text-xs text-fg-soft">Editing: {scopeName}</p>
+      <p class="text-xs text-fg-soft">{text(`Editing: ${scopeName}`, `正在修改：${scopeName}`)}</p>
       {error ? (
         <p role="alert" class="text-xs text-danger">
           {error}
@@ -370,13 +401,18 @@ export function CodingPackSettings() {
           )}
           <div class="space-y-4">
             <div>
-              <h5 class="text-sm font-semibold text-fg">Reminders</h5>
+              <h5 class="text-sm font-semibold text-fg">
+                {text('Pull request time limits', '拉取请求等待时限')}
+              </h5>
               <p class="text-xs text-fg-faint mt-0.5">
-                How long a pull request may wait in each state before someone is reminded.
+                {text(
+                  "How long a pull request may stay in each state before a reminder goes out. On the author's turn its worker is reminded first; otherwise Neo is told.",
+                  '拉取请求在每种状态下最多等多久，超过就发提醒。轮到作者时先提醒负责的工作会话，其他情况告诉 Neo。'
+                )}
               </p>
             </div>
             {Object.entries(declarations).map(([key, declaration]) =>
-              isWait(key) ? <div key={key}>{waitField(key, declaration)}</div> : null
+              isWait(key) ? waitField(key, declaration) : null
             )}
           </div>
         </div>

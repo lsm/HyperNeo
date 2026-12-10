@@ -7,6 +7,7 @@ const { request, rows } = vi.hoisted(() => ({ request: vi.fn(), rows: [] as NeoP
 vi.mock('../../../lib/connection-manager', () => ({
   connectionManager: { getHubIfConnected: () => ({ request }) },
 }));
+import { locale } from '../../../lib/i18n/index.ts';
 import { CodingPackSettings } from '../CodingPackSettings.tsx';
 
 const same = (a: Scope, b: Scope) => a.kind === b.kind && a.key === b.key;
@@ -24,9 +25,14 @@ beforeEach(() => {
       return {
         preferences: rows.map((row) => ({ ...row })),
         declarations: {
-          mergePolicy: { label: { en: 'Merge policy', 'zh-Hans': '合并规则' }, default: 'human' },
+          mergePolicy: {
+            label: { en: 'Merge policy', 'zh-Hans': '合并规则' },
+            type: { kind: 'enum' },
+            default: 'human',
+          },
           'wait.ci': {
             label: { en: 'Waiting for CI (minutes)', 'zh-Hans': '等待 CI（分钟）' },
+            type: { kind: 'number', min: 1, max: 720 },
             default: 45,
           },
         },
@@ -43,7 +49,10 @@ beforeEach(() => {
     return { ok: true };
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  locale.value = 'en';
+});
 
 async function page(repoName = '') {
   render(<CodingPackSettings />);
@@ -248,15 +257,18 @@ test('a stale watch-list save refreshes and warns instead of restoring a forgott
   });
 });
 
-test('a reminder limit shows its default, saves a number for one repository and refuses less than one', async () => {
+test('a wait limit shows its default, saves a repository override and refuses numbers out of range', async () => {
   const label = 'Waiting for CI (minutes)';
   const ui = await page('acme/app');
   const box = () => ui.getByRole('spinbutton', { name: label }) as HTMLInputElement;
   const button = () => ui.getByRole('button', { name: `Save ${label}` }) as HTMLButtonElement;
   expect(state(ui, label)).toBe('Default');
   expect(box().value).toBe('45');
-  fireEvent.input(box(), { target: { value: '0' } });
-  expect(button().disabled).toBe(true);
+  for (const refused of ['', '0', '1.5', '721']) {
+    fireEvent.input(box(), { target: { value: refused } });
+    expect(button().disabled).toBe(true);
+    expect(state(ui, label)).toBe('Enter a whole number from 1 to 720');
+  }
   fireEvent.input(box(), { target: { value: '90' } });
   fireEvent.click(button());
   await waitFor(() => expect(state(ui, label)).toBe('Saved for acme/app'));
@@ -266,4 +278,17 @@ test('a reminder limit shows its default, saves a number for one repository and 
   fireEvent.input(ui.getByLabelText('Repository'), { target: { value: '' } });
   expect(state(ui, label)).toBe('Default');
   expect(box().value).toBe('45');
+});
+
+test('a repository follows the pack global wait limit, in Chinese too', async () => {
+  seed('wait.ci', global, 60);
+  const ui = await page('acme/app');
+  expect(state(ui, 'Waiting for CI (minutes)')).toBe('Inherited from pack global');
+  locale.value = 'zh-Hans';
+  const box = (await ui.findByRole('spinbutton', {
+    name: '等待 CI（分钟）',
+  })) as HTMLInputElement;
+  expect(box.value).toBe('60');
+  expect(state(ui, '等待 CI（分钟）')).toBe('沿用全局设置');
+  expect(ui.getByRole('button', { name: '保存等待 CI（分钟）' }).textContent).toBe('保存');
 });

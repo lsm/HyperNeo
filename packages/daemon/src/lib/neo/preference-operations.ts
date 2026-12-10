@@ -245,6 +245,11 @@ export function createPackPreferenceOperations(
           z.object({
             label: z.object({ en: z.string(), 'zh-Hans': z.string() }),
             valueLabels: z.record(z.string(), z.object({ en: z.string(), 'zh-Hans': z.string() })),
+            type: z.object({
+              kind: z.string(),
+              min: z.number().optional(),
+              max: z.number().optional(),
+            }),
             default: z.unknown(),
           })
         ),
