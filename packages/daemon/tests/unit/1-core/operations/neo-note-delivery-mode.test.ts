@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import type { MessageHub } from '@hyperneo/shared';
+import type { AgentProcessingState, MessageHub } from '@hyperneo/shared';
 import { z } from 'zod';
 import { vi } from 'vitest';
 import {
@@ -257,6 +257,25 @@ describe('Neo daemon notes', () => {
     expect(await replyFailed('login')).toContain('Retired question login-card');
     expect(service.matterHolds.holder('login')?.by).toBe('neo');
   });
+
+  test.each(['idle', 'interrupted'] as const)(
+    'Neo keeps a matter it read through pauses until its turn ends %s',
+    async (ended) => {
+      const status = (value: AgentProcessingState['status']) =>
+        events.publish('session.updated', {
+          sessionId: rootId,
+          processingState: { status: value } as AgentProcessingState,
+        });
+      await status('processing');
+      service.matterHolds.read('login');
+      for (const pause of ['waiting_for_input', 'rate_limit_cooldown', 'queued'] as const) {
+        await status(pause);
+        expect(service.matterHolds.holder('login')?.by).toBe('neo');
+      }
+      await status(ended);
+      expect(service.matterHolds.holder('login')).toBeUndefined();
+    }
+  );
 
   test('wakeNeo keeps structured PR events immediate', async () => {
     await service.wakeNeo('structured-pr', 'PR requires action.');
