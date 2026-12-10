@@ -551,13 +551,7 @@ export function createCodingPack(deps: {
       ).length,
     }),
     snapshotRows: (repos, now, openTodoIds) =>
-      deps.prLedger.snapshot(
-        repos,
-        now,
-        openTodoIds.flatMap((todoId) =>
-          deps.todoPrs.prs(todoId).map((pr) => ({ todoId, url: pr.url, state: pr.state }))
-        )
-      ),
+      deps.todoPrs.readSnapshotRows(repos, now, openTodoIds),
     instructions: () => NEO_PACK_CODING_INSTRUCTIONS,
     workerRules: NEO_PACK_CODING_WORKER_RULES,
     workerStartBrief: withCodingWorkerStartBrief,

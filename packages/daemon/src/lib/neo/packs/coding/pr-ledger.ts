@@ -1030,21 +1030,29 @@ export class CodingPrLedgerRepository {
   ): Record<string, string | number | null>[] {
     const select =
       'SELECT repo, number, title, state, state_since AS since, read_at AS readAt, owner FROM pack_coding_pr_ledger';
+    const perRepo = <T>(read: (repo: string) => T) => {
+      const known = new Map<string, T>();
+      return (repo: string) => {
+        if (!known.has(repo)) known.set(repo, read(repo));
+        return known.get(repo)!;
+      };
+    };
+    const health = perRepo((repo) => this.health.read(repo));
+    const watches = perRepo((repo) => this.watches(repo));
+    const claimed = this.db.prepare(
+      `${select} WHERE number = ?2 AND (repo = ?1
+        OR repo IN (SELECT canonical FROM pack_coding_repo_aliases WHERE alias = ?1))`
+    );
     const own = pinned.flatMap((claim) => {
       const match = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(claim.url);
       if (!match) return [];
       const repo = match[1].toLowerCase();
-      const row = this.db
-        .prepare(
-          `${select} WHERE number = ?2 AND (repo = ?1
-            OR repo IN (SELECT canonical FROM pack_coding_repo_aliases WHERE alias = ?1))`
-        )
-        .get(repo, Number(match[2])) as CodingLedgerSnapshotRow | null;
+      const row = claimed.get(repo, Number(match[2])) as CodingLedgerSnapshotRow | null;
       return [
         {
           todoId: claim.todoId,
           ...(row
-            ? codingLedgerSnapshotRow(row, this.health.read(row.repo))
+            ? codingLedgerSnapshotRow(row, health(row.repo))
             : {
                 pr: `${repo}#${match[2]}`,
                 title: null,
@@ -1076,9 +1084,9 @@ export class CodingPrLedgerRepository {
     return [
       ...own,
       ...rows
-        .map((row) => codingLedgerSnapshotRow(row, this.health.read(row.repo)))
+        .map((row) => codingLedgerSnapshotRow(row, health(row.repo)))
         .filter((row) => !owned.has(row.pr)),
-    ].filter((row) => this.watches(row.pr.split('#')[0]));
+    ].filter((row) => watches(row.pr.split('#')[0]));
   }
 
   prune(repos: readonly string[], now: number): void {

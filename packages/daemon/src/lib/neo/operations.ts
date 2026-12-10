@@ -833,14 +833,19 @@ export function createNeoOperations(
       historyCursor,
       ...(!detailed && Object.keys(more).length ? { more } : {}),
       ...(unlisted > 0 ? { omitted: { asks: unlisted } } : {}),
-      packRows: service.packs().flatMap((pack) => {
-        const rows = pack.snapshotRows?.(
-          scope ? service.repo.allRepositories(scope) : null,
-          Date.now(),
-          pinned
-        );
-        return rows?.length ? [{ pack: pack.id, rows }] : [];
-      }),
+      packRows: (
+        await Promise.all(
+          service.packs().map(async (pack) => ({
+            pack: pack.id,
+            rows:
+              (await pack.snapshotRows?.(
+                scope ? service.repo.allRepositories(scope) : null,
+                Date.now(),
+                pinned
+              )) ?? [],
+          }))
+        )
+      ).filter(({ rows }) => rows.length),
       working: working.slice(0, 100),
     };
   }

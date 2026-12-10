@@ -109,7 +109,7 @@ test('no MCP snapshot field is shortened except the marked question preview', as
       id: 'synthetic',
       describe: 'Synthetic pack',
       instructions: () => null,
-      snapshotRows: () =>
+      snapshotRows: async () =>
         Array.from({ length: 100 }, (_, i) => ({ id: i, title: 'Pack row '.repeat(1000) })),
     },
   ]);

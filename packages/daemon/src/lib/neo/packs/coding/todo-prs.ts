@@ -146,6 +146,34 @@ export class CodingTodoPrRepository {
     return row ? (JSON.parse(row.prs) as NeoWorkPr[]) : [];
   }
 
+  private recordedPrs(todoIds: readonly string[]): Map<string, NeoWorkPr[]> {
+    return new Map(
+      (
+        this.db
+          .prepare(
+            `SELECT todo_id AS todoId, prs_json AS prs FROM pack_coding_todo_prs
+              WHERE todo_id IN (SELECT value FROM json_each(?))`
+          )
+          .all(JSON.stringify(todoIds)) as { todoId: string; prs: string }[]
+      ).map((row) => [row.todoId, JSON.parse(row.prs) as NeoWorkPr[]])
+    );
+  }
+
+  snapshotRows(repos: readonly string[] | null, now: number, todoIds: readonly string[]) {
+    const recorded = this.recordedPrs(todoIds);
+    return new CodingPrLedgerRepository(this.db).snapshot(
+      repos,
+      now,
+      todoIds.flatMap((todoId) =>
+        (recorded.get(todoId) ?? []).map((pr) => ({ todoId, url: pr.url, state: pr.state }))
+      )
+    );
+  }
+
+  readSnapshotRows(repos: readonly string[] | null, now: number, todoIds: readonly string[]) {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'snapshotRows', repos, now, todoIds);
+  }
+
   private trackingReceipts(filter: string, args: (string | null)[], active = true) {
     return this.db
       .prepare(
@@ -269,15 +297,8 @@ export class CodingTodoPrRepository {
     const ledger = this.db.prepare(
       'SELECT state, state_since AS since, closed_at AS closedAt, nudges, head, read_at AS readAt FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?'
     );
-    return (
-      this.db
-        .prepare(
-          `SELECT todo_id AS todoId, prs_json AS prs FROM pack_coding_todo_prs
-            WHERE todo_id IN (SELECT value FROM json_each(?))`
-        )
-        .all(JSON.stringify(todoIds)) as { todoId: string; prs: string }[]
-    ).flatMap(({ todoId, prs }) =>
-      (JSON.parse(prs) as NeoWorkPr[]).flatMap((pr) => {
+    return [...this.recordedPrs(todoIds)].flatMap(([todoId, prs]) =>
+      prs.flatMap((pr) => {
         const parsed = parsePrUrl(pr.url);
         const row =
           parsed?.host.toLowerCase() === (process.env.GH_HOST ?? 'github.com').toLowerCase()
@@ -913,5 +934,5 @@ export const codingTodoPrReads = defineRepositoryOp(
   'coding.todoPrReads',
   'read',
   CodingTodoPrRepository,
-  ['waiting', 'parked', 'stuck', 'holder', 'linkedIssues', 'openLedger', 'openPr']
+  ['waiting', 'parked', 'stuck', 'holder', 'linkedIssues', 'openLedger', 'openPr', 'snapshotRows']
 );

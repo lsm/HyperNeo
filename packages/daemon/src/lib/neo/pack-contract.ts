@@ -248,7 +248,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     repos: readonly string[] | null,
     now: number,
     openTodoIds: readonly string[]
-  ): Record<string, string | number | null>[];
+  ): Promise<Record<string, string | number | null>[]>;
   workerRules?: string;
   workerContext?(): string | null;
   workerTemplate?(todo: NeoTodo): string | undefined;
