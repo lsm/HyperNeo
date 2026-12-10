@@ -6,6 +6,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import {
   buildNightlyReport,
   nightlyReviewWindow,
+  nightlyLines,
   selectNightlyModel,
 } from '../../../packages/daemon/src/lib/neo/nightly-review-builders.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -72,7 +73,10 @@ try {
   let retries = 0;
   for (const entry of cases) {
     const facts = new Map([[rootModel.provider, healthy], [other.provider, entry.otherProvider]]);
-    const chosen = selectNightlyModel(neo, entry.models, facts, entry.window.until);
+    const chosen = selectNightlyModel(
+      neo,
+      nightlyLines(neo, entry.models, facts, entry.window.until, [])
+    );
     assert(chosen);
     assert.equal(chosen.reason, entry.reason);
     const report = buildNightlyReport(conversationId, { window: entry.window, selection: chosen }, {}, '', 'en');

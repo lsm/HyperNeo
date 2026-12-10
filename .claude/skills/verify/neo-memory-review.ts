@@ -32,7 +32,13 @@ const checks: string[] = [];
 const briefs: string[] = [];
 const completionResults: string[] = [];
 const refusals: string[] = [];
-const modelRequests: { model: string; nightly: boolean; tools: string[] }[] = [];
+const modelRequests: {
+  model: string;
+  nightly: boolean;
+  tools: string[];
+  thinking?: { type?: string };
+  effort?: unknown;
+}[] = [];
 const model = 'claude-haiku-4-5-20251001';
 let mode: 'file' | 'hold' | 'skip' = 'file';
 let release: (() => void) | undefined;
@@ -55,6 +61,8 @@ const mock = Bun.serve({
       model: string;
       messages: { role: string; content: unknown }[];
       tools?: { name: string }[];
+      thinking?: { type?: string };
+      output_config?: { effort?: unknown };
     };
     const text = (content: unknown) =>
       typeof content === 'string'
@@ -72,6 +80,8 @@ const mock = Bun.serve({
       model: body.model,
       nightly: !!brief,
       tools: body.tools?.map((tool) => tool.name) ?? [],
+      thinking: body.thinking,
+      effort: body.output_config?.effort,
     });
     const transcript = JSON.stringify(body.messages);
     const name = body.tools?.find((tool) =>
@@ -299,11 +309,11 @@ const settled = async (date: string) => {
   const published = reports.filter((item) => item.shortText?.includes(date));
   assert.equal(published.length, 1);
   const report = published[0].shortText;
-  assert.match(report!, /anthropic \/ .*(model as Neo|model from Neo|同一个模型)/);
+  assert.match(report!, /anthropic \/ .*(model as Neo|model from Neo|同一个模型|saved route)/);
   assert.doesNotMatch(report!, /Synthetic full report/);
   assert.match(published[0].fullText, /Synthetic full report/);
   const requested = modelRequests.findLast((request) => request.nightly && request.tools.length);
-  const chosen = /anthropic \/ ([^ （]+)(?: \(|（)/.exec(report ?? '')?.[1];
+  const chosen = /anthropic \/ ([^ ,（]+)(?:,| \(|（)/.exec(report ?? '')?.[1];
   assert(
     chosen &&
       requested &&
@@ -511,6 +521,48 @@ try {
   assert.doesNotMatch(briefs.at(-1) ?? '', /Missed-window completion/);
   assert.equal((await reader()).length, 6);
   checks.push('A child creation failure leaves the cadence armed and the retry files once');
+  const saved = await daemon.hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'pack.preferences.set',
+    input: {
+      pack: 'model-routing',
+      scope: { kind: 'global', key: '' },
+      key: 'routes',
+      value: [
+        {
+          kind: 'nightly-review',
+          lines: [
+            { provider: 'anthropic', model: 'haiku', effort: 'max' },
+            { provider: 'anthropic', model: 'opus', effort: 'medium' },
+          ],
+        },
+      ],
+    },
+  });
+  assert(saved.ok, JSON.stringify(saved));
+  const routedTurn = () =>
+    modelRequests.findLast((request) => request.nightly && request.tools.length);
+  mode = 'skip';
+  const beforeRoute = briefs.length;
+  await tick(failedLaunchDay + day);
+  await waitFor('Routed review did not get a native turn', () => briefs.length > beforeRoute);
+  await waitFor('Routed review did not retire', () => !activeChild());
+  assert.deepEqual(
+    { model: routedTurn()?.model, thinking: routedTurn()?.thinking?.type, effort: routedTurn()?.effort },
+    { model: 'claude-haiku-5-5', thinking: 'adaptive', effort: 'max' }
+  );
+  mode = 'file';
+  await tick(failedLaunchDay + day + quarter);
+  assert.match(
+    await settled('2031-12-10'),
+    /^Model: anthropic \/ opus, thinking medium \(your saved route for the nightly review\)$/m
+  );
+  assert.deepEqual(
+    { model: routedTurn()?.model, effort: routedTurn()?.effort },
+    { model: 'claude-opus-5-5', effort: 'medium' }
+  );
+  checks.push(
+    'A saved route runs its first entry at Max, and the retry after it fails uses the next entry'
+  );
   await waitFor(
     'Last review was not archived',
     () =>
@@ -519,7 +571,7 @@ try {
         .get()
   );
   console.log(
-    `PASS ${checks.length} scheduler scenarios, six daily reports and six full Markdown files.`
+    `PASS ${checks.length} scheduler scenarios, seven daily reports and seven full Markdown files.`
   );
 } finally {
   release?.();

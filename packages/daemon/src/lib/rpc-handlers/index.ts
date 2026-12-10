@@ -514,6 +514,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     memories: () => neoMemories.list(),
     rules: () => neoService.standingRules(),
     notify: neoService.notifyPublicationsChanged,
+    packs: () => neoService.packs(),
   };
   sessionScheduler.registerSource(memoryReviewSource(memoryReview));
   deps.reactiveDb.on('change:neo_session_messages', () => neoService.notifyChanged());
