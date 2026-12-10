@@ -450,6 +450,118 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(requests()).toBe(4);
   });
 
+  describe('when Claude Desktop cannot open a new helper', () => {
+    function fullDesktop(transcript: string) {
+      let now = 0;
+      const base = deps();
+      return {
+        ...base,
+        now: () => now,
+        sleep: async (ms: number) => {
+          now += ms;
+        },
+        spawn: ((args, options) => {
+          const child = base.spawn(args, options);
+          live = live.filter((session) => session.sessionId !== 'new-rc');
+          if (args.includes('HyperNeo relay')) {
+            appendFileSync(
+              transcript,
+              JSON.stringify({
+                type: 'user',
+                uuid: `request-${now}`,
+                message: {
+                  content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
+                },
+              }) + '\n'
+            );
+            const id = /archive the Claude Code session local_(\w+)/.exec(args.at(-1)!)?.[1];
+            if (id) write(record(id, { isArchived: true, archiveSetAtMs: 1 }));
+            else
+              appendFileSync(
+                transcript,
+                `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ready' }], stop_reason: 'end_turn' } })}\n`
+              );
+          }
+          return child;
+        }) as ClaudeDesktopAdapterDeps['spawn'],
+      };
+    }
+    const imports = () => spawned.filter((call) => call.args.includes('--desktop')).length;
+    const archived = { ok: true as const, value: { archived: true as const } };
+
+    test('archives through a live helper that has Remote Control on, also while cooling down', async () => {
+      const desktop = fullDesktop(helperTranscript());
+      write(
+        record('rc', {
+          title: desktopHelperTitle('cli-rc'),
+          cwd: '/Users/test',
+          remoteControlUserEnabled: true,
+        })
+      );
+      for (const id of ['t1', 't2']) {
+        write(record(id));
+        expect(
+          await runClaudeHelperArchive({ sessionId: `local_${id}`, title: id }, desktop)
+        ).toEqual(archived);
+      }
+      expect(imports()).toBe(1);
+    });
+
+    const relays = () =>
+      spawned
+        .filter((call) => call.args.includes('HyperNeo relay'))
+        .map((call) => call.args.at(-1)!);
+    const compactSummary = `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`;
+    const pin = (id: string, title: string, lastActivityAt: number) =>
+      write(
+        record(id, { title, cwd: '/Users/test', remoteControlUserEnabled: true, lastActivityAt })
+      );
+
+    test('briefs a compacted live helper again before it archives', async () => {
+      const transcript = helperTranscript();
+      writeFileSync(transcript, compactSummary);
+      pin('rc', desktopHelperTitle('cli-rc'), 1);
+      write(record('t1'));
+      expect(await runClaudeHelperArchive(target, fullDesktop(transcript))).toEqual(archived);
+      expect(relays()).toEqual([
+        expect.stringContaining(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF),
+        expect.stringContaining('Please archive the Claude Code session local_t1'),
+      ]);
+    });
+
+    test('prefers a current live helper over a newer outdated one', async () => {
+      const desktop = fullDesktop(helperTranscript());
+      pin('rc', desktopHelperTitle('cli-rc'), 1);
+      pin('old', 'desktop-helper-000000000000-cli-old', 9);
+      live.push({ ...live[0], sessionId: 'cli-old', name: 'desktop-helper-000000000000-cli-old' });
+      write(record('t1'));
+      expect(await runClaudeHelperArchive(target, desktop)).toEqual(archived);
+      expect(relays()).toEqual([expect.stringContaining(desktopHelperTitle('cli-rc'))]);
+    });
+
+    test('archives through a live helper that failed an earlier request', async () => {
+      const desktop = fullDesktop(helperTranscript());
+      write(record('t1'));
+      await openCurrentDesktopHelper(desktop, 'local_rc');
+      expect(await runClaudeHelperArchive(target, desktop)).toEqual(archived);
+    });
+
+    test.each([
+      ['waits on a prompt', { status: 'waiting' }],
+      ['runs outside Desktop', { owner: 'cli' as const }],
+    ])('sends nothing to a helper that %s', async (_label, state) => {
+      const desktop = fullDesktop(helperTranscript());
+      write(record('t1'));
+      await openCurrentDesktopHelper(desktop, 'local_rc');
+      Object.assign(live[0], state);
+      expect(await runClaudeHelperArchive(target, desktop)).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining('could not open its helper recently'),
+      });
+      expect(relayed()).toBeUndefined();
+    });
+  });
+
   test('never asks the helper to archive itself', async () => {
     const result = await runClaudeHelperArchive(
       { sessionId: 'local_helper', title: desktopHelperTitle('helper') },

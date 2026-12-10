@@ -355,6 +355,27 @@ try {
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 
+  const helperRecordPath = join(scope, `local_${replacementId}.json`);
+  const unpinned = readFileSync(helperRecordPath, 'utf8');
+  writeFileSync(helperRecordPath, JSON.stringify({ ...JSON.parse(unpinned), remoteControlUserEnabled: true }));
+  writeFileSync(join(evidence, 'fault'), 'fail-helper-prepare');
+  const beforeLockout = readEvents().length;
+  for (const title of ['Archived while no helper opens', 'Archived while the open cools down']) {
+    const released = seed(title, 'Released worker', 'stopped');
+    assert.deepEqual(await rpc('neo.session.archive', { ...ref, id: `local_${released}` }), {
+      ok: true, value: { archived: true },
+    });
+  }
+  const lockout = readEvents().slice(beforeLockout);
+  assert.equal(lockout.filter(({ kind }) => kind === 'prepare-refused').length, 1);
+  assert.deepEqual(
+    lockout.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please archive'))
+      .map((event) => event.helper),
+    [replacementId, replacementId]
+  );
+  writeFileSync(helperRecordPath, unpinned);
+  console.log('Workers archived through a live helper with Remote Control on: 2. New helpers tried: 1.');
+
   const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
   const shutdownRef = { ...ref, id: `local_${shuttingDown}` };
   writeFileSync(join(evidence, 'fault'), `hold-rc-read:${shuttingDown}`);

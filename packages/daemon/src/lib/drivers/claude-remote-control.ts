@@ -335,21 +335,29 @@ async function rebriefHelper(
   context?: WorkCallContext
 ): Promise<OpenHelper> {
   const ready = readyHelper(helper, live, deps);
-  if ('reason' in ready) return ready;
+  return 'reason' in ready ? ready : briefHelper(ready.value, deps, context);
+}
+
+async function briefHelper(
+  ready: ReadyHelper,
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
+): Promise<OpenHelper> {
   const pending = rebriefingHelpers.get(deps);
   if (pending) return pending;
   const preparing = (async (): Promise<OpenHelper> => {
     const sent = await sendClaudeMessage(
-      helper,
-      live,
+      ready.record,
+      ready.liveSessions,
       CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
       deps,
       context
     );
     if (!sent.ok) return { reason: sent };
-    const rows = await awaitClaudeReceiptTurn(helper, sent.value.receipt, deps);
+    const rows = await awaitClaudeReceiptTurn(ready.record, sent.value.receipt, deps);
     const last = rows.at(-1);
-    if (last?.type === 'assistant' && last.message?.stop_reason === 'end_turn') return ready;
+    if (last?.type === 'assistant' && last.message?.stop_reason === 'end_turn')
+      return { value: ready };
     return {
       reason: reject(
         'not_delivered',
@@ -487,8 +495,39 @@ export async function openCurrentDesktopHelper(
   return archiveRetired(opened, [...retired, ...stale], deps, context);
 }
 
-const openLifecycleHelper = (deps: ClaudeDesktopAdapterDeps) =>
-  openCurrentDesktopHelper(deps, undefined, undefined, 'lifecycle');
+function findIdleHelper(
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[]
+): RcToggle['record'] | undefined {
+  const idle = new Set(
+    liveSessions
+      .filter((session) => session.owner === 'desktop' && session.status === 'idle')
+      .map((session) => session.sessionId)
+  );
+  return records
+    .filter(
+      (record): record is RcToggle['record'] =>
+        isDesktopHelper(record) && !record.isArchived && idle.has(record.cliSessionId ?? '')
+    )
+    .sort(
+      (a, b) =>
+        Number(isCurrentHelper(b)) - Number(isCurrentHelper(a)) ||
+        b.lastActivityAt - a.lastActivityAt
+    )[0];
+}
+
+async function openLifecycleHelper(deps: ClaudeDesktopAdapterDeps): Promise<OpenHelper> {
+  const opened = await openCurrentDesktopHelper(deps, undefined, undefined, 'lifecycle');
+  if ('value' in opened) return opened;
+  const live = await probeLiveClaudeSessions(deps);
+  if ('reason' in live) return opened;
+  const record = findIdleHelper(await loadClaudeDesktopRecords(deps, new Map()), live.value);
+  if (!record) return opened;
+  const ready = { record, liveSessions: live.value };
+  return isCurrentHelper(record) && !(await compacted(record, deps))
+    ? { value: ready }
+    : briefHelper(ready, deps);
+}
 
 async function openHelper(
   records: readonly ClaudeDesktopRecord[],
