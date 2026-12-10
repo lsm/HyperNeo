@@ -65,6 +65,17 @@ export function codingTurnBoundUnknown(turn: CodingTurn, facts: TurnTodoFacts): 
 export const codingTurnSessionKey = ({ adapter, id, daemon }: WorkRef) =>
   JSON.stringify([adapter, id, daemon]);
 
+export function codingTurnsByPr(turns: readonly CodingTurn[]): Map<string, CodingTurn[]> {
+  const byPr = new Map<string, CodingTurn[]>();
+  for (const turn of turns)
+    for (const key of new Set(turn.urls.flatMap((url) => codingPrKey(url) ?? []))) {
+      const shown = byPr.get(key);
+      if (shown) shown.push(turn);
+      else byPr.set(key, [turn]);
+    }
+  return byPr;
+}
+
 export function planCodingTurnProducer(
   pr: { url: string; createdAt?: number },
   turns: readonly CodingTurn[]
@@ -84,6 +95,17 @@ export function planCodingTurnProducer(
   if (!reported.length && (inside.length > 1 || inside[0].finalUrls.some(codingPrKey)))
     return { state: 'unknown' };
   return { state: 'placed', session: placing[0].ref, turns: placing };
+}
+
+export function planCodingReportedProducer(
+  pr: { url: string; createdAt?: number },
+  turns: readonly CodingTurn[]
+): WorkRef | null {
+  const producer = planCodingTurnProducer(pr, turns);
+  return producer.state === 'placed' &&
+    producer.turns.some((turn) => turn.finalUrls.some((url) => codingPrKey(url) === pr.url))
+    ? producer.session
+    : null;
 }
 
 export function planCodingTurnOwner(

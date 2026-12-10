@@ -128,6 +128,7 @@ export class Database {
   private agentMemoryRepo!: AgentMemoryRepository;
   private readonly embedder = new WorkerAgentMemoryEmbedder();
   private sdkStatusReader: SDKStatusReader | null = null;
+  private searchReader: SDKStatusReader | null = null;
   private dbGateway: DbGateway | null = null;
   private evolutionRepo!: EvolutionRepository;
   private goalAutomationCursorRepo!: GoalAutomationCursorRepository;
@@ -492,7 +493,7 @@ export class Database {
         )
       );
     }
-    return this.getSDKReader().readNeoCardSearch({
+    return this.getSearchReader().readNeoCardSearch({
       cardQuery: { query, cursor, limit },
     });
   }
@@ -505,7 +506,7 @@ export class Database {
   ) {
     if (this.getDbPath() === ':memory:')
       return this.sdkMessageRepo.searchWorkChats(query, limit, semantic, kinds);
-    return this.getSDKReader().readWorkChats({
+    return this.getSearchReader().readWorkChats({
       query,
       limit,
       semantic: semantic
@@ -518,13 +519,13 @@ export class Database {
   async readPendingTurnsAsync(model: string, dimensions: number, limit: number) {
     if (this.getDbPath() === ':memory:')
       return readPendingTurns(this.getDatabase(), model, dimensions, limit);
-    return this.getSDKReader().readPendingTurns(model, dimensions, limit);
+    return this.getSearchReader().readPendingTurns(model, dimensions, limit);
   }
 
   async countPendingTurnsAsync(model: string, dimensions: number) {
     if (this.getDbPath() === ':memory:')
       return countPendingTurns(this.getDatabase(), model, dimensions);
-    return this.getSDKReader().countPendingTurns(model, dimensions);
+    return this.getSearchReader().countPendingTurns(model, dimensions);
   }
 
   async readHyperneoTurnEndsAsync(sessionId: string, since: number) {
@@ -592,7 +593,15 @@ export class Database {
   }
 
   private getSDKReader() {
-    return (this.sdkStatusReader ??= new SDKStatusReader(
+    return (this.sdkStatusReader ??= this.openReader());
+  }
+
+  private getSearchReader() {
+    return (this.searchReader ??= this.openReader());
+  }
+
+  private openReader() {
+    return new SDKStatusReader(
       this.getDbPath(),
       undefined,
       undefined,
@@ -610,7 +619,7 @@ export class Database {
                     : undefined,
               false
             )
-    ));
+    );
   }
 
   getMessageByStatusAndUuid(
@@ -836,8 +845,8 @@ export class Database {
       this.messageSearchIndexTimer = null;
     }
     const gateway = this.dbGateway?.close();
-    if (this.sdkStatusReader || gateway)
-      return Promise.all([this.sdkStatusReader?.close(), gateway])
+    if (this.sdkStatusReader || this.searchReader || gateway)
+      return Promise.all([this.sdkStatusReader?.close(), this.searchReader?.close(), gateway])
         .then(() => {})
         .finally(() => this.core.close());
     this.core.close();

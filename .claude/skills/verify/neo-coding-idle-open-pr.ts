@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { SessionExternalEventStore } from '../../../packages/daemon/src/lib/external-events/session-external-event-store.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -113,9 +114,35 @@ try {
   add('running-step');
   worker('running-step', 'running');
   pr('running-step', 2, 'waiting_review', null);
-  add('merged-step');
-  worker('merged-step', 'done');
-  pr('merged-step', 3, 'merged', at);
+  const reviewStep = 'review-step';
+  add(reviewStep);
+  worker(reviewStep, 'done');
+  pr(reviewStep, 6, 'waiting_review', null);
+  const preference = db.prepare(
+    `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+     VALUES ('coding', 'repo', 'acme/synthetic', ?, ?, 'human', ?)`
+  );
+  preference.run('mergePolicy', '"review_bot"', at);
+  preference.run('reviewBot', '"review-bot"', at);
+  const failure = 'review-bot could not complete this review: timeout. (run 41)';
+  const events = new SessionExternalEventStore(db);
+  const comment = (id: string, body: string, minutes: number) =>
+    events.store({
+      id,
+      spaceId: 'sessions',
+      source: 'github',
+      topic: 'github/acme/synthetic/pull_request/6.comment_polled',
+      dedupeKey: id,
+      occurredAt: at + minutes * 60_000,
+      ingestedAt: at + minutes * 60_000,
+      summary: 'Synthetic bot comment',
+      payload: {
+        eventType: 'issue_comment',
+        actor: 'review-bot[bot]',
+        actorType: 'Bot',
+        body,
+      },
+    });
   const queue = (name: string) =>
     (
       db
@@ -130,17 +157,41 @@ try {
     clock = at + hours * HOUR;
     await service!.sweepPacks();
     await service!.sweepPacks();
-    const told = { digests: queue('neo_notes'), wakes: queue('mailbox') };
+    const told = {
+      digests: queue('neo_notes').filter((text) => text.startsWith('Todo "')),
+      wakes: queue('mailbox'),
+    };
     (evidence.checks as unknown[]).push({ name, hours, ...told });
     return told;
   };
   const idle = (state: string) =>
     `Todo "idle-step" (idle-step) has an idle worker and an open pull request: https://github.com/acme/synthetic/pull/1 (${state}). Continue its worker if the pull request needs work; otherwise it waits on review, CI or the merge.`;
+  const stuck = async (name: string, hours: number) => {
+    db.prepare('UPDATE pack_coding_pr_ledger SET read_at = ? WHERE number = 6').run(
+      at + hours * HOUR
+    );
+    return (await sweep(name, hours)).wakes.filter((text) => text.includes('/pull/6'));
+  };
+  comment('running', '| 1 | `abc1234` | in progress |', 0);
+  assert.deepEqual(await stuck('a review that is still running', 1), []);
+  comment('failure', failure, 70);
+  comment('failed', '| 1 | `abc1234` | failed |', 70);
+  assert.deepEqual(await stuck('just after the bot reports a timeout', 1.5), []);
+  const reported = await stuck('half an hour after the bot reported a timeout', 1.7);
+  assert.equal(reported.length, 1, 'the missing verdict reaches Neo once');
+  assert(reported[0].includes(failure), 'the wake quotes the bot');
+  assert.equal((await stuck('while nothing changes', 2.3)).length, 2, 'the reminder repeats');
+  db.prepare("UPDATE pack_coding_pr_ledger SET state = 'approved_pending' WHERE number = 6").run();
+  assert.equal((await stuck('after the verdict arrives', 3)).length, 2, 'a verdict ends it');
+  add('merged-step');
+  worker('merged-step', 'done');
+  pr('merged-step', 3, 'merged', at);
+  const before = queue('mailbox').length;
   const first = await sweep('after review and CI have waited four hours', 4);
   assert.deepEqual(first.digests, [], 'review and running CI are quiet');
   assert(
-    first.wakes.length > 0 &&
-      first.wakes.every((text) => text.startsWith('Todo "merged-step" (merged-step) needs')),
+    first.wakes.length > before &&
+      first.wakes.slice(before).every((text) => text.includes('Todo "merged-step" (merged-step)')),
     'only a worker without an open pull request wakes Neo'
   );
   db.prepare(
@@ -152,8 +203,8 @@ try {
   const resumed = await sweep('after the worker runs again', 10);
   assert.equal(resumed.digests.length, 1, 'a running worker is not told');
   assert(
-    resumed.wakes.every((text) => text.startsWith('Todo "merged-step" (merged-step) needs')),
-    'only the merged step, whose pull request no longer waits, wakes Neo'
+    resumed.wakes.slice(changed.wakes.length).every((text) => !text.includes('"idle-step"')),
+    'the step whose worker resumed never wakes Neo as stuck'
   );
   evidence.passed = true;
   console.log('PASS');

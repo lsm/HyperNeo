@@ -81,6 +81,8 @@ const shared = Bun.serve({
       (evidence.peer as unknown[]).push(message.method);
       let result: unknown = {};
       if (message.method === 'thread/loaded/list') result = { data: ['synthetic'], nextCursor: null };
+      if (message.method === 'thread/turns/list')
+        result = { data: [{ id: 'running', status: 'inProgress' }] };
       if (message.method === 'permissionProfile/list')
         result = { data: [{ id: 'hyperneo-worker', allowed: true }] };
       if (message.method === 'thread/queue/add') {
