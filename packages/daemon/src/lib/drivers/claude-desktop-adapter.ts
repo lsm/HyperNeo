@@ -176,6 +176,7 @@ export interface ClaudeDesktopAdapterDeps {
   ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
+  startedIdentity?: (sessionId: string) => Promise<{ model?: string; effort?: string } | null>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
   helperBlocked?: (id: string, detail: string, since: number) => Promise<void>;
