@@ -43,6 +43,12 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
 export const neoTurnReason = ({ reason, detail }: Pick<NeoTurnEntry, 'reason' | 'detail'>) =>
   detail ? `${NEO_TURN_REASONS[reason]}: ${detail}` : NEO_TURN_REASONS[reason];
 
+export const onlyNeoCanResolve = ({ reason }: Pick<NeoTurnEntry, 'reason'>) =>
+  reason.startsWith('plan_') ||
+  reason === 'ask_finished' ||
+  reason === 'follow_up_missing' ||
+  reason === 'message_unanswered';
+
 export const neoTurnWakeEntries = (list: readonly NeoTurnEntry[]) =>
   list.filter(({ reason }) => reason !== 'plan_check_failed' && reason !== 'plan_check_silent');
 
