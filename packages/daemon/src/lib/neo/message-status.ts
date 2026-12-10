@@ -34,8 +34,10 @@ export function readMessageFacts(db: Database, items: readonly NeoMessageStatusR
       .prepare(`SELECT ref.value AS id,
       CASE WHEN MAX(json_extract(p.payload_json, '$.workOn') IS NOT 1)
         THEN 'answered' ELSE 'acknowledged' END AS status
-      FROM neo_publications p, json_each(p.payload_json, '$.replyTo') ref
-      WHERE p.conversation_id = ? AND ref.value IN (SELECT value FROM json_each(?))
+      FROM neo_publications p INDEXED BY idx_neo_publications_replies,
+        json_each(json_extract(p.payload_json, '$.replyTo')) ref
+      WHERE p.conversation_id = ? AND json_extract(p.payload_json, '$.replyTo') IS NOT NULL
+        AND ref.value IN (SELECT value FROM json_each(?))
       GROUP BY ref.value`)
       .all(conversation, JSON.stringify(ids)) as { id: string; status: ReplyStatus }[];
     for (const row of rows) replies.set(JSON.stringify([conversation, row.id]), row.status);

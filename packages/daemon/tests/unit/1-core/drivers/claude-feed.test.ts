@@ -9,7 +9,6 @@ import {
   claudeTranscriptCwd,
   claudeTranscriptTurns,
   isTempCwd,
-  readHyperneoSdkSessions,
   runClaudeFeed,
 } from '../../../../src/lib/drivers/claude-feed';
 import {
@@ -210,7 +209,7 @@ describe('Claude transcript feed', () => {
       'probe.jsonl',
       'sdk-hyperneo.jsonl',
     ]);
-    await feedWorkFiles(db, files, claudeFeedSource(readHyperneoSdkSessions(db)));
+    await feedWorkFiles(db, files, claudeFeedSource(new Set(['sdk-hyperneo'])));
     expect(
       db
         .prepare('SELECT source_id AS id, title FROM message_search_content ORDER BY source_id')
