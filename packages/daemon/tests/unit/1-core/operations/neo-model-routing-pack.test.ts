@@ -11,7 +11,7 @@ import {
 
 const NOW = Date.parse('2026-11-16T12:00:00Z');
 const A = { provider: 'anthropic', model: 'opus', harness: 'hyperneo' };
-const B = { provider: 'anthropic-codex', model: 'gpt', harness: 'codex-desktop' };
+const B = { provider: 'anthropic-codex', model: 'gpt', harness: 'hyperneo' };
 const C = { provider: 'kimi', model: 'k2', harness: 'hyperneo' };
 const usage = (used: number, readAt = NOW): RankInput['usage'][string] => ({
   result: {
