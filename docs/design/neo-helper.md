@@ -72,8 +72,10 @@ operation and four others:
 - `neo.todo.done`: only on a todo that has a check, which must pass as it must today;
 - `neo.helper.report`: say how an item ended (new, below).
 
-Everything else is refused, including `neo.question.ask`, which today's clone can use. When an
-item needs a decision, the helper hands it to Neo.
+Everything else is refused. Today's clone can also ask the human, remove a todo and write notes
+in the matter; the helper loses all three on purpose. Dropping a step changes the plan, so an
+obsolete todo goes to Neo with the reason, and the sentence in `neo.helper.report` replaces notes.
+When an item needs a decision, the helper hands it to Neo.
 
 The helper keeps Neo's shell, because it reads pull requests there. The daemon cannot see what
 a shell command does, so "no merges or releases from the shell" is a prompt rule only. Today's
@@ -188,12 +190,12 @@ Each step is one PR from `dev` and works alone. Order matters.
    Estimate: 2 files, 100 lines, 160 test lines.
 3. **Wire: the lock and the operation list.** One step in `invokeOperation`; today's clone holds
    matters instead of reminders; rounds leave held matters out; todo and matter reads name the
-   holder. `neo.question.ask` stays allowed until step 4.
+   holder. Cards, removal and notes stay allowed until step 4.
    Estimate: 8 files, 150 lines, 220 test lines.
 4. **Wire: `neo.helper.report`.** The operation, its transaction (extends
    `neo.attention.recordClone`) and the new prompts. The "A clone is handling this" line, the
    silent finish and the separate return message are deleted. Unreported items go back in the
-   queue, and the second return goes to Neo. The helper loses `neo.question.ask`, since it can now
+   queue, and the second return goes to Neo. The helper loses cards, removal and notes, since it can now
    pass an item to Neo.
    Estimate: 10 files, 210 lines, 280 test lines.
 5. **Wire: the threshold.** Kinds say whether they are chores; `planNeoRound` hands over the
