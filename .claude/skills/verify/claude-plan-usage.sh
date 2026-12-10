@@ -67,6 +67,16 @@ expect "not asked for" "$(usage '{}')" "claude-code=absent claude-desktop=absent
 expect "claude calls before asking" "$(calls a get_usage)$(calls b get_usage)" ""
 expect "this daemon, no 5-hour window" "$(usage '{"usage":true}')" "claude-code=unknown/17 claude-desktop=unknown/17"
 expect "attached daemon" "$(usage '{"daemon":"b","usage":true}')" "claude-code=72/17 claude-desktop=72/17"
+on_a rpc:settings.global.update '{"updates":{"neo":{"packs":["coding","delegation","model-routing"]}}}' > /dev/null
+LINE='"harness":"claude-code","provider":"anthropic","model":"claude-opus-5-5"'
+rank() {
+  on_a neo.model.rank "{\"kind\":\"general\",\"lines\":[{$LINE,\"daemon\":\"b\"},{$LINE}]}" | tee -a "$RUN/replies.json" | python3 -c '
+import json,sys
+for place in json.load(sys.stdin)["reply"]["ranked"]:
+    print(place["line"].get("daemon", "here") + ": " + place["reason"])'
+}
+expect "ranking, the login with room first" "$(rank)" "here: 5 hours unknown, 7 days 17% used
+b: behind, 70% or more used: 5 hours 72% used, 7 days 17% used"
 sleep 1
 desktop_session b org-other
 expect "attached daemon, Desktop on another account" "$(usage '{"daemon":"b","usage":true}')" "claude-code=72/17 claude-desktop=unknown/unknown"
