@@ -26,7 +26,7 @@ export function createNeoFrontHandler(service: NeoService) {
         const reply = readNeoReply(ask.replyTo, service.todos);
         const quoted =
           ask.replyTo?.kind === 'message'
-            ? (service.publications.get(conversationId, ask.replyTo.id) ??
+            ? ((await service.publications.read(conversationId, ask.replyTo.id)) ??
               (await service.asks.read('find', conversationId, ask.replyTo.id)))
             : (reply?.question ?? reply?.todo ?? reply?.ask);
         const message = neoIntakeMessage(

@@ -669,7 +669,7 @@ export class NeoService {
           : id === this.defaultSessionId();
       },
       hasProject: (id) => !!this.repo.getProject(id),
-      publication: (conversation, id) => this.publications.get(conversation, id),
+      publication: (conversation, id) => this.publications.read(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
       append: (input, speaker, cardQuestionId) =>
         this.writePublication(input, speaker, cardQuestionId),

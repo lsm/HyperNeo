@@ -174,7 +174,10 @@ export function createFrontTools(service: NeoService, conversationId: string) {
             return result(frontReceipt(receipt));
           }
           const existing = second
-            ? service.publications.get(conversationId, publicationIdFor(sessionId, input.requestId))
+            ? await service.publications.read(
+                conversationId,
+                publicationIdFor(sessionId, input.requestId)
+              )
             : null;
           const sameTargets = (ids: readonly string[] = []) =>
             [...ids].sort().join() === [...input.replyTo].sort().join();

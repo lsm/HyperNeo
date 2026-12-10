@@ -1043,7 +1043,9 @@ export function createNeoQuestionOperations(
   language: () => LanguageSetting | undefined = () => undefined,
   buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
     isNeoButtonOnlyCard(question, store),
-  readReply: (messageId: string) => NeoConversationAsk | null = () => null,
+  readReply: (
+    messageId: string
+  ) => NeoConversationAsk | null | Promise<NeoConversationAsk | null> = () => null,
   linkCreated: (source: NeoQuestionSource) => void = () => {}
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
@@ -1536,11 +1538,11 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (question: NeoQuestion, input: RecordReply, caller: OperationCaller) =>
+      async (question: NeoQuestion, input: RecordReply, caller: OperationCaller) =>
         planRecordedReply(
           question,
           input,
-          readReply(input.messageId),
+          await readReply(input.messageId),
           caller.sessionId!,
           store.questionAnswers.list(question.id).length > 0
         ),

@@ -104,7 +104,10 @@ interface NeoPublicationRuntime {
   publication(
     conversationId: string,
     publicationId: string
-  ): Pick<NeoPublicationInput, 'session'> | null;
+  ):
+    | Pick<NeoPublicationInput, 'session'>
+    | null
+    | Promise<Pick<NeoPublicationInput, 'session'> | null>;
   sourceSession(sessionId: string): string | undefined;
   append(
     input: NeoPublicationInput,
@@ -273,7 +276,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
         if (worker === null) return { reason: { accepted: false, reason: 'invalid_publication' } };
         const prior =
           worker === undefined
-            ? runtime.publication(
+            ? await runtime.publication(
                 proof.root.sessionId.slice(4),
                 publicationIdFor(proof.binding.sessionId, draft.requestId)
               )

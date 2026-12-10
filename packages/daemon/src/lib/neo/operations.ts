@@ -968,7 +968,7 @@ export function createNeoOperations(
       caller.sessionId ? (await service.receivedHumanInputs(caller.sessionId, [id]))[0] : null,
     publication: (id) => {
       const conversationId = service.repo.conversationId();
-      return conversationId ? service.publications.get(conversationId, id) : null;
+      return conversationId ? service.publications.read(conversationId, id) : null;
     },
   };
   const todoControls: NeoTodoControls = {
@@ -1210,7 +1210,7 @@ export function createNeoOperations(
       service.buttonOnlyCard,
       (messageId) => {
         const conversationId = service.repo.conversationId();
-        return conversationId ? service.asks.find(conversationId, messageId) : null;
+        return conversationId ? service.asks.read('find', conversationId, messageId) : null;
       },
       (source) => service.warmLinkedSession(source)
     ),

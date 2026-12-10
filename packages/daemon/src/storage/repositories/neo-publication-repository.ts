@@ -376,6 +376,10 @@ export class NeoPublicationRepository {
     return result;
   }
 
+  read(conversationId: string, publicationId: string): Promise<NeoPublication | null> {
+    return gatewayFor(this.db).call(neoPublicationReads, 'get', conversationId, publicationId);
+  }
+
   get(conversationId: string, publicationId: string): NeoPublication | null {
     const row = this.db
       .prepare(
@@ -460,6 +464,13 @@ export class NeoPublicationRepository {
     return readPage({ conversationId, after, limit, before }, this.db);
   }
 }
+
+export const neoPublicationReads = defineRepositoryOp(
+  'neo.publications.read',
+  'read',
+  NeoPublicationRepository,
+  ['get']
+);
 
 export const neoPublicationWrites = defineRepositoryOp(
   'neo.publications.write',

@@ -11,7 +11,7 @@ export type NeoInputReads = {
     caller: OperationCaller,
     id: string
   ): NeoConversationAsk | null | Promise<NeoConversationAsk | null>;
-  publication(id: string): NeoPublication | null;
+  publication(id: string): NeoPublication | null | Promise<NeoPublication | null>;
 };
 
 export const noNeoInputReads: NeoInputReads = { input: () => null, publication: () => null };
@@ -27,14 +27,14 @@ export const neoInputWords = (content: NeoConversationAsk['content']) =>
         )
         .join('\n');
 
-function quotedMessageMatterId(
+async function quotedMessageMatterId(
   store: Pick<NeoMatterRepository, 'findMatter'>,
   reads: NeoInputReads,
   sessionId: string,
   replyTo: Pick<NeoReplyTo, 'id' | 'author'>
-): string | null {
+): Promise<string | null> {
   if (replyTo.author === 'user') return store.findMatter(sessionId, replyTo.id, null)?.id ?? null;
-  const told = reads.publication(replyTo.id);
+  const told = await reads.publication(replyTo.id);
   const origin =
     told?.askOrigin && store.findMatter(told.askOrigin.sessionId, told.askOrigin.messageId, null);
   return told?.cardReply?.askId ?? origin?.id ?? null;
@@ -136,7 +136,7 @@ export async function resolveNeoInputMatter(
     standaloneCardReply: reply?.question?.sessionId !== undefined,
     replyOwner:
       human.replyTo?.kind === 'message'
-        ? quotedMessageMatterId(store, reads, sessionId, human.replyTo)
+        ? await quotedMessageMatterId(store, reads, sessionId, human.replyTo)
         : (reply?.ask?.id ?? null),
     originMatter: store.findMatter(sessionId, messageId, null),
     boundMatterId: await store.findInputMatter(sessionId, messageId),
