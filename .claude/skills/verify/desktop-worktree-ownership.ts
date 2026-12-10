@@ -245,10 +245,9 @@ try {
     assert(archived.ok, JSON.stringify(archived));
     assert.deepEqual(WorkArchivedSchema.parse(archived.value).worktree, {
       directory: row.directory,
-      removed: false,
-      reason: 'Exclusive ownership could not be established; kept.',
+      removed: true,
     });
-    assert.equal(row.exists, true);
+    assert.equal(row.exists, false);
   }
   const ref = { adapter: codex.id, id: 'codex-proof' };
   codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(ref.id);

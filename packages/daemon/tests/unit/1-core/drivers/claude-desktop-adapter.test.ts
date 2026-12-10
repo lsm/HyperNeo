@@ -718,6 +718,40 @@ describe('claude-desktop adapter against the app session records', () => {
     }
   );
 
+  test('archive removes a clean published Claude Desktop worktree with a checkout claim', async () => {
+    const { repo, git } = createPushedWorkerRepo(workerDataDir);
+    const folder = join(workerDataDir, 'claude-worktrees', 'repo', 'local_a1');
+    git('worktree', 'add', '--detach', folder, 'HEAD');
+    await prepareWorkerSandbox(folder);
+    mkdirSync(join(folder, '.claude'));
+    writeFileSync(
+      join(folder, '.claude/settings.local.json'),
+      JSON.stringify({ env: sandbox.workerWorkEnvironment(folder) })
+    );
+    git('-C', folder, 'fetch', 'origin', 'dev');
+    const admin = git('-C', folder, 'rev-parse', '--absolute-git-dir');
+    writeFileSync(join(admin, 'CLAUDE_BASE'), `${git('rev-parse', 'HEAD')}\n`);
+    const path = join(dir, 'acct-a/scope-1/local_a1.json');
+    writeFileSync(
+      path,
+      JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), cwd: folder, originCwd: repo })
+    );
+    const archive = adapter([]).archive!;
+    const result = await Reflect.apply(archive, undefined, [
+      { adapter: 'claude-desktop', id: 'local_a1' },
+      () => null,
+      async () => undefined,
+      undefined,
+      undefined,
+      folder,
+    ]);
+    expect(result).toMatchObject({
+      ok: true,
+      value: { archived: true, worktree: { directory: folder, removed: true } },
+    });
+    expect(existsSync(folder)).toBe(false);
+  });
+
   test('archive keeps the prepared Claude Desktop folder', async () => {
     const { repo, git } = createPushedWorkerRepo(dir);
     const folder = join(workerDataDir, 'claude-worktrees', 'repo', 'local_a1');
