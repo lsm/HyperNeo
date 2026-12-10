@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -232,14 +232,22 @@ try {
         renameSync(backup, codexState);
       }
     }
-    let localHistory: string | undefined;
+    const history: string[] = [];
     if (adapter === claude) {
       assert(existsSync(join(directory, '.claude/settings.local.json')));
-      git(directory, 'fetch', 'origin', 'dev');
+      git(source, 'tag', '-am', 'Annotated proof tag', 'proof-tag');
+      const tag = git(source, 'rev-parse', 'proof-tag').toString().trim();
+      git(source, 'push', 'origin', 'proof-tag');
+      git(source, 'tag', '-d', 'proof-tag');
+      git(directory, 'fetch', '--tags', 'origin', 'dev');
+      git(source, 'tag', '-d', 'proof-tag');
       const admin = git(directory, 'rev-parse', '--absolute-git-dir').toString().trim();
+      const fetchHead = join(admin, 'FETCH_HEAD');
+      assert(readFileSync(fetchHead, 'utf8').includes(`${tag}\tnot-for-merge\t`));
       writeFileSync(join(admin, 'CLAUDE_BASE'), git(directory, 'rev-parse', 'HEAD'));
-      localHistory = git(directory, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Local history').toString().trim();
-      appendFileSync(join(admin, 'FETCH_HEAD'), `${localHistory}\t\tlocal history\n`);
+      const localHistory = git(directory, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Local history').toString().trim();
+      appendFileSync(fetchHead, `${localHistory}\t\tlocal history\n`);
+      history.push(tag, localHistory);
     } else {
       const registry = createOperationRegistry([...verbs, archive]);
       const runtime = createWorkCleanupRuntime({
@@ -283,9 +291,14 @@ try {
     const wrongProject = await archive.execute({ ref: started.ref }, caller);
     assert(existsSync(directory));
     storedFolder.run(legacyPlace, started.ref.adapter, started.ref.id);
-    const archived = await archive.execute({ ref: started.ref }, caller);
-    if (localHistory && !existsSync(directory)) {
-      assert.equal(git(source, 'rev-parse', `refs/hyperneo/kept/neo-proof-wo/${localHistory}`).toString().trim(), localHistory);
+    const hiddenSessions = `${sessionsDir}.backup`;
+    if (adapter === codex) renameSync(sessionsDir, hiddenSessions);
+    const archived = await archive.execute({ ref: started.ref }, caller).finally(() => {
+      if (adapter === codex) renameSync(hiddenSessions, sessionsDir);
+    });
+    if (!existsSync(directory)) {
+      for (const object of history)
+        assert.equal(git(source, 'rev-parse', `refs/hyperneo/kept/neo-proof-wo/${object}`).toString().trim(), object);
     }
     evidence.push({
       adapter: adapter.id,
