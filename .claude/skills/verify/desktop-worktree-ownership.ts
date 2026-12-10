@@ -76,6 +76,8 @@ const codexServer = async () => ({
     }
     if (method === 'thread/archive')
       codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(String(params.threadId));
+    if (method === 'thread/unarchive')
+      codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(String(params.threadId));
     return {};
   },
   close: async () => {},
@@ -205,6 +207,7 @@ try {
     neoPacks: () => [{ finishedWorktreeOwners: async () => finished }],
   } as unknown as FamilyOperationContext);
   const pins = () => git(source, 'for-each-ref', '--format=%(objectname)', 'refs/hyperneo/kept/').toString().trim().split('\n').filter(Boolean).sort();
+  const historyMarkers = () => app.db.getDatabase().prepare("SELECT key FROM work_cleanup_gone WHERE key GLOB 'history:*'").all();
   for (const adapter of adapters()) {
     const result = (await start.execute(
       {
@@ -263,11 +266,6 @@ try {
       history.push(tag, localHistory);
     } else {
       finished.push(started.ref);
-      const swept = await runtime.execute({}, caller);
-      sweepEvidence.reopened = { swept, exists: existsSync(directory) };
-      assert(existsSync(directory), JSON.stringify(sweepEvidence));
-      assert.deepEqual(codexDb.prepare('SELECT archived FROM threads').get(), { archived: 0 });
-
       const other = join(scope, 'local_other.json');
       for (const [state, record, reason] of [
         ['open Claude chat', JSON.stringify({ sessionId: 'local_other', originCwd: source, cwd: directory }), /open session/],
@@ -283,6 +281,13 @@ try {
         assert(existsSync(directory));
       }
       rmSync(other);
+      assert.deepEqual(codexDb.prepare('SELECT archived FROM threads').get(), { archived: 1 });
+      assert.deepEqual(await codex.unarchive!(started.ref), { ok: true, value: { unarchived: true } });
+      const swept = await runtime.execute({}, caller);
+      sweepEvidence.reopened = { swept, exists: existsSync(directory) };
+      assert.deepEqual(swept.kept.live, [directory]);
+      assert(existsSync(directory), JSON.stringify(sweepEvidence));
+      assert.deepEqual(codexDb.prepare('SELECT archived FROM threads').get(), { archived: 0 });
     }
     const worker = app.db
       .getDatabase()
@@ -318,11 +323,14 @@ try {
       await runtime.execute({}, caller);
       sweepEvidence.pinsAfterBranchPush = pins();
       assert.deepEqual(pins(), [tag]);
+      assert.equal(historyMarkers().length, 1);
 
       git(source, 'push', 'origin', `${tag}:refs/tags/proof-tag`);
       await runtime.execute({}, caller);
       sweepEvidence.pinsAfterTagPush = pins();
       assert.deepEqual(pins(), []);
+      sweepEvidence.markersAfterTagPush = historyMarkers();
+      assert.deepEqual(historyMarkers(), []);
     }
   }
   for (const row of evidence) {
