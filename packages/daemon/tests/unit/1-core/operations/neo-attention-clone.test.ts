@@ -63,11 +63,15 @@ describe('createNeoAttentionClone', () => {
   let recorded: unknown[];
   let succeeded: boolean;
   let closed: string[];
+  let archived: string[];
   let leftovers: Session[];
   const deps = {
     children: (parentId: string) => (parentId === neo.id ? leftovers : []),
     close: async (sessionId: string) => {
       closed.push(sessionId);
+    },
+    archive: async (sessionId: string) => {
+      archived.push(sessionId);
     },
     record: async (record: unknown) => {
       recorded.push(record);
@@ -99,6 +103,7 @@ describe('createNeoAttentionClone', () => {
     recorded = [];
     succeeded = true;
     closed = [];
+    archived = [];
     leftovers = [];
     db = new Database(':memory:');
     createTables(db);
@@ -271,6 +276,64 @@ describe('createNeoAttentionClone', () => {
     expect(clone.state()).toEqual({ running: false, held: new Set() });
   });
 
+  test.each(['finishes', 'times out', 'fails', 'is shut down'])(
+    'archives a clone that %s only after its result and returned work are recorded',
+    async (end) => {
+      const returnedWhenArchived: number[] = [];
+      let finishRecord = () => {};
+      succeeded = end === 'finishes';
+      const clone = createNeoAttentionClone({
+        ...deps,
+        record: () =>
+          new Promise<void>((resolve) => {
+            finishRecord = resolve;
+          }),
+        archive: async (sessionId: string) => {
+          archived.push(sessionId);
+          returnedWhenArchived.push(briefs().filter((row) => row.sessionId === neo.id).length);
+        },
+      });
+      await clone.start(batch);
+      const id = created[0].sessionId!;
+      clone.observe(id, 'processing');
+      const stopping = end === 'is shut down' ? clone.dispose() : undefined;
+      if (end === 'times out') await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
+      if (end === 'finishes' || end === 'fails') clone.observe(id, 'idle');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(closed).toEqual([id]);
+      expect(archived).toEqual([]);
+      finishRecord();
+      await vi.advanceTimersByTimeAsync(0);
+      await stopping;
+      expect(archived).toEqual([id]);
+      expect(returnedWhenArchived).toEqual([end === 'finishes' ? 0 : 1]);
+    }
+  );
+
+  test.each([true, false])(
+    'keeps a clone out of the archive when its result is not recorded (succeeded: %s)',
+    async (success) => {
+      succeeded = success;
+      const failures: unknown[] = [];
+      const clone = createNeoAttentionClone({
+        ...deps,
+        record: async () => {
+          throw new Error('record failed');
+        },
+        failed: (error: unknown) => failures.push(error),
+      });
+      await clone.start(batch);
+      const id = created[0].sessionId!;
+      clone.observe(id, 'processing');
+      clone.observe(id, 'idle');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(failures).toHaveLength(1);
+      expect(closed).toEqual([id]);
+      expect(archived).toEqual([]);
+      expect(clone.state().running).toBe(false);
+    }
+  );
+
   test('a brief that is queued and then dropped does not count as the clone finishing', async () => {
     const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
@@ -313,6 +376,7 @@ describe('createNeoAttentionClone', () => {
     await clone.start(batch);
     expect(stopped).toEqual(['neo:clone:old']);
     expect(closed).toEqual(['neo:clone:old']);
+    expect(archived).toEqual(['neo:clone:old']);
     expect(created).toHaveLength(1);
     expect(clone.state().running).toBe(true);
   });
