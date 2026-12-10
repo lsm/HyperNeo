@@ -83,6 +83,19 @@ try {
   assert.match(garbled.output, /--remaining requires JSON/);
   assert.equal((await edit('invalid answers record nothing')).todo.state, 'doing');
 
+  assert.match(asked.inputs[0].message, /apostrophe in items as \\u0027/);
+  const cli = resolve(import.meta.dirname, '../../../packages/cli/main.ts');
+  const quoted = String.raw`{"todoId":"lane","items":["don\u0027t skip the docs"]}`;
+  await new Promise((done) => setTimeout(done, 5));
+  const shell = Bun.spawn(
+    ['/bin/sh', '-c', `bun '${cli}' send '${owner}' --from claude-desktop:doer --remaining '${quoted}' Report`],
+    { env: process.env, stdout: 'pipe', stderr: 'pipe' }
+  );
+  assert.equal(await shell.exited, 0, await new Response(shell.stderr).text());
+  await new Promise((done) => setTimeout(done, 5));
+  const more = await edit('doer reports an item with an apostrophe through a shell');
+  assert.match(more.inputs.at(-1)!.message, /Continue with: don't skip the docs/);
+
   const sent = await hyperneo(command[1]);
   assert.equal(sent.code, 0, sent.output);
   const done = await edit('doer ran the asked command');

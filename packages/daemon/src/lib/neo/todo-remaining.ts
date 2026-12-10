@@ -59,7 +59,7 @@ export function neoDoneByDoer(facts: {
       asked: current,
       message: `Your check passed. ${
         byCommand
-          ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. In items, list`
+          ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
           : `Reply with message.send kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}:`
       } what in your instruction is still not done, or [] if all of it is. Your instruction:\n\n${todo.instruction ?? ''}`,
     };
