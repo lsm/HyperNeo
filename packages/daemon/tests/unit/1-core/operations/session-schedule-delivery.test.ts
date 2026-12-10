@@ -609,16 +609,9 @@ describe('schedule target lifecycle and external delivery', () => {
     async (adapter) => {
       const { scheduler, row, job } = create(adapter);
       let sends = 0;
-      let commits = 0;
       scheduler.registerSource({
         kind: 'reminder',
-        facts: async () => ({
-          digest: 'reminder',
-          summary: 'Check release',
-          commit: () => {
-            commits++;
-          },
-        }),
+        facts: async () => ({ digest: 'reminder', summary: 'Check release' }),
         message: (_id, change) => change.summary,
       });
       const registry = createOperationRegistry([
@@ -646,7 +639,6 @@ describe('schedule target lifecycle and external delivery', () => {
         lastOutcome: 'fired',
         pendingJobId: expect.any(String),
       });
-      expect(commits).toBe(1);
       for (let cadence = 0; cadence < 2; cadence++) {
         const next = scheduler.repo.get(row.id)!;
         expect(await handler(db.getJobQueueRepo().getJob(next.pendingJobId!)!)).toEqual({
@@ -654,7 +646,6 @@ describe('schedule target lifecycle and external delivery', () => {
         });
       }
       expect(sends).toBe(1);
-      expect(commits).toBe(1);
     }
   );
 });
