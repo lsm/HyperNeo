@@ -4,7 +4,8 @@ import {
   neoFrontInputWrites,
 } from '../../storage/repositories/neo-front-input-worker.ts';
 import { catchUpBlock } from './front-catch-up.ts';
-import { neoIntakeMessage, readNeoReply } from './intake.ts';
+import { neoIntakeMessage } from './intake.ts';
+import { readNeoReply } from './reply-facts.ts';
 import { neoLocalTimeLine } from './local-time.ts';
 import type { NeoService } from './service.ts';
 

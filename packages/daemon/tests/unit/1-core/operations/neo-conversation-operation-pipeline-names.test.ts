@@ -23,7 +23,7 @@ const operations = [
   createNeoConversationAskReadOperation(deps, deps),
   createNeoConversationImageReadOperation(deps, deps),
   createNeoDraftRecoveryOperation(deps),
-  createNeoIntakeOperation(deps, deps, deps, deps),
+  createNeoIntakeOperation(deps, deps, deps),
 ];
 
 describe('Neo conversation operations', () => {

@@ -4,7 +4,7 @@ import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { OperationCaller } from '../operations/registry.ts';
-import { readNeoReply } from './intake.ts';
+import { readNeoReply } from './reply-facts.ts';
 
 export type NeoInputReads = {
   input(

@@ -2,7 +2,7 @@ import type { UUID } from 'node:crypto';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { Session } from '@hyperneo/shared';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
-import type { NeoAsk, NeoQuestion, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoReplyTo } from '@hyperneo/shared/types/neo-ask';
 import { neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
@@ -14,7 +14,6 @@ import type { Database } from '../../storage/database.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database as SqliteDatabase } from '../../storage/sqlite-compat.ts';
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
-import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import {
   type NeoConversationAskImageRow,
   NeoConversationAskRepository,
@@ -22,6 +21,7 @@ import {
 import { neoIntakeLookupReads } from '../../storage/repositories/neo-intake-lookup-worker.ts';
 import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { toMailboxMessage } from '../mailbox/entry.ts';
+import type { NeoReply } from './reply-facts.ts';
 import {
   ContentBlockSchema,
   MessageSessionIdSchema,
@@ -308,31 +308,6 @@ export function neoRetryLocalTime(stored: SDKMessage | undefined, fresh: string)
   return null;
 }
 
-export type NeoReply = {
-  replyTo: NeoReplyTo;
-  ask: NeoAsk | null;
-  question: NeoQuestion | null;
-  owner?: string | null;
-  todo: NeoTodo | null;
-};
-
-export function readNeoReply(
-  replyTo: NeoReplyTo | undefined,
-  store: Pick<NeoMatterRepository, 'getMatter' | 'getQuestion' | 'getTodo' | 'questionOwner'>
-): NeoReply | null {
-  if (!replyTo) return null;
-  const question = replyTo.kind === 'question' ? store.getQuestion(replyTo.id) : null;
-  const todo = replyTo.kind === 'todo' ? store.getTodo(replyTo.id) : null;
-  const askId = replyTo.kind === 'ask' ? replyTo.id : (question?.askId ?? todo?.askId);
-  return {
-    replyTo,
-    question,
-    todo,
-    ask: askId ? store.getMatter(askId) : null,
-    ...(question?.sessionId !== undefined ? { owner: store.questionOwner(question) } : {}),
-  };
-}
-
 export function neoReplyFact(reply: NeoReply | null): string | null {
   if (reply?.question) return reply.question.text;
   if (reply?.todo) return reply.todo.title;
@@ -596,13 +571,8 @@ function admitNeoIntakeTarget(
 }
 
 const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
-  .input(['input', 'caller', 'db', 'repo', 'notify', 'store', 'images', 'staging'])
+  .input(['input', 'caller', 'db', 'repo', 'notify', 'images', 'staging'])
   .pipe(admitNeoIntake, ['input', 'caller'], 'result:receipt')
-  .pipe(
-    (input: IntakeInput, store: NeoMatterRepository) => readNeoReply(input.replyTo, store),
-    ['input', 'store'],
-    'reply'
-  )
   .pipe(admitNeoIntakeTarget, ['input', 'db', 'repo'], 'result:receipt')
   .pipe((db: Database) => db.getDatabase(), 'db', 'database')
   .pipe(
@@ -617,6 +587,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
     ['input', 'receipt', 'database'],
     'asks'
   )
+  .pipe((asks: { reply: NeoReply | null }) => asks.reply, 'asks', 'reply')
   .pipe(
     (
       input: IntakeInput,
@@ -674,17 +645,25 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   )
   .pipe((context: NeoPreviewReference | null) => context, 'receipt', 'previewContext')
   .pipe(
+    (input: IntakeInput, root: IntakeTarget, database: SqliteDatabase) =>
+      gatewayFor(database).call(
+        neoIntakeLookupReads,
+        'storedPrompt',
+        root.target.id,
+        input.requestId
+      ),
+    ['input', 'root', 'database'],
+    'storedPrompt'
+  )
+  .pipe(
     (
       input: IntakeInput,
       root: IntakeTarget,
       reply: NeoReply | null,
-      db: Database,
+      stored: SDKMessage | undefined,
       previewContext: NeoPreviewReference | null
-    ) => {
-      const stored = db
-        .getSDKMessageRepo()
-        .getStoredPromptsByUuid(root.target.id, input.requestId)[0];
-      return neoIntakeMessage(
+    ) =>
+      neoIntakeMessage(
         input,
         root.target.id,
         reply,
@@ -694,9 +673,8 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
         ),
         stored,
         previewContext
-      );
-    },
-    ['input', 'root', 'reply', 'db', 'previewContext'],
+      ),
+    ['input', 'root', 'reply', 'storedPrompt', 'previewContext'],
     'message'
   )
   .pipe(
@@ -731,7 +709,6 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   db: Database,
   repo: NeoRepository,
   notify: NeoIntakeNotifier,
-  store: NeoMatterRepository,
   images?: StagedImages,
   staging?: string
 ) => Promise<IntakeResult>;
@@ -742,7 +719,6 @@ export function createNeoIntakeOperation(
   db: Database,
   repo: NeoRepository,
   notify: NeoIntakeNotifier = noNotification,
-  store: NeoMatterRepository = new NeoMatterRepository(db.getDatabase()),
   images?: StagedImages,
   staging?: string
 ) {
@@ -752,6 +728,6 @@ export function createNeoIntakeOperation(
     inputSchema: Input,
     resultSchema: Result,
     policy: { safetyClass: 'human_only' },
-    execute: (input, caller) => runIntake(input, caller, db, repo, notify, store, images, staging),
+    execute: (input, caller) => runIntake(input, caller, db, repo, notify, images, staging),
   });
 }

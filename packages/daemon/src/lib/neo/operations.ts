@@ -13,7 +13,7 @@ import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
 import { neoSessionTrackRootRead } from '../../storage/repositories/neo-session-track-write.ts';
 import { createNeoCardSearchOperation } from './card-search-operation.ts';
-import { readNeoReply } from './intake.ts';
+import { readNeoReply } from './reply-facts.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './message-status.ts';
@@ -1026,7 +1026,6 @@ export function createNeoOperations(
       service.db,
       service.repo,
       () => service.notifyChanged(),
-      service.todos,
       stagedImages,
       stagedDirectory
     ),

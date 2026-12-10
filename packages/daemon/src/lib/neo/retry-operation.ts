@@ -82,8 +82,7 @@ const retry = (superpipe({})('neo.message.retry') as PipelineAPI)
         caller,
         service.db,
         service.repo,
-        () => service.notifyChanged(),
-        service.todos
+        () => service.notifyChanged()
       );
       if (!receipt.ok) return { accepted: false as const, reason: receipt.reason };
       if (!receipt.created) return { accepted: false as const, reason: 'already_retried' };
