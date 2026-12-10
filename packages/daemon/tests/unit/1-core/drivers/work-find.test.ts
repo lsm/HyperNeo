@@ -465,6 +465,42 @@ describe('hyperneo adapter against the sessions table', () => {
 });
 
 describe('work.find operation', () => {
+  test('an id lookup finds a chat behind the newest ones of its folder', async () => {
+    const at = '2026-10-04T10:00:00.000Z';
+    const place = { folder: '/app', openCount: 25, archivedCount: 0, known: 0, lastActiveAt: at };
+    const sessions = Array.from({ length: 25 }, (_, index) => ({
+      id: `chat-${index}`,
+      title: `chat ${index}`,
+      status: 'active',
+      folder: '/app',
+      processing: null,
+      lastActiveAt: at,
+    }));
+    const ops = createOperationRegistry([
+      createFindWorkOperation({
+        adapters: () => [
+          {
+            id: 'hyperneo',
+            capabilities: ['find'],
+            find: (query) =>
+              buildHyperneoGroups([place], sessions, query, { machine: 'laptop' }, new Map()),
+          },
+        ],
+        remote: { list: () => [], invoke: async () => ({}) },
+      }),
+    ]);
+    const outcome = await invokeOperation(
+      ops,
+      'work.find',
+      { id: 'chat-24', localOnly: true },
+      { source: 'rpc' }
+    );
+    expect(outcome).toMatchObject({
+      kind: 'completed',
+      value: { places: [{ work: [{ ref: { adapter: 'hyperneo', id: 'chat-24' } }] }] },
+    });
+  });
+
   test.each([
     { id: 'claude-code-7', idPrefix: 'ignored' },
     { adapters: ['claude-code'], idPrefix: 'claude-code' },
