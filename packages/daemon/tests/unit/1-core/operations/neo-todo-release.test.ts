@@ -581,6 +581,30 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test.each(['unsupported', 'busy'])(
+    'retries a worker refused as %s less and less often, down to every ten minutes',
+    async (reason) => {
+      const h = setup();
+      const now = Date.now();
+      const clock = spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        await h.finishTodo(h.add(started));
+        h.setArchive(() => ({ ok: false, reason }));
+        const tries: number[] = [];
+        for (let second = 0; second <= 3600; second += 10) {
+          clock.mockReturnValue(now + second * 1000);
+          const before = h.archived.length;
+          await h.refresh();
+          if (h.archived.length > before) tries.push(second);
+        }
+        expect(tries).toEqual([0, 10, 20, 40, 80, 160, 320, 640, 1240, 1840, 2440, 3040]);
+      } finally {
+        clock.mockRestore();
+        h.db.close();
+      }
+    }
+  );
+
   test('waits ten minutes before retrying an archive that was not delivered', async () => {
     const h = setup();
     const now = Date.now();
