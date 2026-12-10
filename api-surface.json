@@ -1026,6 +1026,11 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "undelivered": {
+                    "const": true,
+                    "description": "An earlier event reported this message as queued. It has left the queue without a confirmed delivery.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -70517,6 +70522,11 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "undelivered": {
+                      "const": true,
+                      "description": "An earlier event reported this message as queued. It has left the queue without a confirmed delivery.",
+                      "type": "boolean"
                     }
                   },
                   "required": [

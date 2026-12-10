@@ -2,6 +2,7 @@ import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker
 import { runMigration584 } from './m584-worker-checkout.ts';
 import { runMigration580 } from './m580-neo-matter-proposals.ts';
 import { runMigration581 } from './m581-neo-matter-read-indexes.ts';
+import { runMigration582 } from './m582-neo-todo-session-worker-index.ts';
 import { runMigration579 } from './m579-neo-session-message-sender-recipient.ts';
 import { runMigration577 } from './m577-work-turn-usage.ts';
 import { runMigration578 } from './m578-activity-marks.ts';
@@ -1199,6 +1200,7 @@ export function runMigrations(
   run(migrationMarkerKey(579), () => runMigration579(db));
   run(migrationMarkerKey(580), () => runMigration580(db));
   run(migrationMarkerKey(581), () => runMigration581(db));
+  run(migrationMarkerKey(582), () => runMigration582(db));
   run(migrationMarkerKey(584), () => runMigration584(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 

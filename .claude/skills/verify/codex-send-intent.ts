@@ -76,8 +76,7 @@ let startError = false;
 let serverStartError = false;
 let queueFault = '';
 let collide = false;
-let reverseCollision = false;
-const collisionRequests: { request: { id: unknown; params: { clientUserMessageId: string; input: { text: string }[] } }; reply: (result: unknown) => void }[] = [];
+const collisionRequests: { request: { id: unknown; params: { clientUserMessageId: string; input: { text: string }[] } } }[] = [];
 const collisions: unknown[] = [];
 const calls: unknown[] = [];
 const logs: unknown[] = [];
@@ -142,17 +141,16 @@ server.on('connection', (socket) => socket.on('message', (bytes) => {
     return;
   }
   if (request.method === 'thread/queue/add' && collide) {
-    collisionRequests.push({ request, reply: result => socket.send(JSON.stringify({ id: request.id, result })) });
-    if (collisionRequests.length === 2) {
-      if (reverseCollision) collisionRequests.reverse();
+    collisionRequests.push({ request });
+    if (collisionRequests.length === 1) {
       const first = collisionRequests[0].request.params, timestamp = new Date().toISOString();
       appendFileSync(rollout, [
         { type: 'response_item', timestamp, payload: { type: 'message', role: 'user', id: first.clientUserMessageId, content: [{ type: 'input_text', text: first.input[0].text }] } },
         { type: 'response_item', timestamp, payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'First concurrent reply only.' }] } },
         { type: 'event_msg', timestamp, payload: { type: 'task_complete', last_agent_message: 'First concurrent reply only.' } },
       ].map(entry => JSON.stringify(entry)).join('\n') + '\n');
-      collisionRequests.forEach((entry, index) => entry.reply({ queuedSubmission: { id: `collision-${index}` } }));
     }
+    socket.send(JSON.stringify({ id: request.id, result: { queuedSubmission: { id: `collision-${collisionRequests.length - 1}` } } }));
     return;
   }
   if (request.method === 'thread/queue/add' && queueFault) {
@@ -169,6 +167,8 @@ server.on('connection', (socket) => socket.on('message', (bytes) => {
   if (request.method === 'thread/queue/add') pendingText = request.params.input[0].text;
   const result = request.method === 'thread/resume' ? { thread: { id: 'synthetic', status: { type: 'idle' }, turns: [] } }
     : request.method === 'thread/turns/list' ? { data: active ? [{ id: 'server-active', status: 'inProgress' }] : [{ id: 'completed-turn', status: 'completed' }] }
+    : request.method === 'thread/queue/list' ? { data: [] }
+    : request.method === 'thread/queue/delete' ? { deleted: false }
     : request.method === 'turn/start' ? { turn: { id: 'server-started', status: 'inProgress', items: [] } }
     : request.method === 'turn/steer' ? { turnId: 'server-active' } : request.method==='thread/unsubscribe' ? {status:'unsubscribed'} : { queuedSubmission: { id: 'synthetic-queue' } };
   socket.send(JSON.stringify({ id: request.id, ...(resumeError && request.method === 'thread/resume' ? { error: { code: -32600, message: resumeError } } : !loaded && request.method === 'turn/start' ? { error: { code: -32600, message: 'thread not found: synthetic' } } : serverStartError && request.method === 'turn/start' ? { error: { message: 'start unavailable' } } : uncertain && request.method === 'turn/steer' ? { error: { message: 'connection closed' } } : { result }) }));
@@ -270,14 +270,14 @@ try {
     assert(!calls.slice(before).some(call => (call as { server?: string }).server === 'thread/queue/add'));
   }
   failedStep = ''; loaded = true;
-  for (const { identical, reverse } of [false, true].flatMap(identical => [false, true].map(reverse => ({ identical, reverse })))) {
-    collide = true; reverseCollision = reverse; collisionRequests.length = 0;
+  for (const identical of [false, true]) {
+    collide = true; collisionRequests.length = 0;
     const prefix = 'same prefix '.repeat(20), firstText = `${prefix} first`;
     const secondText = `${prefix} ${identical ? 'first' : 'second'}`;
     const results = await Promise.all([send(undefined, false, false, undefined, firstText), send(undefined, false, false, undefined, secondText)]);
     const first = results.find(result => result.value?.queuedSubmissionId === 'collision-0');
     const second = results.find(result => result.value?.queuedSubmissionId === 'collision-1');
-    collisions.push({ identical, reverse, first, second });
+    collisions.push({ identical, first, second });
     const receipt = { executionId: 'synthetic', inputId: collisionRequests[0].request.params.clientUserMessageId };
     assert.deepEqual(first.value, { delivered: true, queuedSubmissionId: 'collision-0', receipt });
     assert.deepEqual(second.value, { delivered: false, queuedSubmissionId: 'collision-1' }, 'The unconsumed submission must not borrow another input receipt');

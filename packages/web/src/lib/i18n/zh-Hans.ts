@@ -467,6 +467,11 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.planSignoffManual': '签字，然后合并设计的拉取请求。合并后各步骤开始。{steps}',
   'question.planSignoffManualDesign': '签字，然后合并设计的拉取请求。之后没有实现步骤。{steps}',
   'question.planSign': '签字',
+  'question.mergeSignoff':
+    '合并 {url} 吗？\n- 提交 {head} 的必需检查已通过（{checks} 项）。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。',
+  'question.mergeSignoffReviewed':
+    '合并 {url} 吗？\n- 提交 {head} 的必需检查已通过（{checks} 项）。\n- 评审已批准，讨论都已解决。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。',
+  'question.mergePress': '合并',
   'question.ruleChange': '修改你的常设规则？{changes}',
   'question.ruleApply': '应用这些规则修改',
   'question.ruleKeep': '保留当前规则',

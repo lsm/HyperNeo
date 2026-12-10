@@ -6,7 +6,7 @@ export function installTurnVectorWait(run: string, waitMs: number, thread: strin
   let first = true;
   Database.prototype.prepare = function (sql, options) {
     const statement = prepare.call(this, sql, options);
-    if (mode === 'read' ? !sql.startsWith('SELECT MIN(content_id) AS low, MAX(content_id) AS high') : !sql.trimStart().startsWith('INSERT INTO message_search_vectors')) return statement;
+    if (mode === 'read' ? !sql.startsWith('SELECT (SELECT MIN(content_id)') : !sql.trimStart().startsWith('INSERT INTO message_search_vectors')) return statement;
     return new Proxy(statement, {
       get(target, property) {
         const value = Reflect.get(target, property, target);

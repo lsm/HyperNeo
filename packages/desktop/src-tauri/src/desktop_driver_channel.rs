@@ -98,7 +98,7 @@ impl Channel {
         .await
         .unwrap_or_else(|_| Err("Driver startup timed out".into()));
         let ready = ready.and_then(|ready| {
-            if ready["metadata"]["driver_version"] == "0.67.0" {
+            if ready["metadata"]["driver_version"] == "0.73.3" {
                 Ok(())
             } else {
                 Err("Driver version validation failed".into())

@@ -17,12 +17,13 @@ function embeddedRange(
   model: string,
   dimensions: number
 ): { low: number | null; high: number | null } {
+  const embedded = 'FROM message_search_vectors WHERE model = ? AND dimensions = ?';
   return db
     .prepare(
-      `SELECT MIN(content_id) AS low, MAX(content_id) AS high FROM message_search_vectors
-        WHERE model = ? AND dimensions = ?`
+      `SELECT (SELECT MIN(content_id) ${embedded}) AS low,
+              (SELECT MAX(content_id) ${embedded}) AS high`
     )
-    .get(model, dimensions) as { low: number | null; high: number | null };
+    .get(model, dimensions, model, dimensions) as { low: number | null; high: number | null };
 }
 
 export function readPendingTurns(

@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, symlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { WorkerAgentMemoryEmbedder } from '../../../packages/daemon/src/storage/repositories/agent-memory-worker-embedder.ts';
@@ -59,7 +60,7 @@ try {
   const digest = () => createHash('sha256').update(JSON.stringify(db.prepare('SELECT * FROM message_search_content ORDER BY id').all())).update(JSON.stringify(db.prepare('SELECT * FROM message_search_vectors WHERE content_id=?').get(rows[2].id))).digest('hex');
   evidence.before = digest();
   const url = `ws://127.0.0.1:${app.server.port}/ws`;
-  probe = spawn(process.execPath, ['-e', `const ws=new WebSocket(${JSON.stringify(url)});let stop=false,id=0,at=0;const samples=[];const send=()=>{if(stop){console.log(JSON.stringify({samples}));ws.close();return;}at=performance.now();ws.send(JSON.stringify({id:String(++id),type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)!==String(id))return;if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);};process.stdin.on('data',()=>{stop=true;});setTimeout(()=>process.exit(2),30000).unref();`], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  probe = spawn(process.execPath, ['-e', `const ws=new WebSocket(${JSON.stringify(url)},{headers:{authorization:'Bearer '+process.env.PROBE_CREDENTIAL}});let stop=false,id=0,at=0;const samples=[];const send=()=>{if(stop){console.log(JSON.stringify({samples}));ws.close();return;}at=performance.now();ws.send(JSON.stringify({id:String(++id),type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)!==String(id))return;if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);};process.stdin.on('data',()=>{stop=true;});setTimeout(()=>process.exit(2),30000).unref();`], { env: { ...process.env, PROBE_CREDENTIAL: readLocalCredential(join(run, 'data/local-rpc.credential')) }, stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '', errors = '';
   probe.stdout!.on('data', data => { output += String(data); });
   probe.stderr!.on('data', data => { errors += String(data); });

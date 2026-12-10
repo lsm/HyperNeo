@@ -5,6 +5,9 @@ import {
   todoQueries,
 } from '../../../../../../.claude/skills/verify/todo-query-plans.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker.ts';
+import { readCatchUpWorkers } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
+import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { runMigration456 } from '../../../../src/storage/schema/m456-neo-todo-query-indexes.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -66,6 +69,53 @@ describe('Neo todo query plans at observed row counts', () => {
       const [open, children] = statements;
       expect(todoPlan(db, open!, []).join()).toContain('idx_neo_matters_open');
       expect(todoPlan(db, children!, ['["a0"]']).join()).toContain('idx_neo_matters_parent');
+    } finally {
+      db.close();
+    }
+  });
+
+  const none = undefined as never;
+  test.each([
+    [
+      'reusableWorkers',
+      (db: never) =>
+        workStartedSessionReads.run(
+          db,
+          { method: 'reusableWorkers', args: ['hyperneo', 't', 'neo'] },
+          none
+        ),
+    ],
+    [
+      'slotWorkers',
+      (db: never) =>
+        workStartedSessionReads.run(db, { method: 'slotWorkers', args: ['hyperneo'] }, none),
+    ],
+    ['owners', (db: never) => workCleanupReads.run(db, { method: 'owners', args: [] }, none)],
+    ['catchUpWorkers', (db: never) => readCatchUpWorkers.run(db, 0, none)],
+  ])('%s never reads a whole list again for each worker', (_, read) => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const statements: string[] = [];
+      read({ prepare: (sql: string) => (statements.push(sql), db.prepare(sql)) } as never);
+      expect(statements.length).toBeGreaterThan(0);
+      for (const sql of statements) {
+        const rows = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as {
+          id: number;
+          parent: number;
+          detail: string;
+        }[];
+        const repeated = new Set<number>();
+        for (const row of rows)
+          if (row.detail.startsWith('CORRELATED') || repeated.has(row.parent)) repeated.add(row.id);
+        expect(
+          rows.filter((row) => repeated.has(row.id) && /^SCAN (?!request)/.test(row.detail))
+        ).toEqual([]);
+        expect(rows.filter((row) => row.detail === 'MATERIALIZE eligible')).toHaveLength(
+          sql.includes('eligible') ? 1 : 0
+        );
+      }
     } finally {
       db.close();
     }

@@ -56,6 +56,27 @@ describe('neoQuestionText', () => {
     expect(neoQuestionOption({ options: ['Ship'] }, 'Ship')).toBe('Ship');
   });
 
+  it('renders the merge sign-off card in each language', () => {
+    const params = { url: 'https://github.com/o/r/pull/7', head: 'aaaaaaaaaaaa', checks: '3' };
+    const card = {
+      text: 'stored text',
+      textCodes: [{ code: 'question.mergeSignoffReviewed', params }],
+      options: ['Merge'],
+      optionCodes: [{ code: 'question.mergePress', params: {} }],
+    };
+    expect(neoQuestionText(card)).toBe(
+      'Merge https://github.com/o/r/pull/7?\n- Required checks pass on head aaaaaaaaaaaa (3).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.'
+    );
+    expect(neoQuestionOption(card, 'Merge')).toBe('Merge');
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(card)).toBe(
+      '合并 https://github.com/o/r/pull/7 吗？\n- 提交 aaaaaaaaaaaa 的必需检查已通过（3 项）。\n- 评审已批准，讨论都已解决。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。'
+    );
+    expect(neoQuestionOption(card, 'Merge')).toBe('合并');
+    const plain = { ...card, textCodes: [{ code: 'question.mergeSignoff', params }] };
+    expect(neoQuestionText(plain)).not.toContain('评审');
+  });
+
   it('renders a setting card in each language whichever language it was stored in', () => {
     const setting = (en: string, zh: string) => ({ code: 'question.setting', params: { en, zh } });
     const en = 'Apply these settings?\n\n- Set “Merge policy” to “Human approval”.';

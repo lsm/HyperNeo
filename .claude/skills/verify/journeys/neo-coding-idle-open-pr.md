@@ -13,7 +13,10 @@ The helper seeds started todos with pull requests and ledger states and runs
 the real pack sweep twice at each time with a controlled clock. Observe
 `neo-coding-idle-open-pr.json` and the `neo_notes` and `mailbox` queues:
 
-- Review and running CI stay quiet after four hours, even with a spent reminder budget.
+- A running review stays quiet. Half an hour after the review bot reports a timeout on the
+  head, a stuck step names the pull request and quotes the bot. It repeats until a
+  verdict arrives.
+- Running CI stays quiet after four hours, even with a spent reminder budget.
 - A pull request that starts failing CI produces one digest entry.
 - A running worker produces no idle digest entries.
 - A merged pull request leaves the idle worker available for Neo's next step.

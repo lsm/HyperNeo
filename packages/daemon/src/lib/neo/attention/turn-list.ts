@@ -3,6 +3,7 @@ import type { NeoStepOwner, NeoStepReason } from './owner.ts';
 
 export type NeoTurnEntry = Pick<NeoTodo, 'id' | 'title'> & {
   since: number;
+  detail?: string;
 } & (
     | { reason: NeoStepReason }
     | { reason: 'ask_finished' | 'follow_up_missing'; askId: string }
@@ -32,12 +33,16 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   worker: 'its worker failed or needs the human',
   check: 'its pack judged the check blocked',
   idle_worker: 'its worker is idle and nothing is pending',
+  pack_stuck: 'what it waits on has stopped moving',
   wait_failed: 'its wait condition failed',
   wait_review: 'its wait is due for review',
   ask_finished: 'all todos are finished',
   follow_up_missing: 'it has no follow-up todo',
   message_unanswered: 'you acknowledged it but it still needs an answer or a next step',
 };
+
+export const neoTurnReason = ({ reason, detail }: Pick<NeoTurnEntry, 'reason' | 'detail'>) =>
+  detail ? `${NEO_TURN_REASONS[reason]}: ${detail}` : NEO_TURN_REASONS[reason];
 
 export const neoTurnWakeEntries = (list: readonly NeoTurnEntry[]) =>
   list.filter(({ reason }) => reason !== 'plan_check_failed' && reason !== 'plan_check_silent');
@@ -51,9 +56,9 @@ export function neoTurnList(
   return steps
     .flatMap((step): NeoTurnEntry[] => {
       const next = owners.get(step.id);
-      return next?.owner === 'neo'
-        ? [{ id: step.id, title: step.title, reason: next.reason, since: next.since }]
-        : [];
+      if (next?.owner !== 'neo') return [];
+      const { owner: _owner, ...entry } = next;
+      return [{ id: step.id, title: step.title, ...entry }];
     })
     .concat(otherEntries)
     .sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));
@@ -77,7 +82,7 @@ export function renderNeoTurnEntry(item: NeoTurnEntry): string {
       : item.reason === 'follow_up_missing'
         ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
         : '';
-  return `${label} "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}${action}`;
+  return `${label} "${item.title}" (${item.id}): ${neoTurnReason(item)}${action}`;
 }
 
 export function planNeoTurnEscalation(
