@@ -156,53 +156,6 @@ try {
   const slotWorkerPid = stop(fillers[0]);
   const lastSlot = await follow(next);
   stop(fillers[1]);
-  writeFileSync(faultPath, 'compacted-replacement-stopped');
-  const replacementStopped = await follow(running);
-  writeFileSync(faultPath, 'compacted-split-reply');
-  const checked = await follow(running);
-  console.log(JSON.stringify({ cap, opened, lastSlot, replacementStopped, checked }));
-  assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
-  assert.equal(lastSlot.link, 'https://claude.ai/code/session_SyntheticNativeB1');
-  assert.equal(replacementStopped.link, `https://claude.ai/code/${bridge}`);
-  assert.equal(checked.link, `https://claude.ai/code/${bridge}`);
-  const events: { kind: string; helper?: string; target?: string; text?: string; id?: string }[] = readFileSync(
-    join(evidence, 'native-events.jsonl'),
-    'utf8'
-  )
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line));
-  assert.deepEqual(
-    events.filter(({ kind }) => kind === 'archive').map(({ target }) => target),
-    [released]
-  );
-  assert.deepEqual(
-    events.filter(({ kind }) => kind === 'rebriefed').map((event) => event.helper),
-    [helper, helper, helper, helper, helper]
-  );
-  assert.equal(
-    events.filter(
-      ({ kind, text }) => kind === 'relay' && text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
-    ).length,
-    5
-  );
-  assert.deepEqual(
-    events.filter(({ kind, target }) => kind === 'rc-request' && target === running).map(({ target }) => target),
-    [running]
-  );
-  assert.deepEqual(
-    events
-      .filter(({ kind, target }) => kind === 'rc-read' && target === running)
-      .map(({ target }) => target),
-    [running, running, running]
-  );
-  const seeded = [helper, running, released, stopped, next, ...fillers];
-  assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 1);
-  assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
-  console.log(
-    'Follow links: 4. Re-brief acknowledgements: 5. Released workers archived: 1. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0.'
-  );
-
   const slotWorker = fillers[0];
   const desktop: { id: string; pid: number; remoteActive?: boolean }[] = JSON.parse(
     readFileSync(statePath, 'utf8')
@@ -247,9 +200,15 @@ try {
     })}\n`
   );
   const waiting = seed(crypto.randomUUID(), 'Waiting for a Desktop slot', 'stopped');
+  const eventPath = join(evidence, 'native-events.jsonl');
+  const beforeFollow = readFileSync(eventPath, 'utf8').length;
   writeFileSync(faultPath, 'wake-compacted');
   const atCapacity = await follow(waiting);
-  console.log(JSON.stringify({ atCapacity }));
+  const capacityEvents: { kind: string }[] = readFileSync(eventPath, 'utf8')
+    .slice(beforeFollow).trim().split('\n').map((line) => JSON.parse(line));
+  const replacementAttempts = capacityEvents.filter(({ kind }) => kind === 'prepare').length;
+  console.log(JSON.stringify({ atCapacity, replacementAttempts }));
+  assert.equal(replacementAttempts, 0, 'Follow started a replacement while the live helper could free a slot');
   assert.equal(atCapacity.link, 'https://claude.ai/code/session_SyntheticNativeB1');
   const slotRecord = JSON.parse(readFileSync(join(scope, `local_${slotWorker}.json`), 'utf8'));
   assert.equal(slotRecord.isArchived, true);
@@ -259,6 +218,57 @@ try {
   assert.equal(humanRecord.remoteControlUserEnabled, true);
   assert.equal(JSON.parse(readFileSync(helperPath, 'utf8')).remoteControlUserEnabled, true);
   console.log('Follow at capacity: 1. Released linked worker archived: 1. Helper link kept: 1.');
+  stop(waiting);
+  const helperRecord = JSON.parse(readFileSync(helperPath, 'utf8'));
+  delete helperRecord.remoteControlUserEnabled;
+  writeFileSync(helperPath, JSON.stringify(helperRecord));
+  writeFileSync(faultPath, 'compacted-replacement-stopped');
+  const replacementStopped = await follow(running);
+  writeFileSync(faultPath, 'compacted-split-reply');
+  const checked = await follow(running);
+  console.log(JSON.stringify({ cap, opened, lastSlot, replacementStopped, checked }));
+  assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
+  assert.equal(lastSlot.link, 'https://claude.ai/code/session_SyntheticNativeB1');
+  assert.equal(replacementStopped.link, `https://claude.ai/code/${bridge}`);
+  assert.equal(checked.link, `https://claude.ai/code/${bridge}`);
+  const events: { kind: string; helper?: string; target?: string; text?: string; id?: string }[] = readFileSync(
+    join(evidence, 'native-events.jsonl'),
+    'utf8'
+  )
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    events.filter(({ kind }) => kind === 'archive').map(({ target }) => target),
+    [released, slotWorker]
+  );
+  assert.deepEqual(
+    events.filter(({ kind }) => kind === 'rebriefed').map((event) => event.helper),
+    [helper, helper, helper, helper, helper, helper]
+  );
+  assert.equal(
+    events.filter(
+      ({ kind, text }) => kind === 'relay' && text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
+    ).length,
+    6
+  );
+  assert.deepEqual(
+    events.filter(({ kind, target }) => kind === 'rc-request' && target === running).map(({ target }) => target),
+    [running]
+  );
+  assert.deepEqual(
+    events
+      .filter(({ kind, target }) => kind === 'rc-read' && target === running)
+      .map(({ target }) => target),
+    [running, running, running]
+  );
+  const seeded = [helper, running, released, stopped, next, waiting, ...fillers];
+  assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 1);
+  assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
+  console.log(
+    'Follow links: 5. Re-brief acknowledgements: 6. Released workers archived: 2. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0.'
+  );
+
 } finally {
   socket.close();
   await app.cleanup();
