@@ -252,6 +252,31 @@ export class CodingTodoPrRepository {
     return gatewayFor(this.db).call(codingTodoPrReads, 'stuck', todoIds, now);
   }
 
+  private prsByTodo(todoIds: readonly string[]): { todoId: string; prs: NeoWorkPr[] }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT todo_id AS todoId, prs_json AS prs FROM pack_coding_todo_prs
+            WHERE todo_id IN (SELECT value FROM json_each(?))`
+        )
+        .all(JSON.stringify(todoIds)) as { todoId: string; prs: string }[]
+    ).map(({ todoId, prs }) => ({ todoId, prs: JSON.parse(prs) as NeoWorkPr[] }));
+  }
+
+  prStatusLines(todoIds: readonly string[]): Map<string, NeoStatusLine> {
+    const ledger = new CodingPrLedgerRepository(this.db);
+    return new Map(
+      this.prsByTodo(todoIds).flatMap(({ todoId, prs }) => {
+        const line = codingPrStatusLine(prs, (url) => ledger.stateOf(url));
+        return line ? [[todoId, line] as const] : [];
+      })
+    );
+  }
+
+  readPrStatusLines(todoIds: readonly string[]): Promise<Map<string, NeoStatusLine>> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'prStatusLines', todoIds);
+  }
+
   openLedger(todoIds: readonly string[]) {
     return this.trackedPrs(todoIds).flatMap(({ closedAt, ...pr }) =>
       closedAt === null ? [pr] : []
@@ -271,15 +296,8 @@ export class CodingTodoPrRepository {
     const ledger = this.db.prepare(
       'SELECT state, state_since AS since, closed_at AS closedAt, nudges, head, read_at AS readAt FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?'
     );
-    return (
-      this.db
-        .prepare(
-          `SELECT todo_id AS todoId, prs_json AS prs FROM pack_coding_todo_prs
-            WHERE todo_id IN (SELECT value FROM json_each(?))`
-        )
-        .all(JSON.stringify(todoIds)) as { todoId: string; prs: string }[]
-    ).flatMap(({ todoId, prs }) =>
-      (JSON.parse(prs) as NeoWorkPr[]).flatMap((pr) => {
+    return this.prsByTodo(todoIds).flatMap(({ todoId, prs }) =>
+      prs.flatMap((pr) => {
         const parsed = parsePrUrl(pr.url);
         const row =
           parsed?.host.toLowerCase() === (process.env.GH_HOST ?? 'github.com').toLowerCase()
@@ -504,16 +522,25 @@ function prCode(pr: NeoWorkPr, ledger?: CodingLedgerState): keyof typeof CODING_
   return PR_CODES[neoWorkPrVerdict(pr)];
 }
 
+function codingPrStatusLine(
+  prs: readonly NeoWorkPr[],
+  ledger?: CodingLedgerState
+): NeoStatusLine | null {
+  return prs.length
+    ? neoStatusLine(
+        CODING_TODO_STATUS_EN,
+        prs.map((pr) => ({ code: prCode(pr, ledger), params: { pr: prNumber(pr) } }))
+      )
+    : null;
+}
+
 export function codingTodoStatusLine(
   todo: Pick<NeoTodo, 'state' | 'report' | 'evidence'>,
   prs: readonly NeoWorkPr[],
   ledger?: CodingLedgerState
 ): NeoStatusLine | null {
-  if (prs.length)
-    return neoStatusLine(
-      CODING_TODO_STATUS_EN,
-      prs.map((pr) => ({ code: prCode(pr, ledger), params: { pr: prNumber(pr) } }))
-    );
+  const line = codingPrStatusLine(prs, ledger);
+  if (line) return line;
   return todo.state === 'done' && todo.report && !todo.evidence
     ? neoStatusLine(CODING_TODO_STATUS_EN, [{ code: 'todo.reportedNoPr', params: {} }])
     : null;
@@ -794,7 +821,6 @@ function codingCheckPrs(todo: NeoTodo, prs: readonly NeoWorkPr[]) {
 export function createCodingTodoPack(
   repo: CodingTodoPrRepository,
   readPrs: NeoWorkPrReader,
-  ledger?: CodingLedgerState,
   readRefs?: NeoRefStateReader,
   readApproval?: (url: string, persist: boolean) => Promise<NeoTodoCheckResult>,
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>
@@ -887,7 +913,15 @@ export function createCodingTodoPack(
       if (facts.incomplete) return todo.check ? { done: false, evidence: null } : null;
       return checked(todo, facts);
     },
-    statusLine: (todo) => codingTodoStatusLine(todo, repo.prs(todo.id), ledger),
+    statusLines: async (todos) => {
+      const prLines = await repo.readPrStatusLines(todos.map((todo) => todo.id));
+      return new Map(
+        todos.flatMap((todo) => {
+          const line = prLines.get(todo.id) ?? codingTodoStatusLine(todo, []);
+          return line ? [[todo.id, line] as const] : [];
+        })
+      );
+    },
     openPr: (todoId) => repo.readOpenPr(todoId),
     waiting: (todos) => repo.readWaiting(todos.map((todo) => todo.id)),
     parked: (todos) => repo.readParked(todos.map((todo) => todo.id)),
@@ -911,5 +945,5 @@ export const codingTodoPrReads = defineRepositoryOp(
   'coding.todoPrReads',
   'read',
   CodingTodoPrRepository,
-  ['waiting', 'parked', 'stuck', 'holder', 'linkedIssues', 'openLedger', 'openPr']
+  ['waiting', 'parked', 'stuck', 'holder', 'linkedIssues', 'openLedger', 'openPr', 'prStatusLines']
 );

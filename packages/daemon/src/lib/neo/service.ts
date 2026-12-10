@@ -172,7 +172,13 @@ import {
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
-import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './pack-contract.ts';
+import {
+  type NeoPack,
+  type NeoPackBrief,
+  type NeoPackRuntime,
+  type NeoTodoCheckPeer,
+  readNeoTodoStatusLines,
+} from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
@@ -2281,20 +2287,15 @@ export class NeoService {
       return null;
     });
     if (!steps) return null;
-    const packs = this.installedPacks();
-    const todos = new Map(steps.map((row) => [row.todo.id, row.todo]));
+    const statusLines = await readNeoTodoStatusLines(
+      steps.map((row) => row.todo),
+      this.installedPacks()
+    );
     return neoHumanQueue({
       questions: [...facts.cards, ...standaloneQuestions],
       todos: steps.map((row) => row.todo),
       owners: neoStepOwners(steps, facts.cards),
-      packStatus: (todoId) => {
-        const todo = todos.get(todoId);
-        return (
-          (todo &&
-            packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo)?.status) ??
-          null
-        );
-      },
+      packStatus: (todoId) => statusLines.get(todoId)?.status ?? null,
     });
   }
 
