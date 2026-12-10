@@ -1,3 +1,4 @@
+import { approveMatter } from '../../../packages/daemon/tests/unit/helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
@@ -81,8 +82,8 @@ for (const phase of ['initial', 'reopen']) {
       assert.equal(mixed.todos.length, 2);
       assert(mixed.todos.every((todo: { matterId: string }) => todo.matterId === mixed.matter.id));
       assert.deepEqual(store.listChildMatters(mixed.matter.id), []);
-      const ask = store.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
-      const repoAsk = store.openMatter({ ...ask, id: 'repository', title: 'Repository work' });
+      const ask = approveMatter(store, store.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 }));
+      const repoAsk = store.openMatter({ ...ask, id: 'repository', originMessageId: 'neo-track:repository', title: 'Repository work' });
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
       const context = store.addTodo('repository-context', repoAsk.id, { title: 'Known repository', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/root');
       const draft = { plan: false, after: [],

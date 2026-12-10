@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { todoWork } from '../../helpers/todo-work.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
@@ -74,16 +75,19 @@ describe('Neo as one session', () => {
   };
 
   const openMatter = (id: string, sessionId: string) =>
-    service.todos.openMatter({
-      id,
-      projectId: 'web',
-      sessionId,
-      originMessageId: null,
-      title: id,
-      sourcePlan: null,
-      request: id,
-      createdAt: 1,
-    });
+    approveMatter(
+      service.todos,
+      service.todos.openMatter({
+        id,
+        projectId: 'web',
+        sessionId,
+        originMessageId: null,
+        title: id,
+        sourcePlan: null,
+        request: id,
+        createdAt: 1,
+      })
+    );
   const owners = (table: string, column: string) =>
     Object.fromEntries(
       (

@@ -86,7 +86,11 @@ import {
 } from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
-import { type NeoTodoPlacementWrite, placeNeoTodo } from './neo-todo-placement.ts';
+import {
+  decideNeoTodoPlacement,
+  type NeoTodoPlacementWrite,
+  placeNeoTodo,
+} from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
@@ -445,6 +449,10 @@ export class NeoMatterRepository {
 
   placeTodo(write: NeoTodoPlacementWrite, packs: Parameters<typeof placeNeoTodo>[3], now: number) {
     return placeNeoTodo(this.db, this, write, packs, now);
+  }
+
+  planTodoPlacement(request: NeoTodoPlacementWrite['request'], now: number) {
+    return decideNeoTodoPlacement(this.db, this, request, neoTodoPolicies(this.db), now);
   }
 
   async writerAddPacks(): Promise<readonly string[]> {
@@ -2138,6 +2146,7 @@ export const neoTodoReads = defineRepositoryOp(
     'planContext',
     'doneTodoFacts',
     'matterFacts',
+    'planTodoPlacement',
     'listCheckable',
     'listLiveBreakdowns',
     'listAwaitingNeoDecision',

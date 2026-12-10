@@ -30,7 +30,7 @@ const legacy:NeoTodoStorageBoundary={insert:(commit,[id,askId,draft,now])=>commi
 const old=new NeoAskTodoRepository(seed,undefined,undefined,undefined,undefined,legacy);
 const draft={title:'Historical',doneWhen:'Observed',check:null,named:null,instruction:null};
 for(const [id,peers] of [['historical-zero',0],['historical-many',4]] as const){
- old.openMatter({id,title:id,sourcePlan: null, request:'Keep historical association',sessionId:root,projectId:null,originMessageId:null,createdAt:1});seed.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history',id);
+ old.openMatter({id,title:id,sourcePlan: null, request:'Keep historical association',sessionId:root,projectId:null,originMessageId:`neo-track:${id}`,createdAt:1});seed.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history',id);
  old.addTodo(id,id,draft,1);
  for(let n=0;n<peers;n++){old.addTodo(`${id}-${n}`,id,draft,1);seed.prepare('UPDATE neo_todos SET repo=? WHERE id=?').run(`github.com/synthetic/peer-${n}`,`${id}-${n}`);}
 }
@@ -68,7 +68,7 @@ async function phase(reopen:boolean){
   result.backfillBeforeFirstRead=true;result.legacyTodoColumnDropped=true;
   await app.db.createSession({id:root,title:'Synthetic repository activation',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
-  store.openMatter({id:'work',title:'Multi-repository work',sourcePlan: null, request:'Keep canonical facts',sessionId:root,projectId:null,originMessageId:null,createdAt:2});
+  store.openMatter({id:'work',title:'Multi-repository work',sourcePlan: null, request:'Keep canonical facts',sessionId:root,projectId:null,originMessageId:'neo-track:work',createdAt:2});
   const mcp=createOperationMcpHandler(app.sessionManager.getOperationRegistry(),()=>({sessionId:root,role:'neo'}));
   const input=(title:string,repo?:string)=>({ plan: false, after: [],askId:'work',title,check:{pack:'core',kind:'evidence',params:{}},...(repo?{named:{repository:repo}}:{})});
   const call=async(name:string,input:unknown)=>{const reply=await mcp({name,input});assert(!reply.isError,JSON.stringify(reply));const receipt=JSON.parse(reply.content[0].text);assert(receipt.ok,JSON.stringify(receipt));return receipt;};

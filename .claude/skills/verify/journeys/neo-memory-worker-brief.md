@@ -13,8 +13,9 @@ done
 exit "$status"
 ```
 
-Each run opens Neo and adds a todo over the daemon RPC. It seeds saved memories
-and a synthetic human request naming the worker's folder. The Copilot CLI fixture
+Each run opens Neo, seeds an unstarted todo, saved memories and a synthetic human
+request naming the worker's folder, then assigns the worker with `neo.todo.edit`
+over the daemon RPC. The Copilot CLI fixture
 captures the worker's first `session.send` request in the output directory. The
 daemon and fixture start without a provider key.
 

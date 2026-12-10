@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { stepCardDraft } from '../../helpers/step-card.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
@@ -506,21 +507,36 @@ describe('cancelled prerequisites', () => {
         matter: { id: string; sessionId: string };
       };
       const child = (id: string) =>
-        store.openMatter({
-          id,
-          parentId: root.matter.id,
-          projectId: null,
-          sessionId: root.matter.sessionId,
-          originMessageId: null,
-          title: id,
-          sourcePlan: null,
-          request: 'Filed work',
-          createdAt: Date.now(),
-        });
+        approveMatter(
+          store,
+          store.openMatter({
+            id,
+            parentId: root.matter.id,
+            projectId: null,
+            sessionId: root.matter.sessionId,
+            originMessageId: null,
+            title: id,
+            sourcePlan: null,
+            request: 'Filed work',
+            createdAt: Date.now(),
+          })
+        );
       child('first');
       const second = child('second');
       const a = (await invoke('neo.todo.add', { askId: 'first', ...step('A', []) })).todo;
-      const f = (await invoke('neo.todo.add', { askId: 'second', ...step('F', [a.id]) })).todo;
+      const f = store.addTodo(
+        'F',
+        'second',
+        {
+          title: 'F',
+          doneWhen: 'Finished',
+          check: null,
+          named: null,
+          instruction: null,
+          dependsOn: [a.id],
+        },
+        Date.now()
+      );
       await invoke('neo.todo.remove', { todoId: a.id, reason: 'Cancelled by the human.' });
       expect(store.gateQuestions(second)).toEqual([]);
       expect(store.getTodo(f.id)).toMatchObject({ state: 'todo', dependsOn: [a.id] });

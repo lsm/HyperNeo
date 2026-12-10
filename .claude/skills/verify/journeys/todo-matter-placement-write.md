@@ -17,5 +17,5 @@ writer worker. Require all of these on the public `neo.matter.read` cards:
 - The refused follower, placed again, joins that matter. No third matter opens.
 
 `todo-placement-write.test.ts` covers the same races on the fallback route.
-The public add and propose callers do not pass a placement yet, so repeat these
-races through them in the activation slice. There is no browser or provider turn.
+`todo-matter-placement-wire.md` repeats the settle race through the public add and
+propose callers. There is no browser or provider turn.

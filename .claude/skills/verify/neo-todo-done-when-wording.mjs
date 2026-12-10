@@ -25,24 +25,15 @@ assert(opened.ok);
 const ask = crypto.randomUUID();
 sql(`INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic wording','Synthetic verification only','open',${now},${now});`);
 
+const todoId = crypto.randomUUID();
+const check = { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/example/project/pull/42'] } };
+sql(`INSERT INTO neo_todos(id,matter_id,position,title,done_when,check_json,instruction,state,created_at,updated_at) VALUES(${quote(todoId)},${quote(ask)},0,'Reword the gauge','Pull request merged',${quote(JSON.stringify(check))},'Observe the synthetic pull request.','todo',${now},${now});`);
+
 const evidence = {};
-const added = rpc('neo.todo.add', { plan: false, after: [],
-  askId: ask,
-  title: 'Reword the gauge',
-  instruction: 'Observe the synthetic pull request.',
-  named: { workKind: 'general' },
-  estimate: { steps: 1, by: 'neo' },
-  check: {
-    pack: 'coding',
-    kind: 'pr_merged',
-    params: { urls: ['https://github.com/example/project/pull/42'] },
-  },
-});
-assert.equal(added.ok, true, JSON.stringify(added));
-const edited = rpc('neo.todo.edit', { todoId: added.todo.id, doneWhen: 'gauge level reads 6' });
+const edited = rpc('neo.todo.edit', { todoId: todoId, doneWhen: 'gauge level reads 6' });
 assert.equal(edited.ok, true, JSON.stringify(edited));
 assert.equal(edited.todo.doneWhen, 'gauge level reads 6');
-evidence.reworded = { todoId: added.todo.id, doneWhen: edited.todo.doneWhen };
+evidence.reworded = { todoId: todoId, doneWhen: edited.todo.doneWhen };
 
 mkdirSync(`${run}/evidence`, { recursive: true });
 writeFileSync(`${run}/evidence/neo-todo-done-when-wording.json`, JSON.stringify(evidence, null, 1));

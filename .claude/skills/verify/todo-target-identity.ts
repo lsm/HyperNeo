@@ -28,7 +28,7 @@ try {
   for (const id of [sender, worker]) db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?, 'Synthetic worker', ?, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z', 'active', 'worker', '{}', '{}')").run(id, join(run, 'work'));
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
+  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic-ask', title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: sender, role: 'neo' }));
   const gateReply = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } }) });
   const gate = JSON.parse(gateReply.content[0].text).todo.id as string;
@@ -108,7 +108,7 @@ try {
   assert.equal(reopened.ok, true, JSON.stringify(reopened));
   assert.equal(reopened.matter.id, opened.matter.id);
   assert.deepEqual(todos.listTodos(opened.matter.id), beforeReopen);
-  todos.openMatter({ id: 'settled-parent-child', parentId: opened.matter.id, projectId: null, sessionId: sender, originMessageId: null, title: 'Child', sourcePlan: null, request: 'Filed work', createdAt: 1 });
+  todos.openMatter({ id: 'settled-parent-child', parentId: opened.matter.id, projectId: null, sessionId: sender, originMessageId: 'neo-track:settled-parent-child', title: 'Child', sourcePlan: null, request: 'Filed work', createdAt: 1 });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'settled-parent-child');
   assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('settled-parent-child') as { repo: string }).repo, 'github.com/synthetic/child');
   todos.settleMatter(opened.matter, 'done', 'Synthetic result complete', Date.now());
