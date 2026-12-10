@@ -346,7 +346,8 @@ export const workCleanupReads = defineRepositoryOp(
     'workerFolders',
     'reclaimedProjects',
     'gone',
-  ]
+  ],
+  ['owners', 'liveBindings', 'evidence', 'referenced', 'workerFolders', 'reclaimedProjects', 'gone']
 );
 
 export const workCleanupWrites = defineRepositoryOp(

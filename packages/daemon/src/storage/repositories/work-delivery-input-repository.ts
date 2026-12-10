@@ -207,6 +207,7 @@ export class WorkDeliveryInputRepository {
 export const readCatchUpWorkers = defineDbOp({
   name: 'work.deliveryInput.catchUpWorkers',
   mode: 'read',
+  background: () => true,
   run: (db: Database, finishedSince: number) =>
     new WorkDeliveryInputRepository(db).catchUpWorkerRefs(finishedSince),
 });

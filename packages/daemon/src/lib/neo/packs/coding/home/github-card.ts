@@ -1,10 +1,9 @@
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
-import type { NeoSystemCards } from '../../../pack-contract.ts';
 import type { NeoQuestionDraft } from '../../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { applyOrKeepCard } from '../../../human-card.ts';
 import { neoStatusLine } from '../../../status-codes.ts';
 
-const CODING_HOME_REPOSITORY = 'coding-home-repository';
+export const CODING_HOME_REPOSITORY = 'coding-home-repository';
 const CREATE = 'Create private repo';
 const KEEP = 'Keep local';
 
@@ -25,7 +24,7 @@ export const homeRepositoryCard = (repository: string): NeoQuestionDraft => ({
   subject: { params: { repository } },
 });
 
-function homeRepositoryCodes({
+export function homeRepositoryCodes({
   subject,
   text,
   options,
@@ -43,7 +42,3 @@ function homeRepositoryCodes({
       : {}),
   };
 }
-
-export const codingSystemCards: NeoSystemCards = {
-  [CODING_HOME_REPOSITORY]: { codes: homeRepositoryCodes },
-};
