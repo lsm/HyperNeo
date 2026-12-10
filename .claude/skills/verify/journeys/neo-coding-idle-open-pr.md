@@ -19,6 +19,8 @@ the real pack sweep twice at each time with a controlled clock. Observe
 - Running CI stays quiet after four hours, even with a spent reminder budget.
 - A pull request that starts failing CI produces one digest entry.
 - A running worker produces no idle digest entries.
+- A todo that waits for its own pull request to merge still reaches Neo: one hour after
+  that pull request went into conflict, and 24 hours after the last push to a draft.
 - A merged pull request leaves the idle worker available for Neo's next step.
 
 The proof covers queued notices. It seeds GitHub observations and leaves

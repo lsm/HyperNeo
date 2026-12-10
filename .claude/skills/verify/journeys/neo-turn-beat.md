@@ -11,7 +11,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 
 The helper seeds ten steps with no instruction or worker on a synthetic Neo
 session and runs the real sweep (`NeoService.sweepPacks`) twice at each time,
-with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
+with a controlled clock. Second reminders go to a clone of Neo; the helper ends
+each clone after the sweep. Observe `neo-turn-beat.json` and the mailbox queue:
 
 - the prompt context (the path the `UserPromptSubmit` hook uses) omits the
   turn list. The sweep right after sends one "Neo attention round" message
@@ -23,8 +24,8 @@ with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
   its own 30-minute deadline;
 - a removed step is gone from the next list;
 - just before one day no card; at one day each step still on the list that
-  Neo was woken for at least twice has one human card naming the step, its
-  reason and the last tell time. The card leaves Neo responsible for the step.
+  Neo was woken for at least twice has one human card naming the step and its
+  reason, with one button. The card leaves Neo responsible for the step.
   The round 30 minutes later still names all ten;
 - after the human answers every card, a later sweep opens a card only for the
   step that newly reached one day, never a second card for the same step;

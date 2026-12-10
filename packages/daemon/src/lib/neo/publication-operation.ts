@@ -93,7 +93,7 @@ type Producer = {
 };
 type Proof = Producer & { session?: string };
 interface NeoPublicationRuntime {
-  receivedHumanInput(sessionId: string, messageId: string): boolean;
+  receivedHumanInputs(sessionId: string, messageIds: readonly string[]): boolean | Promise<boolean>;
   getBinding(id: string): NeoBinding | null;
   getRootBinding(): NeoBinding | null;
   isPublicationSpeaker?(sessionId: string): boolean;
@@ -211,8 +211,9 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'result:publication'
     )
     .pipe(
-      (draft: Draft, caller: OperationCaller, proof: Proof) =>
-        draft.replyTo?.some((id) => !runtime.receivedHumanInput(caller.sessionId!, id))
+      async (draft: Draft, caller: OperationCaller, proof: Proof) =>
+        draft.replyTo?.length &&
+        !(await runtime.receivedHumanInputs(caller.sessionId!, draft.replyTo))
           ? { reason: { accepted: false as const, reason: 'unknown_reply_target' } }
           : { value: proof },
       ['submitted', 'caller', 'publication'],
@@ -298,17 +299,16 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'result:publication'
     )
     .pipe(
-      (draft: Draft, caller: OperationCaller, proof: Proof) => {
-        const sessionId = caller.sessionId!;
+      async (draft: Draft, caller: OperationCaller, proof: Proof) => {
+        const sources = draft.cardReply?.sourceMessageIds;
         return {
           ...draft,
           session: proof.session,
           replyTo: draft.replyTo,
-          cardReply: draft.cardReply?.sourceMessageIds.every((id) =>
-            runtime.receivedHumanInput(sessionId, id)
-          )
-            ? draft.cardReply
-            : undefined,
+          cardReply:
+            sources && (await runtime.receivedHumanInputs(caller.sessionId!, sources))
+              ? draft.cardReply
+              : undefined,
         };
       },
       ['submitted', 'caller', 'publication'],

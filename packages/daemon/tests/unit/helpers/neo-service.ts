@@ -41,7 +41,7 @@ export function createNeoStepSweep(
     sessions: deps.sessions,
     packs: deps.packs,
     limits: deps.limits,
-    turns: neoTurnEffects(store, run, chat),
+    turns: neoTurnEffects(store, run, chat, deps.sessions),
     messages: async () => [],
     session: () => sessionId,
     busy: () => false,

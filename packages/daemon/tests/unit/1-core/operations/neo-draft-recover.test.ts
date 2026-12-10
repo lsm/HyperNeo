@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import type { NeoPreviewContext } from '@hyperneo/shared/types/neo-preview-context';
 import type { Session, SessionMetadata } from '@hyperneo/shared';
 import { DRAFT_CHAR_LIMIT } from '@hyperneo/shared';
@@ -165,7 +165,7 @@ describe('neo.draft.recover', () => {
       expect(draft().inputDraft).toBe(accepted ? 'Same words' : 'saved root');
     }
   );
-  test('the submitted gate admits equal text with a different explicit association', () => {
+  test('the submitted gate admits equal text with a different explicit association', async () => {
     send('Same words', ROOT, { artifactId: 'report-a', snapshot: 'a'.repeat(64) });
     const recovery = {
       sessionId: ROOT,
@@ -174,8 +174,19 @@ describe('neo.draft.recover', () => {
       previewContext: null,
     };
     expect(
-      requireUnsubmitted({ recovery, snapshot: sessions.captureSessionInputDraft(ROOT)! }, service)
+      await requireUnsubmitted(
+        { recovery, snapshot: sessions.captureSessionInputDraft(ROOT)! },
+        service
+      )
     ).toHaveProperty('value');
+  });
+  test('the submitted gate leaves the newest message lookup to the database worker', async () => {
+    send('Same words');
+    const onMain = spyOn(asks, 'newestFrom');
+    expect(
+      await recover({ sessionId: ROOT, text: 'Same words', base: 'saved root' })
+    ).toMatchObject({ value: { ok: false, reason: 'submitted' } });
+    expect(onMain).not.toHaveBeenCalled();
   });
   test('preserves text-only submitted detection for legacy recovery requests', async () => {
     send('Legacy same words', ROOT, { artifactId: 'report-a', snapshot: 'a'.repeat(64) });
@@ -402,7 +413,7 @@ describe('neo.draft.recover', () => {
     expect(calls).toBe(1);
   });
 
-  test('pure gates compose in order', () => {
+  test('pure gates compose in order', async () => {
     const recovery = { sessionId: ROOT, text: 'edit', base: 'saved root' };
     expect(requireDraftRecoveryHuman(recovery, human)).toEqual({ value: recovery });
     const captured = captureRecoverableDraft(recovery, service);
@@ -412,6 +423,6 @@ describe('neo.draft.recover', () => {
     expect(
       requireUnchangedBase({ ...captured.value, recovery: { ...recovery, base: 'other' } })
     ).toEqual({ reason: { ok: false, reason: 'superseded' } });
-    expect(requireUnsubmitted(captured.value, service)).toEqual({ value: captured.value });
+    expect(await requireUnsubmitted(captured.value, service)).toEqual({ value: captured.value });
   });
 });

@@ -121,8 +121,7 @@ function planRoundCards({ entries, stalls, steps, history, attentionHistory }: F
       ({ kind, subject }) => kind === STALL_KIND && subject.type === 'todo' && ids.has(subject.id)
     )
     .map(({ subject, since, times, toldAt }) => ({ id: subject.id, since, times, toldAt }));
-  const lastTold = new Map([...history, ...stallHistory].map(({ id, toldAt }) => [id, toldAt]));
-  const due = [
+  return [
     ...planNeoTurnCards(entries, steps, history, now),
     ...planNeoTurnCards(
       stalls.filter(({ condition }) => !condition.covered).map(({ entry }) => entry),
@@ -131,7 +130,6 @@ function planRoundCards({ entries, stalls, steps, history, attentionHistory }: F
       now
     ),
   ];
-  return { due, lastTold };
 }
 
 async function boundLegacyRound(
@@ -224,33 +222,23 @@ export function createNeoAttentionRound(deps: {
       'plan'
     )
     .pipe(boundLegacyRound, ['plan', 'target'], 'plan')
-    .pipe(planRoundCards, ['facts', 'now'], 'cards')
+    .pipe(planRoundCards, ['facts', 'now'], 'due')
     .pipe(
-      ({ due }: ReturnType<typeof planRoundCards>) =>
-        due.length ? deps.turns.cards(due) : new Map(),
-      'cards',
+      (due: NeoTurnEntry[]) => (due.length ? deps.turns.cards(due) : new Map()),
+      'due',
       'matterCards'
     )
-    .pipe(
-      (
-        { due }: ReturnType<typeof planRoundCards>,
-        matterCards: Parameters<typeof planNeoStuckCards>[1]
-      ) => planNeoStuckCards(due, matterCards),
-      ['cards', 'matterCards'],
-      'stuck'
-    )
+    .pipe(planNeoStuckCards, ['due', 'matterCards'], 'stuck')
     .pipe(
       async (
         { plan, inactive }: ReturnType<typeof planSteps>,
-        { lastTold }: ReturnType<typeof planRoundCards>,
         stuck: ReturnType<typeof planNeoStuckCards>,
         { sessionId, legacyOnly }: Target,
         now: number
       ) => {
         for (const { entry, cardId } of stuck.raise)
-          if (!(await deps.turns.raise(entry, cardId)))
-            deps.turns.escalate(entry, now, lastTold.get(entry.id));
-        for (const entry of stuck.open) deps.turns.escalate(entry, now, lastTold.get(entry.id));
+          if (!(await deps.turns.raise(entry, cardId))) deps.turns.escalate(entry, now);
+        for (const entry of stuck.open) deps.turns.escalate(entry, now);
         if (!plan.message && !plan.consume.length && !inactive.length) return;
         const busy = deps.busy(sessionId);
         if (!legacyOnly) deps.named(plan.matters ?? [], busy);
@@ -264,7 +252,7 @@ export function createNeoAttentionRound(deps: {
         if (plan.clone && committed.kind !== 'stale') await deps.clone.start(plan.clone);
         return committed;
       },
-      ['plan', 'cards', 'stuck', 'target', 'now'],
+      ['plan', 'stuck', 'target', 'now'],
       'committed'
     )
     .endAsync('committed') as (

@@ -101,7 +101,7 @@ export function createFrontTools(service: NeoService, conversationId: string) {
   const handOff = async (ids: readonly string[], required: readonly string[]) => {
     const outcomes = new Map<string, string>();
     for (const id of ids) {
-      const ask = service.asks.find(conversationId, id);
+      const ask = await service.asks.read('find', conversationId, id);
       outcomes.set(id, ask ? await handOffToNeo(service, conversationId, ask, id) : 'ineligible');
     }
     const failed = (required.length ? required : ids).find((id) => outcomes.get(id) !== 'reserved');
@@ -160,7 +160,10 @@ export function createFrontTools(service: NeoService, conversationId: string) {
             service.db.getGlobalSettings().neo?.front?.enabled !== true
           )
             return result({ accepted: false, reason: 'front_not_speaking' });
-          if (named.some((id) => !service.asks.find(conversationId, id))) {
+          const asked = await Promise.all(
+            named.map((id) => service.asks.read('find', conversationId, id))
+          );
+          if (asked.includes(null)) {
             await handOff(recorded, recorded);
             return result({ accepted: false, reason: 'unknown_reply_target' });
           }

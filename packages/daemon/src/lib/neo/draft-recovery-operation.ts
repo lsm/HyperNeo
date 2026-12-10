@@ -64,10 +64,13 @@ function askText(ask: NeoConversationAsk): string {
     .trim();
 }
 
-export function requireUnsubmitted(captured: Captured, service: Recovers): Gate<Captured> {
+export async function requireUnsubmitted(
+  captured: Captured,
+  service: Recovers
+): Promise<Gate<Captured>> {
   const conversation = service.repo.conversationId();
   if (!conversation) return refuse('session_not_found');
-  const newest = service.asks.newestFrom(conversation, captured.recovery.sessionId);
+  const newest = await service.asks.read('newestFrom', conversation, captured.recovery.sessionId);
   const context = captured.recovery.previewContext;
   const sameContext =
     context === undefined ||
@@ -82,7 +85,7 @@ async function commitRecoveredDraft(captured: Captured, service: Recovers): Prom
   const text = captured.recovery.text.trim() || null;
   const outcome = await service.sessions.updateInputDraftIf(captured.snapshot, text);
   if (outcome.kind !== 'won') return { ok: false, reason: outcome.kind };
-  if (!('reason' in requireUnsubmitted(captured, service)))
+  if (!('reason' in (await requireUnsubmitted(captured, service))))
     return { ok: true, notified: outcome.notified };
   const after = service.sessions.captureInputDraft(captured.recovery.sessionId);
   if (after && (after.draft || null) === text)
