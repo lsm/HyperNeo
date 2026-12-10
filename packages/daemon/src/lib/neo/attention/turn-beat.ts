@@ -93,7 +93,7 @@ function stepCard(entry: WorkEntry, todo: Pick<NeoTodo, 'report' | 'blockedReaso
       : null;
   return blocker?.kind === 'needs-human'
     ? neoOverdueCard(NEO_TURN_OVERDUE, id, { title, reason: 'needs_you' }, blocker.reason)
-    : neoOverdueCard(NEO_TURN_OVERDUE, id, entry);
+    : neoOverdueCard(NEO_TURN_OVERDUE, id, entry, entry.detail);
 }
 
 const noCards = { open: [], raised: new Set<string>() };

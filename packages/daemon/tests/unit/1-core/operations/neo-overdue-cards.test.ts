@@ -220,6 +220,19 @@ describe('the one-day cards', () => {
     });
   });
 
+  test('a stalled wait names what it waits on', () => {
+    open({ ...stuck, reason: 'pack_stuck', detail: 'no review verdict for two hours.' });
+    const [card] = cards(stuck);
+    expect(card).toMatchObject({
+      text: '"Ship it" has not moved for a day; what it waits on has stopped moving; no review verdict for two hours; let Neo take it up now',
+      options: [NEO],
+    });
+    expect(codes(card).textCodes).toContainEqual({
+      code: 'question.stuckDetail',
+      params: { detail: 'no review verdict for two hours' },
+    });
+  });
+
   test('an answered card keeps its codes in the answered list', () => {
     open(stuck);
     const card = service.todos.answerQuestion(cards(stuck)[0], [NEO], 'button', 30)!;
