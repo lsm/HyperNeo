@@ -1217,7 +1217,16 @@ async function disconnectAndArchive(
 ): Promise<Result<WorkDelivery>> {
   const sent = await sendRcToggleRequest(helper, target, deps, context, false);
   const refused = await awaitClaudeRemoteControlOff(sent, helper.record, target.sessionId, deps);
-  return refused ?? sendHelperArchiveRequest(helper, target, deps, context);
+  if (refused) return refused;
+  const record = (await loadClaudeDesktopRecords(deps, new Map())).find(
+    ({ sessionId }) => sessionId === target.sessionId
+  );
+  return record && (await canDisconnectWorker(record, (await deps.slotWorkers?.()) ?? [], deps))
+    ? sendHelperArchiveRequest(helper, target, deps, context)
+    : reject(
+        'busy',
+        `${target.title} was used while Remote Control turned off, so HyperNeo did not archive it.`
+      );
 }
 
 async function archiveWorkerThroughHelper(
