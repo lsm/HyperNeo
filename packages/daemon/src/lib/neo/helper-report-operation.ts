@@ -17,14 +17,7 @@ type Input = z.infer<typeof inputSchema>;
 type Todo = { title: string; askId: string };
 type Item = { helperId: string; neoId: string; given: NeoCloneRecord; todo: Todo };
 
-const REFUSALS = {
-  helper_only: 'helper_only: only the running helper reports the items it was given.',
-  not_given: 'not_given: you were not given an item about this todo.',
-  already_reported: 'already_reported: Neo already has your sentence about this todo.',
-};
-const refuse = (reason: keyof typeof REFUSALS) => ({
-  reason: { ok: false, reason: REFUSALS[reason] } satisfies Rejection,
-});
+const refuse = (reason: string) => ({ reason: { ok: false, reason } satisfies Rejection });
 
 const reportText = ({ outcome, sentence }: Input, { title }: Todo) =>
   `${outcome === 'handled' ? 'Helper' : 'Helper, for you to decide'}: "${title}": ${sentence}`;
