@@ -103,14 +103,14 @@ test('a tag uses its parent baseline even when dev has since lowered it', () => 
   expect(raisedCheck.stderr.toString()).toContain('baseline may only decrease');
 });
 
-test('dev pushes compare with their previous tip and PRs compare with dev', () => {
+test('dev pushes compare with their previous tip and PRs with the dev commit they were merged onto', () => {
   expect(selectBase('push', 'refs/heads/dev', 'head', 'previous')).toMatchObject({
     code: 0,
     value: 'previous',
   });
   expect(selectBase('pull_request', 'refs/pull/1/merge', 'head', '')).toMatchObject({
     code: 0,
-    value: 'origin/dev',
+    value: 'head^1',
   });
   expect(selectBase('workflow_dispatch', 'refs/heads/dev', 'head', '')).toMatchObject({
     code: 0,

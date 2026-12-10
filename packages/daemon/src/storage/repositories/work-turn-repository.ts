@@ -109,7 +109,8 @@ export class WorkTurnRepository {
     const find = this.db.prepare(`SELECT DISTINCT work_turns.ref AS ref, ${TURN_COLUMNS}
       FROM work_turn_urls JOIN work_turns
         ON work_turns.ref = work_turn_urls.ref AND work_turns.id = turn_id
-      WHERE url >= ? AND url <= ?`);
+      WHERE url >= ?1 AND url <= ?2
+        AND substr(url, length(?1) + 1, 1) NOT BETWEEN '0' AND '9'`);
     const before = this.db.prepare(`SELECT ${TURN_COLUMNS} FROM work_turns
       WHERE ref = ? AND ended_at < ? ORDER BY ended_at DESC LIMIT 1`);
     const found = prefixes

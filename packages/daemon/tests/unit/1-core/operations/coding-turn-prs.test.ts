@@ -98,6 +98,22 @@ describe('coding turn PRs', () => {
     db.close();
   });
 
+  test('a PR number does not match a longer number', () => {
+    const { db, record } = setup();
+    record(
+      fact('t1', [], [url], 100),
+      fact('t2', [], [`${url}#issuecomment-1`], 200),
+      fact('t3', [], [`${url}0`], 300)
+    );
+    expect(
+      new WorkTurnRepository(db)
+        .mentioning([url])
+        .map(({ id }) => id)
+        .sort()
+    ).toEqual(['t1', 't2']);
+    db.close();
+  });
+
   test('a turn showing two looked-up URLs comes back once', () => {
     const { db, record } = setup();
     const other = 'https://github.com/acme/app/pull/8';
@@ -364,6 +380,42 @@ describe('coding turn PRs', () => {
     expect(turns.own('a')).toHaveLength(1);
     expect(turns.mentions([url]).turns).toHaveLength(1);
     db.exec('PRAGMA query_only=OFF');
+    db.close();
+  });
+
+  test('mentions reads the context resets once for all workers', () => {
+    const { db } = setup();
+    const sessions = new NeoTodoSessionRepository(db);
+    const workers = ['one', 'two', 'three'].map((id) => ({ adapter: 'hyperneo', id }));
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
+      VALUES ('ask', 'neo', 'Ask', 'Request', 'open', 1, 1)`);
+    const addTodo = db.prepare(`INSERT INTO neo_todos
+      (id, matter_id, position, title, done_when, state, created_at, updated_at)
+      VALUES (?, 'ask', ?, 'Todo', 'Done', 'doing', 1, 1)`);
+    workers.forEach((worker, n) => {
+      addTodo.run(`todo-${worker.id}`, n);
+      sessions.recordWorkerReuse(`todo-${worker.id}`, { worker, turnId: `reset-${worker.id}` });
+      recordWorkTurns.run(
+        db,
+        { ref: worker, turns: [fact(`t-${worker.id}`, [], [url], 100 * (n + 1))] },
+        undefined as never
+      );
+    });
+    let reads = 0;
+    const counted = Object.assign(Object.create(db), {
+      prepare: (sql: string) => {
+        const statement = db.prepare(sql);
+        if (!sql.includes("'worker_reuse'")) return statement;
+        return { all: (...args: never[]) => ((reads += 1), statement.all(...args)) };
+      },
+    });
+    const { turns, todos } = new CodingTurnPrRepository(counted).mentions([url]);
+    expect(turns).toHaveLength(3);
+    for (const worker of workers)
+      expect(todos[codingTurnSessionKey(worker)]!.keys).toEqual({
+        [`reset-${worker.id}`]: [`todo-${worker.id}`],
+      });
+    expect(reads).toBe(1);
     db.close();
   });
 

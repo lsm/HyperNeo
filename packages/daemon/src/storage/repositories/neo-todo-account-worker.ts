@@ -6,7 +6,7 @@ import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { NeoDriverSessionRows } from './neo-driver-session-rows.ts';
 import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts';
 import { WorkTurnRepository, workTurnRefKey } from './work-turn-repository.ts';
-import { readTurnTodoFacts } from './work-turn-todo-worker.ts';
+import { readTurnTodoFacts, readWorkerCompactions } from './work-turn-todo-worker.ts';
 
 type Interval = { since: number; until: number };
 
@@ -97,8 +97,9 @@ function todoAccountFacts(db: Database, { since, until }: Interval) {
         a.turn.endedAt - b.turn.endedAt ||
         workTurnRefKey(a.ref).localeCompare(workTurnRefKey(b.ref))
     );
+  const compactions = readWorkerCompactions(db);
   const attribution = Object.fromEntries(
-    [...intervals].map(([key, { ref }]) => [key, readTurnTodoFacts(db, ref)])
+    [...intervals].map(([key, { ref }]) => [key, readTurnTodoFacts(db, ref, compactions)])
   );
   return { accounts, turns, attribution };
 }
