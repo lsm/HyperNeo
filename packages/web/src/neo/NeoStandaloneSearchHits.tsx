@@ -3,6 +3,8 @@ import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import MarkdownRenderer from '../components/chat/MarkdownRenderer.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
+import { neoQuestionAnswerLabel } from './NeoAskTodos.tsx';
+import { neoQuestionText } from './todo-status.ts';
 import type { StandaloneSearchHit } from './useNeoWorkSearch.ts';
 import { type SearchQuestion, readSearchQuestion } from './standalone-search-question.ts';
 
@@ -63,13 +65,11 @@ export function NeoStandaloneSearchHits({
           }}
           title={t(closed.state === 'answered' ? 'ask.answered' : 'ask.retired')}
         >
-          <MarkdownRenderer content={closed.text} class="neo-markdown break-words" />
+          <MarkdownRenderer content={neoQuestionText(closed)} class="neo-markdown break-words" />
           {closed.document && <MarkdownRenderer content={closed.document} class="neo-markdown" />}
           <p class="mt-3 text-sm text-fg-muted">
             {closed.state === 'answered'
-              ? Array.isArray(closed.answer)
-                ? closed.answer.join(t('list.separator')) || t('question.none')
-                : closed.answer
+              ? neoQuestionAnswerLabel(closed, [])
               : closed.retiredReason}
           </p>
         </Modal>

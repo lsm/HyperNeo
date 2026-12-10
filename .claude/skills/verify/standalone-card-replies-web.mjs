@@ -51,6 +51,16 @@ try {
     await page.reload();
     await seeRecaps(chinese);
     await page.screenshot({ path: join(run, 'evidence/card-replies-answered-zh-Hans.png'), animations: 'disabled' });
+    await page.getByRole('button', { name: '搜索工作', exact: true }).click();
+    await page.getByRole('searchbox').fill('cache ready');
+    await page.getByRole('button', { name: /Is the cache ready/ }).click();
+    const closed = page.getByRole('dialog').last();
+    await closed.getByText(/Is the cache ready/).waitFor();
+    await page.screenshot({ path: join(run, 'evidence/card-search-closed-zh-Hans.png'), animations: 'disabled' });
+    const question = '你说的“Is the cache ready?”，Neo 一天了还没有跟进；可以让 Neo 现在处理';
+    await page.locator('[data-card-reply-line]').getByText(question).waitFor({ timeout: 5000 });
+    await closed.getByText(question, { exact: true }).waitFor({ timeout: 5000 });
+    await closed.getByText('让 Neo 现在处理', { exact: true }).waitFor({ timeout: 5000 });
   } catch (error) {
     await page.screenshot({ path: join(run, 'evidence/card-replies-failure.png') });
     throw error;
