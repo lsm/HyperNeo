@@ -66,6 +66,22 @@ try {
       await page.close();
     }
   }
+  const page = await browser.newPage({ storageState, viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
+  await page.goto(`${base}/neo`);
+  const answered = {};
+  for (const name of ['stuck', 'human', 'finished']) {
+    const record = page.locator(`[data-chat-answer="${cards[name]}"]`);
+    await record.click();
+    const line = page.locator(`#neo-ref-question-${cards[name]} [data-question-answer]`);
+    await line.waitFor();
+    answered[name] = { work: await line.innerText(), chat: await record.innerText() };
+    await line.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${run}/evidence/overdue-answered-zh-Hans-${name}.png` });
+    await page.keyboard.press('Escape');
+    await line.waitFor({ state: 'detached' });
+  }
+  await page.close();
+  writeFileSync(`${run}/evidence/overdue-answered.json`, JSON.stringify(answered, null, 2));
   const stored = rpc('neo.question.answer', { questionId: cards.stored, answer: 'Leave it' });
   assert.equal(stored.ok, true);
   const answers = Object.fromEntries(Object.entries(cards).map(([name, questionId]) => [name, rpc('neo.question.get', { questionId }).question]));
@@ -80,12 +96,17 @@ try {
     console.log(JSON.stringify(rows.map((row) => row.text)));
   `, `${run}/data/daemon.db`], { encoding: 'utf8', env });
   writeFileSync(`${run}/evidence/overdue-cards-web.json`, JSON.stringify({ texts, answers, record, told: JSON.parse(told) }, null, 2));
+  for (const [name, { work, chat }] of Object.entries(answered)) {
+    const press = expected['zh-Hans'][name][1];
+    assert(chat.includes(press), `chat shows ${chat}`);
+    assert(work.startsWith(`→ ${press}`), `answered card shows ${work}`);
+  }
   assert.deepEqual(['stuck', 'human', 'finished', 'message'].map((name) => [answers[name].answer].flat()[0]), [NEO, DONE, NEO, NEO]);
   assert.equal(answers.stored.answer, 'Leave it');
   assert.equal(record?.picked[0]?.code?.code, 'question.overdueNeoPress');
   for (const line of ['Move todo stuck-step now', 'Send that worker on now with neo.todo.continue', 'Close matter finished-matter now', 'Answer message 10000000-0000-4000-8000-000000000004 now'])
     assert(told.includes(line), `Neo was not told: ${line}`);
-  console.log('PASS: the one-day cards read in both languages at desktop and phone widths, each Chinese button told Neo what to do, and a stored card was still answered.');
+  console.log('PASS: the one-day cards read in both languages at desktop and phone widths, each Chinese button told Neo what to do, the answered cards show that button, and a stored card was still answered.');
 } finally {
   writeFileSync(`${run}/evidence/overdue-cards-texts.json`, JSON.stringify(texts, null, 2));
   rpc('rpc:settings.global.update', { updates: { language: 'en' } });
