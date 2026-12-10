@@ -49,12 +49,28 @@ afterEach(() => {
   db.close();
 });
 
-test('a question whose input opens a new ask must state its source plan', async () => {
-  const missing = await received('Carry out the plan');
-  expect(await invoke('neo.question.ask', { ...question, input: missing })).toMatchObject({
-    value: { ok: false, reason: expect.stringMatching(/^source_plan_required:/) },
-  });
+test.each([undefined, null])(
+  'a question on an unbound input publishes a standalone reply with sourcePlan %s',
+  async (sourcePlan) => {
+    const input = await received('Which draft should we keep?');
+    const asked = await invoke('neo.question.ask', { ...question, input, sourcePlan });
+    expect(asked).toMatchObject({ value: { ok: true, question: { sessionId } } });
+    const card = (asked as { value: { question: { id: string } } }).value.question;
+    expect(service.todos.listOpenMatters()).toEqual([]);
+    expect(await invoke('neo.publication.read', { conversationId }, human)).toMatchObject({
+      value: {
+        items: [
+          {
+            shortText: expect.stringContaining('I replied · View card'),
+            cardReply: { sourceMessageIds: [input], questionId: card.id },
+          },
+        ],
+      },
+    });
+  }
+);
 
+test('a question with a source plan still opens an ask', async () => {
   const input = await received('Carry out docs/plan.md');
   const asked = await invoke('neo.question.ask', {
     ...question,
@@ -67,12 +83,16 @@ test('a question whose input opens a new ask must state its source plan', async 
   expect(await invoke('neo.question.ask', { ...question, input, sourcePlan: null })).toMatchObject({
     value: { ok: false, reason: expect.stringMatching(/^source_plan_fixed:/) },
   });
+});
 
-  const none = await invoke('neo.question.ask', {
-    ...question,
-    input: await received('Which typo?'),
-    sourcePlan: null,
+test('a question with a todo still opens an ask and requires its source plan', async () => {
+  const input = await received('Which typo?');
+  const linked = { ...question, input, todoId: 'closed-todo' };
+  expect(await invoke('neo.question.ask', linked)).toMatchObject({
+    value: { ok: false, reason: expect.stringMatching(/^source_plan_required:/) },
   });
-  const noneAsk = (none as { value: { question: { askId: string } } }).value.question.askId;
-  expect(service.todos.getMatter(noneAsk)?.sourcePlan).toBeNull();
+  expect(await invoke('neo.question.ask', { ...linked, sourcePlan: null })).toMatchObject({
+    value: { ok: true, question: { askId: expect.any(String) } },
+  });
+  expect(service.todos.listOpenMatters()).toHaveLength(1);
 });

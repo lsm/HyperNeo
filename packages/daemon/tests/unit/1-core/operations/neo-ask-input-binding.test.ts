@@ -408,21 +408,23 @@ describe('neo ask binding from human input', () => {
     }
   });
 
-  test('a new human request opens its own ask', async () => {
+  test('a standalone chat answer names the human input that can open work', async () => {
     const f = setup();
     try {
       const input = f.human('There are two Open buttons on the card');
       const result = await f.ask({ input, sourcePlan: null });
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      expect(result.question.askId).not.toBe(f.slow.id);
-      const opened = f.store.getMatter(result.question.askId)!;
-      expect(opened.originMessageId).toBe(input);
-      expect(opened.request).toBe('There are two Open buttons on the card');
-      expect(opened.title).toBe('Which button?');
-      expect(f.store.listQuestions(f.slow.id)).toEqual([]);
-      const todo = await f.add({ input });
-      expect(todo.ok && todo.todo?.askId).toBe(opened.id);
+      expect(result.question.askId).toBeUndefined();
+      const answer = f.human('The second one', { kind: 'question', id: result.question.id });
+      expect(await f.add({ input: answer, sourcePlan: null })).toEqual({
+        ok: false,
+        reason: `card_reply: this message answered a card; it opens no work. Use the input this card served: ${input}.`,
+      });
+      expect(f.store.listOpenMatters()).toEqual([f.slow]);
+      const todo = await f.add({ input, sourcePlan: null });
+      if (!todo.ok || !todo.todo) throw new Error('The original request did not open work');
+      expect(f.store.getMatter(todo.todo.askId)?.originMessageId).toBe(input);
     } finally {
       f.db.close();
     }
