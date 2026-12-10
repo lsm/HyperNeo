@@ -6,6 +6,7 @@ import { createNeoMatterGuard } from '../../../../src/lib/neo/matter-guard.ts';
 import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { neoAttentionCommitRound } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
 import {
   NeoWakeQueueRepository,
   readHeldNeoNotes,
@@ -26,6 +27,8 @@ const todos: Record<string, { title: string; askId: string }> = {
   copy: { title: 'Fix login copy', askId: 'login' },
   chart: { title: 'Pick a chart library', askId: 'charts' },
   other: { title: 'Not handed out', askId: 'login' },
+  stall: { title: 'Ship the release', askId: 'release' },
+  step: { title: 'Write the notes', askId: 'release' },
 };
 
 describe('neo.helper.report', () => {
@@ -120,6 +123,46 @@ describe('neo.helper.report', () => {
     );
     expect(round?.content).toContainEqual(image);
     expect(waitingFor('chart')).toHaveLength(1);
+  });
+
+  test('items the round found by scanning are reported like any other', async () => {
+    const scanned = [
+      { kind: 'todo.stalled', subject: { type: 'todo', id: 'stall' } },
+      { kind: 'neo.turn_list', subject: { type: 'step', id: 'step' } },
+    ].map((item) => ({ ...item, since: 1, ladder: [2], covered: false }));
+    const now = 10 * 3_600_000;
+    const plan = planNeoRound(
+      [],
+      scanned.map((item) => ({
+        ...item,
+        text: `Scanned ${item.subject.id}`,
+        matterId: 'release',
+      })),
+      scanned.map(({ kind, subject, since }) => ({ kind, subject, since, times: 1, toldAt: 1 })),
+      { busy: false, settled: true },
+      now,
+      { running: false, held: new Set(), free: () => true }
+    );
+    const committed = await gateway.run(neoAttentionCommitRound, {
+      sessionId: NEO,
+      now,
+      deliveryMode: 'defer',
+      plan,
+    });
+    if (committed.kind === 'stale') throw new Error('The round was not committed');
+    given = { told: plan.clone?.told ?? [], consume: committed.handed ?? [] };
+    holds.give(HELPER, ['release']);
+    expect(await report('stall', 'handled', 'The worker runs again.')).toEqual({ ok: true });
+    expect(holds.withHelper()).toContain('release');
+    expect(await report('step', 'needs_neo', 'It has no target.')).toEqual({ ok: true });
+    expect(holds.withHelper()).not.toContain('release');
+    expect(waitingFor('stall').map(({ text }) => text)).toEqual([
+      'Helper: "Ship the release": The worker runs again.',
+    ]);
+    expect(waitingFor('step').map(({ text }) => text)).toEqual([
+      'Helper, for you to decide: "Write the notes": It has no target. Original: Scanned step',
+    ]);
+    expect(told().sort()).toEqual(['stall', 'step']);
   });
 
   test('a matter is free once every item of it has ended', async () => {

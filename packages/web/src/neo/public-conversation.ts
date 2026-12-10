@@ -10,6 +10,7 @@ import type { NeoConversationWake } from '@hyperneo/shared/types/neo-wake';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAskItem } from './conversation-ask-client.ts';
 import type { SearchQuestion } from './standalone-search-question.ts';
+import { neoQuestionText } from './todo-status.ts';
 import type { NeoAskState } from './useNeoConversationAsks.ts';
 import { type NeoPublicationState, publicationConversationId } from './useNeoPublications.ts';
 
@@ -300,7 +301,7 @@ type CardReplyCache = {
 export type NeoCardReplyLine = {
   title: string;
   outcome: 'answered' | 'held' | 'withdrawn' | null;
-  question: (SearchQuestion & { answeredBy?: NeoQuestionEntry['answeredBy'] }) | null;
+  question: SearchQuestion | null;
   todos: NeoAskEntry['todos'];
 };
 
@@ -429,7 +430,7 @@ export function neoCardReplyLines(
     const todos = (target.live ? target.snapshot : target.cached)?.todos ?? [];
     if (!card) {
       lines.set(publicationId, {
-        title: question ? question.text : neoCardReplyTitle(publication),
+        title: question ? neoQuestionText(question) : neoCardReplyTitle(publication),
         outcome,
         question,
         todos,
@@ -437,7 +438,7 @@ export function neoCardReplyLines(
     } else if (question && outcome) {
       lines.set(publicationId, {
         display: 'result',
-        line: { title: question.text, outcome, question, todos },
+        line: { title: neoQuestionText(question), outcome, question, todos },
       });
     }
   }

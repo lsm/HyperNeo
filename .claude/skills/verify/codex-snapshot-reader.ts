@@ -8,6 +8,7 @@ import { renameSync } from 'node:fs';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { readCodexSnapshot } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { createLocalSocket, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { PlaceGroup } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -68,14 +69,14 @@ try {
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
   const url = `ws://127.0.0.1:${app.server.port}/ws`;
-  probe = spawn(process.execPath, ['-e', `const ws=new WebSocket(${JSON.stringify(url)});let stop=false,id=0,at=0;const samples=[];const send=()=>{if(stop){console.log(JSON.stringify({samples}));ws.close();return;}at=performance.now();ws.send(JSON.stringify({id:String(++id),type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)!==String(id))return;if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);};process.stdin.on('data',()=>{stop=true;});setTimeout(()=>process.exit(2),30000).unref();`], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  probe = spawn(process.execPath, ['-e', `const ws=new WebSocket(${JSON.stringify(url)},{headers:{authorization:'Bearer '+process.env.PROBE_CREDENTIAL}});let stop=false,id=0,at=0;const samples=[];const send=()=>{if(stop){console.log(JSON.stringify({samples}));ws.close();return;}at=performance.now();ws.send(JSON.stringify({id:String(++id),type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));};ws.onopen=()=>{console.log('READY');send();};ws.onmessage=e=>{const r=JSON.parse(e.data);if((r.requestId??r.id)!==String(id))return;if(r.error)throw new Error(JSON.stringify(r.error));samples.push(performance.now()-at);setTimeout(send,10);};process.stdin.on('data',()=>{stop=true;});setTimeout(()=>process.exit(2),30000).unref();`], { env: { ...process.env, PROBE_CREDENTIAL: readLocalCredential(join(run, 'data/local-rpc.credential')) }, stdio: ['pipe', 'pipe', 'pipe'] });
   let output = '', errors = '';
   probe.stdout!.on('data', data => { output += String(data); });
   probe.stderr!.on('data', data => { errors += String(data); });
   const exited = new Promise((done, fail) => { probe!.once('exit', done); probe!.once('error', fail); });
   for (let i = 0; !output.includes('READY') && i < 500; i++) await Bun.sleep(10);
   assert(output.includes('READY'), errors);
-  transport = new WebSocketClientTransport({ url, autoReconnect: false });
+  transport = new WebSocketClientTransport({ url, autoReconnect: false, createSocket: address => createLocalSocket(address, join(run, 'data/local-rpc.credential')) });
   const hub = new MessageHub({ defaultSessionId: 'global' });
   hub.registerTransport(transport);
   await transport.initialize();
@@ -111,15 +112,10 @@ try {
   const {sessionId} = await hub.request<{sessionId:string}>('session.create', {workspacePath:run,config:{provider:'anthropic',model:'sonnet',thinkingLevel:'off',queryMode:'manual'}});
   const full = 'Complete unrelated SDK text 🦊\n'.repeat(100);
   await app.db.saveUserMessage(sessionId, {type:'user',uuid:'surviving-sdk',parent_tool_use_id:null,message:{role:'user',content:full}} as never, 'consumed');
-  const admitted = new Set<string>();
-  for (const method of ['getUserMessagesByStatusAsync','getSDKMessagePageAsync','searchWorkChatsAsync']) {
-    const original = Reflect.get(app.db, method);
-    Reflect.set(app.db, method, (...params:unknown[]) => { admitted.add(method); return Reflect.apply(original, app!.db, params); });
-  }
   writeFileSync(join(run,'hold-error'),'hold');
   renameSync(statePath, statePath + '.retained');
   try {
-    const failed = find();
+    const failed = app.db.readCodexSnapshotAsync(statePath, true).then(() => 'read', String);
     for(let n=0;!existsSync(join(run,'error-reply-pending'))&&n<500;n++) await Bun.sleep(10);
     assert(existsSync(join(run,'error-reply-pending')),'external error reply was not reached');
     const queued = Promise.allSettled([
@@ -127,19 +123,21 @@ try {
       hub.request<{sdkMessages:{uuid:string}[]}>('message.sdkMessages',{sessionId,limit:1}),
       hub.request<{unreachable:unknown[]}>('operation.invoke',{name:'work.find',input:{text:'absent quokka needle',adapters:['hyperneo'],localOnly:true,limit:1}}),
     ]);
-    for(let n=0;admitted.size<3&&n<500;n++) await Bun.sleep(10);
-    assert.equal(admitted.size,3,'unrelated RPCs did not reach reader admission');
+    const unblocked = await Promise.race([queued.then(()=>true),Bun.sleep(5000).then(()=>false)]);
+    const startsWhileHeld = readerStarts;
     writeFileSync(join(run,'release-error'),'release');
-    const unreachable = await failed, outcomes = await queued;
-    evidence.errorIsolation = {unreachable, statuses:outcomes.map(row=>row.status), failures:outcomes.filter(row=>row.status==='rejected').map(row=>String(row.reason)), readerStarts, search:outcomes[2].status==='fulfilled'?outcomes[2].value:null};
-    assert(unreachable.unreachable.length>0);
+    const externalError = await failed, outcomes = await queued;
+    assert(unblocked,"unrelated reads waited behind a held read of another app's database");
+    evidence.errorIsolation = {unblocked, externalError, statuses:outcomes.map(row=>row.status), failures:outcomes.filter(row=>row.status==='rejected').map(row=>String(row.reason)), readerStarts, search:outcomes[2].status==='fulfilled'?outcomes[2].value:null};
+    assert.match(externalError,/unable to open database file/);
     assert.deepEqual(outcomes.map(row=>row.status),['fulfilled','fulfilled','fulfilled']);
     assert(outcomes[0].status==='fulfilled'&&outcomes[0].value.messages[0].text===full);
     assert(outcomes[1].status==='fulfilled'&&outcomes[1].value.sdkMessages[0].uuid==='surviving-sdk');
     assert(outcomes[2].status==='fulfilled'&&outcomes[2].value.unreachable.length===0);
-    assert.equal(readerStarts,1,'known external error restarted the shared reader');
+    assert.equal(readerStarts,startsWhileHeld,'known external error restarted a reader');
     assert(!existsSync(statePath),'readonly failure created an external DB');
   } finally { writeFileSync(join(run,'release-error'),'release'); renameSync(statePath + '.retained', statePath); }
+  assert.deepEqual((await app.db.readCodexSnapshotAsync(statePath, true)).threads.map(row => row.id), snapshot.threads.map(row => row.id));
   assert.deepEqual((await find()).unreachable, []);
   assert.equal(evidence.before, digest());
   evidence.recovered = true;

@@ -7,6 +7,8 @@ import {
   type MailboxEntry,
 } from '../../lib/mailbox/entry.ts';
 import type {
+  HandedScan,
+  HeldVersion,
   NeoCloneRecord,
   NeoRoundTold,
   planNeoRound,
@@ -19,6 +21,7 @@ import type { Database } from '../sqlite-compat.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 
 import {
+  type HeldAttention,
   heldNeoVersion,
   type NeoNoteProducerReceipt,
   NeoWakeQueueRepository,
@@ -34,7 +37,8 @@ type Input = {
 };
 
 type Receipt = { kind: 'enqueued'; id: string } | { kind: 'consumed' };
-type Outcome = Receipt | { kind: 'stale'; id: string };
+type Committed = Receipt & { handed?: HeldVersion[] };
+type Outcome = Committed | { kind: 'stale'; id: string };
 
 const roundReceiptKey = ({ sessionId, plan }: Input): string => {
   if (plan.message) return `neo-attention-round:${plan.message.uuid}`;
@@ -43,10 +47,11 @@ const roundReceiptKey = ({ sessionId, plan }: Input): string => {
 };
 
 function readCommit(jobs: JobQueueRepository, input: Input, key: string) {
-  const prior = jobs.submissionReceipt<Receipt>(key, 'v1');
+  const prior = jobs.submissionReceipt<Committed>(key, 'v1');
   if (prior) return { reason: prior };
+  const { consume, clone } = input.plan;
   const rows: Job[] = [];
-  for (const { id, version } of input.plan.consume) {
+  for (const { id, version } of [...consume, ...(clone?.consume ?? [])]) {
     const job = jobs.getJob(version.jobId);
     const entry = job?.payload as Partial<MailboxEntry> | undefined;
     if (
@@ -61,7 +66,7 @@ function readCommit(jobs: JobQueueRepository, input: Input, key: string) {
     }
     rows.push(job);
   }
-  return { value: rows };
+  return { value: rows.slice(0, consume.length) };
 }
 
 function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }: Input): Receipt {
@@ -87,7 +92,51 @@ function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }
   return outcome;
 }
 
-function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows: Job[]): Receipt {
+const scannedRow = (sessionId: string, { kind, subject, since, text }: HandedScan) => ({
+  ...createMailboxEntry({
+    to: { kind: 'session', sessionId },
+    origin: 'neo.attention',
+    message: {
+      type: 'user',
+      parent_tool_use_id: null,
+      inputKind: 'system',
+      message: { content: text },
+    },
+  }),
+  neoAttention: {
+    kind,
+    subject,
+    since,
+    level: 3,
+    latestOnly: false,
+    repeats: true,
+  } satisfies HeldAttention,
+});
+
+function handOut(jobs: JobQueueRepository, { sessionId, plan }: Input): HeldVersion[] {
+  if (!plan.clone) return [];
+  const stored = plan.clone.store.map((item) => {
+    const payload = scannedRow(sessionId, item);
+    const job = jobs.enqueue({ queue: 'neo_notes', payload, createdAt: item.heldAt });
+    return { id: payload.id, jobId: job.id };
+  });
+  const waiting = plan.clone.consume.map(({ id, version }) => ({ id, jobId: version.jobId }));
+  const mark = jobs.db.prepare(
+    `UPDATE job_queue SET payload=json_set(payload, '$.neoAttention.handed',
+      COALESCE(json_extract(payload, '$.neoAttention.handed'), 0) + 1) WHERE id=?`
+  );
+  return [...waiting, ...stored].map(({ id, jobId }) => {
+    mark.run(jobId);
+    return { id, version: { jobId, payloadHash: heldNeoVersion(jobs.getJob(jobId)?.payload) } };
+  });
+}
+
+function persistCommit(
+  jobs: JobQueueRepository,
+  input: Input,
+  key: string,
+  rows: Job[]
+): Committed {
   const { plan, now, inactiveSteps } = input;
   const receipt = submitRound(jobs, input);
   if (inactiveSteps?.length)
@@ -105,8 +154,10 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
     receipt,
   });
   writeTold(jobs.db, plan.told);
-  jobs.recordSubmissionReceipt(key, 'v1', receipt);
-  return receipt;
+  const handed = handOut(jobs, input);
+  const committed: Committed = handed.length ? { ...receipt, handed } : receipt;
+  jobs.recordSubmissionReceipt(key, 'v1', committed);
+  return committed;
 }
 
 function completeRows(

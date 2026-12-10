@@ -6,8 +6,8 @@ import {
   neoQuoteFact,
   neoReplyFact,
   neoReplySnapshot,
-  readNeoReply,
 } from '../../../../src/lib/neo/intake.ts';
+import { readNeoReply } from '../../../../src/lib/neo/reply-facts.ts';
 import { nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
 import { stepCardDraft } from '../../helpers/step-card.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';

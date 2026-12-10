@@ -36,7 +36,7 @@ import {
   recordNeoTodoAdmission,
 } from './todo-add-operation.ts';
 import { neoTodoWorkRefusal } from './todo-work.ts';
-import { DesktopAppsSchema, desktopAppsLine, resolveDesktopApps } from '../desktop/app-scope.ts';
+import { DesktopAppsSchema, desktopAppNames, resolveDesktopApps } from '../desktop/app-scope.ts';
 import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
 import { neoTodoRepository } from './pack-contract.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
@@ -417,16 +417,11 @@ export function createNeoMatterRecordOperations(
         const proposal = neoProposalCard(
           input.request,
           input.sourcePlan,
-          desktop && desktopAppsLine(desktop.value)
+          desktop && desktopAppNames(desktop.value)
         );
         if (!current || input.replaces) {
           const card = requireHumanCard(
-            {
-              text: [input.request, ...(desktop ? [desktopAppsLine(desktop.value)] : [])].join(
-                '\n\n'
-              ),
-              kind: 'yesno',
-            },
+            { text: input.request, kind: 'yesno' },
             settlement.language?.()
           );
           if ('reason' in card) return card.reason;

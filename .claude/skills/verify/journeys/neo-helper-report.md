@@ -7,8 +7,9 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/neo-helper-report.ts
 ```
 
-The script boots a daemon with one Neo session and three stuck items on two
-matters. It runs the daemon's registered sweep, which starts the real helper
+The script boots a daemon with one Neo session and four stuck items on three
+matters: three stored notes and one stalled todo that the round finds by
+scanning. It runs the daemon's registered sweep, which starts the real helper
 session and hands it the items.
 
 `neo.helper.report` is registered but not offered to the helper yet. The script

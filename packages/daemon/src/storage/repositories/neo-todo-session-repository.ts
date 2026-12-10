@@ -850,6 +850,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       reason: string;
       since: number;
       at?: number;
+      searchedAt?: number;
       notified: boolean;
       leftoversTold?: boolean;
     } | null;
@@ -1054,6 +1055,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       reason: string;
       since: number;
       at: number;
+      searchedAt?: number;
       notified: boolean;
       leftoversTold: boolean;
     },

@@ -41,7 +41,7 @@ try {
   const since = Date.now() - 5 * 3_600_000;
   const matters = new NeoMatterRepository(db);
   const workers = new NeoTodoSessionRepository(db);
-  const items = { retry: 'login', copy: 'login', chart: 'charts' };
+  const items = { retry: 'login', copy: 'login', chart: 'charts', stalled: 'release' };
   for (const id of new Set(Object.values(items)))
     matters.openMatter({
       id,
@@ -72,6 +72,13 @@ try {
     workers.create(id, { verb: 'send', ref });
     workers.recordRef(id, ref, since);
     matters.updateTodo(todo, { state: 'doing', startedAt: since }, since);
+    if (id === 'stalled') {
+      matters.updateTodo(todo, { state: 'blocked', blockedBy: 'stalled' }, since);
+      db.prepare(
+        "INSERT INTO neo_turn_told (kind, subject_type, id, since, times, told_at) VALUES ('todo.stalled', 'todo', ?, ?, 1, ?)"
+      ).run(id, since, since);
+      continue;
+    }
     const subject = { type: 'todo', id };
     db.prepare(
       "INSERT INTO neo_turn_told (kind, subject_type, id, since, times, told_at) VALUES ('todo.blocked', 'todo', ?, ?, 1, ?)"
@@ -145,7 +152,9 @@ try {
   assert.equal(clones.length, 1);
   const helperId = clones[0]!.id;
   evidence.given = waiting();
-  assert.deepEqual(evidence.given, ['todo.blocked:chart', 'todo.blocked:copy', 'todo.blocked:retry']);
+  assert.deepEqual(evidence.given, ['todo.blocked:chart', 'todo.blocked:copy', 'todo.blocked:retry',
+    'todo.stalled:stalled',
+  ]);
 
   const handled = { todoId: 'retry', outcome: 'handled', sentence: 'I sent the worker back.' };
   evidence.helperBeforeStep6 = await (await door(helperId))('neo.helper.report', handled);
@@ -179,6 +188,7 @@ try {
     'helper.report:retry',
     'todo.blocked:chart',
     'todo.blocked:copy',
+    'todo.stalled:stalled',
   ]);
   assert.equal(await heldBy('login'), true, 'one item of login is still open');
   assert.deepEqual(
@@ -187,6 +197,12 @@ try {
   );
   assert.equal(await heldBy('login'), false, 'login is free');
   assert.equal(await heldBy('charts'), true);
+  assert.deepEqual(
+    await report({ todoId: 'stalled', outcome: 'handled', sentence: 'The worker runs again.' }),
+    { ok: true },
+    'an item found by scanning is a stored row too'
+  );
+  assert.equal(await heldBy('release'), false);
   assert.equal(await sweep('only handled items'), '', 'handled sentences do not wake Neo');
 
   evidence.neoTakesBack = await asNeo('neo.todo.edit', { todoId: 'chart', title: 'Synthetic chart, edited' });
@@ -203,6 +219,7 @@ try {
   );
   assert.match(told, /## P4[\s\S]*Helper: \\?"Synthetic retry\\?": I sent the worker back\./);
   assert.match(told, /Helper: \\?"Synthetic copy\\?": The check passed\./);
+  assert.match(told, /Helper: \\?"Synthetic stalled\\?": The worker runs again\./);
   assert.deepEqual(waiting(), []);
   assert.equal(await sweep('nothing is sent twice'), '');
   console.log('PASS each reported item closes once and its sentence reaches Neo');

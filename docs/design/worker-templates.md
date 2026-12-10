@@ -96,8 +96,8 @@ so a content filter cannot be the boundary. The boundary is the app, and it fail
   Mac grant before a sign-in todo. Browser cards approved before this rule keep their old
   text; their todos still reach 1Password, which stays behind its own Mac grant. The `seen`
   mark is not bumped for this, since that would reopen every approved card.
-- Only an app on an approved card counts. The card's app line (`desktopAppsLine`,
-  `desktop/app-scope.ts`) changes from the app names alone to the names plus "the worker and
+- Only an app on an approved card counts. The card's app line (`neoProposalCard`,
+  `neo/proposal-text.ts`) changes from the app names alone to the names plus "the worker and
   its model will see everything these apps show, on every page", written by code, so every
   surface shows it. Approving the card is the consent, per ask. Two paths that skip it today
   close: a todo can no longer claim an app only because the human's message names it

@@ -644,7 +644,7 @@ export class SessionRepository {
     if (!this.tableExists('message_search_content')) return;
     this.db
       .prepare(
-        `UPDATE message_search_content SET title = ? WHERE kind = 'message' AND session_id = ?`
+        `UPDATE message_search_content SET title = ?1 WHERE kind = 'message' AND session_id = ?2 AND title IS NOT ?1`
       )
       .run(title, sessionId);
   }

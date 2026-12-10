@@ -381,7 +381,7 @@
     "db": 6
   },
   "packages/daemon/src/lib/scheduler/session-schedules.ts": {
-    "db": 6
+    "db": 2
   },
   "packages/daemon/src/lib/sdk-session-file-manager.ts": {
     "io": 27
