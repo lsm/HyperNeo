@@ -11,7 +11,7 @@ import type { Database } from '../sqlite-compat.ts';
 import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoSessionMessageRepository, VISIBLE_IN_NEO } from './neo-session-message-repository.ts';
-import { presentNeoAskImageRefs } from '../../lib/neo/conversation-ask-read-operation.ts';
+import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
 import type { NeoMessageStatusPresenter } from '../../lib/neo/message-status.ts';
 
 export const NeoConversationCursorSchema = z

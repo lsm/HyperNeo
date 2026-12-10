@@ -3,8 +3,8 @@ import type { Database } from '../sqlite-compat.ts';
 import {
   presentNeoAskImageRefs,
   readNeoConversationImage,
-} from '../../lib/neo/conversation-ask-read-operation.ts';
-import { readNeoConversationPage } from '../../lib/neo/publication-read-operation.ts';
+  readNeoConversationPage,
+} from '../../lib/neo/conversation-page.ts';
 import { stagedVideoProjection } from '../../lib/neo/staged-video-projection.ts';
 import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';
 
