@@ -8,7 +8,7 @@ import {
 } from '../../storage/repositories/artifact-file-read-repository.ts';
 import type { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { hasStagedVideoPrefix, stagedVideoText } from './staged-video.ts';
+import { hasStagedVideoPrefix, stagedVideoText } from './staged-video-text.ts';
 
 type Ask = NeoConversationAsk | NeoConversationAskPageItem;
 type Block = { type: string; text?: string };

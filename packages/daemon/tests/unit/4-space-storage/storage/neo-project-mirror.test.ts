@@ -1,4 +1,6 @@
-import { hostname } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { createFindWorkOperation } from '../../../../src/lib/drivers/find-operation.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -64,6 +66,41 @@ describe('mirrorNeoWorkspaceProjects', () => {
     repo = new NeoRepository(db);
   });
   afterEach(() => db.close());
+
+  test('a mirror with nothing new finishes while another writer holds the lock', () => {
+    const folder = mkdtempSync(join(tmpdir(), 'neo-project-mirror-'));
+    const path = join(folder, 'mirror.db');
+    const mirror = new Database(path);
+    const writer = new Database(path);
+    try {
+      mirror.exec('PRAGMA journal_mode = WAL');
+      mirror.exec('PRAGMA busy_timeout = 0');
+      createNeoTables(mirror);
+      runMigration313(mirror);
+      runMigration361(mirror);
+      runMigration387(mirror);
+      const known = workspace('/synthetic', elsewhere, 'root:1', HYPERNEO);
+      expect(mirrorNeoWorkspaceProjects(mirror, [known])).toBe(true);
+      const aliases = () =>
+        mirror.prepare('SELECT alias, project_id FROM neo_project_workspaces ORDER BY alias').all();
+      const before = aliases();
+      expect(before.length).toBeGreaterThan(0);
+
+      writer.exec('BEGIN IMMEDIATE');
+      expect(mirrorNeoWorkspaceProjects(mirror, [known])).toBe(false);
+      expect(aliases()).toEqual(before);
+      const moved = workspace('/synthetic-moved', elsewhere, 'root:1', HYPERNEO);
+      expect(() => mirrorNeoWorkspaceProjects(mirror, [moved])).toThrow('locked');
+      writer.exec('ROLLBACK');
+
+      mirrorNeoWorkspaceProjects(mirror, [moved]);
+      expect(aliases().length).toBeGreaterThan(before.length);
+    } finally {
+      mirror.close();
+      writer.close();
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
 
   test('a failed repository backfill rolls back aliases from that mirror', () => {
     repo.saveProject({ id: 'held', title: 'Synthetic', summary: '', context: '' }, 0);

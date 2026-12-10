@@ -8,10 +8,10 @@ export function snapshotNeoCardQuote(ref: NeoReplyTo, text: string | undefined):
   return excerpt ? { ...ref, author: 'neo', excerpt } : ref;
 }
 
-export async function presentNeoCardQuotes(
-  items: readonly NeoConversationAsk[],
+export async function presentNeoCardQuotes<T extends Pick<NeoConversationAsk, 'replyTo'>>(
+  items: readonly T[],
   database: Database
-): Promise<NeoConversationAsk[]> {
+): Promise<T[]> {
   const store = new NeoAskTodoRepository(database);
   return Promise.all(
     items.map(async (item) => {

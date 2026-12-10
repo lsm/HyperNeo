@@ -1314,5 +1314,6 @@ export const codingLedgerReads = defineRepositoryOp(
     'readPostedReview',
     'readReviewCommentHold',
     'mergedHead',
-  ] as const
+  ] as const,
+  ['ownerFacts']
 );
