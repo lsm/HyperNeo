@@ -48,6 +48,18 @@ const briefs = (app: App) =>
         ORDER BY created_at, rowid`
     )
     .all() as { helper: string; text: string }[];
+const neoRounds = (app: App) =>
+  (
+    app.db
+      .getDatabase()
+      .prepare(
+        `SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
+          WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') LIKE 'neo:%'
+            AND json_extract(payload, '$.to.sessionId') NOT LIKE 'neo:clone:%'
+          ORDER BY created_at, rowid`
+      )
+      .all() as { text: string }[]
+  ).map(({ text }) => String(text));
 const rows = (app: App) =>
   (
     app.db
@@ -57,6 +69,7 @@ const rows = (app: App) =>
                 json_extract(payload, '$.neoAttention.subject.id') AS id,
                 json_extract(payload, '$.neoAttention.handed') AS handed, status
            FROM job_queue WHERE queue = 'neo_notes'
+            AND json_extract(payload, '$.neoAttention.subject.id') IN ('failed', 'stalled')
           ORDER BY json_extract(payload, '$.neoAttention.subject.id')`
       )
       .all() as { type: string; id: string; handed: number | null; status: string }[]
@@ -176,7 +189,9 @@ try {
   await sweep(app);
   await sweep(app);
   const again = briefs(app).filter(({ helper }) => helper !== first.briefs[0]!.helper);
-  evidence.afterCrash = { briefs: again, rows: rows(app) };
+  evidence.afterCrash = { briefs: again, rows: rows(app), toNeo: neoRounds(app) };
+  const aboutItems = (texts: string[]) => texts.filter((text) => /Todo \\?"(failed|stalled)/.test(text));
+  assert.deepEqual(aboutItems(neoRounds(app)), [], 'Neo gets nothing about them while a helper has them');
   assert.equal(again.length, 1, 'both items come back once, to one fresh helper');
   assert.match(again[0]!.text, /Todo "failed"[\s\S]*Todo "stalled"/);
   assert.equal(again[0]!.text.match(/a helper had this and stopped before reporting/g)?.length, 2);
@@ -205,14 +220,20 @@ try {
   } as never);
   await say('idle');
   const deadline = Date.now() + 10_000;
-  while (rows(app).some(({ status }) => status === 'pending') && Date.now() < deadline)
+  while (!['ended', 'archived'].includes(app.db.getSession(helper)?.status ?? '') && Date.now() < deadline)
     await Bun.sleep(50);
   const sent = briefs(app).length;
   await sweep(app);
-  evidence.afterFinish = rows(app);
+  const toNeo = aboutItems(neoRounds(app));
+  evidence.afterFinish = { rows: rows(app), toNeo };
+  assert.equal(briefs(app).length, sent, 'no third helper');
+  assert.equal(toNeo.length, 1, 'items back from two helpers go to Neo once');
+  assert.match(toNeo[0]!, /## P3[\s\S]*Todo \\?"failed\\?"[\s\S]*Todo \\?"stalled\\?"/);
+  assert.equal(toNeo[0]!.match(/a helper had this and stopped before reporting/g)?.length, 2);
   assert.deepEqual(rows(app), queued('completed', 2));
-  assert.equal(briefs(app).length, sent, 'finished items are not sent again');
-  console.log('PASS items a helper had when the daemon crashed come back once');
+  await sweep(app);
+  assert.equal(aboutItems(neoRounds(app)).length, 1, 'nothing is sent twice');
+  console.log('PASS items a helper left unreported come back once, then go to Neo');
 } finally {
   writeFileSync(join(run, 'evidence/neo-helper-crash.json'), JSON.stringify(evidence, null, 2));
   await app.cleanup();

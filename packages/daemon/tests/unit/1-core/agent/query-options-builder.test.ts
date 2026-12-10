@@ -3030,6 +3030,7 @@ describe('QueryOptionsBuilder', () => {
         expect(live.disallowedTools).toEqual(neoSecretReadRules());
         expect(live.allowedTools).toContain('mcp__hyperneo-operations__neo_todo');
         expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_publish');
+        expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_question');
         expect(live.tools).toEqual(['Read', 'Grep', 'Glob']);
         expect(
           live.allowedTools?.filter((tool) => !tool.startsWith('mcp__hyperneo-operations__'))

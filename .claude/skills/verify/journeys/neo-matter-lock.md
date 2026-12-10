@@ -16,7 +16,7 @@ and through the human's WebSocket.
 Check the wrapper exit code and `neo-matter-lock.json`:
 
 - Neo read `chart` first, so the round keeps `chart` with Neo and hands `login`
-  and `billing` to the helper;
+  and `billing` to the helper without a line about them in Neo's round;
 - reads of a held matter or any of its todos carry `heldBy`, except for the
   helper itself;
 - the helper can look operations up, though those calls name no matter;

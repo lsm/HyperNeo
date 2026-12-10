@@ -129,8 +129,7 @@ try {
 
   await asNeo('neo.todo.read', { todoId: 'chart-stuck' });
   const first = await sweep('first round');
-  assert.match(first, /A clone is handling this: Todo "login-stuck"/);
-  assert.match(first, /A clone is handling this: Todo "billing-stuck"/);
+  assert.doesNotMatch(first, /login-stuck|billing-stuck/, 'Neo is not woken for handed items');
   assert.match(first, /## P3[\s\S]*Todo "chart-stuck"/, 'Neo keeps the matter it read');
   const clones = db.prepare("SELECT id FROM sessions WHERE id LIKE 'neo:clone:%'").all() as {
     id: string;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { neoAttentionRecordHelperReport } from '../../../packages/daemon/src/storage/repositories/neo-attention-round-write.ts';
 import type { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 type App = Awaited<ReturnType<typeof createDaemonApp>>;
@@ -19,7 +20,24 @@ export async function finishNeoClones(
   events = app.internalEventBus
 ) {
   const live = neoClones(app).filter(({ status }) => !['ended', 'archived'].includes(status));
-  for (const { id } of live) {
+  for (const { id, parent } of live) {
+    const given = service.attentionClone.given(id);
+    const subjects = new Set(
+      (given?.consume ?? []).flatMap(({ version }) => {
+        const attention = app.db.getJobQueueRepo().getJob(version.jobId)?.payload.neoAttention;
+        return attention ? [(attention as { subject: { id: string } }).subject.id] : [];
+      })
+    );
+    for (const todoId of subjects)
+      await service.runDbOp(neoAttentionRecordHelperReport, {
+        ...given!,
+        helperId: id,
+        neoId: parent,
+        todoId,
+        needsNeo: false,
+        text: `Helper: synthetic report on ${todoId}`,
+        now: Date.now(),
+      });
     app.db
       .getDatabase()
       .prepare(

@@ -33,7 +33,7 @@ export function neoHelperTools() {
     sdkToolsPreset: tools,
     allowedTools: [
       ...tools,
-      ...['invoke', 'neo_work', 'neo_todo', 'neo_matter', 'neo_question'].map(
+      ...['invoke', 'neo_work', 'neo_todo', 'neo_matter'].map(
         (name) => `mcp__${OPERATIONS_MCP_SERVER_NAME}__${name}`
       ),
     ],
