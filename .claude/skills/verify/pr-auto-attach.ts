@@ -66,12 +66,12 @@ try {
   const beforeOwner = planCodingLedgerTurnOwner({ repo: 'synthetic/owner', number: 1, createdAt: at }, new CodingTurnPrRepository(db).mentions([url(1)]));
   assert.equal(beforeOwner.state, 'unknown');
   evidence.beforeOwner = beforeOwner;
-  await ledger.write('assignOwners');
+  await ledger.write('assignOwners', await ledger.readOwnerFacts());
   assert.deepEqual(todos.getTodo('unique')!.check?.params.urls, [url(1)]);
   for (const id of ['ambiguous-a', 'ambiguous-b', 'other-repository', 'claimed-producer'])
     assert.equal(todos.getTodo(id)!.check?.params.urls, undefined, id);
   assert.deepEqual((await events.routeLater({ repo: 'synthetic/owner', number: 1 })).owner, worker(1));
-  await ledger.write('assignOwners');
+  await ledger.write('assignOwners', await ledger.readOwnerFacts());
   assert.deepEqual(todos.getTodo('unique')!.check?.params.urls, [url(1)]);
   evidence.todos = ['unique', 'ambiguous-a', 'ambiguous-b', 'other-repository', 'claimed-producer', 'explicit-claim'].map(id => todos.getTodo(id));
   const deliveries: { target: unknown; text: string }[] = [];

@@ -49,6 +49,8 @@ peer.on('connection', (socket) =>
     const result =
       request.method === 'thread/loaded/list'
         ? { data: ['synthetic'], nextCursor: null }
+        : request.method === 'thread/turns/list'
+          ? { data: [{ id: 'running', status: 'inProgress' }] }
         : request.method === 'thread/queue/add'
           ? { queuedSubmission: { id: 'synthetic-queue' } }
           : {};

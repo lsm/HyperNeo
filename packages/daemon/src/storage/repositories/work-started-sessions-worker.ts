@@ -301,7 +301,7 @@ export function readStartedWork(
   worker?: StartedWork
 ): (StartedWorkFacts & Partial<WorkerReuseFacts>)[] {
   const history = reuse
-    ? `WITH uses AS (
+    ? `WITH uses AS NOT MATERIALIZED (
          SELECT json_extract(bound.ref, '$.adapter') AS adapter,
                 json_extract(bound.ref, '$.id') AS id, todo.matter_id AS matterId,
                 MAX(todo.created_at,
@@ -341,13 +341,11 @@ export function readStartedWork(
          AND NOT EXISTS (SELECT 1 FROM work_started_sessions marked
            WHERE marked.adapter = worker.adapter AND marked.id = worker.id
              AND (marked.unusable_at > ?2 OR marked.released_at IS NOT NULL))
-         AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions bound
-           JOIN neo_todos todo ON todo.id = bound.todo_id
-           JOIN neo_matters matter ON matter.id = todo.matter_id
-           WHERE json_extract(bound.ref, '$.adapter') = worker.adapter
-             AND json_extract(bound.ref, '$.id') = worker.id
-             AND matter.status = 'open'
-             AND todo.state NOT IN ('done', 'removed')))`;
+         AND json_array(worker.adapter, worker.id) NOT IN (
+           SELECT json_array(json_extract(bound.ref, '$.adapter'), json_extract(bound.ref, '$.id'))
+           FROM neo_matters matter JOIN neo_todos todo ON todo.matter_id = matter.id
+           JOIN neo_todo_sessions bound ON bound.todo_id = todo.id
+           WHERE matter.status = 'open' AND todo.state NOT IN ('done', 'removed')))`;
   return db
     .prepare(sql)
     .all(
@@ -490,11 +488,11 @@ class WorkStartedSessionReads {
     const rows = this.db
       .prepare(
         `SELECT w.id, w.released_at IS NOT NULL AS released,
-          EXISTS (SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+          w.id IN (SELECT COALESCE(json_extract(s.ref, '$.id'), json_extract(s.target, '$.ref.id'))
+            FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
             WHERE json_extract(t.named, '$.session') IS NOT NULL
-              AND COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter')) = w.adapter
-              AND COALESCE(json_extract(s.ref, '$.id'), json_extract(s.target, '$.ref.id')) = w.id) AS named
-        FROM work_started_sessions w WHERE w.adapter = ? AND w.kind = 'worker'`
+              AND COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter')) = ?1) AS named
+        FROM work_started_sessions w WHERE w.adapter = ?1 AND w.kind = 'worker'`
       )
       .all(adapter) as { id: string; released: number; named: number }[];
     return rows.map((row) => ({

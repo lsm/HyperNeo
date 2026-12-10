@@ -82,13 +82,13 @@ const add = (id: string, repo = 'github.com/example/repo', state: NeoTodo['state
 
 test('the sole doing coding todo records its produced PR through addUrls', () => {
   add('owner');
-  ledger.assignOwners();
+  ledger.assignOwners(ledger.ownerFacts());
   expect(todos.getTodo('owner')!.check?.params).toEqual({ keep: true, urls: [url] });
   expect(todos.getTodo('owner')!.doneWhen).toBe('example/repo#1 merged');
   expect(new CodingPrEventRepository(db).route({ repo: 'example/repo', number: 1 }).owner).toEqual(
     ref
   );
-  ledger.assignOwners();
+  ledger.assignOwners(ledger.ownerFacts());
   expect(todos.getTodo('owner')!.check?.params.urls).toEqual([url]);
 });
 
@@ -96,7 +96,7 @@ test('a completed prior binding does not hide the sole active todo', () => {
   add('owner');
   const prior = add('prior');
   todos.updateTodo(prior, { state: 'done', finishedAt: 104 }, 104);
-  ledger.assignOwners();
+  ledger.assignOwners(ledger.ownerFacts());
   expect(todos.getTodo('owner')!.check?.params.urls).toEqual([url]);
   expect(new CodingPrEventRepository(db).route({ repo: 'example/repo', number: 1 }).owner).toEqual(
     ref
@@ -136,13 +136,13 @@ test.each([
   if (scenario === 'shown-only PR') db.prepare("UPDATE work_turns SET final_urls = '[]'").run();
   if (scenario === 'historical PR') todos.updateTodo(owner, { startedAt: 120 }, 3);
   if (scenario === 'finished') todos.updateTodo(owner, { state: 'done', finishedAt: 100 }, 3);
-  ledger.assignOwners();
+  ledger.assignOwners(ledger.ownerFacts());
   expect(todos.getTodo('owner')!.check?.params.urls).toBeUndefined();
 });
 
 test('merge confirmation for the attached PR is delivered to the worker', async () => {
   add('owner');
-  ledger.assignOwners();
+  ledger.assignOwners(ledger.ownerFacts());
   expect(todos.getTodo('owner')!.check?.params.urls).toEqual([url]);
   const event = {
     repo: 'example/repo',
@@ -177,7 +177,34 @@ test('merge confirmation for the attached PR is delivered to the worker', async 
 test('attachment announces the todo and ask changes through the existing writer', () => {
   add('owner');
   const changes = new ChangeRecorder();
-  codingLedgerWrites.run(db, { method: 'assignOwners', args: [] }, changes);
+  codingLedgerWrites.run(db, { method: 'assignOwners', args: [ledger.ownerFacts()] }, changes);
   expect(changes.changes.map(({ table }) => table)).toContain('neo_todos');
   expect(changes.changes.map(({ table }) => table)).toContain('neo_matters');
+});
+
+test('owners are saved without reading worker turns again', () => {
+  add('owner');
+  const facts = ledger.ownerFacts();
+  db.exec('DELETE FROM work_turns; DELETE FROM work_turn_urls');
+  ledger.assignOwners(facts);
+  expect(todos.getTodo('owner')!.check?.params.urls).toEqual([url]);
+  expect(db.prepare('SELECT owner FROM pack_coding_pr_ledger').get()).toEqual({
+    owner: JSON.stringify(ref),
+  });
+});
+
+test('a PR claimed or closed after the read is not attached', () => {
+  add('owner');
+  const facts = ledger.ownerFacts();
+  db.prepare("UPDATE pack_coding_pr_ledger SET state = 'closed'").run();
+  ledger.assignOwners(facts);
+  expect(todos.getTodo('owner')!.check?.params.urls).toBeUndefined();
+  db.prepare("UPDATE pack_coding_pr_ledger SET state = 'waiting_review'").run();
+  todos.updateTodo(
+    add('other'),
+    { state: 'blocked', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } } },
+    3
+  );
+  ledger.assignOwners(facts);
+  expect(todos.getTodo('owner')!.check?.params.urls).toBeUndefined();
 });

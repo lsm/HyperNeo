@@ -29,9 +29,12 @@ import type {
   NeoTodoCheckPeer,
   NeoTodoCheckResult,
   NeoTodoFactJudge,
+  NeoPackStuck,
   NeoTodoPack,
 } from '../../pack-contract.ts';
 import { CodingPrLedgerRepository, type CodingPrState } from './pr-ledger.ts';
+import { planCodingReviewStall } from './review-stall.ts';
+import { readCodingPrComments } from './review-stall-worker.ts';
 import { neoStatusLine, type NeoStatusLine } from '../../status-codes.ts';
 import { createCodingPackTables } from './schema/coding-tables.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
@@ -224,6 +227,29 @@ export class CodingTodoPrRepository {
     return gatewayFor(this.db).call(codingTodoPrReads, 'parked', todoIds);
   }
 
+  stuck(todoIds: readonly string[], now: number): Map<string, NeoPackStuck> {
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const stuck = new Map<string, NeoPackStuck>();
+    for (const pr of this.trackedPrs(todoIds)) {
+      const target = pr.state === 'waiting_review' ? parsePrUrl(pr.url) : null;
+      if (!target) continue;
+      const repo = ledger.canonicalRepo(`${target.owner}/${target.repo}`);
+      const stall = planCodingReviewStall(
+        pr,
+        readCodingPrComments(this.db, repo, target.number),
+        ledger.policy(repo).reviewBot,
+        now
+      );
+      const known = stuck.get(pr.todoId);
+      if (stall && (!known || stall.since < known.since)) stuck.set(pr.todoId, stall);
+    }
+    return stuck;
+  }
+
+  readStuck(todoIds: readonly string[], now: number): Promise<Map<string, NeoPackStuck>> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'stuck', todoIds, now);
+  }
+
   openLedger(todoIds: readonly string[]) {
     return this.trackedPrs(todoIds).flatMap(({ closedAt, ...pr }) =>
       closedAt === null ? [pr] : []
@@ -237,9 +263,11 @@ export class CodingTodoPrRepository {
     since: number | null;
     nudges: number;
     closedAt: number | null;
+    head: string | null;
+    readAt: number | null;
   }[] {
     const ledger = this.db.prepare(
-      'SELECT state, state_since AS since, closed_at AS closedAt, nudges FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?'
+      'SELECT state, state_since AS since, closed_at AS closedAt, nudges, head, read_at AS readAt FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?'
     );
     return (
       this.db
@@ -257,7 +285,14 @@ export class CodingTodoPrRepository {
                 codingCanonicalRepo(this.db, `${parsed.owner}/${parsed.repo}`),
                 Number(parsed.number)
               ) as
-                | { state: CodingPrState; since: number; closedAt: number | null; nudges: number }
+                | {
+                    state: CodingPrState;
+                    since: number;
+                    closedAt: number | null;
+                    nudges: number;
+                    head: string;
+                    readAt: number;
+                  }
                 | undefined)
             : undefined;
         return pr.state === 'OPEN'
@@ -269,6 +304,8 @@ export class CodingTodoPrRepository {
                 since: row?.since ?? null,
                 nudges: row?.nudges ?? 0,
                 closedAt: row?.closedAt ?? null,
+                head: row?.head ?? null,
+                readAt: row?.readAt ?? null,
               },
             ]
           : [];
@@ -856,6 +893,11 @@ export function createCodingTodoPack(
     openPr: (todoId) => repo.readOpenPr(todoId),
     waiting: (todos) => repo.readWaiting(todos.map((todo) => todo.id)),
     parked: (todos) => repo.readParked(todos.map((todo) => todo.id)),
+    stuck: (todos, now) =>
+      repo.readStuck(
+        todos.map((todo) => todo.id),
+        now
+      ),
     ...createCodingTodoPolicy(repo),
   };
 }
@@ -871,5 +913,5 @@ export const codingTodoPrReads = defineRepositoryOp(
   'coding.todoPrReads',
   'read',
   CodingTodoPrRepository,
-  ['waiting', 'parked', 'holder', 'linkedIssues', 'openLedger', 'openPr']
+  ['waiting', 'parked', 'stuck', 'holder', 'linkedIssues', 'openLedger', 'openPr']
 );

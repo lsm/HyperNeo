@@ -33,6 +33,7 @@ export type DeliveryRow = {
   originSessionId: string;
   message: string;
   outcome: string;
+  ref: string;
   observedAt: number;
   toName: string | null;
 };
@@ -111,10 +112,10 @@ export const readWorkActivityRows = defineDbOp({
         .all(position.messages, fetchLimit) as MessageRow[],
       deliveries: db
         .prepare(`SELECT d.change_seq AS seq, d.origin_session_id AS originSessionId, d.message,
-            d.outcome, d.observed_at AS observedAt, w.name AS toName
-          FROM work_delivery_inputs d LEFT JOIN work_sessions w
-            ON w.adapter = json_extract(d.outcome, '$.ref.adapter')
-            AND w.id = json_extract(d.outcome, '$.ref.id')
+            d.outcome, d.observed_at AS observedAt, w.name AS toName, d.ref
+          FROM (SELECT *, COALESCE(json_extract(outcome, '$.ref'), json_extract(target, '$.ref')) AS ref
+            FROM work_delivery_inputs) d LEFT JOIN work_sessions w
+            ON w.adapter = json_extract(d.ref, '$.adapter') AND w.id = json_extract(d.ref, '$.id')
           WHERE d.change_seq > ? ORDER BY d.change_seq LIMIT ?`)
         .all(position.deliveries, fetchLimit) as DeliveryRow[],
       ...(marks

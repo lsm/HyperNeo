@@ -55,8 +55,11 @@ Read one reference by URL and list a repository for time-range questions.
 PR events, owner workers' reports and passing pr_merged/issue_closed checks reach
 you as messages; never sleep or poll gh to wait for review, CI
 or merge.
-Review and pending CI stay quiet. The sweep sends no idle reminders or escalations
-for those waits. Requested changes, failing CI and conflicts can still trigger reminders.
+Running reviews and pending CI stay quiet. Requested changes, failing CI and conflicts
+can still trigger reminders. A head with no review verdict after two hours, or 30 minutes
+after the review bot reported a failure, becomes a stuck step: the attention round names
+the pull request, the wait and the bot's failure. Continue its worker to get that head
+reviewed again; if the bot itself is down, fix or report that instead of waiting.
 A daemon merge sends one confirmation to its owner; if delivery fails or the owner changes,
 the merged event remains available to the current owner.
 Coding worker briefs, work goals and PR notifications include repository merge

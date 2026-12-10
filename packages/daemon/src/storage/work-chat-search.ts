@@ -103,31 +103,27 @@ export function vectorWorkChats(
   limit: number,
   kinds: readonly WorkChatKind[] = WORK_CHAT_KINDS
 ): ChatCandidate[] {
-  const policy = messageSearchPolicy(tables);
   const scan = db.prepare(
     `SELECT v.content_id AS id, v.embedding FROM (
        SELECT id FROM message_search_content WHERE kind = ? ORDER BY id DESC LIMIT ${VECTOR_SCAN_TURNS}
-     ) newest JOIN message_search_content msc ON msc.id = newest.id
-     JOIN message_search_vectors v ON v.content_id = newest.id
-     ${policy.joins}
-     WHERE v.model = ? AND v.dimensions = ?
-       AND COALESCE(msc.task_id, msc.session_id) IS NOT NULL
-       AND (msc.kind != 'message' OR (1 = 1 ${policy.where}))`
+     ) newest JOIN message_search_vectors v ON v.content_id = newest.id
+     WHERE v.model = ? AND v.dimensions = ?`
   );
-  const top = rankVectorTurns(
+  const ranked = rankVectorTurns(
     vector,
     kinds.flatMap((kind) => scan.all(kind, model, vector.length) as ScannedVectorTurn[])
   );
-  if (top.length === 0) return [];
-  const rows = readSearchRows(
-    db,
-    `SELECT id, kind, COALESCE(task_id, session_id) AS chat, session_id AS sessionId, task_id AS taskId,
-         COALESCE(message_id, source_id) AS messageId, COALESCE(message_type, kind) AS role,
-         timestamp AS at, body FROM message_search_content
-        WHERE id IN (${top.map(() => '?').join(', ')})`,
-    top.map((row) => row.id)
-  ) as VectorTurnRow[];
-  return groupVectorTurns(top, rows, limit);
+  const rows = new Map<number, VectorTurnRow>();
+  for (let at = 0; at < ranked.length && rows.size < VECTOR_TOP_TURNS; at += VECTOR_TOP_TURNS) {
+    const batch = ranked.slice(at, at + VECTOR_TOP_TURNS);
+    const visible = new Map(readVisibleTurns(db, tables, batch).map((row) => [row.id, row]));
+    for (const { id } of batch) {
+      const row = visible.get(id);
+      if (row && rows.size < VECTOR_TOP_TURNS) rows.set(id, row);
+    }
+  }
+  const top = [...rows.values()];
+  return groupVectorTurns(top, top, limit);
 }
 
 type ScannedVectorTurn = { id: number; embedding: Uint8Array };
@@ -147,8 +143,27 @@ export function rankVectorTurns(
       return { id: row.id, similarity: cosineSimilarity(vector, stored) ?? -1 };
     })
     .filter((row) => row.similarity >= MIN_SIMILARITY)
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, VECTOR_TOP_TURNS);
+    .sort((a, b) => b.similarity - a.similarity);
+}
+
+function readVisibleTurns(
+  db: BunDatabase,
+  tables: { sessions: boolean; spaceTasks: boolean },
+  turns: readonly { id: number }[]
+): VectorTurnRow[] {
+  const policy = messageSearchPolicy(tables);
+  return readSearchRows(
+    db,
+    `SELECT msc.id, msc.kind, COALESCE(msc.task_id, msc.session_id) AS chat,
+         msc.session_id AS sessionId, msc.task_id AS taskId,
+         COALESCE(msc.message_id, msc.source_id) AS messageId,
+         COALESCE(msc.message_type, msc.kind) AS role, msc.timestamp AS at, msc.body
+       FROM message_search_content msc ${policy.joins}
+      WHERE msc.id IN (${turns.map(() => '?').join(', ')})
+        AND COALESCE(msc.task_id, msc.session_id) IS NOT NULL
+        AND (msc.kind != 'message' OR (1 = 1 ${policy.where}))`,
+    turns.map(({ id }) => id)
+  ) as VectorTurnRow[];
 }
 
 export function groupVectorTurns(
