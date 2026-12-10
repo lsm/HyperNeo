@@ -481,6 +481,17 @@ export const en = {
   'question.mergeSignoffReviewed':
     'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.',
   'question.mergePress': 'Merge',
+  'question.goal.roundUndecided': '{title}: Round {number} ended without a decision.',
+  'question.goal.roundUndelivered':
+    '{title}: Round {number} could not start: its prompt was not delivered',
+  'question.goal.roundFailed': '{title}: Round {number} could not start: {detail}',
+  'question.goal.noAsk':
+    '{title}: This goal has no open ask for its steps: approve a new one or stop the goal.',
+  'question.goal.stepRefused': '{title}: The sink refused step "{step}": {detail}',
+  'question.goal.stepNoAsk':
+    '{title}: The sink refused step "{step}": no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.',
+  'question.goal.stepSubmitFailed':
+    '{title}: The sink refused step "{step}": submit_failed: the step could not be handed to its sink: {detail}',
   'question.overdueStep': '"{title}" has not moved for a day',
   'question.overdueMatter':
     'Every step of "{title}" is finished, but nobody has closed it for a day',

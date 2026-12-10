@@ -1,11 +1,10 @@
+import { GOAL_HAS_NO_ASK } from '../../lib/goals/goal-round-admit.ts';
 import {
   enqueueGoalPlace,
   insertGoalEvent,
   insertGoalQuestion,
 } from '../repositories/goal-round-worker.ts';
 import type { Database } from '../sqlite-compat.ts';
-
-const NO_OPEN_ASK = 'This goal has no open ask for its steps: approve a new one or stop the goal.';
 
 type LegacyGoal = {
   id: string;
@@ -106,7 +105,7 @@ export function runMigration550(db: Database): void {
         insertGoalQuestion(db, {
           id: crypto.randomUUID(),
           goalId: goal.id,
-          text: NO_OPEN_ASK,
+          text: GOAL_HAS_NO_ASK,
           askedAt: now,
         });
     })();

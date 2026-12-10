@@ -170,6 +170,12 @@ export function placeOf(facts: GoalPlaceFacts, now: number): GoalPlace | null {
   return 'think';
 }
 
+export const ROUND_PROMPT_LOST = 'its prompt was not delivered';
+export const STEP_SUBMIT_FAILED = 'submit_failed: the step could not be handed to its sink: ';
+export const GOAL_HAS_NO_ASK =
+  'This goal has no open ask for its steps: approve a new one or stop the goal.';
+export const REFUSED_STEP = 'step-refused:';
+
 export function roundEndQuestion(
   number: number,
   outcome: string | null,

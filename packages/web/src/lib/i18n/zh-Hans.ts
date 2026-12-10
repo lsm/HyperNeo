@@ -472,6 +472,15 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.mergeSignoffReviewed':
     '合并 {url} 吗？\n- 提交 {head} 的必需检查已通过（{checks} 项）。\n- 评审已批准，讨论都已解决。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。',
   'question.mergePress': '合并',
+  'question.goal.roundUndecided': '{title}：第 {number} 轮结束了，但没有做出决定。',
+  'question.goal.roundUndelivered': '{title}：第 {number} 轮没能开始：任务说明没有送达。',
+  'question.goal.roundFailed': '{title}：第 {number} 轮没能开始：{detail}',
+  'question.goal.noAsk':
+    '{title}：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
+  'question.goal.stepRefused': '{title}：步骤“{step}”没能安排下去：{detail}',
+  'question.goal.stepNoAsk':
+    '{title}：步骤“{step}”没能安排下去：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
+  'question.goal.stepSubmitFailed': '{title}：步骤“{step}”没能安排下去：交出这一步时出错：{detail}',
   'question.overdueStep': '“{title}”已经一天没有进展',
   'question.overdueMatter': '“{title}”的步骤都做完了，但一天了还没有收尾',
   'question.overdueFollowUp': '“{title}”做完了，但一天了还没有安排下一步',
