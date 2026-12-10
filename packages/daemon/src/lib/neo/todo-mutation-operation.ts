@@ -53,7 +53,7 @@ interface Dependencies {
   identity?(adapter: string, daemon?: string): Promise<AdapterIdentity | undefined>;
   desktopModels?: NeoTodoControls['desktopModels'];
   readFolder?(todo: NeoTodo): Promise<NeoWorkerFolder | null>;
-  tellLeftovers?(before: NeoTodo, after: NeoTodo): Promise<void>;
+  tellLeftovers?(todo: NeoTodo, message: string): Promise<void>;
   advance(): Promise<unknown>;
   askDoer?(todoId: string): Promise<void>;
   changed(): void;
@@ -221,7 +221,6 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       ['outcome', 'input'],
       'result:outcome'
     )
-    .pipe((plan: Plan) => plan.todo, 'outcome', 'before')
     .pipe(
       (plan: Plan) => (plan.patch.state === 'done' ? deps.readFolder?.(plan.todo) : null),
       'outcome',
@@ -275,11 +274,11 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       'result:outcome'
     )
     .pipe(
-      async (receipt: Receipt, before: NeoTodo) => {
-        await deps.tellLeftovers?.(before, receipt.todo);
+      async (receipt: Receipt) => {
+        if (receipt.leftovers) await deps.tellLeftovers?.(receipt.todo, receipt.leftovers);
         return receipt;
       },
-      ['outcome', 'before'],
+      'outcome',
       'outcome'
     )
     .pipe(

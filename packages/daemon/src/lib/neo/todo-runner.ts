@@ -89,12 +89,7 @@ import type { NeoPack, NeoTodoCheckResult, NeoTodoJudgement } from './pack-contr
 import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-work.ts';
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
-import {
-  type NeoWorkerFolder,
-  neoLeftoversMessage,
-  planWorktreeRecheck,
-  sameNeoTodoCheck,
-} from './todo-completion.ts';
+import { type NeoWorkerFolder, planWorktreeRecheck, sameNeoTodoCheck } from './todo-completion.ts';
 import {
   canNudgeWorker,
   decideNeoTodoNudge,
@@ -564,9 +559,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return { state: 'unreadable', error: 'its daemon sent an unusable reply.' };
     return result.data.ok ? result.data.value : { state: 'unreadable', error: result.data.detail };
   };
-  const tellLeftovers = async (before: NeoTodo, after: NeoTodo) => {
-    const message = neoLeftoversMessage(before, after);
-    if (!message) return;
+  const tellLeftovers = async (after: NeoTodo, message: string) => {
     const told = await proceed(after.id, message, false);
     if (!('sent' in told))
       await note(
@@ -606,7 +599,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ) => {
         if (receipt.changed) deps.changed();
         if (receipt.startNext) await advance();
-        if (receipt.todo) await tellLeftovers(todo, receipt.todo);
+        if (receipt.todo && receipt.leftovers) await tellLeftovers(receipt.todo, receipt.leftovers);
         return receipt.todo ?? todo;
       },
       ['receipt', 'todo'],

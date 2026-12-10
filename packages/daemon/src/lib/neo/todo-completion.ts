@@ -70,8 +70,8 @@ export function requireWorkerFolderClean(
 const hasLeftovers = (todo: NeoTodo) =>
   todo.blockedBy === 'worktree' && !!todo.blockedReason?.startsWith(WORKTREE_DIRTY);
 
-export function neoLeftoversMessage(before: NeoTodo, after: NeoTodo): string | null {
-  if (!hasLeftovers(after) || hasLeftovers(before)) return null;
+export function neoLeftoversMessage(before: NeoTodo, after: NeoTodo): string | undefined {
+  if (!hasLeftovers(after) || hasLeftovers(before)) return undefined;
   const files = after.blockedReason!.slice(WORKTREE_DIRTY.length);
   return `Todo "${after.title}" is not done yet: your folder still has ${files}\nCommit and push what belongs in the work. Delete scratch files, build output and dependencies installed in the folder. Ask Neo about anything you cannot decide (report with kind question). The daemon finishes the todo by itself once nothing is uncommitted, untracked or ignored.`;
 }

@@ -1482,7 +1482,8 @@ export class NeoService {
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');
         this.notifyChanged();
-        await this.todoRunner.tellLeftovers(job, this.todos.getTodo(job.id)!);
+        if (stored.todo && stored.leftovers)
+          await this.todoRunner.tellLeftovers(stored.todo, stored.leftovers);
         return { reason: { kind: 'recorded', todoId: job.id } };
       },
       ['input', 'origin'],

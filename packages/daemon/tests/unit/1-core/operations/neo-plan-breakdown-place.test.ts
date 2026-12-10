@@ -60,7 +60,12 @@ describe('plan breakdown steps', () => {
       sessions.bind(job, worker, 3);
       const step = { ...text, id: 'build', check: null, dependsOn: [plan.id] };
       const left = { state: 'leftovers' as const, paths: ['draft.md'], count: 1 };
-      expect(store.recordBreakdown(job, plan.updatedAt, worker, [step], line, 4, left)).toBe(true);
+      expect(
+        store.recordBreakdown(job, plan.updatedAt, worker, [step], line, 4, left)
+      ).toMatchObject({
+        todo: { id: job, state: 'blocked' },
+        leftovers: expect.stringContaining('draft.md'),
+      });
       expect(store.getTodo(job)).toMatchObject({ state: 'blocked', blockedBy: 'worktree' });
       expect(sessions.get('build')).toEqual({ verb: 'start', adapter: 'hyperneo', ...line, place });
     } finally {

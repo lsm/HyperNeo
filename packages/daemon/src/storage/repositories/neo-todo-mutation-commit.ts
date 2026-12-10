@@ -30,7 +30,13 @@ type Input = {
 };
 type Outcome =
   | { ok: false; reason: string }
-  | { ok: true; todo: NeoTodo; records?: string[]; startNext?: string | null };
+  | {
+      ok: true;
+      todo: NeoTodo;
+      records?: string[];
+      startNext?: string | null;
+      leftovers?: string;
+    };
 
 const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
   .input(['db', 'args', 'changes'])
@@ -129,7 +135,11 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       if (frozen) return { ok: false, reason: frozen };
       const committed =
         plan.todo.state === 'removed'
-          ? { todo: todos.restoreTodo(plan.todo, plan.patch, args.now), startNext: null }
+          ? {
+              todo: todos.restoreTodo(plan.todo, plan.patch, args.now),
+              startNext: null,
+              leftovers: undefined,
+            }
           : todos.commitState(
               plan.todo.id,
               plan.patch,
@@ -175,6 +185,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
           committed.startNext ??
           plan.removal?.writes.find(({ patch }) => patch.state !== 'removed')?.todo.id ??
           null,
+        ...(committed.leftovers ? { leftovers: committed.leftovers } : {}),
         ...(plan.records ? { records: plan.records } : {}),
       };
     },

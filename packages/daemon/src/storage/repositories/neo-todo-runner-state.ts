@@ -27,6 +27,7 @@ type Doers = InstanceType<typeof neoPlanCheckReads.Repository>;
 type State = {
   todo: NeoTodo | null;
   startNext: string | null;
+  leftovers?: string;
   records?: string[];
   remaining?: Extract<NeoDoerDecision, { asked: unknown }>;
 };

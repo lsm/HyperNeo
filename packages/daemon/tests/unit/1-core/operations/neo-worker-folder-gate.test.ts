@@ -160,6 +160,29 @@ describe('worker folder done gate', () => {
     expect(sends).toHaveLength(1);
   });
 
+  test('finish paths that overlap during the folder read tell the worker once', async () => {
+    add(null);
+    await Promise.all([finish(), finish()]);
+    expect(todo()).toMatchObject({ state: 'blocked', blockedBy: 'worktree' });
+    expect(sends).toHaveLength(1);
+  });
+
+  test('a close that lands after the sweep blocked the todo has no one left to tell', async () => {
+    add(null);
+    const close = () =>
+      gatewayFor(db).run(neoTodoMutations, {
+        input: { kind: 'done', todoId: 'todo', reason: 'Finished' },
+        folder: dirty.value as { state: 'leftovers'; paths: string[]; count: number },
+        now: 5,
+      });
+    await finish();
+    const late = await close();
+    expect(late).toMatchObject({ ok: true, todo: { blockedBy: 'worktree' } });
+    expect(late).not.toHaveProperty('leftovers');
+    store.updateTodo(todo(), { state: 'doing' }, 6);
+    expect(await close()).toMatchObject({ leftovers: expect.stringContaining('notes.txt') });
+  });
+
   test('a check that stopped passing takes over once the folder is clean', async () => {
     add(checked);
     await sweep();

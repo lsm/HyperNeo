@@ -89,7 +89,7 @@ import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import { type NeoTodoPlacementWrite, placeNeoTodo } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
-import type { NeoWorkerFolder } from '../../lib/neo/todo-completion.ts';
+import { neoLeftoversMessage, type NeoWorkerFolder } from '../../lib/neo/todo-completion.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
@@ -422,6 +422,8 @@ export interface NeoCardReplyContext {
 }
 
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
+
+type CommittedTodo = { todo: NeoTodo | null; startNext: string | null; leftovers?: string };
 
 export class NeoMatterRepository {
   get matterProposals() {
@@ -1137,9 +1139,9 @@ export class NeoMatterRepository {
         identity: BreakdownIdentity,
         now: number,
         folder: NeoWorkerFolder | null
-      ) =>
-        steps.length > 0 &&
-        this.inTransaction(() => {
+      ) => {
+        if (!steps.length) return null;
+        return this.inTransaction(() => {
           const job = this.getCheckable(jobId);
           const plan = job?.breakdown && this.getCheckable(job.breakdown.planId);
           const sessions = new NeoTodoSessionRepository(this.db);
@@ -1151,7 +1153,7 @@ export class NeoMatterRepository {
             neoWorkerKey(sessions.readRef(jobId)) !== neoWorkerKey(sender) ||
             !needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId))
           )
-            return false;
+            return null;
           const policies = neoTodoPolicies(this.db);
           const scope = { ask: { id: plan.askId } };
           const planTarget = sessions.get(plan.id);
@@ -1170,19 +1172,28 @@ export class NeoMatterRepository {
               false
             );
           }
-          this.updateTodo(
-            job,
+          return this.commitState(
+            job.id,
             { state: 'done', finishedAt: now, evidence: 'Implementation steps recorded.' },
             now,
+            { state: 'no_opinion' },
+            true,
             folder
           );
-          return true;
-        }),
+        });
+      },
       ['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now', 'folder'],
       'recorded'
     )
-    .pipe((recorded: boolean) => this.notifyBreakdownChanges(recorded, true), 'recorded', 'changed')
-    .end('changed') as (
+    .pipe(
+      (recorded: CommittedTodo | null) => {
+        this.notifyBreakdownChanges(!!recorded, true);
+        return recorded;
+      },
+      'recorded',
+      'recorded'
+    )
+    .end('recorded') as (
     jobId: string,
     expectedPlanAt: number,
     sender: WorkRef,
@@ -1190,7 +1201,7 @@ export class NeoMatterRepository {
     identity: BreakdownIdentity,
     now: number,
     folder: NeoWorkerFolder | null
-  ) => boolean;
+  ) => CommittedTodo | null;
 
   private notifyBreakdownChanges(written: boolean, targetChanged: boolean): boolean {
     if (!written) return false;
@@ -1284,16 +1295,11 @@ export class NeoMatterRepository {
     return this.writeTodo(todo, change, now);
   }
 
-  updateTodo(
-    todo: NeoTodo,
-    change: NeoTodoPatch,
-    now: number,
-    folder: NeoWorkerFolder | null = null
-  ): NeoTodo {
+  updateTodo(todo: NeoTodo, change: NeoTodoPatch, now: number): NeoTodo {
     this.pruneQuestions(todo.askId, now);
     const current = this.getTodo(todo.id)!;
     return recomputeTodoState(
-      () => this.stateFacts(current, change, { state: 'no_opinion' }, folder),
+      () => this.stateFacts(current, change, { state: 'no_opinion' }),
       (decision) => this.writeTodo(current, decision.patch, now)!,
       now
     );
@@ -1327,7 +1333,7 @@ export class NeoMatterRepository {
     judgement: NeoTodoJudgement,
     prune = true,
     folder: NeoWorkerFolder | null = null
-  ): { todo: NeoTodo | null; startNext: string | null } {
+  ): CommittedTodo {
     let current = this.getTodo(todoId);
     if (!current) return { todo: null, startNext: null };
     if (prune) {
@@ -1337,10 +1343,14 @@ export class NeoMatterRepository {
     if (current.state === 'removed') return { todo: current, startNext: null };
     return recomputeTodoState(
       () => this.stateFacts(current, change, judgement, folder),
-      (plan) => ({
-        todo: this.writeTodo(current, plan.patch, now, false, prune)!,
-        startNext: plan.startNext,
-      }),
+      (plan) => {
+        const todo = this.writeTodo(current, plan.patch, now, false, prune)!;
+        return {
+          todo,
+          startNext: plan.startNext,
+          leftovers: neoLeftoversMessage(current, todo),
+        };
+      },
       now
     );
   }
