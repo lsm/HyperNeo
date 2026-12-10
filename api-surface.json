@@ -43782,7 +43782,7 @@
                     "type": "array"
                   },
                   "askId": {
-                    "description": "For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. For a request from another session, pass the ask on its `<session-message>` tag.",
+                    "description": "For a human request, pass input. When a plain human message continues an open matter you own, also pass its askId. For a request from another session, pass the ask on its `<session-message>` tag.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -43836,7 +43836,7 @@
                     "type": "boolean"
                   },
                   "input": {
-                    "description": "The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.",
+                    "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -43936,7 +43936,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists."
+                    "description": "For a draft that opens a matter, give the source plan link or null. A non-null source plan needs a matter. Leave it out for an existing matter or an ordinary standalone question."
                   },
                   "sourceSession": {
                     "properties": {
@@ -44124,7 +44124,7 @@
                     "type": "array"
                   },
                   "askId": {
-                    "description": "For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. For a request from another session, pass the ask on its `<session-message>` tag.",
+                    "description": "For a human request, pass input. When a plain human message continues an open matter you own, also pass its askId. For a request from another session, pass the ask on its `<session-message>` tag.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -44161,7 +44161,7 @@
                     "type": "boolean"
                   },
                   "input": {
-                    "description": "The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.",
+                    "description": "The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.",
                     "minLength": 1,
                     "type": "string"
                   },
@@ -44238,7 +44238,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists."
+                    "description": "For a draft that opens a matter, give the source plan link or null. A non-null source plan needs a matter. Leave it out for an existing matter or an ordinary standalone question."
                   },
                   "sourceSession": {
                     "properties": {
