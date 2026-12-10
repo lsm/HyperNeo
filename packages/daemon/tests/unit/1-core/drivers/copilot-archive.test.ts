@@ -182,7 +182,8 @@ describe('Copilot owned archive', () => {
       archive: async (_ref, admit, protection) => {
         const refused = await admit();
         if (refused) return refused;
-        const reason = await protection?.(directory);
+        const decision = await protection?.(directory);
+        const reason = typeof decision === 'string' ? decision : undefined;
         return {
           ok: true,
           value: { archived: true, worktree: { directory, removed: !reason, reason } },
