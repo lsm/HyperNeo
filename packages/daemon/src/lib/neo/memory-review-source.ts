@@ -86,7 +86,7 @@ const ranked = async (packs: readonly NeoPack[], kind: string, lines: readonly N
   lines.length ? (await chooseLine(packs, kind, lines, {})).ranked.map(({ line }) => line) : [];
 
 const selectModel = (superpipe({})('neo.nightly.model.select') as PipelineAPI)
-  .input(['db', 'packs', 'sessionId', 'now'])
+  .input(['db', 'packs', 'sessionId', 'now', 'failed'])
   .pipe(
     (db: Database, sessionId: string) => {
       const config = db.getSession(sessionId)?.config;
@@ -105,9 +105,14 @@ const selectModel = (superpipe({})('neo.nightly.model.select') as PipelineAPI)
     'route'
   )
   .pipe(
-    (neo: ModelRef, facts: Map<string, ProviderFacts>, now: number, route: readonly NeoLine[]) =>
-      nightlyLines(neo, getAvailableModels(), facts, now, route),
-    ['neo', 'facts', 'now', 'route'],
+    (
+      neo: ModelRef,
+      facts: Map<string, ProviderFacts>,
+      now: number,
+      route: readonly NeoLine[],
+      failed: ModelRef | undefined
+    ) => nightlyLines(neo, getAvailableModels(), facts, now, route, failed),
+    ['neo', 'facts', 'now', 'route', 'failed'],
     'lines'
   )
   .pipe(
@@ -124,7 +129,8 @@ const selectModel = (superpipe({})('neo.nightly.model.select') as PipelineAPI)
   db: Database,
   packs: readonly NeoPack[],
   sessionId: string,
-  now: number
+  now: number,
+  failed: ModelRef | undefined
 ) => Promise<Selection | null>;
 
 export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
@@ -147,7 +153,8 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
         if (child && !sessionUnavailable(child.status)) return 'not_due';
       }
       if (now.getTime() < window.until) return 'not_due';
-      const selection = await selectModel(db, deps.packs(), id, now.getTime());
+      const failed = attempt?.window.date === window.date ? attempt.selection : undefined;
+      const selection = await selectModel(db, deps.packs(), id, now.getTime(), failed);
       if (!selection) return 'not_due';
       const conversation = id.slice(4);
       const { asks, activity } = await db.gateway.run(readNightlyEvidence, {

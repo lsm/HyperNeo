@@ -43,7 +43,8 @@ export function nightlyLines(
   configured: readonly Candidate[],
   providers: ReadonlyMap<string, ProviderFacts | undefined>,
   now: number,
-  route: readonly NeoLine[]
+  route: readonly NeoLine[],
+  failed?: ModelRef
 ) {
   const eligible = configured.filter(
     (candidate) => candidate.available && providerCanRun(providers.get(candidate.provider), now)
@@ -56,7 +57,8 @@ export function nightlyLines(
   });
   const routed = route.flatMap((entry) => {
     const model = findSameModel(eligible, entry);
-    return model ? [line(model, entry.effort)] : [];
+    const retried = model?.provider === failed?.provider && model?.id === failed?.model;
+    return model && !retried ? [line(model, entry.effort)] : [];
   });
   const custom = (model: Candidate) => Number(model.provider.startsWith('custom:'));
   const same = findSameModel(eligible, neo);

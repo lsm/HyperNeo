@@ -528,22 +528,41 @@ try {
       scope: { kind: 'global', key: '' },
       key: 'routes',
       value: [
-        { kind: 'nightly-review', lines: [{ provider: 'anthropic', model: 'haiku', effort: 'max' }] },
+        {
+          kind: 'nightly-review',
+          lines: [
+            { provider: 'anthropic', model: 'haiku', effort: 'max' },
+            { provider: 'anthropic', model: 'opus', effort: 'medium' },
+          ],
+        },
       ],
     },
   });
   assert(saved.ok, JSON.stringify(saved));
+  const routedTurn = () =>
+    modelRequests.findLast((request) => request.nightly && request.tools.length);
+  mode = 'skip';
+  const beforeRoute = briefs.length;
   await tick(failedLaunchDay + day);
+  await waitFor('Routed review did not get a native turn', () => briefs.length > beforeRoute);
+  await waitFor('Routed review did not retire', () => !activeChild());
+  assert.deepEqual(
+    { model: routedTurn()?.model, thinking: routedTurn()?.thinking?.type, effort: routedTurn()?.effort },
+    { model: 'claude-haiku-5-5', thinking: 'adaptive', effort: 'max' }
+  );
+  mode = 'file';
+  await tick(failedLaunchDay + day + quarter);
   assert.match(
     await settled('2031-12-10'),
-    /^Model: anthropic \/ .+, thinking max \(your saved route for the nightly review\)$/m
+    /^Model: anthropic \/ opus, thinking medium \(your saved route for the nightly review\)$/m
   );
-  const routedTurn = modelRequests.findLast((request) => request.nightly && request.tools.length);
   assert.deepEqual(
-    { thinking: routedTurn?.thinking?.type, effort: routedTurn?.effort },
-    { thinking: 'adaptive', effort: 'max' }
+    { model: routedTurn()?.model, effort: routedTurn()?.effort },
+    { model: 'claude-opus-5-5', effort: 'medium' }
   );
-  checks.push('A saved nightly-review route at Max runs the review with thinking on and says so');
+  checks.push(
+    'A saved route runs its first entry at Max, and the retry after it fails uses the next entry'
+  );
   await waitFor(
     'Last review was not archived',
     () =>

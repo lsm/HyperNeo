@@ -170,6 +170,22 @@ describe('selectNightlyModel', () => {
     });
   });
 
+  test('retries a review that failed on a route entry with the next entry', () => {
+    const facts = ready('custom:local', 'anthropic', 'glm');
+    const failed = { provider: qwen4.provider, model: qwen4.id };
+    expect(
+      selectNightlyModel(
+        neoOnGlm,
+        nightlyLines(neoOnGlm, [tiny, small, qwen4, opus, glm], facts, now, route, failed)
+      )
+    ).toEqual({
+      model: opus.id,
+      provider: opus.provider,
+      reason: 'saved_route',
+      thinkingLevel: 'medium',
+    });
+  });
+
   test('never falls to an unnamed local model when no saved route entry can run', () => {
     const facts = new Map([
       ['custom:local', healthy],
