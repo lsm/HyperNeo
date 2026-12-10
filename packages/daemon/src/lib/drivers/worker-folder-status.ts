@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { z } from 'zod';
 import { cleanupGit, linkedCleanupStatus } from './work-placement.ts';
-import { CLAUDE_SETTINGS, readGeneratedPaths } from './worktree-cleanup-facts.ts';
+import { readGeneratedPaths, statusWithoutClaudeSettings } from './worktree-cleanup-facts.ts';
 
 const LISTED_LEFTOVERS = 20;
 
@@ -47,10 +47,10 @@ export async function readWorkerFolder(checkout: string | null): Promise<WorkerF
     return { state: 'not_owned' };
 
   const paths: string[] = [];
-  for (const entry of (await linkedCleanupStatus(checkout)).split('\0').filter(Boolean)) {
+  const status = statusWithoutClaudeSettings(await linkedCleanupStatus(checkout));
+  for (const entry of status.split('\0').filter(Boolean)) {
     const path = entry.slice(3);
     const tracked = !/^(?:\?\?|!!) /.test(entry);
-    if (!tracked && path === CLAUDE_SETTINGS) continue;
     if (
       !tracked &&
       basename(path) === '.DS_Store' &&

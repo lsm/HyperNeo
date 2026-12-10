@@ -244,7 +244,7 @@ export type NeoQuestionDraft = Pick<
   | 'artifacts'
   | 'sourceSession'
 > &
-  Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
+  Pick<NeoQuestion, 'cause'> & { todos?: readonly string[]; inputMessageId?: string };
 
 const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, input_message_id AS inputMessageId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
@@ -1749,13 +1749,14 @@ export class NeoMatterRepository {
           ));
     this.db
       .prepare(
-        `INSERT INTO neo_questions (id, matter_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
-           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, subject_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_questions (id, matter_id, session_id, input_message_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
+           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, subject_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         askId ?? null,
         sessionId,
+        askId === undefined ? (draft.inputMessageId ?? null) : null,
         draft.text,
         draft.kind,
         draft.options ? JSON.stringify(draft.options) : null,

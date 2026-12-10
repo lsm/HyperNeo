@@ -151,6 +151,8 @@ export function neoLinkExists(packs: () => readonly NeoPack[]): NeoLinkExists {
 
 export const coreTodoPolicy = {
   doneWhen,
+  supportsStandaloneCheck: (check: NeoTodoCheck) =>
+    check.kind === 'evidence' && ('path' in check.params || 'url' in check.params),
   refuse: (draft: CheckDraft, peers: readonly NeoTodoCheckPeer[] = []) =>
     admit(draft, peers).refusal,
 };

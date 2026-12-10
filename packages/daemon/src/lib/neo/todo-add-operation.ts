@@ -11,7 +11,12 @@ import type { NeoTodoPlacementWrite } from '../../storage/repositories/neo-todo-
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
-import { type NeoInputReads, NEO_INPUT_REQUIRED, resolveNeoInputMatter } from './input-matter.ts';
+import {
+  type NeoInputBinding,
+  type NeoInputReads,
+  NEO_INPUT_REQUIRED,
+  resolveNeoInputMatter,
+} from './input-matter.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
 import { neoFollowUpMatter } from './todo-placement.ts';
@@ -231,11 +236,7 @@ export function wireNeoTodoAdd(
       'binding'
     )
     .pipe(
-      async (
-        binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>,
-        input: AddInput,
-        opened: NeoAsk | null
-      ) =>
+      async (binding: NeoInputBinding, input: AddInput, opened: NeoAsk | null) =>
         'reason' in binding
           ? binding
           : requireNeoTodoAddAsk(

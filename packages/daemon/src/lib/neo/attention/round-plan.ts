@@ -16,7 +16,7 @@ type AttentionLine = Condition & {
 };
 type Level = NeoAttentionLevel;
 
-type HeldVersion = { id: string; version: { jobId: string; payloadHash: string } };
+export type HeldVersion = { id: string; version: { jobId: string; payloadHash: string } };
 export type HeldNeoAttention = AttentionLine &
   HeldVersion & {
     level: Level;
@@ -24,6 +24,7 @@ export type HeldNeoAttention = AttentionLine &
     repeats?: boolean;
     workerReport?: boolean;
     preserveText?: boolean;
+    handed?: number;
   };
 export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['ladder'] };
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
@@ -36,6 +37,7 @@ export type CloneState = {
 };
 export type NeoCloneRecord = { told: NeoRoundTold[]; consume: HeldVersion[] };
 export type NeoCloneBatch = NeoCloneRecord & { text: string; matters: string[] };
+export type HandedScan = Condition & { text: string; heldAt: number };
 type RoundLine = Condition & {
   level: Level;
   text: string;
@@ -45,6 +47,7 @@ type RoundLine = Condition & {
   details?: MessageContent[];
   workerReport?: boolean;
   preserveText?: boolean;
+  handed?: number;
 };
 type RoundPlan = {
   consume: HeldVersion[];
@@ -57,7 +60,7 @@ type RoundPlan = {
     workerReports?: string[];
     legacyNotes?: true;
   } | null;
-  clone?: NeoCloneBatch;
+  clone?: NeoCloneBatch & { store: HandedScan[] };
 };
 
 const BUSY_GRACE = 30 * 60_000;
@@ -74,8 +77,9 @@ const attentionSubject = ({ subject }: Condition) =>
   JSON.stringify([subject.type === 'step' ? 'todo' : subject.type, subject.id]);
 const conditionKey = ({ kind, subject }: Condition) =>
   JSON.stringify([kind, subject.type, subject.id]);
-const covered = (item: AttentionLine) =>
-  coveredNeoAttention(item.kind, item.covered, item.cardWaitProgress);
+const episodeKey = (item: Condition) => JSON.stringify([conditionKey(item), item.since]);
+const covered = (item: AttentionLine & { handed?: number }) =>
+  !item.handed && coveredNeoAttention(item.kind, item.covered, item.cardWaitProgress);
 
 const mattersOf = (lines: readonly Pick<AttentionLine, 'matterId'>[]) => [
   ...new Set(lines.flatMap(({ matterId }) => matterId ?? [])),
@@ -114,10 +118,13 @@ const overflow = (remaining: number) => `\n\n${remaining} more not shown.`;
 
 function renderRoundLine(item: RoundLine): string {
   const times = item.timesBefore ?? 0;
-  const detail =
-    item.level === 3
-      ? ` (told ${times} ${times === 1 ? 'time' : 'times'} before this round; since ${absolute(item.since)})`
-      : ` (since ${absolute(item.since)})`;
+  const told =
+    item.level === 3 ? `told ${times} ${times === 1 ? 'time' : 'times'} before this round; ` : '';
+  const returned =
+    item.handed && item.level !== 4
+      ? '; a helper had this and stopped before reporting; read the todo and its worker first'
+      : '';
+  const detail = ` (${told}since ${absolute(item.since)}${returned})`;
   return `- ${item.text.trim().replace(/\r?\n/g, '\n  ')}${detail}`;
 }
 
@@ -195,8 +202,10 @@ function planRound(
   const urgent = new Set(pending.filter((row) => row.level === 1).map(attentionSubject));
   const included = pending.filter((row) => row.level !== 3 || !urgent.has(attentionSubject(row)));
   const history = new Map(told.map((item) => [conditionKey(item), item]));
+  const stored = new Set(rows.map(episodeKey));
   const due = sortBy(scanned.filter(free), conditionKey).flatMap((item) => {
-    if (covered(item) || urgent.has(attentionSubject(item))) return [];
+    if (stored.has(episodeKey(item)) || covered(item) || urgent.has(attentionSubject(item)))
+      return [];
     const previous = history.get(conditionKey(item));
     const dueSince = dueAt(item, previous);
     if (dueSince > now) return [];
@@ -291,6 +300,15 @@ function planRound(
         matters: mattersOf(handed),
         told: cloneTold,
         consume: cloneConsume,
+        store: due
+          .filter(({ line }) => handed.includes(line))
+          .map(({ dueSince, line: { kind, subject, since, text } }) => ({
+            kind,
+            subject,
+            since,
+            text,
+            heldAt: dueSince,
+          })),
       },
     }),
     message: {

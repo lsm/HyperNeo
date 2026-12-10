@@ -30,7 +30,12 @@ import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { isVisibleHomeProposal, requireHomePath } from './home/save.ts';
 import { TodoCheck, requireNeoOpenAsk } from './todo-operations.ts';
-import { noNeoInputReads, resolveNeoInputMatter, type NeoInputReads } from './input-matter.ts';
+import {
+  noNeoInputReads,
+  resolveNeoInputMatter,
+  type NeoInputBinding,
+  type NeoInputReads,
+} from './input-matter.ts';
 import { ArtifactRefSchema } from '../artifacts/file-contracts.ts';
 import { readCardArtifactFacts, unverifiedCardArtifact } from './card-artifact-admission.ts';
 import { PublicHandoffReference } from '../handoffs/outbox.ts';
@@ -372,16 +377,16 @@ const Asked = {
   document: Text.optional().describe('Full detail shown apart from the short card text.'),
   todoId: Text.optional().describe('The todo this card belongs to.'),
   askId: Text.optional().describe(
-    'For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. For a request from another session, pass the ask on its `<session-message>` tag.'
+    'For a human request, pass input. When a plain human message continues an open matter you own, also pass its askId. For a request from another session, pass the ask on its `<session-message>` tag.'
   ),
   input: Text.optional().describe(
-    'The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.'
+    'The id on the `<human-message>` tag this question serves. A question on an unbound message stands alone unless the draft needs a matter.'
   ),
   sourcePlan: Text.max(300)
     .nullable()
     .optional()
     .describe(
-      'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
+      'For a draft that opens a matter, give the source plan link or null. A non-null source plan needs a matter. Leave it out for an existing matter or an ordinary standalone question.'
     ),
   text: Text,
   replyTo: z.array(z.uuid()).max(100).optional(),
@@ -438,7 +443,19 @@ const RelayAsk = z
     message: 'Pass todoId, or session for a session with no todo.',
   });
 
-type Bound = z.infer<typeof Ask> & { askId: string };
+type StandaloneInput = { sessionId: string; inputMessageId: string };
+type Bound = z.infer<typeof Ask> & { standalone?: StandaloneInput };
+
+function questionNeedsMatter(input: z.infer<typeof Ask>) {
+  return (
+    input.todoId ||
+    input.confirm ||
+    input.archive ||
+    input.sourceSession ||
+    input.sourcePlan != null ||
+    (input.kind === 'choice' && (input.todos || input.signoff || input.designScope))
+  );
+}
 
 const Retire = z.object({ questionId: Text, reason: Text });
 const Discard = Retire.strict();
@@ -614,6 +631,7 @@ const QuestionReadResult = z.union([
       noLabel: true,
       answer: true,
       answerProvenance: true,
+      answeredBy: true,
       answeredAt: true,
       retiredReason: true,
       confirm: true,
@@ -625,7 +643,7 @@ const QuestionReadResult = z.union([
       retireWhen: true,
       heldAt: true,
       discardAction: true,
-    }).extend({ optionCodes: NeoStatusCodesSchema }),
+    }).extend({ textCodes: NeoStatusCodesSchema, optionCodes: NeoStatusCodesSchema }),
     answeredByHuman: z.boolean(),
     resolvedByAgent: z.boolean(),
     answerDelivery: z.array(AnswerDelivery).optional(),
@@ -650,6 +668,7 @@ export function readNeoQuestion(
     noLabel,
     answer,
     answerProvenance,
+    answeredBy,
     answeredAt,
     retiredReason,
     confirm,
@@ -662,7 +681,6 @@ export function readNeoQuestion(
     heldAt,
     discardAction,
   } = question;
-  const { optionCodes } = kind === 'choice' ? neoSystemCardCodes(question, [], packs) : {};
   return {
     ok: true,
     question: {
@@ -673,12 +691,13 @@ export function readNeoQuestion(
       replacedBy,
       options,
       ...(optionDetails ? { optionDetails } : {}),
-      ...(optionCodes ? { optionCodes } : {}),
+      ...neoSystemCardCodes(question, [], packs),
       multiple,
       yesLabel,
       noLabel,
       answer,
       ...(answerProvenance ? { answerProvenance } : {}),
+      answeredBy,
       answeredAt,
       retiredReason,
       confirm,
@@ -743,7 +762,7 @@ function planStandaloneCard(input: z.infer<typeof Ask>, caller: OperationCaller)
 }
 
 type QuestionPlan = {
-  ask: NeoAsk;
+  ask: NeoAsk | null;
   draft: NeoQuestionDraft;
   records?: string[];
 };
@@ -758,7 +777,7 @@ export function requireNeoQuestionCard(
 }
 
 export function planNeoQuestion(
-  ask: NeoAsk,
+  ask: NeoAsk | null,
   questions: readonly NeoQuestion[],
   input: z.infer<typeof Ask>,
   todo?: NeoTodo | null,
@@ -772,7 +791,7 @@ export function planNeoQuestion(
   const todoId =
     requestedTodoId &&
     todo?.id === requestedTodoId &&
-    todo.askId === ask.id &&
+    todo.askId === ask?.id &&
     (input.kind === 'choice' && input.designScope
       ? todo.state !== 'removed'
       : !['done', 'removed'].includes(todo.state))
@@ -830,6 +849,14 @@ export function planNeoQuestion(
       policies
     );
     if ('reason' in checked) return checked;
+    const check = input.retireWhen;
+    if (
+      !ask &&
+      !policies.find((pack) => pack.id === check.pack)?.todos?.supportsStandaloneCheck?.(check)
+    )
+      return fail(
+        'retire_when_needs_matter: pick a check that can run without a matter, or attach the question to an open matter.'
+      );
     checkRecords = checked.value.records;
   }
   const records =
@@ -954,13 +981,13 @@ export function requireArchiveProposal(
 
 export function requireNeoQuestionReplaceable(
   replaced: NeoQuestion | null,
-  ask: NeoAsk,
+  sameScope: boolean,
   replaces: string | undefined,
   buttonOnly: boolean
 ): Gate<NeoQuestion | null> {
   if (replaces === undefined) return { value: null };
   if (!replaced) return fail(`not_found: no question ${replaces}.`);
-  if (replaced.askId !== ask.id)
+  if (!sameScope)
     return fail(`other_ask: question ${replaces} belongs to another ask; replace only this ask's.`);
   if (replaced.state === 'open' && (buttonOnly || replaced.cause === NEO_PLAN_SIGNOFF))
     return fail('human_decision_required: the human must answer this card.');
@@ -1038,7 +1065,7 @@ export function createNeoQuestionOperations(
   replyContext: (
     caller: OperationCaller,
     ids: readonly string[] | undefined,
-    askId: string
+    askId: string | undefined
   ) => NeoCardReplyContext | null | Promise<NeoCardReplyContext | null> = () => null,
   publicationChanged: (conversationId: string) => void = () => {},
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
@@ -1126,11 +1153,25 @@ export function createNeoQuestionOperations(
           store,
           inputs,
           caller,
-          { ...input, matterId: scope?.askId ?? input.askId, statesSourcePlan: true },
+          {
+            ...input,
+            matterId: scope?.askId ?? input.askId,
+            statesSourcePlan: true,
+            ...(questionNeedsMatter(input)
+              ? {}
+              : {
+                  standaloneQuestion: (human: NeoConversationAsk) => ({
+                    standalone: {
+                      sessionId: human.askOrigin.sessionId,
+                      inputMessageId: human.requestId,
+                    },
+                  }),
+                }),
+          },
           input.text
         );
         if ('reason' in binding) return binding;
-        if (scope && binding.value.matterId !== scope.askId)
+        if (scope && (!('matterId' in binding.value) || binding.value.matterId !== scope.askId))
           return fail('ask_mismatch: the input belongs to a different matter than this approval.');
         return { value: { ...binding.value, todoId: scope?.todoId ?? input.todoId } };
       },
@@ -1138,7 +1179,7 @@ export function createNeoQuestionOperations(
       'binding'
     )
     .pipe(
-      (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>> | { reason: QuestionReceipt }) =>
+      (binding: NeoInputBinding<{ standalone: StandaloneInput }> | { reason: QuestionReceipt }) =>
         'reason' in binding ? binding : { value: null },
       'binding',
       'result:outcome'
@@ -1147,11 +1188,13 @@ export function createNeoQuestionOperations(
       async (
         input: z.infer<typeof Ask>,
         caller: OperationCaller,
-        binding: { value: { matterId: string; todoId?: string } }
-      ) => ({
+        {
+          value,
+        }: { value: ({ matterId: string } | { standalone: StandaloneInput }) & { todoId?: string } }
+      ): Promise<Bound> => ({
         ...input,
-        askId: binding.value.matterId,
-        todoId: binding.value.todoId,
+        ...('standalone' in value ? { standalone: value.standalone } : { askId: value.matterId }),
+        todoId: value.todoId,
         replyTo: input.replyTo && [...(await receivedHumanInputs(caller, input.replyTo))],
       }),
       ['input', 'caller', 'binding'],
@@ -1159,7 +1202,11 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       async (input: Bound, caller: OperationCaller) => {
-        const context = await replyContext(caller, input.replyTo, input.askId);
+        const context = await replyContext(
+          caller,
+          input.standalone ? [input.standalone.inputMessageId] : input.replyTo,
+          input.askId
+        );
         return {
           context,
           mutationId: context
@@ -1188,7 +1235,8 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (input: Bound) => requireNeoOpenAsk(store.getMatter(input.askId)),
+      (input: Bound) =>
+        input.standalone ? { value: null } : requireNeoOpenAsk(store.getMatter(input.askId)),
       'input',
       'result:outcome'
     )
@@ -1200,7 +1248,7 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       (
-        owned: NeoAsk,
+        owned: NeoAsk | null,
         input: z.infer<typeof Ask>,
         facts: Awaited<ReturnType<typeof readCardArtifactFacts>>
       ) => {
@@ -1215,7 +1263,7 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      async (owned: NeoAsk, input: z.infer<typeof Ask>) => {
+      async (owned: NeoAsk | null, input: Bound) => {
         const source = input.sourceSession ? await readSource(input.sourceSession) : undefined;
         if (input.sourceSession && !source)
           return fail('source_session_unavailable: choose one readable source session.');
@@ -1225,7 +1273,7 @@ export function createNeoQuestionOperations(
             : [];
         const archive = requireArchiveProposal(input, archived);
         if (archive) return archive;
-        const current = requireNeoOpenAsk(store.getMatter(owned.id));
+        const current = owned ? requireNeoOpenAsk(store.getMatter(owned.id)) : { value: null };
         if ('reason' in current) return current;
         const todo = input.todoId ? store.getTodo(input.todoId) : null;
         const installed = policies();
@@ -1233,7 +1281,7 @@ export function createNeoQuestionOperations(
           input.kind === 'choice' && input.signoff && todo ? store.planFacts(todo) : undefined;
         return planNeoQuestion(
           current.value,
-          store.listQuestions(owned.id),
+          owned ? store.listQuestions(owned.id) : [],
           input,
           todo,
           source ?? undefined,
@@ -1255,15 +1303,14 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (
-        plan: QuestionPlan,
-        input: z.infer<typeof Ask>,
-        reply: { context: NeoCardReplyContext | null }
-      ) => {
+      (plan: QuestionPlan, input: Bound, reply: { context: NeoCardReplyContext | null }) => {
         const current = input.replaces ? store.getQuestion(input.replaces) : null;
         const replaced = requireNeoQuestionReplaceable(
           current,
-          plan.ask,
+          input.standalone
+            ? current?.sessionId === input.standalone.sessionId &&
+                current.inputMessageId === input.standalone.inputMessageId
+            : current?.askId === plan.ask?.id,
           input.replaces,
           !!current && current.state === 'open' && buttonOnlyCard(current)
         );
@@ -1299,7 +1346,7 @@ export function createNeoQuestionOperations(
           }
           if (
             decision?.kind === 'scope' &&
-            (decision.askId !== plan.ask.id || decision.todoId !== plan.draft.todoId)
+            (decision.askId !== plan.ask?.id || decision.todoId !== plan.draft.todoId)
           ) {
             reason = 'card_scope_changed: retry with current tracking.';
             return null;
@@ -1327,9 +1374,12 @@ export function createNeoQuestionOperations(
             return null;
           }
           const id = reply.mutationId;
+          const draft = input.standalone
+            ? { ...plan.draft, inputMessageId: input.standalone.inputMessageId }
+            : plan.draft;
           return plan.replaced
-            ? replaceHumanCard(store, plan.replaced, id, plan.draft, Date.now())
-            : openHumanCard(store, id, plan.ask.id, plan.draft, Date.now());
+            ? replaceHumanCard(store, plan.replaced, id, draft, Date.now())
+            : openHumanCard(store, id, input.standalone ?? plan.ask!.id, draft, Date.now());
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
         if (question?.sourceSession) linkCreated(question.sourceSession);

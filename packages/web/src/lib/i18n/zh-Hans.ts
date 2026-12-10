@@ -469,6 +469,10 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.planSign': '签字',
   'question.proposalSourcePlan': '{request}\n\n原计划：{plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\n没有原计划。{apps}',
+  'question.proposalSourcePlanApps':
+    '{request}\n\n原计划：{plan}\n\n🖥 {appNames}。负责的会话和它用的模型会看到这些应用显示的所有内容，每个页面都包括在内。',
+  'question.proposalNoSourcePlanApps':
+    '{request}\n\n没有原计划。\n\n🖥 {appNames}。负责的会话和它用的模型会看到这些应用显示的所有内容，每个页面都包括在内。',
   'question.mergeSignoff':
     '合并 {url} 吗？\n- 提交 {head} 的必需检查已通过（{checks} 项）。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。',
   'question.mergeSignoffReviewed':

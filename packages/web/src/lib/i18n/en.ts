@@ -478,6 +478,10 @@ export const en = {
   'question.planSign': 'Sign',
   'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
+  'question.proposalSourcePlanApps':
+    '{request}\n\nSource plan: {plan}\n\n🖥 {appNames}. The worker and its model will see everything these apps show, on every page.',
+  'question.proposalNoSourcePlanApps':
+    '{request}\n\nNo source plan.\n\n🖥 {appNames}. The worker and its model will see everything these apps show, on every page.',
   'question.mergeSignoff':
     'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this card.',
   'question.mergeSignoffReviewed':

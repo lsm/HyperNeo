@@ -129,6 +129,7 @@ export class Database {
   private readonly embedder = new WorkerAgentMemoryEmbedder();
   private sdkStatusReader: SDKStatusReader | null = null;
   private searchReader: SDKStatusReader | null = null;
+  private appReader: SDKStatusReader | null = null;
   private dbGateway: DbGateway | null = null;
   private evolutionRepo!: EvolutionRepository;
   private goalAutomationCursorRepo!: GoalAutomationCursorRepository;
@@ -537,31 +538,31 @@ export class Database {
   }
 
   readCopilotDesktopAsync(args: Parameters<SDKStatusReader['readCopilotDesktop']>[0]) {
-    return this.getSDKReader().readCopilotDesktop(args);
+    return this.getAppReader().readCopilotDesktop(args);
   }
 
   readCursorDesktopAsync(args: Parameters<SDKStatusReader['readCursorDesktop']>[0]) {
-    return this.getSDKReader().readCursorDesktop(args);
+    return this.getAppReader().readCursorDesktop(args);
   }
 
   readAntigravityDesktopAsync(args: Parameters<SDKStatusReader['readAntigravityDesktop']>[0]) {
-    return this.getSDKReader().readAntigravityDesktop(args);
+    return this.getAppReader().readAntigravityDesktop(args);
   }
 
   readAntigravityStepsAsync(args: Parameters<SDKStatusReader['readAntigravitySteps']>[0]) {
-    return this.getSDKReader().readAntigravitySteps(args);
+    return this.getAppReader().readAntigravitySteps(args);
   }
 
   readCursorStoreAsync(args: Parameters<SDKStatusReader['readCursorStore']>[0]) {
-    return this.getSDKReader().readCursorStore(args);
+    return this.getAppReader().readCursorStore(args);
   }
 
   readClaudeRecordsAsync(sessionsDir: string) {
-    return this.getSDKReader().readClaudeRecords(sessionsDir);
+    return this.getAppReader().readClaudeRecords(sessionsDir);
   }
 
   readCodexApprovalReviewsAsync(statePath: string) {
-    return this.getSDKReader().readCodexApprovalReviews(statePath);
+    return this.getAppReader().readCodexApprovalReviews(statePath);
   }
 
   readCodexSnapshotAsync(
@@ -571,7 +572,7 @@ export class Database {
     fullTitles?: boolean,
     reconcileIndexed?: boolean
   ) {
-    return this.getSDKReader().readCodexSnapshot(
+    return this.getAppReader().readCodexSnapshot(
       statePath,
       includeClosed,
       idPrefix,
@@ -594,6 +595,10 @@ export class Database {
 
   private getSearchReader() {
     return (this.searchReader ??= this.openReader());
+  }
+
+  private getAppReader() {
+    return (this.appReader ??= this.openReader());
   }
 
   private openReader() {
@@ -841,8 +846,13 @@ export class Database {
       this.messageSearchIndexTimer = null;
     }
     const gateway = this.dbGateway?.close();
-    if (this.sdkStatusReader || this.searchReader || gateway)
-      return Promise.all([this.sdkStatusReader?.close(), this.searchReader?.close(), gateway])
+    if (this.sdkStatusReader || this.searchReader || this.appReader || gateway)
+      return Promise.all([
+        this.sdkStatusReader?.close(),
+        this.searchReader?.close(),
+        this.appReader?.close(),
+        gateway,
+      ])
         .then(() => {})
         .finally(() => this.core.close());
     this.core.close();

@@ -94,8 +94,8 @@ describe('Work search input and retry', () => {
         noLabel: null,
         yesLabel: 'Keep preference',
         todos: [],
-        answer: state === 'answered' ? 'Saved preference' : null,
-        answeredBy: null,
+        answer: state === 'answered' ? 'yes' : null,
+        answeredBy: state === 'answered' ? 'button' : null,
         answeredAt: null,
         retiredReason: state === 'retired' ? 'Preference was superseded' : null,
         replacedBy: null,
@@ -136,7 +136,7 @@ describe('Work search input and retry', () => {
         expect(inbox.closest('[data-human-queue]')).toBeTruthy();
         expect(screen.queryByRole('searchbox')).toBeNull();
       } else {
-        const answer = state === 'answered' ? 'Saved preference' : 'Preference was superseded';
+        const answer = state === 'answered' ? 'Keep preference' : 'Preference was superseded';
         const dialog = await screen.findByRole('dialog', {
           name: state === 'answered' ? 'Answered' : 'No longer needed',
         });
@@ -146,6 +146,43 @@ describe('Work search input and retry', () => {
       }
     }
   );
+
+  it('reads a closed system card from search in the language of the screen', async () => {
+    locale.value = 'zh-Hans';
+    const question = {
+      id: 'overdue',
+      text: 'Neo has not followed up on "Cache" for a day; let Neo take it up now',
+      textCodes: [
+        { code: 'question.overdueMessage', params: { title: 'Cache' } },
+        { code: 'question.overdueNeo', params: {} },
+      ],
+      kind: 'choice',
+      state: 'answered',
+      options: ['Let Neo handle it now'],
+      optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
+      answer: ['Let Neo handle it now'],
+    };
+    const request = vi.fn(async (_method: string, params: { name: string }) => {
+      if (params.name === 'neo.matter.search')
+        return {
+          ok: true,
+          results: [{ questionId: question.id, snippet: 'Cache match' }],
+          nextCursor: null,
+        };
+      if (params.name === 'neo.question.get') return { ok: true, question };
+      return { schedules: [] };
+    });
+    vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    mount(true, true);
+    fireEvent.click(screen.getByRole('button', { name: '搜索工作', exact: true }));
+    fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'Cache' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cache match' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('让 Neo 现在处理')).toBeTruthy();
+    expect(
+      await within(dialog).findByText('你说的“Cache”，Neo 一天了还没有跟进；可以让 Neo 现在处理')
+    ).toBeTruthy();
+  });
 
   it.each(['to do', 'ok?'])(
     'keeps short local query %s usable without a false server error',
@@ -1139,10 +1176,10 @@ it.each(['yesno', 'choice'] as const)(
       state: 'open',
       yesLabel: 'Run the check',
     };
-    const { answeredBy: _answeredBy, ...projection } = question;
     const closed = {
-      ...projection,
+      ...question,
       state: 'answered',
+      answeredBy: 'button',
       answer: kind === 'yesno' ? 'yes' : ['Approve'],
     };
     let answered = false;

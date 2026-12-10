@@ -517,7 +517,8 @@ export class NeoService {
     const matterOf = ({ type, id }: { type: string; id: string }) => {
       if (type === 'ask') return id;
       if (type === 'question') return this.todos.getQuestion(id)?.askId;
-      if (type === 'todo' || type === 'request_reply') return this.todos.getTodo(id)?.askId;
+      if (type === 'todo' || type === 'step' || type === 'request_reply')
+        return this.todos.getTodo(id)?.askId;
     };
     const busy = (id: string) =>
       parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle';

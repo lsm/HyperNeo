@@ -17,7 +17,8 @@ approved app. No key or model is used.
 
 - `desktop-apps-<language>.json` has `passed: true` and four views (desktop and phone,
   light and dark), two shots each.
-- The proposal card ends with the line `🖥 Google Chrome`.
+- The proposal card ends with `🖥 Google Chrome, 1Password` and, in the run's language,
+  the sentence that the worker and its model will see everything these apps show.
 - The Chrome todo shows the computer icon, titled "Can use Google Chrome on this computer.
   Click to stop." (可以用这台电脑上的 Google Chrome，点一下可以关掉).
 - The todo with no approved app of its own shows no computer icon.

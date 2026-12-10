@@ -219,6 +219,72 @@ describe('neo.attention.commitRound', () => {
     expect(jobs.submissionReceipt(row.producerKey, row.id)).toEqual({ kind: 'consumed' });
   });
 
+  describe('items handed to a helper', () => {
+    const item = { ...stalled, matterId: 'launch' };
+    const history = [{ kind: item.kind, subject, since: item.since, times: 1, toldAt: 20 }];
+    const helper = { running: false, held: new Set<string>(), free: () => true };
+    const scan = { ...item, ladder: [5] };
+    const rows = () =>
+      readHeldNeoNotes(db, sessionId).map((row) => ({
+        ...row,
+        covered: false,
+        matterId: 'launch',
+      }));
+    const plan = (scanned = [scan]) =>
+      planNeoRound(rows(), scanned, history, { busy: false, settled: true }, now, helper);
+
+    it('stores a scanned item once as a marked row, and the row outlives the scan', async () => {
+      const first = plan();
+      const [outcome, replay] = await Promise.all([commit(first), commit(first)]);
+      expect(replay).toEqual(outcome);
+      expect(rows()).toEqual([
+        expect.objectContaining({ ...item, level: 3, repeats: true, handed: 1, heldAt: 15 }),
+      ]);
+      const [{ id, version }] = rows();
+      expect(outcome).toEqual({
+        kind: 'enqueued',
+        id: mailbox()[0]?.payload.id,
+        handed: [{ id, version }],
+      });
+
+      const second = plan([]);
+      expect(second.clone?.text).toContain('a helper had this and stopped before reporting');
+      expect(await commit(second)).toMatchObject({ handed: [{ id }] });
+      expect(rows()).toEqual([expect.objectContaining({ id, handed: 2, heldAt: 15 })]);
+    });
+
+    it('closes the marked rows and records the tell when the helper ends', async () => {
+      const first = plan();
+      const outcome = await commit(first);
+      assert(first.clone && 'handed' in outcome && outcome.handed);
+      await gateway.run(neoAttentionRecordClone, {
+        told: first.clone.told,
+        consume: outcome.handed,
+        now,
+      });
+      expect(rows()).toEqual([]);
+      expect(told()).toEqual([expect.objectContaining({ id: 'release', times: 2 })]);
+    });
+
+    it('hands out nothing when a row changed after the round was planned', async () => {
+      await commit(plan());
+      const [row] = rows();
+      const next = plan();
+      db.prepare("UPDATE job_queue SET status = 'completed' WHERE id = ?").run(row.version.jobId);
+      const sent = mailbox().length;
+      expect(await commit(next)).toEqual({ kind: 'stale', id: row.id });
+      expect(mailbox()).toHaveLength(sent);
+    });
+
+    it('sends nothing when the items cannot be stored', async () => {
+      db.exec(`CREATE TRIGGER fail_note BEFORE INSERT ON job_queue WHEN NEW.queue = 'neo_notes'
+               BEGIN SELECT RAISE(ABORT, 'synthetic note failure'); END`);
+      await expect(commit(plan())).rejects.toThrow('synthetic note failure');
+      expect(mailbox()).toEqual([]);
+      expect(rows()).toEqual([]);
+    });
+  });
+
   describe('neo.attention.recordClone', () => {
     it('consumes the notes a clone held and records its tell when the clone ends', async () => {
       const row = hold('Handed note');

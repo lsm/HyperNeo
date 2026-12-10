@@ -360,6 +360,38 @@ describe('neo.matter.propose and neo.matter.settle', () => {
         text: 'Find the March invoice\n\nNo source plan.\n\n🖥 Google Chrome, 1Password. The worker and its model will see everything these apps show, on every page.',
       },
     ]);
+    const planned = await call<ProposalReceipt>(
+      'neo.matter.propose',
+      {
+        title: 'Pay the invoice',
+        request: 'Pay the March invoice',
+        sourcePlan: 'https://example.test/plan',
+        desktopApps: ['com.google.Chrome'],
+      },
+      turn('planned-apps')
+    );
+    if (!planned.ok) throw new Error(planned.reason);
+    const codes = (questionId: string) =>
+      neoSystemCardCodes(store.getQuestion(questionId)!, []).textCodes;
+    const appNames = 'Google Chrome, 1Password';
+    expect(codes(result.proposal.questionId)).toEqual([
+      {
+        code: 'question.proposalNoSourcePlanApps',
+        params: { request: 'Find the March invoice', appNames },
+      },
+    ]);
+    expect(codes(planned.proposal.questionId)).toEqual([
+      {
+        code: 'question.proposalSourcePlanApps',
+        params: { request: 'Pay the March invoice', plan: 'https://example.test/plan', appNames },
+      },
+    ]);
+    const apps = '\n\n🖥 Google Chrome. Sentence stored by an older daemon.';
+    const stored = { request: 'Find the March invoice', apps };
+    const card = store.getQuestion(result.proposal.questionId)!;
+    expect(neoSystemCardCodes({ ...card, subject: { params: stored } }, []).textCodes).toEqual([
+      { code: 'question.proposalNoSourcePlan', params: stored },
+    ]);
     const later = await call(
       'neo.matter.propose',
       {
