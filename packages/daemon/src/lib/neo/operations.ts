@@ -785,6 +785,17 @@ export function createNeoOperations(
         return { ...group, ...neoSessionNoticeLine(current), notices: current };
       })
     );
+    const packRows = await Promise.all(
+      service.packs().map(async (pack) => ({
+        pack: pack.id,
+        rows:
+          (await pack.snapshotRows?.(
+            scope ? service.repo.allRepositories(scope) : null,
+            Date.now(),
+            pinned
+          )) ?? [],
+      }))
+    );
     return {
       ok: true as const,
       sessionId,
@@ -833,14 +844,7 @@ export function createNeoOperations(
       historyCursor,
       ...(!detailed && Object.keys(more).length ? { more } : {}),
       ...(unlisted > 0 ? { omitted: { asks: unlisted } } : {}),
-      packRows: service.packs().flatMap((pack) => {
-        const rows = pack.snapshotRows?.(
-          scope ? service.repo.allRepositories(scope) : null,
-          Date.now(),
-          pinned
-        );
-        return rows?.length ? [{ pack: pack.id, rows }] : [];
-      }),
+      packRows: packRows.filter(({ rows }) => rows.length > 0),
       working: working.slice(0, 100),
     };
   }
