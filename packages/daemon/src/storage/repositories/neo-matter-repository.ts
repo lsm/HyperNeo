@@ -246,7 +246,7 @@ export type NeoQuestionDraft = Pick<
 > &
   Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
 
-const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
+const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, input_message_id AS inputMessageId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
   subject_json AS subjectJson, retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, action_json AS actionJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
@@ -281,6 +281,7 @@ type QuestionRow = Omit<
 > & {
   askId: string | null;
   sessionId: string | null;
+  inputMessageId: string | null;
   kind: NeoQuestion['kind'] | 'start';
   holdRequests: string | null;
   answerProvenanceJson: string | null;
@@ -305,6 +306,7 @@ const parsed = <T>(json: string | null): T | null => (json ? (JSON.parse(json) a
 const toQuestion = ({
   askId,
   sessionId,
+  inputMessageId: _inputMessageId,
   answerProvenanceJson,
   retireWhenJson,
   subjectJson,
@@ -1519,7 +1521,12 @@ export class NeoMatterRepository {
   }
 
   openQuestionChecks() {
-    return this.listQuestionsForMatters(this.listOpenMatters().map((ask) => ask.id))
+    const attached = this.listQuestionsForMatters(this.listOpenMatters().map((ask) => ask.id));
+    const standalone = this.readAskQuestions(
+      null,
+      "AND state = 'open' AND input_message_id IS NOT NULL"
+    ).map(toQuestion);
+    return [...attached, ...standalone]
       .filter((question) => question.state === 'open')
       .map((question) => ({
         question,
@@ -1614,9 +1621,11 @@ export class NeoMatterRepository {
     return retired;
   }
 
-  getQuestion(id: string): NeoQuestion | null {
+  getQuestion(id: string): (NeoQuestion & { inputMessageId?: string }) | null {
     const row = this.questionRow(id);
-    return row ? toQuestion(row) : null;
+    if (!row) return null;
+    const question = toQuestion(row);
+    return row.inputMessageId ? { ...question, inputMessageId: row.inputMessageId } : question;
   }
 
   reopenChatApproval(question: NeoQuestion, options: readonly string[], now: number): void {

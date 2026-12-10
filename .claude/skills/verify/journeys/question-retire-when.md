@@ -38,12 +38,21 @@ P4. A legacy pending retirement notice still reaches the session on its own.
 Keep `observed.json`, `receipts.json`, `proof.log` and the wrapper's real exit
 status. Focused tests cover linked-check defaults, explicit overrides, failed
 reads, concurrent sweeps, changes during a read, release/notice rollback and queued-notice persistence across restart.
-An unlinked coding check also uses the pack's existing check without inserting
-a fictional todo or saving todo-only cache rows. Question checks pass `{readOnly:true, detached:boolean}` to avoid todo-only
-side effects. Coding projects claims in memory and keeps its existing PR
+An unlinked question on a matter uses the pack's existing check with
+`{readOnly: true}`. A standalone question uses the pack's standalone check when
+available. The focused suite checks that a matter-only pack leaves it open and
+that a named pull request can retire it. Coding projects claims in memory and keeps its existing PR
 ownership and session-window filter. A linked default cannot retire on another
 todo’s PR or one outside its window; an explicit condition can read its named
 PR facts without changing the real todo’s check or claims.
+
+For the standalone support slice, run the same wrapper with
+`.claude/skills/verify/neo-standalone-question-support.ts` in a fresh evidence
+directory. The fixture records the session-owned card and its served input
+directly, ahead of the chat wiring. Both public file operations must return
+the attachment bytes and refuse altered references. The first sweep leaves
+the card open. After the evidence file appears, the next sweep retires the
+card and queues exactly one notice. Retain the JSON receipt and wrapper status.
 
 This is daemon/operation proof. It does not claim browser layout, provider or
 live-database verification. The helper closes its WebSocket and daemon in

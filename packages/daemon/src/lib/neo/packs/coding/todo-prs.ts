@@ -815,7 +815,7 @@ function codingWaitUrls(condition: NeoTodoCheck): string[] | null {
     : null;
 }
 
-function codingCheckPrs(todo: NeoTodo, prs: readonly NeoWorkPr[]) {
+function codingCheckPrs(todo: Pick<NeoTodo, 'check'>, prs: readonly NeoWorkPr[]) {
   const named = new Set(codingNamedPrKeys(todo));
   const isNamed = (pr: NeoWorkPr) => named.has(codingPrKey(pr.url) ?? '');
   return named.size
@@ -830,7 +830,8 @@ export function createCodingTodoPack(
   readApproval?: (url: string, persist: boolean) => Promise<NeoTodoCheckResult>,
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
-  const readFacts = async (todo: NeoTodo, persist = true): Promise<CodingTodoFacts | null> => {
+  type CheckTarget = Pick<NeoTodo, 'id' | 'check'>;
+  const readFacts = async (todo: CheckTarget, persist = true): Promise<CodingTodoFacts | null> => {
     if (todo.check && todo.check.pack !== 'coding') return null;
     if (todo.check?.kind === 'pr_approved')
       return {
@@ -855,7 +856,7 @@ export function createCodingTodoPack(
     const [issue] = ref ? await (readRefs ?? (async () => []))([ref]) : [];
     return { prs: facts.prs, observedAt: facts.observedAt, issue };
   };
-  const checked = (todo: NeoTodo, facts: CodingTodoFacts) => {
+  const checked = (todo: CheckTarget, facts: CodingTodoFacts) => {
     const { required, replacements } = codingCheckPrs(todo, facts.prs);
     return todo.check?.kind === 'pr_approved' || todo.check?.kind === 'deployed'
       ? (facts.external ?? { done: false, evidence: null })
@@ -864,6 +865,12 @@ export function createCodingTodoPack(
         : todo.check
           ? codingTodoCheck(todo.check.kind, required, facts.observedAt, replacements)
           : null;
+  };
+  const check = async (todo: CheckTarget, persist: boolean) => {
+    const facts = await readFacts(todo, persist);
+    if (!facts) return null;
+    if (facts.incomplete) return todo.check ? { done: false, evidence: null } : null;
+    return checked(todo, facts);
   };
   return {
     readFacts,
@@ -912,12 +919,8 @@ export function createCodingTodoPack(
         : { state: 'no_opinion' };
     },
     schema: createCodingPackTables,
-    check: async (todo, context) => {
-      const facts = await readFacts(todo, !context?.readOnly);
-      if (!facts) return null;
-      if (facts.incomplete) return todo.check ? { done: false, evidence: null } : null;
-      return checked(todo, facts);
-    },
+    check: (todo, context) => check(todo, !context?.readOnly),
+    checkStandalone: (condition, id) => check({ id, check: condition }, false),
     statusLines: async (todos) => {
       const prLines = await repo.readPrStatusLines(todos.map((todo) => todo.id));
       return new Map(

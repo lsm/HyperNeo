@@ -198,6 +198,45 @@ function fixture(path = ':memory:') {
   };
 }
 
+test('a matter-only pack cannot retire a standalone question with a missing matter', async () => {
+  const f = fixture();
+  try {
+    const card = f.store.askQuestion(
+      'standalone',
+      { sessionId: 'neo' },
+      {
+        text: 'Still needed?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        retireWhen: f.check,
+      },
+      2
+    );
+    const retire = createQuestionRetirement(f.store, () => [
+      {
+        id: 'test',
+        describe: 'Matter facts',
+        instructions: () => null,
+        todos: {
+          schema: () => {},
+          check: async (todo) => ({
+            done: !f.store.getMatter(todo.askId),
+            evidence: 'The matter was removed.',
+          }),
+        },
+      },
+    ]);
+    await retire(card, null, 3);
+    expect(f.store.getQuestion(card.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});
+
 test('neo.question.retire-when keeps a goal confirmation open even when its check passes', async () => {
   const f = fixture();
   try {
@@ -628,7 +667,7 @@ test('a committed retirement keeps its pending Neo notice across a database rest
   }
 });
 
-test.each(['linked', 'standalone'] as const)(
+test.each(['linked', 'unlinked', 'standalone'] as const)(
   'an explicit %s condition does not change the real todo check',
   async (scope) => {
     const f = fixture();
@@ -653,14 +692,29 @@ test.each(['linked', 'standalone'] as const)(
         { state: 'doing', startedAt: 10, check: { pack: 'coding', kind: 'pr_merged', params: {} } },
         10
       );
-      const card = await f.ask({
-        ...(scope === 'linked' ? { todoId: todo.id } : {}),
-        retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
-      });
+      const retireWhen = { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } };
+      const question =
+        scope === 'standalone'
+          ? f.store.askQuestion(
+              'standalone',
+              { sessionId: 'neo' },
+              {
+                text: 'Still needed?',
+                kind: 'reply',
+                options: null,
+                multiple: false,
+                noLabel: null,
+                yesLabel: null,
+                retireWhen,
+              },
+              15
+            )
+          : (await f.ask({ ...(scope === 'linked' ? { todoId: todo.id } : {}), retireWhen }))
+              .question;
       const retire = createQuestionRetirement(f.store, () => [
         { id: 'coding', describe: 'Coding', instructions: () => null, todos: pack },
       ]);
-      expect(await retire(card.question, scope === 'linked' ? todo : null, 30)).toMatchObject({
+      expect(await retire(question, scope === 'linked' ? todo : null, 30)).toMatchObject({
         state: 'retired',
         retiredReason: '#78 merged',
       });
