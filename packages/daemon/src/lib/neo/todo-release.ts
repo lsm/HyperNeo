@@ -79,16 +79,12 @@ type Pending = {
   searchedAt?: number;
 };
 type Searched = { ref: WorkRef; searchedAt?: number };
-type ProbePage = NonNullable<Parameters<typeof planProbeSessions>[0]> & {
-  unreachable?: unknown[];
-  more?: boolean;
-  cursor?: string;
-};
 type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_RETRY_WAIT_MS = 10 * 60_000;
 const PENDING_NOTICE_MS = 24 * 60 * 60 * 1000;
+const PROBE_SEARCH_EVERY_MS = 6 * 60 * 60 * 1000;
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -178,38 +174,11 @@ export function planProbeSessions(
     .map(({ ref }) => ref);
 }
 
-function lastProbeSearch(row: Pick<FinishedWorker, 'pending' | 'finishedAt'>) {
+function lastProbeSearch(row: Pick<FinishedWorker, 'pending' | 'finishedAt'>, now: number) {
   const at = row.pending?.searchedAt;
-  return at !== undefined && at >= row.finishedAt ? at : undefined;
-}
-
-async function searchProbeSessions(
-  worker: WorkRef,
-  directory: string,
-  invoke: Invoke
-): Promise<{ probes: WorkRef[]; complete: boolean }> {
-  const { scratch, builds } = workerWorkLocations(directory);
-  const probes: WorkRef[] = [];
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  let answered = true;
-  do {
-    const outcome = await invoke(daemon, 'work.find', {
-      text: workerWorkKey(directory),
-      localOnly: true,
-      limit: 50,
-      ...(cursor ? { cursor } : {}),
-    });
-    const found = outcome.kind === 'completed' ? (outcome.value as ProbePage | null) : null;
-    if (!found) return { probes, complete: false };
-    probes.push(...planProbeSessions(found, worker, [scratch, builds]));
-    answered &&= !found.unreachable?.length;
-    if (!found.more) return { probes, complete: answered };
-    cursor = found.cursor;
-    if (cursor && seen.has(cursor)) break;
-    if (cursor) seen.add(cursor);
-  } while (cursor);
-  return { probes, complete: false };
+  return at !== undefined && at >= row.finishedAt && now - at < PROBE_SEARCH_EVERY_MS
+    ? at
+    : undefined;
 }
 
 async function archiveProbeSessions(
@@ -220,9 +189,19 @@ async function archiveProbeSessions(
   sessions: NeoTodoSessionRepository,
   now: number
 ): Promise<{ value: Searched } | { reason: Pending }> {
-  const searchedAt = lastProbeSearch(row);
+  const searchedAt = lastProbeSearch(row, now);
   if (directory === undefined || searchedAt !== undefined) return { value: { ref, searchedAt } };
-  const { probes, complete } = await searchProbeSessions(ref, directory, invoke);
+  const outcome = await invoke(daemon, 'work.find', {
+    text: workerWorkKey(directory),
+    localOnly: true,
+    limit: 50,
+  });
+  const { scratch, builds } = workerWorkLocations(directory);
+  const found =
+    outcome.kind === 'completed'
+      ? (outcome.value as Parameters<typeof planProbeSessions>[0])
+      : null;
+  const probes = planProbeSessions(found, ref, [scratch, builds]);
   for (const probe of probes) {
     const checked = await readWorkerReleaseStatus(probe, row, invoke);
     if ('reason' in checked) continue;
@@ -230,7 +209,7 @@ async function archiveProbeSessions(
     const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
     if ('reason' in archived) return archived;
   }
-  return { value: { ref, searchedAt: complete && !probes.length ? now : undefined } };
+  return { value: { ref, searchedAt: found && !probes.length ? now : undefined } };
 }
 
 function readProbeArchive(
@@ -454,7 +433,7 @@ export async function releaseNeoTodoWorkers(
           reason: outcome.pending,
           since: row.pending?.since ?? now,
           at: now,
-          searchedAt: outcome.searchedAt,
+          searchedAt: outcome.searchedAt ?? lastProbeSearch(row, now),
           notified: row.pending?.notified ?? false,
           leftoversTold: leftoversTold.has(worker),
         };

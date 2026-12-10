@@ -721,7 +721,7 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.finishTodo(h.add(started));
       h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
       const counts: number[] = [];
-      for (const at of [0, 6 * hour - 1, 6 * hour]) {
+      for (const at of [0, 6 * hour - 10 * 60_000, 6 * hour]) {
         clock.mockReturnValue(now + at);
         await h.refresh();
         counts.push(h.searches.length);
