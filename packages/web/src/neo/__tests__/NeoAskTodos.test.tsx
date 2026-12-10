@@ -1432,6 +1432,24 @@ describe('NeoAskTodos', () => {
 });
 
 describe('neoQuestionAnswerLabel', () => {
+  it('says a pressed button in the language the open card used', () => {
+    const card = question('q', {
+      kind: 'choice',
+      options: ['Let Neo handle it now'],
+      optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
+      answeredBy: 'button',
+    });
+    expect(neoQuestionAnswerLabel({ ...card, answer: 'Let Neo handle it now' }, [])).toBe(
+      '让 Neo 现在处理'
+    );
+    expect(neoQuestionAnswerLabel({ ...card, answer: ['Let Neo handle it now'] }, [])).toBe(
+      '让 Neo 现在处理'
+    );
+    expect(neoQuestionAnswerLabel({ ...card, answer: 'Leave it', answeredBy: 'chat' }, [])).toBe(
+      'Leave it'
+    );
+  });
+
   it('says chat answers in the human words and an empty multiple choice as none', () => {
     expect(
       neoQuestionAnswerLabel(
