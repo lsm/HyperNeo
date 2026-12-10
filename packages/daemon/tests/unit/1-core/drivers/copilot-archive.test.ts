@@ -180,7 +180,7 @@ describe('Copilot owned archive', () => {
         },
       }),
       archive: async (_ref, admit, protection) => {
-        const refused = admit();
+        const refused = await admit();
         if (refused) return refused;
         const reason = await protection?.(directory);
         return {

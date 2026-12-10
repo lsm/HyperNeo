@@ -255,6 +255,16 @@ describe('planNeoRound', () => {
     expect(otherSecond.message?.uuid).not.toBe(second.message?.uuid);
   });
 
+  test.each([
+    ['only Neo may do it', scanned('neo.turn_list', { neoOnly: true })],
+    ['it is not about a todo', scanned('driver.health', { subject: { type: 'driver', id: 'x' } })],
+  ])('a second reminder stays with Neo when %s', (_name, item) => {
+    const free = { running: false, held: new Set<string>() };
+    const plan = planNeoRound([], [item], [told(item, 1)], idle, since + 24 * HOUR, free);
+    expect(plan.clone).toBeUndefined();
+    expect(plan.message?.text).toContain('## P3');
+  });
+
   test('a handed held note stays pending for the clone, its items are skipped, and new second reminders wait', () => {
     const changes = { kind: 'todo.blocked', repeats: true };
     const history = [told(scanned('todo.blocked'), 1)];

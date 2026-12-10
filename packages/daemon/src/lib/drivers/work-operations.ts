@@ -213,7 +213,10 @@ export interface WorkVerbDeps {
   ) => void | Promise<void>;
   reportUncertain?: (report: WorkSendUncertainty) => Promise<void>;
   preparePlanCheck?: (input: StartInput, caller: OperationCaller) => Promise<Gate<StartInput>>;
-  startPlace?: (input: StartDraft, caller: OperationCaller) => Gate<StartInput>;
+  startPlace?: (
+    input: StartDraft,
+    caller: OperationCaller
+  ) => Gate<StartInput> | Promise<Gate<StartInput>>;
   syncSessions?: (adapter: string) => void;
 }
 
@@ -1573,7 +1576,7 @@ function resolveStartPlace(
   input: StartDraft,
   caller: OperationCaller,
   deps: WorkVerbDeps
-): Gate<StartInput> {
+): Gate<StartInput> | Promise<Gate<StartInput>> {
   return (
     deps.startPlace?.(input, caller) ??
     (input.place

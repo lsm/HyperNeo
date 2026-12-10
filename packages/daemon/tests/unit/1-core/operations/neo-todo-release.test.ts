@@ -348,8 +348,8 @@ describe('neo todo runner refresh releases finished workers', () => {
       const db = { getDatabase: () => h.db } as never;
       const ours = (ref: WorkRef) => readStartedWork(h.db, null, undefined, ref).length > 0;
       const refused: unknown[] = [];
-      h.setArchive((caller, ref) => {
-        const refusal = admitSessionArchive(ref, caller, db, ours(ref));
+      h.setArchive(async (caller, ref) => {
+        const refusal = await admitSessionArchive(ref, caller, db, ours(ref));
         if (refusal) refused.push(refusal);
         return refusal ?? { ok: true, value: { archived: true } };
       });
@@ -408,8 +408,8 @@ describe('neo todo runner refresh releases finished workers', () => {
     try {
       const db = { getDatabase: () => h.db } as never;
       h.setArchive(
-        (caller) =>
-          admitSessionArchive(worker, caller, db, startedByUs(h.db)) ?? {
+        async (caller) =>
+          (await admitSessionArchive(worker, caller, db, startedByUs(h.db))) ?? {
             ok: true,
             value: { archived: true },
           }
@@ -441,8 +441,8 @@ describe('neo todo runner refresh releases finished workers', () => {
     try {
       const db = { getDatabase: () => h.db } as never;
       h.setArchive(
-        (caller) =>
-          admitSessionArchive(worker, caller, db, startedByUs(h.db)) ?? {
+        async (caller) =>
+          (await admitSessionArchive(worker, caller, db, startedByUs(h.db))) ?? {
             ok: true,
             value: { archived: true },
           }
@@ -474,8 +474,8 @@ describe('neo todo runner refresh releases finished workers', () => {
       recordWorkerStarted(h.db, worker);
       const db = { getDatabase: () => h.db } as never;
       h.setArchive(
-        (caller) =>
-          admitSessionArchive(worker, caller, db, startedByUs(h.db)) ?? {
+        async (caller) =>
+          (await admitSessionArchive(worker, caller, db, startedByUs(h.db))) ?? {
             ok: true,
             value: { archived: true },
           }
@@ -1824,8 +1824,8 @@ describe('releaseNeoTodoWorkers', () => {
       const db = { getDatabase: () => h.db } as never;
       h.setOnStatus(() => h.queueOn(next.id));
       h.setArchive(
-        (caller) =>
-          admitSessionArchive(worker, caller, db, startedByUs(h.db)) ?? {
+        async (caller) =>
+          (await admitSessionArchive(worker, caller, db, startedByUs(h.db))) ?? {
             ok: true,
             value: { archived: true },
           }
@@ -1889,7 +1889,7 @@ describe('neo todo runner refresh settles shared and local-only work', () => {
       expect(h.archived).toEqual([]);
       const db = { getDatabase: () => h.db } as never;
       expect(
-        admitSessionArchive(
+        await admitSessionArchive(
           worker,
           { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL },
           db,
@@ -1966,13 +1966,13 @@ describe('neo todo runner refresh keeps commits only the session branch holds', 
 });
 
 describe('admitSessionArchive', () => {
-  test('admits the daemon itself releasing a worker', () => {
+  test('admits the daemon itself releasing a worker', async () => {
     const h = setup();
     try {
       const db = { getDatabase: () => h.db } as never;
       recordWorkerStarted(h.db, worker);
       expect(
-        admitSessionArchive(
+        await admitSessionArchive(
           worker,
           { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL },
           db,
@@ -1980,23 +1980,28 @@ describe('admitSessionArchive', () => {
         )
       ).toBeNull();
       expect(
-        admitSessionArchive(worker, { source: 'mcp', role: 'neo' }, db, startedByUs(h.db))
+        await admitSessionArchive(worker, { source: 'mcp', role: 'neo' }, db, startedByUs(h.db))
       ).not.toBeNull();
       expect(
-        admitSessionArchive(worker, { source: 'internal', role: 'neo' }, db, startedByUs(h.db))
+        await admitSessionArchive(
+          worker,
+          { source: 'internal', role: 'neo' },
+          db,
+          startedByUs(h.db)
+        )
       ).not.toBeNull();
     } finally {
       h.db.close();
     }
   });
 
-  test('refuses the daemon when a queued todo was bound to the worker after the sweep read', () => {
+  test('refuses the daemon when a queued todo was bound to the worker after the sweep read', async () => {
     const h = setup();
     try {
       const db = { getDatabase: () => h.db } as never;
       h.queueOn(h.add(started).id);
       expect(
-        admitSessionArchive(
+        await admitSessionArchive(
           worker,
           { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL },
           db,

@@ -33,16 +33,19 @@ export const neoUnresolvedHumanInputs = defineDbOp({
     ), replies AS (
       SELECT links.id, MAX(links.answered) AS answered FROM links JOIN recent USING (id)
       GROUP BY links.id
+    ), unfinished AS (
+      SELECT DISTINCT COALESCE(parent_id, id) AS root FROM neo_matters WHERE id IN (
+        SELECT matter_id FROM neo_todos WHERE state IN ('todo', 'doing', 'blocked')
+        UNION SELECT matter_id FROM neo_questions WHERE state = 'open')
+    ), busy AS MATERIALIZED (
+      SELECT a.id, a.origin_message_id AS messageId FROM unfinished JOIN neo_matters a
+        ON a.parent_id = root OR (a.id = root AND a.parent_id IS NULL)
+      WHERE +a.session_id = ?2
     )
     SELECT recent.* FROM recent LEFT JOIN replies USING (id)
     WHERE CASE WHEN ?5 THEN replies.answered = 0
-      AND NOT EXISTS (SELECT 1 FROM neo_matters a JOIN neo_matters family ON
-          COALESCE(family.parent_id, family.id) = COALESCE(a.parent_id, a.id)
-        WHERE a.session_id = ?2 AND (a.origin_message_id = recent.id OR a.id = (
-          SELECT matter_id FROM neo_ask_inputs WHERE session_id = ?2 AND message_id = recent.id))
-          AND (EXISTS (SELECT 1 FROM neo_todos t WHERE t.matter_id = family.id
-            AND t.state IN ('todo', 'doing', 'blocked'))
-            OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.matter_id = family.id AND q.state = 'open')))
+      AND NOT EXISTS (SELECT 1 FROM busy WHERE busy.messageId = recent.id OR busy.id = (
+        SELECT matter_id FROM neo_ask_inputs WHERE session_id = ?2 AND message_id = recent.id))
       AND NOT EXISTS (SELECT 1 FROM neo_questions q WHERE q.state = 'open'
         AND COALESCE(q.session_id, (SELECT session_id FROM neo_matters WHERE id = q.matter_id)) = ?2
         AND recent.id IN (SELECT value FROM json_each(q.reply_to_json)))

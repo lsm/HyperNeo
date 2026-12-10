@@ -30,7 +30,7 @@ const ref = { adapter: 'antigravity-desktop', id };
 const observed: Record<string, unknown> = { id, capabilities: adapter.capabilities };
 type Step = { type: string; status: string; userInput?: { userResponse?: string }; plannerResponse?: { response?: string } };
 const Steps = { safeParse: (data: unknown) => ({ success: true, data: data as { steps: Step[] } }) } as never;
-const endpoint = readAntigravityDesktopEndpoint(home);
+const endpoint = await readAntigravityDesktopEndpoint(home);
 assert(endpoint, 'Open Antigravity Desktop first.');
 const steps = async () => {
   const result = await callAntigravityDesktop(endpoint, 'GetCascadeTrajectorySteps', { cascadeId: id }, Steps);

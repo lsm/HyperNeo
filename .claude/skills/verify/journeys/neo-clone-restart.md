@@ -12,7 +12,7 @@ middle of a turn: a clone that had already worked, a clone that had not answered
 its brief, and an ordinary session. It kills that daemon with `SIGKILL` and opens
 the same database on a second daemon.
 
-Check the wrapper exit code and `neo-clone-restart.json`: both clones are `ended`
+Check the wrapper exit code and `neo-clone-restart.json`: both clones are `archived`
 with nothing in the delivery queue, while the ordinary session is `active` and
 has its cut turn queued again.
 

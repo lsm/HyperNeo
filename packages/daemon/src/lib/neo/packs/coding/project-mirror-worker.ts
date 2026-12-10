@@ -21,6 +21,7 @@ const worker = globalThis as unknown as {
 };
 
 let workerRequestId: string | undefined;
+let db: Database | undefined;
 publishSQLiteWorkerLogs(
   (message) => worker.postMessage(message),
   () => ({ workerOperation: 'project_mirror', workerRequestId })
@@ -28,18 +29,17 @@ publishSQLiteWorkerLogs(
 
 worker.onmessage = ({ data }) => {
   workerRequestId = data.requestId;
-  let db: Database | undefined;
   let result: { changed: boolean } | { error: string };
   try {
-    db = new Database(data.dbPath, { queryObservability: data.queryObservability });
-    db.exec('PRAGMA foreign_keys=ON');
-    db.exec('PRAGMA busy_timeout=5000');
-    db.exec('PRAGMA synchronous=NORMAL');
+    if (!db) {
+      db = new Database(data.dbPath, { queryObservability: data.queryObservability });
+      db.exec('PRAGMA foreign_keys=ON');
+      db.exec('PRAGMA busy_timeout=5000');
+      db.exec('PRAGMA synchronous=NORMAL');
+    }
     result = { changed: mirrorNeoWorkspaceProjects(db, ownedNeoProjectGroups(db, data.groups)) };
   } catch (error) {
     result = { error: error instanceof Error ? error.message : String(error) };
-  } finally {
-    db?.close();
   }
   worker.postMessage(result);
 };

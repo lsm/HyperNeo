@@ -8,6 +8,7 @@ import { NEO_TURN_LIST_BUDGET, NEO_TURN_REPEAT } from './turn-list.ts';
 type Condition = Pick<NeoAttentionEvent, 'kind' | 'subject' | 'since'>;
 type AttentionLine = Condition & {
   text: string;
+  neoOnly?: boolean;
   covered: boolean;
   cardWaitProgress?: boolean;
   details?: MessageContent[];
@@ -33,6 +34,7 @@ export type NeoCloneBatch = NeoCloneRecord & { text: string; keys: string[] };
 type RoundLine = Condition & {
   level: Level;
   text: string;
+  neoOnly?: boolean;
   timesBefore?: number;
   details?: MessageContent[];
   workerReport?: boolean;
@@ -208,7 +210,12 @@ function planRound(
     : stepOnly
       ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
       : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
-  const second = (line: RoundLine) => !!clone && line.level === 3 && line.timesBefore === 1;
+  const second = (line: RoundLine) =>
+    !!clone &&
+    line.level === 3 &&
+    line.timesBefore === 1 &&
+    !line.neoOnly &&
+    (line.subject.type === 'todo' || line.subject.type === 'step');
   const noted = new Map<RoundLine, RoundLine>();
   const lines = candidates.flatMap((line) => {
     if (!second(line)) return [line];
