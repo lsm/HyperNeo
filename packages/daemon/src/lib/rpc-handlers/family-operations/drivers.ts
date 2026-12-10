@@ -40,6 +40,10 @@ import { resolveNewSessionModel } from '../../session/new-session-model.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
 import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
+import {
+  claudeLoginUsageSource,
+  createClaudeLoginUsage,
+} from '../../drivers/claude-login-usage.ts';
 import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { gateLimitedDriver } from '../../drivers/driver-limit-gate.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
@@ -106,7 +110,7 @@ import {
   type ClaudeDesktopAdapterDeps,
   type ClaudeRecordCache,
 } from '../../drivers/claude-desktop-adapter.ts';
-import { readHyperneoSdkSessions } from '../../drivers/claude-feed.ts';
+import { sessionNativeIdReads } from '../../../storage/repositories/session-native-ids-worker.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
 import {
   ownedSessionWriter,
@@ -476,7 +480,7 @@ export async function ownClaudeSessions(
 
 function claudeCodeAdapters(
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
-  ownedSessions: () => ReadonlySet<string>,
+  ownedSessions: () => Promise<ReadonlySet<string>>,
   inbox: FamilyOperationContext['claudeInbox'],
   desktop: WorkAdapter | undefined,
   usageLimited: DriverLimitRecorder
@@ -587,7 +591,7 @@ function claudeDesktopAdapters(
 }
 
 function copilotAdapters(
-  ownSessions: () => ReadonlySet<string>,
+  ownSessions: () => Promise<ReadonlySet<string>>,
   context: FamilyOperationContext,
   desktop: WorkAdapter,
   desktopOnline: () => boolean,
@@ -604,8 +608,8 @@ function copilotAdapters(
       async () => listCopilotSessions(await resolveCliPath(PACKAGE_DOWNLOAD_WAIT_MS)),
       Date.now
     ),
-    ownSessions: () => {
-      const ids = ownSessions();
+    ownSessions: async () => {
+      const ids = await ownSessions();
       return { has: (id: string) => ids.has(id) || copilotOwnsSession(directory, id) };
     },
     projectFolder: gitWorktreeProject,
@@ -853,7 +857,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     copilotLauncher
   );
   const copilotCli = copilotAdapters(
-    () => new Set(context.deps.db.listAcpSessionIds().map((session) => session.acpSessionId)),
+    () => context.deps.db.gateway.call(sessionNativeIdReads, 'acp'),
     context,
     copilotDesktop,
     copilotDesktopOnline,
@@ -966,7 +970,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     ...desktop.map(gate),
     ...claudeCodeAdapters(
       searchChats,
-      () => readHyperneoSdkSessions(db()),
+      () => context.deps.db.gateway.call(sessionNativeIdReads, 'claude'),
       context.claudeInbox,
       desktop[0],
       usageLimited
@@ -1032,6 +1036,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const deps = {
     adapters: currentAdapters,
     health: health.read,
+    usage: createClaudeLoginUsage(claudeLoginUsageSource(CLAUDE_DESKTOP_SESSIONS)),
     remote: remoteDaemons,
     daemonName: machine,
     syncSessions,
