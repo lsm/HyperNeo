@@ -33,7 +33,8 @@ import type {
   NeoTodoPack,
 } from '../../pack-contract.ts';
 import { CodingPrLedgerRepository, type CodingPrState } from './pr-ledger.ts';
-import { planCodingReviewStall } from './review-stall.ts';
+import { planCodingPrStall } from './review-stall.ts';
+import { readCodingWaitLimits } from './wait-limits.ts';
 import { readCodingPrComments } from './review-stall-worker.ts';
 import { neoStatusLine, type NeoStatusLine } from '../../status-codes.ts';
 import { createCodingPackTables } from './schema/coding-tables.ts';
@@ -41,6 +42,7 @@ import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import type { NeoTodoRepositoryDraft, NeoTodoPolicyScope } from '../../pack-contract.ts';
 import type { NeoWorkPrReader } from './work-prs.ts';
 
+type CodingStuckTodo = { id: string; waitsFor?: string[] };
 const todosOfPr = (match = '') => `SELECT todo_id AS todoId FROM pack_coding_todo_prs
   WHERE instr(lower(prs_json), ?1) > 0
     AND EXISTS (SELECT 1 FROM json_each(prs_json) pr
@@ -229,17 +231,20 @@ export class CodingTodoPrRepository {
     return gatewayFor(this.db).call(codingTodoPrReads, 'parked', todoIds);
   }
 
-  stuck(todoIds: readonly string[], now: number): Map<string, NeoPackStuck> {
+  stuck(todos: readonly CodingStuckTodo[], now: number): Map<string, NeoPackStuck> {
     const ledger = new CodingPrLedgerRepository(this.db);
     const stuck = new Map<string, NeoPackStuck>();
-    for (const pr of this.trackedPrs(todoIds)) {
-      const target = pr.state === 'waiting_review' ? parsePrUrl(pr.url) : null;
-      if (!target) continue;
+    const waits = new Map(todos.map(({ id, waitsFor }) => [id, waitsFor]));
+    for (const pr of this.trackedPrs([...waits.keys()])) {
+      const target = parsePrUrl(pr.url);
+      const waitsFor = waits.get(pr.todoId);
+      if (!target || (waitsFor && !waitsFor.includes(codingPrKey(pr.url) ?? ''))) continue;
       const repo = ledger.canonicalRepo(`${target.owner}/${target.repo}`);
-      const stall = planCodingReviewStall(
+      const stall = planCodingPrStall(
         pr,
-        readCodingPrComments(this.db, repo, target.number),
-        ledger.policy(repo).reviewBot,
+        pr.state === 'waiting_review' ? readCodingPrComments(this.db, repo, target.number) : [],
+        ledger.policy(repo),
+        readCodingWaitLimits(this.db, repo),
         now
       );
       const known = stuck.get(pr.todoId);
@@ -248,8 +253,8 @@ export class CodingTodoPrRepository {
     return stuck;
   }
 
-  readStuck(todoIds: readonly string[], now: number): Promise<Map<string, NeoPackStuck>> {
-    return gatewayFor(this.db).call(codingTodoPrReads, 'stuck', todoIds, now);
+  readStuck(todos: readonly CodingStuckTodo[], now: number): Promise<Map<string, NeoPackStuck>> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'stuck', todos, now);
   }
 
   private prsByTodo(todoIds: readonly string[]): { todoId: string; prs: NeoWorkPr[] }[] {
@@ -927,7 +932,16 @@ export function createCodingTodoPack(
     parked: (todos) => repo.readParked(todos.map((todo) => todo.id)),
     stuck: (todos, now) =>
       repo.readStuck(
-        todos.map((todo) => todo.id),
+        todos.map(({ id, blockedBy, wait }) =>
+          blockedBy === 'waiting' && wait?.until
+            ? {
+                id,
+                waitsFor: (codingWaitUrls(wait.until) ?? []).flatMap(
+                  (url) => codingPrKey(url) ?? []
+                ),
+              }
+            : { id }
+        ),
         now
       ),
     ...createCodingTodoPolicy(repo),
