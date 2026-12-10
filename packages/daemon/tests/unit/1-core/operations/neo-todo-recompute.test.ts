@@ -80,6 +80,8 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
       sessions,
       packs: () => [legacyCheck ? { ...pack, readFacts: undefined, judge: undefined } : pack],
       invoke: async (_caller, name, input) => {
+        if (name === 'work.folder.status')
+          return { kind: 'completed', value: { ok: true, value: { state: 'clean' } } };
         if (name === 'work.send' && send.fails)
           return {
             kind: 'completed',

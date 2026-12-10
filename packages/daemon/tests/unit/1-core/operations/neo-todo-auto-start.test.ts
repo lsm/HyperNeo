@@ -43,6 +43,8 @@ function setup(
     attend: async () => {},
     changed: () => {},
     invoke: async (_caller, name, input) => {
+      if (name === 'work.folder.status')
+        return { kind: 'completed', value: { ok: true, value: { state: 'clean' } } };
       if (name === 'work.send') {
         sent.push(input);
         return {
