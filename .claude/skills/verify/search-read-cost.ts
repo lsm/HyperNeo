@@ -8,7 +8,7 @@ const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const path = join(run, 'search-reads.db');
-const turns = 200_000, dimensions = 384, model = 'synthetic-model', start = 1_800_000_000_000;
+const turns = 200_000, replies = 20_000, dimensions = 384, model = 'synthetic-model', start = 1_800_000_000_000;
 const db = new AppDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
 await db.initialize(createReactiveDatabase(db));
 const raw = db.getDatabase();
@@ -32,6 +32,22 @@ raw.transaction(() => {
 })();
 raw.exec('PRAGMA wal_checkpoint(TRUNCATE)');
 
+const conversationId = '10000000-0000-4000-8000-000000000001';
+const request = (i: number) => `20000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+raw.transaction(() => {
+  const publish = raw.prepare(`INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at)
+    VALUES (?, ?, ?, '2030-01-01T00:00:00.000Z')`);
+  const text = 'synthetic reply '.repeat(250);
+  for (let i = 0; i < replies; i++)
+    publish.run(conversationId, `reply-${i}`, JSON.stringify({ text, replyTo: [request(i)] }));
+})();
+raw.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+const asked = Array.from({ length: 50 }, (_, i) => ({
+  conversationId,
+  requestId: request(replies - 1 - i),
+  askOrigin: { sessionId: 'session-1', messageId: request(replies - 1 - i) },
+}));
+
 const timed = async <T>(name: string, read: () => Promise<T>) => {
   const began = performance.now();
   const value = await read();
@@ -40,7 +56,7 @@ const timed = async <T>(name: string, read: () => Promise<T>) => {
   console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
   return { name, ms, hash };
 };
-const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250 };
+const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'message status': 250 };
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
@@ -48,9 +64,10 @@ try {
   await db.searchWorkChatsAsync('warm', 1);
   results.push(await timed('countPendingTurns', () => db.countPendingTurnsAsync(model, dimensions)));
   results.push(await timed('readPendingTurns', () => db.readPendingTurnsAsync(model, dimensions, 10)));
+  results.push(await timed('message status', () => db.getNeoMessageStatusFactsAsync(asked)));
   results.push(await timed('search', () => db.searchWorkChatsAsync('zzz', 20, semantic)));
   const searching = db.searchWorkChatsAsync('zzz', 20, semantic);
-  const behind = timed('status read during a search', () => db.getNeoMessageStatusFactsAsync([]));
+  const behind = timed('status read during a search', () => db.getNeoMessageStatusFactsAsync(asked));
   const first = await Promise.race([searching.then(() => 'search'), behind.then(() => 'status')]);
   results.push(await behind);
   await searching;

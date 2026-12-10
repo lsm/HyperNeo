@@ -40,7 +40,7 @@ import type { NeoDriverProgress } from '../../lib/neo/settle-driver-work.ts';
 import type { NeoWorkDriverReceipt } from '@hyperneo/shared/types/neo-snapshot';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
-import { releaseReuseFacts } from './neo-matter-input-worker.ts';
+import { readOtherReleases, releaseReuseFacts } from './neo-matter-input-worker.ts';
 import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts';
 import { NeoDriverSessionRows } from './neo-driver-session-rows.ts';
 
@@ -139,6 +139,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     method: 'reusesMatterWorker',
     todoId: string
   ): Promise<ReturnType<NeoTodoSessionRepository['reusesMatterWorker']>>;
+  read(
+    method: 'otherReleases',
+    todoId: string
+  ): Promise<ReturnType<NeoTodoSessionRepository['otherReleases']>>;
   read(
     method: 'reuseFacts',
     todoId: string
@@ -352,11 +356,16 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   nudgeFacts(todoId: string) {
     const context = this.nudgeContext(todoId);
+    const prior = this.readNudge(todoId);
+    const delivered =
+      prior?.blockerReport &&
+      this.inputs.list(todoId).findLast(({ outcome }) => outcome && 'ref' in outcome);
     return context
       ? {
           ...context,
           cards: new NeoAskTodoRepository(this.db).todoCards(context.todo),
-          prior: this.readNudge(todoId),
+          prior,
+          lastDeliveryAt: delivered?.acceptedAt ?? null,
         }
       : null;
   }
@@ -1086,6 +1095,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     );
   }
 
+  otherReleases(todoId: string): unknown[] {
+    const ref = this.readRef(todoId);
+    return ref ? readOtherReleases(this.db, ref, todoId) : [];
+  }
+
   recordReleaseKept(todoId: string, kept: unknown): void {
     this.writeCoreFact(todoId, 'release_kept', kept);
   }
@@ -1131,6 +1145,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'syncedLive',
     'wasNamedByHuman',
     'finishedWorkers',
+    'otherReleases',
     'reuseFacts',
     'reusesMatterWorker',
     'cleanWorkerFacts',
