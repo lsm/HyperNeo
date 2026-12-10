@@ -285,7 +285,12 @@ describe('todo dependencies', () => {
     try {
       const plan = { title: 'Plan', sourcePlan: null, request: 'Plan' };
       const opened = await invoke('neo.matter.propose', { ...plan, todos: [step('A')] });
-      store.updateTodo(store.getTodo(opened.todos[0].id)!, { state: 'done', evidence: 'Done.' }, 5);
+      const now = Date.now();
+      store.updateTodo(
+        store.getTodo(opened.todos[0].id)!,
+        { state: 'done', evidence: 'Done.', finishedAt: now },
+        now
+      );
       const again = await invoke('neo.matter.propose', {
         ...plan,
         todos: [

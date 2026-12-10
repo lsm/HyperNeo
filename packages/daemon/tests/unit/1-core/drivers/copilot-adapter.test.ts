@@ -168,6 +168,7 @@ describe('owned Copilot lifecycle', () => {
       context
     );
     expect(result).toMatchObject({ ok: true, value: { execution: { directory: repo } } });
+    expect(result).not.toHaveProperty('value.checkout');
     expect(existsSync(join(repo, '.git'))).toBe(true);
   });
 
@@ -195,6 +196,7 @@ describe('owned Copilot lifecycle', () => {
     if (!result.ok) throw new Error(JSON.stringify(result));
     const folder = result.value.execution!.directory;
     expect(folder).not.toBe(repo);
+    expect(result.value.checkout).toBe(folder);
     expect(existsSync(join(folder, '.git'))).toBe(true);
     const created = readFileSync(join(folder, 'calls.jsonl'), 'utf8')
       .trim()

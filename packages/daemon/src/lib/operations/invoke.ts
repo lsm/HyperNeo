@@ -152,6 +152,7 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
     'neo.session.unarchive',
     'work.adapters',
     'work.find',
+    'work.folder.status',
     'work.queue',
     'work.read',
     'work.remoteControl',

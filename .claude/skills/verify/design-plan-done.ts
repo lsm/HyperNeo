@@ -51,7 +51,7 @@ try {
     return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo };
   };
   const design = (id: string, pr: number) => {
-    store.openMatter({ id, projectId: null, sessionId: owner, originMessageId: null, title: id, sourcePlan: null, request: 'Design then build', createdAt: 1 });
+    store.openMatter({ id, projectId: null, sessionId: owner, originMessageId: `neo-track:${id}`, title: id, sourcePlan: null, request: 'Design then build', createdAt: 1 });
     const todo = store.addTodo(id, id, {
       title: `Design ${id}`, doneWhen: 'Design PR merged', instruction: 'Write the design', named: null, plan: true,
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/design/pull/${pr}`] } },

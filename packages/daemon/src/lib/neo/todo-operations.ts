@@ -154,7 +154,7 @@ export const NeoTodoDraftSchema = TodoDraft;
 
 const Add = TodoDraft.extend({
   askId: Text.optional().describe(
-    'For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. A session-request ask is for the reply only; open a separate proposal to do work.'
+    'For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. Without input, pass askId only for a new ask’s first steps; your own follow-up leaves it out and names in after the step it continues. A session-request ask is for the reply only; open a separate proposal to do work.'
   ),
   input: Text.optional().describe(
     'The id on the `<human-message>` tag of the human message this todo serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.'
@@ -175,14 +175,8 @@ const Add = TodoDraft.extend({
     .array(Text)
     .max(20)
     .describe(
-      'Required. Ids of the todos in this ask this one waits for. [] means it waits for nothing. The daemon starts it once everything it waits for is done.'
+      'Required. Ids of the todos this one waits for or, without input, continues. [] means it waits for nothing. The daemon starts it once everything it waits for is done.'
     ),
-}).superRefine((input, context) => {
-  if (!input.askId && !input.input)
-    context.addIssue({
-      code: 'custom',
-      message: 'Pass input for a human request, or askId for follow-up work.',
-    });
 });
 
 export type NeoTodoPolicy = Pick<NeoPack, 'matterKey'> & {
@@ -579,7 +573,7 @@ export const NeoTodoSchema = z.object({
   blockedReason: z.string().nullable(),
   nextAction: z.string().nullable(),
   blockedBy: z
-    .enum(['check', 'worker', 'failure', 'environment', 'stalled', 'held', 'waiting'])
+    .enum(['check', 'worker', 'failure', 'environment', 'stalled', 'worktree', 'held', 'waiting'])
     .nullable(),
   priority: TodoPriority,
   dependsOn: z.array(z.string()).nullable(),
@@ -633,6 +627,8 @@ export function requireNeoHoldCardClear(
 export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()): Gate<TodoPlan> {
   const restore = todo.state === 'removed' && !!input.target;
   if (todo.state === 'removed' && !restore) return fail('todo_removed: this todo was removed.');
+  if (restore && input.done)
+    return fail('restore_with_done: restore the todo first; it finishes after its new work.');
   if (input.done && !input.evidence)
     return fail('evidence_missing: ticking a todo needs evidence.');
   if (input.artifacts && !input.done)

@@ -1,0 +1,59 @@
+import { lstat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { z } from 'zod';
+import { cleanupGit, linkedCleanupStatus } from './work-placement.ts';
+import { CLAUDE_SETTINGS, readGeneratedPaths } from './worktree-cleanup-facts.ts';
+
+const LISTED_LEFTOVERS = 20;
+
+export const WorkerFolderSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.enum(['clean', 'gone', 'not_git', 'not_owned']) }),
+  z.object({
+    state: z.literal('leftovers'),
+    paths: z.array(z.string()).max(LISTED_LEFTOVERS),
+    count: z.number().int().positive(),
+  }),
+]);
+export type WorkerFolder = z.infer<typeof WorkerFolderSchema>;
+
+const exists = (path: string) =>
+  lstat(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return false;
+      throw error;
+    }
+  );
+
+export async function readWorkerFolder(checkout: string | null): Promise<WorkerFolder> {
+  if (!checkout) return { state: 'not_owned' };
+  if (!(await exists(checkout))) return { state: 'gone' };
+  const git = cleanupGit(checkout).env('LC_ALL', 'C');
+  const own = await git
+    .revparse(['--path-format=absolute', '--git-dir'])
+    .catch((error: unknown) => {
+      if (String(error).includes('not a git repository')) return null;
+      throw error;
+    });
+  if (own === null) return { state: 'not_git' };
+  const common = await git.revparse(['--path-format=absolute', '--git-common-dir']);
+  if (own === common && !(await exists(join(own, 'hyperneo-source-checkout'))))
+    return { state: 'not_owned' };
+
+  const paths: string[] = [];
+  for (const entry of (await linkedCleanupStatus(checkout)).split('\0').filter(Boolean)) {
+    const path = entry.slice(3);
+    const tracked = !/^(?:\?\?|!!) /.test(entry);
+    if (!tracked && path === CLAUDE_SETTINGS) continue;
+    if (
+      !tracked &&
+      basename(path) === '.DS_Store' &&
+      (await readGeneratedPaths(git, checkout, entry, true))
+    )
+      continue;
+    paths.push(path);
+  }
+  return paths.length
+    ? { state: 'leftovers', paths: paths.slice(0, LISTED_LEFTOVERS), count: paths.length }
+    : { state: 'clean' };
+}

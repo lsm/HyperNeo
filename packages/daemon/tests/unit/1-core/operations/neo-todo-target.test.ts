@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { todoWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
@@ -26,15 +27,18 @@ function fixture(
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo',
-    originMessageId: null,
-    title: 'Synthetic ask',
-    request: 'Track work',
-    createdAt: 1,
-  });
+  approveMatter(
+    todos,
+    todos.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Synthetic ask',
+      request: 'Track work',
+      createdAt: 1,
+    })
+  );
   let starts = 0;
   const registry = createOperationRegistry(
     createNeoTodoOperations(
@@ -243,7 +247,7 @@ describe('todo target identity at the MCP add door', () => {
     try {
       const result = await f.add({ verb: 'send', ref: { adapter: 'hyperneo', id: full } });
       expect(result.ok).toBe(false);
-      expect(result.reason).toMatch(/^ask_settled:/);
+      expect(result.reason).toMatch(/^placement_changed:/);
       expect(f.todos.listTodos('ask')).toEqual([]);
     } finally {
       f.db.close();

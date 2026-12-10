@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { todoWork, withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -136,16 +137,19 @@ describe('neo.todo.add repo', () => {
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
-    store.openMatter({
-      id: 'ask',
-      projectId: null,
-      sessionId: 'neo',
-      originMessageId: null,
-      title: 'Attach PRs',
-      sourcePlan: null,
-      request: 'Attach PRs',
-      createdAt: 1,
-    });
+    approveMatter(
+      store,
+      store.openMatter({
+        id: 'ask',
+        projectId: null,
+        sessionId: 'neo',
+        originMessageId: null,
+        title: 'Attach PRs',
+        sourcePlan: null,
+        request: 'Attach PRs',
+        createdAt: 1,
+      })
+    );
     const add = createNeoTodoOperations(
       store,
       new NeoTodoSessionRepository(db),
@@ -427,12 +431,15 @@ describe('repository steps on one card', () => {
         request: 'Keep history',
         todos: [pr('HyperNeo', 1)],
       });
-      const child = store.openMatter({
-        ...original.matter,
-        id: 'legacy-child',
-        parentId: original.matter.id,
-        title: 'Historical child',
-      });
+      const child = approveMatter(
+        store,
+        store.openMatter({
+          ...original.matter,
+          id: 'legacy-child',
+          parentId: original.matter.id,
+          title: 'Historical child',
+        })
+      );
       const existing = store.addTodo('legacy', child.id, pr('ops', 2), 2, 'github.com/lsm/ops');
       store.settleMatter(original.matter, 'done', 'Historical settlement', 3);
       const parentTodos = store.listTodos(original.matter.id);

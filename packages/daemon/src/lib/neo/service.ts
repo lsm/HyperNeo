@@ -457,11 +457,11 @@ export class NeoService {
         recallWorkerBriefMemories(query, (text, limit) => memory.searchForInjection(text, limit)),
       store: this.todos,
       sessions: this.todoSessions,
-      queueFollowUp: (todoId, message, origin, ref) =>
+      queueFollowUp: (todoId, message, origin, ref, continuation = true) =>
         gatewayFor(db.getDatabase()).call(
           workerInputWrites,
           'accept',
-          { todoId, message, ref, continuation: true },
+          { todoId, message, ref, continuation },
           selectSendOrigin({}, { source: 'internal', role: 'neo', sessionId: origin }),
           { source: 'internal', role: 'neo', sessionId: origin }
         ),
@@ -1471,6 +1471,7 @@ export class NeoService {
         }
         const line = await planBreakdownLine(packs, ask.projectId);
         if (!line) return reject('breakdown_model_unavailable');
+        const folder = await this.todoRunner.readFolder(job);
         const stored = await this.todos.write(
           'recordBreakdown',
           job.id,
@@ -1478,10 +1479,13 @@ export class NeoService {
           ref,
           drafts,
           line,
-          Date.now()
+          Date.now(),
+          folder
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');
         this.notifyChanged();
+        if (stored.todo && stored.leftovers)
+          await this.todoRunner.tellLeftovers(stored.todo, stored.leftovers);
         return { reason: { kind: 'recorded', todoId: job.id } };
       },
       ['input', 'origin'],

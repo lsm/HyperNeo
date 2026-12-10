@@ -85,6 +85,9 @@ export function planNeoInputMatter(
   return owner ? { use: owner } : { bind: request.matterId };
 }
 
+export const NEO_INPUT_REQUIRED =
+  'input_required: pass input, the id on the `<human-message>` tag of the human message this serves.';
+
 const SOURCE_PLAN_FIXED =
   'source_plan_fixed: this ask already states its source plan; leave sourcePlan out.';
 
@@ -130,8 +133,7 @@ export async function resolveNeoInputMatter<T = never>(
         : {
             reason: {
               ok: false,
-              reason:
-                'input_required: pass input, the id on the `<human-message>` tag of the human message this serves.',
+              reason: NEO_INPUT_REQUIRED,
             },
           };
   const human = reads.input(caller, request.input);

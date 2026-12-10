@@ -1,5 +1,6 @@
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
+import { refreshStatistics } from '../../storage/repositories/table-statistics-worker.ts';
 import type {
   Job,
   JobCleanup,
@@ -38,13 +39,16 @@ export function createCleanupHandler(
 
     const nextRunAt = now + NEXT_RUN_DELAY_MS;
 
-    await gatewayFor(jobQueue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
+    const gateway = gatewayFor(jobQueue.db);
+    await gateway.call(jobEnqueueWrites, 'enqueueUniquePending', {
       queue: JOB_QUEUE_CLEANUP,
       payload: {},
       runAt: nextRunAt,
       matchPayload: {},
       activeStatuses: ['pending'],
     });
+
+    await refreshStatistics(gateway);
 
     return { deletedJobs, nextRunAt };
   };

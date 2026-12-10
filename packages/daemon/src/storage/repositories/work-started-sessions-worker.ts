@@ -81,6 +81,7 @@ export function recordWorkerStarted(
     todoId?: string;
     machine: string;
     folder?: string;
+    checkout?: string;
     harness: string;
     provider?: string;
     model?: string;
@@ -97,13 +98,14 @@ export function recordWorkerStarted(
     recordStartedWork(db, ref, Date.now(), false, false, undefined, 'worker');
     db.prepare(`UPDATE work_started_sessions SET started_by = ?, todo_id = ?,
     matter_id = (SELECT matter_id FROM neo_todos WHERE id = ?), machine = ?,
-    folder = CASE WHEN exclusive_workspace IS NULL THEN ? ELSE folder END, harness = ?,
+    folder = CASE WHEN exclusive_workspace IS NULL THEN ? ELSE folder END, checkout = ?, harness = ?,
     provider = ?, model = ?, effort = ?, preparation = ? WHERE adapter = ? AND id = ?`).run(
       facts.startedBy,
       facts.todoId ?? null,
       facts.todoId ?? null,
       facts.machine,
       facts.folder ?? null,
+      facts.checkout ?? null,
       facts.harness,
       facts.provider ?? null,
       facts.model ?? null,
@@ -526,6 +528,15 @@ class WorkStartedSessionReads {
     return readStartedWork(this.db, null, undefined, ref).length > 0;
   }
 
+  workerCheckout(ref: StartedWork): string | null {
+    const row = this.db
+      .prepare(
+        "SELECT checkout FROM work_started_sessions WHERE adapter = ? AND id = ? AND kind = 'worker'"
+      )
+      .get(ref.adapter, ref.id) as { checkout: string | null } | null;
+    return row?.checkout ?? null;
+  }
+
   startedFolders(adapter: string): [string, string][] {
     const rows = this.db
       .prepare(
@@ -594,6 +605,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'openClaudeCard',
     'slotWorkers',
     'startedIdentity',
+    'workerCheckout',
     'startedFolders',
     'reusableWorkers',
     'todoRoles',

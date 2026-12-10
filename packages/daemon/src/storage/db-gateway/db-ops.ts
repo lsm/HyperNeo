@@ -266,6 +266,7 @@ import {
 import { sessionScheduleCreateWrites } from '../repositories/session-schedule-create-write.ts';
 import { workflowRunPinWrites } from '../repositories/workflow-run-pin-write.ts';
 import { agentReminderDeleteWrites } from '../repositories/agent-reminder-delete-write.ts';
+import { refreshTableStatistics } from '../repositories/table-statistics-worker.ts';
 import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts';
 import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
@@ -411,6 +412,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     workSessionWrites,
     messageSearchIndexWrites,
     cleanupJobs,
+    refreshTableStatistics,
     ingestSessionEvent,
     readLatestSessionPrState,
     readWorkFeedOffsetsOp,

@@ -42,8 +42,10 @@ export const breakdownPolicy = (todo: NeoTodo | null, packs: readonly NeoPack[])
 
 export function decidePlanBreakdown(ready: NeoPlanReadiness | null, jobs: readonly NeoTodo[]) {
   const revision = ready && 'ready' in ready ? ready.revision : null;
-  const remove = jobs.filter((job) =>
-    revision ? job.breakdown?.revision !== revision : !ready || 'terminal' in ready
+  const remove = jobs.filter(
+    (job) =>
+      job.blockedBy !== 'worktree' &&
+      (revision ? job.breakdown?.revision !== revision : !ready || 'terminal' in ready)
   );
   return {
     remove,

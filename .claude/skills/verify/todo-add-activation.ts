@@ -1,3 +1,5 @@
+import { approveMatter } from '../../../packages/daemon/tests/unit/helpers/approved-matter.ts';
+import { neoOperationDoor } from './neo-operation-door.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
@@ -41,19 +43,19 @@ const mcp=createOperationMcpHandler(registry,()=>({sessionId:root,role:'neo'}));
 type Receipt={ok:false;reason:string}|{ok:true;todo?:NeoTodo;todos:NeoTodo[];records?:string[]};
 const input=(title:string)=>({askId:'ask',title,instruction:'Observe the synthetic result.',check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},plan: false, after:[],priority:'high'});
 const work=(title:string,after:string[])=>({...input(title),instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo',provider:'anthropic',model:'fixture-model',effort:'medium'},after});
-const add=(args:ReturnType<typeof input>)=>hub.request<Receipt>('operation.invoke',{name:'neo.todo.add',input:withTodoOperationWork('neo.todo.add', args)});
+const add=(args:ReturnType<typeof input>)=>neoOperationDoor(app,root)('neo.todo.add',withTodoOperationWork('neo.todo.add', args)).then(reply=>{if(reply.error)throw new Error(reply.error);return reply as Receipt;});
 const visible=()=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[];questions:{todos:string[]}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const replay=app.db.gateway.onChanges,runCommand=app.db.gateway.run.bind(app.db.gateway);let held=false,notices=0,commands=0,lockNext=false,reached=()=>{},failNext=false;
 const tables:string[]=[];app.db.gateway.onChanges=events=>{tables.push(...events.map(event=>event.table).filter(table=>/^(neo_matters|neo_todos|neo_questions|neo_todo_sessions)$/.test(table)));replay(events);};
 app.db.gateway.run=(async(op,args)=>{if(op.name==='neo.todoAddWrites'){commands++;if(failNext){failNext=false;throw new Error('synthetic writer failure');}if(lockNext){lockNext=false;db.exec('BEGIN IMMEDIATE');held=true;reached();}}return runCommand(op,args);}) as typeof app.db.gateway.run;
 const off=hub.onEvent('neo.changed',()=>{notices++;});
-const result:Record<string,unknown>={surface:'Real todo-add WebSocket RPC plus ask-open agent MCP and public Work-card RPC'};
+const result:Record<string,unknown>={surface:'Real todo-add and ask-open agent MCP and public Work-card RPC'};
 let lastTick=performance.now(),maxLagMs=0;const lag=setInterval(()=>{const now=performance.now();maxLagMs=Math.max(maxLagMs,now-lastTick-10);lastTick=now;},10);
 try{
  await app.spaceRuntimeService?.ready();await app.jobProcessor.stop();await transport.initialize();
  await app.db.createSession({id:root,title:'Synthetic todo-add activation',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Whole add activation',sourcePlan: null, request:'Preserve work',createdAt:1});
+ store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:'neo-track:ask',title:'Whole add activation',sourcePlan: null, request:'Preserve work',createdAt:1});
  const gateNotices=notices,dep=await add(input('dependency'));
  assert(dep.ok && dep.todo);assert.equal(dep.todo.state,'todo');assert.notEqual(dep.todo.approvedAt,null);assert.equal(notices,gateNotices+1,'One committed add emits exactly one neo.changed');result.autoApproved=true;
  const before=await visible();const beforeNotices=notices;tables.length=0;
@@ -81,7 +83,7 @@ try{
  const codingDraft=(title:string,repo:string)=>({...input(title),check:{pack:'coding',kind:'pr_merged',params:{urls:[`https://github.com/synthetic/${repo}/pull/1`]}}});
  const openCall=async(title:string,todos:unknown[])=>{const reply=await mcp({name:'neo.matter.propose',input:withTodoOperationWork('neo.matter.propose', {title,sourcePlan: null, request:'Keep work',todos})});assert(!reply.isError,JSON.stringify(reply));return JSON.parse(reply.content[0].text) as Receipt & {matter:NeoAsk};};
  const multi=await openCall('Multi-repo work',[codingDraft('First repo','one'),codingDraft('Second repo','two')]);assert(multi.ok && multi.matter.status==='open' && multi.todos.length===2);
- store.openMatter({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1});
+ approveMatter(store,store.openMatter({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1}));
  store.openMatter({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',sourcePlan: null, request:'Open child',createdAt:1});
  store.settleMatter(store.getMatter('quiet')!,'done','Finished',2);
  const refused=await add({...input('late work'),askId:'quiet'});

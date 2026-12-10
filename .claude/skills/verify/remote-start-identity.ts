@@ -34,7 +34,7 @@ try {
   const asked = new NeoConversationAskRepository(db).append({ conversationId: sender.slice(4), requestId, askOrigin: { sessionId: sender, messageId: requestId }, content: `Start the synthetic work in ${folder} on b` });
   assert.ok(asked.accepted, 'The synthetic human request names the remote folder');
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
+  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic-ask', title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
   const call = async (name: string, input: object) => {
     const reply = await handler({ name, input: withTodoOperationWork(name, input) });

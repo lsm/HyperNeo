@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { todoWork, withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
@@ -31,16 +32,19 @@ function setup(repository: string | null, seedPeer = true) {
   createCodingPackTables(db);
   const packs = createTodoCheckPacks(db);
   const store = new NeoAskTodoRepository(db);
-  store.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo-a',
-    originMessageId: 'm1',
-    title: 'Ship it',
-    sourcePlan: null,
-    request: 'Ship it',
-    createdAt: 1,
-  });
+  approveMatter(
+    store,
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo-a',
+      originMessageId: 'm1',
+      title: 'Ship it',
+      sourcePlan: null,
+      request: 'Ship it',
+      createdAt: 1,
+    })
+  );
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(repository, 'ask');
   if (repository && seedPeer)
     store.addTodo(
