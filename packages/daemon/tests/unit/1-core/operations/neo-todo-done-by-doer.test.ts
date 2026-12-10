@@ -51,6 +51,7 @@ describe('neoDoneByDoer', () => {
         expect(message).toContain('--remaining');
         expect(message).not.toContain('message.send');
       }
+    expect(messages('claude-desktop')[0]).toContain('apostrophe in items as \\u0027');
   });
 
   test('a report sent before the question does not count', () => {
