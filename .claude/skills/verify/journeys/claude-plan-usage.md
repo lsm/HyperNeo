@@ -15,7 +15,8 @@ End state:
 - Without `usage: true` no usage appears and no `claude` process is asked.
 - A's plan has no 5-hour window: both drivers show `unknown` beside weekly 17.
 - `daemon: "b"` shows B's 5-hour 72 and weekly 17.
-- With the `model-routing` pack on, `neo.model.rank` over a `claude-code` line on
+- With no pack setting saved, `model-routing` is on: `neo.model.rank` over a
+  `claude-code` line on
   each machine lists this one first although B was named first, and says B is
   behind because its 5-hour window is at 72 percent.
 - Once B's newest Desktop session belongs to another organization, `claude-desktop`

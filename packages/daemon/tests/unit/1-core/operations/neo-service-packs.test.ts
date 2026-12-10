@@ -92,7 +92,13 @@ test('installed builtins keep identity and settings select without rebuilding th
     'model-routing',
     'core',
   ]);
-  expect(service.packs()).toEqual([installed[0], installed[2], installed[3], installed[4]]);
+  expect(service.packs()).toEqual([
+    installed[0],
+    installed[2],
+    installed[3],
+    installed[4],
+    installed[5],
+  ]);
   db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   expect(service.packs()).toEqual([installed[1], installed[2], installed[3], installed[4]]);
   expect(service.installedPacks()[0]).toBe(installed[0]);

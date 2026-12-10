@@ -81,9 +81,7 @@ describe('a coding start with no routes or rules saved', () => {
       `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
        VALUES ('model-routing', 'global', '', 'routes', ?, 'human', 1)`
     ).run(
-      JSON.stringify([
-        { kind: 'coding.write', lines: [{ provider: 'anthropic', model: 'opus' }] },
-      ])
+      JSON.stringify([{ kind: 'coding.write', lines: [{ provider: 'anthropic', model: 'opus' }] }])
     );
     expect(
       (await start({ isAvailable: ready, getUsage: used(100) }, { isAvailable: ready })).model

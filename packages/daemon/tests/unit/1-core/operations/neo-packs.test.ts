@@ -1,3 +1,4 @@
+import { MODEL_ROUTING_PACK_BRIEF } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { describe, expect, test } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -29,6 +30,7 @@ describe('neoPackBriefs', () => {
       },
       DELEGATION_PACK_BRIEF,
       VOICE_PACK_BRIEF,
+      MODEL_ROUTING_PACK_BRIEF,
       COMPUTER_USE_PACK_BRIEF,
     ]);
   });
