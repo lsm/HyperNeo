@@ -172,9 +172,14 @@ try {
   assert(chatNote.split('\n').includes(`Question ${chatQuestion.id}. Verify with: hyperneo question ${chatQuestion.id}`));
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
-  const restartQuestion = await report('Confirm the next destination');
+  const source = store.getQuestion(question.id)!.sourceSession!;
+  const restartQuestion = store.askQuestion(crypto.randomUUID(), todo.askId, {
+    text: 'Confirm the next destination', kind: 'reply', options: null, multiple: false,
+    noLabel: null, yesLabel: null, todoId: todo.id, sourceSession: source,
+  }, Date.now());
+  store.questionAnswers.bind(restartQuestion.id, todo.id, source);
   const restartOther = secondCard('synthetic-restart-card');
-  assert.equal((await rpc('neo.question.answer', { questionId: restartQuestion.id, answer: ['Production'] })).ok, true);
+  assert.equal((await rpc('neo.question.answer', { questionId: restartQuestion.id, answer: 'Production' })).ok, true);
   assert.equal((await rpc('neo.question.answer', { questionId: restartOther.id, answer: 'Yes' })).ok, true);
   const beforeRestart = await rpc('neo.question.get', { questionId: restartQuestion.id });
   assert.equal(beforeRestart.answerDelivery[0].state, 'pending');
@@ -195,6 +200,10 @@ try {
   await until(async () => (await rpc('neo.question.get', { questionId: restartQuestion.id })).answerDelivery[0].state === 'accepted', 'restart must deliver the unclaimed route through the saved refresh job');
   const recovered = await rpc('neo.question.get', { questionId: restartQuestion.id });
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, recovered.answerDelivery[0].receipt) === 'consumed', 'the recovered answer must reach the worker SDK');
+  const replyNote = workerAnswers(restartQuestion.text)[0]?.content;
+  assert(replyNote?.includes('The human submitted the reply on the card.'));
+  assert(replyNote.split('\n').includes(`Question ${restartQuestion.id}. Verify with: hyperneo question ${restartQuestion.id}`));
+  assert.equal(recovered.question.answer, 'Production');
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   const resolvedQuestion = await report('Choose a recovery region');
@@ -228,8 +237,8 @@ try {
   app.jobProcessor.start();
   await until(async () => (await rpc('neo.question.get', { questionId: unanswered.id })).question.state === 'retired', 'continuing the worker must retire its unanswered card');
   await app.jobProcessor.stop();
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, buttonNote, chat, chatNote, beforeRestart, recovered, resolved, neoNote, delivered, counts, todo: store.getTodo(todo.id), modelTurns }, null, 2));
-  console.log(`PASS: named three answer sources and consumed ${counts.length} answers once each; deferred delivery, restart and continue work`);
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, buttonNote, chat, chatNote, beforeRestart, recovered, replyNote, resolved, neoNote, delivered, counts, todo: store.getTodo(todo.id), modelTurns }, null, 2));
+  console.log(`PASS: named the question for button, chat and submitted replies; consumed ${counts.length} answers once each`);
 } finally {
   const ownPort = app.server.port;
   await app.cleanup();

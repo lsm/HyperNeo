@@ -29,6 +29,11 @@ const codexHome = join(run, 'home/.codex');
 mkdirSync(codexHome, { recursive: true });
 const rollout = join(run, 'peer-rollout.jsonl');
 writeFileSync(rollout, JSON.stringify({ type: 'session_meta', payload: { id: 'synthetic', cwd: join(run, 'workspace') } }) + '\n');
+appendFileSync(rollout, JSON.stringify({
+  type: 'event_msg',
+  timestamp: new Date().toISOString(),
+  payload: { type: 'task_complete', turn_id: 'prior-turn', last_agent_message: 'Waiting for a decision.' },
+}) + '\n');
 const native = new Database(join(codexHome, 'state_5.sqlite'));
 native.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
 CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER); CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
@@ -88,10 +93,18 @@ try {
     await app.jobProcessor.tick();
     await app.jobProcessor.stop();
   };
+  const refuseBeforeDispatch = async () => {
+    await stopPeer?.();
+    stopPeer = undefined;
+    writeFileSync(join(run, 'bin/ps'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
+  };
   const refresh = async () => {
     const db = app.db.getDatabase();
     await feedCodexFiles(db, [{ path: rollout, size: statSync(rollout).size, mtime: Math.floor(statSync(rollout).mtimeMs) }]);
-    await tick('neo.work.driver.refresh');
+    const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+    const deadline = Date.now() + 15000;
+    while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline) await Bun.sleep(25);
+    assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed', 'the driver refresh must run');
   };
   const first = await seed('target', 'codex-desktop', 'synthetic');
   assert.equal((await rpc('neo.question.answer', { questionId: first.id, answer: ['Staging'] })).ok, true);
@@ -131,7 +144,7 @@ try {
     const reported = await write({ adapter: 'codex-desktop', id: 'synthetic' }, { todoId: 'target', kind: 'blocked', title, options: ['Staging', 'Production'], language: 'en', report: 'Need another decision' });
     assert(reported.ok); return reported.question;
   };
-  await stopPeer(); stopPeer = undefined;
+  await refuseBeforeDispatch();
   const refusedQuestion = await next('Choose after a refused send');
   await rpc('neo.question.answer', { questionId: refusedQuestion.id, answer: ['Production'] });
   await tick('worker_input');
@@ -139,7 +152,7 @@ try {
   const refused = await rpc('neo.question.get', { questionId: refusedQuestion.id });
   assert.equal(refused.answerDelivery[0].state, 'pending');
   assert.equal(refused.answerDelivery[0].receipt, null, 'a definite pre-dispatch refusal must release its claim for retry');
-  assert.equal(store.getTodo('target')?.blockedBy, 'needs-human');
+  assert.equal(store.getTodo('target')?.state, 'doing');
   stopPeer = await startPeer();
   await refresh();
   await tick('worker_input');
@@ -147,7 +160,7 @@ try {
   const retried = await rpc('neo.question.get', { questionId: refusedQuestion.id });
   assert.equal(retried.answerDelivery[0].state, 'accepted');
   assert.equal(store.getTodo('target')?.state, 'doing');
-  await stopPeer(); stopPeer = undefined;
+  await refuseBeforeDispatch();
   const uncertainQuestion = await next('Choose the destination for this worker after the pending dependency is resolved'.padEnd(80, '?'));
   await rpc('neo.question.answer', { questionId: uncertainQuestion.id, answer: ['Staging'] });
   await tick('worker_input');

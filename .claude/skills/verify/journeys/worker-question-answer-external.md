@@ -16,14 +16,18 @@ its open and gh shims refuse host app launches and GitHub access. No credentials
 real native state, GUI or provider turn is involved.
 
 The production Codex adapter receives the human's answer through the real
-neo.question.answer RPC. Its synthetic Desktop peer accepts a turn and records
-that exact input. The card must show accepted and the todo doing before return.
+neo.question.answer RPC. The queued worker input dispatches to a synthetic
+Desktop peer and the dedicated driver refresh records its receipt. The card
+must show accepted and the todo doing. Extract the full question ID from the
+peer input's verification line and run `hyperneo question <id>` with synthetic
+Codex, Claude Desktop and HyperNeo session identities. All three commands must
+exit zero and read the recorded human answer. Keep `worker-lookups.json`.
 
-Stop only that peer, then answer a new card. The adapter's failed ownership
-connection made no dispatch: notSent is true, so the delivery claim must be
-released while the card stays pending and the todo stays needs-human. Restore
-the peer and make only the owned driver's persisted refresh job due; run one
-processor tick. The real handler must retry, deliver and resume.
+Stop only that peer and make the process probe fail, then answer a new card.
+The adapter refuses before dispatch with notSent. The delivery claim must be
+released while the answer stays pending. Restore the peer and process the
+driver refresh and worker input jobs. The real handler must retry and record
+delivery.
 
 For another card with an 80-character title, let the peer accept the input but
 close its connection before acknowledging it. Withhold the input's rollout entry temporarily. The adapter's
@@ -31,7 +35,7 @@ not_delivered result must lack notSent. Restart only this daemon and run its
 real refresh handler: the card must stay pending with no new peer input. Publish
 that accepted input into the synthetic rollout, append 160 newer unrelated inputs,
 then refresh again. The card must reconcile the exact worker-answer marker through
-work.read, accept delivery and return doing,
+work.read, accept delivery and leave the todo doing,
 without resending. An extra refresh must leave the peer input count at three.
 Before the uncertain attempt, the helper also forces a definite refusal and
 records 60 inputs while the answer waits. Feed the native rollout through the
@@ -53,8 +57,9 @@ Related coverage and known limits:
   must preserve durable delivery without duplicating the worker input.
 
 The complete marker must survive the adapter's actual 160-character recentInputs
-projection. External answer markers go first; HyperNeo's existing message payload
-stays stable for durable idempotency receipts. Keep reconciliation.json with the
+projection. External answer markers go first. HyperNeo keeps its trailing
+marker and recognizes queued payloads that predate the verification line.
+Keep reconciliation.json with the
 actual work.status projection, including a long card's shortened input text.
 No marker or unavailable status is evidence of uncertainty, never permission to
 resend. Other adapters without explicit pre-dispatch evidence remain conservative.

@@ -110,11 +110,15 @@ export function createNeoQuestionAnswerDelivery(
         const marker = `[worker-answer:${key}]`;
         const marked = (body: string) =>
           plan.ref.adapter === 'hyperneo' ? `${body}\n${marker}` : `${marker}\n${body}`;
+        const workerNote = workerAnswerNote(question, note);
         return {
           ...plan,
           key,
           note,
-          text: marked(workerAnswerNote(question, note)),
+          text: marked(
+            `${workerNote}\nQuestion ${question.id}. Verify with: hyperneo question ${question.id}`
+          ),
+          previousText: marked(workerNote),
           legacyText: marked(note),
         };
       },
@@ -129,9 +133,10 @@ export function createNeoQuestionAnswerDelivery(
         key: string;
         note: string;
         text: string;
+        previousText: string;
         legacyText: string;
       }) => {
-        const { route, ask, ref, key, note, text, legacyText } = delivery;
+        const { route, ask, ref, key, note, text, previousText, legacyText } = delivery;
         const caller = driverWorkCaller({ originSessionId: ask.sessionId });
         if (route.answeredBy !== 'chat')
           await tell(
@@ -142,7 +147,7 @@ export function createNeoQuestionAnswerDelivery(
             'event'
           );
         const queued = route.receipt
-          ? await sessions.inputs.queuedFor(route.todoId, [text, legacyText], ref)
+          ? await sessions.inputs.queuedFor(route.todoId, [text, previousText, legacyText], ref)
           : null;
         if (queued) {
           if (!queued.outcome) return false;

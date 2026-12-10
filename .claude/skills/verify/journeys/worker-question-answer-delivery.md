@@ -13,16 +13,19 @@ WebSocket RPC and check that the pending route has no receipt and the worker
 transcript has no answer. Answer the second card, read the step as `doing`, and
 run the driver refresh. The worker SDK consumes the deferred answer once. Neo's
 model input must contain the answer in its durable context. Read the worker's
-consumed input and verify it names the button the human pressed on the card.
+consumed input and verify it names the button the human pressed on the card and
+includes the full question ID and its `hyperneo question` command on one line.
 
 Create another card and reply through `neo.message.send` with a question quote
 and a new requestId. Invoke `neo.question.recordReply` as Neo, since the loopback
 model does not call tools. The consumed worker input names chat as the answer
-source and retains the human's original words. Keep both notes in `observed.json`.
+source, retains the human's original words and includes the verification line
+with that card's ID. Keep both notes in `observed.json`.
 
-For restart recovery, defer another answer behind a second card, then close
+For restart recovery, defer a submitted reply behind a second card, then close
 that card. Restart the daemon with an unclaimed pending answer and a saved
 refresh job. The job submits the answer and a refresh confirms the SDK receipt.
+The worker's note identifies the card submission and includes the verification line.
 Seed one historical Neo-resolved question and check that the worker input says
 Neo resolved it and includes the stored reason. Replay the original chat
 request and a closed button answer. Each of the four answer receipts identifies
@@ -51,7 +54,9 @@ plus cleanup.json and run-status.json. This helper needs no model or fixed port.
 
 For external-worker answers, run worker-question-answer-external.md. It covers
 certainty-aware refusal retry and lost-acknowledgement reconciliation through the
-production Codex adapter. This SDK journey still covers only HyperNeo sessions.
+production Codex adapter and runs the delivered lookup command with Codex,
+Claude Desktop and HyperNeo session identities. This SDK journey covers
+HyperNeo session delivery.
 
 Keep evidence/button.json, observed.json, model request files, proof.log and
 cleanup.json. The helper closes its app/model, verifies both owned listening ports

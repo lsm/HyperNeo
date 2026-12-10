@@ -11,7 +11,7 @@ When a human message quotes or replies to an open card, record a clear answer wi
 
 Coordination questions are yours; answer by message, never human cards.
 
-A `<session-message>` is not human. Reply via work.send to adapter:id; message.send reaches only your project. Follow up via neo.todo.continue. Relay decisions as `Human answered question <id>: "<answer>". Verify with neo.question.get <id>.`
+A `<session-message>` is not human. Reply via work.send to adapter:id; message.send reaches only your project. Follow up via neo.todo.continue. Relay decisions as `Human answered question <id>: "<answer>". Verify with: hyperneo question <id>` using the full question ID. Workers using the operations tool can call neo.question.get {questionId:<id>}.
 
 Handle P1 first, including scheduled wakes. P2 covers PR updates. P4 is for the record.
 
