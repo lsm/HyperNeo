@@ -3,6 +3,7 @@ import type {
   PostToolUseHookInput,
   PreToolUseHookInput,
 } from '@anthropic-ai/claude-agent-sdk';
+import type { FileReadOutput } from '@anthropic-ai/claude-agent-sdk/sdk-tools';
 
 interface OutputLimiterConfig {
   enabled: boolean;
@@ -139,8 +140,15 @@ export function createOutputLimiterPostHook(config: OutputLimiterConfigInput = {
     const postInput = input as PostToolUseHookInput;
     const { tool_name, tool_response } = postInput;
 
-    if (tool_name !== 'Bash') return {};
     if (finalConfig.excludeTools.includes(tool_name)) return {};
+    if (tool_name === 'Read') {
+      const notice = readCapNotice(tool_response, finalConfig.read.maxLines);
+      if (!notice) return {};
+      return {
+        hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: notice },
+      };
+    }
+    if (tool_name !== 'Bash') return {};
 
     const response = tool_response as { stdout?: string; stderr?: string } | null;
     if (!response || typeof response !== 'object') return {};
@@ -173,6 +181,16 @@ export function createOutputLimiterPostHook(config: OutputLimiterConfigInput = {
       },
     };
   };
+}
+
+function readCapNotice(toolResponse: unknown, maxLines: number): string | null {
+  const file = (toolResponse as Partial<FileReadOutput> | null)?.file;
+  if (!file || !('numLines' in file) || file.numLines < maxLines) return null;
+
+  const lastLine = file.startLine + file.numLines - 1;
+  if (lastLine >= file.totalLines) return null;
+
+  return `HyperNeo caps each Read at ${maxLines} lines, so this result stops at line ${lastLine} and the file may continue (about ${file.totalLines} lines in total): read on with offset ${lastLine + 1} and a limit of up to ${maxLines}, or use a later offset to see the end of the file.`;
 }
 
 function truncateOutput(
