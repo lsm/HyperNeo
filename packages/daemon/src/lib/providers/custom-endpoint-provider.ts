@@ -305,6 +305,7 @@ export class CustomEndpointProvider implements Provider {
         ANTHROPIC_API_KEY: '',
         API_TIMEOUT_MS: PROVIDER_REQUEST_TIMEOUT_MS,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+        CLAUDE_CODE_MAX_RETRIES: '6',
         ANTHROPIC_DEFAULT_HAIKU_MODEL: upstreamModel,
         ANTHROPIC_DEFAULT_SONNET_MODEL: upstreamModel,
         ANTHROPIC_DEFAULT_OPUS_MODEL: upstreamModel,
