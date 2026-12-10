@@ -102,6 +102,7 @@ describe('a triaged blocker report', () => {
   test.each([
     ['only a transcript can clear it', reported, stopped, true],
     ['a delivery already cleared it', { ...reported, lastDeliveryAt: resumed }, stopped, false],
+    ['the status read already had its inputs', reported, { ...stopped, lastInputAt: null }, false],
     ['the worker is queued', reported, { ...stopped, status: 'queued' }, false],
     ['there is no report', context, stopped, false],
   ] as const)('decides whether to read the transcript when %s', (_label, facts, live, expected) => {

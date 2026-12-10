@@ -22,7 +22,7 @@ type NudgeFacts = NudgeWorker & {
   lastDeliveryAt: number | null;
 };
 
-type NudgeLive = {
+export type NudgeLive = {
   status: WorkStatus;
   lastActivityAt: number;
   lastReplyAt?: number;
@@ -66,7 +66,7 @@ function blockerHoldsNudge(
 }
 
 export function needsTranscriptInput(facts: NudgeFacts, live: NudgeLive): boolean {
-  return mayNudge(facts, live) && blockerHoldsNudge(facts, live);
+  return live.lastInputAt === undefined && mayNudge(facts, live) && blockerHoldsNudge(facts, live);
 }
 
 export function decideNeoTodoNudge(facts: NudgeFacts, live: NudgeLive, now: number, move: boolean) {

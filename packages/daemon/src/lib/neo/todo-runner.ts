@@ -93,6 +93,7 @@ import {
   canNudgeWorker,
   decideNeoTodoNudge,
   mayContinueCutTurn,
+  type NudgeLive,
   needsTranscriptInput,
   planNudge,
 } from './nudge.ts';
@@ -467,9 +468,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (event) await deps.attend(event);
   };
   const statusSeen = new Map<string, string>();
-  const workerLive = async (ask: NeoAsk, ref: WorkRef) =>
-    (await sessions.read('syncedLive', ref)) ??
-    readDriverLive(await deps.invoke(caller(ask), 'work.status', { ref }));
+  const workerLive = async (ask: NeoAsk, ref: WorkRef): Promise<NudgeLive | null> => {
+    const synced = await sessions.read('syncedLive', ref);
+    if (synced) return synced;
+    const outcome = await deps.invoke(caller(ask), 'work.status', { ref });
+    const live = readDriverLive(outcome);
+    return live && { ...live, lastInputAt: readDriverLastInputAt(outcome) };
+  };
   const formatGoal = (instruction: string, goal: NeoWorkGoal | null) =>
     (deps.packs().find((pack) => pack.workGoal)?.workGoal ?? withWorkGoal)(instruction, goal);
   const { store, sessions } = deps;
@@ -1989,20 +1994,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
     .pipe((mayMove: () => Promise<boolean>) => mayMove(), 'mayMove', 'move')
     .pipe(
-      (todoId: string, live: ReturnType<typeof readDriverLive>) =>
-        live && sessions.read('nudgeFacts', todoId),
+      (todoId: string, live: NudgeLive | null) => live && sessions.read('nudgeFacts', todoId),
       ['todoId', 'live'],
       'facts'
     )
     .pipe(
-      async (
-        { ask, ref }: NudgeContext,
-        facts: NudgeFacts | null,
-        live: ReturnType<typeof readDriverLive>
-      ) =>
+      async ({ ask, ref }: NudgeContext, facts: NudgeFacts | null, live: NudgeLive | null) =>
         facts && live && needsTranscriptInput(facts, live)
           ? readDriverLastInputAt(await deps.invoke(caller(ask), 'work.status', { ref }))
-          : null,
+          : (live?.lastInputAt ?? null),
       ['admission', 'facts', 'live'],
       'lastInputAt'
     )
@@ -2010,7 +2010,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       (
         context: NudgeContext,
         facts: NudgeFacts | null,
-        live: ReturnType<typeof readDriverLive>,
+        live: NudgeLive | null,
         lastInputAt: number | null,
         now: number,
         move: boolean
