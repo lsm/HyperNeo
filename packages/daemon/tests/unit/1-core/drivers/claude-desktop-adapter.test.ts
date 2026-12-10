@@ -175,7 +175,8 @@ describe('claude-desktop adapter against the app session records', () => {
     onSpawn = () => {},
     output: { stdout?: string; stderr?: string } = { stderr: exitCode ? 'relay failed' : '' },
     sendInbox?: ClaudeDesktopAdapterDeps['sendInbox'],
-    readInput?: ClaudeDesktopAdapterDeps['readInput']
+    readInput?: ClaudeDesktopAdapterDeps['readInput'],
+    startedIdentity?: ClaudeDesktopAdapterDeps['startedIdentity']
   ) {
     spawned = [];
     clock = 0;
@@ -187,6 +188,7 @@ describe('claude-desktop adapter against the app session records', () => {
       unarchiveInApp: unarchiveLikeTheApp,
       sendInbox,
       readInput,
+      startedIdentity,
       admitInbox: sendInbox
         ? (context) => requireClaudeReplyDestination(context, { hasSession: () => false })
         : undefined,
@@ -1217,6 +1219,67 @@ describe('claude-desktop adapter against the app session records', () => {
     test('runs the message as a CLI turn on the session, in its own mode, and confirms it', async () => {
       expect(await resumeAs('auto').send?.(ref, 'run the audit', context)).toEqual(delivered);
       expect(spawned).toEqual(resumed('auto'));
+    });
+
+    describe('keeps the session on its model', () => {
+      const asked = { model: 'claude-opus-5-5', effort: 'high' };
+      const resumeWith = async (
+        saved: { model?: string; effort?: string },
+        startedIdentity: { model?: string; effort?: string } | null
+      ) => {
+        writeFileSync(
+          join(dir, 'acct-b', 'scope-2', 'local_b2.json'),
+          JSON.stringify(
+            record('b2', { cwd: '/focus/ops', title: 'woodpecker', lastActivityAt: 5, ...saved })
+          )
+        );
+        const turn = (uuid: string, model: string) =>
+          `${JSON.stringify({ type: 'assistant', uuid, effort: 'medium', message: { model, content: [] } })}\n`;
+        writeFileSync(
+          transcript,
+          `${JSON.stringify({ type: 'user', uuid: 'first', message: { content: 'x'.repeat(200_000) } })}\n${turn('failed', '<synthetic>')}${turn('a1', 'claude-sonnet-5-5')}${turn('a2', 'claude-haiku-5-5')}`
+        );
+        const driver = adapter(
+          [],
+          0,
+          () =>
+            appendFileSync(
+              transcript,
+              `${JSON.stringify({ type: 'user', uuid: 'in-b2', message: { content: 'run the audit' } })}\n`
+            ),
+          undefined,
+          undefined,
+          undefined,
+          async () => startedIdentity
+        );
+        expect(await driver.send?.(ref, 'run the audit', context)).toMatchObject({ ok: true });
+        const args = spawned[0].args.slice(0, spawned[0].args.indexOf('--'));
+        const flag = (name: string) =>
+          args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+        return { model: flag('--model'), effort: flag('--effort') };
+      };
+
+      test('a worker resumes on the model and effort its start asked for, not the imported one', async () => {
+        expect(await resumeWith({ model: 'claude-sonnet-5-5' }, asked)).toEqual(asked);
+      });
+
+      test('a model and effort chosen in the app win over the start', async () => {
+        expect(await resumeWith({ model: 'claude-fable-5-2', effort: 'xhigh' }, asked)).toEqual({
+          model: 'claude-fable-5-2',
+          effort: 'xhigh',
+        });
+      });
+
+      test('a session HyperNeo did not start resumes on its saved model', async () => {
+        expect(await resumeWith({ model: 'claude-sonnet-5-5' }, null)).toEqual({
+          model: 'claude-sonnet-5-5',
+          effort: undefined,
+        });
+      });
+
+      test('a session with no recorded choice never adopts the last observed model', async () => {
+        expect(await resumeWith({}, null)).toEqual({ model: undefined, effort: undefined });
+      });
     });
 
     test('a stopped Desktop session uses auto instead of its historical bypass mode', async () => {
