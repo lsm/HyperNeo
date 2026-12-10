@@ -209,6 +209,8 @@ try {
   for (const entry of starter) {
     assert.equal(entry.receipt?.removed, entry.removed, JSON.stringify(entry));
     assert.equal(entry.exists, !entry.removed, JSON.stringify(entry));
+    if (entry.key === 'ignored-local-settings')
+      assert.equal(entry.receipt?.reason, 'Exclusive ownership could not be established; kept.');
   }
   evidence.reopened = await Promise.all(reopened.map(async ({ id, directory, key }) => ({
     key, status: (await app.db.getSession(id))?.status, exists: existsSync(directory),
