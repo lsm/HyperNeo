@@ -165,6 +165,46 @@ describe('vectorWorkChats', () => {
     db.close();
   });
 
+  test('reads message rows only for the best matches, and looks past ones it may not show', () => {
+    const db = new Database(':memory:');
+    db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT,
+      source_id TEXT, message_id TEXT, session_id TEXT, task_id TEXT, message_type TEXT,
+      title TEXT, body TEXT, timestamp INTEGER)`);
+    db.exec(`CREATE INDEX idx_message_search_content_kind ON message_search_content(kind, id)`);
+    runMigration297(db);
+    db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, status TEXT, last_active_at TEXT)`);
+    db.exec(`INSERT INTO sessions VALUES ('live', 'active', '2026-10-05T00:00:00Z'),
+      ('gone', 'archived', '2026-10-05T00:00:00Z')`);
+    const insert = db.prepare(`INSERT INTO message_search_content
+      (kind, source_id, message_id, session_id, message_type, body, timestamp)
+      VALUES (?, ?, ?, ?, 'assistant', 'fox', ?)`);
+    const add = (kind: string, session: string | null, angle: number) => {
+      const id = Number(
+        insert.run(kind, `s${angle}`, `m${angle}`, session, angle * 1e4).lastInsertRowid
+      );
+      const vector = new Float32Array([Math.cos(angle), Math.sin(angle), 0]);
+      saveTurnVector(db, { id, bodyLength: 3 }, 'm', vector, 1);
+    };
+    for (let n = 0; n < 450; n++) add('message', 'gone', n / 10_000);
+    for (let n = 0; n < 50; n++) add('codex', null, 0.05 + n / 10_000);
+    for (let n = 0; n < 250; n++) add('message', 'live', 0.1 + n / 10_000);
+    const statements: string[] = [];
+    const prepare = db.prepare.bind(db);
+    db.prepare = ((sql: string) => {
+      statements.push(sql);
+      return prepare(sql);
+    }) as typeof db.prepare;
+    const chats = vectorWorkChats(db, tables, new Float32Array([1, 0, 0]), 'm', 5);
+    expect(chats.map((chat) => [chat.sessionId, chat.hits])).toEqual([['live', 200]]);
+    const plan = prepare(
+      `EXPLAIN QUERY PLAN ${statements.find((sql) => sql.includes('embedding'))}`
+    ).all('message', 'm', 3) as { detail: string }[];
+    expect(
+      plan.filter(({ detail }) => / (msc|message_search_content) USING INT/.test(detail))
+    ).toEqual([]);
+    db.close();
+  });
+
   test('finds chats by meaning, newest vectors only, tagged semantic', () => {
     const db = new Database(':memory:');
     db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT,
