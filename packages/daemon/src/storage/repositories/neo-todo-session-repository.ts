@@ -609,6 +609,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     );
   }
 
+  workerMatter(ref: WorkRef): string | null {
+    const todo = this.doingTodoOn(ref, null, ['doing', 'blocked']);
+    return (todo && new NeoAskTodoRepository(this.db).getTodo(todo.id)?.askId) ?? null;
+  }
+
   sendsNow(todoId: string, ref: WorkRef): boolean {
     const target = this.get(todoId);
     const state = new NeoAskTodoRepository(this.db).getTodo(todoId)?.state;
@@ -1088,6 +1093,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'reusesMatterWorker',
     'cleanWorkerFacts',
     'startedIdentity',
+    'workerMatter',
   ]
 );
 export const neoTodoSessionWrites = defineRepositoryOp(

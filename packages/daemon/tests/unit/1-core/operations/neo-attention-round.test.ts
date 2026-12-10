@@ -225,75 +225,121 @@ describe('planNeoRound', () => {
     ).not.toBe(first?.uuid);
   });
 
+  const nobody = { running: false, held: new Set<string>(), free: () => true };
+  const stuck = (id: string, matterId: string | undefined, changes = {}) =>
+    scanned('todo.stalled', {
+      subject: { type: 'todo', id },
+      text: `Todo "${id}" is still stalled`,
+      ...(matterId && { matterId }),
+      ...changes,
+    });
+
   test('a stuck item on its second reminder goes to a clone, and Neo only gets a record line', () => {
-    const stalled = scanned('todo.stalled', { text: 'Todo "Release" is still stalled' });
-    const free = { running: false, held: new Set<string>() };
-    const first = planNeoRound([], [stalled], [], idle, since, free);
+    const stalled = stuck('Release', 'launch');
+    const first = planNeoRound([], [stalled], [], idle, since, nobody);
     expect(first.clone).toBeUndefined();
     expect(first.message?.text).toContain('## P3');
+    expect(first.matters).toEqual(['launch']);
 
     const due = since + 4 * HOUR;
-    const second = planNeoRound([], [stalled], first.told, idle, due, free);
+    const second = planNeoRound([], [stalled], first.told, idle, due, nobody);
     expect(second.clone?.text).toMatch(/## P3[\s\S]*still stalled \(told 1 time before/);
+    expect(second.clone?.matters).toEqual(['launch']);
+    expect(second.matters).toEqual([]);
     expect(second.message?.text).toMatch(/## P4[\s\S]*A clone is handling this: Todo "Release"/);
     expect(second.message?.text).not.toContain('## P3');
     expect(second.told).toEqual([]);
     expect(second.clone?.told).toEqual([told(stalled, 2, due)]);
 
-    const restarted = planNeoRound([], [stalled], first.told, idle, due + HOUR, free);
-    expect(restarted.clone?.keys).toEqual(second.clone?.keys);
-
-    const third = planNeoRound([], [stalled], second.clone!.told, idle, due + 48 * HOUR, free);
+    const third = planNeoRound([], [stalled], second.clone!.told, idle, due + 48 * HOUR, nobody);
     expect(third.clone).toBeUndefined();
 
-    const other = scanned('todo.stalled', {
-      subject: { type: 'todo', id: 'other' },
-      text: 'Todo "Other" is still stalled',
-    });
-    const otherSecond = planNeoRound([], [other], [told(other, 1)], idle, due, free);
-    expect(otherSecond.clone?.keys).not.toEqual(second.clone?.keys);
+    const other = stuck('Other', 'docs');
+    const otherSecond = planNeoRound([], [other], [told(other, 1)], idle, due, nobody);
     expect(otherSecond.message?.uuid).not.toBe(second.message?.uuid);
   });
 
-  test.each([
-    ['only Neo may do it', scanned('neo.turn_list', { neoOnly: true })],
-    ['it is not about a todo', scanned('driver.health', { subject: { type: 'driver', id: 'x' } })],
-  ])('a second reminder stays with Neo when %s', (_name, item) => {
-    const free = { running: false, held: new Set<string>() };
-    const plan = planNeoRound([], [item], [told(item, 1)], idle, since + 24 * HOUR, free);
-    expect(plan.clone).toBeUndefined();
-    expect(plan.message?.text).toContain('## P3');
-  });
-
-  test('a handed held note stays pending for the clone, its items are skipped, and new second reminders wait', () => {
-    const changes = { kind: 'todo.blocked', repeats: true };
+  test('a handed held note stays pending for the clone, and new second reminders wait', () => {
+    const changes = { kind: 'todo.blocked', repeats: true, matterId: 'launch' };
     const history = [told(scanned('todo.blocked'), 1)];
-    const free = { running: false, held: new Set<string>() };
-    const handed = planNeoRound(
-      [held('still blocked', 3, changes)],
-      [],
-      history,
-      idle,
-      since,
-      free
-    );
+    const rows = [held('still blocked', 3, changes)];
+    const handed = planNeoRound(rows, [], history, idle, since, nobody);
     expect(handed.consume).toEqual([]);
     expect(handed.clone?.consume.map(({ id }) => id)).toEqual(['still blocked']);
-    const keys = new Set(handed.clone?.keys);
-    expect(keys.size).toBe(1);
 
-    const later = held('blocked again', 3, changes);
-    const holding = planNeoRound([later], [], history, idle, since, { running: true, held: keys });
-    expect(holding).toEqual({ consume: [], told: [], message: null });
-
-    const other = held('other blocker', 3, { ...changes, subject: { type: 'todo', id: 'other' } });
-    const otherHistory = [{ ...history[0], subject: other.subject }];
-    const waiting = planNeoRound([other], [], otherHistory, idle, since, {
-      running: true,
-      held: keys,
+    const other = held('other blocker', 3, {
+      ...changes,
+      subject: { type: 'todo', id: 'other' },
+      matterId: 'docs',
     });
+    const otherHistory = [{ ...history[0], subject: other.subject }];
+    const running = { ...nobody, running: true, held: new Set(['launch']) };
+    const waiting = planNeoRound([other], [], otherHistory, idle, since, running);
     expect(waiting).toEqual({ consume: [], told: [], message: null });
-    const after = planNeoRound([other], [], otherHistory, idle, since, free);
+    const after = planNeoRound([other], [], otherHistory, idle, since, nobody);
     expect(after.clone?.text).toContain('other blocker');
+  });
+
+  test("nothing about a helper's matter goes out, while other matters still do", () => {
+    const state = {
+      running: true,
+      held: new Set(['launch']),
+      free: (id: string) => id !== 'launch',
+    };
+    const report = held('second report', 2, { matterId: 'launch' });
+    const elsewhere = held('other report', 2, { matterId: 'docs' });
+    const stalled = stuck('Release', 'launch');
+    const plan = planNeoRound([report, elsewhere], [stalled], [], idle, since, state);
+    expect(plan.message?.text).toContain('other report');
+    expect(plan.message?.text).not.toMatch(/second report|Release/);
+    expect(plan.consume.map(({ id }) => id)).toEqual(['other report']);
+    expect(plan.matters).toEqual(['docs']);
+  });
+
+  test("a P1 brings Neo everything waiting on the helper's matter, even while Neo is busy", () => {
+    const state = { running: true, held: new Set(['launch']), free: () => false };
+    const report = held('earlier report', 2, { matterId: 'launch' });
+    const failed = held('worker failed', 1, {
+      matterId: 'launch',
+      subject: { type: 'todo', id: 'other' },
+    });
+    const stalled = stuck('Release', 'launch');
+    const due = since + 4 * HOUR;
+    const history = [told(stalled, 1)];
+    const plan = planNeoRound([report, failed], [stalled], history, busy, due, state);
+    expect(plan.message?.text).toMatch(
+      /P1[\s\S]*worker failed[\s\S]*P2[\s\S]*earlier report[\s\S]*P3[\s\S]*Release/
+    );
+    expect(plan.clone).toBeUndefined();
+    expect(plan.matters).toEqual(['launch']);
+  });
+
+  test('a covered P1 does not end the hold', () => {
+    const state = { running: true, held: new Set(['launch']), free: () => false };
+    const question = held('asked already', 1, { matterId: 'launch', covered: true });
+    const report = held('earlier report', 2, { matterId: 'launch' });
+    expect(planNeoRound([question, report], [], [], idle, since, state).message).toBeNull();
+  });
+
+  test.each([
+    ['Neo has the matter', stuck('Release', 'launch'), []],
+    ['it belongs to no matter', stuck('Release', undefined), []],
+    ['only Neo may do it', stuck('Release', 'launch', { neoOnly: true }), []],
+    [
+      'it is not about a todo',
+      stuck('Release', 'launch', { subject: { type: 'ask', id: 'launch' } }),
+      [],
+    ],
+    [
+      'the same round tells Neo about the matter',
+      stuck('Release', 'launch'),
+      [held('worker done', 2, { matterId: 'launch', subject: { type: 'todo', id: 'other' } })],
+    ],
+  ])('a second reminder stays with Neo when %s', (name, stalled, rows) => {
+    const state = { ...nobody, free: () => name !== 'Neo has the matter' };
+    const due = since + 4 * HOUR;
+    const plan = planNeoRound(rows, [stalled], [told(stalled, 1)], idle, due, state);
+    expect(plan.clone).toBeUndefined();
+    expect(plan.message?.text).toMatch(/## P3[\s\S]*Release/);
   });
 });

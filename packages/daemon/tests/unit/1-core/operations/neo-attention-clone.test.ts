@@ -4,6 +4,7 @@ import {
   createNeoAttentionClone,
   NEO_CLONE_LIMIT,
 } from '../../../../src/lib/neo/attention/clone.ts';
+import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
 import { renderAddress } from '../../../../src/lib/mailbox/address.ts';
 import { admitCreateSessionConfig } from '../../../../src/lib/session/create-session-config.ts';
 import type { CreateSessionParams } from '../../../../src/lib/session/session-lifecycle.ts';
@@ -38,7 +39,7 @@ const told = [
 ];
 const batch = {
   text: '# Neo attention round\n- Todo "Release" is still stalled',
-  keys: ['k1'],
+  matters: ['launch'],
   told,
   consume: [{ id: 'note-1', version: { jobId: 'job-1', payloadHash: 'h1' } }],
 };
@@ -65,7 +66,17 @@ describe('createNeoAttentionClone', () => {
   let closed: string[];
   let archived: string[];
   let leftovers: Session[];
+  let holds: ReturnType<typeof createNeoMatterHolds>;
+  let released: number;
+  let neoBusy: boolean;
   const deps = {
+    get holds() {
+      return holds;
+    },
+    released: () => {
+      released += 1;
+    },
+    busy: () => neoBusy,
     sessions: () => leftovers,
     close: async (sessionId: string) => {
       closed.push(sessionId);
@@ -105,6 +116,9 @@ describe('createNeoAttentionClone', () => {
     closed = [];
     archived = [];
     leftovers = [];
+    holds = createNeoMatterHolds();
+    released = 0;
+    neoBusy = false;
     db = new Database(':memory:');
     createTables(db);
     runMigrations(db, () => {});
@@ -124,7 +138,7 @@ describe('createNeoAttentionClone', () => {
   test('starts one fresh clone of Neo with its model and tools', async () => {
     const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
-    await clone.start({ text: 'another batch', keys: ['k2'], told: [], consume: [] });
+    await clone.start({ text: 'another batch', matters: ['docs'], told: [], consume: [] });
     expect(created).toHaveLength(1);
     const [params] = created;
     expect(params.sessionId).toMatch(/^neo:clone:/);
@@ -139,7 +153,7 @@ describe('createNeoAttentionClone', () => {
         text: expect.stringMatching(/You are a clone of Neo[\s\S]*still stalled/),
       },
     ]);
-    expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
+    expect(clone.state()).toMatchObject({ running: true, held: new Set(['launch']) });
   });
 
   test('unlocks its items without a return when the clone finishes its turn', async () => {
@@ -154,7 +168,7 @@ describe('createNeoAttentionClone', () => {
     expect(recorded).toEqual([]);
     clone.observe(id, 'idle');
     await vi.advanceTimersByTimeAsync(0);
-    expect(clone.state()).toEqual({ running: false, held: new Set() });
+    expect(clone.state()).toMatchObject({ running: false, held: new Set() });
     expect(recorded).toEqual([done]);
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
     expect(stopped).toEqual([]);
@@ -179,6 +193,7 @@ describe('createNeoAttentionClone', () => {
         text: expect.stringMatching(/did not finish[\s\S]*still stalled/),
       },
     ]);
+    holds.endNeoTurn();
     await clone.start(batch);
     expect(created).toHaveLength(2);
   });
@@ -197,7 +212,7 @@ describe('createNeoAttentionClone', () => {
     expect(failures).toHaveLength(1);
     expect(stopped).toEqual([created[0].sessionId]);
     expect(recorded).toEqual([done]);
-    expect(clone.state()).toEqual({ running: false, held: new Set() });
+    expect(clone.state()).toMatchObject({ running: false, held: new Set() });
     expect(briefs()).toEqual([
       {
         sessionId: neo.id,
@@ -225,6 +240,43 @@ describe('createNeoAttentionClone', () => {
       ]);
     }
   );
+
+  test('does not start when Neo took one of its matters first, and leaves both free to others', async () => {
+    const clone = createNeoAttentionClone(deps);
+    holds.read('launch');
+    await clone.start({ ...batch, matters: ['launch', 'docs'] });
+    expect(created).toEqual([]);
+    expect(recorded).toEqual([]);
+    expect(clone.state().running).toBe(false);
+    expect(holds.holder('launch')?.by).toBe('neo');
+    expect(clone.state().free('docs')).toBe(true);
+  });
+
+  test('a finished clone frees its matters and asks for a round; a stopped one gives them to Neo', async () => {
+    const clone = createNeoAttentionClone(deps);
+    await clone.start(batch);
+    clone.observe(created[0].sessionId!, 'processing');
+    clone.observe(created[0].sessionId!, 'idle');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(holds.holder('launch')).toBeUndefined();
+    expect(released).toBe(1);
+
+    await clone.start(batch);
+    await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
+    expect(holds.holder('launch')?.by).toBe('neo');
+    expect(released).toBe(2);
+  });
+
+  test('items returned while Neo is busy stay with Neo until the turn that reads them ends', async () => {
+    const clone = createNeoAttentionClone(deps);
+    await clone.start(batch);
+    neoBusy = true;
+    await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
+    holds.endNeoTurn();
+    expect(holds.holder('launch')?.by).toBe('neo');
+    holds.endNeoTurn();
+    expect(holds.holder('launch')).toBeUndefined();
+  });
 
   test('stops a running clone when the daemon shuts down', async () => {
     const clone = createNeoAttentionClone(deps);
@@ -270,10 +322,10 @@ describe('createNeoAttentionClone', () => {
     clone.observe(id, 'idle');
     await vi.advanceTimersByTimeAsync(0);
     expect(recorded).toEqual([done]);
-    expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
+    expect(clone.state()).toMatchObject({ running: true, held: new Set(['launch']) });
     finishRecord();
     await vi.advanceTimersByTimeAsync(0);
-    expect(clone.state()).toEqual({ running: false, held: new Set() });
+    expect(clone.state()).toMatchObject({ running: false, held: new Set() });
   });
 
   test.each(['finishes', 'times out', 'fails', 'is shut down'])(
@@ -357,7 +409,7 @@ describe('createNeoAttentionClone', () => {
     clone.observe(id, 'rate_limit_cooldown');
     clone.observe(id, 'waiting_for_input');
     await vi.advanceTimersByTimeAsync(0);
-    expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
+    expect(clone.state()).toMatchObject({ running: true, held: new Set(['launch']) });
     expect(recorded).toEqual([]);
     clone.observe(id, 'processing');
     clone.observe(id, 'idle');

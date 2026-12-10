@@ -179,6 +179,8 @@ import { neoTurnEffects } from './attention/turn-beat.ts';
 import { neoAttentionRecordClone } from '../../storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
 import { archiveEndedNeoChild } from './child-session.ts';
+import { createNeoMatterGuard } from './matter-guard.ts';
+import { createNeoMatterHolds } from './matter-holds.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
@@ -244,6 +246,8 @@ export class NeoService {
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
   readonly attentionClone: ReturnType<typeof createNeoAttentionClone>;
+  readonly matterHolds = createNeoMatterHolds();
+  private neoTurnRunning = false;
   private readonly attentionRound: ReturnType<typeof createNeoAttentionRound>;
   private readonly sweepAttention: (now: number) => Promise<void>;
   readonly runDbOp: RunDbOp;
@@ -509,7 +513,10 @@ export class NeoService {
       const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
       return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
     };
+    const busy = (id: string) =>
+      parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle';
     this.attentionClone = createNeoAttentionClone({
+      busy,
       neo: () => {
         const id = this.defaultSessionId();
         return id ? this.db.getSession(id) : null;
@@ -537,6 +544,10 @@ export class NeoService {
         await (await this.sessions.getSessionForControl(id))?.handleInterrupt();
       },
       failed: (error) => this.log.warn('Neo clone failed', error),
+      holds: this.matterHolds,
+      released: () => {
+        if (!this.disposed) void this.attentionRound.trigger('p1');
+      },
     });
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
@@ -564,12 +575,19 @@ export class NeoService {
       }),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
-      busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
+      busy,
       held: (id, legacyOnly) =>
         readHeldNeoNotes(attentionDb, id, legacyOnly).map((row) => ({
           ...row,
           covered: covered(row.subject),
+          matterId:
+            row.subject.type === 'todo'
+              ? this.todos.getTodo(row.subject.id)?.askId
+              : row.subject.type === 'ask'
+                ? row.subject.id
+                : undefined,
         })),
+      named: this.matterHolds.name,
       runDbOp: this.runDbOp,
       now: () => Date.now(),
       failed: (error) => this.log.warn('Attention round pending', error),
@@ -716,6 +734,7 @@ export class NeoService {
         if (bound?.kind === 'neo') {
           this.noteWorking();
           if (status) this.notifyChanged();
+          if (sessionId === this.defaultSessionId()) this.observeNeoTurn(status);
           if (status === 'idle' && sessionId === this.defaultSessionId())
             await this.attentionRound.trigger('settled');
           return;
@@ -2114,6 +2133,23 @@ export class NeoService {
       recordAudit: (entry) =>
         this.runDbOp(desktopCallAuditWrite, { ...entry, spaceId: worker?.context?.spaceId }),
     };
+  }
+
+  matterGuard() {
+    return createNeoMatterGuard(this.matterHolds, {
+      todo: async (id) => (await this.todos.read('getTodo', id))?.askId,
+      question: async (id) => (await this.todos.read('getQuestion', id))?.askId,
+      input: (sessionId, messageId) => this.todos.findInputMatter(sessionId, messageId),
+      worker: (ref) => this.todoSessions.read('workerMatter', ref),
+    });
+  }
+
+  private observeNeoTurn(status: string | undefined): void {
+    if (status === 'processing') this.neoTurnRunning = true;
+    else if (this.neoTurnRunning && (status === 'idle' || status === 'interrupted')) {
+      this.neoTurnRunning = false;
+      this.matterHolds.endNeoTurn();
+    }
   }
 
   async deliverQuestionAnswers(questionId?: string): Promise<void> {

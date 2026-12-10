@@ -218,16 +218,16 @@ export function admitOperationCaller(
 }
 
 export async function executeOperation(
-  prepared: PreparedOperation,
-  caller: OperationCaller
+  { operation, input }: PreparedOperation,
+  caller: OperationCaller,
+  { guard }: Pick<OperationRegistry, 'guard'>
 ): Promise<Gate<ExecutedOperation>> {
+  const run = () => operation.execute(input, caller);
   try {
-    return {
-      value: {
-        operation: prepared.operation,
-        result: await prepared.operation.execute(prepared.input, caller),
-      },
-    };
+    const ran = guard ? await guard(operation, input, caller, run) : { value: await run() };
+    return 'reason' in ran
+      ? { reason: { kind: 'failed', code: 'forbidden', message: ran.reason } }
+      : { value: { operation, result: ran.value } };
   } catch (error) {
     return {
       reason: {
@@ -263,7 +263,7 @@ export const invokeOperation = (superpipe({})('invoke-operation') as PipelineAPI
   .pipe(resolveOperation, ['registry', 'name', 'caller'], 'result:invocation')
   .pipe(admitOperationCaller, ['invocation', 'caller', 'registry'], 'result:invocation')
   .pipe(parseOperationInput, ['invocation', 'input'], 'result:invocation')
-  .pipe(executeOperation, ['invocation', 'caller'], 'result:invocation')
+  .pipe(executeOperation, ['invocation', 'caller', 'registry'], 'result:invocation')
   .pipe(validateOperationResult, 'invocation', 'result:invocation')
   .endAsync('invocation') as (
   registry: OperationRegistry,

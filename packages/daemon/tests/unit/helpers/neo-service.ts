@@ -48,8 +48,9 @@ export function createNeoStepSweep(
     held: () => [],
     runDbOp: run,
     now: () => now,
+    named: () => {},
     clone: {
-      state: () => ({ running: false, held: new Set() }),
+      state: () => ({ running: false, held: new Set(), free: () => true }),
       start: async (batch) => {
         await run(neoAttentionRecordClone, { ...batch, now });
       },

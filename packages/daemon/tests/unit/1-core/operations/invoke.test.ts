@@ -41,10 +41,10 @@ describe('operation invocation gates', () => {
   });
   test('execution passes caller context and maps rejection', async () => {
     const { operation, execute } = fixture();
-    await executeOperation({ operation, input: { content: 'hello' } }, caller);
+    await executeOperation({ operation, input: { content: 'hello' } }, caller, {});
     expect(execute).toHaveBeenCalledWith({ content: 'hello' }, caller);
     execute.mockRejectedValue(new Error('unavailable'));
-    expect(await executeOperation({ operation, input: {} }, caller)).toEqual({
+    expect(await executeOperation({ operation, input: {} }, caller, {})).toEqual({
       reason: { kind: 'failed', code: 'execution_failed', message: 'unavailable' },
     });
   });

@@ -12,6 +12,7 @@ import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo
 import type { NeoPack } from '../pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './decide.ts';
 import {
+  type CloneState,
   type HeldNeoAttention,
   type NeoCloneBatch,
   type NeoRoundTold,
@@ -40,7 +41,7 @@ type Facts = {
 };
 type Target = { sessionId: string; busy: boolean; legacyOnly: boolean };
 type Clone = {
-  state(): { running: boolean; held: ReadonlySet<string> };
+  state(): CloneState;
   start(batch: NeoCloneBatch): Promise<void>;
 };
 type Kind = 'sweep' | 'settled' | 'p1';
@@ -57,7 +58,7 @@ const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
 
 const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
   steps.flatMap(({ todo, facts }): Stall[] => {
-    const { id, title, updatedAt: since, state, blockedBy, blockedReason } = todo;
+    const { id, askId: matterId, title, updatedAt: since, state, blockedBy, blockedReason } = todo;
     if (state !== 'blocked' || (blockedBy !== 'stalled' && blockedBy !== 'environment')) return [];
     const entry = { id, title: title.slice(0, 200), since, reason: blockedBy };
     const text =
@@ -72,6 +73,7 @@ const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
           subject: { type: 'todo', id },
           since,
           text,
+          matterId,
           covered: facts.covered,
           ladder: stallLadder,
         },
@@ -86,12 +88,14 @@ function planSteps(
   now: number,
   clone: Clone
 ) {
+  const matters = new Map(steps.map(({ todo }) => [todo.id, todo.askId]));
   const scanned = [
     ...stalls.map(({ condition }) => condition),
     ...entries.map(
       (entry): ScannedNeoAttention => ({
         ...episode(entry),
         text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
+        matterId: 'askId' in entry ? entry.askId : matters.get(entry.id),
         neoOnly: onlyNeoCanResolve(entry),
         covered: false,
       })
@@ -171,6 +175,7 @@ export function createNeoAttentionRound(deps: {
   now(): number;
   failed(error: unknown): void;
   clone: Clone;
+  named(matterIds: readonly string[], neoBusy: boolean): void;
 }) {
   const readSteps = async (now: number): Promise<NeoStepSnapshot> => {
     const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
@@ -239,7 +244,7 @@ export function createNeoAttentionRound(deps: {
         { plan, inactive }: ReturnType<typeof planSteps>,
         { lastTold }: ReturnType<typeof planRoundCards>,
         stuck: ReturnType<typeof planNeoStuckCards>,
-        { sessionId }: Target,
+        { sessionId, legacyOnly }: Target,
         now: number
       ) => {
         for (const { entry, cardId } of stuck.raise)
@@ -247,12 +252,14 @@ export function createNeoAttentionRound(deps: {
             deps.turns.escalate(entry, now, lastTold.get(entry.id));
         for (const entry of stuck.open) deps.turns.escalate(entry, now, lastTold.get(entry.id));
         if (!plan.message && !plan.consume.length && !inactive.length) return;
+        const busy = deps.busy(sessionId);
+        if (!legacyOnly) deps.named(plan.matters ?? [], busy);
         const committed = await deps.runDbOp(neoAttentionCommitRound, {
           sessionId,
           now,
           plan,
           inactiveSteps: inactive,
-          deliveryMode: deps.busy(sessionId) ? 'defer' : 'immediate',
+          deliveryMode: busy ? 'defer' : 'immediate',
         });
         if (plan.clone && committed.kind !== 'stale') await deps.clone.start(plan.clone);
         return committed;

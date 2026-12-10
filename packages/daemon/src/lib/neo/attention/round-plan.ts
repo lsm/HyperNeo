@@ -8,6 +8,7 @@ import { NEO_TURN_LIST_BUDGET, NEO_TURN_REPEAT } from './turn-list.ts';
 type Condition = Pick<NeoAttentionEvent, 'kind' | 'subject' | 'since'>;
 type AttentionLine = Condition & {
   text: string;
+  matterId?: string;
   neoOnly?: boolean;
   covered: boolean;
   cardWaitProgress?: boolean;
@@ -28,12 +29,17 @@ export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['l
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
 type Trigger = { busy: boolean; settled: boolean; p1?: boolean };
-type CloneState = { running: boolean; held: ReadonlySet<string> };
+export type CloneState = {
+  running: boolean;
+  held: ReadonlySet<string>;
+  free(matterId: string): boolean;
+};
 export type NeoCloneRecord = { told: NeoRoundTold[]; consume: HeldVersion[] };
-export type NeoCloneBatch = NeoCloneRecord & { text: string; keys: string[] };
+export type NeoCloneBatch = NeoCloneRecord & { text: string; matters: string[] };
 type RoundLine = Condition & {
   level: Level;
   text: string;
+  matterId?: string;
   neoOnly?: boolean;
   timesBefore?: number;
   details?: MessageContent[];
@@ -43,6 +49,7 @@ type RoundLine = Condition & {
 type RoundPlan = {
   consume: HeldVersion[];
   told: NeoRoundTold[];
+  matters?: string[];
   message: {
     uuid: string;
     text: string;
@@ -69,6 +76,10 @@ const conditionKey = ({ kind, subject }: Condition) =>
   JSON.stringify([kind, subject.type, subject.id]);
 const covered = (item: AttentionLine) =>
   coveredNeoAttention(item.kind, item.covered, item.cardWaitProgress);
+
+const mattersOf = (lines: readonly Pick<AttentionLine, 'matterId'>[]) => [
+  ...new Set(lines.flatMap(({ matterId }) => matterId ?? [])),
+];
 
 const heldIdentity = ({ id, version }: HeldVersion) => [id, version.jobId, version.payloadHash];
 const toldIdentity = ({ kind, subject, since, times }: NeoRoundTold) => [
@@ -175,7 +186,9 @@ function planRound(
   stepOnly = false,
   clone?: CloneState
 ): RoundPlan {
-  const free = (item: Condition) => !clone?.held.has(conditionKey(item));
+  const taken = new Set(mattersOf(rows.filter((row) => row.level === 1 && !covered(row))));
+  const free = ({ matterId }: Pick<AttentionLine, 'matterId'>) =>
+    !matterId || taken.has(matterId) || !clone?.held.has(matterId);
   const ordered = sortBy(rows.filter(free), (row) => JSON.stringify(heldIdentity(row)));
   const dropped = new Set(ordered.filter(covered));
   const pending = ordered.filter((row) => !dropped.has(row));
@@ -210,12 +223,15 @@ function planRound(
     : stepOnly
       ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
       : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
-  const second = (line: RoundLine) =>
-    !!clone &&
+  const forClone = (line: RoundLine) =>
     line.level === 3 &&
     line.timesBefore === 1 &&
     !line.neoOnly &&
-    (line.subject.type === 'todo' || line.subject.type === 'step');
+    (line.subject.type === 'todo' || line.subject.type === 'step') &&
+    !!line.matterId &&
+    !!clone?.free(line.matterId);
+  const toNeo = new Set(mattersOf(candidates.filter((line) => !forClone(line))));
+  const second = (line: RoundLine) => forClone(line) && !toNeo.has(line.matterId!);
   const noted = new Map<RoundLine, RoundLine>();
   const lines = candidates.flatMap((line) => {
     if (!second(line)) return [line];
@@ -268,10 +284,11 @@ function planRound(
   return {
     consume,
     told: bumps,
+    matters: mattersOf([...shown].filter((line) => !handed.includes(line))),
     ...(handed.length && {
       clone: {
         text: renderNeoRound(handed).text,
-        keys: handed.map(conditionKey),
+        matters: mattersOf(handed),
         told: cloneTold,
         consume: cloneConsume,
       },

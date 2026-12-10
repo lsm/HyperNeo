@@ -98,19 +98,21 @@ try {
     },
   });
 
-  todos.openMatter({
-    id: 'ask',
-    sessionId: root,
-    projectId: null,
-    originMessageId: null,
-    title: 'Synthetic ask',
-    request: 'Synthetic work',
-    createdAt: at,
-  });
-  const add = (id: string, change: Record<string, unknown> = {}, when = at) =>
+  const openMatter = (id: string) =>
+    todos.openMatter({
+      id,
+      sessionId: root,
+      projectId: null,
+      originMessageId: null,
+      title: 'Synthetic ask',
+      request: 'Synthetic work',
+      createdAt: at,
+    });
+  openMatter('ask');
+  const add = (id: string, change: Record<string, unknown> = {}, when = at, matterId = 'ask') =>
     todos.addTodo(
       id,
-      'ask',
+      matterId,
       {
         title: id,
         doneWhen: 'Observed',
@@ -197,6 +199,7 @@ try {
       await events.publish('session.updated', { sessionId: id, processingState: { status: 'idle' } });
     }
     await waitUntil(() => !service!['attentionClone'].state().running, 'the finished clone did not release its items');
+    service!.matterHolds.endNeoTurn();
   };
   const handedToClone = async (todo: string) => {
     await finishClones();
@@ -425,7 +428,8 @@ try {
   });
 
   const corrected = 'corrected-step';
-  add(corrected, { instruction: null }, clock - HOUR);
+  openMatter('corrected-matter');
+  add(corrected, { instruction: null }, clock - HOUR, 'corrected-matter');
   db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
     'neo.turn_list', 'step', corrected, clock, 1, clock
   );
@@ -435,6 +439,7 @@ try {
   const correctedRounds = mailbox().slice(beforeCorrection).filter((text) => text.includes(`(${corrected}):`));
   assert.equal(correctedRounds.length, 1, 'an earlier scanned episode is reported once before its repeat interval');
   assert.match(correctedRounds[0]!, /told 0 times before this round/);
+  service.matterHolds.endNeoTurn();
   clock += HOUR;
   const beforeRepeat = mailbox().length;
   await service.sweepPacks();

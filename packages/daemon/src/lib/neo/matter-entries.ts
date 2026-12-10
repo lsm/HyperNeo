@@ -445,7 +445,8 @@ export function createNeoMatterReadOperations(
   store: NeoMatterRepository,
   packs: () => readonly NeoPack[],
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
-  project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>
+  project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>,
+  holder: ReadHolder = () => ({})
 ) {
   const id = z.string().trim().min(1);
   const matterInput = z
@@ -490,10 +491,18 @@ export function createNeoMatterReadOperations(
       ['outcome', 'caller'],
       'outcome'
     )
+    .pipe(
+      (outcome: { ok: true; entry: NeoAskEntry }, caller: OperationCaller) => ({
+        ...outcome,
+        ...holder(outcome.entry.ask.id, caller),
+      }),
+      ['outcome', 'caller'],
+      'outcome'
+    )
     .endAsync('outcome') as (
     input: z.infer<typeof matterInput>,
     caller: OperationCaller
-  ) => Promise<{ ok: true; entry: NeoAskEntry } | Rejection>;
+  ) => Promise<{ ok: true; entry: NeoAskEntry; heldBy?: string } | Rejection>;
   return [
     defineOperation({
       name: 'neo.matter.read',
@@ -504,6 +513,7 @@ export function createNeoMatterReadOperations(
           z.object({ ok: z.literal(false), reason: z.string() }),
           z.object({
             ok: z.literal(true),
+            heldBy: z.string().optional(),
             entry: NeoMatterEntrySchema.extend({
               todos: z.array(z.union([NeoTodoEntrySchema, TodoLine])),
             }),
@@ -515,6 +525,8 @@ export function createNeoMatterReadOperations(
     }),
   ] as const;
 }
+
+type ReadHolder = (matterId: string, caller: OperationCaller) => { heldBy?: string };
 
 const TodoLine = NeoTodoSchema.pick({ id: true, title: true, state: true });
 
@@ -529,10 +541,11 @@ export function createNeoTodoReadOperation(
   store: NeoMatterRepository,
   sessions: NeoTodoSessionRepository,
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
-  project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>
+  project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>,
+  holder: ReadHolder = () => ({})
 ) {
   const inputSchema = z.object({ todoId: z.string().trim().min(1) });
-  async function readDetail(todo: NeoTodo) {
+  async function readDetail(todo: NeoTodo, caller: OperationCaller) {
     const [projected, card] = await Promise.all([
       project([todo]),
       sessions.read('readCard', todo.id),
@@ -546,7 +559,12 @@ export function createNeoTodoReadOperation(
             actualEffort: card.effort,
           }
         : null;
-    return { ok: true as const, todo: projected[0]!, startConfiguration };
+    return {
+      ok: true as const,
+      ...holder(todo.askId, caller),
+      todo: projected[0]!,
+      startConfiguration,
+    };
   }
   const read = (superpipe({})('neo.todo.read') as PipelineAPI)
     .input(['input', 'caller'])
@@ -558,7 +576,7 @@ export function createNeoTodoReadOperation(
       'todo',
       'result:outcome'
     )
-    .pipe(readDetail, 'outcome', 'outcome')
+    .pipe(readDetail, ['outcome', 'caller'], 'outcome')
     .endAsync('outcome') as (
     input: z.infer<typeof inputSchema>,
     caller: OperationCaller
@@ -571,6 +589,7 @@ export function createNeoTodoReadOperation(
       z.object({ ok: z.literal(false), reason: z.string() }),
       z.object({
         ok: z.literal(true),
+        heldBy: z.string().optional(),
         todo: NeoTodoSchema,
         startConfiguration: TodoStartConfiguration.nullable(),
       }),

@@ -33874,6 +33874,9 @@
                 ],
                 "type": "object"
               },
+              "heldBy": {
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -56785,6 +56788,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "heldBy": {
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"

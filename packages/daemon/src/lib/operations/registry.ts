@@ -84,7 +84,15 @@ export function defineOperation<Input, Output>(
   return operationDefinition(entry);
 }
 
+export type OperationGuard = (
+  operation: OperationDefinition,
+  input: unknown,
+  caller: OperationCaller,
+  run: () => Promise<unknown>
+) => Promise<{ value: unknown } | { reason: string }>;
+
 export interface OperationRegistry {
+  readonly guard?: OperationGuard;
   readonly entries: readonly OperationDefinition[];
   get(name: string): OperationDefinition | undefined;
 }
