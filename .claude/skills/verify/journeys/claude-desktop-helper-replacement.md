@@ -10,8 +10,8 @@ Inspect `proof.log`,
 forward, the Remote Control request, the archive, and the reopen. The synthetic
 fixture does not verify live Desktop.
 
-Near the end, the live helper has Remote Control on and Desktop leaves every new
-helper stopped. Archive two released workers. Expect both archived through the
+Near the end, the live helper has Remote Control on and every new helper fails
+to start. Archive two released workers. Expect both archived through the
 live helper and one new helper tried, since the second archive falls inside the
 ten-minute cooldown.
 

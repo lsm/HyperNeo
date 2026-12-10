@@ -358,7 +358,7 @@ try {
   const helperRecordPath = join(scope, `local_${replacementId}.json`);
   const unpinned = readFileSync(helperRecordPath, 'utf8');
   writeFileSync(helperRecordPath, JSON.stringify({ ...JSON.parse(unpinned), remoteControlUserEnabled: true }));
-  writeFileSync(join(evidence, 'fault'), 'compacted-replacement-stopped');
+  writeFileSync(join(evidence, 'fault'), 'fail-helper-prepare');
   const beforeLockout = readEvents().length;
   for (const title of ['Archived while no helper opens', 'Archived while the open cools down']) {
     const released = seed(title, 'Released worker', 'stopped');
@@ -367,7 +367,7 @@ try {
     });
   }
   const lockout = readEvents().slice(beforeLockout);
-  assert.equal(lockout.filter(({ kind }) => kind === 'prepare' ).length, 3);
+  assert.equal(lockout.filter(({ kind }) => kind === 'prepare-refused').length, 1);
   assert.deepEqual(
     lockout.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please archive'))
       .map((event) => event.helper),
