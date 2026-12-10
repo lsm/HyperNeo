@@ -36,9 +36,33 @@ function mountDiagram(wrapper: HTMLElement, source: string, bundle: string, them
   ).join('');
   frame.srcdoc = frameHtml.replaceAll('MERMAID_NONCE', nonce);
 
-  const timeout = window.setTimeout(cleanup, renderTimeout);
-  function cleanup() {
+  let timeout: number | undefined;
+  let ready = false;
+  let started = false;
+  const layout = new ResizeObserver(syncLayout);
+
+  function stopTimeout() {
     window.clearTimeout(timeout);
+    timeout = undefined;
+  }
+
+  function syncLayout() {
+    if (!frame.offsetWidth) {
+      stopTimeout();
+      return;
+    }
+    timeout ??= window.setTimeout(cleanup, renderTimeout);
+    if (!ready || started) return;
+    started = true;
+    frame.contentWindow?.postMessage(
+      { kind: 'render-mermaid', bundle, source, theme, maxTextSize },
+      '*'
+    );
+  }
+
+  function cleanup() {
+    stopTimeout();
+    layout.disconnect();
     window.removeEventListener('message', receive);
     frame.remove();
     wrapper.hidden = false;
@@ -49,21 +73,23 @@ function mountDiagram(wrapper: HTMLElement, source: string, bundle: string, them
     const message = event.data;
     switch (message?.kind) {
       case 'mermaid-ready':
-        frame.contentWindow?.postMessage(
-          { kind: 'render-mermaid', bundle, source, theme, maxTextSize },
-          '*'
-        );
+        if (!ready) {
+          ready = true;
+          syncLayout();
+        }
         break;
       case 'mermaid-error':
         cleanup();
         break;
       case 'mermaid-size': {
         const { height } = message;
-        if (!Number.isInteger(height) || height <= 0 || height > maxHeight) {
+        if (height === 0) break;
+        if (!Number.isInteger(height) || height < 0 || height > maxHeight) {
           cleanup();
           return;
         }
-        window.clearTimeout(timeout);
+        stopTimeout();
+        layout.disconnect();
         frame.style.height = `${height}px`;
         frame.style.visibility = 'visible';
         wrapper.hidden = true;
@@ -74,6 +100,7 @@ function mountDiagram(wrapper: HTMLElement, source: string, bundle: string, them
 
   window.addEventListener('message', receive);
   wrapper.after(frame);
+  layout.observe(frame);
   return cleanup;
 }
 
