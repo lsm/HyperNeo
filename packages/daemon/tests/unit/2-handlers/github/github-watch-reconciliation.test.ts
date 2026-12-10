@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository.ts';
 import { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension.ts';
 import {
@@ -109,6 +110,36 @@ describe('GitHub watch reconciliation', () => {
         "UPDATE sessions SET status='active' WHERE id='active'; UPDATE neo_matters SET status='done'"
       );
       expect(new GitHubWatchInventory(db, subscriptions).list()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the inventory reads nothing on the main connection', async () => {
+    const db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    db.exec(
+      `INSERT INTO sessions (id,title,workspace_path,status,created_at,last_active_at,config,metadata) VALUES ('active','Active','/tmp','active',1,1,'{}','{}')`
+    );
+    new SessionEventSubscriptionRepository(db).upsert({
+      sessionId: 'active',
+      topic: 'github/fixture/subscribed/pull_request/1.*',
+    });
+    const main = {
+      prepare: () => {
+        throw new Error('main connection read');
+      },
+    } as unknown as Database;
+    bindGateway(main, new DbGateway(':memory:', db));
+    try {
+      const inventory = new GitHubWatchInventory(
+        main,
+        new SessionEventSubscriptionRepository(main)
+      );
+      expect(await inventory.list()).toEqual([{ owner: 'fixture', repo: 'subscribed' }]);
+      expect(await inventory.references('Fixture', 'Subscribed')).toBe(true);
+      expect(await inventory.references('fixture', 'other')).toBe(false);
     } finally {
       db.close();
     }
