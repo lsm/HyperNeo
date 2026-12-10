@@ -157,7 +157,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
     expect([told('coding.idle_with_open_pr'), told('neo.turn_list')]).toEqual([[], []]);
   });
 
-  test.each(['waiting_review', 'waiting_ci', 'approved_pending'])(
+  test.each(['waiting_ci', 'approved_pending'])(
     'an idle worker with a pull request in %s stays quiet past its old reminder budget',
     async (state) => {
       ledger(state, T0);

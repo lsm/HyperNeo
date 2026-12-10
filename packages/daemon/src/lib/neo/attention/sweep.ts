@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { planWorkQueue } from '../../work-queue/capacity.ts';
 import { neoStepParked, neoStepPlace } from '../human-queue.ts';
-import type { NeoPack } from '../pack-contract.ts';
+import type { NeoPack, NeoPackStuck } from '../pack-contract.ts';
 import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
@@ -35,6 +35,20 @@ export async function neoPackWaiting(
   return waiting;
 }
 
+async function neoPackStuck(
+  packs: readonly NeoPack[],
+  todos: readonly NeoTodo[],
+  now: number
+): Promise<ReadonlyMap<string, NeoPackStuck>> {
+  const found = await Promise.all(
+    packs.map((pack) => {
+      const asked = todos.filter((todo) => !todo.check || pack.id === todo.check.pack);
+      return asked.length ? pack.todos?.stuck?.(asked, now) : undefined;
+    })
+  );
+  return new Map(found.flatMap((entries) => [...(entries ?? [])]));
+}
+
 export function planNeoQueueHolds(facts: Facts, { running, perGroup }: Limits): NeoStepRead[] {
   const { queued } = planWorkQueue(facts.candidates, facts.running, { running, perGroup });
   return facts.steps.map((row) =>
@@ -61,8 +75,18 @@ export async function readNeoSteps(
       return !row.facts.held && next.owner === 'neo' ? [row.todo] : [];
     })
   );
+  const stuck = await neoPackStuck(
+    deps.packs(),
+    steps.flatMap(({ todo }) => (waiting.has(todo.id) ? [todo] : [])),
+    now
+  );
   return steps.map((row) =>
-    waiting.has(row.todo.id) ? { ...row, facts: { ...row.facts, packWaiting: true } } : row
+    waiting.has(row.todo.id)
+      ? {
+          ...row,
+          facts: { ...row.facts, packWaiting: true, packStuck: stuck.get(row.todo.id) },
+        }
+      : row
   );
 }
 
@@ -94,7 +118,17 @@ export function neoTurnListOf(
   const owners = new Map(
     [...neoStepOwners(eligible, cards)].flatMap(([id, { place }]) =>
       place.state === 'working' && place.mover === 'neo'
-        ? [[id, { owner: 'neo' as const, reason: place.reason, since: place.since }] as const]
+        ? [
+            [
+              id,
+              {
+                owner: 'neo' as const,
+                reason: place.reason,
+                since: place.since,
+                ...(place.detail && { detail: place.detail }),
+              },
+            ] as const,
+          ]
         : []
     )
   );
