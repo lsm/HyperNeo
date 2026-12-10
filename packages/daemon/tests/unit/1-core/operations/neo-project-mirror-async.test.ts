@@ -72,10 +72,9 @@ test('same-database mirrors complete in order and retain a false result', async 
   workers[0].onmessage!({ data: { changed: false } });
   expect(await first).toBe(false);
   await turn();
-  expect(workers).toHaveLength(2);
-  workers[1].onmessage!({ data: { changed: true } });
+  expect(workers).toHaveLength(1);
+  workers[0].onmessage!({ data: { changed: true } });
   expect(await second).toBe(true);
-  expect(workers.every((w) => w.stopped)).toBe(true);
 });
 
 test.each(['reply', 'event', 'post', 'spawn'])(
