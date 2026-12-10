@@ -1,3 +1,4 @@
+import { neoOperationDoor } from './neo-operation-door.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
@@ -47,6 +48,11 @@ writeFileSync(
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
 async function rpc(name: string, input: unknown) {
+  if (name === 'neo.todo.add') {
+    const result = await neoOperationDoor(app!, owner)(name, withTodoOperationWork(name, input));
+    receipts.push({ name, input, result });
+    return result;
+  }
   assert(ws);
   const id = crypto.randomUUID();
     const result = await new Promise<{ ok?: boolean; todo?: NeoTodo; commit?: string; accepted?:boolean; data?:string; reason?:string }>(
@@ -105,7 +111,7 @@ try {
     request: 'Verify outcomes',
     sessionId: owner,
     projectId: null,
-    originMessageId: null,
+    originMessageId: 'neo-track:ask',
     createdAt: Date.now(),
   });
   ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
@@ -113,8 +119,9 @@ try {
     ws!.onopen = () => done();
     ws!.onerror = () => fail(new Error('WebSocket open failed'));
   });
+  const finished = () => store.listTodos('ask').filter(({ state }) => state === 'done').map(({ id }) => id);
   const add = async (kind: string, params: Record<string, unknown>, pack = 'core') => {
-    const result = await rpc('neo.todo.add', { plan: false, after: [],
+    const result = await rpc('neo.todo.add', { plan: false, after: finished(),
       askId: 'ask',
       title: `Verify ${kind}`,
       instruction: `Observe the synthetic ${kind} result.`,
@@ -140,7 +147,7 @@ try {
   writeFileSync(path, 'Synthetic result');
   await close(fileTodo, 'done');
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
-  store.openMatter({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: null, createdAt: Date.now() });
+  store.openMatter({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: 'neo-track:repo-ask', createdAt: Date.now() });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'repo-ask');
   assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('repo-ask') as { repo: string }).repo, 'lsm/hyperneo');
   const repoCheck = (params: Record<string, unknown>) => ({ pack: 'core', kind: 'evidence', params });

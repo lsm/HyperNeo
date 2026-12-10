@@ -57,7 +57,7 @@ try {
   await app.db.createSession({ id: owner, title: 'Synthetic card owner', workspacePath: workspace, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: {} } as never);
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
-  store.openMatter({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
+  store.openMatter({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: 'neo-track:synthetic-ask', title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
   const invoke = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' }));
   async function add(title: string, params: Record<string, string>) {
     const reply = JSON.parse((await invoke({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'synthetic-ask', title, check: { pack: 'core', kind: 'evidence', params } }) })).content[0].text);

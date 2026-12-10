@@ -4,6 +4,7 @@ import { receivedNeoHumanInput } from '../../lib/neo/human-input.ts';
 import type { NeoPack } from '../../lib/neo/pack-contract.ts';
 import { findNeoMatterByKey } from '../../lib/neo/proposal.ts';
 import {
+  neoFollowUpMatter,
   neoFollowUpOrigin,
   type NeoTodoPlacement,
   type NeoTodoPlacementFacts,
@@ -61,7 +62,7 @@ function placementFacts(
   };
 }
 
-function decideNeoTodoPlacement(
+export function decideNeoTodoPlacement(
   db: Database,
   store: NeoMatterRepository,
   request: NeoTodoPlacementRequest,
@@ -116,16 +117,7 @@ export function placeNeoTodo(
     };
   return {
     value: {
-      ask: {
-        ...placement.matter,
-        id: crypto.randomUUID(),
-        parentId: null,
-        status: 'open',
-        outcome: null,
-        createdAt: now,
-        updatedAt: now,
-        settledAt: null,
-      },
+      ask: neoFollowUpMatter(placement.matter, now),
       after: placement.after,
       opens: true,
     },

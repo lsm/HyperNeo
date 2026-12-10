@@ -61,7 +61,7 @@ try {
   db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', ?, '2026-11-08T00:00:00Z', '2026-11-08T00:00:00Z', 'active', '{}', '{}')").run(sender, run);
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openMatter({ id: 'ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Repository admission', sourcePlan: null, request: 'Use the correct repository', createdAt: 1 });
+  todos.openMatter({ id: 'ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:ask', title: 'Repository admission', sourcePlan: null, request: 'Use the correct repository', createdAt: 1 });
   const production = app.sessionManager.getOperationRegistry();
   const remoteRef = { adapter: 'claude-desktop', id: 'local_synthetic_worker', daemon: 'synthetic-remote-owner' };
   const remoteFolder = '/synthetic/remote-repository';
@@ -127,7 +127,7 @@ try {
     assert.equal(sessions.get(converted.todo.id), null);
     assert.equal(todos.getTodo(converted.todo.id)!.check!.pack, 'core');
     const deferredAsk = `edited-${ref.id}`;
-    todos.openMatter({ id: deferredAsk, sessionId: sender, projectId: null, originMessageId: null, title: 'Edited repository', sourcePlan: null, request: 'Introduce a coding check later', createdAt: 1 });
+    todos.openMatter({ id: deferredAsk, sessionId: sender, projectId: null, originMessageId: `neo-track:${deferredAsk}`, title: 'Edited repository', sourcePlan: null, request: 'Introduce a coding check later', createdAt: 1 });
     const deferred = await call('neo.todo.add', { plan: false, after: [], askId: deferredAsk, title: 'Unassigned coding work', check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic-question' } } });
     assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getMatter(deferredAsk) }), null);
     assert.equal((await call('neo.todo.edit', { todoId: deferred.todo.id, check })).ok, true);

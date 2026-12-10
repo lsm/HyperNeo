@@ -51,7 +51,7 @@ try {
         return result;
       };
       if (phase === 'initial') {
-        store.openMatter({ id: 'ask', title: 'Synthetic audit failure', sourcePlan: null, request: 'Preserve the committed result', sessionId: 'neo', projectId: null, originMessageId: null, createdAt: Date.now() });
+        store.openMatter({ id: 'ask', title: 'Synthetic audit failure', sourcePlan: null, request: 'Preserve the committed result', sessionId: 'neo', projectId: null, originMessageId: 'neo-track:ask', createdAt: Date.now() });
         store.addTodo('original', 'ask', {
           title: 'Original', doneWhen: 'Issue closed',
           check: { ...check, kind: 'issue_closed', params: { ...check.params, issue: 'synthetic/proof#1' } },

@@ -16,7 +16,6 @@ ID after its unfinished step is removed. Require an `ask_settled` refusal.
 The public `neo.matter.read` operation must show the source and settled
 follower cards unchanged after planning.
 
-The build leaves public add and propose callers unchanged. Repeat this journey
-through those callers in the activation slice. There is no browser or provider
-turn. Retain the JSON results and wrapper exit code. Before construction the
+`todo-matter-placement-wire.md` repeats this through the public add and propose
+callers. There is no browser or provider turn. Retain the JSON results and wrapper exit code. Before construction the
 helper's `before` mode records the missing planner.

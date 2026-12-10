@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { todoWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
@@ -528,6 +529,7 @@ describe('neo ask binding from human input', () => {
   test('askId alone stays valid; unknown input and neither field are rejected', async () => {
     const f = setup();
     try {
+      approveMatter(f.store, f.slow);
       const existing = await f.add({ askId: f.slow.id });
       expect(existing.ok && existing.todo?.askId).toBe(f.slow.id);
       const unknown = await f.add({ input: crypto.randomUUID() });

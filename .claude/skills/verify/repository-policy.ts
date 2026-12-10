@@ -78,7 +78,7 @@ try {
     assert.equal(repositoryStatements, 3, 'one ask scope and one stored todo read per operation');
     observed.repositoryStatements = repositoryStatements;
   } finally { db.prepare = prepare; }
-  store.openMatter({ id: 'policy', title: 'Repository policy', sourcePlan: null, request: 'Preserve placement', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+  store.openMatter({ id: 'policy', title: 'Repository policy', sourcePlan: null, request: 'Preserve placement', sessionId: root, projectId: null, originMessageId: 'neo-track:policy', createdAt: 1 });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'policy');
   const check = { pack: 'core', kind: 'evidence', params: {} };
   store.addTodo('repository-context','policy',{title:'Known repository',doneWhen:'Observed',check:null,instruction:null,named:null},1,'github.com/synthetic/ask');
@@ -99,7 +99,7 @@ try {
     assert.equal(sessions.get(id), null);
   }
   observed.admissionPreserved = true;
-  store.openMatter({ id: 'ask-only', title: 'Historical association', sourcePlan: null, request: 'Keep stored fallback', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+  store.openMatter({ id: 'ask-only', title: 'Historical association', sourcePlan: null, request: 'Keep stored fallback', sessionId: root, projectId: null, originMessageId: 'neo-track:ask-only', createdAt: 1 });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/history', 'ask-only');
   const fresh = await call('neo.todo.add', { plan: false, after: [], askId: 'ask-only', title: 'Fresh non-repository work', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'workspace', 'fresh.md') } } });
   assert.equal((db.prepare('SELECT repo FROM pack_coding_todos WHERE todo_id = ?').get(fresh.todo.id) as { repo: string | null }).repo, null);

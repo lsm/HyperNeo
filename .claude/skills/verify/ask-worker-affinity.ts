@@ -58,18 +58,19 @@ try {
   });
   let askNumber = 0;
   const open = async () => { const result = await world.invoke('neo.matter.propose', { title: `Synthetic matter ${askNumber++}`, sourcePlan: null, request: 'Track tasks', todos: [] }); return (await approveStandaloneProposal(world.store, result)).id; };
+  const finished = (askId: string) => world.store.listTodos(askId).filter(({ state }) => state === 'done').map(({ id }) => id);
   const bind = async (askId: string, id: string, at: number) => {
-    const result = await world.invoke('neo.todo.add', { after: [], askId, ...world.draft(id), target: undefined });
+    const result = await world.invoke('neo.todo.add', { ...world.draft(id), after: finished(askId), askId, target: undefined });
     world.bind(result.todo.id, id);
     recordWorkerStarted(db, { adapter: 'fixture', id });
-    world.store.updateTodo(world.store.getTodo(result.todo.id)!, { state: 'done', startedAt: at }, at);
+    world.store.updateTodo(world.store.getTodo(result.todo.id)!, { state: 'done', startedAt: at, finishedAt: Date.now() }, at);
     assert.equal(world.store.getTodo(result.todo.id)?.state, 'done');
     return result.todo.id;
   };
   const start = async (askId: string, title: string, expected: string, excluded: string[] = []) => {
     const before = sent.length;
     const compactedBefore = compacted.length;
-    const result = await world.invoke('neo.todo.add', { plan: false, after: [], askId, ...world.draft(title, excluded) });
+    const result = await world.invoke('neo.todo.add', { ...world.draft(title, excluded), plan: false, after: finished(askId), askId });
     const ref = world.sessions.readRef(result.todo.id);
     const inputs = world.sessions.inputs.list(result.todo.id);
     assert.equal(ref?.id, expected, JSON.stringify(result));

@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -32,16 +33,19 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db),
     sessions = new NeoTodoSessionRepository(db);
-  const ask = store.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo',
-    originMessageId: null,
-    title: 'Synthetic',
-    sourcePlan: null,
-    request: 'Synthetic',
-    createdAt: 1,
-  });
+  const ask = approveMatter(
+    store,
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Synthetic',
+      sourcePlan: null,
+      request: 'Synthetic',
+      createdAt: 1,
+    })
+  );
   const todo = store.addTodo(
     'todo',
     ask.id,
@@ -116,16 +120,19 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
       ['Recorded worker', 'Canonical target batch'].includes(draft.title) &&
       !store.findMatter('neo', null, draft.title)
     )
-      store.openMatter({
-        id: crypto.randomUUID(),
-        projectId: null,
-        sessionId: 'neo',
-        originMessageId: null,
-        title: draft.title,
-        sourcePlan: null,
-        request: draft.request,
-        createdAt: 1,
-      });
+      approveMatter(
+        store,
+        store.openMatter({
+          id: crypto.randomUUID(),
+          projectId: null,
+          sessionId: 'neo',
+          originMessageId: null,
+          title: draft.title,
+          sourcePlan: null,
+          request: draft.request,
+          createdAt: 1,
+        })
+      );
     const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     if (reply.isError) throw new Error(reply.content[0].text);
     return JSON.parse(reply.content[0].text);

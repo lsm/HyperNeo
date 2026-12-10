@@ -13,9 +13,9 @@
    See ask-bookkeeping-actions.md for that separate settlement proof.
    To verify PR ownership and URL edits, run
    `bun .claude/skills/verify/todo-pr-claims.ts <port> "$RUN"` on a fresh isolated
-   daemon. It seeds only this run's ask and a todo naming the PR, then uses the real `neo.todo.add/edit/remove` RPC door. End state: adding
-   a duplicate succeeds and records the existing todo id/title; `addUrls` pins the PR on
-   that original; a competing edit succeeds with a bookkeeping record. The helper marks the stub PR merged
+   daemon. It seeds only this run's ask and two todos, then uses the real `neo.todo.edit/remove` RPC door. End state:
+   `addUrls` pins the PR on the original; a competing edit succeeds and records the
+   original's id/title. The helper marks the stub PR merged
    and waits up to 210 seconds for the coding pack to finish the original without
    a manual close. Evidence: `evidence/todo-pr-claims.json` includes RPC receipts,
    stored merged evidence and the Neo snapshot; `gh.log` shows stub-only lookups.

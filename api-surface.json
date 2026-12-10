@@ -53688,7 +53688,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
           "after": {
-            "description": "Required. Ids of the todos in this ask this one waits for. [] means it waits for nothing. The daemon starts it once everything it waits for is done.",
+            "description": "Required. Ids of the todos this one waits for or, without input, continues. [] means it waits for nothing. The daemon starts it once everything it waits for is done.",
             "items": {
               "minLength": 1,
               "type": "string"
@@ -53697,7 +53697,7 @@
             "type": "array"
           },
           "askId": {
-            "description": "For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. A session-request ask is for the reply only; open a separate proposal to do work.",
+            "description": "For a human request, pass input. When a plain human message (not a reply) continues an open ask you own, also pass that askId: the daemon records the message on that ask, and later calls with that input alone reach it. Without askId it opens a new ask. Without input, pass askId only for a new ask’s first steps; your own follow-up leaves it out and names in after the step it continues. A session-request ask is for the reply only; open a separate proposal to do work.",
             "minLength": 1,
             "type": "string"
           },

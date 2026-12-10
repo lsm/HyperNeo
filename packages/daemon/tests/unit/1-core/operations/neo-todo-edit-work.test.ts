@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -115,7 +116,7 @@ async function approvedPlan() {
     request: 'Plan',
     todos: [world.step('A'), world.step('B')],
   });
-  const [first, second] = opened.todos;
+  const [first, second] = opened.todos.map((todo) => world.store.getTodo(todo.id)!);
   world.store.updateTodo(
     first,
     { state: 'done', evidence: 'Done.', startedAt: 3, finishedAt: 4 },
@@ -224,17 +225,20 @@ describe('todos given work later', () => {
   test('coding work with a start target but no place is refused when added or edited', async () => {
     const { db, store, sessions, invoke, step } = setup();
     try {
-      const ask = store.openMatter({
-        id: 'coding-ask',
-        projectId: null,
-        goalId: null,
-        sessionId: caller.sessionId!,
-        originMessageId: 'coding-origin',
-        title: 'Coding',
-        sourcePlan: null,
-        request: 'Coding',
-        createdAt: 1,
-      });
+      const ask = approveMatter(
+        store,
+        store.openMatter({
+          id: 'coding-ask',
+          projectId: null,
+          goalId: null,
+          sessionId: caller.sessionId!,
+          originMessageId: 'coding-origin',
+          title: 'Coding',
+          sourcePlan: null,
+          request: 'Coding',
+          createdAt: 1,
+        })
+      );
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', ask.id);
       store.addTodo(
         'repository-anchor',

@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
@@ -27,16 +28,19 @@ function setup(packs: NeoPack[] = []) {
   let changes = 0;
   const stopped: string[] = [];
   const repo = new NeoAskTodoRepository(db, () => changes++);
-  repo.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo-a',
-    originMessageId: 'm1',
-    title: 'Ship login fix',
-    sourcePlan: null,
-    request: 'Fix login and ship it',
-    createdAt: 1,
-  });
+  approveMatter(
+    repo,
+    repo.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo-a',
+      originMessageId: 'm1',
+      title: 'Ship login fix',
+      sourcePlan: null,
+      request: 'Fix login and ship it',
+      createdAt: 1,
+    })
+  );
   const stopFails = { value: false };
   let advanced = 0;
   const ops = Object.fromEntries(

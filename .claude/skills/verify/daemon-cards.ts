@@ -46,7 +46,7 @@ try {
   await app!.db.createSession({ id: root, title: 'Synthetic daemon card owner', workspacePath: join(run, 'workspace'), createdAt: new Date(start).toISOString(), lastActiveAt: new Date(start).toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(app!.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
 
-  const allCards = () => app!.db.getDatabase().prepare('SELECT cause, state FROM neo_questions').all() as { cause: string; state: string }[];
+  const allCards = () => app!.db.getDatabase().prepare("SELECT cause, state FROM neo_questions WHERE state = 'open'").all() as { cause: string; state: string }[];
   const wakes = (id: string) => (app!.db.getDatabase().prepare("SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox' ORDER BY created_at, rowid").all() as { text: string }[]).map((row) => String(row.text)).filter((text) => text.startsWith('# Neo attention round') && text.includes(`(${id}): `));
   const sweep = async () => { await service!.sweepPacks(); await service!.sweepPacks(); };
 
