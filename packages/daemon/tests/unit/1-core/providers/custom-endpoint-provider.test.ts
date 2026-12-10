@@ -276,6 +276,15 @@ describe('CustomEndpointProvider', () => {
     expect(p.getModelForTier('sonnet')).toBe('qwen2.5-7b');
   });
 
+  it('lets the CLI retry a failing server for well under a minute before the daemon holds it', async () => {
+    const p = new CustomEndpointProvider(baseConfig, { bridgeFactory: makeFakeBridge().factory });
+    await p.ensureBridgeStarted('qwen2.5-7b');
+    const retries = Number(p.buildSdkConfig('qwen2.5-7b').envVars.CLAUDE_CODE_MAX_RETRIES);
+    const backoffMs = Array.from({ length: retries }, (_, n) => Math.min(500 * 2 ** n, 32_000));
+    expect(retries).toBeGreaterThan(0);
+    expect(backoffMs.reduce((sum, ms) => sum + ms, 0) * 1.25).toBeLessThan(60_000);
+  });
+
   it('builds SDK config that routes through the bridge with model capabilities', async () => {
     const fake = makeFakeBridge();
     const p = new CustomEndpointProvider(baseConfig, { bridgeFactory: fake.factory });
