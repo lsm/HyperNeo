@@ -225,7 +225,7 @@ export async function folderInUse(directory: string, includeOpenFiles = false): 
   }
 }
 
-function cleanupGit(directory: string, remote = false): SimpleGit {
+export function cleanupGit(directory: string, remote = false): SimpleGit {
   return simpleGit({
     baseDir: directory,
     abort: remote ? AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS) : undefined,
@@ -256,7 +256,7 @@ function remoteVerificationGit(directory: string): SimpleGit {
   return cleanupGit(directory, true);
 }
 
-function linkedCleanupStatus(directory: string) {
+export function linkedCleanupStatus(directory: string) {
   return execFileAsync(
     'git',
     [

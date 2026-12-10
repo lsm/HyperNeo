@@ -28,6 +28,7 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   work_missing: 'it has no instruction',
   environment: 'its worker hit an environment blocker',
   stalled: 'no fresh worker could take it',
+  worktree: 'its worker left files in its folder',
   worker: 'its worker failed or needs the human',
   check: 'its pack judged the check blocked',
   idle_worker: 'its worker is idle and nothing is pending',

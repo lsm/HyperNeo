@@ -28647,6 +28647,7 @@
                             "failure",
                             "environment",
                             "stalled",
+                            "worktree",
                             "held",
                             "waiting"
                           ],
@@ -30108,6 +30109,7 @@
                                   "failure",
                                   "environment",
                                   "stalled",
+                                  "worktree",
                                   "held",
                                   "waiting"
                                 ],
@@ -30838,6 +30840,7 @@
                             "failure",
                             "environment",
                             "stalled",
+                            "worktree",
                             "held",
                             "waiting"
                           ],
@@ -31992,6 +31995,7 @@
                             "failure",
                             "environment",
                             "stalled",
+                            "worktree",
                             "held",
                             "waiting"
                           ],
@@ -33459,6 +33463,7 @@
                                     "failure",
                                     "environment",
                                     "stalled",
+                                    "worktree",
                                     "held",
                                     "waiting"
                                   ],
@@ -34348,6 +34353,7 @@
                             "failure",
                             "environment",
                             "stalled",
+                            "worktree",
                             "held",
                             "waiting"
                           ],
@@ -35019,6 +35025,7 @@
                             "failure",
                             "environment",
                             "stalled",
+                            "worktree",
                             "held",
                             "waiting"
                           ],
@@ -38698,6 +38705,7 @@
                                   "failure",
                                   "environment",
                                   "stalled",
+                                  "worktree",
                                   "held",
                                   "waiting"
                                 ],
@@ -52199,6 +52207,7 @@
                                   "failure",
                                   "environment",
                                   "stalled",
+                                  "worktree",
                                   "held",
                                   "waiting"
                                 ],
@@ -53994,6 +54003,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -54456,6 +54466,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -54918,6 +54929,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -55737,6 +55749,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -56214,6 +56227,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -56709,6 +56723,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -57186,6 +57201,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -57666,6 +57682,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -58162,6 +58179,7 @@
                           "failure",
                           "environment",
                           "stalled",
+                          "worktree",
                           "held",
                           "waiting"
                         ],
@@ -71635,6 +71653,178 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "ref": {
+            "properties": {
+              "adapter": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "daemon": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "id"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "type": "object"
+      },
+      "name": "work.folder.status",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "records": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "value": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "enum": [
+                          "clean",
+                          "gone",
+                          "not_git",
+                          "not_owned"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "count": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer"
+                      },
+                      "paths": {
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 20,
+                        "type": "array"
+                      },
+                      "state": {
+                        "const": "leftovers",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "paths",
+                      "count"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "value"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "clientMessageId": {
+                "description": "Client message ID Codex writes when an uncertain input runs.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "notSent": {
+                "const": true,
+                "description": "Proves no input was accepted: no dispatch or an explicit precondition refusal. Otherwise reconcile before retrying.",
+                "type": "boolean"
+              },
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "enum": [
+                  "unsupported_model",
+                  "unsupported_effort",
+                  "identity_required",
+                  "unsupported_preparation",
+                  "preparation_failed",
+                  "unknown_adapter",
+                  "worker_busy",
+                  "unsupported",
+                  "not_supported",
+                  "not_found",
+                  "not_open",
+                  "not_delivered",
+                  "claude_cli_login_expired",
+                  "usage_limited",
+                  "unreachable",
+                  "invalid_place",
+                  "busy",
+                  "human_only",
+                  "live_todo",
+                  "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
+                  "todo_required"
+                ],
+                "type": "string"
+              },
+              "retryAt": {
+                "description": "When usage_limited, the instant the provider limit resets.",
+                "type": "number"
+              },
+              "uncertainDesktopInputId": {
+                "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason",
+              "detail"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "oneOf": [
           {
             "properties": {
@@ -73658,6 +73848,10 @@
                   "busy": {
                     "const": true,
                     "type": "boolean"
+                  },
+                  "checkout": {
+                    "description": "The worktree or clone the daemon created for this worker.",
+                    "type": "string"
                   },
                   "copilotClient": {
                     "enum": [

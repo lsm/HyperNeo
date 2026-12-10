@@ -178,7 +178,7 @@ export function createCopilotAdapter(
   const prepare = async (
     folder: string,
     request: W.StartRequest
-  ): Promise<Gate<{ id: string; directory: string }>> => {
+  ): Promise<Gate<{ id: string; directory: string; checkout?: string }>> => {
     const directory = fs.realpathSync(folder);
     if (!fs.statSync(directory).isDirectory())
       return { reason: reject('invalid_place', 'Copilot execution needs a directory.') };
@@ -193,10 +193,12 @@ export function createCopilotAdapter(
       },
       request.inPlace
     );
-    return prepared.ok ? { value: { id, directory: prepared.value.cwd } } : { reason: prepared };
+    if (!prepared.ok) return { reason: prepared };
+    const { cwd } = prepared.value;
+    return { value: { id, directory: cwd, ...(cwd !== directory ? { checkout: cwd } : {}) } };
   };
   const launchOwned = async (
-    location: { id: string; directory: string },
+    location: { id: string; directory: string; checkout?: string },
     request: W.StartRequest
   ): Promise<W.Result<W.WorkStarted>> => {
     const record: Record = {
@@ -229,7 +231,10 @@ export function createCopilotAdapter(
       record.work.status = record.snapshot.status;
       save(record);
       void worker.terminal.then(() => guard(() => status(record.work.ref), location.id));
-      return { ok: true, value: record.work };
+      return {
+        ok: true,
+        value: { ...record.work, ...(location.checkout ? { checkout: location.checkout } : {}) },
+      };
     } catch (error) {
       const failures = [error];
       record.snapshot.status = 'unreachable';
@@ -252,7 +257,10 @@ export function createCopilotAdapter(
       );
     }
   };
-  const launch = async (location: { id: string; directory: string }, request: W.StartRequest) => {
+  const launch = async (
+    location: { id: string; directory: string; checkout?: string },
+    request: W.StartRequest
+  ) => {
     launching.add(location.id);
     try {
       return await launchOwned(location, request);

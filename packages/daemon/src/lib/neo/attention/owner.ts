@@ -32,7 +32,7 @@ export type NeoStepReason =
   | 'wait_failed'
   | 'wait_review';
 
-const ATTENTION_BLOCKERS = ['environment', 'stalled', 'worker', 'check'] as const;
+const ATTENTION_BLOCKERS = ['environment', 'stalled', 'worktree', 'worker', 'check'] as const;
 type NeoAttentionBlocker = (typeof ATTENTION_BLOCKERS)[number];
 
 export type NeoStepOwner =

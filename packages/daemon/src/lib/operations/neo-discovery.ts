@@ -99,6 +99,7 @@ export const NEO_RARE_OPERATION_NAMES = [
   'voice.testConnection',
   'voice.testLive',
   'voice.testSpeech',
+  'work.folder.status',
   'work.health',
   'work.cleanup.sweep',
   'work.project.addFolder',

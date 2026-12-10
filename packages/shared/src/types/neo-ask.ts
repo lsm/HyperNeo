@@ -112,6 +112,7 @@ export type NeoTodoBlocker =
   | 'failure'
   | 'environment'
   | 'stalled'
+  | 'worktree'
   | 'held'
   | 'waiting';
 

@@ -14,7 +14,7 @@ import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
 import { neoTodoStartRefusal } from '../../lib/neo/todo-start-gate.ts';
 import { neoPlanCompletion, type PlanFacts } from '../../lib/neo/todo-follow-up.ts';
-import { sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
+import { type NeoWorkerFolder, sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
 import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -40,7 +40,7 @@ type Claim =
   | ({ ok: true; todo: NeoTodo; records?: string[] } & Partial<Start>);
 
 const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
-  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement'])
+  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement', 'folder'])
   .pipe((store: NeoAskTodoRepository, id: string) => store.getTodo(id), ['store', 'id'], 'current')
   .pipe(
     (todo: NeoTodo | null, check: NeoTodo['check'], judgement: NeoTodoJudgement) =>
@@ -144,7 +144,8 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
       change: NeoTodoPatch,
       now: number,
       judgement: NeoTodoJudgement,
-      { reason }: ReturnType<typeof neoPlanCompletion>
+      { reason }: ReturnType<typeof neoPlanCompletion>,
+      folder: NeoWorkerFolder | null
     ) => {
       return reason
         ? store.commitState(
@@ -153,9 +154,9 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
             now,
             { state: 'no_opinion' }
           )
-        : store.commitState(id, change, now, judgement);
+        : store.commitState(id, change, now, judgement, true, folder);
     },
-    ['store', 'id', 'change', 'now', 'judgement', 'planCompletion'],
+    ['store', 'id', 'change', 'now', 'judgement', 'planCompletion', 'folder'],
     'outcome'
   )
   .end('outcome') as (
@@ -165,7 +166,8 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
   check: NeoTodo['check'],
   change: NeoTodoPatch,
   now: number,
-  judgement: NeoTodoJudgement
+  judgement: NeoTodoJudgement,
+  folder: NeoWorkerFolder | null
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
@@ -249,10 +251,11 @@ class NeoTodoRunnerState {
     check: NeoTodo['check'],
     change: NeoTodoPatch,
     now: number,
-    judgement: NeoTodoJudgement
+    judgement: NeoTodoJudgement,
+    folder: NeoWorkerFolder | null = null
   ) {
     return {
-      ...recompute(this.store, this.doers, id, check, change, now, judgement),
+      ...recompute(this.store, this.doers, id, check, change, now, judgement, folder),
       changed: this.changed,
     };
   }

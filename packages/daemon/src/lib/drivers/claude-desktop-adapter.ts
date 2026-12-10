@@ -1973,6 +1973,7 @@ export async function startClaudeSession(
       ...withClaudeIdentity(await readClaudeTranscript(location, deps)),
       place: { machine: deps.machine, folder, name: request.place.name },
       ...workExecutionLocation(imported.value.cwd, deps.machine),
+      ...(worktree || prepared ? { checkout: cwd } : {}),
       status: 'queued',
     },
   };

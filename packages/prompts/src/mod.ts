@@ -216,6 +216,7 @@ import mdToolWorkTurns from './neo/tools/work.turns.md' with { type: 'text' };
 import mdToolWorkStop from './neo/tools/work.stop.md' with { type: 'text' };
 import mdToolWorkRemoteControl from './neo/tools/work.remoteControl.md' with { type: 'text' };
 import mdToolWorkFind from './neo/tools/work.find.md' with { type: 'text' };
+import mdToolWorkFolderStatus from './neo/tools/work.folder.status.md' with { type: 'text' };
 import mdToolWorkRead from './neo/tools/work.read.md' with { type: 'text' };
 import mdToolOpen from './neo/tools/neo.open.md' with { type: 'text' };
 import mdToolRestart from './neo/tools/neo.restart.md' with { type: 'text' };
@@ -730,6 +731,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/work.stop.md': mdToolWorkStop,
     'neo/tools/work.remoteControl.md': mdToolWorkRemoteControl,
     'neo/tools/work.find.md': mdToolWorkFind,
+    'neo/tools/work.folder.status.md': mdToolWorkFolderStatus,
     'neo/tools/work.read.md': mdToolWorkRead,
     'neo/tools/neo.open.md': mdToolOpen,
     'neo/tools/neo.restart.md': mdToolRestart,

@@ -89,6 +89,7 @@ import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import { type NeoTodoPlacementWrite, placeNeoTodo } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
+import type { NeoWorkerFolder } from '../../lib/neo/todo-completion.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
@@ -1123,7 +1124,7 @@ export class NeoMatterRepository {
   ) => boolean;
 
   recordBreakdown = (superpipe({})('neo.db.record-plan-breakdown') as PipelineAPI)
-    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now'])
+    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now', 'folder'])
     .pipe(
       (
         jobId: string,
@@ -1131,7 +1132,8 @@ export class NeoMatterRepository {
         sender: WorkRef,
         steps: ReportedPlanSteps,
         identity: BreakdownIdentity,
-        now: number
+        now: number,
+        folder: NeoWorkerFolder | null
       ) =>
         steps.length > 0 &&
         this.inTransaction(() => {
@@ -1168,11 +1170,12 @@ export class NeoMatterRepository {
           this.updateTodo(
             job,
             { state: 'done', finishedAt: now, evidence: 'Implementation steps recorded.' },
-            now
+            now,
+            folder
           );
           return true;
         }),
-      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now'],
+      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now', 'folder'],
       'recorded'
     )
     .pipe((recorded: boolean) => this.notifyBreakdownChanges(recorded, true), 'recorded', 'changed')
@@ -1182,7 +1185,8 @@ export class NeoMatterRepository {
     sender: WorkRef,
     steps: ReportedPlanSteps,
     identity: BreakdownIdentity,
-    now: number
+    now: number,
+    folder: NeoWorkerFolder | null
   ) => boolean;
 
   private notifyBreakdownChanges(written: boolean, targetChanged: boolean): boolean {
@@ -1249,7 +1253,8 @@ export class NeoMatterRepository {
   private stateFacts(
     todo: NeoTodo,
     change: NeoTodoPatch,
-    judgement: NeoTodoJudgement
+    judgement: NeoTodoJudgement,
+    folder: NeoWorkerFolder | null = null
   ): TodoStateFacts {
     const live = this.db
       .prepare('SELECT ref, live_status AS status FROM neo_todo_sessions WHERE todo_id = ?')
@@ -1268,6 +1273,7 @@ export class NeoMatterRepository {
       cardOpen: neoTodoCovered(todo, this.todoCards(todo)),
       dispatched: !!live?.ref || todo.startedAt !== null,
       live: live?.status ?? null,
+      folder,
     };
   }
 
@@ -1275,11 +1281,16 @@ export class NeoMatterRepository {
     return this.writeTodo(todo, change, now);
   }
 
-  updateTodo(todo: NeoTodo, change: NeoTodoPatch, now: number): NeoTodo {
+  updateTodo(
+    todo: NeoTodo,
+    change: NeoTodoPatch,
+    now: number,
+    folder: NeoWorkerFolder | null = null
+  ): NeoTodo {
     this.pruneQuestions(todo.askId, now);
     const current = this.getTodo(todo.id)!;
     return recomputeTodoState(
-      () => this.stateFacts(current, change, { state: 'no_opinion' }),
+      () => this.stateFacts(current, change, { state: 'no_opinion' }, folder),
       (decision) => this.writeTodo(current, decision.patch, now)!,
       now
     );
@@ -1311,7 +1322,8 @@ export class NeoMatterRepository {
     change: NeoTodoPatch,
     now: number,
     judgement: NeoTodoJudgement,
-    prune = true
+    prune = true,
+    folder: NeoWorkerFolder | null = null
   ): { todo: NeoTodo | null; startNext: string | null } {
     let current = this.getTodo(todoId);
     if (!current) return { todo: null, startNext: null };
@@ -1321,7 +1333,7 @@ export class NeoMatterRepository {
     }
     if (current.state === 'removed') return { todo: current, startNext: null };
     return recomputeTodoState(
-      () => this.stateFacts(current, change, judgement),
+      () => this.stateFacts(current, change, judgement, folder),
       (plan) => ({
         todo: this.writeTodo(current, plan.patch, now, false, prune)!,
         startNext: plan.startNext,
