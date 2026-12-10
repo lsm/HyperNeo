@@ -11,7 +11,12 @@ on A. Each daemon's `claude` is a fixture that answers `auth status --json` and 
 `get_usage` control request from a synthetic plan. No model turn, real login or
 provider key is used. It ends with `PASS` and removes its data.
 
+Each disposable home also holds a synthetic stored token, and credential discovery
+is on, so the daemon copies that token into its own environment as a real one does.
+Like the installed CLI, the fixture then answers `oauth_token` if it receives it.
+
 End state:
+- The copied token never reaches the CLI: both drivers keep their figures.
 - Without `usage: true` no usage appears and no `claude` process is asked.
 - A's plan has no 5-hour window: both drivers show `unknown` beside weekly 17.
 - `daemon: "b"` shows B's 5-hour 72 and weekly 17.
@@ -24,6 +29,16 @@ End state:
 - Each CLI is asked for usage once; repeated reads use the five-minute cache.
 - The login's email and organization appear in no reply or log.
 
-This proves the contract, not the installed client. For that, read the real login
-on an updated daemon with `work.adapters {"usage": true}` and compare with Claude's
-own usage page.
+This proves the contract, not the installed client. For that, use this machine's
+signed-in `claude`:
+
+```bash
+bash .claude/skills/verify/claude-plan-usage-live.sh 9321
+```
+
+It runs one isolated daemon whose `claude` is the installed CLI on your own home;
+the daemon keeps a disposable home with a synthetic stored token, and reads your
+Claude Desktop session folder through a link. It prints percentages only, and ends
+with `PASS` when both drivers give a weekly figure and a token-only login stays
+unknown. It makes no model turn. Claude returns no 5-hour window for some accounts;
+that figure is then `unknown`, so use a login that has one to see both.

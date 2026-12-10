@@ -63,9 +63,10 @@ export function readPublicFileSource(
   if (key.kind === 'question') {
     const work = new NeoMatterRepository(db);
     const question = work.getQuestion(key.id);
-    const ask = question ? work.getMatter(question.askId) : null;
+    const sessionId =
+      question?.askId || question?.inputMessageId ? work.questionOwner(question) : null;
     const owner = question?.sourceSession;
-    return question && ask
+    return question && sessionId
       ? located(
           [question.text, question.document ?? ''],
           owner
@@ -74,7 +75,7 @@ export function readPublicFileSource(
                 id: owner.id,
                 ...(owner.daemon ? { daemon: owner.daemon } : {}),
               }
-            : { adapter: 'hyperneo', id: ask.sessionId }
+            : { adapter: 'hyperneo', id: sessionId }
         )
       : null;
   }

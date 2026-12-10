@@ -30,7 +30,11 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
     neo.reserveBinding({ sessionId, kind: 'neo', projectId: null });
     expect(neo.conversationId()).toBe(conversation);
     mailbox.db.exec(
-      "CREATE TABLE neo_matters(id TEXT PRIMARY KEY); CREATE TABLE neo_questions(id TEXT PRIMARY KEY, matter_id TEXT, artifacts_json TEXT); INSERT INTO neo_matters(id) VALUES ('ask'); INSERT INTO neo_questions(id, matter_id) VALUES ('question', 'ask');"
+      `CREATE TABLE neo_matters(id TEXT PRIMARY KEY);
+       CREATE TABLE neo_questions(id TEXT PRIMARY KEY, matter_id TEXT, session_id TEXT, input_message_id TEXT, artifacts_json TEXT);
+       INSERT INTO neo_matters(id) VALUES ('ask');
+       INSERT INTO neo_questions(id, matter_id, session_id, input_message_id)
+       VALUES ('question', 'ask', NULL, NULL), ('standalone', NULL, '${sessionId}', 'served-input');`
     );
     const drafts = join(root, 'handoffs', 'worker', 'drafts');
     mkdirSync(drafts, { recursive: true });
@@ -39,8 +43,8 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
     if (published.kind !== 'published') throw new Error('publish failed');
     const reference = publicHandoffReference(published.reference);
     mailbox.db
-      .prepare('UPDATE neo_questions SET artifacts_json = ? WHERE id = ?')
-      .run(JSON.stringify([reference]), 'question');
+      .prepare('UPDATE neo_questions SET artifacts_json = ?')
+      .run(JSON.stringify([reference]));
     mailbox.db
       .prepare(
         'INSERT INTO neo_publications(conversation_id,publication_id,payload_json,created_at) VALUES (?,?,?,?)'
@@ -67,6 +71,7 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
     };
     for (const source of [
       { kind: 'question' as const, id: 'question' },
+      { kind: 'question' as const, id: 'standalone' },
       { kind: 'publication' as const, id: 'publication' },
     ]) {
       const result = await invoke(source);
