@@ -42,6 +42,23 @@ function sessionReuseFacts(db: Database, adapter: string, todoId: string, sessio
   return { ...row, scope, saved: !!saved, mode, sameMatter: workers.map(({ id }) => id) };
 }
 
+export function readOtherReleases(
+  db: Database,
+  ref: { adapter: string; id: string; daemon?: string },
+  todoId: string
+): unknown[] {
+  return (
+    db
+      .prepare(
+        `SELECT f.value_json AS released FROM neo_todo_sessions s
+           JOIN pack_facts f ON f.todo_id = s.todo_id AND f.pack = 'core' AND f.key = 'released'
+          WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
+            AND json_extract(s.ref, '$.daemon') IS ? AND s.todo_id != ?`
+      )
+      .all(ref.adapter, ref.id, ref.daemon ?? null, todoId) as { released: string }[]
+  ).map((row) => JSON.parse(row.released));
+}
+
 export function releaseReuseFacts(
   db: Database,
   todoId: string

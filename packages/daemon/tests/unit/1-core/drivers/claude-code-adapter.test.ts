@@ -292,7 +292,7 @@ describe('createClaudeCodeAdapter', () => {
         machine: 'laptop',
         searchChats: async () => records.map(([id]) => chat(id, 'project')),
         desktopSessions: async () => new Set(),
-        ownedSessions: () => owned,
+        ownedSessions: async () => owned,
       });
       const query = { includeClosed: false, limit: 1 };
       expect((await adapter.find(query)).map((group) => group.place.folder)).toEqual([
