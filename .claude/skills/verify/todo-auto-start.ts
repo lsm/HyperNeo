@@ -79,13 +79,13 @@ const peer = Bun.serve({
         );
       }
       const result =
-        ['thread/turns/list', 'thread/loaded/list'].includes(call.method)
+        ['thread/turns/list', 'thread/loaded/list', 'thread/queue/list'].includes(call.method)
           ? { data: [] }
           : call.method === 'thread/resume'
             ? { thread: { id: call.params.threadId, status: { type: 'idle' }, turns: [] } }
             : call.method === 'thread/queue/add'
               ? { queuedSubmission: { id: crypto.randomUUID() } }
-              : call.method === 'turn/start'
+              : ['turn/start', 'thread/queue/start'].includes(call.method)
               ? { turn: { id: crypto.randomUUID() } }
               : {};
       socket.send(JSON.stringify({ id: call.id, jsonrpc: '2.0', result }));

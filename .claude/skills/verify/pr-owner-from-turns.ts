@@ -38,7 +38,7 @@ try {
     urls: [url(number)], finalUrls: [url(number)], complete, cursor: '{"seq":1,"consumed":0}',
   });
   await turns.record(worker, [turn('placed', 1, true), turn('unread', 2, false)]);
-  ledger.assignOwners();
+  ledger.assignOwners(ledger.ownerFacts());
   const owner = (number: number) =>
     (db.prepare("SELECT owner FROM pack_coding_pr_ledger WHERE repo = 'synthetic/proof' AND number = ?").get(number) as { owner: string | null }).owner;
   evidence.owners = [owner(1), owner(2), owner(3)];

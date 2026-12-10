@@ -1,4 +1,4 @@
-import { WorkRefSchema } from '../../../drivers/types.ts';
+import { WorkRefSchema, type WorkRef } from '../../../drivers/types.ts';
 import { CODING_DAEMON_MERGE_MAX_ATTEMPTS } from './daemon-merge-attempt.ts';
 import { codingNoChecksNeedsHuman } from './daemon-merge-gates.ts';
 import { codingHumanHandoffs } from './human-merge-notice.ts';
@@ -38,6 +38,8 @@ import {
   type CodingTurnMentions,
   type CodingTurnOwner,
   planCodingTurnOwner,
+  codingTurnsByPr,
+  planCodingReportedProducer,
 } from './turn-owner.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
 import { codingMergeContextRepos } from './merge-context.ts';
@@ -419,6 +421,13 @@ function codingLedgerSnapshotRow(
     ownerDaemon: owner?.daemon ?? null,
   };
 }
+
+type CodingOwnerFact = {
+  url: string;
+  named: string | undefined;
+  placed: CodingTurnOwner;
+  producer: WorkRef | null;
+};
 
 type CodingDaemonMergeAttempt = { url: string; head: string; actor: string; at: number };
 
@@ -869,26 +878,10 @@ export class CodingPrLedgerRepository {
     }
   }
 
-  assignOwners(): void {
-    const rows = this.db
-      .prepare(
-        'SELECT repo, number, branch, owner, state, created_at AS createdAt FROM pack_coding_pr_ledger'
-      )
-      .all() as {
-      repo: string;
-      number: number;
-      branch: string;
-      owner: string | null;
-      state: CodingPrState;
-      createdAt: number | null;
-    }[];
-    const watched = rows.filter((row) => this.watches(row.repo));
-    const turns = new CodingTurnPrRepository(this.db, this.changes);
-    const mentions = turns.mentions(watched.map(codingLedgerPrUrl));
-    turns.attachUnclaimed(
-      watched.filter((row) => row.state !== 'merged' && row.state !== 'closed'),
-      mentions
-    );
+  ownerFacts(): CodingOwnerFact[] {
+    const watched = this.ownedRows().filter((row) => this.watches(row.repo));
+    const mentions = new CodingTurnPrRepository(this.db).mentions(watched.map(codingLedgerPrUrl));
+    const byPr = codingTurnsByPr(mentions.turns);
     const named = new Map(
       (
         this.db
@@ -905,14 +898,59 @@ export class CodingPrLedgerRepository {
         return key ? [[key, row.ref] as const] : [];
       })
     );
+    return watched.map((row) => {
+      const url = codingLedgerPrUrl(row);
+      const shown = { turns: byPr.get(url) ?? [], todos: mentions.todos };
+      return {
+        url,
+        named: named.get(url),
+        placed: planCodingLedgerTurnOwner(row, shown),
+        producer: planCodingReportedProducer(
+          { url, createdAt: row.createdAt ?? undefined },
+          shown.turns
+        ),
+      };
+    });
+  }
+
+  readOwnerFacts(): Promise<CodingOwnerFact[]> {
+    return gatewayFor(this.db).call(codingLedgerReads, 'ownerFacts');
+  }
+
+  private ownedRows() {
+    return this.db
+      .prepare(
+        'SELECT repo, number, owner, state, created_at AS createdAt FROM pack_coding_pr_ledger'
+      )
+      .all() as {
+      repo: string;
+      number: number;
+      owner: string | null;
+      state: CodingPrState;
+      createdAt: number | null;
+    }[];
+  }
+
+  assignOwners(facts: readonly CodingOwnerFact[]): void {
+    const read = new Map(facts.map((fact) => [fact.url, fact]));
+    const rows = this.ownedRows().flatMap((row) => {
+      const fact = read.get(codingLedgerPrUrl(row));
+      return fact ? [{ ...row, fact }] : [];
+    });
+    const attached = new CodingTurnPrRepository(this.db, this.changes).attachUnclaimed(
+      rows.flatMap(({ state, createdAt, fact: { url, producer } }) =>
+        producer && state !== 'merged' && state !== 'closed' ? [{ url, createdAt, producer }] : []
+      )
+    );
     const update = this.db.prepare(
       'UPDATE pack_coding_pr_ledger SET owner = ? WHERE repo = ? AND number = ?'
     );
-    for (const row of watched) {
+    for (const row of rows) {
+      const joined = attached.get(row.fact.url);
       const owner = planCodingRowOwner(
         row,
-        named.get(codingLedgerPrUrl(row)),
-        planCodingLedgerTurnOwner(row, mentions)
+        joined ? JSON.stringify(joined) : row.fact.named,
+        row.fact.placed
       );
       if (owner !== row.owner) update.run(owner, row.repo, row.number);
     }
@@ -1209,7 +1247,7 @@ export async function reconcileCodingPrLedger(
     if (observation.canonical) seen.add(observation.canonical);
   }
   await ledger.write('prune', [...repos, ...seen], now);
-  await ledger.write('assignOwners');
+  await ledger.write('assignOwners', await ledger.readOwnerFacts());
   return transitions;
 }
 
@@ -1257,6 +1295,7 @@ export const codingLedgerReads = defineRepositoryOp(
   CodingPrLedgerRepository,
   [
     'lastReads',
+    'ownerFacts',
     'list',
     'finishedWorktreeOwners',
     'humanHandoffs',

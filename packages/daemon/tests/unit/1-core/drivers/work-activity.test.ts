@@ -6,6 +6,8 @@ import {
   createWorkActivityReadOperation,
   startWorkActivityPublish,
 } from '../../../../src/lib/drivers/work-activity';
+import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op';
+import { recordWorkDeliveryOutcome } from '../../../../src/storage/repositories/work-delivery-input-repository';
 
 function database() {
   const db = new Database(':memory:');
@@ -173,6 +175,48 @@ describe('createWorkActivityReadOperation', () => {
       }),
       expect.objectContaining({ kind: 'work.state', ref: { adapter: 'codex-desktop', id: 'w' } }),
     ]);
+  });
+
+  test('a queued message that is dropped later reaches clients on either side of it', async () => {
+    const db = database();
+    const read = reader(createWorkActivityReadOperation(() => db));
+    const before = (await read({})).cursor;
+    const ref = { adapter: 'codex-desktop', id: 'w' };
+    state(db, 1, 'w', 100);
+    delivery(db, 1, 100, {
+      ref,
+      queued: true,
+      delivery: { delivered: false, queuedSubmissionId: 'q' },
+    });
+    const queued = await read({ cursor: before });
+    expect(queued.events[0]).toMatchObject({ kind: 'work.message', queued: true });
+
+    const { id } = db.prepare('SELECT id FROM work_delivery_inputs').get() as { id: string };
+    const changes = new ChangeRecorder();
+    recordWorkDeliveryOutcome.run(
+      db,
+      {
+        id,
+        outcome: { failure: 'not_delivered: dropped', reason: 'not_delivered', notSent: true },
+        now: 200,
+        replacesQueued: true,
+      },
+      changes
+    );
+    expect(changes.changes).toHaveLength(1);
+    const corrected = {
+      kind: 'work.message',
+      at: 200,
+      ref,
+      from: 'neo:main',
+      to: ref,
+      fromName: null,
+      toName: 'Task w',
+      undelivered: true,
+      text: 'go',
+    };
+    expect((await read({ cursor: queued.cursor })).events).toEqual([corrected]);
+    expect((await read({ cursor: before })).events).toContainEqual(corrected);
   });
 
   test('a page that ends mid-source resumes with the rest, report kind kept and text cut', async () => {

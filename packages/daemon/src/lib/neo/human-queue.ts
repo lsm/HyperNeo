@@ -17,7 +17,7 @@ export type NeoStepPlaceFacts = NeoStepFacts & { parked: boolean };
 
 export type NeoStepPlace =
   | { state: 'working'; mover: 'worker' | 'daemon' }
-  | { state: 'working'; mover: 'neo'; reason: NeoStepReason; since: number }
+  | { state: 'working'; mover: 'neo'; reason: NeoStepReason; since: number; detail?: string }
   | { state: 'human'; mover: 'human' }
   | { state: 'waiting'; mover: 'prerequisite' | 'pack' | 'condition' | 'time' }
   | { state: 'set_aside'; mover: 'human' };
@@ -33,8 +33,10 @@ export function placeByCards(
 export function placeByOwner(facts: NeoStepFacts): NeoStepPlace {
   const owner = nextStepOwner(facts);
   switch (owner.owner) {
-    case 'neo':
-      return { state: 'working', mover: 'neo', reason: owner.reason, since: owner.since };
+    case 'neo': {
+      const { owner: mover, ...next } = owner;
+      return { state: 'working', mover, ...next };
+    }
     case 'worker':
     case 'daemon':
       return { state: 'working', mover: owner.owner };

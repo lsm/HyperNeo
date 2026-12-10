@@ -3,7 +3,6 @@ import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { CodingDaemonMergeFacts } from '../../../../src/lib/neo/packs/coding/daemon-merge-gates.ts';
 import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
 import {
-  CODING_MERGE_SIGNOFF,
   codingMergeNeedsOnlySignoff,
   codingMergeSigned,
   codingMergeSignoffCard,
@@ -11,6 +10,9 @@ import {
   codingMergeSignoffWaiting,
   planCodingMergeSignoff,
 } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
+import { CODING_MERGE_SIGNOFF } from '../../../../src/lib/neo/packs/coding/merge-signoff-text.ts';
+import { neoSystemCardPacks } from '../../../../src/lib/neo/packs/system-cards.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 
 const head = 'a'.repeat(40);
 const url = 'https://github.com/o/r/pull/7';
@@ -61,6 +63,34 @@ describe('the coding merge sign-off card', () => {
     expect(
       codingMergeSignoffCard(url, facts, { todoId: 't1' }, { mergePolicy: 'ci_only' }).text
     ).not.toContain('Review');
+  });
+
+  const codes = (card: object) =>
+    neoSystemCardCodes({ todos: [], ...card } as unknown as NeoQuestion, [], neoSystemCardPacks);
+  const optionCodes = [{ code: 'question.mergePress', params: {} }];
+
+  test('reads in the human language from codes, with the pull request, head and check count', () => {
+    const params = { url, head: 'a'.repeat(12), checks: '1' };
+    expect(codes(codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy))).toEqual({
+      textCodes: [{ code: 'question.mergeSignoffReviewed', params }],
+      optionCodes,
+    });
+    expect(
+      codes(codingMergeSignoffCard(url, facts, { todoId: 't1' }, { mergePolicy: 'ci_only' }))
+    ).toEqual({ textCodes: [{ code: 'question.mergeSignoff', params }], optionCodes });
+  });
+
+  test('keeps the exact English text, and a card stored before the table keeps its own', () => {
+    const card = codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy);
+    expect(card.text).toBe(
+      [
+        `Merge ${url}?`,
+        `- Required checks pass on head ${'a'.repeat(12)} (1).`,
+        '- Review approved and every thread resolved.',
+        '- Press Merge and the daemon merges this head. A new push replaces this card.',
+      ].join('\n')
+    );
+    expect(codes({ ...card, subject: undefined })).toEqual({ optionCodes });
   });
 
   test('counts as signed only when the human pressed Merge', () => {

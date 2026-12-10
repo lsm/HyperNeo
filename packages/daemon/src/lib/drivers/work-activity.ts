@@ -91,6 +91,12 @@ const WorkMessageEventSchema = z.object({
   toName: z.string().nullable(),
   reportKind: z.enum(WORKER_REPORT_KINDS).optional(),
   queued: z.literal(true).optional(),
+  undelivered: z
+    .literal(true)
+    .optional()
+    .describe(
+      'An earlier event reported this message as queued. It has left the queue without a confirmed delivery.'
+    ),
   text: z.string(),
 });
 
@@ -163,16 +169,18 @@ function messageEvent(row: MessageRow): ActivityEvent {
 }
 
 function deliveryEvent(row: DeliveryRow): ActivityEvent {
-  const outcome = JSON.parse(row.outcome) as { ref: WorkRef; queued?: true };
+  const outcome = JSON.parse(row.outcome) as { failure?: string; queued?: true };
+  const ref = JSON.parse(row.ref) as WorkRef;
   return {
     kind: 'work.message',
     at: row.observedAt,
-    ref: outcome.ref,
+    ref,
     from: row.originSessionId,
-    to: outcome.ref,
+    to: ref,
     fromName: null,
     toName: row.toName,
     ...(outcome.queued ? { queued: true as const } : {}),
+    ...(outcome.failure ? { undelivered: true as const } : {}),
     text: cutActivityText(row.message),
   };
 }
