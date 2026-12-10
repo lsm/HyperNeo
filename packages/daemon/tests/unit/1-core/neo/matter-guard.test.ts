@@ -4,6 +4,7 @@ import { createNeoMatterGuard, helperHolder } from '../../../../src/lib/neo/matt
 import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
 import { createDiscoveryOperations } from '../../../../src/lib/operations/discovery.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import { SendMessageInputSchema } from '../../../../src/lib/messaging/message-send.ts';
 import { createMessageStatusOperation } from '../../../../src/lib/messaging/message-status.ts';
 import {
   createOperationRegistry,
@@ -65,7 +66,13 @@ describe('the matter lock on operations', () => {
         operation('neo.matter.settle'),
         operation('work.send'),
         operation('work.status', 'read'),
-        operation('message.send', null),
+        defineOperation({
+          name: 'message.send',
+          description: 'message.send',
+          inputSchema: SendMessageInputSchema,
+          resultSchema: z.string(),
+          execute: async () => 'ok',
+        }),
         ...createDiscoveryOperations(() => registry),
         createMessageStatusOperation({
           readSendStatus: () => 'consumed',
@@ -104,7 +111,18 @@ describe('the matter lock on operations', () => {
     ['neo.todo.add', { input: 'human-1' }],
     ['work.send', { todoId: 'fix', ref: { adapter: 'codex-desktop', id: 'x' } }],
     ['work.send', { notice: true, ref: { adapter: 'hyperneo', id: 'worker-1' } }],
-    ['message.send', { sessionId: 'worker-1' }],
+    ['message.send', { to: 'worker-1', text: 'Stop there.' }],
+    [
+      'message.send',
+      {
+        sessionId: 'worker-1',
+        message: {
+          type: 'user',
+          message: { content: 'Stop there.' },
+          parent_tool_use_id: null,
+        },
+      },
+    ],
   ])("Neo's %s %j takes the matter back from the helper", async (name, input) => {
     holds.give(HELPER, ['login']);
     expect(await call(neo(), name, input)).toEqual(ok);

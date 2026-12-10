@@ -241,15 +241,23 @@ describe('createNeoAttentionClone', () => {
     }
   );
 
-  test('does not start when Neo took one of its matters first, and leaves both free to others', async () => {
-    const clone = createNeoAttentionClone(deps);
+  test('returns its items to Neo without starting when Neo took one of its matters first', async () => {
+    const failures: unknown[] = [];
+    const clone = createNeoAttentionClone({ ...deps, failed: (error) => failures.push(error) });
     holds.read('launch');
     await clone.start({ ...batch, matters: ['launch', 'docs'] });
     expect(created).toEqual([]);
-    expect(recorded).toEqual([]);
+    expect(failures).toHaveLength(1);
+    expect(recorded).toEqual([done]);
+    expect(briefs()).toEqual([
+      expect.objectContaining({
+        sessionId: neo.id,
+        text: expect.stringMatching(/did not finish[\s\S]*still stalled/),
+      }),
+    ]);
     expect(clone.state().running).toBe(false);
     expect(holds.holder('launch')?.by).toBe('neo');
-    expect(clone.state().free('docs')).toBe(true);
+    expect(holds.holder('docs')?.by).toBe('neo');
   });
 
   test('a finished clone frees its matters and asks for a round; a stopped one gives them to Neo', async () => {

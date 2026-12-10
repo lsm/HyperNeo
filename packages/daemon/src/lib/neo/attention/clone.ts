@@ -89,10 +89,6 @@ export function createNeoAttentionClone(deps: {
     const neo = deps.neo();
     if (current || !neo) return { reason: null };
     const sessionId = `${NEO_CLONE_PREFIX}${crypto.randomUUID()}`;
-    if (deps.holds.give(sessionId, batch.matters).length < batch.matters.length) {
-      deps.holds.letGo(sessionId);
-      return { reason: null };
-    }
     const timer = setTimeout(() => void halt(sessionId), NEO_CLONE_LIMIT);
     current = {
       sessionId,
@@ -110,8 +106,11 @@ export function createNeoAttentionClone(deps: {
     .input(['batch'])
     .pipe(claim, 'batch', 'result:clone')
     .pipe(
-      ({ neo, sessionId }: Claim) =>
-        deps.create(neoChildSession(neo, sessionId, `${neo.title} · 分身`)),
+      async ({ neo, sessionId, batch }: Claim) => {
+        if (deps.holds.give(sessionId, batch.matters).length < batch.matters.length)
+          throw new Error('A matter was taken before the clone started');
+        return deps.create(neoChildSession(neo, sessionId, `${neo.title} · 分身`));
+      },
       'clone',
       'created'
     )
