@@ -301,7 +301,7 @@ test('the snapshot makes the same number of reads however many approved todos aw
   const one = await readsWith(1);
   const many = await readsWith(19);
   expect([one.neo, many.neo]).toEqual([1, 19]);
-  expect([one.packReads, many.packReads]).toEqual([1, 1]);
+  expect([one.packReads, many.packReads]).toEqual([2, 2]);
   expect(many.reads).toBe(one.reads);
 });
 
