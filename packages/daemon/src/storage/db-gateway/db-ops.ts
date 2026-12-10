@@ -270,6 +270,7 @@ import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
+import { githubWatchReads } from '../repositories/github-watch-inventory-worker.ts';
 import { neoPublicationPageWrites } from '../repositories/neo-publication-page-db.ts';
 import {
   pairingApproveWrite,
@@ -521,6 +522,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingStageTargetReads,
     codingLedgerPollReads,
     neoConversationPageReads,
+    githubWatchReads,
     neoPublicationPageWrites,
     pairingApproveWrite,
     pairingDenyWrite,

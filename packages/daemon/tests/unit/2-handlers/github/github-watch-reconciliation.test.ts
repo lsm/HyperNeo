@@ -32,7 +32,7 @@ describe('GitHub watch reconciliation', () => {
     db.exec(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('ask','owner','Ask','Request','open',1,1);
       INSERT INTO neo_todos (id,matter_id,position,title,done_when,check_json,state,created_at,updated_at) VALUES ('todo','ask',0,'Todo','Done','{"pack":"coding","kind":"pr","params":{}}','doing',1,1);
       INSERT INTO pack_coding_todos (todo_id,repo) VALUES ('todo','fixture/todo')`);
-    const inventory = new GitHubWatchInventory(db, subscriptions);
+    const inventory = new GitHubWatchInventory(db);
     const extension = new GitHubEventExtension(db, undefined, {
       pollIntervalMs: 0,
       sessionWatchRepos: () => inventory.list(),
@@ -73,7 +73,7 @@ describe('GitHub watch reconciliation', () => {
       db.close();
     }
   });
-  test('inventory excludes finished work, archived subscribers, wildcards and invalid repository names', () => {
+  test('inventory excludes finished work, archived subscribers, wildcards and invalid repository names', async () => {
     const db = new Database(':memory:');
     createTables(db);
     runMigrations(db, () => {});
@@ -101,15 +101,15 @@ describe('GitHub watch reconciliation', () => {
     insert.run('wildcard', 'fixture/*', '{"pack":"coding"}', 'doing');
     insert.run('invalid', 'https://github.com/fixture/repo', '{"pack":"coding"}', 'doing');
     try {
-      expect(new GitHubWatchInventory(db, subscriptions).list()).toEqual([
+      expect(await new GitHubWatchInventory(db).list()).toEqual([
         { owner: 'fixture', repo: 'fallback' },
       ]);
       db.exec("UPDATE sessions SET status='archived' WHERE id='active'");
-      expect(new GitHubWatchInventory(db, subscriptions).list()).toEqual([]);
+      expect(await new GitHubWatchInventory(db).list()).toEqual([]);
       db.exec(
         "UPDATE sessions SET status='active' WHERE id='active'; UPDATE neo_matters SET status='done'"
       );
-      expect(new GitHubWatchInventory(db, subscriptions).list()).toEqual([]);
+      expect(await new GitHubWatchInventory(db).list()).toEqual([]);
     } finally {
       db.close();
     }
@@ -133,10 +133,7 @@ describe('GitHub watch reconciliation', () => {
     } as unknown as Database;
     bindGateway(main, new DbGateway(':memory:', db));
     try {
-      const inventory = new GitHubWatchInventory(
-        main,
-        new SessionEventSubscriptionRepository(main)
-      );
+      const inventory = new GitHubWatchInventory(main);
       expect(await inventory.list()).toEqual([{ owner: 'fixture', repo: 'subscribed' }]);
       expect(await inventory.references('Fixture', 'Subscribed')).toBe(true);
       expect(await inventory.references('fixture', 'other')).toBe(false);
@@ -151,7 +148,7 @@ describe('GitHub watch reconciliation', () => {
     runMigrations(db, () => {});
     db.exec(`INSERT INTO sessions (id,title,workspace_path,status,created_at,last_active_at,config,metadata) VALUES ('owner','Owner','/tmp','active',1,1,'{}','{}');
       INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('ask','owner','Ask','Request','open',1,1)`);
-    const inventory = new GitHubWatchInventory(db, new SessionEventSubscriptionRepository(db));
+    const inventory = new GitHubWatchInventory(db);
     const extension = new GitHubEventExtension(db, undefined, {
       pollIntervalMs: 1,
       sessionWatchRepos: () => inventory.list(),

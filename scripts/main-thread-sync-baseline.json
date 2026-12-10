@@ -178,9 +178,6 @@
   "packages/daemon/src/lib/external-events/github/github-repository.ts": {
     "db": 22
   },
-  "packages/daemon/src/lib/external-events/github/github-watch-inventory.ts": {
-    "db": 2
-  },
   "packages/daemon/src/lib/external-events/session-external-event-store.ts": {
     "db": 10
   },

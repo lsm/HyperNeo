@@ -1166,7 +1166,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         readLatestPrState: (subject) => db.gateway.run(readLatestSessionPrState, subject),
         publish: (event) => sessionExternalEventService.publish(event),
       });
-    const watchInventory = new GitHubWatchInventory(db.getDatabase(), sessionEventSubscriptions);
+    const watchInventory = new GitHubWatchInventory(db.getDatabase());
     let attendPollingConcern = async (_event: NeoAttentionEvent): Promise<unknown> => undefined;
     const githubPollingEnabled = getGitHubPollingIntervalSeconds() > 0;
     await syncGitHubPollingCapability(extensionConfigStore, githubPollingEnabled);
