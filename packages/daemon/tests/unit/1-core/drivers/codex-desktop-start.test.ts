@@ -1269,6 +1269,7 @@ describe('codex-desktop start', () => {
       value: {
         place,
         execution: { directory: '/codex/worktrees/abcd1234/dolmen', machine: place.machine },
+        checkout: '/codex/worktrees/abcd1234/dolmen',
       },
     });
     expect(spawned).toEqual([
@@ -1289,10 +1290,9 @@ describe('codex-desktop start', () => {
       ['/focus/dolmen'],
       { root: '/focus', linked: false }
     );
-    expect(await instance.start?.({ ...request, inPlace: true }, user)).toMatchObject({
-      ok: true,
-      value: { place },
-    });
+    const result = await instance.start?.({ ...request, inPlace: true }, user);
+    expect(result).toMatchObject({ ok: true, value: { place } });
+    expect(result).not.toHaveProperty('value.checkout');
     expect(spawned).toEqual([]);
     expect(calls[0]).toEqual(['thread/start', { ...threadAccess, cwd: '/focus/dolmen' }]);
     expect(projectFolders).toEqual(['/focus/dolmen']);

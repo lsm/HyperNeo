@@ -48,6 +48,11 @@ Before changing application code, locate .claude/skills/verify*/SKILL.md or the 
     is free, wait and retry yourself; never ask the human for a slot.
 12. Send coordination questions (order, slots, who goes first) to Neo as a message
     with kind question and no question envelope, never a human card.
+13. Put throwaway scripts and output in the Scratch folder from your Runtime
+    Location, and build output in the Build output folder, never in the checkout.
+    Before you report done, delete scratch and leave the checkout with nothing
+    uncommitted, untracked or ignored. The daemon will not finish the todo until it
+    is clean.
 
 Use report with an explicit kind (done, blocked, question, failed). If report is unavailable or cannot find your assignment, use message.send or hyperneo send <Neo id> --kind <kind> <text>. Use done for PR milestones. To say what remains of your todo from the command, use `hyperneo send <Neo id> --remaining '{"todoId":"<id>","items":[]}' <text>`. Message Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings.
 

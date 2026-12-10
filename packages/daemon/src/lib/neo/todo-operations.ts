@@ -574,7 +574,7 @@ export const NeoTodoSchema = z.object({
   blockedReason: z.string().nullable(),
   nextAction: z.string().nullable(),
   blockedBy: z
-    .enum(['check', 'worker', 'failure', 'environment', 'stalled', 'held', 'waiting'])
+    .enum(['check', 'worker', 'failure', 'environment', 'stalled', 'worktree', 'held', 'waiting'])
     .nullable(),
   priority: TodoPriority,
   dependsOn: z.array(z.string()).nullable(),
@@ -628,6 +628,8 @@ export function requireNeoHoldCardClear(
 export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()): Gate<TodoPlan> {
   const restore = todo.state === 'removed' && !!input.target;
   if (todo.state === 'removed' && !restore) return fail('todo_removed: this todo was removed.');
+  if (restore && input.done)
+    return fail('restore_with_done: restore the todo first; it finishes after its new work.');
   if (input.done && !input.evidence)
     return fail('evidence_missing: ticking a todo needs evidence.');
   if (input.artifacts && !input.done)

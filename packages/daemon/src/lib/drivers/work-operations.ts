@@ -38,6 +38,7 @@ import {
 import type { NeoDeliveryTarget } from '../neo/driver-work.ts';
 import type { RemoteDaemons } from './find-operation.ts';
 import { stampWork } from './places.ts';
+import { readWorkerFolder, type WorkerFolder, WorkerFolderSchema } from './worker-folder-status.ts';
 import { ClaudeUsageSchema, type ClaudeUsage } from './claude-login-usage.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
@@ -133,6 +134,7 @@ export interface WorkVerbDeps {
   startedIdentity?: (
     ref: WorkRef
   ) => Promise<{ provider?: string; model?: string; effort?: string } | null>;
+  workerCheckout?: (ref: WorkRef) => Promise<string | null>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
   reusePolicy?: (
     adapter: string,
@@ -204,6 +206,7 @@ export interface WorkVerbDeps {
       todoId?: string;
       machine: string;
       folder?: string;
+      checkout?: string;
       harness: string;
       provider?: string;
       model?: string;
@@ -351,6 +354,7 @@ export const WorkStatusInputSchema = z.object({
 export const StartWorkResultSchema = workResultSchema(WorkStartedSchema);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
 export const WorkStatusResultSchema = workResultSchema(WorkDetailSchema);
+export const WorkFolderResultSchema = workResultSchema(WorkerFolderSchema);
 export const StopWorkResultSchema = workResultSchema(z.object({ stopped: z.boolean() }));
 export const RemoteControlWorkResultSchema = workResultSchema(RemoteControlWorkValueSchema);
 const RenameWorkInputSchema = z.object({
@@ -889,6 +893,7 @@ export async function startWork(
         todoId: input.todoId,
         machine: result.value.execution?.machine ?? result.value.place.machine,
         folder: result.value.execution?.directory ?? result.value.place.folder,
+        checkout: result.value.checkout,
         harness: result.value.ref.adapter,
         ...(route.identity?.configurable === false
           ? {
@@ -1745,6 +1750,30 @@ const runWorkStatus = (superpipe({})('work.status') as PipelineAPI)
   .pipe(presentWorkIdentity, 'outcome', 'outcome')
   .endAsync('outcome') as (input: StatusInput, deps: WorkVerbDeps) => Promise<StatusResult>;
 
+const runWorkFolderStatus = (superpipe({})('work.folder.status') as PipelineAPI)
+  .input(['ref', 'deps'])
+  .pipe(
+    async (ref: WorkRef, deps: WorkVerbDeps): Promise<Result<WorkerFolder>> => {
+      if (ref.daemon)
+        return forwardWork(
+          ref.daemon,
+          'work.folder.status',
+          { ref: localRef(ref) },
+          WorkFolderResultSchema,
+          deps.remote
+        );
+      try {
+        const checkout = (await deps.workerCheckout?.(ref)) ?? null;
+        return { ok: true, value: await readWorkerFolder(checkout) };
+      } catch (error) {
+        return reject('unreachable', error instanceof Error ? error.message : String(error));
+      }
+    },
+    ['ref', 'deps'],
+    'outcome'
+  )
+  .endAsync('outcome') as (ref: WorkRef, deps: WorkVerbDeps) => Promise<Result<WorkerFolder>>;
+
 type TurnsInput = z.infer<typeof WorkTurnsInputSchema>;
 type TurnsResult = z.infer<typeof WorkTurnsResultSchema>;
 
@@ -2099,6 +2128,14 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
       resultSchema: WorkStatusResultSchema,
       policy: { safetyClass: 'read' },
       execute: (input) => runWorkStatus(input, deps),
+    }),
+    defineOperation({
+      name: 'work.folder.status',
+      description: neoToolDescription('work.folder.status'),
+      inputSchema: WorkRefInputSchema,
+      resultSchema: WorkFolderResultSchema,
+      policy: { safetyClass: 'read' },
+      execute: ({ ref }) => runWorkFolderStatus(ref, deps),
     }),
     defineOperation({
       name: 'work.turns',

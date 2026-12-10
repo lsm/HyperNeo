@@ -42,14 +42,15 @@ export type NeoDoerDecision =
   | { kind: 'ask' | 'continue'; asked: { key: string; doer: string }; message: string };
 
 export function neoDoneByDoer(facts: {
-  todo: Pick<NeoTodo, 'id' | 'instruction' | 'doneWhen'>;
+  todo: Pick<NeoTodo, 'id' | 'instruction' | 'doneWhen'> & Partial<Pick<NeoTodo, 'blockedBy'>>;
   remaining: NeoRemaining | null;
   doer: WorkRef | null;
   input: { failure: string | null } | null;
   confirmed?: boolean;
 }): NeoDoerDecision {
   const { todo, remaining, doer, input } = facts;
-  if (facts.confirmed || !doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
+  const accepted = facts.confirmed || todo.blockedBy === 'worktree';
+  if (accepted || !doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
   const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
   const { asked, report } = remaining ?? {};
   const byCommand = repliesByCommand(doer.adapter);

@@ -25,6 +25,7 @@ import { planDesktopTodoTarget } from './todo-add-operation.ts';
 import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import {
+  type NeoWorkerFolder,
   readNeoTodoCompletion,
   readNeoTodoDraftCheck,
   requireNeoTodoCheckUnmet,
@@ -51,6 +52,8 @@ interface Dependencies {
   resolveTarget: NeoTodoControls['resolveTarget'];
   identity?(adapter: string, daemon?: string): Promise<AdapterIdentity | undefined>;
   desktopModels?: NeoTodoControls['desktopModels'];
+  readFolder?(todo: NeoTodo): Promise<NeoWorkerFolder | null>;
+  tellLeftovers?(todo: NeoTodo, message: string): Promise<void>;
   advance(): Promise<unknown>;
   askDoer?(todoId: string): Promise<void>;
   changed(): void;
@@ -219,11 +222,17 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       'result:outcome'
     )
     .pipe(
+      (plan: Plan) => (plan.patch.state === 'done' ? deps.readFolder?.(plan.todo) : null),
+      'outcome',
+      'folder'
+    )
+    .pipe(
       (
         input: Input,
         plan: Plan,
         completion: NeoTodoCheckResult | null,
-        registered: readonly (ArtifactRef | null)[]
+        registered: readonly (ArtifactRef | null)[],
+        folder: NeoWorkerFolder | null
       ) =>
         deps.write(neoTodoMutations, {
           input,
@@ -234,8 +243,9 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
               : undefined,
           now: Date.now(),
           registered,
+          folder,
         }),
-      ['input', 'outcome', 'completion', 'registered'],
+      ['input', 'outcome', 'completion', 'registered', 'folder'],
       'outcome'
     )
     .pipe(
@@ -262,6 +272,14 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
             },
       ['outcome', 'input'],
       'result:outcome'
+    )
+    .pipe(
+      async (receipt: Receipt) => {
+        if (receipt.leftovers) await deps.tellLeftovers?.(receipt.todo, receipt.leftovers);
+        return receipt;
+      },
+      'outcome',
+      'outcome'
     )
     .pipe(
       async (receipt: Receipt, input: Input) => {

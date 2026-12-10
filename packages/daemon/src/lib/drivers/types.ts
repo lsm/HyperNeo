@@ -265,6 +265,10 @@ export const WorkInputEvidenceSchema = z.discriminatedUnion('state', [
 ]);
 
 export const WorkStartedSchema = WorkSummarySchema.extend({
+  checkout: z
+    .string()
+    .optional()
+    .describe('The worktree or clone the daemon created for this worker.'),
   receipt: WorkInputReceiptSchema.optional(),
   startedTurnId: z.string().min(1).optional(),
   reused: z.literal(true).optional(),

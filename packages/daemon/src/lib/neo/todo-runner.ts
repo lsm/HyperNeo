@@ -54,6 +54,7 @@ import {
   isBusyWork,
   WORK_MESSAGE_MAX,
   WorkAdaptersResultSchema,
+  WorkFolderResultSchema,
 } from '../drivers/work-operations.ts';
 import { planLimitedTodo } from './todo-limit.ts';
 import type { DriverHealth } from '@hyperneo/shared/types/settings';
@@ -88,7 +89,7 @@ import type { NeoPack, NeoTodoCheckResult, NeoTodoJudgement } from './pack-contr
 import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-work.ts';
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
-import { sameNeoTodoCheck } from './todo-completion.ts';
+import { type NeoWorkerFolder, planWorktreeRecheck, sameNeoTodoCheck } from './todo-completion.ts';
 import {
   canNudgeWorker,
   decideNeoTodoNudge,
@@ -149,7 +150,8 @@ export interface NeoTodoRunnerDeps {
     todoId: string,
     message: string,
     origin: string,
-    ref?: WorkRef
+    ref?: WorkRef,
+    continuation?: boolean
   ) => Promise<string>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
   memories?: (query: string) => Promise<readonly NeoMemory[]>;
@@ -546,20 +548,48 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const compacting = new Map<string, () => void>();
   let reportCursor = 0;
   const caller = (ask: NeoAsk) => driverWorkCaller({ originSessionId: ask.sessionId });
+  const readFolder = async (todo: NeoTodo): Promise<NeoWorkerFolder | null> => {
+    const ref = sessions.readRef(todo.id);
+    const ask = store.getMatter(todo.askId);
+    if (!ref || !ask) return null;
+    const outcome = await deps.invoke(caller(ask), 'work.folder.status', { ref });
+    if (outcome.kind !== 'completed') return { state: 'unreadable', error: outcome.message };
+    const result = WorkFolderResultSchema.safeParse(outcome.value);
+    if (!result.success)
+      return { state: 'unreadable', error: 'its daemon sent an unusable reply.' };
+    return result.data.ok ? result.data.value : { state: 'unreadable', error: result.data.detail };
+  };
+  const tellLeftovers = async (after: NeoTodo, message: string) => {
+    const told = await proceed(after.id, message, false);
+    if (!('sent' in told))
+      await note(
+        'todo.blocked',
+        after,
+        after.updatedAt,
+        `Todo "${after.title}" is blocked: ${after.blockedReason}\nIts worker could not be told (${told.ok ? (told.records?.join(' ') ?? 'no delivery') : told.reason}). Continue it or give the files to someone who can settle them.`
+      );
+  };
   const recompute = (superpipe({})('neo.todo.recompute-committed') as PipelineAPI)
     .input(['todo', 'patch', 'now', 'judgement'])
     .pipe(
+      (todo: NeoTodo, patch?: NeoTodoPatch, judgement?: NeoTodoJudgement) =>
+        patch?.state === 'done' || judgement?.state === 'done' ? readFolder(todo) : null,
+      ['todo', 'patch', 'judgement'],
+      'folder'
+    )
+    .pipe(
       (
         todo: NeoTodo,
+        folder: NeoWorkerFolder | null,
         patch: NeoTodoPatch = {},
         now = Date.now(),
         judgement: NeoTodoJudgement = { state: 'no_opinion' }
       ) =>
         deps.write(neoTodoRunnerWrites, {
           method: 'recompute',
-          args: [todo.id, todo.check, patch, now, judgement],
+          args: [todo.id, todo.check, patch, now, judgement, folder, todo.updatedAt],
         }),
-      ['todo', 'patch', 'now', 'judgement'],
+      ['todo', 'folder', 'patch', 'now', 'judgement'],
       'receipt'
     )
     .pipe(
@@ -569,6 +599,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ) => {
         if (receipt.changed) deps.changed();
         if (receipt.startNext) await advance();
+        if (receipt.todo && receipt.leftovers) await tellLeftovers(receipt.todo, receipt.leftovers);
         return receipt.todo ?? todo;
       },
       ['receipt', 'todo'],
@@ -617,6 +648,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const finish = async (todo: NeoTodo, ask: NeoAsk, patch: NeoTodoPatch | null, now: number) => {
     if (!patch) return todo;
     const next = await recompute(todo, patch, now);
+    if (todo.blockedBy === 'worktree' && next.blockedBy === 'worktree') return next;
     if (next.state === 'done' || next.state === 'blocked')
       await noteState(next, isNeoCardWait(todo));
     return next;
@@ -1495,7 +1527,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       .filter((candidate) => !todo.check || candidate.id === todo.check.pack)
       .flatMap((candidate) => candidate.todos ?? []);
     const ask = store.getMatter(todo.askId);
-    if (!packs.length || !ask) return;
+    let passed = false;
+    if (!packs.length || !ask) return passed;
     for (const rule of packs) {
       const pack =
         todo.check && deps.packs().find((candidate) => candidate.id === todo.check?.pack);
@@ -1509,6 +1542,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           : null);
       const live = await store.read('getCheckable', todo.id);
       if (!live?.check || !sameNeoTodoCheck(todo, live)) continue;
+      passed ||= completion?.state === 'done';
       if (neoTodoFailed(live) && completion?.state !== 'done') continue;
       const next = completion
         ? await recompute(live, {}, now, completion)
@@ -1521,6 +1555,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await noteState(next, isNeoCardWait(live));
     }
     deps.changed();
+    return passed;
+  };
+
+  const recheckFolder = async (todoId: string, passed: boolean, now: number) => {
+    const todo = store.getTodo(todoId);
+    const ask = todo && store.getMatter(todo.askId);
+    if (!ask || todo.state !== 'blocked' || todo.blockedBy !== 'worktree' || passed) return;
+    const folder = todo.check ? await readFolder(todo) : null;
+    await finish(todo, ask, planWorktreeRecheck(todo, folder, now), now);
   };
 
   const endWait = async (id: string, todo: NeoTodo, wait: NonNullable<NeoTodo['wait']>) => {
@@ -2233,7 +2276,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     }
   };
 
-  const proceed = async (todoId: string, message: string): Promise<Continued | Rejection> => {
+  const proceed = async (
+    todoId: string,
+    message: string,
+    continuation = true
+  ): Promise<Continued | Rejection> => {
     const pending = read(todoId);
     const queueFollowUp = deps.queueFollowUp;
     const targetAdapter =
@@ -2274,7 +2321,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ).reason;
     if (queueFollowUp && !ref.daemon && ref.adapter !== 'space')
       return withGoalStepReopened(todo, async () => {
-        const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref);
+        const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref, continuation);
         return {
           ok: true as const,
           todo,
@@ -2295,6 +2342,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     });
     if (!receipt.ok) return receipt;
     const { delivered } = receipt;
+    if (!continuation)
+      return { ok: true as const, todo: store.getTodo(todo.id)!, sent: { delivered: true } };
     sessions.completeFollowUp(
       todo.id,
       { ...delivered, startedAt: delivered.startedAt ?? baseline ?? undefined },
@@ -2596,7 +2645,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     fill,
     advance,
     recompute,
-    proceed,
+    readFolder,
+    tellLeftovers,
+    proceed: (todoId: string, message: string) => proceed(todoId, message),
     stop,
     retry: (todoId: string, message?: string) => retry(todoId, false, message),
     async checkNow(
@@ -2690,9 +2741,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? whenChanged('follow', todo.id, followed, () => follow(todo, Date.now()))
           : follow(todo, Date.now())
         ).catch((error) => warn('Todo follow pending', error));
-        await check(store.getTodo(todo.id) ?? todo, Date.now()).catch((error) =>
-          warn('Todo check pending', error)
-        );
+        await check(store.getTodo(todo.id) ?? todo, Date.now())
+          .then((passed) => recheckFolder(todo.id, passed, Date.now()))
+          .catch((error) => warn('Todo check pending', error));
         await refreshWait(todo.id).catch((error) => warn('Todo wait refresh pending', error));
         await queue
           .followThrough(todo.id, Date.now())

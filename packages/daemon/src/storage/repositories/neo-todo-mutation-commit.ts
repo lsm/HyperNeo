@@ -3,7 +3,11 @@ import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoCheckResult } from '../../lib/neo/pack-contract.ts';
-import { requireNeoTodoMayFinish, sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
+import {
+  type NeoWorkerFolder,
+  requireNeoTodoMayFinish,
+  sameNeoTodoCheck,
+} from '../../lib/neo/todo-completion.ts';
 import { type ChangeRecorder, defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-repository.ts';
@@ -19,13 +23,20 @@ type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
 type Input = {
   input: Parameters<Planner['plan']>[0];
   checked?: { check: NeoTodo['check']; result: NeoTodoCheckResult | null };
+  folder?: NeoWorkerFolder | null;
   now: number;
   holdStartedAt?: number | null;
   registered?: readonly (ArtifactRef | null)[];
 };
 type Outcome =
   | { ok: false; reason: string }
-  | { ok: true; todo: NeoTodo; records?: string[]; startNext?: string | null };
+  | {
+      ok: true;
+      todo: NeoTodo;
+      records?: string[];
+      startNext?: string | null;
+      leftovers?: string;
+    };
 
 const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
   .input(['db', 'args', 'changes'])
@@ -124,8 +135,19 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       if (frozen) return { ok: false, reason: frozen };
       const committed =
         plan.todo.state === 'removed'
-          ? { todo: todos.restoreTodo(plan.todo, plan.patch, args.now), startNext: null }
-          : todos.commitState(plan.todo.id, plan.patch, args.now, { state: 'no_opinion' });
+          ? {
+              todo: todos.restoreTodo(plan.todo, plan.patch, args.now),
+              startNext: null,
+              leftovers: undefined,
+            }
+          : todos.commitState(
+              plan.todo.id,
+              plan.patch,
+              args.now,
+              { state: 'no_opinion' },
+              true,
+              args.folder
+            );
       const wait = committed.todo?.wait;
       if (wait?.probe && plan.probeTarget)
         new SessionScheduleCreator(db, changes).create(
@@ -163,6 +185,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
           committed.startNext ??
           plan.removal?.writes.find(({ patch }) => patch.state !== 'removed')?.todo.id ??
           null,
+        ...(committed.leftovers ? { leftovers: committed.leftovers } : {}),
         ...(plan.records ? { records: plan.records } : {}),
       };
     },

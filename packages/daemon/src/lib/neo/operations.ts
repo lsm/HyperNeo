@@ -1097,6 +1097,8 @@ export function createNeoOperations(
         resolveTarget: todoControls.resolveTarget,
         identity: todoControls.identity,
         desktopModels: todoControls.desktopModels,
+        readFolder: (todo) => service.todoRunner.readFolder(todo),
+        tellLeftovers: (todo, message) => service.todoRunner.tellLeftovers(todo, message),
         advance: () => service.todoRunner.advance(),
         askDoer: (todoId) =>
           service.todoRunner.checkNow([todoId], (message, error) =>
