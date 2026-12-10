@@ -368,4 +368,77 @@ describe('OutputLimiterHook', () => {
       expect(result).toEqual({});
     });
   });
+
+  describe('Read cap notice', () => {
+    async function read(
+      totalLines: number,
+      input: { offset?: number; limit?: number } = {},
+      config: Parameters<typeof createOutputLimiterPreHook>[0] = { enabled: true }
+    ): Promise<string | undefined> {
+      const base = {
+        tool_name: 'Read',
+        tool_use_id: 't1',
+        session_id: 's',
+        transcript_path: '/t',
+        cwd: '/c',
+      };
+      const asked = { file_path: '/long.log', ...input };
+      const pre = (await createOutputLimiterPreHook(config)(
+        { ...base, hook_event_name: 'PreToolUse', tool_input: asked },
+        't1',
+        { signal: mockSignal }
+      )) as { hookSpecificOutput?: { updatedInput: typeof asked } };
+      const sent = pre.hookSpecificOutput?.updatedInput ?? asked;
+      const startLine = sent.offset ?? 1;
+      const numLines = Math.min(sent.limit ?? 2000, totalLines - startLine + 1);
+      const post = (await createOutputLimiterPostHook(config)(
+        {
+          ...base,
+          hook_event_name: 'PostToolUse',
+          tool_input: sent,
+          tool_response: {
+            type: 'text',
+            file: { filePath: sent.file_path, content: 'x', numLines, startLine, totalLines },
+          },
+        },
+        't1',
+        { signal: mockSignal }
+      )) as { hookSpecificOutput?: { additionalContext?: string } };
+      return post.hookSpecificOutput?.additionalContext;
+    }
+
+    it('tells the model a long file was cut and how to read on', async () => {
+      expect(await read(11893)).toBe(
+        'HyperNeo caps each Read at 1000 lines, so this result stops at line 1000 and the file may continue (about 11893 lines in total): read on with offset 1001 and a limit of up to 1000, or use a later offset to see the end of the file.'
+      );
+    });
+
+    it('tells the model when a larger limit was lowered', async () => {
+      expect(await read(11893, { limit: 5000 })).toContain('stops at line 1000');
+    });
+
+    it('counts from the offset', async () => {
+      expect(await read(11893, { offset: 2001 })).toContain('read on with offset 3001');
+      expect(await read(11893, { offset: 11000 })).toBeUndefined();
+    });
+
+    it('names the configured cap', async () => {
+      const config = { enabled: true, read: { maxLines: 50 } };
+      expect(await read(200, {}, config)).toContain('caps each Read at 50 lines');
+    });
+
+    it('adds nothing for a file within the cap', async () => {
+      expect(await read(999)).toBeUndefined();
+      expect(await read(1000)).toBeUndefined();
+    });
+
+    it('adds nothing for a read within an explicit small limit', async () => {
+      expect(await read(11893, { limit: 50 })).toBeUndefined();
+    });
+
+    it('adds nothing when the limiter leaves Read alone', async () => {
+      expect(await read(11893, {}, { enabled: false })).toBeUndefined();
+      expect(await read(11893, {}, { enabled: true, excludeTools: ['Read'] })).toBeUndefined();
+    });
+  });
 });
