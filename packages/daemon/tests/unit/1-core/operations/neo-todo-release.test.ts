@@ -149,7 +149,7 @@ function setup() {
     }
     if (name === 'work.find') {
       searches.push(input);
-      return completed(typeof found === 'function' ? found(input) : found);
+      return completed(found);
     }
     if (name === 'work.status') onStatus();
     if (name === 'work.status')
@@ -665,12 +665,7 @@ describe('neo todo runner refresh releases finished workers', () => {
     {
       name: 'a search one app did not answer',
       found: { places: [], unreachable: [{ source: 'codex-desktop', reason: 'closed' }] },
-      searches: 3,
-    },
-    {
-      name: 'a search cut short without a next page',
-      found: { places: [], unreachable: [], more: true },
-      searches: 3,
+      searches: 1,
     },
   ])(
     'retrying an archive after $name looks for probe sessions $searches time(s)',
@@ -695,21 +690,45 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   );
 
-  test('finds a probe session on a later page of the search', async () => {
+  test('a retry that stops early keeps the remembered search', async () => {
     const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
     try {
-      const probe = { adapter: 'claude-desktop', id: 'local_probe' };
-      const folder = join(workerWorkLocations(h.folder()).scratch, 'probe');
-      const place = { machine: 'laptop', folder, name: 'probe' };
-      h.setFound(({ cursor }: { cursor?: string }) =>
-        cursor
-          ? { places: [{ place, work: [{ ref: probe, title: 'probe', place }] }], unreachable: [] }
-          : { places: [], unreachable: [], more: true, cursor: '50.0' }
-      );
       await h.finishTodo(h.add(started));
-      await h.refresh();
-      expect(h.archived).toEqual([probe, worker]);
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      for (const pass of [0, 1, 2]) {
+        clock.mockReturnValue(now + pass * 10 * 60_000);
+        h.setOnStatus(() => {
+          if (pass === 1) throw new Error('status unavailable');
+        });
+        await h.refresh();
+      }
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.searches).toHaveLength(1);
     } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('looks for probe sessions again six hours after the last search', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    const hour = 60 * 60_000;
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      const counts: number[] = [];
+      for (const at of [0, 6 * hour - 1, 6 * hour]) {
+        clock.mockReturnValue(now + at);
+        await h.refresh();
+        counts.push(h.searches.length);
+      }
+      expect(counts).toEqual([1, 1, 2]);
+    } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
