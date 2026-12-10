@@ -163,8 +163,7 @@ above, except `todo.done`, which stays dropped (a finished todo is told with its
    rounds share one lookup, so a retry from before or after the upgrade is refused the
    same way, and nothing needs migrating.
 5. **Escalate**, pure, from the told record: a P3 condition told twice and unchanged for a
-   day opens the one human card (`turn-beat.ts`). It is a system card (`overdue-card.ts`)
-   that names the step, what it is stuck on and one button.
+   day opens the one human card (`turn-beat.ts`). The card says when Neo was told.
 
 The told record is `neo_turn_told` widened from steps to any P3 condition: kind, subject
 type, subject id, `since`, times, told at. One row is one episode of one stuck condition:
