@@ -386,7 +386,7 @@ export class DatabaseCore {
     this.messageSearchMergeCancel?.();
     this.messageSearchMergeCancel = null;
     try {
-      this.db.exec('PRAGMA optimize');
+      this.db.exec('PRAGMA optimize=0x10012');
     } catch {}
     try {
       this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');

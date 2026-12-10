@@ -34,11 +34,11 @@ import {
 import { Logger } from '../logger.js';
 import { PROVIDER_MODEL_LOAD_TIMEOUT_MS } from './discovery-refresh-pipeline.js';
 import { usageWindowsFromControl } from './anthropic-usage-source.ts';
+import { runClaudeControlQuery } from './claude-control-query.ts';
 
 const logger = new Logger('anthropic-provider');
 
 const OAUTH_FLOW_TIMEOUT_MS = 5 * 60 * 1000;
-const USAGE_QUERY_TIMEOUT_MS = 20_000;
 const ACCOUNT_QUERY_TIMEOUT_MS = 5_000;
 const OAUTH_REFRESH_WINDOW_MS = 10 * 60 * 1000;
 
@@ -457,9 +457,8 @@ export class AnthropicProvider implements Provider {
     read: (
       query: ReturnType<typeof import('@anthropic-ai/claude-agent-sdk')['query']>
     ) => Promise<T>,
-    timeout = USAGE_QUERY_TIMEOUT_MS
+    timeout?: number
   ): Promise<T> {
-    const { query } = await import('@anthropic-ai/claude-agent-sdk');
     const env: Record<string, string | undefined> = { ...this.env };
     for (const [key, value] of Object.entries(this.buildSdkConfig().envVars)) {
       env[key] = value === '' ? undefined : value;
@@ -467,29 +466,15 @@ export class AnthropicProvider implements Provider {
     const cli = await awaitSDKCliPath();
     const profile = await mkdtemp(join(tmpdir(), 'hyperneo-usage-'));
     try {
-      const sdkQuery = query({
-        prompt: '',
-        options: {
-          model: 'default',
+      return await runClaudeControlQuery(
+        {
           env: { ...env, CLAUDE_CONFIG_DIR: profile },
           cwd: profile,
-          maxTurns: 0,
-          settingSources: [],
           pathToClaudeCodeExecutable: cli,
-          executable: isRunningUnderBun() ? 'bun' : undefined,
-          settings: withSdkTranscriptRetention(),
         },
-      });
-      try {
-        return await Promise.race([
-          read(sdkQuery),
-          new Promise<never>((_, reject) => {
-            setTimeout(() => reject(new Error('SDK control request timeout')), timeout).unref();
-          }),
-        ]);
-      } finally {
-        sdkQuery.close();
-      }
+        read,
+        timeout
+      );
     } finally {
       await rm(profile, { recursive: true, force: true });
     }
