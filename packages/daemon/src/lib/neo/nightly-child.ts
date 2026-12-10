@@ -4,7 +4,12 @@ import type { Database } from '../../storage/database.ts';
 import type { SessionManager } from '../session/session-manager.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { isMainNeoBinding } from './binding-roles.ts';
-import { NEO_CHILD_LIMIT, neoChildSession, sendNeoChildBrief } from './child-session.ts';
+import {
+  archiveEndedNeoChild,
+  NEO_CHILD_LIMIT,
+  neoChildSession,
+  sendNeoChildBrief,
+} from './child-session.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { NEO_NIGHTLY_PREFIX, neoCoordinatorBinding } from './session-policy.ts';
 
@@ -41,6 +46,7 @@ export function createNightlyChild(
     if (child && !sessionUnavailable(child.status)) {
       await sessions.updateSession(id, { status: 'ended' });
       void sessions.interruptInMemorySession(id).catch(failed);
+      void archiveEndedNeoChild(sessions, id).catch(failed);
     }
   };
   const launch = (superpipe({})('neo.nightly.child.start') as PipelineAPI)
@@ -132,7 +138,9 @@ export function createNightlyChild(
     },
     async recover() {
       for (const { id, status } of sessions.listSessions()) {
-        if (id.startsWith(NEO_NIGHTLY_PREFIX) && !sessionUnavailable(status)) await retire(id);
+        if (!id.startsWith(NEO_NIGHTLY_PREFIX)) continue;
+        if (status === 'ended') await archiveEndedNeoChild(sessions, id).catch(failed);
+        else await retire(id);
       }
     },
     dispose() {

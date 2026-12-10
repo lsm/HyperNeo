@@ -44,6 +44,8 @@ ALLOWLIST=(
     "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts"
     # Neo project cleanup applied on request: deletes only holders that never spoke, archives one-offs.
     "packages/daemon/src/lib/neo/project-cleanup-apply.ts"
+    # Neo's own clones and nightly reviews, archived only once they have ended.
+    "packages/daemon/src/lib/neo/child-session.ts"
     # Goal creation archives the goal session it just started when the goal fails to save.
     "packages/daemon/src/lib/rpc-handlers/family-operations/goals.ts"
 
