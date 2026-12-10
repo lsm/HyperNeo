@@ -66,7 +66,7 @@ describe('createNeoAttentionClone', () => {
   let archived: string[];
   let leftovers: Session[];
   const deps = {
-    children: (parentId: string) => (parentId === neo.id ? leftovers : []),
+    sessions: () => leftovers,
     close: async (sessionId: string) => {
       closed.push(sessionId);
     },
@@ -366,18 +366,41 @@ describe('createNeoAttentionClone', () => {
     expect(closed).toEqual([id]);
   });
 
-  test('retires a clone left over from a restart before starting a fresh one', async () => {
+  test('closes and archives every clone left over from a restart without returning its items', async () => {
     leftovers = [
       { id: 'neo:clone:old', status: 'active' },
+      { id: 'neo:clone:other-neo', status: 'paused' },
       { id: 'neo:clone:done', status: 'ended' },
-      { id: 'plain-child', status: 'active' },
+      { id: 'neo:clone:filed', status: 'archived' },
+      { id: 'neo:main', status: 'active' },
     ] as Session[];
     const clone = createNeoAttentionClone(deps);
+    await clone.recover();
+    expect(closed).toEqual(['neo:clone:old', 'neo:clone:other-neo']);
+    expect(archived).toEqual(['neo:clone:old', 'neo:clone:other-neo', 'neo:clone:done']);
+    expect(recorded).toEqual([]);
+    expect(briefs()).toEqual([]);
     await clone.start(batch);
-    expect(stopped).toEqual(['neo:clone:old']);
-    expect(closed).toEqual(['neo:clone:old']);
-    expect(archived).toEqual(['neo:clone:old']);
     expect(created).toHaveLength(1);
     expect(clone.state().running).toBe(true);
+  });
+
+  test('one leftover clone that cannot be closed does not keep the others open', async () => {
+    leftovers = [
+      { id: 'neo:clone:stuck', status: 'active' },
+      { id: 'neo:clone:old', status: 'active' },
+    ] as Session[];
+    const failures: unknown[] = [];
+    const clone = createNeoAttentionClone({
+      ...deps,
+      close: async (sessionId: string) => {
+        if (sessionId === 'neo:clone:stuck') throw new Error('close failed');
+        closed.push(sessionId);
+      },
+      failed: (error) => failures.push(error),
+    });
+    await clone.recover();
+    expect(closed).toEqual(['neo:clone:old']);
+    expect(failures).toHaveLength(1);
   });
 });

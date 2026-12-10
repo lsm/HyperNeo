@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { sessionNativeIdReads } from '../../storage/repositories/session-native-ids-worker.ts';
 import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
@@ -155,20 +156,6 @@ export function claudeTranscriptTurns(lines: readonly string[], sessionId: strin
   });
 }
 
-export function readHyperneoSdkSessions(db: BunDatabase): Set<string> {
-  try {
-    return new Set(
-      (
-        db
-          .prepare('SELECT sdk_session_id AS id FROM sessions WHERE sdk_session_id IS NOT NULL')
-          .all() as Array<{ id: string }>
-      ).map((row) => row.id)
-    );
-  } catch {
-    return new Set();
-  }
-}
-
 export function claudeFeedSource(hyperneo: ReadonlySet<string>): FeedSource<FeedFileMeta> {
   return {
     kind: 'claude',
@@ -198,7 +185,7 @@ export async function scheduleClaudeFeed(queue: JobQueueRepository): Promise<voi
 export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
   .input(['queue', 'db', 'root', 'now', 'own'])
   .pipe(scheduleClaudeFeed, 'queue')
-  .pipe(readHyperneoSdkSessions, 'db', 'hyperneo')
+  .pipe((db: BunDatabase) => gatewayFor(db).call(sessionNativeIdReads, 'claude'), 'db', 'hyperneo')
   .pipe(
     (db: BunDatabase, hyperneo: ReadonlySet<string>) =>
       runLagPhase('feed:claude:purge', () =>

@@ -35,11 +35,11 @@ EVIDENCE=/absolute/fresh/evidence-directory
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
   .claude/skills/verify/todo-release-pending.ts verify && \
 count=$(grep -c 'worker archive pending' "$EVIDENCE/proof.log") && \
-printf 'pending warning count: %s\n' "$count" && test "$count" -eq 2
+printf 'pending warning count: %s\n' "$count" && test "$count" -eq 4
 ```
 
 The helper advances a synthetic clock through repeated daemon refreshes and
-checks that two finished todos on a worker whose worktree a running process holds
+checks that four finished todos on a worker whose worktree a running process holds
 produce one Neo mailbox event after 24 hours,
 with the todo, worker and reason. It also checks that a daemon-started worker
 stays active without a release fact while a follow-up is live, and is archived
@@ -48,5 +48,6 @@ The log must have one warning per todo for that pending reason across sweeps.
 It then leaves an uncommitted draft in the worktree, stops the process, moves
 the clock past the 7-day release window and checks that the still-pending worker
 is released, the draft is still there, and Neo gets exactly one message naming
-the folder and its uncommitted changes. It also injects a synthetic database write
+the folder and its uncommitted changes. All four todos of that worker must be released, so
+the daemon stops archiving it. It also injects a synthetic database write
 failure and checks that the next worker is settled in the same refresh.

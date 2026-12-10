@@ -41,7 +41,7 @@ export interface CopilotDiscoveryDeps {
   machine: string;
   now: () => number;
   listSessions: () => Promise<readonly CopilotSession[]>;
-  ownSessions: () => Pick<ReadonlySet<string>, 'has'>;
+  ownSessions: () => Promise<Pick<ReadonlySet<string>, 'has'>>;
   projectFolder: (folder: string) => string | Promise<string>;
   link?: (session: CopilotSession) => string;
 }
@@ -177,10 +177,8 @@ function copilotStatus(session: CopilotSession, now: number): WorkStatus {
 }
 
 export async function loadCopilotSessions(deps: CopilotDiscoveryDeps) {
-  const own = deps.ownSessions();
-  return (await deps.listSessions()).filter(
-    (session) => !own.has(session.sessionId) && !isTempCwd(session.cwd)
-  );
+  const [own, sessions] = await Promise.all([deps.ownSessions(), deps.listSessions()]);
+  return sessions.filter((session) => !own.has(session.sessionId) && !isTempCwd(session.cwd));
 }
 
 async function resolveCopilotFolders(

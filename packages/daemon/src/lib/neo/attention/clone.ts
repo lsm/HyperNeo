@@ -28,7 +28,7 @@ export function createNeoAttentionClone(deps: {
   failed(error: unknown): void;
   record(done: NeoCloneRecord): Promise<void>;
   succeeded(sessionId: string): boolean;
-  children(parentId: string): Session[];
+  sessions(): Session[];
   close(sessionId: string): Promise<void>;
   archive(sessionId: string): Promise<void>;
   jobQueue(): JobQueueRepository;
@@ -56,10 +56,6 @@ export function createNeoAttentionClone(deps: {
     if (current === running) current = undefined;
     return recorded;
   };
-  const retire = async (sessionId: string) => {
-    await deps.stop(sessionId).catch(deps.failed);
-    await deps.close(sessionId).catch(deps.failed);
-  };
   const finish = async (sessionId: string) => {
     const running = end(sessionId);
     if (!running) return;
@@ -69,7 +65,8 @@ export function createNeoAttentionClone(deps: {
   const halt = async (sessionId: string) => {
     const running = end(sessionId);
     if (!running) return;
-    await retire(sessionId);
+    await deps.stop(sessionId).catch(deps.failed);
+    await deps.close(sessionId).catch(deps.failed);
     const recorded = await release(running);
     const returned = await succeeds(
       send(
@@ -102,28 +99,9 @@ export function createNeoAttentionClone(deps: {
     .input(['batch'])
     .pipe(claim, 'batch', 'result:clone')
     .pipe(
-      async ({ neo, sessionId }: Claim) => {
-        const left = deps
-          .children(neo.id)
-          .filter(
-            (child) =>
-              child.id !== sessionId &&
-              child.id.startsWith(NEO_CLONE_PREFIX) &&
-              child.status !== 'ended'
-          );
-        for (const child of left) {
-          await retire(child.id);
-          await succeeds(deps.archive(child.id));
-        }
-        return null;
-      },
-      'clone',
-      'retired'
-    )
-    .pipe(
       ({ neo, sessionId }: Claim) =>
         deps.create(neoChildSession(neo, sessionId, `${neo.title} · 分身`)),
-      ['clone', 'retired'],
+      'clone',
       'created'
     )
     .pipe(
@@ -157,6 +135,13 @@ export function createNeoAttentionClone(deps: {
       if (status === 'processing') current.working = true;
       else if (current.working && (status === 'idle' || status === 'interrupted'))
         void (status === 'idle' && deps.succeeded(sessionId) ? finish : halt)(sessionId);
+    },
+    async recover() {
+      for (const { id, status } of deps.sessions()) {
+        if (!id.startsWith(NEO_CLONE_PREFIX) || status === 'archived') continue;
+        if (status !== 'ended') await deps.close(id).catch(deps.failed);
+        await succeeds(deps.archive(id));
+      }
     },
     async dispose() {
       if (current) await halt(current.sessionId);

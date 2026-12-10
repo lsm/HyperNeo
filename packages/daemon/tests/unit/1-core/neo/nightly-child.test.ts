@@ -86,21 +86,21 @@ describe('createNightlyChild', () => {
     }
   );
 
-  test('startup archives ended clones and reviews, and nothing else', async () => {
+  test('startup archives leftover reviews and nothing else', async () => {
     const kept: Record<string, SessionStatus> = {
-      'neo:clone:running': 'active',
+      'neo:clone:other': 'ended',
       'neo:project': 'ended',
       'ended-goal': 'ended',
       'worker-neo:clone:named': 'ended',
       worker: 'active',
     };
     for (const [id, state] of Object.entries(kept)) add(id, state);
-    for (const id of ['neo:clone:left', 'neo:nightly:left']) add(id, 'ended');
+    add('neo:nightly:left', 'ended');
     add('neo:nightly:orphan', 'active');
 
     await createNightlyChild(...deps).recover();
 
-    for (const id of ['neo:clone:left', 'neo:nightly:left', 'neo:nightly:orphan'])
+    for (const id of ['neo:nightly:left', 'neo:nightly:orphan'])
       await vi.waitFor(() => expect(status(id)).toBe('archived'));
     expect(Object.fromEntries(Object.keys(kept).map((id) => [id, status(id)]))).toEqual(kept);
     expect(status(root)).toBe('active');

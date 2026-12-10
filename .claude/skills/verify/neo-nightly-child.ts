@@ -163,7 +163,6 @@ try {
     processingState: { status: 'processing' },
   });
   const kept = {
-    'neo:clone:running': 'active',
     'synthetic-goal': 'ended',
     'synthetic-worker': 'ended',
   } as const;
@@ -175,7 +174,7 @@ try {
       ...(sessionId.startsWith('neo:') ? { parentSessionId: root } : {}),
       config: { provider: 'anthropic', model: 'sonnet' },
     });
-    if (sessionId !== 'neo:clone:running') await manager.updateSession(sessionId, { status: 'ended' });
+    await manager.updateSession(sessionId, { status: 'ended' });
   }
   await app.db.saveSDKMessage(left[0], {
     type: 'result', subtype: 'success', is_error: false, uuid: crypto.randomUUID(),

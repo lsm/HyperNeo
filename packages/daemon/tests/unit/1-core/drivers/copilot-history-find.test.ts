@@ -62,7 +62,7 @@ function setup(projectFolder?: string) {
         throw new Error('Synthetic discovery listing failure');
       return external;
     },
-    ownSessions: () => new Set(),
+    ownSessions: async () => new Set(),
     projectFolder: () => projectFolder ?? run,
   });
   const deps = {

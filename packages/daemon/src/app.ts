@@ -244,6 +244,7 @@ import {
   type ProcessSnapshot,
 } from './lib/process-watchdog.ts';
 import { sweepOrphanedAgentChildren } from './lib/agent/orphan-child-sweep.ts';
+import { sessionUnavailable } from './lib/session-resolution/session-lookup.ts';
 import { AgentChildProcessRepository } from './storage/repositories/agent-child-process-repository.ts';
 import { remoteDaemons } from './lib/remote-daemons/registry.ts';
 import { RemoteDaemonSecretRepository } from './storage/repositories/remote-daemon-secret-repository.ts';
@@ -1094,6 +1095,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       await db.gateway.call(desktopContextHandoffReads, 'listPending')
     );
     const restartRecoveryDeps: RestartRecoveryDeps = {
+      isClosed: (sessionId) => sessionUnavailable(db.getSession(sessionId)?.status ?? 'ended'),
       readEvidence: async (sessionId) => {
         if (desktopHandoffs.has(sessionId) || usesOxap(sessionId)) return null;
         await db.waitForSdkMessageColumns(sessionId);

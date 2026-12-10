@@ -138,8 +138,9 @@ export function createNightlyChild(
     },
     async recover() {
       for (const { id, status } of sessions.listSessions()) {
+        if (!id.startsWith(NEO_NIGHTLY_PREFIX)) continue;
         if (status === 'ended') await archiveEndedNeoChild(sessions, id).catch(failed);
-        else if (id.startsWith(NEO_NIGHTLY_PREFIX)) await retire(id);
+        else await retire(id);
       }
     },
     dispose() {

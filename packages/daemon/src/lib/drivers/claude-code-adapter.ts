@@ -56,7 +56,7 @@ export interface ClaudeCodeAdapterDeps {
   spawn?: SpawnFn;
   searchChats: (text: string) => Promise<readonly WorkChatMatch[]>;
   desktopSessions: () => Promise<ReadonlySet<string>>;
-  ownedSessions?: () => ReadonlySet<string>;
+  ownedSessions?: () => Promise<ReadonlySet<string>>;
   sessionInfo?: (sessionId: string, dir: string) => Promise<SDKSessionInfo | undefined>;
   unarchiveSession?: (sessionId: string, dir: string) => Promise<void>;
 }
