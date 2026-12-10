@@ -19,6 +19,14 @@ type NudgeFacts = NudgeWorker & {
   verb: string | undefined;
   prior: FollowThroughIncident | null;
   cards: readonly Pick<NeoQuestion, 'state' | 'todos'>[];
+  lastDeliveryAt: number | null;
+};
+
+type NudgeLive = {
+  status: WorkStatus;
+  lastActivityAt: number;
+  lastReplyAt?: number;
+  lastInputAt?: number | null;
 };
 
 export function canNudgeWorker({ todo, ask, ref }: NudgeWorker): boolean {
@@ -37,23 +45,40 @@ export function mayContinueCutTurn(
   );
 }
 
-export function decideNeoTodoNudge(
-  facts: NudgeFacts,
-  live: { status: WorkStatus; lastActivityAt: number; lastReplyAt?: number },
-  now: number,
-  move: boolean
-) {
-  const { todo, ask, verb, cards, prior } = facts;
+function mayNudge(facts: NudgeFacts, live: NudgeLive): boolean {
+  return (
+    canNudgeWorker(facts) &&
+    live.status !== 'queued' &&
+    live.status !== 'needs_you' &&
+    !neoTodoCovered(facts.todo, facts.cards)
+  );
+}
+
+function blockerHoldsNudge(
+  { prior, lastDeliveryAt }: Pick<NudgeFacts, 'prior' | 'lastDeliveryAt'>,
+  live: NudgeLive
+): boolean {
   const blocker = prior?.blockerReport;
-  if (
-    !canNudgeWorker(facts) ||
-    live.status === 'queued' ||
-    live.status === 'needs_you' ||
-    (blocker?.triagedAt !== undefined && blocker.at >= live.lastActivityAt) ||
-    neoTodoCovered(todo, cards)
-  )
-    return null;
-  const since = Math.max(todo.startedAt ?? todo.createdAt, live.lastReplyAt ?? live.lastActivityAt);
+  return (
+    blocker?.triagedAt !== undefined &&
+    blocker.at >= Math.max(live.lastActivityAt, lastDeliveryAt ?? 0, live.lastInputAt ?? 0)
+  );
+}
+
+export function needsTranscriptInput(facts: NudgeFacts, live: NudgeLive): boolean {
+  return mayNudge(facts, live) && blockerHoldsNudge(facts, live);
+}
+
+export function decideNeoTodoNudge(facts: NudgeFacts, live: NudgeLive, now: number, move: boolean) {
+  const { todo, ask, verb, prior, lastDeliveryAt } = facts;
+  if (!mayNudge(facts, live) || blockerHoldsNudge(facts, live)) return null;
+  const blocker = prior?.blockerReport;
+  const resumedAt = Math.max(lastDeliveryAt ?? 0, live.lastInputAt ?? 0);
+  const since = Math.max(
+    todo.startedAt ?? todo.createdAt,
+    live.lastReplyAt ?? live.lastActivityAt,
+    blocker?.triagedAt !== undefined && resumedAt > blocker.at ? resumedAt : 0
+  );
   const follow = {
     remind: !ask.originMessageId?.startsWith('neo-track:'),
     redispatch: !!todo.instruction && verb === 'start',

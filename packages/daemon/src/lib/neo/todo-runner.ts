@@ -89,7 +89,13 @@ import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-w
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
 import { sameNeoTodoCheck } from './todo-completion.ts';
-import { canNudgeWorker, decideNeoTodoNudge, mayContinueCutTurn, planNudge } from './nudge.ts';
+import {
+  canNudgeWorker,
+  decideNeoTodoNudge,
+  mayContinueCutTurn,
+  needsTranscriptInput,
+  planNudge,
+} from './nudge.ts';
 import {
   isNeoTodoWorkerWait,
   neoReservedWorkerWait,
@@ -1989,10 +1995,23 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'facts'
     )
     .pipe(
+      async (
+        { ask, ref }: NudgeContext,
+        facts: NudgeFacts | null,
+        live: ReturnType<typeof readDriverLive>
+      ) =>
+        facts && live && needsTranscriptInput(facts, live)
+          ? readDriverLastInputAt(await deps.invoke(caller(ask), 'work.status', { ref }))
+          : null,
+      ['admission', 'facts', 'live'],
+      'lastInputAt'
+    )
+    .pipe(
       (
         context: NudgeContext,
         facts: NudgeFacts | null,
         live: ReturnType<typeof readDriverLive>,
+        lastInputAt: number | null,
         now: number,
         move: boolean
       ) => {
@@ -2001,10 +2020,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           live &&
           facts.todo.updatedAt === context.todo.updatedAt &&
           JSON.stringify(facts.ref) === JSON.stringify(context.ref) &&
-          decideNeoTodoNudge(facts, live, now, move);
+          decideNeoTodoNudge(facts, { ...live, lastInputAt }, now, move);
         return decision ? { value: decision } : { reason: null };
       },
-      ['admission', 'facts', 'live', 'now', 'move'],
+      ['admission', 'facts', 'live', 'lastInputAt', 'now', 'move'],
       'result:admission'
     )
     .pipe(

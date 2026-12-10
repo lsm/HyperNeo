@@ -140,6 +140,14 @@ export class WorkDeliveryInputRepository {
     return (this.db.prepare(sql).all(...params) as (InputRow & { seq: number })[]).map(readInput);
   }
 
+  lastDeliveredAt(todoId: string): number | null {
+    const row = this.db
+      .prepare(`SELECT max(accepted_at) AS at FROM work_delivery_inputs
+        WHERE todo_id = ? AND json_extract(outcome, '$.ref.id') IS NOT NULL`)
+      .get(todoId) as { at: number | null };
+    return row.at;
+  }
+
   queuedFor(todoId: string, messages: readonly string[], ref: WorkRef) {
     return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, messages, ref });
   }

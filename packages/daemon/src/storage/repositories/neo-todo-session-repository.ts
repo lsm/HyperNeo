@@ -357,6 +357,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           ...context,
           cards: new NeoAskTodoRepository(this.db).todoCards(context.todo),
           prior: this.readNudge(todoId),
+          lastDeliveryAt: this.inputs.lastDeliveredAt(todoId),
         }
       : null;
   }
