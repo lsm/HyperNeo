@@ -71,6 +71,12 @@ interface CustomEndpointBridge {
   setSessionThinkingConfig?(sessionId: string, thinking: SessionThinking): void;
 }
 
+interface CustomEndpointBridgeEntry {
+  modelId: string;
+  ready: Promise<void>;
+  bridge?: CustomEndpointBridge;
+}
+
 export interface CustomEndpointProviderOptions {
   bridgeFetchImpl?: typeof fetch;
   bridgeFactories?: {
@@ -136,8 +142,7 @@ export class CustomEndpointProvider implements Provider {
   readonly id: string;
   private config: CustomEndpointConfig;
   private readonly options: CustomEndpointProviderOptions;
-  private bridges = new Map<string, CustomEndpointBridge>();
-  private bridgePromises = new Map<string, Promise<CustomEndpointBridge>>();
+  private bridges = new Map<string, CustomEndpointBridgeEntry>();
   private shutdownStarted = false;
 
   constructor(config: CustomEndpointConfig, options: CustomEndpointProviderOptions = {}) {
@@ -162,6 +167,12 @@ export class CustomEndpointProvider implements Provider {
   reconfigure(config: CustomEndpointConfig): void {
     validateConfig(config);
     this.config = config;
+    const modelIds = new Set(config.models.map((model) => model.id));
+    for (const [key, entry] of this.bridges) {
+      if (modelIds.has(entry.modelId)) continue;
+      this.bridges.delete(key);
+      entry.bridge?.stop();
+    }
   }
 
   private aggregateCapabilities(models: CustomEndpointModel[]): ProviderCapabilities {
@@ -277,7 +288,7 @@ export class CustomEndpointProvider implements Provider {
       key,
       params: { model, caps },
     } = this.bridgeParamsFor(modelId, sessionConfig);
-    const bridge = this.bridges.get(key);
+    const bridge = this.bridges.get(key)?.bridge;
     if (!bridge) {
       throw new Error(
         `CustomEndpointProvider[${this.config.id}]: bridge not started. ` +
@@ -341,10 +352,8 @@ export class CustomEndpointProvider implements Provider {
         : level === 'off' && this.type === 'anthropic-messages'
           ? { type: 'disabled' as const }
           : undefined;
-    for (const bridge of this.bridges.values()) {
-      if (bridge.setSessionThinkingConfig) {
-        bridge.setSessionThinkingConfig(sessionId, thinking);
-      }
+    for (const { bridge } of this.bridges.values()) {
+      bridge?.setSessionThinkingConfig?.(sessionId, thinking);
     }
   }
 
@@ -357,8 +366,7 @@ export class CustomEndpointProvider implements Provider {
 
   async shutdown(): Promise<void> {
     this.shutdownStarted = true;
-    this.bridgePromises.clear();
-    for (const bridge of this.bridges.values()) bridge.stop();
+    for (const { bridge } of this.bridges.values()) bridge?.stop();
     this.bridges.clear();
   }
 
@@ -406,37 +414,23 @@ export class CustomEndpointProvider implements Provider {
   }
 
   async ensureBridgeStarted(modelId: string, sessionConfig?: ProviderSessionConfig): Promise<void> {
+    if (this.shutdownStarted) return;
     const { key, params } = this.bridgeParamsFor(modelId, sessionConfig);
-    await this.getOrCreateBridge(key, params.model.id, sessionConfig);
-  }
-
-  private async getOrCreateBridge(
-    key: string,
-    modelId: string,
-    sessionConfig?: ProviderSessionConfig
-  ): Promise<CustomEndpointBridge> {
     const existing = this.bridges.get(key);
-    if (existing) return existing;
-    const pending = this.bridgePromises.get(key);
-    if (pending) return pending;
-    const created = this.startBridge(modelId, sessionConfig);
-    const ready = Promise.resolve(created).then(
+    if (existing) return existing.ready;
+    const selectedModelId = params.model.id;
+    const ready = this.startBridge(selectedModelId, sessionConfig).then(
       (bridge) => {
-        if (this.shutdownStarted) {
-          bridge.stop();
-          this.bridgePromises.delete(key);
-          return bridge;
-        }
-        this.bridges.set(key, bridge);
-        this.bridgePromises.delete(key);
-        return bridge;
+        if (this.bridges.get(key) === entry) entry.bridge = bridge;
+        else bridge.stop();
       },
       (error) => {
-        this.bridgePromises.delete(key);
+        if (this.bridges.get(key) === entry) this.bridges.delete(key);
         throw error;
       }
     );
-    this.bridgePromises.set(key, ready);
+    const entry: CustomEndpointBridgeEntry = { modelId: selectedModelId, ready };
+    this.bridges.set(key, entry);
     return ready;
   }
 
