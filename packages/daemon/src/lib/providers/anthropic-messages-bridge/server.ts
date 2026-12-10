@@ -133,7 +133,8 @@ function enforceThinking(
 }
 
 export async function createAnthropicMessagesBridgeServer(
-  config: AnthropicMessagesBridgeConfig
+  config: AnthropicMessagesBridgeConfig,
+  listen = createHttpWsServer
 ): Promise<AnthropicMessagesBridgeServer> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const messagesUrl = buildUpstreamUrl(config.baseUrl, '/v1/messages', [
@@ -145,7 +146,7 @@ export async function createAnthropicMessagesBridgeServer(
 
   const sessionThinking = new Map<string, SessionThinkingConfig>();
 
-  const server = await createHttpWsServer({
+  const server = await listen({
     hostname: '127.0.0.1',
     port: 0,
     idleTimeoutSeconds: 0,

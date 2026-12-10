@@ -1,9 +1,13 @@
 import type { ProviderRecord, CustomEndpointConfig } from '@hyperneo/shared';
 import type { CuratedModel, ProviderCredentials } from '@hyperneo/shared/provider';
 import { getProviderRegistry } from './registry.js';
-import { initializeProviders, registerBuiltInProvider } from './factory.js';
+import {
+  initializeProviders,
+  registerBuiltInProvider,
+  syncCustomEndpointProvider,
+} from './factory.js';
 import { bumpProviderCatalogEpoch } from '../model-service.js';
-import { CustomEndpointProvider, customProviderIdFor } from './custom-endpoint-provider.js';
+import { customProviderIdFor } from './custom-endpoint-provider.js';
 import { Logger } from '../logger.js';
 import type { ProviderCredentialManager } from '../credentials/provider-credential-manager.js';
 import { resolveKimiRegion } from './kimi-provider.js';
@@ -113,22 +117,8 @@ export async function syncProviderToRegistry(
 
     const providerId = customProviderIdFor(config.id);
 
-    const existing = registry.get(providerId);
-    if (existing?.shutdown) {
-      try {
-        await existing.shutdown();
-      } catch (err) {
-        logger.warn(`Failed to shut down custom endpoint provider ${providerId}:`, err);
-      }
-    }
-    if (existing) {
-      registry.unregister(providerId);
-    }
-
     try {
-      const provider = new CustomEndpointProvider(config);
-      registry.register(provider);
-      provider.prewarmBridges();
+      await syncCustomEndpointProvider(registry, config);
       logger.info(`Registered custom endpoint provider ${providerId}`);
     } catch (err) {
       logger.warn(`Failed to register custom endpoint provider ${providerId}:`, err);

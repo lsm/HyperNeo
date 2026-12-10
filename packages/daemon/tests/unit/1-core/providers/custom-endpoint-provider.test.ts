@@ -490,6 +490,22 @@ describe('CustomEndpointProvider', () => {
     expect(fake.stoppedPorts).toHaveLength(2);
   });
 
+  it('stops a bridge if its model is removed while it starts', async () => {
+    const stoppedPorts: number[] = [];
+    let resolveFactory: (bridge: OpenAIChatBridgeServer) => void = () => {};
+    const provider = new CustomEndpointProvider(baseConfig, {
+      bridgeFactory: () =>
+        new Promise((resolve) => {
+          resolveFactory = resolve;
+        }),
+    });
+    const pending = provider.ensureBridgeStarted('qwen2.5-7b');
+    provider.reconfigure({ ...baseConfig, models: [{ id: 'replacement' }] });
+    resolveFactory({ port: 49999, stop: () => stoppedPorts.push(49999) });
+    await pending;
+    expect(stoppedPorts).toEqual([49999]);
+  });
+
   it('stops a bridge that finishes starting after shutdown', async () => {
     const stoppedPorts: number[] = [];
     let resolveFactory: (bridge: OpenAIChatBridgeServer) => void = () => {};
