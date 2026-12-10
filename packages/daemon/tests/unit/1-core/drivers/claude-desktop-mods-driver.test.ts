@@ -111,6 +111,7 @@ describe('Claude Desktop mods driver wiring', () => {
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: dir,
+      helperDir: join(dir, 'claude-desktop-helper'),
       gitCheckout: async () => null,
       newId: () => 'unused',
       sleep: async () => {},

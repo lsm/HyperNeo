@@ -192,6 +192,7 @@ describe('claude-desktop start', () => {
         effects.push('makeFolder');
       },
       homeDir: '/Users/test',
+      helperDir: '/Users/test/helper',
       gitCheckout: async () => {
         effects.push('gitCheckout');
         return options.checkout ?? null;

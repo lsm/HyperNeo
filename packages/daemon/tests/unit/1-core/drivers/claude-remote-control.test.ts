@@ -7,6 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
@@ -41,6 +42,14 @@ function record(id: string, fields: Record<string, unknown> = {}) {
     ...fields,
   };
 }
+
+const HELPER_TOOLS = [
+  'archive_session',
+  'get_session',
+  'send_message',
+  'set_remote_control',
+  'unarchive_session',
+].map((name) => `mcp__ccd_session_mgmt__${name}`);
 
 const target = { sessionId: 'local_t1', title: 'Fix the parser' };
 const idleDeps = {
@@ -134,6 +143,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: '/Users/test',
+      helperDir: join(dir, 'helper'),
       gitCheckout: async () => null,
       newId: () => 'new-rc',
       sleep: async (ms) => {
@@ -628,6 +638,94 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     await openCurrentDesktopHelper(deps());
     const prepare = spawned[0].args;
     expect(prepare[prepare.indexOf('--permission-mode') + 1]).toBe('auto');
+  });
+
+  test('a fresh helper gets its own folder with the allow rules before it starts', async () => {
+    const base = deps();
+    const allowed: unknown[] = [];
+    await openCurrentDesktopHelper({
+      ...base,
+      spawn: (args, options) => {
+        if (args.includes('--session-id'))
+          allowed.push(
+            JSON.parse(readFileSync(join(options!.cwd!, '.claude/settings.local.json'), 'utf8'))
+              .permissions.allow
+          );
+        return base.spawn(args, options);
+      },
+    });
+    expect(spawned[0].cwd).toBe(join(dir, 'helper'));
+    expect(allowed).toEqual([[...HELPER_TOOLS]]);
+  });
+
+  test('reusing a live helper restores a missing rule', async () => {
+    helperTranscript();
+    const shared = deps();
+    const rules = join(dir, 'helper/.claude/settings.local.json');
+    await openCurrentDesktopHelper(shared);
+    writeFileSync(rules, JSON.stringify({ permissions: { allow: HELPER_TOOLS.slice(1) } }));
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: 'local_rc' } },
+    });
+    expect(JSON.parse(readFileSync(rules, 'utf8')).permissions.allow.sort()).toEqual(
+      [...HELPER_TOOLS].sort()
+    );
+    expect(spawned).toEqual([]);
+  });
+
+  test('reports a rule it may not override once and still opens the helper', async () => {
+    helperTranscript();
+    mkdirSync(join(dir, 'helper/.claude'), { recursive: true });
+    writeFileSync(
+      join(dir, 'helper/.claude/settings.local.json'),
+      JSON.stringify({ permissions: { deny: ['mcp__ccd_session_mgmt__archive_session'] } })
+    );
+    const reports: string[] = [];
+    const shared = {
+      ...deps(),
+      helperBlocked: async (_id: string, detail: string) => {
+        reports.push(detail);
+      },
+    };
+    for (let i = 0; i < 2; i++)
+      expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+        value: { record: { sessionId: 'local_rc' } },
+      });
+    expect(reports).toEqual([
+      expect.stringContaining('deny rule for mcp__ccd_session_mgmt__archive_session'),
+    ]);
+  });
+
+  test('replaces a helper made before it had its own folder and archives it', async () => {
+    const version = createHash('sha256')
+      .update(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF)
+      .digest('hex')
+      .slice(0, 12);
+    const title = `desktop-helper-${version}-cli-old`;
+    write(record('old', { title, cwd: '/Users/test' }));
+    live = [{ sessionId: 'cli-old', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
+    expect(await openCurrentDesktopHelper(deps())).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
+    });
+    expect(relayed()).toContain('Please archive the Claude Code session local_old');
+  });
+
+  test('a helper stopped on a prompt is reported with the tool it waits on', async () => {
+    const transcript = helperTranscript();
+    const name = 'mcp__ccd_session_mgmt__archive_session';
+    const call = { content: [{ type: 'tool_use', id: 'call', name }] };
+    writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: call })}\n`);
+    Object.assign(live[0], { status: 'waiting', waitingFor: 'permission prompt' });
+    const reports: string[] = [];
+    const result = await openCurrentDesktopHelper({
+      ...deps(),
+      helperBlocked: async (_id, detail) => {
+        reports.push(detail);
+      },
+    });
+    const detail = expect.stringContaining(`waiting for permission prompt (${name})`);
+    expect(result).toMatchObject({ reason: { reason: 'not_delivered', detail } });
+    expect(reports).toEqual([detail]);
   });
 
   test('a stopped helper is reopened by id instead of preparing a second helper', async () => {

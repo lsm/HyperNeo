@@ -83,6 +83,7 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: dir,
+      helperDir: join(dir, 'claude-desktop-helper'),
       gitCheckout: async () => null,
       newId: () => 'unused',
       sleep: async () => {},

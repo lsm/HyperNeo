@@ -44,6 +44,7 @@ test.each([
       sessionsDir,
       projectsDir: join(run, 'projects'),
       homeDir: run,
+      helperDir: join(run, 'claude-desktop-helper'),
       machine: 'test',
       liveSessions: async () => [
         {
