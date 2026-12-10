@@ -23,3 +23,7 @@ only its corresponding server with the right key. Keep
 Use `--remove-model` in a separate run to replace the only configured model.
 Require the old listener to refuse connections and a new session on the
 replacement model to receive its reply.
+
+Use `--fail-refresh` to fail the first Anthropic bridge refresh after saving.
+The listener must surface that failure and deliver the next model request
+using the edited address and key in the same session.

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spyOn } from 'bun:test';
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import * as anthropicBridge from '../../../packages/daemon/src/lib/providers/anthropic-messages-bridge/server.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 
@@ -18,8 +20,10 @@ mkdirSync(join(run, 'evidence'));
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 
 type Turn = 'before' | 'after';
+const failRefresh = process.argv.includes('--fail-refresh');
 const removeModel = process.argv.includes('--remove-model');
 const type = process.argv.includes('--ollama') ? 'ollama-native' : 'anthropic-messages';
+assert(!failRefresh || (type === 'anthropic-messages' && !removeModel));
 const calls: { server: Turn; turn: Turn; correctKey: boolean }[] = [];
 const markers = { before: 'initial model turn', after: 'follow-up model turn' };
 const syntheticKey = (turn: Turn) => 'synthetic-loopback-' + turn;
@@ -139,6 +143,23 @@ try {
     evidence.oldBridgeReachable = response !== null;
     await response?.body?.cancel();
     assert.equal(evidence.oldBridgeReachable, false, 'Removed model still has a listening bridge');
+  }
+  if (failRefresh) {
+    let injectedFailures = 0;
+    const refresh = spyOn(anthropicBridge, 'createAnthropicMessagesBridgeServer')
+      .mockImplementationOnce(async () => {
+        injectedFailures++;
+        throw new Error('Synthetic transient bridge refresh failure');
+      });
+    try {
+      const response = await fetch(health).catch(() => null);
+      assert(!response?.ok, 'The refresh must surface the injected failure');
+      await response?.body?.cancel();
+    } finally {
+      refresh.mockRestore();
+    }
+    evidence.injectedRefreshFailures = injectedFailures;
+    assert.equal(injectedFailures, 1);
   }
   const followUp = removeModel ? await openSession(model) : { sessionId };
   await send(followUp.sessionId, 'after');

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { resetProviderRegistry, getProviderRegistry } from '../../../../src/lib/providers/registry';
 import {
   resetProviderFactory,
@@ -7,6 +7,7 @@ import {
 import { CustomEndpointProvider } from '../../../../src/lib/providers/custom-endpoint-provider';
 import { getProviderCatalogEpoch } from '../../../../src/lib/model-service';
 import type { CustomEndpointConfig } from '@hyperneo/shared';
+import * as anthropicBridge from '../../../../src/lib/providers/anthropic-messages-bridge/server';
 import { createHttpWsServer } from '../../../../src/lib/runtime-server';
 
 const baseConfig: CustomEndpointConfig = {
@@ -36,86 +37,108 @@ describe('syncCustomEndpointProviders - diff skip', () => {
   });
 
   it.each([
-    ['anthropic-messages', 'anthropic-messages'],
-    ['ollama-native', 'ollama-native'],
-    ['anthropic-messages', 'ollama-native'],
-    ['ollama-native', 'anthropic-messages'],
-  ] as const)('refreshes an existing SDK route from %s to %s', async (beforeType, afterType) => {
-    const serve = (label: string, type: typeof beforeType) =>
-      createHttpWsServer({
-        hostname: '127.0.0.1',
-        port: 0,
-        fetch: (request) => {
-          const { pathname } = new URL(request.url);
-          if (type === 'ollama-native') {
-            if (
-              pathname !== '/api/chat' ||
-              request.headers.get('authorization') !== `Bearer synthetic-${label}`
-            )
-              return new Response(null, { status: 401 });
-            return new Response(JSON.stringify({ message: { content: label }, done: true }) + '\n');
-          }
-          return new Response(label, {
-            status:
-              pathname === '/v1/messages' &&
-              request.headers.get('x-api-key') === `synthetic-${label}`
-                ? 200
-                : 401,
-          });
-        },
-      });
-    const before = await serve('before', beforeType);
-    const after = await serve('after', afterType);
-    try {
-      const config: CustomEndpointConfig = {
-        ...baseConfig,
-        type: beforeType,
-        baseUrl: `http://127.0.0.1:${before.port}`,
-        apiKey: 'synthetic-before',
-      };
-      await syncCustomEndpointProviders([config]);
-      const provider = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
-      const model = config.models[0].id;
-      await provider.ensureBridgeStarted(model);
-      const { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN } = provider.buildSdkConfig(model).envVars;
-      const send = () =>
-        fetch(`${ANTHROPIC_BASE_URL}/v1/messages`, {
-          method: 'POST',
-          body: JSON.stringify({
-            model,
-            messages: [{ role: 'user', content: 'Hello' }],
-            max_tokens: 1,
-            stream: true,
-          }),
-          headers: {
-            Authorization: `Bearer ${ANTHROPIC_AUTH_TOKEN}`,
-            'Content-Type': 'application/json',
+    ['anthropic-messages', 'anthropic-messages', 'normal'],
+    ['anthropic-messages', 'anthropic-messages', 'retry'],
+    ['ollama-native', 'ollama-native', 'normal'],
+    ['anthropic-messages', 'ollama-native', 'normal'],
+    ['ollama-native', 'anthropic-messages', 'normal'],
+  ] as const)(
+    'refreshes an existing SDK route from %s to %s (%s)',
+    async (beforeType, afterType, mode) => {
+      const serve = (label: string, type: typeof beforeType) =>
+        createHttpWsServer({
+          hostname: '127.0.0.1',
+          port: 0,
+          fetch: (request) => {
+            const { pathname } = new URL(request.url);
+            if (type === 'ollama-native') {
+              if (
+                pathname !== '/api/chat' ||
+                request.headers.get('authorization') !== `Bearer synthetic-${label}`
+              )
+                return new Response(null, { status: 401 });
+              return new Response(
+                JSON.stringify({ message: { content: label }, done: true }) + '\n'
+              );
+            }
+            return new Response(label, {
+              status:
+                pathname === '/v1/messages' &&
+                request.headers.get('x-api-key') === `synthetic-${label}`
+                  ? 200
+                  : 401,
+            });
           },
         });
-      const first = await send();
-      expect(first.status).toBe(200);
-      expect(await first.text()).toContain('before');
+      const before = await serve('before', beforeType);
+      const after = await serve('after', afterType);
+      try {
+        const config: CustomEndpointConfig = {
+          ...baseConfig,
+          type: beforeType,
+          baseUrl: `http://127.0.0.1:${before.port}`,
+          apiKey: 'synthetic-before',
+        };
+        await syncCustomEndpointProviders([config]);
+        const provider = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
+        const model = config.models[0].id;
+        await provider.ensureBridgeStarted(model);
+        const { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN } = provider.buildSdkConfig(model).envVars;
+        const send = () =>
+          fetch(`${ANTHROPIC_BASE_URL}/v1/messages`, {
+            method: 'POST',
+            body: JSON.stringify({
+              model,
+              messages: [{ role: 'user', content: 'Hello' }],
+              max_tokens: 1,
+              stream: true,
+            }),
+            headers: {
+              Authorization: `Bearer ${ANTHROPIC_AUTH_TOKEN}`,
+              'Content-Type': 'application/json',
+            },
+          });
+        const first = await send();
+        expect(first.status).toBe(200);
+        expect(await first.text()).toContain('before');
 
-      await syncCustomEndpointProviders([
-        {
-          ...config,
-          type: afterType,
-          baseUrl: `http://127.0.0.1:${after.port}`,
-          apiKey: 'synthetic-after',
-        },
-      ]);
-      const second = await send();
-      expect(second.status).toBe(200);
-      expect(await second.text()).toContain('after');
+        await syncCustomEndpointProviders([
+          {
+            ...config,
+            type: afterType,
+            baseUrl: `http://127.0.0.1:${after.port}`,
+            apiKey: 'synthetic-after',
+          },
+        ]);
+        if (mode === 'retry') {
+          const refresh = spyOn(
+            anthropicBridge,
+            'createAnthropicMessagesBridgeServer'
+          ).mockImplementationOnce(async () => {
+            throw new Error('Synthetic transient bridge refresh failure');
+          });
+          try {
+            const response = await send().catch(() => null);
+            expect(response?.ok ?? false).toBe(false);
+            expect(refresh).toHaveBeenCalledTimes(1);
+            await response?.body?.cancel();
+          } finally {
+            refresh.mockRestore();
+          }
+        }
+        const second = await send();
+        expect(second.status).toBe(200);
+        expect(await second.text()).toContain('after');
 
-      await syncCustomEndpointProviders([]);
-      await expect(send()).rejects.toThrow();
-    } finally {
-      await syncCustomEndpointProviders([]);
-      before.stop(true);
-      after.stop(true);
+        await syncCustomEndpointProviders([]);
+        await expect(send()).rejects.toThrow();
+      } finally {
+        await syncCustomEndpointProviders([]);
+        before.stop(true);
+        after.stop(true);
+      }
     }
-  });
+  );
 
   it('updates the provider address', async () => {
     await syncCustomEndpointProviders([baseConfig]);
