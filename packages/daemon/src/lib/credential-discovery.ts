@@ -24,6 +24,13 @@ export function usesHumanLogin(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.NODE_ENV !== 'test' || env.HYPERNEO_TEST_USE_HUMAN_LOGIN === '1';
 }
 
+let copiedClaudeToken: string | undefined;
+
+export function withoutCopiedClaudeToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { CLAUDE_CODE_OAUTH_TOKEN: token, ...rest } = env;
+  return token === copiedClaudeToken ? rest : env;
+}
+
 export function discoverCredentials(
   claudeDir?: string,
   options?: DiscoveryOptions
@@ -50,7 +57,8 @@ export function discoverCredentials(
             const credentials = JSON.parse(credentialsContent);
 
             if (credentials?.claudeAiOauth?.accessToken) {
-              process.env.CLAUDE_CODE_OAUTH_TOKEN = credentials.claudeAiOauth.accessToken;
+              copiedClaudeToken = String(credentials.claudeAiOauth.accessToken);
+              process.env.CLAUDE_CODE_OAUTH_TOKEN = copiedClaudeToken;
               credentialSource = 'credentials-file';
             }
           }
@@ -78,7 +86,8 @@ export function discoverCredentials(
             typeof keychainOutput === 'string' ? keychainOutput.trim() : keychainOutput
           );
           if (keychainData?.claudeAiOauth?.accessToken) {
-            process.env.CLAUDE_CODE_OAUTH_TOKEN = keychainData.claudeAiOauth.accessToken;
+            copiedClaudeToken = String(keychainData.claudeAiOauth.accessToken);
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = copiedClaudeToken;
             credentialSource = 'keychain';
           }
         } catch {}

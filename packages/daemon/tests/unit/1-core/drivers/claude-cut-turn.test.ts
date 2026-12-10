@@ -9,6 +9,7 @@ import {
 
 const CUT = '2026-01-01T10:00:05.000Z';
 const LATER = '2026-01-01T10:00:09.000Z';
+const AFTER_START = '2999-01-01T00:00:00.000Z';
 const ref = { adapter: 'claude-desktop', id: 'local_w' };
 const row = (type: string, timestamp: string, message: object, extra: object = {}) => ({
   type,
@@ -26,9 +27,21 @@ const toolCall = (at = CUT, extra = {}) =>
     { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'Bash' }] },
     extra
   );
-const ended = row('assistant', CUT, {
-  stop_reason: 'end_turn',
-  content: [{ type: 'text', text: 'Done' }],
+const toolResult = (at: string) => row('user', at, { content: [{ type: 'tool_result' }] });
+const endedAt = (at: string, extra = {}) =>
+  row(
+    'assistant',
+    at,
+    { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done' }] },
+    extra
+  );
+const ended = endedAt(CUT);
+const note = '<task-notification><status>killed</status></task-notification>';
+const queued = (operation: string, content?: string) => ({
+  type: 'queue-operation',
+  operation,
+  timestamp: LATER,
+  content,
 });
 
 describe('a Claude Desktop turn cut off by a daemon restart', () => {
@@ -82,11 +95,13 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
   test.each([
     ['in a tool call', [prompt, toolCall()], CUT],
     ['before its first reply', [prompt], prompt.timestamp],
+    ['after a tool result', [prompt, toolCall(), toolResult(LATER)], LATER],
     [
-      'after a tool result',
-      [prompt, toolCall(), row('user', LATER, { content: [{ type: 'tool_result' }] })],
-      LATER,
+      'with its killed command reported just after this daemon started',
+      [prompt, toolCall(), toolResult(AFTER_START)],
+      AFTER_START,
     ],
+    ['while it waited for a background command', [prompt, ended, queued('enqueue', note)], LATER],
   ])('is reported when it stopped %s', async (_name, rows, at) => {
     expect(await cutAt(rows)).toBe(Date.parse(at));
   });
@@ -102,7 +117,26 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
       [prompt, toolCall(), row('user', LATER, { content: '[Request interrupted by user]' })],
     ],
     ['ran in the Desktop app', [prompt, toolCall(CUT, { entrypoint: 'claude-desktop' })]],
-    ['stopped after this daemon started', [prompt, toolCall('2999-01-01T00:00:00.000Z')]],
+    [
+      'started after this daemon did',
+      [row('user', AFTER_START, { content: 'Build it' }), toolCall(AFTER_START)],
+    ],
+    [
+      'answered the end of its background command',
+      [
+        prompt,
+        ended,
+        queued('enqueue', note),
+        queued('dequeue'),
+        row('user', LATER, { content: note }),
+        endedAt(LATER),
+      ],
+    ],
+    ['finished with another message queued', [prompt, ended, queued('enqueue', 'Go on')]],
+    [
+      'waited for a background command in the Desktop app',
+      [prompt, endedAt(CUT, { entrypoint: 'claude-desktop' }), queued('enqueue', note)],
+    ],
   ])('is not reported when the turn %s', async (_name, rows) => {
     expect(await cutAt(rows)).toBeUndefined();
   });

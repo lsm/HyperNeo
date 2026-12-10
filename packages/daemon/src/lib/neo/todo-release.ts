@@ -76,12 +76,15 @@ type Pending = {
     | 'worktree_in_use'
     | 'worktree_unverified'
     | 'error';
+  searchedAt?: number;
 };
+type Searched = { ref: WorkRef; searchedAt?: number };
 type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_RETRY_WAIT_MS = 10 * 60_000;
 const PENDING_NOTICE_MS = 24 * 60 * 60 * 1000;
+const PROBE_SEARCH_EVERY_MS = 6 * 60 * 60 * 1000;
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -171,14 +174,23 @@ export function planProbeSessions(
     .map(({ ref }) => ref);
 }
 
+function lastProbeSearch(row: Pick<FinishedWorker, 'pending' | 'finishedAt'>, now: number) {
+  const at = row.pending?.searchedAt;
+  return at !== undefined && at >= row.finishedAt && now - at < PROBE_SEARCH_EVERY_MS
+    ? at
+    : undefined;
+}
+
 async function archiveProbeSessions(
   ref: WorkRef,
   directory: string | undefined,
   row: FinishedWorker,
   invoke: Invoke,
-  sessions: NeoTodoSessionRepository
-): Promise<{ value: WorkRef } | { reason: Pending }> {
-  if (directory === undefined) return { value: ref };
+  sessions: NeoTodoSessionRepository,
+  now: number
+): Promise<{ value: Searched } | { reason: Pending }> {
+  const searchedAt = lastProbeSearch(row, now);
+  if (directory === undefined || searchedAt !== undefined) return { value: { ref, searchedAt } };
   const outcome = await invoke(daemon, 'work.find', {
     text: workerWorkKey(directory),
     localOnly: true,
@@ -189,14 +201,15 @@ async function archiveProbeSessions(
     outcome.kind === 'completed'
       ? (outcome.value as Parameters<typeof planProbeSessions>[0])
       : null;
-  for (const probe of planProbeSessions(found, ref, [scratch, builds])) {
+  const probes = planProbeSessions(found, ref, [scratch, builds]);
+  for (const probe of probes) {
     const checked = await readWorkerReleaseStatus(probe, row, invoke);
     if ('reason' in checked) continue;
     await sessions.write('recordProbe', probe, row.todoId);
     const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
     if ('reason' in archived) return archived;
   }
-  return { value: ref };
+  return { value: { ref, searchedAt: found && !probes.length ? now : undefined } };
 }
 
 function readProbeArchive(
@@ -329,9 +342,13 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     ['release', 'sessions'],
     'result:release'
   )
-  .pipe(archiveProbeSessions, ['release', 'folder', 'row', 'invoke', 'sessions'], 'result:release')
   .pipe(
-    async (ref: WorkRef, invoke: Invoke, archivedInApp: boolean) => {
+    archiveProbeSessions,
+    ['release', 'folder', 'row', 'invoke', 'sessions', 'now'],
+    'result:release'
+  )
+  .pipe(
+    async ({ ref, searchedAt }: Searched, invoke: Invoke, archivedInApp: boolean) => {
       const outcome = await invoke(daemon, 'neo.session.archive', { ref });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
@@ -340,8 +357,8 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
         return { reason: kept };
       }
       const archived = readNeoTodoArchive(outcome);
-      return 'reason' in archived && archivedInApp
-        ? { reason: { ...archived.reason, archivedInApp } }
+      return 'reason' in archived
+        ? { reason: { ...archived.reason, searchedAt, ...(archivedInApp && { archivedInApp }) } }
         : archived;
     },
     ['release', 'invoke', 'archivedInApp'],
@@ -416,6 +433,7 @@ export async function releaseNeoTodoWorkers(
           reason: outcome.pending,
           since: row.pending?.since ?? now,
           at: now,
+          searchedAt: outcome.searchedAt ?? lastProbeSearch(row, now),
           notified: row.pending?.notified ?? false,
           leftoversTold: leftoversTold.has(worker),
         };
