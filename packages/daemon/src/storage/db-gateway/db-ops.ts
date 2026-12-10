@@ -272,6 +272,7 @@ import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
 import { neoConversationAskPageReads } from '../repositories/neo-conversation-ask-page-db.ts';
+import { neoConversationAskReads } from '../repositories/neo-conversation-ask-repository.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
 import { githubWatchReads } from '../../lib/neo/packs/coding/github-watch-db.ts';
@@ -529,6 +530,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingStageTargetReads,
     codingLedgerPollReads,
     neoConversationAskPageReads,
+    neoConversationAskReads,
     sessionNativeIdReads,
     neoConversationPageReads,
     githubWatchReads,
