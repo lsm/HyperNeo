@@ -9,6 +9,7 @@ import type {
 } from './pack-contract.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCodes } from './plan-design-scope.ts';
 import { neoPlanSignoffCodes } from './plan-signoff-text.ts';
+import { NEO_SETTING_PROPOSAL, neoSettingProposalCodes } from './preference-proposal.ts';
 import { NEO_RULE_PROPOSAL, neoRuleProposalCodes } from './rule-proposal-text.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 
@@ -18,6 +19,7 @@ const NEO_SYSTEM_CARDS: NeoSystemCards = {
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },
   [NEO_PLAN_SIGNOFF]: { codes: neoPlanSignoffCodes },
   [NEO_RULE_PROPOSAL]: { codes: neoRuleProposalCodes },
+  [NEO_SETTING_PROPOSAL]: { codes: neoSettingProposalCodes },
 };
 
 type PackCards = readonly Pick<NeoPack, 'systemCards'>[];
