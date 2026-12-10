@@ -23193,30 +23193,25 @@
         "additionalProperties": false,
         "properties": {
           "details": {
-            "maxLength": 65536,
+            "maxLength": 63000,
             "type": "string"
           },
           "summaries": {
             "additionalProperties": false,
             "properties": {
               "couldNotMove": {
-                "maxLength": 500,
                 "type": "string"
               },
               "done": {
-                "maxLength": 500,
                 "type": "string"
               },
               "moved": {
-                "maxLength": 500,
                 "type": "string"
               },
               "stillStuck": {
-                "maxLength": 500,
                 "type": "string"
               },
               "suspicious": {
-                "maxLength": 500,
                 "type": "string"
               }
             },
@@ -23261,6 +23256,28 @@
             "required": [
               "accepted",
               "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "detail": {
+                "type": "string"
+              },
+              "reason": {
+                "const": "report_too_long",
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason",
+              "detail"
             ],
             "type": "object"
           }

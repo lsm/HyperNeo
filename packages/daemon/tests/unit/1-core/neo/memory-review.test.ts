@@ -28,7 +28,7 @@ function reviewMessage(
     endState: 'done',
     finishedAt: night.getTime() - 1,
   }));
-  return buildNeoMemoryReview(waiting, saved, rules, { todos, cards: [] });
+  return buildNeoMemoryReview(waiting, saved, rules, { todos, cards: [] }, 'en');
 }
 
 describe('buildNeoMemoryReview message', () => {
@@ -100,9 +100,19 @@ describe('buildNeoMemoryReview message', () => {
 });
 
 test('renders an empty brief and asks the child to file a report', () => {
-  const brief = buildNeoMemoryReview([], [], '', { todos: [], cards: [] });
+  const brief = buildNeoMemoryReview([], [], '', { todos: [], cards: [] }, 'zh-Hans');
   expect(brief).toContain('Human messages in the review window (0)');
   expect(brief).toContain('Finished todos in the review window (0)');
   expect(brief).toContain('Answered cards in the review window (0)');
   expect(brief).toContain('Call memory.review.done with summaries and full details');
+});
+
+test.each([
+  ['en', 'in English'],
+  ['zh-Hans', 'in Simplified Chinese'],
+] as const)('asks for short plain summaries in the human’s language (%s)', (locale, words) => {
+  const brief = buildNeoMemoryReview([], [], '', { todos: [], cards: [] }, locale);
+  expect(brief).toContain(words);
+  expect(brief).toContain('400 characters');
+  expect(brief).toContain('no refusal codes, internal step names, ids or bare numbers');
 });
