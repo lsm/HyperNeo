@@ -42,6 +42,7 @@ describe('neoPackBriefs', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
     ]);
     expect(briefs[0].guidance).toBeUndefined();
     expect(Object.keys(NEO_PACK_SKILLS)).toEqual(['coding-pack']);
