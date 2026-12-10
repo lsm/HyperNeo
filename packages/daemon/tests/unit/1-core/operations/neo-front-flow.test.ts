@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MessageHub, Session } from '@hyperneo/shared';
 import { NEO_FRONT_ACK_CHAR_LIMIT } from '@hyperneo/shared/types/neo-publication';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
-import { createNeoService } from '../../helpers/neo-service.ts';
+import { createNeoOperations, createNeoService } from '../../helpers/neo-service.ts';
 import { createNeoFrontHandler } from '../../../../src/lib/neo/front-job.ts';
 import { handOffToNeo } from '../../../../src/lib/neo/front-handoff.ts';
 import { createNeoRetryOperation } from '../../../../src/lib/neo/retry-operation.ts';
@@ -558,6 +558,55 @@ test('an unknown Front handoff creates no Back delivery', async () => {
   expect(response).toMatchObject({ accepted: false, reason: 'unknown_reply_target' });
   expect(db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(root, [id])).toHaveLength(0);
   expect(db.getJobQueueRepo().listJobs({ queue: 'mailbox' })).toHaveLength(0);
+});
+
+test('accepting a reply to a card never reads the card or an earlier copy on the main connection', async () => {
+  const [askId, questionId, requestId] = [1, 2, 3].map(() => crypto.randomUUID());
+  service.todos.openMatter({
+    id: askId,
+    projectId: null,
+    sessionId: root,
+    originMessageId: null,
+    title: 'Launch day',
+    request: 'Pick a launch day.',
+    createdAt: Date.now(),
+  });
+  service.todos.askQuestion(
+    questionId,
+    askId,
+    {
+      kind: 'reply',
+      text: 'Which day?',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+    },
+    Date.now()
+  );
+  await db.updateGlobalSettings({ neo: { front: { enabled: false, model } } });
+  const card = vi.spyOn(service.todos, 'getQuestion');
+  const matter = vi.spyOn(service.todos, 'getMatter');
+  const copy = vi.spyOn(db.getSDKMessageRepo(), 'getStoredPromptsByUuid');
+  const send = createNeoOperations(service).find(({ name }) => name === 'neo.message.send')!;
+  const input = {
+    sessionId: root,
+    requestId,
+    content: 'Friday',
+    replyTo: { kind: 'question', id: questionId },
+  };
+  const caller = { source: 'rpc', principal: 'local' } as const;
+  const receipts = [await send.execute(input, caller), await send.execute(input, caller)];
+  const mainReads = [card, matter, copy].map((read) => read.mock.calls.length);
+
+  expect(receipts).toMatchObject([
+    { ok: true, created: true },
+    { ok: true, created: false },
+  ]);
+  const prompts = db.getSDKMessageRepo().getStoredPromptsByUuid(root, requestId);
+  expect(prompts).toHaveLength(1);
+  expect(JSON.stringify(prompts)).toContain('Which day?');
+  expect(mainReads).toEqual([0, 0, 0]);
 });
 
 test('Front gets the complete quoted question with its options and references', async () => {
