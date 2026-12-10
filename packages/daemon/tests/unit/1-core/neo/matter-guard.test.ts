@@ -109,6 +109,7 @@ describe('the matter lock on operations', () => {
     ['neo.matter.settle', { matterId: 'login' }],
     ['neo.todo.add', { askId: 'login' }],
     ['neo.todo.add', { input: 'human-1' }],
+    ['neo.todo.add', { after: ['gone', 'fix'] }],
     ['work.send', { todoId: 'fix', ref: { adapter: 'codex-desktop', id: 'x' } }],
     ['work.send', { notice: true, ref: { adapter: 'hyperneo', id: 'worker-1' } }],
     ['message.send', { to: 'worker-1', text: 'Stop there.' }],

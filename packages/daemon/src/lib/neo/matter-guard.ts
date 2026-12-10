@@ -33,10 +33,11 @@ async function mattersNamedIn(input: unknown, caller: OperationCaller, find: Mat
     id('input'),
     id('sessionId'),
   ];
+  const after = Array.isArray(fields.after) ? (fields.after as string[]) : [];
   const named = [
     id('matterId'),
     id('askId'),
-    todoId && (await find.todo(todoId)),
+    ...(await Promise.all([todoId, ...after].map((todo) => todo && find.todo(todo)))),
     questionId && (await find.question(questionId)),
   ].filter((matter) => !!matter);
   if (!named.length && messageId && caller.sessionId)
