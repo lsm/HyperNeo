@@ -86,7 +86,7 @@ prefer() {
 }
 SAVED='"provider":"anthropic","model":"claude-opus-5-5"'
 prefer routes "[{\"kind\":\"general\",\"lines\":[{$SAVED,\"daemon\":\"local\"}]}]"
-expect "ranking, a route that prefers this machine" "$(rank)" "here: leads, first in the saved route: $HERE
+expect "ranking, a route that prefers this machine" "$(rank)" "here: leads by the saved route order: $HERE
 b: $THERE"
 prefer rules "[{\"line\":{$SAVED,\"daemon\":\"local\"},\"never\":{}}]"
 expect "ranking, a rule that excludes this machine" "$(rank)" "b: $THERE"

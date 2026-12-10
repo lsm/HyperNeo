@@ -99,8 +99,8 @@ function usedPercent(reading: UsageReading | undefined, now: number): number | n
   return windows.length ? Math.max(...windows.map((window) => window.percent)) : null;
 }
 
-const isFiveHour = (window: UsedWindow) => window.label.endsWith('5 hours');
-const isWeekly = (window: UsedWindow) => window.label.includes('7 days');
+const isFiveHour = (window: UsedWindow) => /(^|\D)5[ -]?h(ours?)?\b/i.test(window.label);
+const isWeekly = (window: UsedWindow) => /\bweek|(^|\D)(7[ -]?d(ays?)?|168h)\b/i.test(window.label);
 
 function daysLeft(window: UsedWindow, now: number): number | null {
   const days = (Date.parse(window.resetAt ?? '') - now) / DAY_MS;
@@ -139,9 +139,8 @@ function roomOf(reading: UsageReading | undefined, now: number) {
       : ` (${Math.round(percentPerDay(window, now))}% a day for ${days.toFixed(1)} days)`;
   };
   const figures = [
-    ...['5 hours', '7 days']
-      .filter((label) => !windows.some((window) => window.label.includes(label)))
-      .map((label) => `${label} unknown`),
+    ...(windows.some(isFiveHour) ? [] : ['5 hours unknown']),
+    ...(weekly.length ? [] : ['7 days unknown']),
     ...windows.map(
       (window) => `${window.label} ${Math.round(window.percent)}% used${reset(window)}`
     ),
@@ -194,7 +193,7 @@ function roomReason({ room, position }: Place, next: Place | undefined): string 
   if (room.behind) return `behind, ${room.behind}: ${room.figures}`;
   if (!next) return room.figures;
   if (next.room.behind) return `leads, the only line not behind: ${room.figures}`;
-  if (position < next.position) return `leads, first in the saved route: ${room.figures}`;
+  if (position < next.position) return `leads by the saved route order: ${room.figures}`;
   return room.perDay === null ? room.figures : `leads, most weekly room per day: ${room.figures}`;
 }
 
