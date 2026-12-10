@@ -249,7 +249,10 @@ export function createNeoAttentionRound(deps: {
           inactiveSteps: inactive,
           deliveryMode: busy ? 'defer' : 'immediate',
         });
-        if (plan.clone && committed.kind !== 'stale') await deps.clone.start(plan.clone);
+        if (plan.clone && committed.kind !== 'stale') {
+          const { text, matters, told } = plan.clone;
+          await deps.clone.start({ text, matters, told, consume: committed.handed ?? [] });
+        }
         return committed;
       },
       ['plan', 'stuck', 'target', 'now'],
