@@ -68,7 +68,7 @@ const browser = process.env.VERIFY_BROWSER_WS
       headless: true,
       ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
     });
-const evidence = { requests: [], violations: [], widths: [] };
+const evidence = { requests: [], violations: [], widths: [], hiddenMountRecovered: false };
 try {
   const storageState = await pairMessageCopyBrowser(browser, {
     pairBase: base,
@@ -87,6 +87,16 @@ try {
     });
     const page = await context.newPage();
     page.on('pageerror', (error) => console.error(error.message));
+    if (width === 1280) {
+      await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+          const style = document.createElement('style');
+          style.id = 'verify-hidden-preview';
+          style.textContent = 'section[aria-label="File preview"] { display: none !important }';
+          document.head.append(style);
+        });
+      });
+    }
     await page.addInitScript(() => {
       document.addEventListener('securitypolicyviolation', (event) => {
         if (event.blockedURI.includes('/mermaid-policy-probe/')) {
@@ -98,15 +108,22 @@ try {
       if (message.text().startsWith('mermaid-csp-probe ')) evidence.violations.push(message.text());
     });
     await page.goto(`${base}/neo?artifact=${encodeURIComponent(artifactId)}`);
-    const preview = page.getByRole('region', { name: 'File preview' });
+    const preview = page.locator('section[aria-label="File preview"]');
     try {
-      await preview.getByRole('heading', { name: 'Document preview fixture' }).waitFor({ timeout: 8000 });
+      await preview.getByText('Document preview fixture', { exact: true })
+        .waitFor({ state: 'attached', timeout: 8000 });
     } catch (error) {
       console.error((await preview.innerText()).slice(0, 300));
       throw error;
     }
     const diagrams = page.locator('iframe[title="Mermaid diagram"]');
     const iframe = diagrams.first();
+    if (width === 1280) {
+      await iframe.waitFor({ state: 'attached' });
+      assert.equal(await iframe.isVisible(), false);
+      await page.waitForTimeout(11_000);
+      await page.locator('#verify-hidden-preview').evaluate((style) => style.remove());
+    }
     try {
       await iframe.waitFor({ state: 'visible', timeout: 8000 });
       await iframe.contentFrame().locator('svg').getByText('Diagram', { exact: true }).waitFor({ timeout: 8000 });
@@ -120,6 +137,7 @@ try {
     assert.equal(await iframe.getAttribute('sandbox'), 'allow-scripts');
     assert.equal(await iframe.contentFrame().locator('body').evaluate(() => self.origin), 'null');
     await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Document]' }).waitFor({ state: 'hidden' });
+    if (width === 1280) evidence.hiddenMountRecovered = true;
     for (const [name] of probes) {
       await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor();
     }
