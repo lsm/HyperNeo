@@ -2,11 +2,13 @@ import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import { type CodingDaemonMergeFacts, decideCodingDaemonMerge } from './daemon-merge-gates.ts';
+import {
+  CODING_MERGE_PRESS,
+  CODING_MERGE_SIGNOFF,
+  codingMergeSignoffLine,
+} from './merge-signoff-text.ts';
 import type { CodingMergePolicy } from './pr-ledger.ts';
 import { codingPrKey } from './pr-key.ts';
-
-export const CODING_MERGE_SIGNOFF = 'coding-merge-signoff';
-const MERGE = 'Merge';
 
 export const codingMergeSignoffId = (url: string, head: string) =>
   neoDerivedId(`${CODING_MERGE_SIGNOFF}:${url}:${head}`);
@@ -26,19 +28,13 @@ export function codingMergeSignoffCard(
   scope: { todoId: string },
   policy: Pick<CodingMergePolicy, 'mergePolicy'>
 ) {
+  const params = { url, head: facts.head.slice(0, 12), checks: String(facts.requiredCi.count) };
   return {
-    ...choiceCard(
-      [
-        `Merge ${url}?`,
-        `- Required checks pass on head ${facts.head.slice(0, 12)} (${facts.requiredCi.count}).`,
-        ...(policy.mergePolicy === 'review_bot'
-          ? ['- Review approved and every thread resolved.']
-          : []),
-        `- Press ${MERGE} and the daemon merges this head. A new push replaces this card.`,
-      ].join('\n'),
-      [MERGE]
-    ),
+    ...choiceCard(codingMergeSignoffLine(policy.mergePolicy === 'review_bot', params).status, [
+      CODING_MERGE_PRESS,
+    ]),
     cause: CODING_MERGE_SIGNOFF,
+    subject: { params },
     todoId: scope.todoId,
     todos: [],
     document: facts.body ?? null,
@@ -56,7 +52,7 @@ export const codingMergeSigned = (
   card?.cause === CODING_MERGE_SIGNOFF &&
   card.state === 'answered' &&
   card.answeredBy === 'button' &&
-  [card.answer].flat().join() === MERGE;
+  [card.answer].flat().join() === CODING_MERGE_PRESS;
 
 export const codingMergeSignoffWaiting = (
   card: Pick<NeoQuestion, 'cause' | 'state' | 'answeredBy' | 'answer'>

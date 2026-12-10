@@ -2040,7 +2040,7 @@ export class NeoMatterRepository {
     )
     .pipe(
       (store: NeoMatterRepository, question: NeoQuestion, family: readonly NeoTodo[]) => {
-        const todo = question.subject && family.find(({ id }) => id === question.todoId);
+        const todo = hasPlanSubject(question) && family.find(({ id }) => id === question.todoId);
         return planNeoQuestionPrune(
           question,
           family,
