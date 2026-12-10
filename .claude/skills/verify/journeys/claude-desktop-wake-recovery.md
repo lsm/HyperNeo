@@ -23,9 +23,12 @@ process and old bridge ID. Expect `work.status` to report the last `on` state
 without a URL. Follow again and expect two native reads, one switch and only
 the newly appended bridge URL.
 
-Have Desktop refuse an archive because the worker still has a Remote Control
-client. Expect one archive refusal, a `not_delivered` RPC result, zero
-simulated approval requests, and the existing link still on.
+Try to archive a worker with no release provenance and an active Remote
+Control client. Expect one archive refusal, a `not_delivered` RPC result,
+zero off requests, and the existing link still on. For a released worker,
+first refuse the off request and expect the native reason with no archive.
+Allow an explicit second Archive request and expect one native off call,
+one archive, and an archived result from RPC.
 
 Put the replacement helper in a waiting state with a named approval. A
 standalone archive refusal triggers no background helper probe. A Remote

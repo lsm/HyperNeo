@@ -45,8 +45,11 @@ const statePath = join(evidence, 'native-sessions.json');
 const faultPath = join(evidence, 'fault');
 function stop(id: string) {
   const sessions: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
-  sessions.find((entry) => entry.id === id)!.pid = 0;
+  const entry = sessions.find((entry) => entry.id === id)!;
+  const previousPid = entry.pid;
+  entry.pid = 0;
   writeFileSync(statePath, JSON.stringify(sessions));
+  return previousPid;
 }
 
 function seed(id: string, title: string, state: 'helper' | 'linked' | 'stopped') {
@@ -150,9 +153,75 @@ try {
   );
   writeFileSync(faultPath, 'wake-compacted');
   const opened = await follow(stopped);
-  stop(fillers[0]);
+  const slotWorkerPid = stop(fillers[0]);
   const lastSlot = await follow(next);
   stop(fillers[1]);
+  const slotWorker = fillers[0];
+  const desktop: { id: string; pid: number; remoteActive?: boolean }[] = JSON.parse(
+    readFileSync(statePath, 'utf8')
+  );
+  Object.assign(desktop.find(({ id }) => id === slotWorker)!, {
+    pid: slotWorkerPid, remoteActive: true,
+  });
+  writeFileSync(statePath, JSON.stringify(desktop));
+  const helperPath = join(scope, `local_${helper}.json`);
+  writeFileSync(helperPath, JSON.stringify({
+    ...JSON.parse(readFileSync(helperPath, 'utf8')),
+    remoteControlUserEnabled: true,
+  }));
+  app.db.getDatabase().prepare(
+    `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
+     VALUES ('claude-desktop', ?, 1, 2, 'worker')`
+  ).run(`local_${slotWorker}`);
+  appendFileSync(
+    join(home, '.claude/projects', home.replace(/[/.]/g, '-'), `${slotWorker}.jsonl`),
+    `${JSON.stringify({
+      type: 'user', timestamp: new Date().toISOString(),
+      message: {
+        content: `<system-reminder>Native Desktop context</system-reminder>\n<cross-session-message from="local_${helper}">\nSynthetic wake.\n</cross-session-message>`,
+      },
+    })}\n`
+  );
+  const humanWorker = fillers[2];
+  app.db.getDatabase().prepare(
+    `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
+     VALUES ('claude-desktop', ?, 1, 2, 'worker')`
+  ).run(`local_${humanWorker}`);
+  const humanRecordPath = join(scope, `local_${humanWorker}.json`);
+  writeFileSync(humanRecordPath, JSON.stringify({
+    ...JSON.parse(readFileSync(humanRecordPath, 'utf8')),
+    lastActivityAt: 0,
+  }));
+  appendFileSync(
+    join(home, '.claude/projects', home.replace(/[/.]/g, '-'), `${humanWorker}.jsonl`),
+    `${JSON.stringify({
+      type: 'user', timestamp: new Date().toISOString(), turnOrigin: 'human',
+      origin: { kind: 'human' }, message: { content: 'Keep this conversation.' },
+    })}\n`
+  );
+  const waiting = seed(crypto.randomUUID(), 'Waiting for a Desktop slot', 'stopped');
+  const eventPath = join(evidence, 'native-events.jsonl');
+  const beforeFollow = readFileSync(eventPath, 'utf8').length;
+  writeFileSync(faultPath, 'wake-compacted');
+  const atCapacity = await follow(waiting);
+  const capacityEvents: { kind: string }[] = readFileSync(eventPath, 'utf8')
+    .slice(beforeFollow).trim().split('\n').map((line) => JSON.parse(line));
+  const replacementAttempts = capacityEvents.filter(({ kind }) => kind === 'prepare').length;
+  console.log(JSON.stringify({ atCapacity, replacementAttempts }));
+  assert.equal(replacementAttempts, 0, 'Follow started a replacement while the live helper could free a slot');
+  assert.equal(atCapacity.link, 'https://claude.ai/code/session_SyntheticNativeB1');
+  const slotRecord = JSON.parse(readFileSync(join(scope, `local_${slotWorker}.json`), 'utf8'));
+  assert.equal(slotRecord.isArchived, true);
+  assert.equal(slotRecord.remoteControlUserEnabled, false);
+  const humanRecord = JSON.parse(readFileSync(humanRecordPath, 'utf8'));
+  assert.notEqual(humanRecord.isArchived, true);
+  assert.equal(humanRecord.remoteControlUserEnabled, true);
+  assert.equal(JSON.parse(readFileSync(helperPath, 'utf8')).remoteControlUserEnabled, true);
+  console.log('Follow at capacity: 1. Released linked worker archived: 1. Helper link kept: 1.');
+  stop(waiting);
+  const helperRecord = JSON.parse(readFileSync(helperPath, 'utf8'));
+  delete helperRecord.remoteControlUserEnabled;
+  writeFileSync(helperPath, JSON.stringify(helperRecord));
   writeFileSync(faultPath, 'compacted-replacement-stopped');
   const replacementStopped = await follow(running);
   writeFileSync(faultPath, 'compacted-split-reply');
@@ -171,17 +240,17 @@ try {
     .map((line) => JSON.parse(line));
   assert.deepEqual(
     events.filter(({ kind }) => kind === 'archive').map(({ target }) => target),
-    [released]
+    [released, slotWorker]
   );
   assert.deepEqual(
     events.filter(({ kind }) => kind === 'rebriefed').map((event) => event.helper),
-    [helper, helper, helper, helper, helper]
+    [helper, helper, helper, helper, helper, helper]
   );
   assert.equal(
     events.filter(
       ({ kind, text }) => kind === 'relay' && text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
     ).length,
-    5
+    6
   );
   assert.deepEqual(
     events.filter(({ kind, target }) => kind === 'rc-request' && target === running).map(({ target }) => target),
@@ -193,12 +262,13 @@ try {
       .map(({ target }) => target),
     [running, running, running]
   );
-  const seeded = [helper, running, released, stopped, next, ...fillers];
+  const seeded = [helper, running, released, stopped, next, waiting, ...fillers];
   assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 1);
   assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
   console.log(
-    'Follow links: 4. Re-brief acknowledgements: 5. Released workers archived: 1. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0.'
+    'Follow links: 5. Re-brief acknowledgements: 6. Released workers archived: 2. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0.'
   );
+
 } finally {
   socket.close();
   await app.cleanup();
