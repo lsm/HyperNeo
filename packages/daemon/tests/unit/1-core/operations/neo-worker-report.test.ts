@@ -127,6 +127,37 @@ const input = {
   },
 };
 
+test.each([
+  { name: 'a report from an assigned worker', kind: 'done', sender: 'worker', matters: 1 },
+  { name: 'a request from another session', kind: 'question', sender: 'stranger', matters: 2 },
+])('$name is stored without a main-connection write', async ({ kind, sender, matters }) => {
+  const { db, service, send } = await setup();
+  try {
+    const onMain = [
+      vi.spyOn(db.getJobQueueRepo(), 'commitSubmissionReceipt'),
+      vi.spyOn(service.todos, 'inTransaction'),
+    ];
+    const report = { to: 'neo', kind, text: 'The row is ready', idempotencyKey: 'same' };
+    const first = await send(report, sender);
+    const again = await send(report, sender);
+    const writes = onMain.map((write) => write.mock.calls.length);
+
+    expect(first).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
+    expect(again).toEqual(first);
+    expect(
+      db
+        .getDatabase()
+        .prepare("SELECT key FROM message_send_receipts WHERE key LIKE 'worker-question:%'")
+        .all()
+    ).toHaveLength(1);
+    expect(service.todos.listOpenMatters()).toHaveLength(matters);
+    expect(writes).toEqual([0, 0]);
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
 test('oversized images are rejected by input projection before either handled or ordinary delivery', async () => {
   const { db, service, send } = await setup();
   try {
