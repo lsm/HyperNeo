@@ -154,6 +154,24 @@ describe('mergePlaceGroups', () => {
       [30, undefined],
     ]);
   });
+
+  test('groups tens of thousands of chats without holding up the daemon', () => {
+    const groups = [
+      ...Array.from({ length: 40_000 }, (_, at) =>
+        group('laptop', '/focus/app', 'claude-code', at)
+      ),
+      ...Array.from({ length: 4_000 }, (_, at) =>
+        group('laptop', `/focus/task-${at}`, 'claude-code', at)
+      ),
+    ];
+    const startedAt = performance.now();
+    const merged = mergePlaceGroups(groups, 5_000);
+    const tookMs = performance.now() - startedAt;
+
+    expect(merged).toHaveLength(4_001);
+    expect(merged[0]).toMatchObject({ openCount: 40_000, lastActivityAt: 39_999 });
+    expect(tookMs).toBeLessThan(250);
+  });
 });
 
 describe('hyperneoWorkStatus', () => {
