@@ -22,5 +22,7 @@ place gate stops at `unknown_adapter`. Observe `evidence/recorded-start-places.j
 - A non-coding todo passes the place gate in a folder where a worker was
   recorded starting on this machine.
 - A folder nobody named and no worker used is still refused with `invalid_place`.
+- A folder the human named in a stored chat message passes the place gate.
+- `mainChatReads` is empty: the chat is searched in the database worker.
 
-On a tree without the fix all three return `invalid_place` and the script exits 1.
+The script exits 1 if a place is judged wrongly or the main connection reads the chat.
