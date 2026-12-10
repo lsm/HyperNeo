@@ -1092,7 +1092,7 @@ export class JobQueueRepository {
   cleanupCompleted(queue: string, beforeMs: number): number {
     const result = this.db
       .prepare(
-        `DELETE FROM job_queue WHERE queue = ? AND status = 'completed' AND completed_at < ?`
+        `DELETE FROM job_queue WHERE queue = ? AND status = 'completed' AND +completed_at < ?`
       )
       .run(queue, beforeMs);
     return result.changes;
@@ -1261,7 +1261,7 @@ export const cleanupJobs = defineDbOp({
         .prepare(
           `DELETE FROM job_queue WHERE rowid IN (
              SELECT rowid FROM job_queue
-              WHERE queue = ? AND status = 'completed' AND completed_at < ? LIMIT ?)`
+              WHERE queue = ? AND status = 'completed' AND +completed_at < ? LIMIT ?)`
         )
         .run(lane.queue, lane.beforeMs, CLEANUP_BATCH_ROWS - deleted).changes;
     }
