@@ -123,7 +123,14 @@ export function selectFindAdapters(input: FindInput, deps: FindWorkDeps): WorkAd
 
 export function toFindQuery(input: FindInput): FindQuery {
   return input.id
-    ? { id: input.id, folder: input.folder, spaceId: input.spaceId, includeClosed: true, limit: 50 }
+    ? {
+        all: true,
+        id: input.id,
+        folder: input.folder,
+        spaceId: input.spaceId,
+        includeClosed: true,
+        limit: 50,
+      }
     : {
         ...(input.idPrefix ? { idPrefix: input.idPrefix } : {}),
         text: input.text,
