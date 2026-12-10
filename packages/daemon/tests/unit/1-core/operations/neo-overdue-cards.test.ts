@@ -20,7 +20,8 @@ import { createNeoOperations, createNeoService } from '../../helpers/neo-service
 const ROOT = 'neo:10000000-0000-4000-8000-000000000003';
 const NEO = 'Let Neo handle it now';
 const DONE = 'Done, continue';
-const MESSAGE_CARD = neoDerivedId(`neo-message-turn-overdue:${ROOT}:message-1`);
+const MESSAGE = '10000000-0000-4000-8000-000000000004';
+const MESSAGE_CARD = neoDerivedId(`neo-message-turn-overdue:${ROOT}:${MESSAGE}`);
 const stuck: NeoTurnEntry = { id: 'step', title: 'Ship it', since: 10, reason: 'failed' };
 const finished: NeoTurnEntry = {
   id: 'ask',
@@ -30,7 +31,7 @@ const finished: NeoTurnEntry = {
   reason: 'ask_finished',
 };
 const message: NeoTurnEntry = {
-  id: 'message-1',
+  id: MESSAGE,
   sessionId: ROOT,
   title: 'Is the cache ready?',
   since: 10,
@@ -73,11 +74,11 @@ describe('the one-day cards', () => {
     db.close();
   });
 
-  const addStep = (id: string, title: string, at: number) =>
+  const addStep = (id: string, title: string, at: number, dependsOn: string[] = []) =>
     service.todos.addTodo(
       id,
       'ask',
-      { title, doneWhen: 'Shipped', check: null, named: null, instruction: 'Go' },
+      { title, doneWhen: 'Shipped', check: null, named: null, instruction: 'Go', dependsOn },
       at
     );
   const finishStep = (at: number) =>
@@ -135,7 +136,7 @@ describe('the one-day cards', () => {
         { code: 'question.overdueMessage', params: { title: 'Is the cache ready?' } },
         neoLine,
       ],
-      instruction: 'message message-1',
+      instruction: `message ${MESSAGE}`,
     },
   ])('$name opens one coded button card, and its button hands Neo that item', async (row) => {
     const { entry, cause, text, textCodes, instruction } = row;
@@ -152,7 +153,7 @@ describe('the one-day cards', () => {
       state: 'open',
     });
     expect(codes(card)).toEqual({
-      textCodes,
+      textCodes: [...textCodes],
       optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
     });
 
@@ -281,7 +282,7 @@ describe('the one-day cards', () => {
         expect(
           service.todos.listStalledMatters(null, true, 'finished').map(({ id }) => id)
         ).toEqual(['ask']);
-        addStep('next', 'Next', 30);
+        addStep('next', 'Next', 30, ['step']);
         expect(cards(finished).map(({ state }) => state)).toEqual(['retired']);
       }
     );

@@ -11,6 +11,7 @@ import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/en
 import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/repositories/sdk-message-transactions.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { finishNeoClones, neoClones } from './finish-neo-clones.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { neoReadTools } from '../../../packages/daemon/src/lib/neo/session-config.ts';
 import { neoCloneParent } from '../../../packages/daemon/src/lib/neo/session-policy.ts';
@@ -168,25 +169,19 @@ try {
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
   const isList = (text: string) => text.startsWith('# Neo attention round');
-  const clones = () =>
-    db.prepare("SELECT id, parent_id AS parent FROM sessions WHERE id LIKE 'neo:clone:%' ORDER BY created_at, rowid")
-      .all() as { id: string; parent: string }[];
+  const clones = () => neoClones(app!);
   const briefOf = (id: string) =>
     (db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
       WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?`).all(id) as { text: string }[])
       .map(({ text }) => String(text));
+  const clonesRanAs = new Map<string, string | null>();
   const finishClones = async () => {
-    for (const { id } of clones()) {
-      await events.publish('session.updated', { sessionId: id, processingState: { status: 'processing' } });
-      await app.db.saveSDKMessage(id, {
-        type: 'result', subtype: 'success', is_error: false, uuid: crypto.randomUUID(), session_id: id,
-        duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: 'done', total_cost_usd: 0,
-        usage: { input_tokens: 1, output_tokens: 1 },
-      } as never);
-      await events.publish('session.updated', { sessionId: id, processingState: { status: 'idle' } });
-    }
+    for (const { id, status } of clones())
+      if (status !== 'ended') clonesRanAs.set(id, neoCloneParent(app!.db, id));
+    await finishNeoClones(app!, events);
   };
   const handedToClone = async (todo: string) => {
+    await finishClones();
     const clone = clones().at(-1)!;
     assert.equal(clone?.parent, root, 'the clone is a child of Neo');
     const brief = briefOf(clone.id);
@@ -194,12 +189,11 @@ try {
     assert.match(brief[0]!, /You are a clone of Neo/);
     assert(brief[0]!.includes(`(${todo})`), 'the brief carries the stuck item');
     assert.match(brief[0]!, /told 1 time before this round/);
-    assert.equal(neoCloneParent(app.db, clone.id), root, 'the clone runs as Neo');
+    assert.equal(clonesRanAs.get(clone.id), root, 'the clone runs as Neo');
     const tools = neoReadTools(true).allowedTools;
     assert(!tools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
     assert(tools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
     (evidence.checks as unknown[]).push({ name: `clone for ${todo}`, clone, brief: brief[0] });
-    await finishClones();
     return clone.id;
   };
   const sweep = async (name: string, hours: number) => {
@@ -483,13 +477,18 @@ try {
   await stallLines(restartedAt + 4 * HOUR);
   await handedToClone(stalled);
   const stallCards = () => todos.listQuestions('ask')
-    .filter((card) => card.cause === `neo_turn_overdue:${stalled}`);
+    .filter(({ cause, subject }) =>
+      cause === 'neo_turn_overdue' && subject && 'params' in subject && subject.params.id === stalled);
+  for (const todo of todos.listTodos('ask').filter(({ id }) => id !== stalled))
+    todos.updateTodo(todo, { state: 'removed', reason: 'Synthetic' }, clock);
+  for (const card of todos.listQuestions('ask').filter(({ state }) => state === 'open'))
+    todos.answerQuestion(card, 'Synthetic answer', 'chat', clock);
   await stallLines(restartedAt + 24 * HOUR - 1);
   assert.deepEqual(stallCards(), [], 'an unchanged stall gets a day before escalation');
   await stallLines(restartedAt + 24 * HOUR + 1);
   const escalated = stallCards();
   assert.equal(escalated.length, 1, 'two tells and a day open a single human card');
-  assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
+  assert.match(escalated[0]!.text, /its worker stopped and no new worker could take over/);
   (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
 
   clock = realNow();

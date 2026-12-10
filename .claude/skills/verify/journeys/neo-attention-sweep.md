@@ -58,7 +58,9 @@ stays quiet for the rest of the episode. Refreshing
 the worker does not enqueue a standalone reminder. An open card covering a
 stall keeps it out of the round. Progress clears the stall and a later stall
 starts with zero prior tells. After two tells and a day with no progress, one
-human card shows when Neo was last told.
+human card names the stall and offers one button. While another card is open on
+the same matter, Neo raises that card again and opens no new one, so the helper
+first settles the matter's other work.
 
 The upgrade fixture seeds a level-less worker note with its original receipt.
 Human intake preserves the exact human text, and an already-enqueued wake

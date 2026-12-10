@@ -1,5 +1,11 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_CODEX_SETUP, codexSetupCodes } from '../drivers/codex-setup-question.ts';
+import { neoOverdueCodes, neoOverdueTold } from './attention/overdue-card.ts';
+import {
+  NEO_ASK_TURN_OVERDUE,
+  NEO_MESSAGE_TURN_OVERDUE,
+  NEO_TURN_OVERDUE,
+} from './daemon-cards.ts';
 import { NEO_HOME_CONFLICT, homeConflictCodes } from './home/conflict-binding.ts';
 import type {
   NeoPack,
@@ -13,7 +19,12 @@ import { NEO_SETTING_PROPOSAL, neoSettingProposalCodes } from './preference-prop
 import { NEO_RULE_PROPOSAL, neoRuleProposalCodes } from './rule-proposal-text.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 
+const overdue = { codes: neoOverdueCodes, told: neoOverdueTold };
+
 const NEO_SYSTEM_CARDS: NeoSystemCards = {
+  [NEO_TURN_OVERDUE]: overdue,
+  [NEO_ASK_TURN_OVERDUE]: overdue,
+  [NEO_MESSAGE_TURN_OVERDUE]: overdue,
   [NEO_CODEX_SETUP]: { codes: codexSetupCodes },
   [NEO_HOME_CONFLICT]: { codes: homeConflictCodes },
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },

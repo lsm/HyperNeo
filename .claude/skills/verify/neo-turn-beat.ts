@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoPlanContext } from '../../../packages/daemon/src/lib/neo/plan-context-pipeline.ts';
 import { neoTurnContext } from '../../../packages/daemon/src/lib/neo/turn-context.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { finishNeoClones } from './finish-neo-clones.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -100,8 +101,8 @@ try {
     ).map((row) => String(row.text));
   const lists = () => messages().filter((text) => text.startsWith('# Neo attention round'));
   const cards = () =>
-    todos.listQuestions('ask').map(({ text, todos: covered, state, cause }) => ({
-      step: cause?.replace('neo_turn_overdue:', ''),
+    todos.listQuestions('ask').map(({ text, todos: covered, state, subject }) => ({
+      step: subject && 'params' in subject ? subject.params.id : undefined,
       text,
       covered,
       state,
@@ -110,6 +111,7 @@ try {
     clock = at + minutes * MINUTE;
     await service!.sweepPacks();
     await service!.sweepPacks();
+    await finishNeoClones(app!);
     const seen = {
       name,
       minutes,
@@ -160,15 +162,15 @@ try {
   assert.equal(seen.cards.length, 9, 'each step still on the list after one day opens a card');
   assert.match(
     seen.cards.find((card) => card.step === 'step-0')?.text ?? '',
-    /Neo has not moved "step-0" for a day: it has no instruction\. What should happen to it\? Neo was last told at \d{4}-/
+    /^"step-0" has not moved for a day; it has no instruction yet; let Neo take it up now$/
   );
   assert(seen.cards.every((card) => card.covered.length === 0), 'the cards cover no step');
   seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
   const last = seen.lists.at(-1)!;
-  assert.equal(last.match(/^- Todo /gm)?.length, 10, 'carded steps stay with Neo');
+  assert.equal(last.match(/^- (?:A clone is handling this: )?Todo /gm)?.length, 10, 'carded steps stay with Neo');
 
   for (const card of todos.listQuestions('ask'))
-    todos.answerQuestion(card, 'Leave it with Neo', 'chat', clock);
+    todos.answerQuestion(card, ['Let Neo handle it now'], 'button', clock);
   seen = await sweep('two days, after every card was answered', (2 * DAY) / MINUTE);
   assert.equal(seen.cards.length, 10, 'only late-step gets its first card; no second card');
   assert.equal(seen.cards.filter((card) => card.step === 'step-0').length, 1);
@@ -187,6 +189,8 @@ try {
     '{}',
     '{}'
   );
+  for (const card of todos.listQuestions('ask').filter(({ state }) => state === 'open'))
+    todos.answerQuestion(card, ['Let Neo handle it now'], 'button', clock);
   add('idle-step', clock);
   todos.updateTodo(todos.getTodo('idle-step')!, { instruction: 'Do it.' }, clock);
   todoSessions.create('idle-step', { verb: 'send', ref: worker });
@@ -197,7 +201,7 @@ try {
   await sweep('the idle step joins the list', idleMinute + 1);
   await sweep('the idle step is woken again', idleMinute + 31);
   const idleCard = () =>
-    todos.listQuestions('ask').find((card) => card.cause === 'neo_turn_overdue:idle-step')?.state;
+    cards().find((card) => card.step === 'idle-step')?.state;
   await sweep('a started step with an idle worker at one day', (3 * DAY) / MINUTE + 1);
   assert.equal(idleCard(), 'open', 'the idle running step gets its card');
   clock = at + 3 * DAY + 2 * MINUTE;
@@ -256,8 +260,8 @@ try {
   await sweep('finished asks at one day', finishedMinute + DAY / MINUTE);
   assert.equal(askCards().length, 1);
   assert.equal(followUpCards().length, 1);
-  assert.match(askCards()[0]!.text, /"finished-ask".*all todos are finished/);
-  assert.match(followUpCards()[0]!.text, /"follow-up-ask-step".*no follow-up todo/);
+  assert.match(askCards()[0]!.text, /Every step of "finished-ask" is finished/);
+  assert.match(followUpCards()[0]!.text, /"follow-up-ask-step" is finished, but its next step has been missing/);
   for (const [askId, card] of [
     ['finished-ask', askCards()[0]!],
     ['follow-up-ask', followUpCards()[0]!],
@@ -272,7 +276,7 @@ try {
     const result = receipt.value as { entry: { questions: { id: string; state: string }[] } };
     assert.equal(result.entry.questions.find(({ id }) => id === card.id)?.state, 'open');
   }
-  todos.answerQuestion(askCards()[0]!, 'Leave it with Neo', 'chat', clock);
+  todos.answerQuestion(askCards()[0]!, ['Let Neo handle it now'], 'button', clock);
   seen = await sweep('finished asks after two days', finishedMinute + (2 * DAY) / MINUTE);
   assert.equal(askCards().length, 1);
   assert.equal(followUpCards().length, 1);
@@ -309,7 +313,7 @@ try {
   assert.deepEqual(followUpCards().map(({ state }) => state), ['retired']);
   await sweep('the new finish opens one new card', nextFinishMinute + DAY / MINUTE);
   const newCard = followUpCards().find(({ state }) => state === 'open');
-  assert.match(newCard?.text ?? '', /"follow-up-ask".*all todos are finished/);
+  assert.match(newCard?.text ?? '', /Every step of "follow-up-ask" is finished/);
   assert.equal(followUpCards().length, 2);
   await sweep('the new finish does not get a duplicate card', nextFinishMinute + DAY / MINUTE + 30);
   assert.equal(followUpCards().length, 2);
