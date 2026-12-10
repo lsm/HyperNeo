@@ -1,7 +1,11 @@
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { neoCloneParent, neoCoordinatorBinding, neoNightlyParent } from '../neo/session-policy.ts';
 import { createNightlyChild } from '../neo/nightly-child.ts';
-import type { OperationRegistry, OperationRegistryProvider } from '../operations/registry.ts';
+import type {
+  OperationGuard,
+  OperationRegistry,
+  OperationRegistryProvider,
+} from '../operations/registry.ts';
 import { PLAIN_SESSION_SCOPE, type CallerScopeResolver } from '../operations/caller.ts';
 import type { ScopeContribution } from '../briefings/contribution.ts';
 import { NO_SESSION_SCOPE, type SessionScopeResolver } from '../briefings/scope-resolver.ts';
@@ -102,6 +106,7 @@ export class SessionManager {
   private spaceScopeResolver: SessionScopeResolver = NO_SESSION_SCOPE;
   private defaultOperationRegistryProvider?: OperationRegistryProvider;
   private defaultOperationRegistry?: OperationRegistry;
+  private operationGuard?: OperationGuard;
   private mailboxDeferredReplaySuppressor?: (sessionId: string) => void;
   private workflowMcpProvisioning = new Map<
     string,
@@ -519,11 +524,15 @@ export class SessionManager {
   }
 
   getOperationRegistry(): OperationRegistry {
-    return (
+    const registry =
       this.operationRegistryProvider?.() ??
       this.defaultOperationRegistryProvider?.() ??
-      (this.defaultOperationRegistry ??= createDatabaseOperationCatalog(this.db, this.jobQueue))
-    );
+      (this.defaultOperationRegistry ??= createDatabaseOperationCatalog(this.db, this.jobQueue));
+    return this.operationGuard ? { ...registry, guard: this.operationGuard } : registry;
+  }
+
+  setOperationGuard(guard: OperationGuard): void {
+    this.operationGuard = guard;
   }
 
   setDefaultOperationRegistryProvider(provider: OperationRegistryProvider): void {
