@@ -22,13 +22,11 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { NeoConversationAskSchema, NeoReplyToSchema } from './conversation-ask.ts';
 import { neoImageSize } from './image-size.ts';
-import { stagedVideoProjection } from './staged-video-projection.ts';
 import {
   NeoConversationPageInput,
   NeoConversationPageShape,
   isNeoConversationSession,
   neoConversationPageCursorValid,
-  readNeoConversationPage,
   requirePublicationConversation,
   requirePublicationReader,
 } from './publication-read-operation.ts';
@@ -134,19 +132,6 @@ async function readAskStatus(
   };
 }
 
-function readAskVideos(
-  result: Result,
-  ledger: NeoConversationAskRepository,
-  database: Database | undefined,
-  caller: OperationCaller
-): Result {
-  if (!result.ok || !database || !isLocalUser(caller)) return result;
-  return {
-    ...result,
-    items: result.items.map(stagedVideoProjection(database, ledger, result.items)),
-  };
-}
-
 export function neoConversationImageId(sequence: number, index: number): string {
   return `${sequence}:${index}`;
 }
@@ -185,25 +170,6 @@ export function presentNeoAskImageRefs(
   }));
 }
 
-function readAskImageRefs(
-  request: AskPage,
-  result: Result,
-  ledger: NeoConversationAskRepository
-): Result {
-  if (!result.ok || !request.imageRefs) return result;
-  const asks = result.items as NeoConversationAsk[];
-  return {
-    ...result,
-    items: presentNeoAskImageRefs(
-      asks,
-      ledger.images(
-        result.conversationId,
-        asks.map((item) => item.requestId)
-      )
-    ),
-  };
-}
-
 const read = (superpipe({})('neo.conversation.asks.read') as PipelineAPI)
   .input(['request', 'caller', 'repo', 'ledger', 'presentStatus', 'database'])
   .pipe((request: AskPage): Page => request, 'request', 'page')
@@ -219,14 +185,21 @@ const read = (superpipe({})('neo.conversation.asks.read') as PipelineAPI)
   .pipe((repo: NeoRepository) => repo.conversationId(), 'repo', 'conversation')
   .pipe(requirePublicationConversation, ['page', 'conversation'], 'result:page')
   .pipe(
-    (page: Page, ledger: NeoConversationAskRepository) =>
-      readNeoConversationPage(page, ledger, 'ask'),
-    ['page', 'ledger'],
+    (
+      page: Page,
+      request: AskPage,
+      ledger: NeoConversationAskRepository,
+      database: Database | undefined,
+      caller: OperationCaller
+    ): Promise<Result> =>
+      ledger.readPage(page, {
+        imageRefs: !!request.imageRefs,
+        videos: !!database && isLocalUser(caller),
+      }),
+    ['page', 'request', 'ledger', 'database', 'caller'],
     'page'
   )
   .pipe(readAskStatus, ['page', 'presentStatus', 'database', 'caller'], 'page')
-  .pipe(readAskImageRefs, ['request', 'page', 'ledger'], 'page')
-  .pipe(readAskVideos, ['page', 'ledger', 'database', 'caller'], 'page')
   .endAsync('page') as (
   request: AskPage,
   caller: OperationCaller,
@@ -315,18 +288,16 @@ const readImage = (superpipe({})('neo.conversation.image.read') as PipelineAPI)
   .pipe(requireNeoImageReader, ['input', 'caller', 'binding'], 'result:image')
   .pipe(requireNeoImageConversation, ['input', 'repo'], 'result:image')
   .pipe(
-    (input: ImageInput, ledger: NeoConversationAskRepository) =>
-      ledger.findBySequence(input.conversationId, Number(input.imageId.split(':')[0])),
+    (input: ImageInput, ledger: NeoConversationAskRepository) => ledger.readImage(input),
     ['input', 'ledger'],
-    'ask'
+    'image'
   )
-  .pipe(readNeoConversationImage, ['input', 'ask'], 'image')
-  .end('image') as (
+  .endAsync('image') as (
   input: ImageInput,
   caller: OperationCaller,
   repo: NeoRepository,
   ledger: NeoConversationAskRepository
-) => ImageResult;
+) => Promise<ImageResult>;
 
 export function createNeoConversationImageReadOperation(
   repo: NeoRepository,
