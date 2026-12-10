@@ -5251,6 +5251,90 @@ describe('worker blocker ownership', () => {
   });
 });
 
+describe('a worker quiet after its blocker report', () => {
+  const MIN = 60_000;
+  const quiet = async (resume: 'delivery' | 'transcript' | null) => {
+    const h = setup();
+    const clock = vi.spyOn(Date, 'now');
+    const base = Date.now();
+    const desktop = { adapter: 'claude-desktop', id: 'local_w' };
+    const todo = h.store.updateTodo(h.add(), { state: 'doing', startedAt: base }, base);
+    h.sessions.recordRef(todo.id, desktop, base);
+    h.db
+      .prepare(
+        `INSERT INTO work_sessions (adapter, id, name, status, last_activity_at, updated_at)
+         VALUES ('claude-desktop', 'local_w', 'Worker', 'done', ?, ?)`
+      )
+      .run(base, base);
+    h.sessions.recordNudge(todo.id, {
+      since: base,
+      nudges: 0,
+      blockerReport: {
+        id: 'report',
+        dispatchId: 'first',
+        at: base + MIN,
+        triagedAt: base + MIN,
+      },
+    });
+    const resumedAt = base + 50 * MIN;
+    if (resume === 'delivery') {
+      const id = await h.sessions.inputs.accept(
+        todo.id,
+        'neo',
+        { verb: 'send', ref: desktop },
+        'Go on',
+        resumedAt
+      );
+      await h.sessions.inputs.recordOutcome(id, { ref: desktop }, resumedAt);
+    }
+    h.setStatus({
+      ok: true,
+      value: {
+        status: 'done',
+        lastActivityAt: resume === 'transcript' ? resumedAt : base + MIN + 5,
+        recentInputs: [
+          { at: base, text: 'Build the rows.' },
+          ...(resume === 'transcript' ? [{ at: resumedAt, text: 'Go on' }] : []),
+        ],
+      },
+    });
+    const remindersAt = async (minutes: number) => {
+      clock.mockReturnValue(base + minutes * MIN);
+      await h.runner.refresh(() => {});
+      return h.calls.filter((call) => call.name === 'work.send').length;
+    };
+    return {
+      remindersAt,
+      close: () => {
+        clock.mockRestore();
+        h.db.close();
+      },
+    };
+  };
+
+  test.each(['delivery', 'transcript'] as const)(
+    'is reminded 20 minutes after a later %s',
+    async (resume) => {
+      const h = await quiet(resume);
+      try {
+        expect(await h.remindersAt(65)).toBe(0);
+        expect(await h.remindersAt(71)).toBe(1);
+      } finally {
+        h.close();
+      }
+    }
+  );
+
+  test('is left alone while nothing follows the report', async () => {
+    const h = await quiet(null);
+    try {
+      expect(await h.remindersAt(71)).toBe(0);
+    } finally {
+      h.close();
+    }
+  });
+});
+
 describe('a todo for a busy worker', () => {
   const MIN = 60_000;
   const waitingOn = (h: ReturnType<typeof setup>, priority?: 'high') => {
