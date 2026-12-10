@@ -171,19 +171,16 @@ describe('NeoConversationReader human history plan', () => {
     createTables(db);
     const plans: string[] = [];
     const prepare = db.prepare.bind(db);
-    const reader = new NeoConversationReader(
-      Object.assign(Object.create(db), {
-        prepare: (sql: string) => {
-          if (sql.includes('UNION ALL'))
-            plans.push(
-              ...(prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(
-                (row) => row.detail
-              )
-            );
-          return prepare(sql);
-        },
-      })
-    );
+    db.prepare = ((sql: string) => {
+      if (sql.includes('UNION ALL'))
+        plans.push(
+          ...(prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(
+            (row) => row.detail
+          )
+        );
+      return prepare(sql);
+    }) as typeof db.prepare;
+    const reader = new NeoConversationReader(db);
     await reader.read({ conversationId: root.conversationId, limit: 10 }, true);
     expect(plans.join('\n')).toContain('idx_neo_session_messages_worker_batch');
     db.close();

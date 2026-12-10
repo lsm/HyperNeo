@@ -599,7 +599,8 @@ export const workStartedSessionReads = defineRepositoryOp(
     'todoRoles',
     'workerPreparations',
     'exclusiveWorkspace',
-  ]
+  ],
+  ['startedWork', 'reusableWorkers']
 );
 
 export const workStartedSessionWrites = defineRepositoryOp(
