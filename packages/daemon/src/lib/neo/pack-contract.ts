@@ -146,7 +146,13 @@ export interface NeoPackPreferenceDeclaration {
   askWhen?: { key: string; equals: unknown };
 }
 
-export type NeoLine = { provider: string; model: string; harness?: string; effort?: string };
+export type NeoLine = {
+  provider: string;
+  model: string;
+  harness?: string;
+  effort?: string;
+  daemon?: string;
+};
 export type NeoLineScope = { repo?: string; projectId?: string };
 export type NeoLineRanking = {
   ranked: readonly { line: NeoLine; reason?: string }[];

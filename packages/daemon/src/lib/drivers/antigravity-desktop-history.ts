@@ -121,7 +121,7 @@ export function createAntigravityDesktopHistory(
   homeDir: string,
   find: (id: string) => Promise<AntigravityDesktopSession | undefined>,
   summarize: (session: AntigravityDesktopSession) => WorkSummary,
-  connect = async () => readAntigravityDesktopEndpoint(homeDir)
+  connect = () => readAntigravityDesktopEndpoint(homeDir)
 ): Required<Pick<WorkAdapter, 'readTurns' | 'status' | 'turns'>> {
   const read = async (id: string, stepOffset = 0) => {
     const session = AntigravityDesktopId.safeParse(id).success

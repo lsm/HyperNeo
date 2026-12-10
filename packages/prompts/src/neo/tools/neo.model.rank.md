@@ -1,0 +1,4 @@
+---
+id: neo.model.rank
+---
+Rank the places a new worker could start, by the human's routes and rules and by how much plan usage is left. List every candidate in lines: harness (the work adapter), provider, model, optional effort, and daemon for an attached machine; leave daemon out for this one. kind is the todo's work kind; pass repo or projectId when known. Usage is judged per machine and login. ranked is best first and each entry says why: among lines the routes allow equally the one with the most room leads, and a line with 70 percent or more of its 5-hour or weekly window used goes behind the others but stays usable. A 5-hour window that resets within 30 minutes does not count against a line. skipped lines cannot take work now. Unknown usage is unknown, never 0 or full. This only reads: you pick the target, and it never moves running work.

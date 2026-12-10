@@ -26,7 +26,7 @@ const adapter = createAntigravityDesktopDiscovery(
 );
 type Step = { type: string; userInput?: { userResponse?: string }; plannerResponse?: { response?: string; modifiedResponse?: string } };
 const Steps = { safeParse: (data: unknown) => ({ success: true, data: data as { steps: Step[] } }) } as never;
-const endpoint = readAntigravityDesktopEndpoint(home);
+const endpoint = await readAntigravityDesktopEndpoint(home);
 assert(endpoint, 'Open Antigravity Desktop first.');
 const observed: Record<string, unknown> = { capabilities: adapter.capabilities };
 try {

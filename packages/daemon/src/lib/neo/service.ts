@@ -178,6 +178,7 @@ import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attentio
 import { neoTurnEffects } from './attention/turn-beat.ts';
 import { neoAttentionRecordClone } from '../../storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
+import { archiveEndedNeoChild } from './child-session.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
@@ -522,6 +523,7 @@ export class NeoService {
           .interruptInMemorySession(id)
           .catch((error) => this.log.warn(`Neo clone ${id} cleanup failed`, error));
       },
+      archive: (id) => archiveEndedNeoChild(this.sessions, id),
       record: async (done) => {
         if (done.told.length || done.consume.length)
           await this.runDbOp(neoAttentionRecordClone, { ...done, now: Date.now() });
@@ -1442,7 +1444,7 @@ export class NeoService {
         if (!sender || this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo')
           return reject('breakdown_worker_required');
         const ref = this.senderRef(sender);
-        const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
+        const bound = await this.todoSessions.read('doingTodoOn', ref, null, ['doing', 'blocked']);
         const job = bound && this.todos.getCheckable(bound.id);
         const ask = job && this.todos.getMatter(job.askId);
         if (!job?.breakdown || ask?.sessionId !== input.sessionId)
@@ -1645,7 +1647,8 @@ export class NeoService {
                 : []),
             ])
           );
-          const assigned = this.todoSessions.doingTodoOn(
+          const assigned = await this.todoSessions.read(
+            'doingTodoOn',
             sessionWorkerRef(sender, !!this.db.getSession(sender)),
             null,
             ['todo', 'doing', 'blocked']

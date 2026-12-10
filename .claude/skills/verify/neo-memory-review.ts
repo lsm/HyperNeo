@@ -431,7 +431,7 @@ try {
   release?.();
   await closing;
   daemon = await boot();
-  assert.equal(daemon.app.db.getSession(interrupted.id)?.status, 'ended');
+  assert(['ended', 'archived'].includes(daemon.app.db.getSession(interrupted.id)?.status ?? ''));
   await refreshModels();
   mode = 'file';
   await tick(first + 3 * day + quarter);

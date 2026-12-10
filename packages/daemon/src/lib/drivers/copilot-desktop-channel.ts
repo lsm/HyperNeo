@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import {
   constants,
   closeSync,
@@ -11,6 +10,8 @@ import {
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { z } from 'zod';
+import { isProcessAlive } from '../runtime-descriptor.ts';
+import { ownsListener } from './listener-owner.ts';
 import type { Result } from './types.ts';
 import { reject } from './work-operations.ts';
 
@@ -36,26 +37,6 @@ function readRunFile(path: string): string[] {
   }
 }
 
-function ownsListener(port: number, pid: number) {
-  const lsof = process.platform === 'darwin' ? '/usr/sbin/lsof' : '/usr/bin/lsof';
-  try {
-    const owners = execFileSync(
-      lsof,
-      ['-nP', '-a', `-iTCP@127.0.0.1:${port}`, '-sTCP:LISTEN', '-Fp'],
-      {
-        encoding: 'utf8',
-        timeout: 500,
-        maxBuffer: 4096,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }
-    );
-    const processes = owners.split('\n').filter((line) => line.startsWith('p'));
-    return processes.length === 1 && processes[0] === `p${pid}`;
-  } catch {
-    return false;
-  }
-}
-
 function* desktopAdvertisements(home: string) {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return;
   const directory = join(home, '.copilot', 'run');
@@ -75,7 +56,7 @@ function* desktopAdvertisements(home: string) {
       )
         continue;
       const tokenPath = join(directory, `${prefix}.token`);
-      if (privateFile(lstatSync(tokenPath)) && ownsListener(port, pid)) {
+      if (privateFile(lstatSync(tokenPath)) && isProcessAlive(pid)) {
         yield { port, pid, tokenPath };
       }
     } catch {}
@@ -86,14 +67,15 @@ export function copilotDesktopControlAvailable(home: string) {
   return !desktopAdvertisements(home).next().done;
 }
 
-export function readCopilotDesktopEndpoint(home: string): Endpoint | null {
+export async function readCopilotDesktopEndpoint(home: string): Promise<Endpoint | null> {
   for (const { port, pid, tokenPath } of desktopAdvertisements(home)) {
     try {
       const [token, tokenPid] = readRunFile(tokenPath);
       if (
         token &&
         (tokenPid === undefined || Number(tokenPid) === pid) &&
-        /^[\w-]{32,128}$/.test(token)
+        /^[\w-]{32,128}$/.test(token) &&
+        (await ownsListener(port, pid))
       )
         return { port, pid, token };
     } catch {}
@@ -101,17 +83,15 @@ export function readCopilotDesktopEndpoint(home: string): Endpoint | null {
   return null;
 }
 
-export function callCopilotDesktop<T>(
+export async function callCopilotDesktop<T>(
   endpoint: Endpoint,
   request: CopilotDesktopFrame,
   accept: (frame: CopilotDesktopFrame) => T | undefined,
   timeoutMs = 15_000,
   acceptRefusal?: (frame: CopilotDesktopFrame) => T | undefined
 ): Promise<Result<T>> {
-  if (!ownsListener(endpoint.port, endpoint.pid))
-    return Promise.resolve(
-      reject('unreachable', 'Copilot Desktop no longer owns its local port.', true)
-    );
+  if (!(await ownsListener(endpoint.port, endpoint.pid)))
+    return reject('unreachable', 'Copilot Desktop no longer owns its local port.', true);
   return new Promise((resolve) => {
     const url = new URL(`ws://127.0.0.1:${endpoint.port}/`);
     url.searchParams.set('token', endpoint.token);

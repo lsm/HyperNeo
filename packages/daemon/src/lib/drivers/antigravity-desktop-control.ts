@@ -69,7 +69,7 @@ const POLL_MS = 250;
 export async function readAntigravityDesktopArchived(
   homeDir: string
 ): Promise<ReadonlySet<string>> {
-  const endpoint = readAntigravityDesktopEndpoint(homeDir);
+  const endpoint = await readAntigravityDesktopEndpoint(homeDir);
   const runs = endpoint
     ? await callAntigravityDesktop(
         endpoint,
@@ -101,7 +101,7 @@ type Deps = {
 export function createAntigravityDesktopControl(
   deps: Deps
 ): Required<Pick<WorkAdapter, 'send' | 'stop' | 'start' | 'rename' | 'archive'>> {
-  const connect = deps.connect ?? (async () => readAntigravityDesktopEndpoint(deps.homeDir));
+  const connect = deps.connect ?? (() => readAntigravityDesktopEndpoint(deps.homeDir));
   const now = deps.now ?? Date.now;
   const wait = deps.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const held = new Map<string, Promise<unknown>>();
@@ -126,7 +126,7 @@ export function createAntigravityDesktopControl(
     archive: async (ref, admit) => {
       const found = await target(ref.id);
       if (!found.ok) return found;
-      const denied = admit();
+      const denied = await admit();
       if (denied) return denied;
       const runs = await callAntigravityDesktop(
         found.value,

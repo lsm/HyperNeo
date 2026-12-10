@@ -5,54 +5,26 @@ import { homedir } from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
 import { isAbsolute, normalize } from 'node:path';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
-import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
+import { neoNamedFolderReads } from '../../storage/repositories/neo-named-folder-worker.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
-import { extractTextBlockContents } from '../../storage/repositories/sdk-message-projections.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { workerStartedIn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
 
-function namesPath(text: string, folder: string): boolean {
-  return text
-    .split(folder)
-    .some(
-      (part, index, parts) =>
-        index < parts.length - 1 &&
-        !/[\p{L}\p{N}_./~-]$/u.test(part) &&
-        !/^[\p{L}\p{N}_./~-]/u.test(parts[index + 1])
-    );
-}
-
-function userNamedPath(
+async function userNamedPath(
   db: Database,
   repo: NeoRepository,
   sessionId: string,
   folder: string
-): boolean {
+): Promise<boolean> {
   const conversation = repo.conversationId();
-  if (!conversation) return false;
-  const inputs = new NeoConversationAskRepository(db);
-  let after = 0;
-  for (;;) {
-    const page = inputs.list(conversation, after, 100) ?? [];
-    if (
-      page.some(
-        (input) =>
-          input.askOrigin.sessionId === sessionId &&
-          namesPath(
-            extractTextBlockContents({ message: { content: input.content } }, 'join-all').join(
-              '\n'
-            ),
-            folder
-          )
-      )
-    )
-      return true;
-    if (page.length < 100) return false;
-    after = page[page.length - 1].sequence;
-  }
+  return (
+    !!conversation &&
+    (await gatewayFor(db).call(neoNamedFolderReads, 'named', conversation, sessionId, folder))
+  );
 }
 
 export type NeoStartPlacePolicy = (
@@ -67,7 +39,7 @@ export function neoStartPlace(deps: {
   workspaceRoot?: string;
   policy: NeoStartPlacePolicy;
 }): NonNullable<WorkVerbDeps['startPlace']> {
-  return (input, caller) => {
+  return async (input, caller) => {
     if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
     const store = new NeoMatterRepository(deps.db);
     const todo = input.todoId ? store.getTodo(input.todoId) : null;
@@ -106,7 +78,8 @@ export function neoStartPlace(deps: {
       input.place &&
       (!local || folder !== home) &&
       !(local && folder && workerStartedIn(deps.db, deps.machine, folder)) &&
-      (!caller.sessionId || !userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name))
+      (!caller.sessionId ||
+        !(await userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name)))
     )
       return {
         reason: reject(

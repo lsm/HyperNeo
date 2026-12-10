@@ -11,7 +11,6 @@ import { neoTodoRepository } from '../../../packages/daemon/src/lib/neo/pack-con
 import { neoTodoPolicies } from '../../../packages/daemon/src/lib/neo/packs/todo-policies.ts';
 import { NeoAskTodoRepository, type NeoTodoStorageBoundary } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { SessionEventSubscriptionRepository } from '../../../packages/daemon/src/storage/repositories/session-event-subscription-repository.ts';
 import { GitHubWatchInventory } from '../../../packages/daemon/src/lib/external-events/github/github-watch-inventory.ts';
 import { createTables, runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
@@ -70,7 +69,7 @@ async function phase(reopen:boolean){
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
   store.openMatter({id:'work',title:'Multi-repository work',sourcePlan: null, request:'Keep canonical facts',sessionId:root,projectId:null,originMessageId:null,createdAt:2});
   const mcp=createOperationMcpHandler(app.sessionManager.getOperationRegistry(),()=>({sessionId:root,role:'neo'}));
-  const input=(title:string,repo?:string)=>({ plan: false, after: [],askId:'work',title,check:{pack:'core',kind:'evidence',params:{}},...(repo?{named:{repository:repo}}:{})});
+  const input=(title:string,repo?:string)=>({ plan: false, after: [],instruction:'Complete this synthetic step.',askId:'work',title,check:{pack:'core',kind:'evidence',params:{url:'https://example.com/synthetic'}},...(repo?{named:{repository:repo}}:{})});
   const call=async(name:string,input:unknown)=>{const reply=await mcp({name,input});assert(!reply.isError,JSON.stringify(reply));const receipt=JSON.parse(reply.content[0].text);assert(receipt.ok,JSON.stringify(receipt));return receipt;};
   const first=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', input('First','synthetic/one')))).todo as NeoTodo;
   assert.equal(recorded(first.id),'github.com/synthetic/one');assert(!('repo' in first));
@@ -88,15 +87,15 @@ async function phase(reopen:boolean){
   const edited=await call('neo.todo.edit',{todoId:first.id,title:'Updated'});assert(!('repo' in edited.todo));assert.equal(recorded(first.id),'github.com/synthetic/one');
   assert(!('repo' in (await visible()).entry.todos.find(t=>t.id===first.id)!));
   result.publicReceiptsAndIndependentGatewayReaders=true;result.homogeneousInheritanceAndNoDualWrites=true;
-  const watched=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', { plan: false, after: [],askId:'work',title:'Watch canonical',check:{pack:'coding',kind:'pr_merged',params:{urls:['https://github.com/synthetic/watch/pull/1']}}}))).todo as NeoTodo;
-  const inventory=new GitHubWatchInventory(db,new SessionEventSubscriptionRepository(db));assert(inventory.references('synthetic','watch'));assert(!inventory.references('synthetic','stale'));result.watcherUsesPackFact=true;
+  const watched=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', { plan: false, after: [],instruction:'Complete this synthetic step.',askId:'work',title:'Watch canonical',check:{pack:'coding',kind:'pr_merged',params:{urls:['https://github.com/synthetic/watch/pull/1']}}}))).todo as NeoTodo;
+  const inventory=new GitHubWatchInventory(db);const watchedRepos=(await inventory.list()).map(({repo})=>repo);assert(watchedRepos.includes('watch'));assert(!watchedRepos.includes('stale'));result.watcherUsesPackFact=true;
   const before=await visible();db.exec("CREATE TRIGGER refuse_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late pack failure'); END");
   recording=true;const failed=await mcp({name:'neo.todo.add',input:withTodoOperationWork('neo.todo.add', input('Fail after core insert','synthetic/failure'))});recording=false;
   assert(failed.isError);assert.equal(tables.length,0);assert.deepEqual(await visible(),before);db.exec('DROP TRIGGER refuse_pack');result.publicAddRollbackBeforeNotification=true;
   db.exec('BEGIN IMMEDIATE');held=true;recording=true;let replied=false;
-  const pending=command<{ok:true;todo:NeoTodo}>('neo.todoAddWrites','write',{askId:'work',todoId:'held',draft:{...input('Held','synthetic/held'),instruction:null,named:{repository:'synthetic/held'},check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}}},now:Date.now()});void pending.then(()=>{replied=true;},()=>{replied=true;});
+  const pending=command<{ok:true;todo:NeoTodo}>('neo.todoAddWrites','write',{askId:'work',todoId:'held',draft:{...input('Held','synthetic/held'),named:{repository:'synthetic/held'},check:{pack:'core',kind:'evidence',params:{url:'https://example.com/synthetic'}}},now:Date.now()});void pending.then(()=>{replied=true;},()=>{replied=true;});
   await new Promise(done=>setTimeout(done,500));assert(!replied);assert.equal(tables.length,0);assert.deepEqual(await visible(),before);await hub.request('system.health',{});
-  db.exec('ROLLBACK');held=false;const committed=await pending;recording=false;assert.equal(recorded(committed.todo.id),'github.com/synthetic/held');assert(tables.includes('pack_coding_todos'));result.gatewayWriterCommitBeforeReceiptUnderContention=true;
+  db.exec('ROLLBACK');held=false;const committed=await pending;recording=false;assert(committed.ok,JSON.stringify(committed));assert.equal(recorded(committed.todo.id),'github.com/synthetic/held');assert(tables.includes('pack_coding_todos'));result.gatewayWriterCommitBeforeReceiptUnderContention=true;
   listeningForFact=true;await method('coding.todoStorageWrites','write','record',[first.id,null]);await visible();assert(committedFact&&deliveredFact,'canonical fact changes must publish neo.changed after commit');listeningForFact=false;result.factUpdatesNotifyAfterCommit=true;await method('coding.todoStorageWrites','write','prepare',[]);
   assert.equal(recorded(first.id),null);assert.equal(neoTodoRepository(first,neoTodoPolicies(db),{ask:{id:'work'},todo:first}),null);result.explicitNullSurvivesPreparation=true;
   expected=await cards();

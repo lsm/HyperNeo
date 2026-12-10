@@ -21,7 +21,12 @@ import {
 } from './round-plan.ts';
 import { type NeoStepRow, type NeoStepSnapshot, neoTurnListOf, readNeoSteps } from './sweep.ts';
 import { type NeoTurnEffects, planNeoStuckCards, planNeoTurnCards } from './turn-beat.ts';
-import { type NeoTurnEntry, neoTurnWakeEntries, renderNeoTurnEntry } from './turn-list.ts';
+import {
+  type NeoTurnEntry,
+  neoTurnWakeEntries,
+  onlyNeoCanResolve,
+  renderNeoTurnEntry,
+} from './turn-list.ts';
 
 type History = Awaited<ReturnType<NeoTurnEffects['told']>>;
 type Stall = { entry: NeoTurnEntry; condition: ScannedNeoAttention };
@@ -87,6 +92,7 @@ function planSteps(
       (entry): ScannedNeoAttention => ({
         ...episode(entry),
         text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
+        neoOnly: onlyNeoCanResolve(entry),
         covered: false,
       })
     ),

@@ -18,7 +18,15 @@ export async function finishNeoClones(
   service: ReturnType<typeof createNeoService>,
   events = app.internalEventBus
 ) {
-  for (const { id } of neoClones(app).filter(({ status }) => status !== 'ended')) {
+  const live = neoClones(app).filter(({ status }) => !['ended', 'archived'].includes(status));
+  for (const { id } of live) {
+    app.db
+      .getDatabase()
+      .prepare(
+        `UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox'
+          AND json_extract(payload, '$.to.sessionId') = ?`
+      )
+      .run(id);
     await events.publish('session.updated', {
       sessionId: id,
       processingState: { status: 'processing' },

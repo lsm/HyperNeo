@@ -69,6 +69,34 @@ describe('isOperationAdmitted', () => {
     }
   });
 
+  test("Neo's helper may read and use its few operations, and nothing else", () => {
+    const admitted = (name: string, cloneSessionId?: string, policy?: OperationPolicy) =>
+      isOperationAdmitted(
+        { ...fixture(policy).operation, name },
+        { ...mcpCaller('neo'), cloneSessionId }
+      );
+    const helper = 'neo:clone:one';
+    const mutate = { safetyClass: 'mutate' } as const;
+    expect(admitted('work.read', helper, { safetyClass: 'read' })).toBe(true);
+    expect(admitted('operations.list', helper)).toBe(true);
+    expect(admitted('operations.describe', helper)).toBe(true);
+    for (const name of [
+      'neo.todo.continue',
+      'neo.todo.wait',
+      'neo.todo.done',
+      'neo.todo.remove',
+      'neo.question.ask',
+      'neo.matter.outcome',
+    ])
+      expect(admitted(name, helper, mutate)).toBe(true);
+    for (const name of ['neo.todo.add', 'neo.todo.edit', 'neo.matter.settle', 'work.send']) {
+      expect(admitted(name, helper, mutate)).toBe(false);
+      expect(admitted(name, undefined, mutate)).toBe(true);
+      expect(admitted(name, 'neo:nightly:one', mutate)).toBe(true);
+    }
+    expect(admitted('message.send', helper)).toBe(false);
+  });
+
   test('a goal round session reaches only operations that name its role', () => {
     const round = mcpCaller('goal_round');
     for (const policy of [

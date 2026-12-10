@@ -32,7 +32,7 @@ describe('neo.session.archive', () => {
   let caller: OperationCaller;
   const archive = mock(
     async (_ref: WorkRef, admit: ArchiveAdmission) =>
-      admit() ?? { ok: true as const, value: { archived: true } }
+      (await admit()) ?? { ok: true as const, value: { archived: true } }
   );
   const remote = {
     list: () => [],
@@ -115,7 +115,7 @@ describe('neo.session.archive', () => {
       reason: 'Unpushed commits; kept.',
     };
     const result = { ok: true as const, value: { archived: true, worktree } };
-    archive.mockImplementationOnce(async (_ref, admit) => admit() ?? result);
+    archive.mockImplementationOnce(async (_ref, admit) => (await admit()) ?? result);
     expect(await invoke()).toMatchObject({ kind: 'completed', value: result });
   });
 

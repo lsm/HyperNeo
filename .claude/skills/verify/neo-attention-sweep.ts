@@ -201,6 +201,7 @@ try {
     assert(!tools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
     assert(tools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
     (evidence.checks as unknown[]).push({ name: `clone for ${todo}`, clone, brief: brief[0] });
+    await waitUntil(() => app!.db.getSession(clone.id)?.status === 'archived', 'a finished clone is archived');
     return clone.id;
   };
   const sweep = async (name: string, hours: number) => {

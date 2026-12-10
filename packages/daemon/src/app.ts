@@ -17,6 +17,7 @@ import {
 import { getAvailableModels, setProviderRepository } from './lib/model-service.ts';
 import { createCodexSetupHost } from './lib/drivers/codex-setup-host.ts';
 import { createCodexSetup } from './lib/drivers/codex-setup.ts';
+import { stopProjectMirror } from './lib/neo/packs/coding/project-mirror-async.ts';
 import {
   GitHubWatchInventory,
   reportGitHubWatchHealth,
@@ -1168,7 +1169,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         readLatestPrState: (subject) => db.gateway.run(readLatestSessionPrState, subject),
         publish: (event) => sessionExternalEventService.publish(event),
       });
-    const watchInventory = new GitHubWatchInventory(db.getDatabase(), sessionEventSubscriptions);
+    const watchInventory = new GitHubWatchInventory(db.getDatabase());
     let attendPollingConcern = async (_event: NeoAttentionEvent): Promise<unknown> => undefined;
     const githubPollingEnabled = getGitHubPollingIntervalSeconds() > 0;
     await syncGitHubPollingCapability(extensionConfigStore, githubPollingEnabled);
@@ -1189,7 +1190,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         credentialStore: credentialManager.getCredentialStore(),
         autoReconcileWebhooks: true,
         sessionWatchRepos: () => watchInventory.list(),
-        sessionRepoReferenced: (owner, repo) => watchInventory.references(owner, repo),
         reportPollingHealth: (repos, reached, now) =>
           reportGitHubWatchHealth(
             new CodingPrLedgerRepository(db.getDatabase()),
@@ -1516,7 +1516,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           release?.();
         },
       ]);
-      await releaseFailedStartup([() => db.close()]);
+      await releaseFailedStartup([() => stopProjectMirror(db.getDbPath()), () => db.close()]);
     };
     const codexBridge = settingsManager.getGlobalSettings().codexAppServerBridge;
     if (codexHost && codexBridge?.enabled === true) {
@@ -2015,6 +2015,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         unsubscribeProviderFailureChanges?.();
         await invalidateInFlightModelLoads();
 
+        stopProjectMirror(db.getDbPath());
         await db.close();
 
         logInfo('[Daemon] Graceful shutdown complete');
