@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { createLocalSocket, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { WorkerAgentMemoryEmbedder } from '../../../packages/daemon/src/storage/repositories/agent-memory-worker-embedder.ts';
@@ -48,7 +49,7 @@ globalThis.Worker = class extends NativeWorker {
   }
 };
 const app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true, verbose: false });
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: url => createLocalSocket(url, join(run, 'data/local-rpc.credential')) });
 const hub = new MessageHub({ defaultSessionId: 'global' });
 hub.registerTransport(transport);
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -89,7 +90,7 @@ try {
   installWorkSearchWait(run, waitMs, 'main', priority);
   let output = '', errors = '';
   if (waitMs) {
-    probe = spawn(process.execPath, ['-e', `import {existsSync} from 'node:fs';const ws=new WebSocket('ws://127.0.0.1:${app.server.port}/ws');let at;ws.onopen=()=>{console.log('READY');const t=setInterval(()=>{if(existsSync(${JSON.stringify(join(run, 'read-started'))})){clearInterval(t);at=performance.now();ws.send(JSON.stringify({id:'health',type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));}},1);};ws.onmessage=e=>{const r=JSON.parse(e.data);if(r.requestId==='health'){console.log(JSON.stringify({ms:performance.now()-at,data:r.data}));ws.close();}};`], { stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+    probe = spawn(process.execPath, ['-e', `import {existsSync} from 'node:fs';const ws=new WebSocket('ws://127.0.0.1:${app.server.port}/ws',{headers:{authorization:'Bearer '+process.env.PROBE_CREDENTIAL}});let at;ws.onopen=()=>{console.log('READY');const t=setInterval(()=>{if(existsSync(${JSON.stringify(join(run, 'read-started'))})){clearInterval(t);at=performance.now();ws.send(JSON.stringify({id:'health',type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));}},1);};ws.onmessage=e=>{const r=JSON.parse(e.data);if(r.requestId==='health'){console.log(JSON.stringify({ms:performance.now()-at,data:r.data}));ws.close();}};`], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PROBE_CREDENTIAL: readLocalCredential(join(run, 'data/local-rpc.credential')) } });
     probe.stdout!.on('data', data => { output += data; });
     probe.stderr!.on('data', data => { errors += data; });
     for (let i = 0; !output.includes('READY') && i < 200; i++) await Bun.sleep(10);
@@ -130,7 +131,7 @@ try {
   const ids = found.places.flatMap(place => place.work.map(work => work.ref.id));
   await Promise.all(queued);
   Object.assign(evidence, { rpcMs, lagMs, result: found, bridge, order, sdkMs, retries, retryAfterMs });
-  if (priority) assert(Object.values(sdkMs).every(ms => ms < waitMs * 1.5), 'SDK reads queued behind the second search');
+  if (priority) assert(Object.values(sdkMs).every(ms => ms < waitMs / 2), 'SDK reads waited for a running search');
   assert(ids.includes(sessionId), JSON.stringify(found));
   const observed = found.places.flatMap(place => place.work).find(work => work.ref.id === sessionId)!;
   assert.equal(observed.hits, expected[0].hits);

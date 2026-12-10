@@ -27,8 +27,8 @@ public search RPC below 250 ms. Save `evidence/observed.json` and
 `vector-reads.jsonl`, including failed or inconclusive results.
 
 Before the fix, the wait runs on main and the responsiveness assertions fail.
-Commit that failing proof before production edits. After the fix, one persistent
-reader serves SDK and work-search commands; errors reject without main-thread
+Commit that failing proof before production edits. After the fix, a persistent
+reader serves the searches; errors reject without main-thread
 disk fallback. The supported no-disk `:memory:` configuration remains explicit.
 The helper closes its probe, WebSocket and daemon in finally. Browser rendering,
 real embedding quality, physical I/O bounds and deployed performance are separate.
@@ -52,12 +52,14 @@ retained hash; the fixture symlinks its own Bun binary into its refusing stub
 PATH so its IPC host uses the same pinned runtime as the daemon.
 
 For contention pass `1200 native priority` (or `1200 bridge priority`) after
-a fresh run directory. Two distinct real searches each wait 1200 ms. Status
-and page RPCs must finish before 1800 ms from the first search, ahead of the
-second search's wait. The FIFO baseline takes 2477 ms; priority takes 1267/1273 ms.
-Three search slots have separate admission from all 16 SDK slots; queued SDK reads
-run first. An active SQLite call remains uninterruptible and its timeout fails
-the shared generation: this does not prove SDK latency below 250 ms during it.
+a fresh run directory. Two distinct real searches each wait 1200 ms. Searches and
+turn-embedding reads have their own reader, so the status and page RPCs sent during
+the first search must finish within 600 ms, while that search is still running.
+With one shared reader they finish only after it, at about 1270 ms.
+
+For a large database run `PROOF=.claude/skills/verify/search-read-cost.ts`. It fills
+200,000 synthetic turns and vectors, requires the search and turn-embedding reads to
+stay under 250 ms, and requires a status read sent during a search to finish first.
 
 For adapter fan-out pass `1200 native fanout` (or `1200 bridge fanout`). The
 helper creates only synthetic Codex state and Claude project directories in its
