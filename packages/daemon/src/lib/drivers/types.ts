@@ -375,7 +375,7 @@ export type WorkWithdrawal = {
   reason?: 'not_queued';
 };
 
-export type ArchiveAdmission = () => Rejected | null;
+export type ArchiveAdmission = () => Rejected | null | Promise<Rejected | null>;
 export type ArchiveInputCheck = () => Promise<Rejected | null>;
 
 export interface FindQuery {
@@ -514,7 +514,7 @@ export interface WorkAdapter {
     ref: WorkRef,
     admit: ArchiveAdmission,
     protection?: WorktreeProtection,
-    admitRelated?: (ref: WorkRef) => boolean,
+    admitRelated?: (ref: WorkRef) => Promise<boolean>,
     checkInput?: ArchiveInputCheck
   ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;

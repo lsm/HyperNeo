@@ -580,14 +580,14 @@ export function createCopilotAdapter(
       'compaction'
     )
     .endAsync('compaction') as (ref: W.WorkRef) => Promise<W.Result<{ compacted: boolean }>>;
-  const admitArchive = (record: Record, admit: W.ArchiveAdmission): Gate<Record> => {
+  const admitArchive = async (record: Record, admit: W.ArchiveAdmission): Promise<Gate<Record>> => {
     if (
       launching.has(record.work.ref.id) ||
       (live.has(record.work.ref.id) &&
         !['done', 'failed', 'stopped'].includes(record.snapshot.status))
     )
       return { reason: reject('busy', 'Copilot work still has a live turn.', true) };
-    const refused = admit();
+    const refused = await admit();
     return refused ? { reason: refused } : { value: record };
   };
   const applyArchive = async (

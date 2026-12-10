@@ -1029,7 +1029,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
           ? reject('busy', 'The HyperNeo session still has a live turn.')
           : admit();
       };
-      const refused = (await checkInput?.()) ?? check();
+      const refused = (await checkInput?.()) ?? (await check());
       if (refused) return refused;
       return (
         deps.sessions.archive?.(ref, check) ?? reject('unsupported', 'Archive is unavailable.')

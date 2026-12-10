@@ -131,7 +131,7 @@ function control(
         return new SessionRepository(db).clearRestartResume(sessionId);
       },
       archive: async (ref: { id: string }, admit: ArchiveAdmission) => {
-        const refused = admit();
+        const refused = await admit();
         if (refused) return refused;
         db.prepare("UPDATE sessions SET status = 'archived' WHERE id = ?").run(ref.id);
         events.push(`archive ${ref.id}`);
