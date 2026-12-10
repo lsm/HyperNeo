@@ -41,7 +41,7 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   message_unanswered: 'you acknowledged it but it still needs an answer or a next step',
 };
 
-export const neoTurnReason = ({ reason, detail }: Pick<NeoTurnEntry, 'reason' | 'detail'>) =>
+const neoTurnReason = ({ reason, detail }: Pick<NeoTurnEntry, 'reason' | 'detail'>) =>
   detail ? `${NEO_TURN_REASONS[reason]}: ${detail}` : NEO_TURN_REASONS[reason];
 
 export const onlyNeoCanResolve = ({ reason }: Pick<NeoTurnEntry, 'reason'>) =>

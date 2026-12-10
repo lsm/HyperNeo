@@ -3,7 +3,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { t } from '../../lib/i18n/index.ts';
+import { locale, t } from '../../lib/i18n/index.ts';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
 import { projectNeoPublicConversation } from '../public-conversation.ts';
 
@@ -64,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   scrolled.length = 0;
+  locale.value = 'en';
   vi.useRealTimers();
 });
 
@@ -99,6 +100,32 @@ describe('reply quote block', () => {
     const toSelf = quoteBar(container, 'message:mine');
     expect(toSelf.textContent).toBe(`${t('chat.you')}My earlier thought`);
     expect(toSelf.querySelector('[aria-hidden="true"]')?.className).toContain('neo-user-accent');
+  });
+
+  it('quotes a message with text codes in the language on screen after the reply is sent', () => {
+    locale.value = 'zh-Hans';
+    const stored = 'this card is still waiting on you';
+    const { container } = render(
+      <NeoPublicConversation
+        conversation={conversation(
+          [
+            ask('reply', 2, 'On it', {
+              kind: 'message',
+              id: 'raised',
+              author: 'neo',
+              excerpt: stored,
+            }),
+          ],
+          [
+            {
+              ...publication('raised', 1, stored),
+              textCodes: [{ code: 'question.overdueWaiting', params: {} }],
+            },
+          ]
+        )}
+      />
+    );
+    expect(quoteBar(container, 'message:raised').textContent).toBe('Neo这张卡片还在等你');
   });
 
   it('scrolls to a loaded original and highlights it for about 1.5 s', () => {

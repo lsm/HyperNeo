@@ -8,6 +8,7 @@ import {
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { neoTurnEffects, planNeoStuckCards } from '../../../../src/lib/neo/attention/turn-beat.ts';
+import type { NeoStatusLine } from '../../../../src/lib/neo/status-codes.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
@@ -36,7 +37,7 @@ describe('the Neo attention round and one-day card', () => {
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
   let sweep: (now: number) => Promise<void>;
-  let posts: { id: string; cardId: string; text: string }[];
+  let posts: ({ id: string; cardId: string } & NeoStatusLine)[];
 
   const lists = () =>
     (
@@ -88,7 +89,7 @@ describe('the Neo attention round and one-day card', () => {
       },
       {
         posted: (id) => posts.some((post) => post.id === id),
-        post: async (id, cardId, text) => posts.push({ id, cardId, text }) > 0,
+        post: async (id, cardId, line) => posts.push({ id, cardId, ...line }) > 0,
       }
     );
   });
@@ -250,7 +251,13 @@ describe('the Neo attention round and one-day card', () => {
       {
         id: expect.any(String),
         cardId: 'other-card',
-        text: 'Neo has not moved "Ship it" for a day: it has no instruction. This card is still waiting on you.',
+        status:
+          '"Ship it" has not moved for a day; it has no instruction yet; this card is still waiting on you',
+        statusCodes: [
+          { code: 'question.overdueStep', params: { title: 'Ship it' } },
+          { code: 'question.stuck.work_missing', params: {} },
+          { code: 'question.overdueWaiting', params: {} },
+        ],
       },
     ]);
   });

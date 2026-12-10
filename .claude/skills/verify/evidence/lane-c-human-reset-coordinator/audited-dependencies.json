@@ -70,8 +70,8 @@
     ]
   },
   "coreAppend": {
-    "lines": 544,
-    "sha256": "d3849a099ba753c998aa28fb5ee1fc768226080f2f0c6413d5f3987d5223ece7",
+    "lines": 548,
+    "sha256": "2e5488b0331b4bbc49dba1b728e67a81bdd3a1696ece12796ca73b21fe62e9ff",
     "units": [
       {
         "file": "packages/daemon/src/storage/repositories/neo-publication-repository.ts",
@@ -156,64 +156,64 @@
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "text",
-        "start": 54,
-        "end": 58,
+        "start": 55,
+        "end": 59,
         "lines": 5,
         "sha256": "11875a2f3053a8cf5427e0523779a34b705b3aca5082f3b3a69b17b0f83db5bf"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "origin",
-        "start": 59,
-        "end": 59,
+        "start": 60,
+        "end": 60,
         "lines": 1,
         "sha256": "e81a3691d17fc13057362a68a3e084f792ade4bb0e00d2a5204a527b79f65023"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "NeoPublicationCardDraft",
-        "start": 61,
-        "end": 61,
+        "start": 62,
+        "end": 62,
         "lines": 1,
         "sha256": "a702b0698ad52b92c7888572b1449f95c0b5d8d0b2917dd0fad5311663d9194b"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "card",
-        "start": 62,
-        "end": 62,
+        "start": 63,
+        "end": 63,
         "lines": 1,
         "sha256": "5e990c0cc303b691ec422f6ecf631f4b0f10b5b15aa3387b88ad9e407dd84838"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "NeoPublicationObject",
-        "start": 64,
-        "end": 146,
-        "lines": 83,
-        "sha256": "960f0ce617fc48ba6c9642a4082cf2108a75ff7917ff0745fe0c434eeb8b6592"
+        "start": 65,
+        "end": 148,
+        "lines": 84,
+        "sha256": "fcb78d73e4a6ad17317dba8221584a67003255106d9fd2adbc784e8c43fbcc36"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "publicationTextRule",
-        "start": 156,
-        "end": 180,
+        "start": 158,
+        "end": 182,
         "lines": 25,
         "sha256": "611ccbd5daecd07e63f1c8d9b270867a4f2ce3a671ed19b02f4b6fd7b00e1543"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "NeoPublicationSchema",
-        "start": 202,
-        "end": 202,
+        "start": 204,
+        "end": 204,
         "lines": 1,
         "sha256": "41aca44d7732c4b34b50c982c1e390a53ebab8e736dfd4bf75d478220028f086"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "admitNeoPublication",
-        "start": 227,
-        "end": 232,
+        "start": 229,
+        "end": 234,
         "lines": 6,
         "sha256": "db3d6b7c83cd8196afdd2d5f7dab6c8d1edf84b2c84595b8ff79f12ff8862782"
       },
@@ -308,18 +308,26 @@
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "CardRefusal",
-        "start": 21,
-        "end": 24,
+        "start": 22,
+        "end": 25,
         "lines": 4,
         "sha256": "8ab0e558065a7e620f667971b7d64b9b1185fe21868a15cbfa4c4b0948a741ee"
       },
       {
         "file": "packages/daemon/src/lib/neo/publication.ts",
         "name": "admitPublicationCard",
-        "start": 26,
-        "end": 50,
+        "start": 27,
+        "end": 51,
         "lines": 25,
         "sha256": "b99376e426f28c12229bda1653e8572c9acee5c0a48f0d5fb64dc04d3c1162bb"
+      },
+      {
+        "file": "packages/daemon/src/lib/neo/status-codes.ts",
+        "name": "NeoStatusCodesSchema",
+        "start": 4,
+        "end": 6,
+        "lines": 3,
+        "sha256": "0a8bbd4065b56f8f6896085bd1a41e75114424a6af9228f26037f1e19a9d2eb6"
       }
     ]
   }

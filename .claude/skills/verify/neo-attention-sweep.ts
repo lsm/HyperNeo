@@ -501,12 +501,12 @@ try {
     clock
   );
   const chatRaises = async () => {
-    const page = await hub.request<{ ok: boolean; items: { shortText: string; card?: { questionId: string } }[] }>(
+    const page = await hub.request<{ ok: boolean; items: { shortText: string; textCodes?: unknown; card?: { questionId: string } }[] }>(
       'operation.invoke',
       { name: 'neo.publication.read', input: { conversationId: root.slice('neo:'.length), limit: 100 } }
     );
     assert.equal(page.ok, true);
-    return page.items.filter(({ card }) => card?.questionId === 'matter-card').map(({ shortText }) => shortText);
+    return page.items.filter(({ card }) => card?.questionId === 'matter-card').map(({ shortText, textCodes }) => ({ shortText, textCodes }));
   };
   await stallLines(restartedAt + 24 * HOUR - 1);
   assert.deepEqual(await chatRaises(), [], 'an unchanged stall gets a day before its open card is raised');
@@ -514,7 +514,12 @@ try {
   await stallLines(restartedAt + 24 * HOUR + 1);
   const raised = await chatRaises();
   assert.equal(raised.length, 1, 'two tells and a day raise the open card in the human chat once');
-  assert(raised[0]!.startsWith(`Neo has not moved "${stalled}" for a day: `));
+  assert.deepEqual(raised[0]!.textCodes, [
+    { code: 'question.overdueStep', params: { title: stalled } },
+    { code: 'question.stuck.stalled', params: {} },
+    { code: 'question.overdueWaiting', params: {} },
+  ]);
+  assert(raised[0]!.shortText.endsWith('; this card is still waiting on you'));
   assert.equal(todos.getQuestion('matter-card')?.state, 'open', 'the raised card still waits for the human');
   assert.deepEqual(stallCards(), [], 'an open card on the matter is reused, not joined by another');
   for (const card of todos.listQuestions('ask').filter(({ state }) => state === 'open'))

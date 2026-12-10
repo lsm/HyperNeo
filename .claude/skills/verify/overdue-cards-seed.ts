@@ -6,6 +6,7 @@ import {
 } from '../../../packages/daemon/src/lib/neo/attention/turn-beat.ts';
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoPublicationRepository } from '../../../packages/daemon/src/storage/repositories/neo-publication-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
@@ -25,7 +26,22 @@ try {
   const turns = neoTurnEffects(
     store,
     gateway.run.bind(gateway),
-    { posted: () => false, post: async () => true },
+    {
+      posted: () => false,
+      post: async (publicationId, cardQuestionId, { status, statusCodes }) =>
+        new NeoPublicationRepository(db).append(
+          {
+            conversationId: sessionId.slice('neo:'.length),
+            publicationId,
+            shortText: status,
+            textCodes: statusCodes,
+            fullText: status,
+            links: [],
+          },
+          undefined,
+          { cardQuestionId }
+        ).accepted,
+    },
     sessions
   );
   const matter = (id: string, title: string) =>
@@ -106,6 +122,10 @@ try {
       cause: 'neo_turn_overdue:stored-step',
     },
     now
+  );
+
+  assert(
+    await turns.raise({ id: 'stored-step', title: 'Stored step', since, reason: 'failed' }, 'stored-card')
   );
 
   const attached = (id: string) => store.listQuestions(id)[0]!.id;

@@ -71,6 +71,20 @@ function deferred<T>() {
 }
 
 describe('authored publication client', () => {
+  it('keeps the text codes of a daemon message and refuses malformed ones', () => {
+    const row = {
+      ...item(),
+      textCodes: [{ code: 'question.overdueStep', params: { title: 'Ship it' } }],
+    };
+    expect(presentPublicationPage(response([row]), page)).toEqual({
+      value: { state: 'ready', items: [row], nextAfter: 1 },
+    });
+    for (const textCodes of ['text', [null], [{ code: 1, params: {} }], [{ code: 'a' }]])
+      expect(presentPublicationPage(response([{ ...row, textCodes }]), page)).toEqual({
+        reason: { state: 'unavailable' },
+      });
+  });
+
   it('retains a path-free handoff and refuses malformed or path-bearing references', () => {
     const reference = {
       type: 'handoff' as const,

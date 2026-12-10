@@ -532,6 +532,7 @@ export const en = {
   'question.stuck.needs_you': 'its worker needs you',
   'question.overdueNeo': 'let Neo take it up now',
   'question.overdueDone': 'do that, then let the work continue',
+  'question.overdueWaiting': 'this card is still waiting on you',
   'question.overdueNeoPress': 'Let Neo handle it now',
   'question.overdueDonePress': 'Done, continue',
   'question.ruleChange': 'Change your standing rules?{changes}',

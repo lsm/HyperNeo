@@ -567,11 +567,18 @@ export class NeoService {
             const conversation = this.repo.readConversationId();
             return !!conversation && !!this.publications.get(conversation, id);
           },
-          post: async (publicationId, cardQuestionId, text) => {
+          post: async (publicationId, cardQuestionId, { status, statusCodes }) => {
             const conversationId = this.repo.conversationId();
             if (!conversationId) return false;
             const receipt = await this.writePublication(
-              { conversationId, publicationId, shortText: text, fullText: text, links: [] },
+              {
+                conversationId,
+                publicationId,
+                shortText: status,
+                textCodes: statusCodes,
+                fullText: status,
+                links: [],
+              },
               undefined,
               cardQuestionId
             );
