@@ -1319,7 +1319,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
 
     describe('when Claude Desktop has no free slot', () => {
       const now = 60 * 60_000;
-      const held = { bridgeSessionIds: ['session_01Abc'], remoteControlUserEnabled: true };
+      const held = { bridgeSessionIds: ['session_01Abc'] };
+      const turnedOn = { lastActivityAt: 0, remoteControlUserEnabled: true };
       const project = () => join(dir, 'projects/-Users-test');
       const full = (sessions: Record<string, Record<string, unknown>>) => {
         helpers();
@@ -1364,11 +1365,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
               stop_reason: 'end_turn',
             },
           });
-        } else if (
-          message.includes('mcp__ccd_session_mgmt__get_session') ||
-          message.startsWith('Please turn off Remote Control')
-        ) {
-          const off = message.startsWith('Please turn off');
+        } else if (message.includes('mcp__ccd_session_mgmt__get_session')) {
           entries.push(
             {
               type: 'assistant',
@@ -1377,12 +1374,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
                   {
                     type: 'tool_use',
                     id: 'native',
-                    name: off
-                      ? 'mcp__ccd_session_mgmt__set_remote_control'
-                      : 'mcp__ccd_session_mgmt__get_session',
-                    input: off
-                      ? { session_id: /session (local_\w+)/.exec(message)?.[1], enabled: false }
-                      : { session_id: target.sessionId },
+                    name: 'mcp__ccd_session_mgmt__get_session',
+                    input: { session_id: target.sessionId },
                   },
                 ],
                 stop_reason: 'tool_use',
@@ -1395,7 +1388,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
                   {
                     type: 'tool_result',
                     tool_use_id: 'native',
-                    content: off ? '{}' : '{"remoteControlActive":true}',
+                    content: '{"remoteControlActive":true}',
                   },
                 ],
               },
@@ -1411,10 +1404,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       const freeing = (sent: Array<[string, string]>) => {
         const send = inbox(sent);
         return async (sessionId: string, message: string) => {
-          if (
-            message === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF ||
-            message.startsWith('Please turn off Remote Control')
-          ) {
+          if (message === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF) {
             sent.push([sessionId, message]);
             const inputId = `input-${sent.length}`;
             reply(join(project(), `${sessionId}.jsonl`), message, inputId);
@@ -1456,11 +1446,36 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         const sent: Array<[string, string]> = [];
         const outcome = await run(sent, 3, [{ id: 'local_done', released: true, named: false }]);
         expect(outcome).toMatchObject({ ok: true });
-        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc', 'cli-rc', 'cli-rc']);
-        expect(sent[0][1]).toContain(
-          'Please turn off Remote Control for the Claude Code session local_done'
-        );
-        expect(sent[1][1]).toContain('Please archive the Claude Code session local_done');
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc', 'cli-rc']);
+        expect(sent[0][1]).toContain('Please archive the Claude Code session local_done');
+      });
+
+      test('skips a finished worker whose Remote Control is on and frees another one', async () => {
+        full({ kept: turnedOn, done: { lastActivityAt: 1 } });
+        const sent: Array<[string, string]> = [];
+        const outcome = await run(sent, 3, [
+          { id: 'local_kept', released: true, named: false },
+          { id: 'local_done', released: true, named: false },
+        ]);
+        expect(outcome).toEqual({ ok: true, value: { delivered: true } });
+        const asked = sent.map(([, message]) => message).join('\n');
+        expect(asked).toContain('Please archive the Claude Code session local_done');
+        expect(asked).not.toContain('local_kept');
+        expect(asked).not.toContain('turn off');
+      });
+
+      test('names the finished workers a person can close when only those are left', async () => {
+        full({ kept: turnedOn, human: turnedOn });
+        const sent: Array<[string, string]> = [];
+        const workers = [{ id: 'local_kept', released: true, named: false }];
+        const outcome = await run(sent, 3, workers);
+        expect(outcome).toMatchObject({
+          ok: false,
+          detail: expect.stringContaining(
+            'Finished workers with Remote Control on, which only you can close: kept.'
+          ),
+        });
+        expect(sent).toEqual([]);
       });
 
       test('reports no free slot when all linked workers still have work', async () => {
@@ -1494,7 +1509,6 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         expect(outcome).toEqual({ ok: true, value: { delivered: true } });
         expect(sent).toEqual([
           ['cli-rc', CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF],
-          ['cli-rc', expect.stringContaining('Please turn off Remote Control')],
           ['cli-rc', expect.stringContaining('Please archive the Claude Code session local_done')],
           ['cli-rc', expect.stringContaining('<native_forward_request>')],
           ['cli-rc', expect.stringContaining('Please turn on Remote Control')],
@@ -1642,7 +1656,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
           ok: false,
           detail: expect.stringContaining('outside Claude Desktop'),
         });
-        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc']);
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc']);
       });
 
       test('leaves every session alone while Desktop can still evict an idle one', async () => {

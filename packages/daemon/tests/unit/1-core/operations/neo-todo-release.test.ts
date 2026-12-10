@@ -659,6 +659,41 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test('asks about a worker with Remote Control on every six hours and tells Neo once', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    const hour = 60 * 60_000;
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'remote_control_on',
+        detail: 'Remote Control is on for this worker.',
+      }));
+      await h.refresh();
+      for (const at of [hour, 3 * hour, 6 * hour - 1]) {
+        clock.mockReturnValue(now + at);
+        await h.refresh();
+      }
+      expect(h.archived).toEqual([worker]);
+      for (const pass of [1, 2, 3, 4, 5]) {
+        clock.mockReturnValue(now + pass * 6 * hour);
+        await h.refresh();
+      }
+      expect(h.archived).toHaveLength(6);
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('Remote Control is on for this worker.');
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      clock.mockReturnValue(now + 36 * hour);
+      await h.refresh();
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
   test.each([
     { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 1 },
     { name: 'a search that gave no answer', found: null, searches: 3 },
