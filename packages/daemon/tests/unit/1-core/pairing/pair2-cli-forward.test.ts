@@ -62,9 +62,12 @@ describe('prod server /pair2 forwarding', () => {
   afterEach(async () => {
     const server = serverProcess;
     serverProcess = null;
-    if (server?.pid && server.exitCode === null && server.signalCode === null) {
-      const exited = once(server, 'exit');
-      process.kill(-server.pid, 'SIGKILL');
+    if (server?.pid) {
+      const exited =
+        server.exitCode === null && server.signalCode === null ? once(server, 'exit') : null;
+      try {
+        process.kill(-server.pid, 'SIGKILL');
+      } catch {}
       await exited;
     }
     if (proxy) {
