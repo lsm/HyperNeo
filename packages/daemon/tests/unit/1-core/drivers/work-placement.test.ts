@@ -203,6 +203,35 @@ describe('legacy worktree archive preserves worker files', () => {
         expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
   });
 
+  test.each([
+    ['only the settings file', {}, 'Exclusive ownership'],
+    ['an untracked file', { path: 'draft.txt' }, WORKTREE_UNSAVED[0]],
+    ['ignored build output', { path: 'dist/out.js' }, WORKTREE_UNSAVED[0]],
+    ['a staged settings file', { stage: true }, WORKTREE_UNSAVED[0]],
+    ['an unpushed commit', { commit: true }, WORKTREE_UNSAVED[1]],
+  ] as [string, { path?: string; stage?: true; commit?: true }, string][])(
+    'a locked worktree with ignored Claude settings and %s reports why it is kept',
+    async (_, { path, stage, commit }, reason) => {
+      const { parent, workers, folder } = setup('settings');
+      writeFileSync(
+        join(parent.git('rev-parse', '--absolute-git-dir').trim(), 'info/exclude'),
+        '.claude/settings.local.json\ndist/\n'
+      );
+      const settings = '.claude/settings.local.json';
+      for (const file of [settings, ...(path ? [path] : [])]) {
+        mkdirSync(dirname(join(folder, file)), { recursive: true });
+        writeFileSync(join(folder, file), '{}');
+      }
+      if (stage) parent.git('-C', folder, 'add', '-f', settings);
+      if (commit) parent.git('-C', folder, 'commit', '--allow-empty', '-m', 'local commit');
+      parent.git('worktree', 'lock', folder);
+      expect(
+        await cleanupOwnedWorktree(folder, [workers], { protection: async () => undefined })
+      ).toMatchObject({ removed: false, reason: expect.stringContaining(reason) });
+      expect(existsSync(join(folder, path ?? settings))).toBe(true);
+    }
+  );
+
   test.each(['dirty', 'unpushed'] as const)(
     'a locked %s worktree keeps its lock and work folders',
     async (state) => {
