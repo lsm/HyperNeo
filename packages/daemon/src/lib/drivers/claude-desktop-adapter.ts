@@ -166,6 +166,7 @@ export interface ClaudeDesktopAdapterDeps {
   folderExists: (folder: string) => boolean;
   makeFolder: (folder: string) => void;
   homeDir: string;
+  helperDir: string;
   gitCheckout: (folder: string) => Promise<GitCheckout | null>;
   newId: () => string;
   sleep: (ms: number) => Promise<void>;

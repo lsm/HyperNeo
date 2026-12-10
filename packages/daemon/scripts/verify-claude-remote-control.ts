@@ -60,6 +60,7 @@ let reads = 0;
 let finishRead: (() => void) | undefined;
 const deps: ClaudeDesktopAdapterDeps = {
   homeDir: home,
+  helperDir: join(home, 'claude-desktop-helper'),
   sessionsDir,
   projectsDir,
   machine: 'probe',

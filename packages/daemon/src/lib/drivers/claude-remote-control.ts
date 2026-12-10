@@ -51,17 +51,24 @@ import {
   type ClaudeRemoteControlRead,
   type ClaudeRemoteControlSwitch,
 } from './claude-remote-control-probe.ts';
+import {
+  claudePendingTool,
+  ensureClaudeHelperRules,
+  HELPER_TOOLS,
+} from './claude-helper-permissions.ts';
+import { readTailLines } from './transcript-tail.ts';
 import { reject } from './work-operations.ts';
 
 const HELPER_NAME = 'Claude Desktop helper';
 const LEGACY_HELPER_TITLES = ['neo-helper', 'desktop-wake'];
 const DESKTOP_HELPER_PREFIX = 'desktop-helper-';
 const DESKTOP_HELPER_VERSION = createHash('sha256')
-  .update(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF)
+  .update([CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF, ...HELPER_TOOLS].join('\n'))
   .digest('hex')
   .slice(0, 12);
 const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION}-`;
 const log = new Logger('claude-remote-control');
+const HELPER_TAIL_BYTES = 256 * 1024;
 const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
 const HELPER_OPEN_RETRY_MS = 10 * 60_000;
 const SLOT_RECENT_MS = 10 * 60_000;
@@ -71,6 +78,31 @@ const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const approvalPending = Symbol('approvalPending');
 type HelperRejection = Rejected & { [approvalPending]?: true };
 const waitingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, string>();
+const reportedRules = new WeakMap<ClaudeDesktopAdapterDeps, string | undefined>();
+
+function reportHelperProblem(deps: ClaudeDesktopAdapterDeps, id: string, detail: string) {
+  log.warn(detail);
+  void deps
+    .helperBlocked?.(id, detail, deps.now())
+    .catch((error) => log.warn('Could not report the Claude Desktop helper problem', error));
+}
+
+async function checkHelperRules(deps: ClaudeDesktopAdapterDeps) {
+  const problem = await ensureClaudeHelperRules(deps.helperDir, deps.homeDir);
+  if (problem && reportedRules.get(deps) !== problem)
+    reportHelperProblem(deps, 'allow-rules', problem);
+  reportedRules.set(deps, problem);
+}
+
+async function readPendingTool(
+  record: RcToggle['record'],
+  deps: ClaudeDesktopAdapterDeps
+): Promise<string | undefined> {
+  const path = await locateClaudeTranscript(deps.projectsDir, record);
+  if (!path) return undefined;
+  const tail = await readTailLines(path, HELPER_TAIL_BYTES).catch(() => null);
+  return tail ? claudePendingTool(tail.lines) : undefined;
+}
 
 function recordFollowed(deps: ClaudeDesktopAdapterDeps, id: string) {
   const followed = followedAt.get(deps) ?? new Map<string, number>();
@@ -114,11 +146,11 @@ function pinnedHelper(record: ClaudeDesktopRecord): boolean {
   return record.remoteControlUserEnabled === true && isDesktopHelper(record);
 }
 
-function readyHelper(
+async function readyHelper(
   record: RcToggle['record'],
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps
-): { value: ReadyHelper } | { reason: HelperRejection } {
+): Promise<OpenHelper> {
   if (pinnedHelper(record))
     return {
       reason: reject('not_delivered', `${record.title} has Remote Control on.`),
@@ -133,13 +165,15 @@ function readyHelper(
       waitingHelpers.delete(deps);
     return { value: { record, liveSessions } };
   }
-  const detail = `${record.title} is waiting for ${live.waitingFor ?? 'a native permission prompt'} in Claude Desktop.`;
+  const tool = await readPendingTool(record, deps);
+  const detail = `${record.title} is waiting for ${live.waitingFor ?? 'a native permission prompt'}${tool ? ` (${tool})` : ''} in Claude Desktop.`;
   if (waitingHelpers.get(deps) !== live.sessionId) {
     waitingHelpers.set(deps, live.sessionId);
-    log.warn(detail);
-    void deps
-      .helperBlocked?.(live.sessionId, detail, deps.now())
-      .catch((error) => log.warn('Could not report the Claude Desktop helper approval', error));
+    reportHelperProblem(
+      deps,
+      live.sessionId,
+      `${detail} Check the approval card in Claude Desktop. Pending Remote Control requests can resume once the helper is idle.`
+    );
   }
   return { reason: { ...reject('not_delivered', detail), [approvalPending]: true } };
 }
@@ -214,7 +248,7 @@ async function createHelper(
       '--',
       CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
     ],
-    deps.homeDir
+    deps.helperDir
   ).catch((error: unknown) => ({
     code: -1,
     stdout: '',
@@ -229,7 +263,7 @@ async function createHelper(
     value: {
       sessionId: `local_${cliSessionId}`,
       cliSessionId,
-      cwd: deps.homeDir,
+      cwd: deps.helperDir,
       title: name,
       isArchived: false,
       lastActivityAt: deps.now(),
@@ -334,7 +368,7 @@ async function rebriefHelper(
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
 ): Promise<OpenHelper> {
-  const ready = readyHelper(helper, live, deps);
+  const ready = await readyHelper(helper, live, deps);
   return 'reason' in ready ? ready : briefHelper(ready.value, deps, context);
 }
 
@@ -463,6 +497,7 @@ export async function openCurrentDesktopHelper(
   purpose: 'wake' | 'lifecycle' = 'wake',
   target?: RemoteControlTarget
 ): Promise<OpenHelper> {
+  await checkHelperRules(deps);
   const failed = failedDesktopHelpers.get(deps) ?? new Set<string>();
   if (failedSessionId) failed.add(failedSessionId);
   failedDesktopHelpers.set(deps, failed);
@@ -545,7 +580,7 @@ async function openHelper(
   try {
     const imported = await importClaudeDesktopSession(
       record.cliSessionId,
-      record.cwd ?? record.originCwd ?? deps.homeDir,
+      record.cwd ?? record.originCwd ?? deps.helperDir,
       deps
     );
     if (!imported.ok) return { reason: imported };
@@ -670,7 +705,7 @@ async function relayWake(
     const cliSessionId = records.find(
       ({ sessionId }) => sessionId === target.sessionId
     )?.cliSessionId;
-    const ready = readyHelper(helper, live.value, deps);
+    const ready = await readyHelper(helper, live.value, deps);
     if ('reason' in ready) return ready;
     if (!cliSessionId || isDesktopLive(cliSessionId, live.value)) return ready;
     const sent = await sendClaudeMessage(helper, live.value, message, deps, context);
@@ -683,7 +718,7 @@ async function relayWake(
     }
     const latest = await probeLiveClaudeSessions(deps);
     if ('reason' in latest) return latest;
-    const waiting = readyHelper(helper, latest.value, deps);
+    const waiting = await readyHelper(helper, latest.value, deps);
     if ('reason' in waiting && waiting.reason[approvalPending]) return waiting;
     failedSessionId = helper.sessionId;
     if (attempt + 1 === sendLimit) {
@@ -897,7 +932,7 @@ async function freeDesktopSlots(
   }
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
-  const ready = readyHelper(helper.value.record, live.value, deps);
+  const ready = await readyHelper(helper.value.record, live.value, deps);
   return 'reason' in ready ? ready : { value: { helper: ready.value } };
 }
 
@@ -935,7 +970,7 @@ async function ensureNativeRemoteControl(
     if (typeof native !== 'string' || native === 'unavailable' || switched === 'unavailable') {
       const latest = await probeLiveClaudeSessions(deps);
       if ('reason' in latest) return latest.reason;
-      const currentHelper = readyHelper(record, latest.value, deps);
+      const currentHelper = await readyHelper(record, latest.value, deps);
       if ('reason' in currentHelper) return currentHelper.reason;
       if (typeof native !== 'string') return native;
     }

@@ -176,6 +176,7 @@ try {
     folderExists: existsSync,
     makeFolder: mkdirSync,
     homeDir: home,
+    helperDir: join(home, 'claude-desktop-helper'),
     gitCheckout: async () => null,
     newId: () => crypto.randomUUID(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
