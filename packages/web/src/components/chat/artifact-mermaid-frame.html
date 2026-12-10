@@ -50,10 +50,11 @@
           if (failed) return;
           const output = document.getElementById('diagram');
           output.innerHTML = svg;
-          const size = new ResizeObserver(() => {
+          const reportSize = () => {
             if (!failed) parent.postMessage({ kind: 'mermaid-size', height: output.offsetHeight }, '*');
-          });
-          size.observe(output);
+          };
+          reportSize();
+          new ResizeObserver(reportSize).observe(output);
         } catch {
           fail();
         }
