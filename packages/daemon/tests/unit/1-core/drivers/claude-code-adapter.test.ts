@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -554,6 +555,28 @@ describe('Claude Code archive state', () => {
         value: { unarchived: true },
       });
       expect(f.restored).toEqual(['cli-arch:/p']);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an id lookup finds a session older than the newest folders it may return', async () => {
+    const f = fixture();
+    try {
+      const old = new Date(Date.now() - 24 * 60 * 60_000);
+      for (const file of readdirSync(join(f.dir, 'encoded')))
+        utimesSync(join(f.dir, 'encoded', file), old, old);
+      for (const n of [1, 2, 3]) {
+        mkdirSync(join(f.dir, `newer-${n}`));
+        writeFileSync(
+          join(f.dir, `newer-${n}`, `cli-${n}.jsonl`),
+          `${JSON.stringify({ cwd: `/newer-${n}` })}\n`
+        );
+      }
+      const found = await f.adapter.find({ id: 'cli-open', includeClosed: true, limit: 2 });
+      expect(found.flatMap((group) => group.work.map((work) => work.ref))).toEqual([
+        ref('cli-open'),
+      ]);
     } finally {
       rmSync(f.dir, { recursive: true, force: true });
     }
