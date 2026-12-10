@@ -1,12 +1,12 @@
 import type { SDKControlGetUsageResponse } from '@hyperneo/shared/sdk';
 import type { UsageWindow } from '@hyperneo/shared/provider';
 
-const WINDOW_LABELS: Record<string, string> = {
+export const WINDOW_LABELS = {
   five_hour: '5 hours',
   seven_day: '7 days',
   seven_day_opus: '7 days (Opus)',
   seven_day_sonnet: '7 days (Sonnet)',
-};
+} as const;
 
 const WINDOW_ORDER = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'] as const;
 

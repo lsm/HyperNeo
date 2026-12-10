@@ -11,6 +11,7 @@ export interface RestartRecoveryEvidence {
 }
 
 export interface RestartRecoveryDeps {
+  isClosed(sessionId: string): boolean;
   readEvidence(
     sessionId: string
   ): RestartRecoveryEvidence | null | Promise<RestartRecoveryEvidence | null>;
@@ -22,13 +23,14 @@ export interface RestartRecoveryDeps {
 export type RestartRecoveryPlan =
   | { kind: 'resend'; sessionId: string; uuid: string; enqueueDelivery: boolean }
   | { kind: 'continue'; sessionId: string; promptUuid: string }
-  | { kind: 'skip'; sessionId: string; reason: 'no_prompt' };
+  | { kind: 'skip'; sessionId: string; reason: 'no_prompt' | 'closed' };
 
 export function planRestartRecovery(
   sessionId: string,
-  found: { evidence: RestartRecoveryEvidence | null; deliveryActive: boolean }
+  found: { closed: boolean; evidence: RestartRecoveryEvidence | null; deliveryActive: boolean }
 ): RestartRecoveryPlan {
-  const { evidence, deliveryActive } = found;
+  const { closed, evidence, deliveryActive } = found;
+  if (closed) return { kind: 'skip', sessionId, reason: 'closed' };
   if (!evidence) return { kind: 'skip', sessionId, reason: 'no_prompt' };
   return evidence.workedAfter
     ? { kind: 'continue', sessionId, promptUuid: evidence.promptUuid }
@@ -43,6 +45,7 @@ export function planRestartRecovery(
 async function readRecoveryEvidence(sessionId: string, deps: RestartRecoveryDeps) {
   const evidence = await deps.readEvidence(sessionId);
   return {
+    closed: deps.isClosed(sessionId),
     evidence,
     deliveryActive: evidence ? deps.hasActiveDelivery(sessionId, evidence.promptUuid) : false,
   };
