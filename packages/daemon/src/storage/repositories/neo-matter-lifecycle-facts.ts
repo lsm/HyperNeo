@@ -24,7 +24,7 @@ export function readOpenMatterLifecycleFacts(db: Database, ignoreTurnCard = fals
       FROM neo_todos t WHERE t.matter_id = a.id) AS todos,
     (SELECT json_group_array(DISTINCT ${NEO_ADVISORY_QUESTION('q')}) FROM neo_questions q
       WHERE q.matter_id = a.id AND q.state = 'open'
-        AND (NOT ?1 OR q.cause IS NOT (?2 || a.id))) AS openQuestionAdvisory,
+        AND (NOT ?1 OR (q.cause IS NOT ?2 AND q.cause IS NOT (?2 || ':' || a.id)))) AS openQuestionAdvisory,
     a.id IN (SELECT parent_id FROM neo_matters WHERE status = 'open' AND parent_id IS NOT NULL) AS hasOpenChild,
     (SELECT s.status FROM sessions s WHERE s.id = a.session_id) AS sessionStatus,
     (SELECT g.status FROM neo_goals g WHERE g.id = a.goal_id) AS goalStatus

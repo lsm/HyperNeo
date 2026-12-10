@@ -11,6 +11,7 @@ import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/en
 import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/repositories/sdk-message-transactions.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { finishNeoClones, neoClones } from './finish-neo-clones.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { neoReadTools } from '../../../packages/daemon/src/lib/neo/session-config.ts';
 import { neoCloneParent } from '../../../packages/daemon/src/lib/neo/session-policy.ts';
@@ -168,9 +169,7 @@ try {
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
   const isList = (text: string) => text.startsWith('# Neo attention round');
-  const clones = () =>
-    db.prepare("SELECT id, parent_id AS parent FROM sessions WHERE id LIKE 'neo:clone:%' ORDER BY created_at, rowid")
-      .all() as { id: string; parent: string }[];
+  const clones = () => neoClones(app!);
   const briefOf = (id: string) =>
     (db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
       WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?`).all(id) as { text: string }[])
@@ -184,19 +183,9 @@ try {
   };
   const ranAs = new Map<string, string | null>();
   const finishClones = async () => {
-    for (const { id } of clones()) {
+    for (const { id } of clones())
       if (!ranAs.has(id)) ranAs.set(id, neoCloneParent(app!.db, id));
-      db.prepare(`UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox'
-        AND json_extract(payload, '$.to.sessionId') = ?`).run(id);
-      await events.publish('session.updated', { sessionId: id, processingState: { status: 'processing' } });
-      await app.db.saveSDKMessage(id, {
-        type: 'result', subtype: 'success', is_error: false, uuid: crypto.randomUUID(), session_id: id,
-        duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: 'done', total_cost_usd: 0,
-        usage: { input_tokens: 1, output_tokens: 1 },
-      } as never);
-      await events.publish('session.updated', { sessionId: id, processingState: { status: 'idle' } });
-    }
-    await waitUntil(() => !service!['attentionClone'].state().running, 'the finished clone did not release its items');
+    await finishNeoClones(app!, service!, events);
   };
   const handedToClone = async (todo: string) => {
     await finishClones();
@@ -496,7 +485,8 @@ try {
   await stallLines(restartedAt + 4 * HOUR);
   await handedToClone(stalled);
   const stallCards = () => todos.listQuestions('ask')
-    .filter((card) => card.cause === `neo_turn_overdue:${stalled}`);
+    .filter(({ cause, subject }) =>
+      cause === 'neo_turn_overdue' && subject && 'params' in subject && subject.params.id === stalled);
   for (const todo of todos.listTodos('ask').filter(({ id }) => id !== stalled))
     todos.updateTodo(todo, { state: 'removed', reason: 'Synthetic' }, clock);
   todos.askQuestion(
@@ -527,7 +517,7 @@ try {
   const escalated = stallCards();
   assert.equal(escalated.length, 1, 'with no open card left, the stall opens a single human card');
   assert.deepEqual(await chatRaises(), raised, 'the answered card is not raised again');
-  assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
+  assert.match(escalated[0]!.text, /its worker stopped and no new worker could take over/);
   (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, raised, card: escalated[0]!.text });
 
   clock = realNow();
