@@ -103,13 +103,17 @@ const REPORT_TEXT: Record<CardLocale, Readonly<Record<string, string>>> = {
   },
 };
 
-export function admitNightlySummaries(summaries: Summaries) {
+export function admitNightlySummaries(
+  summaries: Summaries
+):
+  | { value: Summaries }
+  | { reason: { accepted: false; reason: 'report_too_long'; detail: string } } {
   const length = neoCharCount(Object.values(summaries).join(''));
   return length > NEO_REPLY_CHAR_LIMIT
     ? {
         reason: {
-          accepted: false as const,
-          reason: 'report_too_long' as const,
+          accepted: false,
+          reason: 'report_too_long',
           detail: `The summaries total ${length} characters; keep them within ${NEO_REPLY_CHAR_LIMIT} together. Write one or two plain sentences for each category, move the rest to details and call memory.review.done again.`,
         },
       }
