@@ -290,10 +290,6 @@ export class Database {
     return this.gateway.call(sessionWrites, 'clearRestartResume', sessionId);
   }
 
-  listAcpSessionIds(): Array<{ sessionId: string; acpSessionId: string }> {
-    return this.sessionRepo.listAcpSessionIds();
-  }
-
   async updateSession(id: string, updates: SessionUpdate): Promise<SessionWriteOutcome> {
     const readStatus = updates.status ? (this.sessionRepo.getSession(id)?.status ?? null) : null;
     const outcome = await this.gateway.call(
