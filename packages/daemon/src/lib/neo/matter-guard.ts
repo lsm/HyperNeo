@@ -53,7 +53,12 @@ export function createNeoMatterGuard(holds: Holds, find: MatterLookups): Operati
   return async (operation, input, caller, run) => {
     const changer = changerOf(caller);
     const reads = operation.policy?.safetyClass === 'read';
-    if (!changer || changing.has(caller) || (reads && changer.by !== 'neo'))
+    if (
+      !changer ||
+      changing.has(caller) ||
+      operation.name === 'neo.helper.report' ||
+      (reads && changer.by !== 'neo')
+    )
       return { value: await run() };
     const matters = await mattersNamedIn(input, caller, find);
     if (reads) {

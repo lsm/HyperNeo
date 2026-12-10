@@ -285,6 +285,7 @@ import mdToolDraftRecover from './neo/tools/neo.draft.recover.md' with { type: '
 import mdToolHomeGithub from './neo/tools/neo.home.github.md' with { type: 'text' };
 import mdToolHomeInit from './neo/tools/neo.home.init.md' with { type: 'text' };
 import mdToolHomeRead from './neo/tools/neo.home.read.md' with { type: 'text' };
+import mdToolHelperReport from './neo/tools/neo.helper.report.md' with { type: 'text' };
 import mdToolHomeSave from './neo/tools/neo.home.save.md' with { type: 'text' };
 import mdToolMessageSend from './neo/tools/neo.message.send.md' with { type: 'text' };
 import mdToolPeerAccept from './neo/tools/neo.peer.accept.md' with { type: 'text' };
@@ -791,6 +792,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.home.github.md': mdToolHomeGithub,
     'neo/tools/neo.home.init.md': mdToolHomeInit,
     'neo/tools/neo.home.read.md': mdToolHomeRead,
+    'neo/tools/neo.helper.report.md': mdToolHelperReport,
     'neo/tools/neo.home.save.md': mdToolHomeSave,
     'neo/tools/neo.message.send.md': mdToolMessageSend,
     'neo/tools/neo.peer.accept.md': mdToolPeerAccept,
