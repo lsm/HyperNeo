@@ -24,3 +24,17 @@ repository.
 Observe `worker-folder-done-gate.json` and the `PASS` line. Not driven here: a remote
 daemon's read (`worker-folder-status.test.ts`) and the checkout the Desktop and
 Copilot adapters record (their start tests).
+
+## The checkout column reaches a database that already ran 582
+
+Build the binary as in `compiled-worker-startup.md`, then run:
+
+```bash
+bash .claude/skills/verify/compiled-migration-582-584.sh \
+  dist/bin/hyperneod-darwin-arm64 /absolute/fresh/run-directory
+```
+
+It starts the compiled daemon on a fresh database, removes the 584 marker and its
+column to get the database a daemon at 582 leaves behind, and starts it twice more.
+The first upgraded start adds both again, the 582 index stays, and the restart
+changes nothing.

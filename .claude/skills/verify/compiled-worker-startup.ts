@@ -11,7 +11,7 @@ const run = resolve(directory);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-assert(!existsSync(join(run, 'data/daemon.db')));
+assert.equal(existsSync(join(run, 'data/daemon.db')), process.argv.includes('--existing'));
 for (const part of ['bin', 'data', 'workspace', 'evidence', 'tmp']) mkdirSync(join(run, part), { recursive: true });
 if (process.platform === 'win32') {
   const probe = join(run, 'tmp/acl-probe');
