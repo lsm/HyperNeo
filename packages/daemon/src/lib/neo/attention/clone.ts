@@ -130,6 +130,8 @@ export function createNeoAttentionClone(deps: {
     .endAsync('clone') as (batch: NeoCloneBatch) => Promise<unknown>;
   return {
     state: () => ({ running: !!current, held: deps.holds.withHelper(), free: deps.holds.free }),
+    given: (sessionId: string): NeoCloneRecord | undefined =>
+      current?.sessionId === sessionId && !current.ending ? current.done : undefined,
     async start(batch: NeoCloneBatch) {
       const sessionId = await start(batch).then(
         () => undefined,

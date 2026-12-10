@@ -11,13 +11,19 @@ import type {
   NeoRoundTold,
   planNeoRound,
 } from '../../lib/neo/attention/round-plan.ts';
+import { HELPER_REPORT_ATTENTION } from '../../lib/neo/attention/coverage.ts';
 import { SCHEDULED_WAKE_ATTENTION } from '../../lib/neo/attention/decide.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 
-import { heldNeoVersion, type NeoNoteProducerReceipt } from './neo-wake-queue-repository.ts';
+import {
+  heldNeoVersion,
+  type NeoNoteProducerReceipt,
+  NeoWakeQueueRepository,
+  readHeldNeoNotes,
+} from './neo-wake-queue-repository.ts';
 
 type Input = {
   sessionId: string;
@@ -204,6 +210,94 @@ export const neoAttentionRecordClone = defineDbOp({
   name: 'neo.attention.recordClone',
   mode: 'write',
   run: recordClone,
+});
+
+type HelperReport = CloneRecord & {
+  neoId: string;
+  helperId: string;
+  todoId: string;
+  needsNeo: boolean;
+  text: string;
+};
+type HelperItems = { mine: ReturnType<typeof readHeldNeoNotes>; open: string[] };
+
+function readHelperItems(jobs: JobQueueRepository, { consume, neoId, todoId }: HelperReport) {
+  const given = consume.some(({ version }) => {
+    const attention = jobs.getJob(version.jobId)?.payload.neoAttention;
+    return (attention as { subject: { id: string } } | undefined)?.subject.id === todoId;
+  });
+  if (!given) return { reason: { reason: 'not_given' as const } };
+  const versions = new Map(consume.map(({ version }) => [version.jobId, version.payloadHash]));
+  const waiting = readHeldNeoNotes(jobs.db, neoId).filter(
+    ({ version }) => versions.get(version.jobId) === version.payloadHash
+  );
+  return {
+    value: {
+      mine: waiting.filter(({ subject }) => subject.id === todoId),
+      open: waiting.flatMap(({ subject }) => (subject.id === todoId ? [] : [subject.id])),
+    },
+  };
+}
+
+function holdHelperReport(jobs: JobQueueRepository, report: HelperReport, { mine }: HelperItems) {
+  const { neoId, helperId, todoId, needsNeo, now } = report;
+  const originals = needsNeo ? mine : [];
+  const text = [report.text, ...originals.map((item) => `Original: ${item.text}`)].join(' ');
+  const entry = createMailboxEntry({
+    to: { kind: 'session', sessionId: neoId },
+    origin: 'neo.attention',
+    messageUuid: neoDerivedId(canonicalJson([HELPER_REPORT_ATTENTION, helperId, todoId])),
+    message: {
+      type: 'user',
+      parent_tool_use_id: null,
+      inputKind: 'system',
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text }, ...originals.flatMap(({ details }) => details ?? [])],
+      },
+    },
+  });
+  const held = new NeoWakeQueueRepository(jobs.db).holdOnce(
+    entry,
+    `${HELPER_REPORT_ATTENTION}:${todoId}`,
+    {
+      kind: HELPER_REPORT_ATTENTION,
+      subject: { type: 'todo', id: todoId },
+      since: now,
+      level: needsNeo ? 2 : 4,
+      latestOnly: false,
+      preserveText: true,
+    }
+  );
+  return held ? { value: entry.id } : { reason: { reason: 'already_reported' as const } };
+}
+
+function closeHelperItems(
+  jobs: JobQueueRepository,
+  { todoId, told, now }: HelperReport,
+  { mine, open }: HelperItems
+) {
+  const record = { now, consume: mine, told: told.filter(({ subject }) => subject.id === todoId) };
+  persistClone(jobs, record, readCloneRows(jobs, record));
+  return { open };
+}
+
+const recordHelperReport = (superpipe({})('neo.attention.recordHelperReport') as PipelineAPI)
+  .input(['db', 'report'])
+  .pipe((db: Database) => new JobQueueRepository(db), 'db', 'jobs')
+  .pipe(readHelperItems, ['jobs', 'report'], 'result:outcome')
+  .pipe((items: HelperItems) => items, 'outcome', 'items')
+  .pipe(holdHelperReport, ['jobs', 'report', 'items'], 'result:outcome')
+  .pipe(closeHelperItems, ['jobs', 'report', 'items'], 'outcome')
+  .end('outcome') as (
+  db: Database,
+  report: HelperReport
+) => { open: string[] } | { reason: 'not_given' | 'already_reported' };
+
+export const neoAttentionRecordHelperReport = defineDbOp({
+  name: 'neo.attention.recordHelperReport',
+  mode: 'write',
+  run: recordHelperReport,
 });
 
 export const neoAttentionTold = defineDbOp({
