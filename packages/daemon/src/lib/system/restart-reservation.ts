@@ -6,6 +6,7 @@ import { SESSION_DOOR_PRINCIPAL } from '../pairing/pairing-operations.ts';
 type IdleFacts = { neo: string; streams: boolean; speech: boolean };
 type RestartFacts = IdleFacts & { workerTurn: boolean };
 const WORKER_HOLD_MS = 5 * 60_000;
+const UPDATE_ABANDONED_MS = 30 * 60_000;
 type Reservation = { ok: true; pid: number; expiresAt: number } | { ok: false; reason: string };
 
 export function planRestartReservation(facts: RestartFacts): { value: true } | { reason: string } {
@@ -20,6 +21,7 @@ export class RestartReservation {
   private expiresAt = 0;
   private workerTurns = 0;
   private heldSince: number | null = null;
+  private askedAt = 0;
 
   remaining(now = Date.now()): number {
     return Math.max(0, this.expiresAt - now);
@@ -35,6 +37,8 @@ export class RestartReservation {
 
   reserve(read: () => IdleFacts, now = Date.now()): Reservation {
     if (this.remaining(now)) return { ok: false, reason: 'updating' };
+    if (now - this.askedAt > UPDATE_ABANDONED_MS) this.heldSince = null;
+    this.askedAt = now;
     try {
       const heldSince = this.heldSince ?? now;
       const workerTurn = this.workerTurns > 0 && now - heldSince < WORKER_HOLD_MS;
@@ -75,7 +79,7 @@ export function createRestartReservationOperation(
   return defineOperation({
     name: 'system.restart.reserve',
     description:
-      'Reserve an idle daemon restart for 15 seconds through the paired local session socket. Busy or unavailable state defers the restart; running worker turns defer it for at most five minutes after the first worker_busy refusal.',
+      'Reserve an idle daemon restart for 15 seconds through the paired local session socket. Busy or unavailable state defers the restart; running worker turns defer it for at most five minutes after the first worker_busy refusal, counted afresh when nobody has asked for 30 minutes.',
     inputSchema: z.strictObject({}),
     resultSchema: z.union([
       z.object({
