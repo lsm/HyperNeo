@@ -1204,9 +1204,15 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         writeFileSync(path, `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`);
         return path;
       };
-      const reply = (path: string, message: string, inputId: string, split = false) => {
+      const reply = (
+        path: string,
+        message: string,
+        inputId: string,
+        split = false,
+        content = message
+      ) => {
         const entries: Record<string, unknown>[] = [
-          { type: 'user', uuid: inputId, message: { content: message } },
+          { type: 'user', uuid: inputId, message: { content } },
         ];
         if (message === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF) {
           if (split)
@@ -1321,6 +1327,85 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
           'Please turn off Remote Control for the Claude Code session local_done'
         );
         expect(sent[1][1]).toContain('Please archive the Claude Code session local_done');
+      });
+
+      const typeIntoDone = () =>
+        appendFileSync(
+          join(project(), 'cli-done.jsonl'),
+          `${JSON.stringify({
+            type: 'user',
+            timestamp: new Date(now).toISOString(),
+            message: { content: 'Wait, one more thing' },
+          })}\n`
+        );
+      const typedDuringOff = (sent: Array<[string, string]>) => {
+        const send = freeing(sent);
+        return async (sessionId: string, message: string) => {
+          const result = await send(sessionId, message);
+          if (message.startsWith('Please turn off Remote Control')) typeIntoDone();
+          return result;
+        };
+      };
+      const released = [{ id: 'local_done', released: true, named: false }];
+
+      test('keeps a worker a person typed into while Remote Control turned off to free a slot', async () => {
+        full({ done: { lastActivityAt: 0 }, human: { lastActivityAt: 0 } });
+        const sent: Array<[string, string]> = [];
+        const outcome = await runClaudeRemoteControlRequest(
+          target,
+          {
+            ...deps(),
+            now: () => now,
+            processCap: 3,
+            slotWorkers: async () => released,
+            sendInbox: typedDuringOff(sent),
+          },
+          new Map(),
+          context
+        );
+        expect(outcome).toMatchObject({
+          ok: false,
+          detail: expect.stringContaining('done was used while Remote Control turned off'),
+        });
+        expect(sent.map(([, message]) => message)).not.toContainEqual(
+          expect.stringContaining('Please archive')
+        );
+      });
+
+      test('keeps a worker a person typed into while Remote Control turned off to archive it', async () => {
+        full({ done: { lastActivityAt: 0 } });
+        const relayed: string[] = [];
+        const base = deps();
+        const outcome = await runClaudeHelperArchive(
+          { sessionId: 'local_done', title: 'done' },
+          {
+            ...base,
+            now: () => now,
+            slotWorkers: async () => released,
+            spawn: ((args, options) => {
+              const child = base.spawn(args, options);
+              const prompt = args.at(-1)!;
+              if (!args.includes('HyperNeo relay')) return child;
+              relayed.push(prompt);
+              if (prompt.includes('Please turn off Remote Control')) {
+                reply(
+                  join(project(), 'cli-rc.jsonl'),
+                  'Please turn off Remote Control for the Claude Code session local_done',
+                  `relay-${relayed.length}`,
+                  false,
+                  `<cross-session-message>${prompt}</cross-session-message>`
+                );
+                typeIntoDone();
+              }
+              return child;
+            }) as ClaudeDesktopAdapterDeps['spawn'],
+          }
+        );
+        expect(outcome).toMatchObject({
+          ok: false,
+          detail: expect.stringContaining('done was used while Remote Control turned off'),
+        });
+        expect(relayed).toEqual([expect.stringContaining('Please turn off Remote Control')]);
       });
 
       test('reports no free slot when all linked workers still have work', async () => {
