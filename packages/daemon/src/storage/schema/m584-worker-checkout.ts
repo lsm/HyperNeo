@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 
-export const runMigration582 = (superpipe({})('database.migrate.worker-checkout') as PipelineAPI)
+export const runMigration584 = (superpipe({})('database.migrate.worker-checkout') as PipelineAPI)
   .input(['db'])
   .pipe(
     (db: Database) => db.prepare('PRAGMA table_info(work_started_sessions)').all(),
