@@ -598,7 +598,9 @@ function claudeHumanInput(entry: ClaudeTranscriptEntry): boolean {
     !entry.isMeta &&
     entry.entrypoint !== 'sdk-cli' &&
     (typeof content === 'string'
-      ? !content.startsWith('<cross-session-message ')
+      ? !content
+          .replace(/^<system-reminder>[\s\S]*?<\/system-reminder>\s*/, '')
+          .startsWith('<cross-session-message ')
       : Array.isArray(content) && !content.some((part) => part?.type === 'tool_result'))
   );
 }

@@ -61,7 +61,7 @@ workers report the reason and stay eligible for retry when an outside turn or
 a full Desktop prevents activation. Expect zero helper requests while blocked,
 then one wake and one read. If an eligible worker can be archived to free a
 slot, expect one archive request before a delayed confirmation keeps the retry
-pending.
+pending. A native off acknowledgment precedes that archive request.
 
 ## Follow when the live helper compacted
 
@@ -85,7 +85,11 @@ while Desktop imports the replacement but leaves it stopped. The same Follow
 call completes through the live helper. Follow again during cooldown with a
 thinking row and a `ready.` text row, both marked `end_turn`.
 Expect four Follow links, five completed briefs, one archive, one stopped
-replacement import, one Auto Mode refusal, and exit code zero. The fixture simulates native Desktop.
+replacement import, and one Auto Mode refusal. At capacity, pin the live
+helper with Remote Control and Follow a new stopped worker. Expect one
+more Follow link and one released worker disconnected and archived.
+The helper and the worker with human input keep Remote Control on.
+Expect exit code zero. The fixture simulates native Desktop.
 A real phone connection requires a separate live check.
 
 ## Exercise the checked Open action in Chromium

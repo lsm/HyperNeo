@@ -220,6 +220,15 @@ try {
     `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
      VALUES ('claude-desktop', ?, 1, 2, 'worker')`
   ).run(`local_${slotWorker}`);
+  appendFileSync(
+    join(home, '.claude/projects', home.replace(/[/.]/g, '-'), `${slotWorker}.jsonl`),
+    `${JSON.stringify({
+      type: 'user', timestamp: new Date().toISOString(),
+      message: {
+        content: `<system-reminder>Native Desktop context</system-reminder>\n<cross-session-message from="local_${helper}">\nSynthetic wake.\n</cross-session-message>`,
+      },
+    })}\n`
+  );
   const humanWorker = fillers[2];
   app.db.getDatabase().prepare(
     `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
@@ -245,7 +254,9 @@ try {
   const slotRecord = JSON.parse(readFileSync(join(scope, `local_${slotWorker}.json`), 'utf8'));
   assert.equal(slotRecord.isArchived, true);
   assert.equal(slotRecord.remoteControlUserEnabled, false);
-  assert.equal(JSON.parse(readFileSync(humanRecordPath, 'utf8')).remoteControlUserEnabled, true);
+  const humanRecord = JSON.parse(readFileSync(humanRecordPath, 'utf8'));
+  assert.notEqual(humanRecord.isArchived, true);
+  assert.equal(humanRecord.remoteControlUserEnabled, true);
   assert.equal(JSON.parse(readFileSync(helperPath, 'utf8')).remoteControlUserEnabled, true);
   console.log('Follow at capacity: 1. Released linked worker archived: 1. Helper link kept: 1.');
 } finally {
