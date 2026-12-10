@@ -37,6 +37,11 @@ import {
   type OllamaNativeBridgeConfig,
   type OllamaNativeBridgeServer,
 } from './ollama-native-bridge/server.js';
+import {
+  createHttpWsServer,
+  type ServerOptions,
+  type ServerHandle,
+} from '../runtime-server/index.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
 let readDesktopObservationCollapse = () => false;
@@ -55,13 +60,15 @@ export function isCustomEndpointProviderId(providerId: string): boolean {
   return providerId.startsWith(CUSTOM_ENDPOINT_PROVIDER_PREFIX);
 }
 
+type SessionThinking =
+  | { type: 'enabled'; budget_tokens: number }
+  | { type: 'disabled' }
+  | undefined;
+
 interface CustomEndpointBridge {
   port: number;
   stop(): void;
-  setSessionThinkingConfig?(
-    sessionId: string,
-    thinking: { type: 'enabled'; budget_tokens: number } | { type: 'disabled' } | undefined
-  ): void;
+  setSessionThinkingConfig?(sessionId: string, thinking: SessionThinking): void;
 }
 
 export interface CustomEndpointProviderOptions {
@@ -118,29 +125,43 @@ function autoCompactWindowForModel(
   return caps.maxContextTokens;
 }
 
+function validateConfig(config: CustomEndpointConfig): void {
+  if (!config.id) throw new Error('CustomEndpointProvider: endpoint id is required');
+  if (!config.baseUrl) throw new Error(`CustomEndpointProvider[${config.id}]: baseUrl is required`);
+  if (!config.models?.length)
+    throw new Error(`CustomEndpointProvider[${config.id}]: at least one model is required`);
+}
+
 export class CustomEndpointProvider implements Provider {
   readonly id: string;
-  readonly displayName: string;
-  readonly capabilities: ProviderCapabilities;
-  private readonly config: CustomEndpointConfig;
-  private readonly type: CustomEndpointType;
+  private config: CustomEndpointConfig;
   private readonly options: CustomEndpointProviderOptions;
   private bridges = new Map<string, CustomEndpointBridge>();
   private bridgePromises = new Map<string, Promise<CustomEndpointBridge>>();
   private shutdownStarted = false;
 
   constructor(config: CustomEndpointConfig, options: CustomEndpointProviderOptions = {}) {
-    if (!config.id) throw new Error('CustomEndpointProvider: endpoint id is required');
-    if (!config.baseUrl)
-      throw new Error(`CustomEndpointProvider[${config.id}]: baseUrl is required`);
-    if (!config.models || config.models.length === 0)
-      throw new Error(`CustomEndpointProvider[${config.id}]: at least one model is required`);
+    validateConfig(config);
     this.config = config;
-    this.type = resolveCustomEndpointType(config);
     this.options = options;
     this.id = customProviderIdFor(config.id);
-    this.displayName = config.name || config.id;
-    this.capabilities = this.aggregateCapabilities(config.models);
+  }
+
+  get displayName(): string {
+    return this.config.name || this.config.id;
+  }
+
+  get capabilities(): ProviderCapabilities {
+    return this.aggregateCapabilities(this.config.models);
+  }
+
+  private get type(): CustomEndpointType {
+    return resolveCustomEndpointType(this.config);
+  }
+
+  reconfigure(config: CustomEndpointConfig): void {
+    validateConfig(config);
+    this.config = config;
   }
 
   private aggregateCapabilities(models: CustomEndpointModel[]): ProviderCapabilities {
@@ -374,47 +395,31 @@ export class CustomEndpointProvider implements Provider {
     const baseUrl = sessionConfig?.baseUrl || this.config.baseUrl;
     const apiKey = sessionConfig?.apiKey ?? this.config.apiKey;
     const params = { baseUrl, apiKey, caps, model };
-    return { key: this.bridgeKey(params), params };
-  }
-
-  private bridgeKey(params: {
-    baseUrl: string;
-    apiKey?: string;
-    caps: CustomEndpointModelCapabilities;
-    model: CustomEndpointModel;
-  }): string {
-    return [
-      this.type,
-      params.baseUrl,
-      params.apiKey ?? '',
-      params.model.id,
-      params.caps.toolUse,
-      params.caps.vision,
-      params.caps.thinking,
-      params.caps.streamUsage,
-      JSON.stringify(params.caps.chatTemplateKwargs ?? {}),
-      params.caps.thinkingOffEffort ?? '',
-      params.caps.namedEffort === true,
-    ].join(' ');
+    return {
+      key: JSON.stringify([
+        model.id,
+        sessionConfig?.baseUrl || null,
+        sessionConfig?.apiKey ?? null,
+      ]),
+      params,
+    };
   }
 
   async ensureBridgeStarted(modelId: string, sessionConfig?: ProviderSessionConfig): Promise<void> {
-    const { params } = this.bridgeParamsFor(modelId, sessionConfig);
-    await this.getOrCreateBridge(params);
+    const { key, params } = this.bridgeParamsFor(modelId, sessionConfig);
+    await this.getOrCreateBridge(key, params.model.id, sessionConfig);
   }
 
-  private async getOrCreateBridge(params: {
-    baseUrl: string;
-    apiKey?: string;
-    caps: CustomEndpointModelCapabilities;
-    model: CustomEndpointModel;
-  }): Promise<CustomEndpointBridge> {
-    const key = this.bridgeKey(params);
+  private async getOrCreateBridge(
+    key: string,
+    modelId: string,
+    sessionConfig?: ProviderSessionConfig
+  ): Promise<CustomEndpointBridge> {
     const existing = this.bridges.get(key);
     if (existing) return existing;
     const pending = this.bridgePromises.get(key);
     if (pending) return pending;
-    const created = this.createBridgeForType(params);
+    const created = this.startBridge(modelId, sessionConfig);
     const ready = Promise.resolve(created).then(
       (bridge) => {
         if (this.shutdownStarted) {
@@ -435,19 +440,74 @@ export class CustomEndpointProvider implements Provider {
     return ready;
   }
 
-  private createBridgeForType(params: {
-    baseUrl: string;
-    apiKey?: string;
-    caps: CustomEndpointModelCapabilities;
-    model: CustomEndpointModel;
-  }): CustomEndpointBridge | Promise<CustomEndpointBridge> {
+  private async startBridge(
+    modelId: string,
+    { baseUrl, apiKey }: ProviderSessionConfig = {}
+  ): Promise<CustomEndpointBridge> {
+    const sessionConfig = { baseUrl, apiKey };
+    let server: Promise<ServerHandle> | undefined;
+    let handler: ServerOptions['fetch'];
+    const thinking = new Map<string, SessionThinking>();
+    let activeBridge: CustomEndpointBridge | undefined;
+    let config = this.config;
+    let bridge: Promise<CustomEndpointBridge>;
+    const listen = (options: ServerOptions): Promise<ServerHandle> => {
+      handler = options.fetch;
+      server ??= createHttpWsServer({
+        ...options,
+        fetch: async (request, upgrade, client) => {
+          if (this.config !== config) {
+            const nextConfig = this.config;
+            bridge = Promise.resolve(
+              this.createBridgeForType(this.bridgeParamsFor(modelId, sessionConfig).params, listen)
+            ).then((next) => {
+              for (const [id, level] of thinking) next.setSessionThinkingConfig?.(id, level);
+              activeBridge = next;
+              return next;
+            });
+            config = nextConfig;
+          }
+          const fetch = handler;
+          await bridge;
+          return fetch(request, upgrade, client);
+        },
+      });
+      return server;
+    };
+
+    bridge = Promise.resolve(
+      this.createBridgeForType(this.bridgeParamsFor(modelId, sessionConfig).params, listen)
+    );
+    const initial = await bridge;
+    activeBridge ??= initial;
+    const listener = await server;
+    return {
+      port: initial.port,
+      stop: listener ? () => listener.stop(true) : initial.stop,
+      setSessionThinkingConfig: (id, level) => {
+        if (level === undefined) thinking.delete(id);
+        else thinking.set(id, level);
+        activeBridge?.setSessionThinkingConfig?.(id, level);
+      },
+    };
+  }
+
+  private createBridgeForType(
+    params: {
+      baseUrl: string;
+      apiKey?: string;
+      caps: CustomEndpointModelCapabilities;
+      model: CustomEndpointModel;
+    },
+    listen: typeof createHttpWsServer
+  ): CustomEndpointBridge | Promise<CustomEndpointBridge> {
     const { baseUrl, apiKey, caps } = params;
     const fetchImpl = this.options.bridgeFetchImpl;
     switch (this.type) {
       case 'anthropic-messages': {
         const factory =
           this.options.bridgeFactories?.['anthropic-messages'] ??
-          createAnthropicMessagesBridgeServer;
+          ((config) => createAnthropicMessagesBridgeServer(config, listen));
         return factory({
           baseUrl,
           apiKey,
@@ -477,7 +537,7 @@ export class CustomEndpointProvider implements Provider {
         const factory =
           this.options.bridgeFactories?.['openai-chat'] ??
           this.options.bridgeFactory ??
-          createOpenAIChatBridgeServer;
+          ((config) => createOpenAIChatBridgeServer(config, listen));
         return factory({
           baseUrl,
           apiKey,

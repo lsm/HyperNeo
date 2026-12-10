@@ -1,3 +1,4 @@
+import { createHttpWsServer, type ServerOptions } from '../runtime-server/index.js';
 import {
   type AnthropicContentBlockText,
   type AnthropicContentBlockToolResult,
@@ -353,11 +354,13 @@ async function streamOllamaToAnthropic(params: {
 }
 
 export async function createOllamaAnthropicBridgeServer(
-  config: OllamaBridgeConfig
+  config: OllamaBridgeConfig,
+  listen = createHttpWsServer
 ): Promise<OllamaBridgeServer> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const baseUrl = config.baseUrl.replace(/\/$/, '').replace(/\/api\/chat\/?$/i, '');
-  const server = await createMessagesBridgeServer({
+  const startServer = (options: ServerOptions) => createMessagesBridgeServer(options, listen);
+  const server = await startServer({
     hostname: config.hostname ?? '127.0.0.1',
     port: 0,
     idleTimeoutSeconds: 0,

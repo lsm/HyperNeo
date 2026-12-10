@@ -88,45 +88,41 @@ describe('syncCustomEndpointProviders - diff skip', () => {
     }
   });
 
-  it('rebuilds the provider when its config changes', async () => {
+  it('updates the provider address', async () => {
     await syncCustomEndpointProviders([baseConfig]);
-    const first = getProviderRegistry().get('custom:lmstudio');
     await syncCustomEndpointProviders([{ ...baseConfig, baseUrl: 'http://localhost:9999/v1' }]);
-    const second = getProviderRegistry().get('custom:lmstudio');
-    expect(second).not.toBe(first);
+    const second = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
+    expect(second.getConfig().baseUrl).toBe('http://localhost:9999/v1');
   });
 
-  it('rebuilds the provider when a nested model capability changes', async () => {
+  it('updates model capabilities', async () => {
     await syncCustomEndpointProviders([baseConfig]);
-    const first = getProviderRegistry().get('custom:lmstudio');
     await syncCustomEndpointProviders([
       {
         ...baseConfig,
         models: [{ id: 'qwen2.5-7b', capabilities: { toolUse: false, vision: true } }],
       },
     ]);
-    const second = getProviderRegistry().get('custom:lmstudio');
-    expect(second).not.toBe(first);
+    const second = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
+    expect(second.capabilities).toMatchObject({ functionCalling: false, vision: true });
   });
 
-  it('rebuilds the provider when headers change', async () => {
+  it('updates custom headers', async () => {
     await syncCustomEndpointProviders([{ ...baseConfig, headers: { 'X-Org': 'acme' } }]);
-    const first = getProviderRegistry().get('custom:lmstudio');
     await syncCustomEndpointProviders([{ ...baseConfig, headers: { 'X-Org': 'beta' } }]);
-    const second = getProviderRegistry().get('custom:lmstudio');
-    expect(second).not.toBe(first);
+    const second = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
+    expect(second.getConfig().headers).toEqual({ 'X-Org': 'beta' });
   });
 
-  it('rebuilds the provider when providerModelId on a model changes', async () => {
+  it('updates the upstream model alias', async () => {
     await syncCustomEndpointProviders([
       { ...baseConfig, models: [{ id: 'm', providerModelId: 'upstream-a' }] },
     ]);
-    const first = getProviderRegistry().get('custom:lmstudio');
     await syncCustomEndpointProviders([
       { ...baseConfig, models: [{ id: 'm', providerModelId: 'upstream-b' }] },
     ]);
-    const second = getProviderRegistry().get('custom:lmstudio');
-    expect(second).not.toBe(first);
+    const second = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
+    expect(second.getConfig().models[0].providerModelId).toBe('upstream-b');
   });
 
   it('leaves untouched providers in place when an unrelated endpoint is edited', async () => {
@@ -138,12 +134,11 @@ describe('syncCustomEndpointProviders - diff skip', () => {
     };
     await syncCustomEndpointProviders([baseConfig, other]);
     const lmFirst = getProviderRegistry().get('custom:lmstudio');
-    const vllmFirst = getProviderRegistry().get('custom:vllm');
     await syncCustomEndpointProviders([baseConfig, { ...other, name: 'vLLM (renamed)' }]);
     const lmSecond = getProviderRegistry().get('custom:lmstudio');
     const vllmSecond = getProviderRegistry().get('custom:vllm');
     expect(lmSecond).toBe(lmFirst);
-    expect(vllmSecond).not.toBe(vllmFirst);
+    expect(vllmSecond?.displayName).toBe('vLLM (renamed)');
   });
 
   it('shuts down providers removed from the config list', async () => {

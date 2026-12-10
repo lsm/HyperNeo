@@ -1,3 +1,4 @@
+import { createHttpWsServer, type ServerOptions } from '../../runtime-server/index.js';
 import { collapseDesktopObservations } from '../desktop-observation-collapse.ts';
 import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
 import type { ThinkingOffEffort } from '@hyperneo/shared';
@@ -679,7 +680,8 @@ async function streamChatToAnthropic(params: {
 }
 
 export async function createOpenAIChatBridgeServer(
-  config: OpenAIChatBridgeConfig
+  config: OpenAIChatBridgeConfig,
+  listen = createHttpWsServer
 ): Promise<OpenAIChatBridgeServer> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const chatCompletionsUrl = buildChatCompletionsUrl(config.baseUrl);
@@ -695,7 +697,8 @@ export async function createOpenAIChatBridgeServer(
   const sessionThinkingConfigs = new Map<string, { thinking: AnthropicRequest['thinking'] }>();
   const sessionTokenPrefix = `Bearer ${config.sessionTokenPrefix ?? 'custom-endpoint'}:`;
 
-  const server = await createMessagesBridgeServer({
+  const startServer = (options: ServerOptions) => createMessagesBridgeServer(options, listen);
+  const server = await startServer({
     hostname: '127.0.0.1',
     port: 0,
     idleTimeoutSeconds: 0,

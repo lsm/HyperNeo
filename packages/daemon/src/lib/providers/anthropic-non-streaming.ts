@@ -113,8 +113,8 @@ async function serveNonStreaming(
       });
 }
 
-export function createMessagesBridgeServer(options: ServerOptions) {
-  return createHttpWsServer({
+export function createMessagesBridgeServer(options: ServerOptions, listen = createHttpWsServer) {
+  return listen({
     ...options,
     fetch: (req, upgrade) => serveNonStreaming(req, upgrade, options.fetch),
   });

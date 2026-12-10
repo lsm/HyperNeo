@@ -1,3 +1,4 @@
+import superpipe from 'superpipe';
 import { AnthropicProvider } from './anthropic-provider.js';
 import { GlmProvider } from './glm-provider.js';
 import { KimiProvider } from './kimi-provider.js';
@@ -137,34 +138,68 @@ export async function syncCustomEndpointProviders(
   }
 
   for (const [providerId, config] of wanted) {
-    const existing = registry.get(providerId);
     const fingerprint = fingerprintCustomEndpointConfig(config);
-    if (existing && lastSyncedConfigByProviderId.get(providerId) === fingerprint) {
+    if (registry.has(providerId) && lastSyncedConfigByProviderId.get(providerId) === fingerprint)
       continue;
-    }
-    if (existing) {
-      bumpProviderCatalogEpoch(providerId);
-      if (existing.shutdown) {
-        try {
-          await existing.shutdown();
-        } catch (err) {
-          logger.warn(`Failed to shut down custom endpoint provider ${providerId}: ${err}`);
-        }
-      }
-      registry.unregister(providerId);
-    }
     try {
-      const provider = new CustomEndpointProvider(config);
-      if (!registry.has(provider.id)) {
-        registry.register(provider);
-        provider.prewarmBridges();
-      }
+      await syncCustomEndpointProvider(registry, config);
       lastSyncedConfigByProviderId.set(providerId, fingerprint);
     } catch (err) {
-      logger.warn(`Skipping invalid custom endpoint '${config.id}': ${err}`);
       lastSyncedConfigByProviderId.delete(providerId);
+      logger.warn(`Skipping invalid custom endpoint '${providerId}': ${err}`);
     }
   }
+}
+
+function customEndpointChange(existing: Provider | undefined, config: CustomEndpointConfig) {
+  if (!(existing instanceof CustomEndpointProvider)) return { kind: 'register' } as const;
+  if (
+    fingerprintCustomEndpointConfig(existing.getConfig()) ===
+    fingerprintCustomEndpointConfig(config)
+  )
+    return { kind: 'unchanged' } as const;
+  return { kind: 'reconfigure', existing } as const;
+}
+
+async function applyCustomEndpointChange(
+  change: ReturnType<typeof customEndpointChange>,
+  config: CustomEndpointConfig,
+  registry: ProviderRegistry
+): Promise<void> {
+  if (change.kind === 'unchanged') return;
+  const id = customProviderIdFor(config.id);
+  if (change.kind === 'reconfigure') {
+    change.existing.reconfigure(config);
+    change.existing.prewarmBridges();
+  } else {
+    const provider = new CustomEndpointProvider(config);
+    const existing = registry.get(id);
+    if (existing) {
+      await existing.shutdown?.();
+      registry.unregister(id);
+    }
+    registry.register(provider);
+    provider.prewarmBridges();
+  }
+  bumpProviderCatalogEpoch(id);
+}
+
+const runSyncCustomEndpointProvider = superpipe()('sync-custom-endpoint-provider')
+  .input(['existing', 'config', 'registry'])
+  .pipe(customEndpointChange, ['existing', 'config'], 'change')
+  .pipe(applyCustomEndpointChange, ['change', 'config', 'registry'])
+  .endAsync();
+
+export async function syncCustomEndpointProvider(
+  registry: ProviderRegistry,
+  config: CustomEndpointConfig
+): Promise<void> {
+  const result = await runSyncCustomEndpointProvider(
+    registry.get(customProviderIdFor(config.id)),
+    config,
+    registry
+  );
+  if (result instanceof Error) throw result;
 }
 
 function fingerprintCustomEndpointConfig(config: CustomEndpointConfig): string {
