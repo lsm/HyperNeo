@@ -59,24 +59,34 @@ describe('Copilot Desktop local channel', () => {
     [undefined, 'unreachable'],
   ] as const)('classifies a refusal only for the matching request (%p)', async (reply, reason) => {
     const fixture = await peer(reply);
-    const endpoint = readCopilotDesktopEndpoint(fixture.home);
+    const endpoint = await readCopilotDesktopEndpoint(fixture.home);
     expect(endpoint).not.toBeNull();
     const result = await callCopilotDesktop(endpoint!, request, () => undefined);
     expect(result).toMatchObject({ ok: false, reason });
     expect(result).not.toHaveProperty('notSent');
   });
 
+  test('lets the daemon serve other work while it checks who owns the port', async () => {
+    const fixture = await peer();
+    let served = false;
+    setImmediate(() => {
+      served = true;
+    });
+    expect(await readCopilotDesktopEndpoint(fixture.home)).not.toBeNull();
+    expect(served).toBe(true);
+  });
+
   test('refuses an advertised PID that does not own the listener', async () => {
     const fixture = await peer();
     fixture.publish(process.ppid);
-    expect(readCopilotDesktopEndpoint(fixture.home) === null).toBe(true);
+    expect((await readCopilotDesktopEndpoint(fixture.home)) === null).toBe(true);
     expect(copilotDesktopControlAvailable(fixture.home)).toBe(false);
   });
 
   test('refuses an endpoint with a non-private token file', async () => {
     const fixture = await peer();
     chmodSync(fixture.tokenPath, 0o644);
-    expect(readCopilotDesktopEndpoint(fixture.home) === null).toBe(true);
+    expect((await readCopilotDesktopEndpoint(fixture.home)) === null).toBe(true);
     expect(copilotDesktopControlAvailable(fixture.home)).toBe(false);
   });
 });
