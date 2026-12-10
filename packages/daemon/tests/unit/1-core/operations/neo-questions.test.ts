@@ -32,7 +32,7 @@ type Receipt = { ok: true; question: NeoQuestion } | { ok: false; reason: string
 function setup(
   artifact?: ArtifactRefReader,
   readSource?: Parameters<typeof createNeoQuestionOperations>[4],
-  receivedHumanInput?: Parameters<typeof createNeoQuestionOperations>[2]
+  receivedHumanInputs?: Parameters<typeof createNeoQuestionOperations>[2]
 ) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
@@ -57,7 +57,7 @@ function setup(
       async (_ask, _question, note) => {
         told.push(note);
       },
-      receivedHumanInput,
+      receivedHumanInputs,
       artifact,
       readSource ??
         (async (ref) =>
@@ -1157,7 +1157,9 @@ describe('neo.question.retire and replaces', () => {
 describe('question reference gates warn or omit instead of refusing', () => {
   test('omits reply references that are not received human inputs instead of refusing', async () => {
     const received = new Set(['22222222-2222-4222-8222-222222222222']);
-    const { call, store, db } = setup(undefined, undefined, (_caller, id) => received.has(id));
+    const { call, store, db } = setup(undefined, undefined, (_caller, ids) =>
+      ids.filter((id) => received.has(id))
+    );
     try {
       const valid = '22222222-2222-4222-8222-222222222222';
       const stale = '33333333-3333-4333-8333-333333333333';

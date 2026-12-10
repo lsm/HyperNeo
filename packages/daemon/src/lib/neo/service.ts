@@ -1,3 +1,4 @@
+import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts';
@@ -96,7 +97,6 @@ import {
   type WorkerActionScope,
 } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
-import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
@@ -630,13 +630,8 @@ export class NeoService {
       }
     };
     const publicationRuntime: Parameters<typeof createNeoPublicationOperation>[0] = {
-      receivedHumanInput: (sessionId, id) => {
-        const conversation = this.repo.readConversationId();
-        return conversation && sessionId === frontSessionId(conversation)
-          ? !!this.asks.find(conversation, id) &&
-              this.db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(sessionId, [id]).length > 0
-          : !!receivedNeoHumanInput(this, sessionId, id);
-      },
+      receivedHumanInputs: (sessionId, ids) =>
+        this.db.gateway.call(neoHumanInputReads, 'receivedAll', sessionId, ids),
       sourceSession: (sessionId) => {
         const conversation = this.repo.conversationId();
         if (!conversation) return undefined;
@@ -773,6 +768,10 @@ export class NeoService {
       offStatus();
       offDeleted();
     };
+  }
+
+  receivedHumanInputs(sessionId: string, messageIds: readonly string[]) {
+    return this.db.gateway.call(neoHumanInputReads, 'received', sessionId, messageIds);
   }
 
   private currentInputIds(sessionId: string): string[] {
