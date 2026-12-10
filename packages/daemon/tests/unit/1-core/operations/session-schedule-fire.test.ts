@@ -369,6 +369,27 @@ describe('session schedule firing', () => {
     await createSessionScheduleFire(deps())(job);
     expect(deliveries).toHaveLength(1);
   });
+  test('a run starts, ends and refreshes without a main-connection write', async () => {
+    const row = create();
+    const onMain = (['countDue', 'recordRun', 'recordOutcome', 'setPending'] as const).map(
+      (method) => spyOn(scheduler.repo, method)
+    );
+    const fired = await fire(row.id);
+    const quiet = await fire(row.id);
+    digest = 'b';
+    await scheduler.refreshProgress('recipient');
+    const refreshed = scheduler.repo.get(row.id)!;
+    const writes = onMain.map((write) => write.mock.calls.length);
+
+    expect([fired, quiet, refreshed].map(({ lastOutcome }) => lastOutcome)).toEqual([
+      'fired',
+      'skipped_unchanged',
+      'progress',
+    ]);
+    expect(jobs.getJob(quiet.pendingJobId!)).toBeNull();
+    expect(jobs.getJob(refreshed.pendingJobId!)?.status).toBe('pending');
+    expect(writes).toEqual([0, 0, 0, 0]);
+  });
   test('source baselines commit only with confirmed delivery and a live schedule', async () => {
     let baseline = 'old';
     scheduler.registerSource({
