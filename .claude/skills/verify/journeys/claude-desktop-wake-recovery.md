@@ -29,6 +29,9 @@ zero off requests, and the existing link still on. For a released worker,
 first refuse the off request and expect the native reason with no archive.
 Allow an explicit second Archive request and expect one native off call,
 one archive, and an archived result from RPC.
+If a person types into another released worker while its Remote Control
+turns off, expect one native off call, no archive, and the reason that the
+worker was used.
 
 Put the replacement helper in a waiting state with a named approval. A
 standalone archive refusal triggers no background helper probe. A Remote

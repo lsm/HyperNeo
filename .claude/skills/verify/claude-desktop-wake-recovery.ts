@@ -259,6 +259,27 @@ try {
     ['rc-off-refused', 'rc-off', 'archive']);
   assert.equal(record(released).remoteControlUserEnabled, false);
 
+  const typedInto = seed('Released worker a person types into', 'Synthetic worker', 'running');
+  const typedRef = { ...ref, id: `local_${typedInto}` };
+  app.db.getDatabase().prepare(
+    `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
+     VALUES ('claude-desktop', ?, 1, 2, 'worker')`
+  ).run(typedRef.id);
+  writeFileSync(join(scope, `local_${typedInto}.json`), JSON.stringify({
+    ...record(typedInto),
+    remoteControlUserEnabled: true,
+    bridgeSessionIds: ['session_SyntheticTyped'],
+  }));
+  setSession(typedInto, { remoteActive: true });
+  writeFileSync(join(evidence, 'fault'), `type-during-rc-off:${typedInto}`);
+  const typedDuringOff = await rpc<Result<unknown>>('neo.session.archive', typedRef);
+  writeFileSync(join(evidence, 'fault'), '');
+  console.log(JSON.stringify({ typedDuringOff }));
+  assert(!typedDuringOff.ok && typedDuringOff.detail.includes('was used while Remote Control turned off'));
+  assert.deepEqual(readEvents().filter(({ target }) => target === typedInto).map(({ kind }) => kind),
+    ['rc-off']);
+  assert.notEqual(record(typedInto).isArchived, true);
+
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
   const pendingRef = { ...ref, id: `local_${pending}` };
   const retiredWhileWaiting = seed('Worker archived during approval', 'Pending Remote Control', 'running');

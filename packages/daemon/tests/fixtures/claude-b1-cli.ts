@@ -358,6 +358,15 @@ if (process.argv.includes('--bg')) {
       process.exit(0);
     }
     log({ kind: enabled ? 'rc-request' : 'rc-off', target: id, mode: helper.permissionMode });
+    if (!enabled && fault() === `type-during-rc-off:${id}`)
+      appendFileSync(
+        transcript(target),
+        `${JSON.stringify({
+          type: 'user',
+          timestamp: new Date().toISOString(),
+          message: { content: 'Wait, one more thing.' },
+        })}\n`
+      );
     if (enabled && fault() === 'rc-auto-mode-denied') {
       nativeToolResult(
         helper,
