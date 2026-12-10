@@ -167,7 +167,7 @@ try {
   assert(seen.cards.every((card) => card.covered.length === 0), 'the cards cover no step');
   seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
   const last = seen.lists.at(-1)!;
-  assert.equal(last.match(/^- (?:A clone is handling this: )?Todo /gm)?.length, 10, 'carded steps stay with Neo');
+  assert.equal(last.match(/^- Todo /gm)?.length, 10, 'carded steps stay with Neo');
 
   for (const card of todos.listQuestions('ask'))
     todos.answerQuestion(card, ['Let Neo handle it now'], 'button', clock);

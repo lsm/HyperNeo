@@ -2,13 +2,13 @@ import type { Session } from '@hyperneo/shared';
 import { fillPrompt, NEO_ATTENTION_CLONE } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
-import { NEO_CHILD_LIMIT, neoChildSession, sendNeoChildBrief } from '../child-session.ts';
+import { neoChildSession, sendNeoChildBrief } from '../child-session.ts';
 import type { CreateSessionParams } from '../../session/session-lifecycle.ts';
 import type { createNeoMatterHolds } from '../matter-holds.ts';
 import { NEO_CLONE_PREFIX } from '../session-policy.ts';
 import type { NeoCloneBatch, NeoCloneRecord } from './round-plan.ts';
 
-export const NEO_CLONE_LIMIT = NEO_CHILD_LIMIT;
+export const NEO_CLONE_LIMIT = 15 * 60_000;
 
 type Running = {
   sessionId: string;

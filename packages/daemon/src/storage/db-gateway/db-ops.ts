@@ -132,7 +132,6 @@ import {
 } from '../repositories/sdk-message-transactions.ts';
 import {
   neoAttentionCommitRound,
-  neoAttentionRecordClone,
   neoAttentionRecordHelperReport,
   neoAttentionTold,
   neoAttentionLegacySessions,
@@ -395,7 +394,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     sdkMessageWrites,
     neoWakeQueueWrite,
     neoAttentionCommitRound,
-    neoAttentionRecordClone,
     neoAttentionRecordHelperReport,
     sdkPendingRemoval,
     sdkPromptEnsure,

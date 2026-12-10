@@ -251,19 +251,6 @@ function persistClone(jobs: JobQueueRepository, { told, now }: CloneRecord, rows
   return null;
 }
 
-const recordClone = (superpipe({})('neo.attention.recordClone') as PipelineAPI)
-  .input(['db', 'record'])
-  .pipe((db: Database) => new JobQueueRepository(db), 'db', 'jobs')
-  .pipe(readCloneRows, ['jobs', 'record'], 'rows')
-  .pipe(persistClone, ['jobs', 'record', 'rows'], 'done')
-  .end('done') as (db: Database, record: CloneRecord) => null;
-
-export const neoAttentionRecordClone = defineDbOp({
-  name: 'neo.attention.recordClone',
-  mode: 'write',
-  run: recordClone,
-});
-
 type HelperReport = CloneRecord & {
   neoId: string;
   helperId: string;
