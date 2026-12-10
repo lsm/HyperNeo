@@ -472,8 +472,13 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
                 content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
               }) + '\n'
             );
-            const id = /archive the Claude Code session local_(\w+)/.exec(args.at(-1)!)![1];
-            write(record(id, { isArchived: true, archiveSetAtMs: 1 }));
+            const id = /archive the Claude Code session local_(\w+)/.exec(args.at(-1)!)?.[1];
+            if (id) write(record(id, { isArchived: true, archiveSetAtMs: 1 }));
+            else
+              appendFileSync(
+                transcript,
+                `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'ready' }], stop_reason: 'end_turn' } })}\n`
+              );
           }
           return child;
         }) as ClaudeDesktopAdapterDeps['spawn'],
@@ -498,6 +503,38 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         ).toEqual(archived);
       }
       expect(imports()).toBe(1);
+    });
+
+    const relays = () =>
+      spawned
+        .filter((call) => call.args.includes('HyperNeo relay'))
+        .map((call) => call.args.at(-1)!);
+    const compactSummary = `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`;
+    const pin = (id: string, title: string, lastActivityAt: number) =>
+      write(
+        record(id, { title, cwd: '/Users/test', remoteControlUserEnabled: true, lastActivityAt })
+      );
+
+    test('briefs a compacted live helper again before it archives', async () => {
+      const transcript = helperTranscript();
+      writeFileSync(transcript, compactSummary);
+      pin('rc', desktopHelperTitle('cli-rc'), 1);
+      write(record('t1'));
+      expect(await runClaudeHelperArchive(target, fullDesktop(transcript))).toEqual(archived);
+      expect(relays()).toEqual([
+        expect.stringContaining(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF),
+        expect.stringContaining('Please archive the Claude Code session local_t1'),
+      ]);
+    });
+
+    test('prefers a current live helper over a newer outdated one', async () => {
+      const desktop = fullDesktop(helperTranscript());
+      pin('rc', desktopHelperTitle('cli-rc'), 1);
+      pin('old', 'desktop-helper-000000000000-cli-old', 9);
+      live.push({ ...live[0], sessionId: 'cli-old', name: 'desktop-helper-000000000000-cli-old' });
+      write(record('t1'));
+      expect(await runClaudeHelperArchive(target, desktop)).toEqual(archived);
+      expect(relays()).toEqual([expect.stringContaining(desktopHelperTitle('cli-rc'))]);
     });
 
     test('archives through a live helper that failed an earlier request', async () => {
