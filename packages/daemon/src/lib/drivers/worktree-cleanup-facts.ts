@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import type { SimpleGit } from 'simple-git';
@@ -167,8 +168,9 @@ export async function readExpandedWorktreeHistory(
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
   if (desktop) files.push('FETCH_HEAD', 'CLAUDE_BASE');
+  const adminEntries = readdirSync(own, { withFileTypes: true });
   if (
-    readdirSync(own, { withFileTypes: true }).some((entry) =>
+    adminEntries.some((entry) =>
       files.includes(entry.name)
         ? !entry.isFile()
         : !['logs', 'refs'].includes(entry.name) || !entry.isDirectory()
@@ -203,9 +205,9 @@ export async function readExpandedWorktreeHistory(
   const history = new Set([head]);
   if (desktop) {
     for (const name of ['FETCH_HEAD', 'CLAUDE_BASE']) {
-      const path = join(own, name);
-      if (!existsSync(path)) continue;
-      for (const line of readFileSync(path, 'utf8').trimEnd().split('\n').filter(Boolean)) {
+      if (!adminEntries.some((entry) => entry.name === name)) continue;
+      const text = await readFile(join(own, name), 'utf8');
+      for (const line of text.trimEnd().split('\n').filter(Boolean)) {
         const commit = line.split('\t', 1)[0];
         if (!oid.safeParse(commit).success) return null;
         history.add(commit);

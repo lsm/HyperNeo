@@ -988,9 +988,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     : null;
   const currentAdapters = (strict?: true) => {
     const path = codexStatePath(homedir(), strict);
-    const selected = (strict ? statSync(path, { throwIfNoEntry: false }) : existsSync(path))
-      ? path
-      : null;
+    const selected = existsSync(path) ? path : null;
     if (selected !== selectedCodex) {
       selectedCodex = selected;
       const index = adapters.findIndex((adapter) => adapter.id === 'codex-desktop');

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { readdir, readFile, readlink } from 'node:fs/promises';
+import { readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { type SimpleGit, simpleGit } from 'simple-git';
@@ -435,7 +435,7 @@ async function readExclusiveCleanup(
     realpathSync(readFileSync(adminLink, 'utf8').trim()) === checkoutLink;
   if (
     (desktop
-      ? !isAbsolute(claim) || canonical !== realpathSync(claim)
+      ? !isAbsolute(claim) || canonical !== (await realpath(claim))
       : canonical !== claim.folder ||
         !directoryIdentity(root) ||
         dirname(canonical) !== realpathSync(root)) ||
@@ -447,9 +447,9 @@ async function readExclusiveCleanup(
     return { reason: kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN) };
   const inUse = async () =>
     (await Promise.all([folderInUse(canonical, true), folderInUse(own, true)])).some(Boolean);
-  const locked = () => existsSync(join(own, 'locked'));
+  const locked = async () => (await readdir(own)).includes('locked');
   const lockedReason = 'The worktree is locked; kept.';
-  if (desktop && locked()) return { reason: kept(directory, lockedReason) };
+  if (desktop && (await locked())) return { reason: kept(directory, lockedReason) };
   if (await inUse()) return { reason: kept(directory, WORKTREE_IN_USE) };
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
@@ -505,7 +505,7 @@ async function readExclusiveCleanup(
         )
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
-        if (desktop && locked()) return kept(directory, lockedReason);
+        if (desktop && (await locked())) return kept(directory, lockedReason);
         const repoGit = simpleGit(common);
         await repoGit.raw(['worktree', 'remove', '--force', '--', canonical]);
         if (branch) {
