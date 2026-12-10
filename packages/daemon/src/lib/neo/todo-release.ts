@@ -14,6 +14,7 @@ import {
   WORKTREE_MARKED,
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
+import { REMOTE_CONTROL_ON } from '../drivers/types.ts';
 import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
 import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
 import type { OperationFailure, OperationOutcome } from '../operations/invoke.ts';
@@ -70,6 +71,7 @@ type Pending = {
   archivedInApp?: true;
   code:
     | typeof WORKER_FOLDER_DIRTY
+    | typeof REMOTE_CONTROL_ON
     | 'archive_refused'
     | 'archive_not_delivered'
     | 'input_unverified'
@@ -83,6 +85,7 @@ type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_RETRY_WAIT_MS = 10 * 60_000;
+const REMOTE_CONTROL_RETRY_MS = 6 * 60 * 60 * 1000;
 const PENDING_NOTICE_MS = 24 * 60 * 60 * 1000;
 const PROBE_SEARCH_EVERY_MS = 6 * 60 * 60 * 1000;
 const daemon: OperationCaller = {
@@ -107,6 +110,8 @@ export function planReleaseRetry(
 ): { value: WorkRef } | { reason: Waiting } {
   if (row.pending?.at === undefined) return { value: ref };
   const { code, since, at } = row.pending;
+  if (code === REMOTE_CONTROL_ON && now < at + REMOTE_CONTROL_RETRY_MS)
+    return { reason: { waiting: at + REMOTE_CONTROL_RETRY_MS } };
   const failingFor = code === 'archive_not_delivered' ? MAX_RETRY_WAIT_MS : at - since;
   const retryAt = at + Math.min(failingFor, MAX_RETRY_WAIT_MS);
   return now < retryAt ? { reason: { waiting: retryAt } } : { value: ref };
@@ -282,7 +287,9 @@ export function readNeoTodoArchive(
               ? 'worktree_unverified'
               : result?.reason === 'not_delivered'
                 ? 'archive_not_delivered'
-                : result?.reason === 'input_unverified' || result?.reason === WORKER_FOLDER_DIRTY
+                : result?.reason === 'input_unverified' ||
+                    result?.reason === WORKER_FOLDER_DIRTY ||
+                    result?.reason === REMOTE_CONTROL_ON
                   ? result.reason
                   : 'archive_refused',
           pending:

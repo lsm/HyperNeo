@@ -225,15 +225,11 @@ try {
   console.log('Same-process disconnect: 2 fresh reads, 1 switch, old bridge retained, new bridge returned.');
 
   const beforeArchiveRefusal = readEvents().length;
-  writeFileSync(join(evidence, 'fault'), `refuse-live-archive:${target}`);
   const archiveRefusal = await rpc<Result<{ archived: boolean }>>('neo.session.archive');
-  assert(!archiveRefusal.ok && archiveRefusal.reason === 'not_delivered');
+  assert(!archiveRefusal.ok && archiveRefusal.reason === 'remote_control_on');
   const archiveEvents = readEvents().slice(beforeArchiveRefusal);
-  const refusals = archiveEvents.filter((event) => event.kind === 'archive-refused');
-  const approvals = archiveEvents.filter((event) => event.kind === 'rc-off-approval');
-  console.log(`Live archive refusals: ${refusals.length}. Remote Control off approvals requested: ${approvals.length}.`);
-  assert.equal(refusals.length, 1);
-  assert.equal(approvals.length, 0);
+  console.log(`Archive of a session with Remote Control on: ${archiveEvents.length} helper events.`);
+  assert.deepEqual(archiveEvents.filter(({ kind }) => kind !== 'agents-probe'), []);
   assert.equal(record(target).remoteControlUserEnabled, true);
 
   const released = seed('Released worker with Remote Control', 'Synthetic worker', 'running');
@@ -249,16 +245,16 @@ try {
     bridgeSessionIds: ['session_SyntheticReleased'],
   }));
   setSession(released, { remoteActive: true });
-  writeFileSync(join(evidence, 'fault'), `refuse-rc-off:${released}`);
-  const deniedOff = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
-  writeFileSync(join(evidence, 'fault'), '');
+  const keptOn = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
+  assert.equal(record(released).remoteControlUserEnabled, true);
+  setSession(released, { remoteActive: false });
+  writeFileSync(releasedPath, JSON.stringify({ ...record(released), remoteControlUserEnabled: false }));
   const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
-  console.log(JSON.stringify({ deniedOff, archivedReleased }));
-  assert(!deniedOff.ok && deniedOff.detail === 'Desktop refused to disconnect this client.');
+  console.log(JSON.stringify({ keptOn, archivedReleased }));
+  assert(!keptOn.ok && keptOn.reason === 'remote_control_on');
   assert.deepEqual(archivedReleased, { ok: true, value: { archived: true } });
   assert.deepEqual(readEvents().filter(({ target }) => target === released).map(({ kind }) => kind),
-    ['rc-off-refused', 'rc-off', 'archive']);
-  assert.equal(record(released).remoteControlUserEnabled, false);
+    ['archive']);
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
   const pendingRef = { ...ref, id: `local_${pending}` };

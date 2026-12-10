@@ -61,7 +61,7 @@ workers report the reason and stay eligible for retry when an outside turn or
 a full Desktop prevents activation. Expect zero helper requests while blocked,
 then one wake and one read. If an eligible worker can be archived to free a
 slot, expect one archive request before a delayed confirmation keeps the retry
-pending. A native off acknowledgment precedes that archive request.
+pending. Remote Control is never turned off.
 
 ## Follow when the live helper compacted
 
@@ -82,9 +82,11 @@ before it archives a released worker, wakes the target, and confirms the link.
 Free one synthetic slot and follow another stopped worker. The worker takes
 that slot, and the helper stays live. At capacity, pin the live helper with
 Remote Control before any replacement attempt and Follow a new stopped
-worker. Expect zero replacement attempts, one released worker disconnected
-and archived, and a confirmed link. The helper and the worker with human
-input keep Remote Control on.
+worker while the only finished worker has Remote Control on. Expect an answer
+that names this worker and no helper request. Give that worker a link Desktop
+started by itself and Follow again. Expect zero replacement attempts, one
+released worker archived, and a confirmed link. The helper and the worker with
+human input keep Remote Control on, and no off request is ever sent.
 
 Free a slot and follow a running worker while Desktop imports the replacement
 but leaves it stopped. The same Follow call completes through the live

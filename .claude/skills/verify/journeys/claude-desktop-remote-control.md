@@ -44,22 +44,26 @@ any helper request:
 
 Expect `session_unavailable` for both sessions and both operation names listed.
 
-## Archive a released worker with Remote Control
+## A worker with Remote Control on stays open
 
+Desktop raises an approval card whenever something other than a person turns
+off Remote Control that was turned on for a session. HyperNeo never does it.
 The [wake recovery journey](claude-desktop-wake-recovery.md) exercises archive
-through daemon RPC. For a released worker with no human input, expect
-`set_remote_control` with `enabled: false` before `archive_session`. A native
-off refusal reaches the caller without an archive request. A linked session
-without release provenance keeps its Remote Control state.
+through daemon RPC. While Remote Control is on, expect `remote_control_on` and
+no helper request. Once a person turns it off, expect one `archive_session`.
+A finished todo asks again every six hours and tells Neo once after a day.
+A link Desktop started by itself does not block an archive.
 
 ## Remote Control frees a Desktop slot first
 
 `claude-remote-control-ensure` plans a slot before it wakes a target Desktop
 does not run. Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and
 only pauses idle ones without Remote Control. When every slot is held, the
-plan uses the same live helper as archive. It disconnects and archives an
-eligible released worker before waking the requested worker. Sessions the
-human named, recently opened, started, or wrote in are excluded.
+plan uses the same live helper as archive. It archives an eligible released
+worker before waking the requested worker. Sessions the human named, recently
+opened, started, or wrote in are excluded. Finished workers with Remote Control
+on are skipped. If too few others are left, the answer names them so the human
+can close one.
 The [isolated capacity journey](claude-desktop-remote-control-native.md#follow-when-the-live-helper-compacted)
 checks this with a synthetic Desktop at its cap.
 
