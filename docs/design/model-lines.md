@@ -40,7 +40,7 @@ Only an observed hold, an exhausted usage window or `stopAtPercent` make an elig
 The first delivery is global scope only. Per-project overrides come later, as a separate change to how preferences resolve scopes.
 
 Three new generic preference types go in core, so any pack can use them. Each is a list whose entries carry their own optional filters, so a repo-specific entry needs no scope change:
-- `routes`: entries `{kind, repos?, lines}`, where each line is `{provider, model, harness?, effort?, stopAtPercent?}`. The entry with the most specific match wins: kind and repo, then kind alone.
+- `routes`: entries `{kind, repos?, lines}`, where each line is `{provider, model, harness?, effort?, daemon?, stopAtPercent?}`. `daemon` names one machine, `local` for this one; without it the line matches every machine. The line in a `lineRules` entry may name one too. The entry with the most specific match wins: kind and repo, then kind alone.
 - `lineRules`: entries `{line, only?: {kinds?, repos?, projects?}, never?: {kinds?, repos?, projects?}}`. Inside one filter, the listed dimensions all must match (and); a missing dimension matches anything. Across entries for the same line: the line may be used where any `only` entry matches (or), and never where any `never` entry matches. `never` wins. A line with no `only` entry may be used anywhere it is not excluded.
 - `holdRules`: entries `{reason, line?, action: 'wait' | 'move', afterMinutes}`. An entry with a line beats one without.
 

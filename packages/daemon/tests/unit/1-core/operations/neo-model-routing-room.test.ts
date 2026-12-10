@@ -137,7 +137,12 @@ describe('rankLines by room', () => {
 
   test('judges a line by its tightest weekly window', () => {
     const opus = used(5, 10);
-    opus.result.windows.push({ label: '7 days (Opus)', used: 80, limit: 100, resetAt: at(5 * DAY) });
+    opus.result.windows.push({
+      label: '7 days (Opus)',
+      used: 80,
+      limit: 100,
+      resetAt: at(5 * DAY),
+    });
     const ranking = rank({ a: opus, b: used(5, 50) }, { candidates: [A, B] });
     expect(order(ranking)).toEqual(['b', 'a']);
     expect(ranking.ranked[1].reason).toContain('7 days (Opus) 80% used (4% a day for 5.0 days)');

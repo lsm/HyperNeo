@@ -1,4 +1,4 @@
-import type { NeoLine, NeoPackPreferenceDeclaration } from './pack-contract.ts';
+import { type NeoLine, type NeoPackPreferenceDeclaration, THIS_MACHINE } from './pack-contract.ts';
 import type {
   PreferenceHoldRule,
   PreferenceLineRule,
@@ -23,11 +23,13 @@ const list = (items: readonly string[], { zh, mark }: Words) =>
   items.length ? items.map(mark).join(zh ? '、' : ', ') : zh ? '无' : 'none';
 
 function lineText(line: NeoLine & { stopAtPercent?: number }, { zh, mark }: Words) {
-  const { provider, model, harness, effort, stopAtPercent: stop } = line;
+  const { provider, model, harness, effort, daemon, stopAtPercent: stop } = line;
   const name = zh ? `${mark(provider)} 的 ${mark(model)}` : `${mark(model)} from ${mark(provider)}`;
   const details = [
     ...(harness ? [`${zh ? '工具' : 'on'} ${mark(harness)}`] : []),
     ...(effort ? [zh ? `思考等级 ${mark(effort)}` : `at ${mark(effort)} effort`] : []),
+    ...(daemon === THIS_MACHINE ? [zh ? '本机' : 'on this machine'] : []),
+    ...(daemon && daemon !== THIS_MACHINE ? [`${zh ? '机器' : 'on machine'} ${mark(daemon)}`] : []),
     ...(stop === undefined ? [] : [zh ? `用量上限 ${stop}%` : `up to ${stop}% usage`]),
   ];
   if (!details.length) return name;

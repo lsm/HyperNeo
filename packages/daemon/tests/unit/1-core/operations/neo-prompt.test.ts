@@ -48,7 +48,7 @@ describe('root Neo system prompt', () => {
   });
   test('tells Neo to send new work elsewhere at 70 percent of the 5-hour window', () => {
     expect(neoPrompt([])).toContain(
-      'Before starting claude-desktop or claude-code work on a machine, read work.adapters with usage true, and daemon for an attached one. At 70 percent or more of fiveHour, send new work to another machine or driver where possible. An unknown or absent window is unknown, never 0: assign as usual.'
+      'Before starting claude-desktop or claude-code work on a machine, read work.adapters with usage true, and daemon for an attached one. At 90 percent or more of fiveHour, unless it resets within 30 minutes, or 95 percent or more of weekly, send new work to another machine or driver where possible. An unknown or absent window is unknown, never 0: assign as usual.'
     );
   });
   test('tells Neo to read token usage through usage.query', () => {

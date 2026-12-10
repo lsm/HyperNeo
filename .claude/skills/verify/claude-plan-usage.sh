@@ -35,9 +35,10 @@ prepare() {
   mkdir "$RUN/$1/home/.claude"
   echo '{"claudeAiOauth":{"accessToken":"synthetic-stored-token"}}' > "$RUN/$1/home/.claude/.credentials.json"
 }
-WEEK='"seven_day":{"utilization":17,"resets_at":"2030-01-08T00:00:00Z"}'
-prepare a "{\"five_hour\":null,$WEEK}"
-prepare b "{\"five_hour\":{\"utilization\":72,\"resets_at\":\"2030-01-01T05:00:00Z\"},$WEEK}"
+in_days() { python3 -c 'import datetime as d,sys;print((d.datetime.now(d.timezone.utc)+d.timedelta(days=float(sys.argv[1]))).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
+week() { echo "\"seven_day\":{\"utilization\":$1,\"resets_at\":\"$(in_days "$2")\"}"; }
+prepare a "{\"five_hour\":null,$(week 40 5.82)}"
+prepare b "{\"five_hour\":{\"utilization\":72,\"resets_at\":\"$(in_days 0.1)\"},$(week 63 1.62)}"
 start() {
   env -i HOME="$RUN/$1/home" PATH="$RUN_PATH" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test \
     HYPERNEO_TEST_USE_HUMAN_LOGIN=1 HYPERNEO_DATA_DIR="$RUN/$1/data" \
@@ -67,20 +68,31 @@ print(" ".join(f"{i}=" + (shown(rows[i]["fiveHour"]) + "/" + shown(rows[i]["week
 }
 expect "not asked for" "$(usage '{}')" "claude-code=absent claude-desktop=absent"
 expect "claude calls before asking" "$(calls a get_usage)$(calls b get_usage)" ""
-expect "this daemon, no 5-hour window" "$(usage '{"usage":true}')" "claude-code=unknown/17 claude-desktop=unknown/17"
-expect "attached daemon" "$(usage '{"daemon":"b","usage":true}')" "claude-code=72/17 claude-desktop=72/17"
+expect "this daemon, no 5-hour window" "$(usage '{"usage":true}')" "claude-code=unknown/40 claude-desktop=unknown/40"
+expect "attached daemon" "$(usage '{"daemon":"b","usage":true}')" "claude-code=72/63 claude-desktop=72/63"
 LINE='"harness":"claude-code","provider":"anthropic","model":"claude-opus-5-5"'
 rank() {
-  on_a neo.model.rank "{\"kind\":\"general\",\"lines\":[{$LINE,\"daemon\":\"b\"},{$LINE}]}" | tee -a "$RUN/replies.json" | python3 -c '
+  on_a neo.model.rank "{\"kind\":\"general\",\"lines\":[{$LINE},{$LINE,\"daemon\":\"b\"}]}" | tee -a "$RUN/replies.json" | python3 -c '
 import json,sys
 for place in json.load(sys.stdin)["reply"]["ranked"]:
     print(place["line"].get("daemon", "here") + ": " + place["reason"])'
 }
-expect "ranking, the login with room first" "$(rank)" "here: 5 hours unknown, 7 days 17% used
-b: behind, 70% or more used: 5 hours 72% used, 7 days 17% used"
+HERE="5 hours unknown, 7 days 40% used (10% a day for 5.8 days)"
+THERE="5 hours 72% used, 7 days 63% used (23% a day for 1.6 days)"
+expect "ranking, the plan about to reset with room left first" "$(rank)" "b: leads, most weekly room per day: $THERE
+here: $HERE"
+prefer() {
+  on_a pack.preferences.set "{\"pack\":\"model-routing\",\"scope\":{\"kind\":\"global\",\"key\":\"\"},\"key\":\"$1\",\"value\":$2}" >> "$RUN/replies.json"
+}
+SAVED='"provider":"anthropic","model":"claude-opus-5-5"'
+prefer routes "[{\"kind\":\"general\",\"lines\":[{$SAVED,\"daemon\":\"local\"}]}]"
+expect "ranking, a route that prefers this machine" "$(rank)" "here: leads, first in the saved route: $HERE
+b: $THERE"
+prefer rules "[{\"line\":{$SAVED,\"daemon\":\"local\"},\"never\":{}}]"
+expect "ranking, a rule that excludes this machine" "$(rank)" "b: $THERE"
 sleep 1
 desktop_session b org-other
-expect "attached daemon, Desktop on another account" "$(usage '{"daemon":"b","usage":true}')" "claude-code=72/17 claude-desktop=unknown/unknown"
+expect "attached daemon, Desktop on another account" "$(usage '{"daemon":"b","usage":true}')" "claude-code=72/63 claude-desktop=unknown/unknown"
 expect "usage requests on each CLI" "$(calls a get_usage) $(calls b get_usage)" "1 1"
 expect "model turns or other input" "$(calls a unexpected) $(calls b unexpected)" "0 0"
 expect "email or organization in replies or logs" "$(cat "$RUN/replies.json" "$RUN"/?/daemon.log | grep -cE 'example\.test|org-(a|b|other)' || true)" "0"

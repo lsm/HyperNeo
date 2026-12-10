@@ -18,12 +18,13 @@ Like the installed CLI, the fixture then answers `oauth_token` if it receives it
 End state:
 - The copied token never reaches the CLI: both drivers keep their figures.
 - Without `usage: true` no usage appears and no `claude` process is asked.
-- A's plan has no 5-hour window: both drivers show `unknown` beside weekly 17.
-- `daemon: "b"` shows B's 5-hour 72 and weekly 17.
+- A's plan has no 5-hour window: both drivers show `unknown` beside weekly 40.
+- `daemon: "b"` shows B's 5-hour 72 and weekly 63.
 - With no pack setting saved, `model-routing` is on: `neo.model.rank` over a
-  `claude-code` line on
-  each machine lists this one first although B was named first, and says B is
-  behind because its 5-hour window is at 72 percent.
+  `claude-code` line on each machine lists B first although this one was named
+  first and has used less: B's week resets in 1.6 days with 37 percent left.
+- A saved route whose line names `daemon: "local"` puts this machine first, and a
+  saved `never` rule naming it leaves only B.
 - Once B's newest Desktop session belongs to another organization, `claude-desktop`
   turns `unknown` and `claude-code` keeps its figures.
 - Each CLI is asked for usage once; repeated reads use the five-minute cache.

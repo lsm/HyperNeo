@@ -9,13 +9,14 @@ import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
 import { defineOperation } from '../../../operations/registry.ts';
 import { readProviderUsage } from '../../../rpc-handlers/family-operations/settings.ts';
 import type { NeoAttentionEvent } from '../../attention/decide.ts';
-import type {
-  NeoLine,
-  NeoLineRanking,
-  NeoLineScope,
-  NeoPack,
-  NeoPackBrief,
-  NeoPackPreferenceDeclaration,
+import {
+  type NeoLine,
+  type NeoLineRanking,
+  type NeoLineScope,
+  type NeoPack,
+  type NeoPackBrief,
+  type NeoPackPreferenceDeclaration,
+  THIS_MACHINE,
 } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
 import { DEFAULT_ON_HOLD, type HeldLine, type HoldRule, lineHeldText, onLineHeld } from './held.ts';
@@ -436,7 +437,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           held.map(async (entry) => {
             const { kind, scope } = workOf(entry.todo.named);
             const route = routeFor(routes, kind, scope);
-            const others = (route?.lines ?? []).filter((line) => !names(line, entry.hold.line));
+            const others = (route?.lines ?? [])
+              .filter((line) => !names(line, entry.hold.line))
+              .map(({ daemon, ...line }) =>
+                daemon === undefined || daemon === THIS_MACHINE ? line : { ...line, daemon }
+              );
             const key = JSON.stringify([kind, scope, entry.hold.line]);
             if (!rankings.has(key)) rankings.set(key, rank(kind, others, scope, false));
             const ranking = await rankings.get(key)!;
