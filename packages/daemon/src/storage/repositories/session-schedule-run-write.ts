@@ -1,0 +1,146 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { MIN_EVERY_MS, nextScheduleRun } from '../../lib/scheduler/session-schedule-cadence.ts';
+import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
+import type { Database } from '../sqlite-compat.ts';
+import { type Job, JobQueueRepository } from './job-queue-repository.ts';
+import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
+
+const MAX_BACKOFF_MS = 28_800_000;
+
+type DueJob = Pick<Job, 'id' | 'runAt'>;
+
+function nextRunAfter(
+  schedule: SessionSchedule,
+  outcome: string,
+  unconfirmedReceipt: boolean,
+  now: number
+): number | null {
+  const once = schedule.cadence.kind === 'once';
+  const settled =
+    outcome === 'fired' || (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
+  if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
+  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(schedule.cadence, now);
+  if (next === null || outcome !== 'skipped_unchanged') return next;
+  const wait = next - now;
+  const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);
+  return now + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
+}
+
+type Finish = {
+  schedule: SessionSchedule;
+  outcome: string;
+  digest: string | null;
+  messageId: string | null;
+  now: number;
+};
+
+const startRun = (superpipe({})('sessionSchedule.startRun') as PipelineAPI)
+  .input(['schedules', 'id', 'job', 'now'])
+  .pipe(
+    (schedules: SessionScheduleRepository, id: string, job: DueJob) =>
+      schedules.get(id)?.nextRunAt ?? job.runAt,
+    ['schedules', 'id', 'job'],
+    'dueAt'
+  )
+  .pipe(
+    (schedules: SessionScheduleRepository, id: string, job: DueJob, dueAt: number, now: number) =>
+      schedules.countDue(id, job.id, dueAt, now),
+    ['schedules', 'id', 'job', 'dueAt', 'now'],
+    'run'
+  )
+  .end('run') as (
+  schedules: SessionScheduleRepository,
+  id: string,
+  job: DueJob,
+  now: number
+) => SessionSchedule | null;
+
+const finishRun = (superpipe({})('sessionSchedule.finishRun') as PipelineAPI)
+  .input(['schedules', 'jobs', 'run'])
+  .pipe(
+    (schedules: SessionScheduleRepository, { schedule, outcome, messageId, now }: Finish) => {
+      const newMessage = messageId !== schedule.lastMessageId ? messageId : null;
+      if (outcome !== 'progress') schedules.recordRun(schedule, outcome, newMessage, now);
+    },
+    ['schedules', 'run']
+  )
+  .pipe(
+    (schedules: SessionScheduleRepository, run: Finish) =>
+      schedules.recordOutcome(run.schedule, run.outcome, run.digest, run.messageId)
+        ? { value: true }
+        : { reason: false },
+    ['schedules', 'run'],
+    'result:done'
+  )
+  .pipe(
+    (schedules: SessionScheduleRepository, { schedule, outcome, messageId, now }: Finish) => {
+      const receipt = !!messageId && !!schedules.deliveryReceipt(schedule.id, messageId);
+      return { runAt: nextRunAfter(schedule, outcome, receipt, now) };
+    },
+    ['schedules', 'run'],
+    'following'
+  )
+  .pipe(
+    (
+      schedules: SessionScheduleRepository,
+      jobs: JobQueueRepository,
+      { schedule: { id, pendingJobId } }: Finish,
+      { runAt }: { runAt: number | null }
+    ) => {
+      if (runAt === null) return schedules.setStatus(id, 'active', 'done', pendingJobId, null);
+      const payload = { scheduleId: id };
+      const job = jobs.enqueue({ queue: SESSION_SCHEDULE_FIRE, payload, runAt });
+      if (schedules.setPending(id, pendingJobId, job.id, runAt)) return true;
+      jobs.deleteJob(job.id);
+      return false;
+    },
+    ['schedules', 'jobs', 'run', 'following'],
+    'done'
+  )
+  .end('done') as (
+  schedules: SessionScheduleRepository,
+  jobs: JobQueueRepository,
+  run: Finish
+) => boolean;
+
+export class SessionScheduleRunWriter {
+  private readonly schedules: SessionScheduleRepository;
+  private readonly jobs: JobQueueRepository;
+
+  constructor(db: Database, changes?: Pick<ReactiveDatabase, 'notifyChange'>) {
+    this.schedules = new SessionScheduleRepository(db, changes);
+    this.jobs = new JobQueueRepository(db);
+  }
+
+  start(id: string, job: DueJob, now: number): SessionSchedule | null {
+    return startRun(this.schedules, id, job, now);
+  }
+
+  finish(run: Finish): boolean {
+    return finishRun(this.schedules, this.jobs, run);
+  }
+
+  progress(id: string, jobId: string, now: number): boolean {
+    const schedule = this.schedules.get(id);
+    if (
+      schedule?.status !== 'active' ||
+      !schedule.dueCount ||
+      schedule.pendingJobId !== jobId ||
+      this.jobs.getJob(jobId)?.status !== 'pending'
+    )
+      return false;
+    const { factsDigest: digest, lastMessageId: messageId } = schedule;
+    if (!this.finish({ schedule, outcome: 'progress', digest, messageId, now })) return false;
+    this.jobs.deleteJob(jobId);
+    return true;
+  }
+}
+
+export const sessionScheduleRunWrites = defineRepositoryOp(
+  'session.schedule.run.write',
+  'write',
+  SessionScheduleRunWriter,
+  ['start', 'finish', 'progress'] as const
+);

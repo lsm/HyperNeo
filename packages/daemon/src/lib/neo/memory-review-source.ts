@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { NEO_DELIVERABLE_CHAR_LIMIT } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
@@ -16,17 +17,18 @@ import { getAvailableModels } from '../model-service.ts';
 import { getProviderRegistry } from '../providers/registry.ts';
 import {
   buildNeoMemoryReview,
-  memoryReviewDate,
   memoryReviewStart,
   renderReviewActivity,
   type ReviewMemory,
 } from './memory-review.ts';
 import { nightlyChildId } from './nightly-child.ts';
 import {
+  admitNightlySummaries,
   buildNightlyReport,
   nightlyReviewWindow,
   selectNightlyModel,
 } from './nightly-review-builders.ts';
+import { expectedReportLanguage } from './question-operations.ts';
 
 export const MEMORY_REVIEW_SOURCE = 'memory_review';
 const CHECK_EVERY_MS = 15 * 60_000;
@@ -126,7 +128,8 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
           .rules()
           .map((rule) => `- ${rule}`)
           .join('\n'),
-        activity
+        activity,
+        expectedReportLanguage(db.getGlobalSettings().language)
       );
       const next = {
         completedOn: note.completedOn,
@@ -203,7 +206,7 @@ export function ensureMemoryReview(
   );
 }
 
-const summary = z.string().trim().max(500).optional();
+const summary = z.string().trim().optional();
 const Report = z.strictObject({
   summaries: z.strictObject({
     done: summary,
@@ -212,13 +215,21 @@ const Report = z.strictObject({
     stillStuck: summary,
     suspicious: summary,
   }),
-  details: z.string().trim().max(65_536),
+  details: z
+    .string()
+    .trim()
+    .max(NEO_DELIVERABLE_CHAR_LIMIT - 1000),
 });
 const Accepted = { accepted: true as const };
 const Denied = { accepted: false as const, reason: 'no_pending_review' as const };
 const Result = z.union([
   z.object({ accepted: z.literal(true) }),
   z.object({ accepted: z.literal(false), reason: z.literal('no_pending_review') }),
+  z.object({
+    accepted: z.literal(false),
+    reason: z.literal('report_too_long'),
+    detail: z.string(),
+  }),
 ]);
 
 export function createMemoryReviewDoneOperation({
@@ -249,6 +260,14 @@ export function createMemoryReviewDoneOperation({
       'result:run'
     )
     .pipe(
+      (input: z.infer<typeof Report>, run: unknown) => {
+        const admitted = admitNightlySummaries(input.summaries);
+        return 'reason' in admitted ? admitted : { value: run };
+      },
+      ['input', 'run'],
+      'result:run'
+    )
+    .pipe(
       async (
         input: z.infer<typeof Report>,
         run: {
@@ -258,20 +277,12 @@ export function createMemoryReviewDoneOperation({
         }
       ) => {
         const { schedule, attempt, conversation } = run;
-        const { earlierFrom, window } = attempt;
-        const details =
-          earlierFrom === undefined
-            ? input.details
-            : [
-                `Earlier unreviewed activity was carried forward from ${memoryReviewDate(new Date(earlierFrom))} at 03:00 to ${memoryReviewDate(new Date(window.from))} at 03:00 Eastern.`,
-                input.details,
-              ].join('\n\n');
         const report = buildNightlyReport(
           conversation,
-          attempt.window,
-          attempt.selection,
+          attempt,
           input.summaries,
-          details
+          input.details,
+          expectedReportLanguage(db.getGlobalSettings().language)
         );
         const filed = await db.gateway.run(fileNightlyReview, {
           scheduleId: schedule.id,
@@ -293,7 +304,7 @@ export function createMemoryReviewDoneOperation({
   return defineOperation({
     name: 'memory.review.done',
     description:
-      'File the morning report from the dispatched nightly review session. Use one short summary per populated category and include the evidence in details.',
+      'File the morning report from the dispatched nightly review session. Give each populated category one or two plain sentences and put the evidence in details.',
     policy: { safetyClass: 'mutate', roles: ['neo'] },
     inputSchema: Report,
     resultSchema: Result,

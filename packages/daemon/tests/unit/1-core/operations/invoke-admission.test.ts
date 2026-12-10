@@ -78,8 +78,6 @@ describe('isOperationAdmitted', () => {
     const helper = 'neo:clone:one';
     const mutate = { safetyClass: 'mutate' } as const;
     expect(admitted('work.read', helper, { safetyClass: 'read' })).toBe(true);
-    expect(admitted('operations.list', helper)).toBe(true);
-    expect(admitted('operations.describe', helper)).toBe(true);
     for (const name of [
       'neo.todo.continue',
       'neo.todo.wait',

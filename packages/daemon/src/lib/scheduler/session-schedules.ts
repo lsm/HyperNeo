@@ -2,7 +2,8 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { createHash } from 'node:crypto';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
+import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import {
   type NewSessionSchedule,
   type SessionSchedule,
@@ -13,7 +14,7 @@ import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { isValidCronExpression } from './cron-utils.ts';
-import { nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
+import { MIN_EVERY_MS, nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
 import { decideWaitProbe } from '../neo/wait-probe.ts';
 import type { ScheduleFireDeps } from './session-schedule-fire.ts';
 import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
@@ -30,7 +31,6 @@ export interface ScheduleSource {
     | {
         digest: string;
         summary: string;
-        commit?: () => void;
         wakeUpdate?: ScheduleWakeUpdate;
         expiresAt?: number;
       }
@@ -44,8 +44,6 @@ export interface ScheduleSource {
 }
 
 type Gate<T> = { value: T } | { reason: string };
-
-const MIN_EVERY_MS = 60_000;
 
 export function requireValidCadence(cadence: SessionScheduleCadence): Gate<SessionScheduleCadence> {
   if (cadence.kind === 'every')
@@ -154,19 +152,13 @@ export class SessionScheduler {
         facts: Awaited<ReturnType<SessionScheduler['facts']>>;
       }) => {
         if (!facts || facts === 'not_due' || facts.digest === row.factsDigest) return false;
-        return this.db.transaction(() => {
-          const current = this.repo.get(row.id);
-          if (
-            current?.status !== 'active' ||
-            !current.dueCount ||
-            current.pendingJobId !== row.pendingJobId ||
-            this.jobQueue.getJob(row.pendingJobId!)?.status !== 'pending'
-          )
-            return false;
-          if (!this.finishRun(current, 'progress')) return false;
-          this.jobQueue.deleteJob(row.pendingJobId!);
-          return true;
-        })();
+        return gatewayFor(this.db).call(
+          sessionScheduleRunWrites,
+          'progress',
+          row.id,
+          row.pendingJobId!,
+          Date.now()
+        );
       },
       'snapshot',
       'progress'
@@ -227,53 +219,21 @@ export class SessionScheduler {
     return this.repo.delete(schedule.id, schedule.pendingJobId);
   }
 
+  startRun({ id, runAt, payload }: Job): Promise<SessionSchedule | null> {
+    const { scheduleId } = payload as { scheduleId: string };
+    const job = { id, runAt };
+    return gatewayFor(this.db).call(sessionScheduleRunWrites, 'start', scheduleId, job, Date.now());
+  }
+
   finishRun(
     schedule: SessionSchedule,
     outcome: string,
     digest = schedule.factsDigest,
     messageId = schedule.lastMessageId,
-    now = Date.now(),
-    commit?: () => void
-  ): boolean {
-    return this.db.transaction(() => {
-      if (outcome !== 'progress')
-        this.repo.recordRun(
-          schedule,
-          outcome,
-          messageId !== schedule.lastMessageId ? messageId : null,
-          now
-        );
-      if (!this.repo.recordOutcome(schedule, outcome, digest, messageId)) return false;
-      if (outcome === 'fired' || outcome === 'skipped_unchanged') commit?.();
-      const once = schedule.cadence.kind === 'once';
-      const settled =
-        outcome === 'fired' ||
-        (outcome === 'skipped_delivery_unconfirmed' &&
-          !(messageId && this.repo.deliveryReceipt(schedule.id, messageId)));
-      const next =
-        outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)
-          ? null
-          : once
-            ? now + MIN_EVERY_MS
-            : nextScheduleRun(schedule.cadence, now);
-      const backedOff =
-        next !== null && outcome === 'skipped_unchanged'
-          ? now +
-            Math.max(
-              next - now,
-              Math.min(
-                (next - now) * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30),
-                28_800_000
-              )
-            )
-          : next;
-      if (backedOff === null)
-        return this.repo.setStatus(schedule.id, 'active', 'done', schedule.pendingJobId, null);
-      const jobId = this.enqueue(schedule.id, backedOff);
-      if (this.repo.setPending(schedule.id, schedule.pendingJobId, jobId, backedOff)) return true;
-      this.jobQueue.deleteJob(jobId);
-      return false;
-    })();
+    now = Date.now()
+  ): Promise<boolean> {
+    const run = { schedule, outcome, digest, messageId, now };
+    return gatewayFor(this.db).call(sessionScheduleRunWrites, 'finish', run);
   }
 
   recover(now = Date.now()): number {

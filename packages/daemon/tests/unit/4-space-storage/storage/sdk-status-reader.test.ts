@@ -371,7 +371,7 @@ test('status and work search return their own complete output on the same reader
   await reader.close();
 });
 
-test('a running search or embedding read never holds up a status read', async () => {
+async function withSyntheticWorkers(run: (db: Database, workers: TestWorker[]) => Promise<void>) {
   const NativeWorker = globalThis.Worker;
   const workers: TestWorker[] = [];
   globalThis.Worker = class {
@@ -392,6 +392,14 @@ test('a running search or embedding read never holds up a status read', async ()
   };
   Object.assign(db, { core });
   try {
+    await run(db, workers);
+  } finally {
+    globalThis.Worker = NativeWorker;
+  }
+}
+
+test('a running search or embedding read never holds up a status read', () =>
+  withSyntheticWorkers(async (db, workers) => {
     const search = db.searchWorkChatsAsync('slow', 20);
     const pending = db.countPendingTurnsAsync('model', 3);
     const cards = db.searchNeoCardsAsync('slow', undefined, 20);
@@ -411,10 +419,38 @@ test('a running search or embedding read never holds up a status read', async ()
     await Promise.all([search, pending, cards]);
     await db.close();
     expect(workers.map((worker) => worker.stopped)).toEqual([true, true]);
-  } finally {
-    globalThis.Worker = NativeWorker;
-  }
-});
+  }));
+
+test("reads of other apps' records never hold up a status read", () =>
+  withSyntheticWorkers(async (db, workers) => {
+    const apps = [
+      db.readCodexSnapshotAsync('/synthetic-state.db', true),
+      db.readCodexApprovalReviewsAsync('/synthetic-state.db'),
+      db.readClaudeRecordsAsync('/synthetic-records'),
+      db.readCopilotDesktopAsync({} as never),
+      db.readCursorDesktopAsync({} as never),
+      db.readCursorStoreAsync({} as never),
+      db.readAntigravityDesktopAsync({} as never),
+      db.readAntigravityStepsAsync({} as never),
+    ];
+    await tick();
+    expect(workers).toHaveLength(1);
+    const status = db.getNeoMessageStatusFactsAsync([]);
+    await tick();
+    expect(workers).toHaveLength(2);
+    const reads = workers[1]!.requests;
+    expect(reads.map((request) => request.args)).toEqual([{ neoMessageStatus: [] }]);
+    workers[1]!.reply(reads[0]!, []);
+    expect(await status).toEqual([]);
+    for (let index = 0; index < apps.length; index++) {
+      expect(workers[0]!.requests).toHaveLength(index + 1);
+      workers[0]!.reply(workers[0]!.requests[index]!, []);
+      await tick();
+    }
+    await Promise.all(apps);
+    await db.close();
+    expect(workers.map((worker) => worker.stopped)).toEqual([true, true]);
+  }));
 
 test('memory work search retains semantic output and every stored body', async () => {
   const db = await createTestDb();

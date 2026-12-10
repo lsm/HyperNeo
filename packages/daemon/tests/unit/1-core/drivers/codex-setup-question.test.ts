@@ -30,8 +30,5 @@ describe('the Codex setup card', () => {
         { code: 'question.codexSetupKeep', params: {} },
       ],
     });
-    expect(neoSystemCardCodes({ ...card, text: 'Something else?' }, [])).toEqual({
-      optionCodes: expect.any(Array),
-    });
   });
 });

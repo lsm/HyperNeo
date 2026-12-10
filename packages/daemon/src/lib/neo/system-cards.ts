@@ -1,5 +1,5 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { NEO_CODEX_SETUP, codexSetupCodes } from '../drivers/codex-setup-question.ts';
+import { NEO_CODEX_SETUP, codexSetupCodes } from '../drivers/codex-setup-text.ts';
 import { neoOverdueCodes, neoOverdueTold } from './attention/overdue-card.ts';
 import {
   NEO_ASK_TURN_OVERDUE,
@@ -17,6 +17,7 @@ import type {
 } from './pack-contract.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCodes } from './plan-design-scope.ts';
 import { neoPlanSignoffCodes } from './plan-signoff-text.ts';
+import { NEO_MATTER_PROPOSAL, neoProposalCodes } from './proposal-text.ts';
 import { NEO_SETTING_PROPOSAL, neoSettingProposalCodes } from './preference-proposal.ts';
 import { NEO_RULE_PROPOSAL, neoRuleProposalCodes } from './rule-proposal-text.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
@@ -33,6 +34,7 @@ const NEO_SYSTEM_CARDS: Readonly<Record<string, CoreCard>> = {
   [NEO_GOAL_CONFIRM]: { codes: () => ({}) },
   [NEO_GOAL_QUESTION]: { codes: neoGoalQuestionCodes },
   [NEO_HOME_CONFLICT]: { codes: homeConflictCodes },
+  [NEO_MATTER_PROPOSAL]: { codes: neoProposalCodes },
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },
   [NEO_PLAN_SIGNOFF]: { codes: neoPlanSignoffCodes },
   [NEO_RULE_PROPOSAL]: { codes: neoRuleProposalCodes },

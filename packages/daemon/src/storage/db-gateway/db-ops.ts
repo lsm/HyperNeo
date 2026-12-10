@@ -47,7 +47,10 @@ import {
   fileNightlyReview,
   readNightlyEvidence,
 } from '../repositories/neo-nightly-review-worker.ts';
-import { neoPublicationWrites } from '../repositories/neo-publication-repository.ts';
+import {
+  neoPublicationReads,
+  neoPublicationWrites,
+} from '../repositories/neo-publication-repository.ts';
 import {
   neoMatterSettlementReads,
   neoMatterSettlementWrites,
@@ -264,6 +267,7 @@ import {
   codingSmokeWrites,
 } from '../../lib/neo/packs/coding/smoke-admission-db.ts';
 import { sessionScheduleCreateWrites } from '../repositories/session-schedule-create-write.ts';
+import { sessionScheduleRunWrites } from '../repositories/session-schedule-run-write.ts';
 import { neoHumanInputReads } from '../repositories/neo-human-input-worker.ts';
 import { workflowRunPinWrites } from '../repositories/workflow-run-pin-write.ts';
 import { agentReminderDeleteWrites } from '../repositories/agent-reminder-delete-write.ts';
@@ -271,6 +275,7 @@ import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts'
 import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
+import { recordNeoWorkerReport } from '../repositories/neo-worker-report-write.ts';
 import { neoConversationAskPageReads } from '../repositories/neo-conversation-ask-page-db.ts';
 import { neoConversationAskReads } from '../repositories/neo-conversation-ask-repository.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
@@ -318,6 +323,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     voiceRecordingReads,
     voiceRecordingWrites,
     turnVectorWrites,
+    neoPublicationReads,
     neoPublicationWrites,
     fileNightlyReview,
     readNightlyEvidence,
@@ -415,6 +421,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     cleanupJobs,
     ingestSessionEvent,
     readLatestSessionPrState,
+    recordNeoWorkerReport,
     readWorkFeedOffsetsOp,
     writeWorkFeedChunk,
     deleteWorkFeedBatch,
@@ -520,6 +527,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingSmokeReads,
     codingSmokeWrites,
     sessionScheduleCreateWrites,
+    sessionScheduleRunWrites,
     workflowRunPinWrites,
     neoHumanInputReads,
     agentReminderDeleteWrites,

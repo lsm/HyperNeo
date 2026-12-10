@@ -100,6 +100,7 @@ function setup() {
   });
   let archivedInApp = false;
   const told = new Map<string, string>();
+  const searches: unknown[] = [];
   let found: unknown = { places: [], unreachable: [] };
   let tellFailures = 0;
   let archive: (caller: OperationCaller, ref: WorkRef) => unknown = () => ({
@@ -146,7 +147,10 @@ function setup() {
       archived.push(input.ref);
       return completed(await archive(caller, input.ref as WorkRef));
     }
-    if (name === 'work.find') return completed(found);
+    if (name === 'work.find') {
+      searches.push(input);
+      return completed(found);
+    }
     if (name === 'work.status') onStatus();
     if (name === 'work.status')
       return completed({
@@ -216,6 +220,7 @@ function setup() {
     finishTodo,
     refresh,
     archived,
+    searches,
     compacted,
     events,
     start: (todoId: string) => runner.start(todoId),
@@ -648,6 +653,99 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker, worker]);
       expect(h.released()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test.each([
+    { name: 'a search that found none', found: { places: [], unreachable: [] }, searches: 1 },
+    { name: 'a search that gave no answer', found: null, searches: 3 },
+    {
+      name: 'a search one app did not answer',
+      found: { places: [], unreachable: [{ source: 'codex-desktop', reason: 'closed' }] },
+      searches: 1,
+    },
+  ])(
+    'retrying an archive after $name looks for probe sessions $searches time(s)',
+    async (given) => {
+      const h = setup();
+      const now = Date.now();
+      const clock = spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        h.setFound(given.found);
+        await h.finishTodo(h.add(started));
+        h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+        for (const pass of [0, 1, 2]) {
+          clock.mockReturnValue(now + pass * 10 * 60_000);
+          await h.refresh();
+        }
+        expect(h.archived).toEqual([worker, worker, worker]);
+        expect(h.searches).toHaveLength(given.searches);
+      } finally {
+        clock.mockRestore();
+        h.db.close();
+      }
+    }
+  );
+
+  test('a retry that stops early keeps the remembered search', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      for (const pass of [0, 1, 2]) {
+        clock.mockReturnValue(now + pass * 10 * 60_000);
+        h.setOnStatus(() => {
+          if (pass === 1) throw new Error('status unavailable');
+        });
+        await h.refresh();
+      }
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.searches).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('looks for probe sessions again six hours after the last search', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    const hour = 60 * 60_000;
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      const counts: number[] = [];
+      for (const at of [0, 6 * hour - 10 * 60_000, 6 * hour]) {
+        clock.mockReturnValue(now + at);
+        await h.refresh();
+        counts.push(h.searches.length);
+      }
+      expect(counts).toEqual([1, 1, 2]);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('looks for probe sessions again when the todo finished again after the last search', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      await h.refresh();
+      clock.mockReturnValue(now + 10 * 60_000);
+      h.db.prepare('UPDATE neo_todos SET finished_at = ? WHERE id = ?').run(now + 1, todo.id);
+      await h.refresh();
+      expect(h.searches).toHaveLength(2);
     } finally {
       clock.mockRestore();
       h.db.close();

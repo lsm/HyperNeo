@@ -87,7 +87,7 @@ describe('human-approved standing rules', () => {
         { code: 'question.ruleKeep', params: {} },
       ],
     });
-    expect(neoSystemCardCodes({ ...question, text: 'Change your standing rules?' }, [])).toEqual({
+    expect(neoSystemCardCodes({ ...question, subject: undefined }, [])).toEqual({
       optionCodes: expect.any(Array),
     });
   });

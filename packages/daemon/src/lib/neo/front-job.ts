@@ -7,7 +7,8 @@ import { settleConvoInput } from './front-outcome.ts';
 import { frontSessionId } from './front-mode.ts';
 import type { NeoService } from './service.ts';
 import { neoFrontInputReads } from '../../storage/repositories/neo-front-input-worker.ts';
-import { neoIntakeMessage, readNeoReply } from './intake.ts';
+import { neoIntakeMessage } from './intake.ts';
+import { readNeoReply } from './reply-facts.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import { escapeSessionText } from '../messaging/session-envelope.ts';
 import type { MailboxMessageContent } from '../mailbox/entry.ts';
@@ -27,7 +28,7 @@ export function createNeoFrontHandler(service: NeoService) {
         const reply = readNeoReply(ask.replyTo, service.todos);
         const quoted =
           ask.replyTo?.kind === 'message'
-            ? (service.publications.get(conversationId, ask.replyTo.id) ??
+            ? ((await service.publications.read(conversationId, ask.replyTo.id)) ??
               (await service.asks.read('find', conversationId, ask.replyTo.id)))
             : (reply?.question ?? reply?.todo ?? reply?.ask);
         const message = neoIntakeMessage(

@@ -123,8 +123,9 @@ describe('the Neo attention round and one-day card', () => {
       busy: () => true,
       held: () => [],
       now: () => T0,
+      named: () => {},
       clone: {
-        state: () => ({ running: false, held: new Set() }),
+        state: () => ({ running: false, held: new Set(), free: () => true }),
         start: async (batch) => {
           await run(neoAttentionRecordClone, { ...batch, now: T0 });
         },

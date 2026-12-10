@@ -13,7 +13,7 @@ import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
 import { neoSessionTrackRootRead } from '../../storage/repositories/neo-session-track-write.ts';
 import { createNeoCardSearchOperation } from './card-search-operation.ts';
-import { readNeoReply } from './intake.ts';
+import { readNeoReply } from './reply-facts.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './message-status.ts';
@@ -101,6 +101,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
+import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
 import { createNeoPreferenceOperation } from './model-preference.ts';
@@ -966,7 +967,7 @@ export function createNeoOperations(
       caller.sessionId ? (await service.receivedHumanInputs(caller.sessionId, [id]))[0] : null,
     publication: (id) => {
       const conversationId = service.repo.conversationId();
-      return conversationId ? service.publications.get(conversationId, id) : null;
+      return conversationId ? service.publications.read(conversationId, id) : null;
     },
   };
   const todoControls: NeoTodoControls = {
@@ -1026,7 +1027,6 @@ export function createNeoOperations(
       service.db,
       service.repo,
       () => service.notifyChanged(),
-      service.todos,
       stagedImages,
       stagedDirectory
     ),
@@ -1123,14 +1123,16 @@ export function createNeoOperations(
       service.todos,
       () => service.installedPacks(),
       (caller) => admitNeoCaller(service, caller, 'neo.matter.read'),
-      (todos) => service.todoWorkers(todos)
+      (todos) => service.todoWorkers(todos),
+      (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
     ),
     createNeoTodoAccountsOperation(service, mutationGateway),
     createNeoTodoReadOperation(
       service.todos,
       service.todoSessions,
       (caller) => admitNeoCaller(service, caller, 'neo.todo.read'),
-      (todos) => service.todoWorkers(todos)
+      (todos) => service.todoWorkers(todos),
+      (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
     ),
     ...createNeoDoneTodosOperations(
       service.todos,
@@ -1208,7 +1210,7 @@ export function createNeoOperations(
       service.buttonOnlyCard,
       (messageId) => {
         const conversationId = service.repo.conversationId();
-        return conversationId ? service.asks.find(conversationId, messageId) : null;
+        return conversationId ? service.asks.read('find', conversationId, messageId) : null;
       },
       (source) => service.warmLinkedSession(source)
     ),

@@ -28,11 +28,14 @@ export function codingMergeSignoffCard(
   scope: { todoId: string },
   policy: Pick<CodingMergePolicy, 'mergePolicy'>
 ) {
-  const params = { url, head: facts.head.slice(0, 12), checks: String(facts.requiredCi.count) };
+  const params = {
+    url,
+    head: facts.head.slice(0, 12),
+    checks: String(facts.requiredCi.count),
+    reviewed: policy.mergePolicy === 'review_bot' ? 'yes' : 'no',
+  };
   return {
-    ...choiceCard(codingMergeSignoffLine(policy.mergePolicy === 'review_bot', params).status, [
-      CODING_MERGE_PRESS,
-    ]),
+    ...choiceCard(codingMergeSignoffLine(params).status, [CODING_MERGE_PRESS]),
     cause: CODING_MERGE_SIGNOFF,
     subject: { params },
     todoId: scope.todoId,

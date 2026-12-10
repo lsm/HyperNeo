@@ -614,6 +614,7 @@ const QuestionReadResult = z.union([
       noLabel: true,
       answer: true,
       answerProvenance: true,
+      answeredBy: true,
       answeredAt: true,
       retiredReason: true,
       confirm: true,
@@ -625,7 +626,7 @@ const QuestionReadResult = z.union([
       retireWhen: true,
       heldAt: true,
       discardAction: true,
-    }).extend({ optionCodes: NeoStatusCodesSchema }),
+    }).extend({ textCodes: NeoStatusCodesSchema, optionCodes: NeoStatusCodesSchema }),
     answeredByHuman: z.boolean(),
     resolvedByAgent: z.boolean(),
     answerDelivery: z.array(AnswerDelivery).optional(),
@@ -650,6 +651,7 @@ export function readNeoQuestion(
     noLabel,
     answer,
     answerProvenance,
+    answeredBy,
     answeredAt,
     retiredReason,
     confirm,
@@ -662,7 +664,6 @@ export function readNeoQuestion(
     heldAt,
     discardAction,
   } = question;
-  const { optionCodes } = kind === 'choice' ? neoSystemCardCodes(question, [], packs) : {};
   return {
     ok: true,
     question: {
@@ -673,12 +674,13 @@ export function readNeoQuestion(
       replacedBy,
       options,
       ...(optionDetails ? { optionDetails } : {}),
-      ...(optionCodes ? { optionCodes } : {}),
+      ...neoSystemCardCodes(question, [], packs),
       multiple,
       yesLabel,
       noLabel,
       answer,
       ...(answerProvenance ? { answerProvenance } : {}),
+      answeredBy,
       answeredAt,
       retiredReason,
       confirm,
@@ -1052,7 +1054,9 @@ export function createNeoQuestionOperations(
   language: () => LanguageSetting | undefined = () => undefined,
   buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
     isNeoButtonOnlyCard(question, store),
-  readReply: (messageId: string) => NeoConversationAsk | null = () => null,
+  readReply: (
+    messageId: string
+  ) => NeoConversationAsk | null | Promise<NeoConversationAsk | null> = () => null,
   linkCreated: (source: NeoQuestionSource) => void = () => {}
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
@@ -1545,11 +1549,11 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (question: NeoQuestion, input: RecordReply, caller: OperationCaller) =>
+      async (question: NeoQuestion, input: RecordReply, caller: OperationCaller) =>
         planRecordedReply(
           question,
           input,
-          readReply(input.messageId),
+          await readReply(input.messageId),
           caller.sessionId!,
           store.questionAnswers.list(question.id).length > 0
         ),

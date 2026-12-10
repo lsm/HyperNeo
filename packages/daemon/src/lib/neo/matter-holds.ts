@@ -1,7 +1,7 @@
 type NeoHold = { by: 'neo'; turns: number };
 type HelperHold = { by: 'helper'; sessionId: string; since: number };
 type MatterHold = NeoHold | HelperHold;
-type MatterChanger = { by: 'neo' } | { by: 'human' } | { by: 'helper'; sessionId: string };
+export type MatterChanger = { by: 'neo' } | { by: 'human' } | { by: 'helper'; sessionId: string };
 
 const TAKEN_BACK =
   'Neo has taken this back, or it was never given to you. Leave it and go on with your other items.';
@@ -24,7 +24,6 @@ const afterChangeBy = (changer: MatterChanger, hold: MatterHold | undefined) =>
       ? undefined
       : hold;
 
-/** @public */
 export function createNeoMatterHolds(now: () => number = Date.now) {
   const holds = new Map<string, MatterHold>();
   const changes = new Map<string, Promise<void>>();
@@ -35,6 +34,7 @@ export function createNeoMatterHolds(now: () => number = Date.now) {
 
   return {
     holder: (matterId: string) => holds.get(matterId),
+    free: (matterId: string) => !holds.has(matterId) && !changes.has(matterId),
     withHelper: (): ReadonlySet<string> =>
       new Set([...holds].flatMap(([matterId, hold]) => (hold.by === 'helper' ? [matterId] : []))),
     give(sessionId: string, matterIds: readonly string[]): string[] {
@@ -72,7 +72,7 @@ export function createNeoMatterHolds(now: () => number = Date.now) {
         await Promise.all(before);
         if (
           changer.by === 'helper' &&
-          !matterIds.every((id) => isHeldBy(holds.get(id), changer.sessionId))
+          !(matterIds.length && matterIds.every((id) => isHeldBy(holds.get(id), changer.sessionId)))
         )
           return { reason: TAKEN_BACK };
         return { value: await run() };

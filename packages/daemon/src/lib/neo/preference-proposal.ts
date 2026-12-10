@@ -58,20 +58,13 @@ const settingCode = ({ en, zh }: NeoBilingualText): NeoStatusCode => ({
   params: { en, zh },
 });
 
-export function neoSettingProposalCodes({
-  subject,
-  text,
-  options,
-}: NeoSystemCard): NeoSystemCardCodes {
-  if (!subject || !('options' in subject)) return {};
-  const shows = (locale: 'en' | 'zh') =>
-    options?.join('\n') === subject.options.map((option) => option[locale]).join('\n');
-  return {
-    ...(text === subject.text.en || text === subject.text.zh
-      ? { textCodes: [settingCode(subject.text)] }
-      : {}),
-    ...(shows('en') || shows('zh') ? { optionCodes: subject.options.map(settingCode) } : {}),
-  };
+export function neoSettingProposalCodes({ subject }: NeoSystemCard): NeoSystemCardCodes {
+  return subject && 'options' in subject
+    ? {
+        textCodes: [settingCode(subject.text)],
+        optionCodes: subject.options.map(settingCode),
+      }
+    : {};
 }
 
 function describeInput(input: Input, packs: readonly NeoPack[], locale: CardLocale) {

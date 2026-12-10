@@ -504,6 +504,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     neoUserFolder(deps.config.workspaceRoot)
   );
   neoService.registerTurnContext();
+  deps.sessionManager.setOperationGuard(neoService.matterGuard());
   deps.extensions.register(neoPacksExtension(neoService));
   const neoMemories = new NeoMemoryRepository(deps.db.gateway);
   const memoryReview = {

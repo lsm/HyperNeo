@@ -91,6 +91,8 @@ describe('the coding merge sign-off card', () => {
       ].join('\n')
     );
     expect(codes({ ...card, subject: undefined })).toEqual({ optionCodes });
+    const { reviewed: _reviewed, ...before } = card.subject.params;
+    expect(codes({ ...card, subject: { params: before } })).toEqual({ optionCodes });
   });
 
   test('counts as signed only when the human pressed Merge', () => {

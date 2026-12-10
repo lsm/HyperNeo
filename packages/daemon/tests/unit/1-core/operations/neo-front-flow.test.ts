@@ -9,9 +9,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MessageHub, Session } from '@hyperneo/shared';
 import { NEO_FRONT_ACK_CHAR_LIMIT } from '@hyperneo/shared/types/neo-publication';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
-import { createNeoService } from '../../helpers/neo-service.ts';
+import { createNeoOperations, createNeoService } from '../../helpers/neo-service.ts';
 import { createNeoFrontHandler } from '../../../../src/lib/neo/front-job.ts';
 import { handOffToNeo } from '../../../../src/lib/neo/front-handoff.ts';
+import { publishDroppedWork } from '../../../../src/lib/neo/dropped-work.ts';
 import { createNeoRetryOperation } from '../../../../src/lib/neo/retry-operation.ts';
 import { createNeoConversationAskReadOperation } from '../../../../src/lib/neo/conversation-ask-read-operation.ts';
 import { settleConvoInput } from '../../../../src/lib/neo/front-outcome.ts';
@@ -562,6 +563,55 @@ test('an unknown Front handoff creates no Back delivery', async () => {
   expect(response).toMatchObject({ accepted: false, reason: 'unknown_reply_target' });
   expect(db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(root, [id])).toHaveLength(0);
   expect(db.getJobQueueRepo().listJobs({ queue: 'mailbox' })).toHaveLength(0);
+});
+
+test('accepting a reply to a card never reads the card or an earlier copy on the main connection', async () => {
+  const [askId, questionId, requestId] = [1, 2, 3].map(() => crypto.randomUUID());
+  service.todos.openMatter({
+    id: askId,
+    projectId: null,
+    sessionId: root,
+    originMessageId: null,
+    title: 'Launch day',
+    request: 'Pick a launch day.',
+    createdAt: Date.now(),
+  });
+  service.todos.askQuestion(
+    questionId,
+    askId,
+    {
+      kind: 'reply',
+      text: 'Which day?',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+    },
+    Date.now()
+  );
+  await db.updateGlobalSettings({ neo: { front: { enabled: false, model } } });
+  const card = vi.spyOn(service.todos, 'getQuestion');
+  const matter = vi.spyOn(service.todos, 'getMatter');
+  const copy = vi.spyOn(db.getSDKMessageRepo(), 'getStoredPromptsByUuid');
+  const send = createNeoOperations(service).find(({ name }) => name === 'neo.message.send')!;
+  const input = {
+    sessionId: root,
+    requestId,
+    content: 'Friday',
+    replyTo: { kind: 'question', id: questionId },
+  };
+  const caller = { source: 'rpc', principal: 'local' } as const;
+  const receipts = [await send.execute(input, caller), await send.execute(input, caller)];
+  const mainReads = [card, matter, copy].map((read) => read.mock.calls.length);
+
+  expect(receipts).toMatchObject([
+    { ok: true, created: true },
+    { ok: true, created: false },
+  ]);
+  const prompts = db.getSDKMessageRepo().getStoredPromptsByUuid(root, requestId);
+  expect(prompts).toHaveLength(1);
+  expect(JSON.stringify(prompts)).toContain('Which day?');
+  expect(mainReads).toEqual([0, 0, 0]);
 });
 
 test('Front gets the complete quoted question with its options and references', async () => {
@@ -2516,6 +2566,45 @@ test('a refused duplicate reply does not claim the refused text was delivered', 
     db.getSDKMessageRepo().getDeliveryContent(root, second.id) ?? ''
   );
   expect(delivered, delivered).not.toContain('An answer the human never saw.');
+});
+
+test('looking up a published message never reads it on the main connection', async () => {
+  const get = vi.spyOn(service.publications, 'get');
+  const deliver = vi.spyOn(service, 'deliverFront');
+  const find = vi.spyOn(service.asks, 'find');
+  const first = await deliveredConvoInput();
+  createFrontTools(service, conversationId);
+  const reply = vi
+    .mocked(createSdkMcpServer)
+    .mock.calls.at(-1)![0]
+    .tools!.find((tool) => tool.name === 'reply')!;
+  for (const text of ['The first answer.', 'Another answer.'])
+    await reply.handler({ requestId: 'reused', replyTo: [first.id], text }, {} as never);
+  const told = service.publications.list(conversationId)!.at(-1)!;
+  const quoting = crypto.randomUUID();
+  await service.asks.acceptPrompt(
+    conversationId,
+    neoIntakeMessage({
+      sessionId: root,
+      requestId: quoting,
+      content: 'What did you mean?',
+      replyTo: { kind: 'message', id: told.publicationId, author: 'neo' },
+    }),
+    'manual',
+    db.getSDKMessageRepo(),
+    db.getJobQueueRepo()
+  );
+  const job = db
+    .getJobQueueRepo()
+    .listJobs({ queue: 'neo.front' })
+    .find((job) => job.payload.messageId === quoting)!;
+  await createNeoFrontHandler(service)(job);
+  expect(JSON.stringify(deliver.mock.calls.at(-1)?.[2])).toContain('The first answer.');
+  const append = vi.fn(() => ({ accepted: true }));
+  await publishDroppedWork(service, 1, append as never);
+  expect(append).toHaveBeenCalledOnce();
+  expect(get).not.toHaveBeenCalled();
+  expect(find).not.toHaveBeenCalled();
 });
 
 test('two settled inputs are each handed to Neo once and nothing is published', async () => {

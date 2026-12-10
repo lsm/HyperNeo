@@ -71,14 +71,7 @@ import {
 import { publishDroppedWork } from './dropped-work.ts';
 import { wakeStalledAsks } from './stalled-asks.ts';
 import { neoDerivedId } from './derived-id.ts';
-import {
-  closedNeoRequest,
-  NEO_REQUEST_REPLY,
-  type NeoRequestReply,
-  neoRequestAskId,
-  neoRequestTodoId,
-  recordNeoRequestTodo,
-} from './request-todo.ts';
+import { NEO_REQUEST_REPLY, type NeoRequestReply } from './request-todo.ts';
 import { decideRequestReplyOutcome } from './request-reply-outcome.ts';
 import { planRequestReplyRoute } from './request-reply-route.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
@@ -185,10 +178,14 @@ import { neoTurnEffects } from './attention/turn-beat.ts';
 import { neoAttentionRecordClone } from '../../storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
 import { archiveEndedNeoChild } from './child-session.ts';
+import { createNeoMatterGuard } from './matter-guard.ts';
+import { createNeoMatterHolds } from './matter-holds.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
-import { createNeoAttention, holdNeoWorkerReport, neoAttentionDelivery } from './attention/tell.ts';
+import { holdNeoWorkerReport } from './attention/hold-report.ts';
+import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
+import { recordNeoWorkerReport } from '../../storage/repositories/neo-worker-report-write.ts';
 import {
   decidePlanCheck,
   neoAskPlanGap,
@@ -250,6 +247,8 @@ export class NeoService {
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
   readonly attentionClone: ReturnType<typeof createNeoAttentionClone>;
+  readonly matterHolds = createNeoMatterHolds();
+  private neoTurnRunning = false;
   private readonly attentionRound: ReturnType<typeof createNeoAttentionRound>;
   private readonly sweepAttention: (now: number) => Promise<void>;
   readonly runDbOp: RunDbOp;
@@ -515,7 +514,15 @@ export class NeoService {
       const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
       return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
     };
+    const matterOf = ({ type, id }: { type: string; id: string }) => {
+      if (type === 'ask') return id;
+      if (type === 'question') return this.todos.getQuestion(id)?.askId;
+      if (type === 'todo' || type === 'request_reply') return this.todos.getTodo(id)?.askId;
+    };
+    const busy = (id: string) =>
+      parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle';
     this.attentionClone = createNeoAttentionClone({
+      busy,
       neo: () => {
         const id = this.defaultSessionId();
         return id ? this.db.getSession(id) : null;
@@ -543,6 +550,10 @@ export class NeoService {
         await (await this.sessions.getSessionForControl(id))?.handleInterrupt();
       },
       failed: (error) => this.log.warn('Neo clone failed', error),
+      holds: this.matterHolds,
+      released: () => {
+        if (!this.disposed) void this.attentionRound.trigger('p1');
+      },
     });
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
@@ -578,12 +589,14 @@ export class NeoService {
       ),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
-      busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
+      busy,
       held: (id, legacyOnly) =>
         readHeldNeoNotes(attentionDb, id, legacyOnly).map((row) => ({
           ...row,
           covered: covered(row.subject),
+          matterId: matterOf(row.subject),
         })),
+      named: this.matterHolds.name,
       runDbOp: this.runDbOp,
       now: () => Date.now(),
       failed: (error) => this.log.warn('Attention round pending', error),
@@ -677,7 +690,7 @@ export class NeoService {
           : id === this.defaultSessionId();
       },
       hasProject: (id) => !!this.repo.getProject(id),
-      publication: (conversation, id) => this.publications.get(conversation, id),
+      publication: (conversation, id) => this.publications.read(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
       append: (input, speaker, cardQuestionId) =>
         this.writePublication(input, speaker, cardQuestionId),
@@ -725,6 +738,7 @@ export class NeoService {
         if (bound?.kind === 'neo') {
           this.noteWorking();
           if (status) this.notifyChanged();
+          if (sessionId === this.defaultSessionId()) this.observeNeoTurn(status);
           if (status === 'idle' && sessionId === this.defaultSessionId())
             await this.attentionRound.trigger('settled');
           return;
@@ -1613,12 +1627,7 @@ export class NeoService {
             : text;
         let receipt: z.infer<typeof SendMessageResultSchema> | null = null;
         let urgent = false;
-        const hold = (
-          incident: string,
-          subject: { type: string; id: string },
-          note: string,
-          ask?: string
-        ) => {
+        const hold = (incident: string, subject: { type: string; id: string }, note: string) => {
           const submit = () => {
             const held = holdNeoWorkerReport(
               jobs,
@@ -1632,9 +1641,8 @@ export class NeoService {
                 sessionId: input.sessionId,
                 origin,
                 sender,
-                ask,
                 incident,
-                keepConsumed: !!input.question,
+                keepConsumed: true,
                 media,
                 files,
               }
@@ -1670,32 +1678,28 @@ export class NeoService {
             null,
             ['todo', 'doing', 'blocked']
           );
-          const request = requestKind && !assigned;
-          const closed = request ? closedNeoRequest(this.todos, incident) : null;
-          if (closed)
+          const recorded = await this.db.gateway.run(recordNeoWorkerReport, {
+            sessionId: input.sessionId,
+            origin,
+            sender,
+            incident,
+            media,
+            files,
+            kind: input.kind!,
+            text,
+            note: prepared,
+            todoId: assigned?.id ?? null,
+            request: requestKind && !assigned,
+            retry,
+            now,
+          });
+          if ('closed' in recorded)
             return {
               kind: 'rejected',
-              reason: `request_closed: Neo already closed this request (todo ${closed}). Send a new request if something changed.`,
+              reason: `request_closed: Neo already closed this request (todo ${recorded.closed}). Send a new request if something changed.`,
             };
-          this.todos.inTransaction(() => {
-            const todoId = assigned?.id ?? (request ? neoRequestTodoId(incident) : null);
-            hold(
-              incident,
-              todoId ? { type: 'todo', id: todoId } : { type: 'worker', id: sender },
-              prepared,
-              request ? neoRequestAskId(incident) : undefined
-            );
-            const sent = receipt as z.infer<typeof SendMessageResultSchema> | null;
-            if (request && sent?.kind === 'accepted')
-              recordNeoRequestTodo(this.todos, {
-                incident,
-                neoSession: input.sessionId,
-                sender,
-                text,
-                messageId: sent.messageId,
-                now: Date.now(),
-              });
-          });
+          if (recorded.opened) this.notifyChanged();
+          ({ receipt, urgent } = recorded);
           return finish();
         }
         const todo = this.todos.getTodo(input.question.todoId);
@@ -2131,6 +2135,23 @@ export class NeoService {
       recordAudit: (entry) =>
         this.runDbOp(desktopCallAuditWrite, { ...entry, spaceId: worker?.context?.spaceId }),
     };
+  }
+
+  matterGuard() {
+    return createNeoMatterGuard(this.matterHolds, {
+      todo: async (id) => (await this.todos.read('getTodo', id))?.askId,
+      question: async (id) => (await this.todos.read('getQuestion', id))?.askId,
+      input: (sessionId, messageId) => this.todos.findInputMatter(sessionId, messageId),
+      worker: (ref) => this.todoSessions.read('workerMatter', ref),
+    });
+  }
+
+  private observeNeoTurn(status: string | undefined): void {
+    if (status === 'processing') this.neoTurnRunning = true;
+    else if (this.neoTurnRunning && (status === 'idle' || status === 'interrupted')) {
+      this.neoTurnRunning = false;
+      this.matterHolds.endNeoTurn();
+    }
   }
 
   async deliverQuestionAnswers(questionId?: string): Promise<void> {

@@ -98,11 +98,12 @@ test('only the dispatched child can file the morning report, once', async () => 
     const registry = createOperationRegistry([
       createMemoryReviewDoneOperation({ ...deps, reportFolder }),
     ]);
-    const finish = (cloneSessionId?: string) =>
+    db.updateGlobalSettings({ language: 'zh-Hans' });
+    const finish = (cloneSessionId?: string, done = '做完了回顾。') =>
       invokeOperation(
         registry,
         'memory.review.done',
-        { summaries: { done: 'Finished the review' }, details: 'Full review evidence' },
+        { summaries: { done, stillStuck: '还差一步。' }, details: 'Full review evidence' },
         { role: 'neo', source: 'mcp', sessionId: neo, cloneSessionId }
       );
     const denied = {
@@ -116,6 +117,17 @@ test('only the dispatched child can file the morning report, once', async () => 
     expect(await finish(nightlyChildId(neo, crypto.randomUUID()))).toEqual(denied);
     expect(reports.list(conversation)).toEqual([]);
 
+    expect(await finish(child, '长'.repeat(396))).toEqual({
+      kind: 'completed',
+      value: {
+        accepted: false,
+        reason: 'report_too_long',
+        detail: expect.stringMatching(/401 characters.*400.*details/),
+      },
+    });
+    expect(scheduler.repo.get(schedule.id)?.note).toBe(pending);
+    expect(reports.list(conversation)).toEqual([]);
+
     await mkdir(file, { recursive: true });
     expect(await finish(child)).toMatchObject({ kind: 'failed', code: 'execution_failed' });
     expect(scheduler.repo.get(schedule.id)?.note).toBe(pending);
@@ -125,7 +137,10 @@ test('only the dispatched child can file the morning report, once', async () => 
     expect(await finish(child)).toEqual({ kind: 'completed', value: { accepted: true } });
     expect(await finish(child)).toEqual(denied);
     expect(reports.list(conversation)).toMatchObject([
-      { shortText: expect.stringContaining('Done — Finished the review') },
+      {
+        shortText: expect.stringContaining('- 做完了：做完了回顾。'),
+        fullText: expect.stringContaining('Full review evidence'),
+      },
     ]);
     expect(await readFile(file, 'utf8')).toContain('Full review evidence');
   } finally {

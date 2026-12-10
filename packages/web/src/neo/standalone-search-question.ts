@@ -7,10 +7,11 @@ export type SearchQuestion = Pick<
   NeoQuestionEntry,
   | 'id'
   | 'text'
+  | 'textCodes'
   | 'kind'
   | 'state'
   | 'answer'
-  | 'answerProvenance'
+  | 'answeredBy'
   | 'retiredReason'
   | 'document'
   | 'replacedBy'

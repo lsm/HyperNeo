@@ -506,20 +506,7 @@ function CardReplyLine({
   onOpen?: () => void;
 }) {
   const question = line.question;
-  const answer =
-    question &&
-    neoQuestionAnswerLabel(
-      {
-        ...question,
-        answeredBy:
-          'answeredBy' in question
-            ? question.answeredBy
-            : question.answerProvenance
-              ? 'chat'
-              : 'button',
-      },
-      line.todos
-    );
+  const answer = question && neoQuestionAnswerLabel(question, line.todos);
   const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
   const outcome =
     line.outcome === 'answered' && answer !== null

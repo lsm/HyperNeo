@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { SDKControlGetUsageResponse } from '@hyperneo/shared/sdk';
+import { withoutCopiedClaudeToken } from '../credential-discovery.ts';
 import { usageWindowsFromControl, WINDOW_LABELS } from '../providers/anthropic-usage-source.ts';
 import { runClaudeControlQuery } from '../providers/claude-control-query.ts';
 import { findExecutable } from './find-executable.ts';
@@ -117,7 +118,10 @@ export function createClaudeLoginUsage(
   let cached: { at: number; reading: Promise<Reading> } | undefined;
   return async () => {
     if (!cached || deps.now() - cached.at >= CACHE_MS)
-      cached = { at: deps.now(), reading: readClaudeLogin({ ...process.env }, deps) };
+      cached = {
+        at: deps.now(),
+        reading: readClaudeLogin(withoutCopiedClaudeToken(process.env), deps),
+      };
     const [reading, organization] = await Promise.all([
       cached.reading,
       deps.desktopOrganization().catch(() => null),
