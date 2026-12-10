@@ -423,7 +423,7 @@ sqlite 3.50.2). Clone built with the daemon's own schema: 30,000 `sdk_messages` 
 | ------------------------- | -------- | --------------------------------------------- |
 | `.backup` of 263 MB       | 1.1 s    | consistent 263 MB snapshot                    |
 | `VACUUM`                  | 2.5 s    | 263 MB → 157 MB, freelist 26,665 → 0          |
-| shutdown `PRAGMA optimize`| ~0       | `sqlite_stat1` 0 → 20 entries (in daemon close) |
+| shutdown `PRAGMA optimize` (since removed) | ~0 | `sqlite_stat1` 0 → 20 entries (in daemon close) |
 | `PRAGMA optimize=0x10002` | 0.02 s   | `sqlite_stat1` 20 → 27 (covers unqueried tables) |
 | full `ANALYZE` (18k rows) | 0.04 s   | 42 entries (minutes at production row counts) |
 | `PRAGMA integrity_check`  | 0.3 s    | ok                                            |
