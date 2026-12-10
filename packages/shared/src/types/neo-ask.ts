@@ -121,6 +121,7 @@ export type NeoPlanSubject = {
   scope: NeoDeliveryScope;
   fingerprint: string;
   attempt?: string;
+  manual?: boolean;
 };
 
 export type NeoPlanAttempt = {

@@ -24,14 +24,13 @@ export function neoDesignScopeCard(plan: Pick<NeoTodo, 'title'>) {
 }
 
 export function neoDesignScopeCodes(
-  question: Pick<NeoQuestion, 'cause' | 'text' | 'options' | 'todoId'>,
+  question: Pick<NeoQuestion, 'cause' | 'options' | 'todoId'>,
   family: readonly Pick<NeoTodo, 'id' | 'title'>[]
 ): { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] } {
   if (question.cause !== NEO_PLAN_DESIGN_SCOPE) return {};
   const plan = family.find((todo) => todo.id === question.todoId);
-  const text = plan ? line(plan) : null;
   return {
-    ...(text?.status === question.text ? { textCodes: text.statusCodes } : {}),
+    ...(plan ? { textCodes: line(plan).statusCodes } : {}),
     ...(question.options?.join('\n') === OPTION
       ? { optionCodes: [{ code: OPTION_CODE, params: {} }] }
       : {}),

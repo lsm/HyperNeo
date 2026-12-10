@@ -3,6 +3,8 @@ import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
+import { openHumanCard } from '../../../packages/daemon/src/lib/neo/human-card.ts';
+import { neoProposalCard } from '../../../packages/daemon/src/lib/neo/proposal-text.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
@@ -66,6 +68,17 @@ try {
   asks.settleMatter(asks.getMatter(closedAsk)!, 'done', 'Closed by the fixture.', Date.now());
   const confirmed = await create('Verify invoice handoff', { askId: ask('Verify invoice handoff') });
 
+  const proposalId = crypto.randomUUID();
+  const plan = 'https://example.test/plan';
+  openHumanCard(asks, proposalId, { sessionId }, {
+    ...neoProposalCard('Carry out the plan', plan, null),
+    kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, Date.now());
+  asks.matterProposals.writeMatterProposal({
+    questionId: proposalId,
+    draft: { projectId: null, goalId: null, title: 'Synthetic lanes', topic: null, request: 'Carry out the plan', sourcePlan: plan },
+  });
+
   const cards = {
     undecided: await asked(undecided, () => true),
     stored: await asked(stored, () => true),
@@ -73,7 +86,7 @@ try {
     refused: await asked(refused, ({ id }) => id.startsWith('step-refused:')),
     confirm: await asked(confirmed, ({ purpose }) => purpose === 'confirm'),
   };
-  const id = (name: keyof typeof cards) => cards[name].cardId!;
+  const id = (name: keyof typeof cards | 'proposal') => name === 'proposal' ? proposalId : cards[name].cardId!;
   db.prepare('UPDATE neo_questions SET cause = NULL, subject_json = NULL WHERE id = ?').run(id('stored'));
   const shown = Object.fromEntries(
     await Promise.all(Object.keys(cards).map(async (name) => [name, await read(id(name as keyof typeof cards))]))
@@ -83,7 +96,8 @@ try {
   assert.deepEqual(code('undecided'), ['question.goal.roundUndecided']);
   assert.equal(code('stored'), undefined);
   assert.deepEqual(code('noAsk'), ['question.goal.stepNoAsk']);
-  assert.deepEqual(code('refused'), ['question.goal.stepRefused']);
+  assert.deepEqual(code('refused'), ['question.goal.stepAskClosed']);
+  assert(shown.refused.text.includes('ask_settled'));
   assert.equal(shown.confirm.cause, 'goal-confirm');
   assert.equal(code('confirm'), undefined);
 
@@ -101,13 +115,15 @@ try {
       await pairing.close();
       const expected = {
         en: {
-          undecided: 'Round 1 ended without a decision.', noAsk: 'approve a new one or stop the goal.',
-          refused: 'The sink refused step "Check the invoice"', stored: 'Round 1 ended without a decision.',
+          undecided: 'Round 1 ended without a decision.', noAsk: 'this goal has no open matter for its steps. Approve a new one, or stop the goal.',
+          refused: 'Step "Check the invoice" could not be arranged: the matter it belongs to is already closed.',
+          proposal: `Source plan: ${plan}`, stored: 'Round 1 ended without a decision.',
           confirm: 'Can you confirm the invoice receipt?', press: 'Confirm', goals: 'Goals', nav: 'Work views',
         },
         'zh-Hans': {
           undecided: '第 1 轮结束了，但没有做出决定。', noAsk: '请批准一件新的，或停止这个目标。',
-          refused: '步骤“Check the invoice”没能安排下去', stored: 'Round 1 ended without a decision.',
+          refused: '步骤“Check the invoice”没能安排下去：它所属的事已经结束了。',
+          proposal: `原计划：${plan}`, stored: 'Round 1 ended without a decision.',
           confirm: 'Can you confirm the invoice receipt?', press: '确定', goals: '目标', nav: '',
         },
       };
@@ -120,10 +136,11 @@ try {
           await page.goto(`${base}/neo`);
           if (width === 390) await page.getByRole('button', { name: language === 'en' ? /^Your work/ : /^你的事/ }).click();
           const queue = page.locator('[data-human-queue]');
-          for (const card of ['undecided', 'noAsk', 'refused', 'stored', 'confirm'] as const) {
+          for (const card of ['undecided', 'noAsk', 'refused', 'stored', 'confirm', 'proposal'] as const) {
             const row = queue.locator(`[data-ask-question="${id(card)}"]`);
             await row.getByText(words[card], { exact: false }).first().waitFor();
             texts[`${language}-${width}-${card}`] = await row.innerText();
+            assert(!/ask_settled|sink/.test(texts[`${language}-${width}-${card}`]));
           }
           const press = queue.locator(`[data-ask-question="${id('confirm')}"]`).getByRole('button', { name: words.press, exact: true });
           assert(await press.isEnabled());
