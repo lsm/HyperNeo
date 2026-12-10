@@ -1,4 +1,5 @@
 import { matters, minute, now, timeReads, worker } from "./large-todo-fixture.ts";
+import { desktopTodosRead } from "../../../packages/daemon/src/lib/desktop/opt-in.ts";
 import { neoTodoReads } from "../../../packages/daemon/src/storage/repositories/neo-matter-repository.ts";
 import { neoTodoSessionReads } from "../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts";
 
@@ -46,7 +47,14 @@ const sessionCalls: Record<string, unknown[]> = {
   cleanWorkerFacts: ["todo-50"],
   startedIdentity: [ref],
 };
+const desktop = {
+  name: desktopTodosRead.name,
+  methods: ["oneWorker", "allActive"],
+  run: (db: never, { args }: { args: [{ worker?: string }] }) =>
+    desktopTodosRead.run(db, args[0], undefined as never),
+};
 timeReads("todo-read-cost", [
+  [desktop, { oneWorker: [{ worker: ref.id }], allActive: [{}] }],
   [neoTodoReads, matterCalls],
   [neoTodoSessionReads, sessionCalls],
 ]);
