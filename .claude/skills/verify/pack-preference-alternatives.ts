@@ -47,7 +47,7 @@ for (const phase of ['initial', 'restart']) {
       const proposed = await mcp('pack.preferences.ask', { askId: 'synthetic-ask', requestId: 'strategy-request', alternatives });
       assert.equal(proposed.ok, true); questionId = proposed.questionId;
       const snapshot = await rpc('neo.snapshot', {});
-      const card = snapshot.todoAsks.flatMap((entry: any) => entry.questions).find((q: any) => q.id === questionId);
+      const card = snapshot.standaloneQuestions.find((q: any) => q.id === questionId);
       assert.equal(card.kind, 'choice'); assert.deepEqual(card.options, options);
       assert.equal(savedOf((await rpc('pack.preferences.list', {})).preferences).length, 0);
       assert.notEqual((await mcp('neo.question.answer', { questionId, answer: options[2] })).ok, true);

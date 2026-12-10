@@ -1,6 +1,7 @@
 import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
 import { runMigration581 } from './m581-worker-checkout.ts';
 import { runMigration580 } from './m580-neo-matter-proposals.ts';
+import { runMigration581 } from './m581-neo-matter-read-indexes.ts';
 import { runMigration579 } from './m579-neo-session-message-sender-recipient.ts';
 import { runMigration577 } from './m577-work-turn-usage.ts';
 import { runMigration578 } from './m578-activity-marks.ts';

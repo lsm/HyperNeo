@@ -186,10 +186,9 @@ const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, paren
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
   desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_matters`;
 
-const ASK_ATTENTION = `(status = 'open'
-  OR EXISTS (SELECT 1 FROM neo_todos t WHERE t.matter_id = neo_matters.id
-    AND t.state NOT IN ('done', 'removed'))
-  OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.matter_id = neo_matters.id AND q.state = 'open'))`;
+const ASK_ATTENTION = `SELECT id FROM neo_matters WHERE status = 'open'
+  UNION SELECT matter_id FROM neo_todos WHERE state NOT IN ('done', 'removed')
+  UNION SELECT matter_id FROM neo_questions WHERE state = 'open' AND matter_id IS NOT NULL`;
 
 type AskRow = Omit<NeoAsk, 'focusedSession' | 'desktopApps'> & {
   focusedSessionJson: string | null;
@@ -911,10 +910,12 @@ export class NeoMatterRepository {
     before?: { updatedAt: number; id: string }
   ): NeoAsk[] {
     const window = work
-      ? `(?6 = 1 AND ${ASK_ATTENTION}) OR id IN (
-          SELECT id FROM neo_matters WHERE (?1 = 0 OR project_id IS ?2) AND NOT ${ASK_ATTENTION}
-            AND (?4 IS NULL OR (updated_at, id) < (?4, ?5))
-          ORDER BY updated_at DESC, id DESC LIMIT ?3)`
+      ? `id IN (WITH attention(id) AS MATERIALIZED (${ASK_ATTENTION})
+          SELECT id FROM attention WHERE ?6 = 1
+          UNION ALL SELECT id FROM (SELECT id FROM neo_matters
+            WHERE (?1 = 0 OR project_id IS ?2) AND id NOT IN (SELECT id FROM attention)
+              AND (?4 IS NULL OR (updated_at, id) < (?4, ?5))
+            ORDER BY updated_at DESC, id DESC LIMIT ?3))`
       : `id IN (SELECT id FROM neo_matters WHERE (?1 = 0 OR project_id IS ?2)
           ORDER BY status = 'open' DESC, updated_at DESC LIMIT ?3)`;
     return (
@@ -941,7 +942,9 @@ export class NeoMatterRepository {
   }
 
   listOpenMatters(): NeoAsk[] {
-    return (this.db.prepare(`${ASK_SELECT} WHERE status = 'open'`).all() as AskRow[]).map(toAsk);
+    return (
+      this.db.prepare(`${ASK_SELECT} WHERE status = 'open' ORDER BY rowid`).all() as AskRow[]
+    ).map(toAsk);
   }
 
   listStalledMatters(

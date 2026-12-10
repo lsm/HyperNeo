@@ -9,9 +9,13 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import { applyPackPreferenceAnswer } from '../../storage/repositories/pack-preference-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { requireCardAskSession } from './card-ask.ts';
-import { choiceCard, openHumanCard } from './human-card.ts';
+import { openHumanCard } from './human-card.ts';
 import { PackPreferenceInput, validatePackPreference } from './preference-operations.ts';
-import { formatPreferenceChoice, formatPreferenceProposal } from './preference-proposal.ts';
+import {
+  formatPreferenceChoice,
+  formatPreferenceProposal,
+  repeatsSettingOption,
+} from './preference-proposal.ts';
 import { getNeoPackPreference } from './preferences.ts';
 import type { NeoPack } from './pack-contract.ts';
 
@@ -120,14 +124,11 @@ export function createPackPreferenceQuestions(
                 input.hold === false
               )
             : formatPreferenceProposal(input.values!, packs(), language());
-          const options =
-            'options' in card ? [...card.options, card.keep] : [card.apply, card.keep];
-          if (new Set(options).size !== options.length)
+          if (repeatsSettingOption(card.subject))
             return { ok: false as const, reason: 'duplicate_alternative' };
-          const { text } = card;
-          openHumanCard(store, questionId, { sessionId }, choiceCard(text, options), Date.now());
+          openHumanCard(store, questionId, { sessionId }, card, Date.now());
           db.prepare(`INSERT INTO neo_pack_preference_proposals (question_id, request_id, values_json, question_text)
-        VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, text);
+        VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, card.text);
           return { ok: true as const, questionId };
         }, 'immediate')(),
       ['proposal', 'cardLanguage', 'sessionId'],

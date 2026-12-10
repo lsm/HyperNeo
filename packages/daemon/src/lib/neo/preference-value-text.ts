@@ -1,0 +1,112 @@
+import type { NeoLine, NeoPackPreferenceDeclaration } from './pack-contract.ts';
+import type {
+  PreferenceHoldRule,
+  PreferenceLineRule,
+  PreferenceRoute,
+} from './preference-operations.ts';
+
+export type CardLocale = 'en' | 'zh-Hans';
+type Words = { zh: boolean; mark: (text: string) => string };
+
+const oneLine = (text: string) => (/\r|\n/.test(text) ? JSON.stringify(text) : text);
+
+export function codeText(value: string): string {
+  const text = oneLine(value);
+  const fence = '`'.repeat(
+    Math.max(0, ...Array.from(text.matchAll(/`+/g), (match) => match[0].length)) + 1
+  );
+  const pad = /`|^ | $/.test(text) ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+const list = (items: readonly string[], { zh, mark }: Words) =>
+  items.length ? items.map(mark).join(zh ? '、' : ', ') : zh ? '无' : 'none';
+
+function lineText(line: NeoLine & { stopAtPercent?: number }, { zh, mark }: Words) {
+  const { provider, model, harness, effort, stopAtPercent: stop } = line;
+  const name = zh ? `${mark(provider)} 的 ${mark(model)}` : `${mark(model)} from ${mark(provider)}`;
+  const details = [
+    ...(harness ? [`${zh ? '工具' : 'on'} ${mark(harness)}`] : []),
+    ...(effort ? [zh ? `思考等级 ${mark(effort)}` : `at ${mark(effort)} effort`] : []),
+    ...(stop === undefined ? [] : [zh ? `用量上限 ${stop}%` : `up to ${stop}% usage`]),
+  ];
+  if (!details.length) return name;
+  return zh ? `${name}（${details.join('，')}）` : `${name} ${details.join(' ')}`;
+}
+
+function workText(filter: NonNullable<PreferenceLineRule['only']>, words: Words) {
+  const { kinds, repos, projects } = filter;
+  const places = [
+    ...(projects ? [`${words.zh ? '项目' : 'project'} ${list(projects, words)}`] : []),
+    ...(repos ? [list(repos, words)] : []),
+  ];
+  if (words.zh)
+    return [
+      ...places.map((place) => `${place} 的`),
+      kinds ? `${list(kinds, words)} 工作` : '任何工作',
+    ].join(kinds ? ' ' : '');
+  return [
+    `${kinds ? list(kinds, words) : 'any'} work`,
+    ...places.map((place) => `in ${place}`),
+  ].join(' ');
+}
+
+function routeText({ kind, repos, lines }: PreferenceRoute, words: Words) {
+  const work = workText({ kinds: [kind], repos }, words);
+  const named = lines.map((line) => lineText(line, words));
+  return words.zh ? `${work}用 ${named.join('，然后 ')}` : `${work} uses ${named.join(', then ')}`;
+}
+
+function lineRuleText({ line, only, never }: PreferenceLineRule, words: Words) {
+  const { zh } = words;
+  const limits = [
+    ...(only ? [`${zh ? '只用于' : 'only for'} ${workText(only, words)}`] : []),
+    ...(never ? [`${zh ? '不用于' : 'never for'} ${workText(never, words)}`] : []),
+  ];
+  const where = limits.join(zh ? '，' : ', ') || (zh ? '不受限制' : 'anywhere');
+  return `${lineText(line, words)} ${where}`;
+}
+
+const HELD: Record<PreferenceHoldRule['reason'], { en: string; zh: string }> = {
+  network: { en: 'has a network problem', zh: '网络出问题' },
+  login: { en: 'needs sign-in', zh: '需要登录' },
+  limit: { en: 'reaches a usage limit', zh: '用量到上限' },
+  overloaded: { en: 'is overloaded', zh: '过载' },
+};
+
+function holdRuleText({ reason, line, action, afterMinutes }: PreferenceHoldRule, words: Words) {
+  const move = action === 'move';
+  if (words.zh) {
+    const when = `${line ? `${lineText(line, words)} ` : '线路'}${HELD[reason].zh}时`;
+    return `${when}，${move ? `${afterMinutes} 分钟后告诉 Neo` : '一直等待'}`;
+  }
+  const then = move ? `tell Neo after ${afterMinutes} minutes` : 'keep waiting';
+  return `${then} when ${line ? lineText(line, words) : 'a line'} ${HELD[reason].en}`;
+}
+
+const entries = <T>(value: unknown, text: (entry: T, words: Words) => string, words: Words) =>
+  (value as T[]).map((entry) => text(entry, words)).join(words.zh ? '；' : '; ') || list([], words);
+
+export function preferenceValueText(
+  type: NeoPackPreferenceDeclaration['type'],
+  value: unknown,
+  locale: CardLocale,
+  mark: Words['mark'] = oneLine
+): string {
+  const words = { zh: locale === 'zh-Hans', mark };
+  switch (type.kind) {
+    case 'boolean':
+      return words.zh ? (value ? '开启' : '关闭') : value ? 'on' : 'off';
+    case 'routes':
+      return entries(value, routeText, words);
+    case 'lineRules':
+      return entries(value, lineRuleText, words);
+    case 'holdRules':
+      return entries(value, holdRuleText, words);
+    case 'globs':
+    case 'repositories':
+      return list(value as string[], words);
+    default:
+      return value === '' ? (words.zh ? '空' : 'empty') : mark(String(value));
+  }
+}

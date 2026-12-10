@@ -50,9 +50,9 @@ for (const phase of ['initial', 'restart']) {
       assert.equal(proposed.ok, true); questionId = proposed.questionId;
       assert.equal((await rpc('pack.preferences.list', {})).preferences.filter((row: { key: string }) => row.key !== 'watchedRepos').length, 0);
       const read = await rpc('neo.question.get', { questionId });
-      assert.equal(read.answeredByHuman, false); assert(read.question.text.includes('| --- | --- |')); for (const value of values) assert(!read.question.text.includes(JSON.stringify(value)));
+      assert.equal(read.answeredByHuman, false); assert.equal(read.question.text.match(/^- /gm)?.length, values.length); for (const value of values) assert(!read.question.text.includes(JSON.stringify(value)));
       const snapshot = await rpc('neo.snapshot', {});
-      assert(snapshot.todoAsks.some((entry: any) => entry.questions.some((q: any) => q.id === questionId)));
+      assert(snapshot.standaloneQuestions.some((q: any) => q.id === questionId));
       assert.notEqual((await mcp('neo.question.answer', { questionId, answer: 'Apply these settings' })).ok, true);
       assert.equal((await rpc('neo.question.answer', { questionId, answer: 'Apply these settings' })).ok, true);
     }
