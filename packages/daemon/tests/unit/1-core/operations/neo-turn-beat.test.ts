@@ -36,7 +36,7 @@ describe('the Neo attention round and one-day card', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
-  let sweep: (now: number) => Promise<void>;
+  let sweep: ReturnType<typeof createNeoStepSweep>;
   let posts: ({ id: string; cardId: string } & NeoStatusLine)[];
 
   const lists = () =>
@@ -151,7 +151,7 @@ describe('the Neo attention round and one-day card', () => {
     expect(queued).toEqual([{ text: expect.stringContaining('(todo-1): it has no instruction') }]);
   });
 
-  test('a step that fails wakes Neo on the next sweep', async () => {
+  test('a step that fails wakes Neo on the next sweep, and its second reminder goes to the helper', async () => {
     add('todo-1');
     fail('todo-1', T0);
     await sweep(T0 + 2 * MINUTE);
@@ -159,7 +159,8 @@ describe('the Neo attention round and one-day card', () => {
     for (let at = T0 + 10 * MINUTE; at <= T0 + 2 * 60 * MINUTE; at += 10 * MINUTE) {
       await sweep(at + MINUTE);
     }
-    expect(lists()).toHaveLength(4);
+    expect(lists()).toHaveLength(3);
+    expect(sweep.helped).toEqual([expect.stringContaining('(todo-1)')]);
   });
 
   test('a step joining the list wakes Neo even when the list was told minutes ago', async () => {
@@ -184,7 +185,7 @@ describe('the Neo attention round and one-day card', () => {
     expect(cards()).toHaveLength(1);
   });
 
-  test('ten steps waiting on Neo are one list message per 30 minutes', async () => {
+  test('ten steps waiting on Neo are one list message, and their second reminder goes to the helper', async () => {
     for (let index = 0; index < 10; index++) add(`todo-${index}`, `Step ${index}`);
     await sweep(T0);
     await sweep(T0 + 10 * MINUTE);
@@ -196,7 +197,9 @@ describe('the Neo attention round and one-day card', () => {
     ).toHaveLength(10);
     expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): it has no instruction');
     await sweep(T0 + 30 * MINUTE);
-    expect(lists()).toHaveLength(2);
+    expect(lists()).toHaveLength(1);
+    expect(sweep.helped).toHaveLength(1);
+    expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(10);
   });
 
   test('an empty list sends nothing', async () => {
