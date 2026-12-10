@@ -2,7 +2,9 @@ import {
   neoIdentityOwner,
   neoRepositoryIdentity,
   isNeoPlumbingFolder,
+  neoWorkspaceOwner,
   persistNeoWorkspaceProjects,
+  planNeoWorkspaceChanges,
   type NeoWorkspaceProject,
 } from '../../project-mirror.ts';
 import { neoRepoAlias } from './project-route-facts.ts';
@@ -138,14 +140,8 @@ export function planNeoRepositoryBackfill(
   return claims;
 }
 
-export function backfillNeoRepositoryIdentities(db: Database): boolean {
+function readNeoRepositoryBackfill(db: Database) {
   const repo = new NeoRepository(db);
-  const owner = (alias: string) =>
-    (
-      db.prepare('SELECT project_id FROM neo_project_workspaces WHERE alias = ?').get(alias) as {
-        project_id: string;
-      } | null
-    )?.project_id ?? null;
   const carriers = () => {
     const found = new Map<string, string[]>();
     for (const row of db
@@ -168,16 +164,20 @@ export function backfillNeoRepositoryIdentities(db: Database): boolean {
       : null;
   };
   const tool = neoToolProjects(db);
-  let changed = false;
-  for (const claim of planNeoRepositoryBackfill(carriers(), owner, project, tool)) {
-    db.prepare(
-      `INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)
-      ON CONFLICT(alias) DO UPDATE SET project_id = excluded.project_id`
-    ).run(claim.alias, claim.projectId);
-    changed = true;
-  }
-  return changed;
+  return planNeoRepositoryBackfill(carriers(), neoWorkspaceOwner(db), project, tool);
 }
+
+export function backfillNeoRepositoryIdentities(db: Database): boolean {
+  const claims = readNeoRepositoryBackfill(db);
+  persistNeoWorkspaceProjects(db, {
+    created: [],
+    owners: claims.map(({ alias, projectId }) => [alias, projectId] as const),
+  });
+  return claims.length > 0;
+}
+
+const readNeoWorkspaceChanges = (db: Database, projects: readonly NeoWorkspaceProject[]) =>
+  planNeoWorkspaceChanges(projects, neoWorkspaceOwner(db));
 
 export const mirrorNeoWorkspaceProjects = (superpipe({})('neo-project-mirror') as PipelineAPI)
   .input(['db', 'groups'])
@@ -198,16 +198,29 @@ export const mirrorNeoWorkspaceProjects = (superpipe({})('neo-project-mirror') a
   )
   .pipe(
     (db: Database, projects: readonly NeoWorkspaceProject[]) =>
-      db.transaction(() => {
+      runLagPhase(
+        'neo:project_mirror:check',
+        () =>
+          readNeoWorkspaceChanges(db, projects).owners.length > 0 ||
+          readNeoRepositoryBackfill(db).length > 0
+      ),
+    ['db', 'projects'],
+    'stale'
+  )
+  .pipe(
+    (db: Database, projects: readonly NeoWorkspaceProject[], stale: boolean) => {
+      if (!stale) return false;
+      return db.transaction(() => {
         const persisted = runLagPhase('neo:project_mirror:persist', () =>
-          persistNeoWorkspaceProjects(db, projects)
+          persistNeoWorkspaceProjects(db, readNeoWorkspaceChanges(db, projects))
         );
         return (
           runLagPhase('neo:project_mirror:backfill', () => backfillNeoRepositoryIdentities(db)) ||
           persisted
         );
-      }, 'immediate')(),
-    ['db', 'projects'],
+      }, 'immediate')();
+    },
+    ['db', 'projects', 'stale'],
     'changed'
   )
   .end('changed') as (db: Database, groups: readonly PlaceGroup[]) => boolean;

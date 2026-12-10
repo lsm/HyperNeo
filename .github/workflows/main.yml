@@ -144,10 +144,10 @@ jobs:
     if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true')
 
     steps:
-      # Tag ratchets compare with the tagged commit's first parent.
+      # Tag and pull request ratchets compare with the commit's first parent.
       - uses: actions/checkout@v6
         with:
-          fetch-depth: ${{ github.ref_type == 'tag' && 2 || 1 }}
+          fetch-depth: ${{ (github.ref_type == 'tag' || github.event_name == 'pull_request') && 2 || 1 }}
 
       # Give the handler gate its comparison tip for pull requests and
       # manually dispatched runs. Push-to-dev already has origin/dev.

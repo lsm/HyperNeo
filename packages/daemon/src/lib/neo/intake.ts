@@ -38,8 +38,8 @@ import {
   planStagedVideo,
   type PreparedVideo,
   type StagedVideo,
-  stagedVideoText,
 } from './staged-video.ts';
+import { stagedVideoText } from './staged-video-text.ts';
 import { stagedVideoProjection } from './staged-video-projection.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';

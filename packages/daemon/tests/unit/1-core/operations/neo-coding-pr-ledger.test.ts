@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import {
   CODING_LEDGER_KEEP_MS,
   CodingPrLedgerRepository,
@@ -888,15 +888,19 @@ describe('CodingPrLedgerRepository owners and snapshot', () => {
     );
     todoPrs.record('live', [{ url: url(1), state: 'OPEN', checks: 'passing', review: 'none' }], 1);
     const coding = createCodingPack({
+      database: () => db,
       todoPrs,
       prLedger: ledger,
     } as unknown as Parameters<typeof createCodingPack>[0]);
-    expect(
-      coding.snapshotRows?.(null, 100, ['live']).map((row) => [row.todoId ?? null, row.pr])
-    ).toEqual([
+    const prepare = spyOn(db, 'prepare');
+    const rows = await coding.snapshotRows!(null, 100, ['other', 'live', 'missing']);
+    const claims = prepare.mock.calls.filter(([sql]) => sql.includes('pack_coding_todo_prs'));
+    prepare.mockRestore();
+    expect(rows.map((row) => [row.todoId ?? null, row.pr])).toEqual([
       ['live', 'lsm/hyperneo#1'],
       [null, 'lsm/hyperneo#2'],
     ]);
+    expect(claims).toHaveLength(1);
     db.close();
   });
 
