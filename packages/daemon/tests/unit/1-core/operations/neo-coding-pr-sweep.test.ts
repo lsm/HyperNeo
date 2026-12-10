@@ -359,6 +359,21 @@ describe('a pull request that waits past the limit of its state', () => {
     db.close();
   });
 
+  test('a pull request handed to the human after a CI notice still reaches Neo after a day', async () => {
+    const { insert, woken, at, db } = setup();
+    runMigrations(db, () => {});
+    insert(11, 'waiting_ci');
+    await at(45);
+    expect(woken).toHaveLength(1);
+    new CodingPrLedgerRepository(db).holdForHuman('lsm/hyperneo', 11, 'abc1234def', HOUR);
+    await at(25 * 60 - 1);
+    expect(woken).toHaveLength(1);
+    for (const minutes of [25 * 60, 26 * 60]) await at(minutes);
+    expect(woken).toHaveLength(2);
+    expect(woken[1].text).toContain('waiting for human review or sign-off for 1 d 0 h');
+    db.close();
+  });
+
   test('a pull request without an owner is told only while it waits for a cross-model review', async () => {
     const { insert, told, woken, at, db } = setup();
     insert(10, 'waiting_cross_review', null);
