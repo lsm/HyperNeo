@@ -21,6 +21,7 @@ publishSQLiteWorkerLogs(
 
 worker.onmessage = ({ data }) => {
   const { id, lane, op: name } = data;
+  const mode = lane === 'write' ? 'write' : 'read';
   identity = { workerOperation: name, workerRequestId: id };
   if (name === null) {
     db?.close();
@@ -31,16 +32,16 @@ worker.onmessage = ({ data }) => {
 
   try {
     const op = DB_OPS.get(name);
-    if (!op || op.mode !== lane) throw new Error(`Unknown ${lane} DB op: ${name}`);
+    if (!op || op.mode !== mode) throw new Error(`Unknown ${lane} DB op: ${name}`);
     if (!db) {
       db = new Database(
         data.dbPath,
-        lane === 'read'
+        mode === 'read'
           ? { readonly: true, queryObservability: data.queryObservability }
           : { queryObservability: data.queryObservability }
       );
       db.exec(
-        lane === 'read'
+        mode === 'read'
           ? 'PRAGMA query_only=ON; PRAGMA busy_timeout=5000'
           : 'PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA synchronous=NORMAL'
       );
@@ -49,7 +50,7 @@ worker.onmessage = ({ data }) => {
     const recorder = new ChangeRecorder();
     const result = open.transaction(
       () => op.run(open, data.args as never, recorder),
-      lane === 'write' ? 'immediate' : 'deferred'
+      mode === 'write' ? 'immediate' : 'deferred'
     )();
     worker.postMessage({ id, result, changes: recorder.changes });
   } catch (error) {
