@@ -80,6 +80,12 @@ describe('Copilot Desktop local channel', () => {
     const fixture = await peer();
     fixture.publish(process.ppid);
     expect((await readCopilotDesktopEndpoint(fixture.home)) === null).toBe(true);
+  });
+
+  test('offers control only while the advertising process is running', async () => {
+    const fixture = await peer();
+    expect(copilotDesktopControlAvailable(fixture.home)).toBe(true);
+    fixture.publish(999_999);
     expect(copilotDesktopControlAvailable(fixture.home)).toBe(false);
   });
 

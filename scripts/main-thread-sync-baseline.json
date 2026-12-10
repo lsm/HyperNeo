@@ -86,7 +86,7 @@
     "io": 1
   },
   "packages/daemon/src/lib/drivers/antigravity-desktop-channel.ts": {
-    "io": 6
+    "io": 5
   },
   "packages/daemon/src/lib/drivers/antigravity-desktop-control.ts": {
     "io": 3
@@ -122,7 +122,7 @@
     "io": 2
   },
   "packages/daemon/src/lib/drivers/copilot-desktop-channel.ts": {
-    "io": 6
+    "io": 5
   },
   "packages/daemon/src/lib/drivers/copilot-desktop-control.ts": {
     "io": 3
