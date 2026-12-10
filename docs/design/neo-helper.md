@@ -188,7 +188,7 @@ counters.
   worker got an instruction from both for the same event.
 - **Change the threshold** if the helper mostly passes items to Neo, or runs far more than 35 times a
   day.
-- **Remove it** if busy replies did not get faster. That is a revert of step 6; the lock and the
+- **Remove it** if busy replies did not get faster. That is a revert of step 8; the lock and the
   report still serve stuck todos.
 
 Two days is a small sample, so compare days with similar message counts.
@@ -206,18 +206,23 @@ Each step is one PR from `dev` and works alone. Order matters.
 3. **Wire: the lock and the operation list.** One step in `invokeOperation`; today's clone holds
    matters instead of reminders; rounds leave held matters out; todo and matter reads name the
    holder. The clone's session loses its shell, skills and web. Cards, removal and notes stay
-   allowed until step 5.
+   allowed until step 6.
    Estimate: 10 files, 165 lines, 240 test lines.
 4. **Wire: hand out stored rows.** The round's commit writes scanned items as rows and marks what
    it hands out; `planNeoRound` skips a scanned item that already has a row.
    Estimate: 5 files, 90 lines, 160 test lines.
-5. **Wire: `neo.helper.report`.** The operation, its transaction (extends
-   `neo.attention.recordClone`) and the new prompts. The "A clone is handling this" line, the
-   silent finish and the separate return message are deleted. Unreported items go back in the
-   queue, and the second return goes to Neo. The helper loses cards, removal and notes, since it can now
-   pass an item to Neo.
-   Estimate: 10 files, 210 lines, 280 test lines.
-6. **Wire: the threshold.** Kinds say whether they are chores; `planNeoRound` hands over the
+5. **Build: `neo.helper.report`.** The operation and its transaction (extends
+   `neo.attention.recordClone`), registered but not yet offered to the clone.
+   Estimate: 5 files, 110 lines, 170 test lines.
+6. **Wire: the report.** The clone gets the operation and its new prompt, and loses cards, removal
+   and notes, since it can now pass an item to Neo. Unreported items go back in the queue, and the
+   second return goes to Neo. Neo's prompt (`root-turn-end.md`) describes the helper instead of the
+   "A clone is handling this" line. The old finish, return message and line stop being used.
+   Estimate: 6 files, 80 lines, 120 test lines.
+7. **Delete: what step 6 replaced.** The silent finish, the return message and its prompt
+   (`attention-clone-return.md`), and the code for the "A clone is handling this" line.
+   Estimate: 5 files, 60 lines, 40 test lines.
+8. **Wire: the threshold.** Kinds say whether they are chores; `planNeoRound` hands over the
    backlog; storing a chore and the 5-minute mark can start a round.
    Estimate: 8 files, 120 lines, 200 test lines.
 
