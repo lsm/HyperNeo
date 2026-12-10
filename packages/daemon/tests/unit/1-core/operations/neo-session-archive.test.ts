@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import {
   configureLogger,
@@ -38,6 +42,7 @@ describe('neo.session.archive', () => {
     list: () => [],
     invoke: mock(async () => ({ ok: true, value: { archived: true } })),
   };
+  let workerCheckout: ((target: WorkRef) => Promise<string | null>) | undefined;
   const invoke = (target: WorkRef = ref, who = user, capable = true) =>
     invokeOperation(
       createOperationRegistry([
@@ -45,6 +50,7 @@ describe('neo.session.archive', () => {
           db,
           daemonName: 'here',
           remote,
+          workerCheckout,
           adapters: () => [
             {
               id: 'test',
@@ -80,6 +86,7 @@ describe('neo.session.archive', () => {
     };
     archive.mockClear();
     remote.invoke.mockClear();
+    workerCheckout = undefined;
   });
   afterEach(() => db.close());
 
@@ -242,6 +249,84 @@ describe('neo.session.archive', () => {
     });
     expect(await invoke(ref, user)).toMatchObject({
       value: { ok: false, reason: 'unreachable', detail: 'offline' },
+    });
+  });
+
+  describe('with a folder the daemon created', () => {
+    let root: string;
+    let checkout: string;
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+        cwd,
+        stdio: 'ignore',
+      });
+    beforeEach(() => {
+      root = mkdtempSync(join(tmpdir(), 'archive-folder-'));
+      const repo = join(root, 'repo');
+      checkout = join(root, 'worker');
+      mkdirSync(repo);
+      git(repo, 'init', '-q');
+      writeFileSync(join(repo, 'code.txt'), 'base');
+      git(repo, 'add', '.');
+      git(repo, 'commit', '-q', '--no-gpg-sign', '-m', 'base');
+      git(repo, 'worktree', 'add', '-q', '--detach', checkout);
+      recordWorkerStarted(db.getDatabase(), ref);
+      workerCheckout = async () => checkout;
+    });
+    afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+    test.each(['human', 'neo', 'paired daemon'] as const)(
+      'refuses leftovers with their names for %s and archives once the folder is clean',
+      async (kind) => {
+        const actor = { human: user, neo: caller, 'paired daemon': peer }[kind];
+        writeFileSync(join(checkout, 'code.txt'), 'edited');
+        writeFileSync(join(checkout, 'notes.txt'), 'scratch');
+        expect(await invoke(ref, actor)).toMatchObject({
+          value: {
+            ok: false,
+            reason: 'worker_folder_dirty',
+            detail: '2 files left: code.txt, notes.txt',
+          },
+        });
+        git(checkout, 'checkout', '--', 'code.txt');
+        rmSync(join(checkout, 'notes.txt'));
+        expect(await invoke(ref, actor)).toMatchObject({
+          value: { ok: true, value: { archived: true } },
+        });
+      }
+    );
+
+    test('reports a busy session before it looks at the folder', async () => {
+      writeFileSync(join(checkout, 'notes.txt'), 'scratch');
+      archive.mockImplementationOnce(
+        async () =>
+          ({ ok: false, reason: 'busy', detail: 'The session still has a live turn.' }) as never
+      );
+      expect(await invoke()).toMatchObject({ value: { ok: false, reason: 'busy' } });
+    });
+
+    test('refuses a folder it cannot read', async () => {
+      workerCheckout = async () => {
+        throw new Error('checkout unreadable');
+      };
+      expect(await invoke()).toMatchObject({
+        value: { ok: false, reason: 'unreachable', detail: 'checkout unreadable' },
+      });
+    });
+
+    test('archives a session whose folder the daemon did not create', async () => {
+      writeFileSync(join(checkout, 'human.txt'), 'human work');
+      workerCheckout = async () => null;
+      expect(await invoke()).toMatchObject({ value: { ok: true } });
+    });
+
+    test("passes on a paired daemon's refusal and reads nothing here", async () => {
+      const read = mock(async () => checkout);
+      workerCheckout = read;
+      const refusal = { ok: false, reason: 'worker_folder_dirty', detail: '1 file left: a.txt' };
+      remote.invoke.mockImplementationOnce(async () => refusal as never);
+      expect(await invoke({ ...ref, daemon: 'remote' }, caller)).toMatchObject({ value: refusal });
+      expect(read).not.toHaveBeenCalled();
     });
   });
 });
