@@ -12,8 +12,7 @@ export function systemLocale(languages: readonly string[]): Locale {
   return languages[0]?.toLowerCase().startsWith('zh') ? 'zh-Hans' : 'en';
 }
 
-const browserLocale = () =>
-  systemLocale(typeof navigator === 'undefined' ? [] : navigator.languages);
+const browserLocale = () => systemLocale(globalThis.navigator?.languages ?? []);
 
 export const locale = signal<Locale>(browserLocale());
 export const languageSetting = signal<LanguageSetting>('system');

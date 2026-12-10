@@ -2,7 +2,7 @@ import type { NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
 import type { NeoQuestionDraft } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { choiceCard } from '../human-card.ts';
 import type { NeoSystemCard, NeoSystemCardCodes } from '../pack-contract.ts';
-import { neoStatusLine } from '../status-codes.ts';
+import { type NeoStatusLine, neoStatusLine } from '../status-codes.ts';
 import type { NeoTurnEntry } from './turn-list.ts';
 
 type Reason = NeoTurnEntry['reason'] | 'needs_you';
@@ -43,16 +43,20 @@ const OVERDUE_EN = {
   'question.stuckDetail': '{detail}',
   'question.overdueNeo': 'let Neo take it up now',
   'question.overdueDone': 'do that, then let the work continue',
+  'question.overdueWaiting': 'this card is still waiting on you',
 };
 
 const overdueParams = ({ subject }: Pick<NeoSystemCard, 'subject'>) =>
   subject && 'params' in subject ? subject.params : null;
 
-function overdueCodes(params: Record<string, string>): NeoStatusCode[] {
+const plain = (code: string): NeoStatusCode => ({ code, params: {} });
+
+function overdueCodes(
+  params: Record<string, string>,
+  next = plain(params.reason === 'needs_you' ? 'question.overdueDone' : 'question.overdueNeo')
+): NeoStatusCode[] {
   const { title, reason, detail } = params;
-  const plain = (code: string): NeoStatusCode => ({ code, params: {} });
   const about = (code: string): NeoStatusCode => ({ code, params: { title } });
-  const next = plain(reason === 'needs_you' ? 'question.overdueDone' : 'question.overdueNeo');
   switch (reason) {
     case 'ask_finished':
       return [about('question.overdueMatter'), next];
@@ -75,18 +79,27 @@ const oneLine = (text: string, limit: number) => {
   return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
 };
 
+const entryParams = (entry: { title: string; reason: Reason }, detail?: string | null) => ({
+  title: oneLine(entry.title, 200),
+  reason: entry.reason,
+  ...(detail ? { detail: oneLine(detail, 300).replace(/[.。]$/, '') } : {}),
+});
+
+export const neoOverdueRaise = (
+  entry: Pick<NeoTurnEntry, 'title' | 'reason' | 'detail'>
+): NeoStatusLine =>
+  neoStatusLine(
+    OVERDUE_EN,
+    overdueCodes(entryParams(entry, entry.detail), plain('question.overdueWaiting'))
+  );
+
 export function neoOverdueCard(
   cause: string,
   id: string,
   entry: { title: string; reason: Reason },
   detail?: string | null
 ): NeoQuestionDraft {
-  const params = {
-    id,
-    title: oneLine(entry.title, 200),
-    reason: entry.reason,
-    ...(detail ? { detail: oneLine(detail, 300).replace(/[.。]$/, '') } : {}),
-  };
+  const params = { id, ...entryParams(entry, detail) };
   return {
     ...choiceCard(neoStatusLine(OVERDUE_EN, overdueCodes(params)).status, [
       entry.reason === 'needs_you' ? DONE : LET_NEO,

@@ -42,6 +42,7 @@ export const NeoPublicationDraft = NeoPublicationObject.omit({
   publishedBy: true,
   workOn: true,
   shortText: true,
+  textCodes: true,
   verbatim: true,
   fullText: true,
 })

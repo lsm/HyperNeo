@@ -27655,6 +27655,31 @@
                               "maxLength": 4000,
                               "type": "string"
                             },
+                            "textCodes": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "params": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "params"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
                             "triggerId": {
                               "maxLength": 200,
                               "type": "string"
@@ -41488,6 +41513,31 @@
                     "maxLength": 4000,
                     "type": "string"
                   },
+                  "textCodes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "params"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "triggerId": {
                     "maxLength": 200,
                     "type": "string"
@@ -42145,6 +42195,31 @@
                       "description": "What the human reads first; it must stand alone and summarize the message.",
                       "maxLength": 4000,
                       "type": "string"
+                    },
+                    "textCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "triggerId": {
                       "maxLength": 200,

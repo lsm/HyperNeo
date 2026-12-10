@@ -11,13 +11,13 @@ import {
 } from '../daemon-cards.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openDaemonCard } from '../daemon-card-write.ts';
+import type { NeoStatusLine } from '../status-codes.ts';
 import { parseNeoWorkerBlocker } from '../worker-blocker.ts';
-import { neoOverdueCard } from './overdue-card.ts';
+import { neoOverdueCard, neoOverdueRaise } from './overdue-card.ts';
 import type { NeoStepRow } from './sweep.ts';
 import {
   type NeoTurnEntry,
   type NeoTurnTold,
-  neoTurnReason,
   neoTurnTimes,
   planNeoTurnEscalation,
 } from './turn-list.ts';
@@ -29,7 +29,7 @@ export type NeoTurnCards = {
 };
 export type NeoTurnChat = {
   posted(publicationId: string): boolean;
-  post(publicationId: string, cardId: string, text: string): Promise<boolean>;
+  post(publicationId: string, cardId: string, line: NeoStatusLine): Promise<boolean>;
 };
 export type NeoTurnEffects = {
   told(): Promise<(NeoTurnTold & { toldAt: number })[]>;
@@ -142,12 +142,7 @@ export const neoTurnEffects = (
         ];
       })
     ),
-  raise: (entry, cardId) =>
-    chat.post(
-      raisedId(cardId),
-      cardId,
-      `Neo has not moved "${entry.title}" for a day: ${neoTurnReason(entry)}. This card is still waiting on you.`
-    ),
+  raise: (entry, cardId) => chat.post(raisedId(cardId), cardId, neoOverdueRaise(entry)),
   escalate: (entry, now) => {
     if (entry.reason === 'message_unanswered') {
       openDaemonCard(
