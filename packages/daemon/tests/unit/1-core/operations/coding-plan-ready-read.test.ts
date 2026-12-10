@@ -35,6 +35,7 @@ test('a design plan check reads its pull request without using the main connecti
       todoPrs,
       readLedgerRepo: async () => null,
       attend: async () => true,
+      prSweepDeps: { tell: async () => true, wake: async () => true },
     });
     store.openMatter({
       id: 'work',
