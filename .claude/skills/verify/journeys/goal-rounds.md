@@ -12,16 +12,16 @@ port and the refusing GitHub stub, and calls operations over the owner-only
 local socket. No provider or model is used.
 
 Root Neo creates a goal and edits its summary through `goal.session.update`.
-Nothing starts rounds yet, so the helper seeds `goal_rounds` and `goal_steps`
+The job processor is stopped, so the helper seeds `goal_rounds` and `goal_steps`
 rows straight into the run's DB, with each round's cursor at the goal's last
 event. Then, over RPC:
 
 - `goal.step.report` settles one of round 1's steps, and a second edit follows.
 - `goal.round.brief` for round 2 holds the aim, the summary, round 1's note
   with its settled step's handoff and its open step, and under "Changed since
-  round 1 began" the settle and the second edit but not the first edit. Its
+  round 1 began" the numbered settle and second edit but not the first edit. Its
   `revision` is the goal's. An unknown round is `not_found`.
-- `goal.step.brief` for the open step lists the settle and the second edit,
+- `goal.step.brief` for the open step lists the numbered settle and second edit,
   but not the edit made before the step was planned.
 
 Inspect `goal-rounds.json` for each reply and the run's `goal_events` rows.

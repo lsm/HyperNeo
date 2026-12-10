@@ -64,7 +64,7 @@ try {
   const sessions = new NeoTodoSessionRepository(db);
   const at = Date.now();
   const ref = { adapter: 'hyperneo', id: worker };
-  todos.openAsk({ id: 'lookup-ask', title: 'Observe completed work', request: 'Retain the entire worker result', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
+  todos.openMatter({ id: 'lookup-ask', title: 'Observe completed work', request: 'Retain the entire worker result', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
   const todo = todos.addTodo('lookup-todo', 'lookup-ask', { title: 'Completed worker', doneWhen: 'Synthetic PR merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [] } }, instruction: 'Return the worker report', named: null }, at);
   sessions.create(todo.id, { verb: 'send', ref });
   sessions.recordRef(todo.id, ref, at);

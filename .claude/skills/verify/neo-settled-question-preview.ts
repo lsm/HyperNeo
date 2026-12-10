@@ -25,14 +25,14 @@ try{
  await app.db.createSession({id:root,title:'Synthetic settled questions',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  const db=app.db.getDatabase(),repo=new NeoRepository(db);repo.reserveBinding({sessionId:root,kind:'neo',projectId:null});assert.equal(repo.conversationId(),conversationId);
  const store=new NeoAskTodoRepository(db),askId='settled-preview',now=Date.now();
- store.openAsk({id:askId,title:'Synthetic settled questions',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history only',createdAt:now});
+ store.openMatter({id:askId,title:'Synthetic settled questions',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history only',createdAt:now});
  const full='## A settled decision\n\n'+('Synthetic context with **important choices**. ').repeat(60)+'\n\n| Choice | Outcome |\n| --- | --- |\n| Keep | Ready |\n\n[Safe source](https://example.test/decision)\n\n**Final detail 9098**';
  const draft={kind:'reply' as const,text:full,options:null,multiple:false,noLabel:null,yesLabel:null,document:'Literal original versions'};
  const answered=store.askQuestion('answered-long',askId,draft,now);store.answerQuestion(answered,'Keep the decision','chat',now+1);
  const retired=store.askQuestion('retired-long',askId,{...draft,text:full.replace('A settled decision','A retired decision')},now+2);store.retireQuestion(retired,'No longer needed',null,now+3);
  const short=store.askQuestion('answered-short',askId,{...draft,text:'**Brief question**',document:undefined},now+4);store.answerQuestion(short,'Brief answer','chat',now+5);
  store.askQuestion('open-question',askId,{...draft,text:'Keep working?',document:undefined,kind:'yesno',yesLabel:'Continue',noLabel:'Wait'},now+6);
- const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));
+ const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){
   const path=new URL(request.url).pathname;

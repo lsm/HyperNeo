@@ -6,12 +6,16 @@ import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation } from '../operations/registry.ts';
 import { readProcessIdentity, type ProcessIdentity } from '../runtime-process-identity.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { desktopAllowed, readDesktopTodos, type DesktopTodoRow } from './opt-in.ts';
+import { desktopAllowed, desktopTodosRead, type DesktopTodoRow } from './opt-in.ts';
 import { desktopPidGone, desktopRecordMissing, readDesktopDriverRecord } from './stop-operation.ts';
 
 const State = z.enum(['off', 'unavailable', 'running', 'stopped', 'stop_unconfirmed']);
-type Options = {
+export const DesktopStatusResult = z.object({
+  workers: z.array(z.object({ worker: z.string(), todo: z.string().nullable(), state: State })),
+});
+export type DesktopStatusOptions = {
   dataDir?: string;
   readIdentity?: (pid: number) => Promise<ProcessIdentity | null>;
 };
@@ -30,7 +34,12 @@ function appListening(path: string): Promise<boolean> {
   });
 }
 
-async function driverState(dataDir: string, worker: string, optedIn: boolean, options: Options) {
+async function driverState(
+  dataDir: string,
+  worker: string,
+  optedIn: boolean,
+  options: DesktopStatusOptions
+) {
   const directory = join(dataDir, 'desktop/workers', worker);
   const recorded = !desktopRecordMissing(join(directory, 'driver.json'));
   if (!optedIn && !recorded) return 'off';
@@ -61,10 +70,11 @@ function recordedWorkers(dataDir: string): string[] {
   }
 }
 
-export function createDesktopStatusOperation(db: Pick<Database, 'prepare'>, options: Options = {}) {
+export function createDesktopStatusOperation(db: Database, options: DesktopStatusOptions = {}) {
+  const gateway = gatewayFor(db);
   const status = (superpipe({})('desktop.status') as PipelineAPI)
     .input(['input'])
-    .pipe((input: { worker?: string }) => readDesktopTodos(db, input.worker), 'input', 'rows')
+    .pipe((input: { worker?: string }) => gateway.run(desktopTodosRead, input), 'input', 'rows')
     .pipe(
       (input: { worker?: string }, rows: DesktopTodoRow[]) => {
         const dataDir = options.dataDir ?? getDataDir();
@@ -73,9 +83,10 @@ export function createDesktopStatusOperation(db: Pick<Database, 'prepare'>, opti
           : [...new Set([...rows.map((row) => row.worker), ...recordedWorkers(dataDir)])];
         return Promise.all(
           workers.map(async (worker) => {
-            const own = rows.some((row) => row.worker === worker)
-              ? rows
-              : readDesktopTodos(db, worker);
+            const own =
+              input.worker || rows.some((row) => row.worker === worker)
+                ? rows
+                : await gateway.run(desktopTodosRead, { worker });
             const optIn = desktopAllowed(own, worker);
             const todo = optIn?.title ?? own.find((row) => row.worker === worker)?.title ?? null;
             return { worker, todo, state: await driverState(dataDir, worker, !!optIn, options) };
@@ -97,9 +108,7 @@ export function createDesktopStatusOperation(db: Pick<Database, 'prepare'>, opti
           .optional(),
       })
       .strict(),
-    resultSchema: z.object({
-      workers: z.array(z.object({ worker: z.string(), todo: z.string().nullable(), state: State })),
-    }),
+    resultSchema: DesktopStatusResult,
     policy: { safetyClass: 'human_only', caller: 'local_user' },
     execute: status,
   });

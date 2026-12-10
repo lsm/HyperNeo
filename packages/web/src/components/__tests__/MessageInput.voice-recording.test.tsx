@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { signal } from '@preact/signals';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockAgentWorking = signal(false);
@@ -52,7 +52,9 @@ vi.mock('../../hooks', () => ({
     },
     isStarting: false,
     durationLimitHit: false,
-    start: vi.fn(async () => {}),
+    start: vi.fn(async () => {
+      recorderState.isRecording = true;
+    }),
     stop: voiceStop,
     cancel: voiceCancel,
     setRecordingCursor: vi.fn(),
@@ -65,6 +67,14 @@ vi.mock('../../hooks', () => ({
     },
     clear: () => {
       draft.value = '';
+    },
+    clearSubmitted: async (sessionId, expected) => {
+      if (!expected.trim()) return;
+      if (draft.value === expected) draft.value = '';
+      await connectionManager.getHubIfConnected()?.request('session.clearInputDraftIf', {
+        sessionId,
+        expected,
+      });
     },
     holdDraftAdoption: async (fn: () => Promise<unknown>) => fn(),
   }),
@@ -118,6 +128,22 @@ vi.mock('../../lib/connection-manager', () => ({
 const enqueueTranscript = vi.hoisted(() => vi.fn());
 const isPermanentAppendRefusal = vi.hoisted(() => vi.fn(() => false));
 const removePendingTranscript = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/voice/voice-live-stream.ts', async () => {
+  const { signal: liveSignal } = await import('@preact/signals');
+  const liveStreamMock = {
+    text: liveSignal(''),
+    push: () => {},
+    finish: vi.fn(async () => null),
+    cancel: vi.fn(async () => {}),
+  };
+  return {
+    liveStreamMock,
+    VoiceLiveStream: vi.fn(function () {
+      return liveStreamMock;
+    }),
+  };
+});
+
 vi.mock('../../lib/voice/voice-transcript-outbox.ts', () => ({
   enqueueTranscript,
   isPermanentAppendRefusal,
@@ -128,6 +154,9 @@ const putVoiceRecord = vi.hoisted(() => vi.fn(async () => true));
 const deleteVoiceRecord = vi.hoisted(() => vi.fn(async () => true));
 const listVoiceRecords = vi.hoisted(() => vi.fn(async () => []));
 vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   putVoiceRecord,
   deleteVoiceRecord,
   listVoiceRecords,
@@ -135,6 +164,7 @@ vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
 
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { toast } from '../../lib/toast.ts';
+import { liveStreamMock } from '../../lib/voice/voice-live-stream.ts';
 import MessageInput from '../MessageInput';
 
 describe('MessageInput — recording UI', () => {
@@ -248,7 +278,7 @@ describe('MessageInput — recording UI', () => {
     );
   });
 
-  it('keeps the draft height while recording and marks where the transcript will land', async () => {
+  it('restores the editor and locks the mic while transcribing', async () => {
     recorderState.isRecording = false;
     draft.value = 'Fictional draft about lunch';
     const { container, rerender } = render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
@@ -267,10 +297,81 @@ describe('MessageInput — recording UI', () => {
         })
     );
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording and transcribe' }));
-    await waitFor(() => expect(screen.getByTestId('voice-transcribing-placeholder')).toBeTruthy());
-
-    expect(screen.getByTestId('voice-recording-draft').style.height).toBe(idleHeight);
+    await screen.findByTestId('voice-transcribing');
+    expect(screen.queryByTestId('voice-recording-panel')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start voice input' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Transcribing' }).disabled).toBe(
+      true
+    );
+    expect(container.querySelector('textarea')?.value).toBe('Fictional draft about lunch');
+    await waitFor(() => expect(transcribeRequest).toHaveBeenCalledTimes(1));
     finish({ text: 'hello world' });
+    await screen.findByRole('button', { name: 'Start voice input' });
+    expect(screen.queryByTestId('voice-transcribing')).toBeNull();
+  });
+
+  it('cancels a transcription and drops its late transcript', async () => {
+    draft.value = 'Fictional draft about lunch';
+    let finish: (value: { text: string }) => void = () => {};
+    transcribeRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording and transcribe' }));
+    await screen.findByTestId('voice-transcribing');
+    await waitFor(() => expect(transcribeRequest).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel transcription' }));
+    await screen.findByRole('button', { name: 'Start voice input' });
+    expect(screen.queryByTestId('voice-transcribing')).toBeNull();
+    expect(hubRequest).toHaveBeenCalledWith('voice.transcribe.cancel', {
+      transcriptionId: expect.any(String),
+    });
+    await act(async () => {
+      finish({ text: 'late words' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(draft.value).toBe('Fictional draft about lunch');
+  });
+
+  it('shows live text at the cursor while recording and keeps the streamed transcript', async () => {
+    recorderState.isRecording = false;
+    liveStreamMock.text.value = '';
+    liveStreamMock.finish.mockResolvedValueOnce({ text: 'hello world' });
+    draft.value = 'Deploy to staging tonight';
+    const { rerender } = render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
+    await waitFor(() => expect(recorderState.isRecording).toBe(true));
+    rerender(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+
+    act(() => {
+      liveStreamMock.text.value = 'hello';
+    });
+    expect(screen.getByTestId('voice-interim-text').textContent).toBe('hello');
+    expect(screen.getByTestId('voice-recording-draft').textContent).toContain(
+      'Deploy to staging tonight'
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording and transcribe' }));
+    await waitFor(() => expect(draft.value).toBe('Deploy to staging tonight hello world'));
+    expect(liveStreamMock.finish).toHaveBeenCalledTimes(1);
+    expect(transcribeRequest).not.toHaveBeenCalled();
+  });
+
+  it('cancels the live stream when the recording is cancelled', async () => {
+    liveStreamMock.cancel.mockClear();
+    recorderState.isRecording = false;
+    const { rerender } = render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start voice input' }));
+    await waitFor(() => expect(recorderState.isRecording).toBe(true));
+    rerender(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel recording' }));
+
+    expect(liveStreamMock.cancel).toHaveBeenCalledTimes(1);
+    expect(voiceCancel).toHaveBeenCalled();
   });
 
   it('leaves the caret right after a transcript that replaced the selection', async () => {
@@ -320,6 +421,49 @@ describe('MessageInput — recording UI', () => {
     await waitFor(() => expect(voiceStop).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(transcribeRequest).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello world', undefined, 'immediate'));
+  });
+
+  it('sends the stopped recording with its captured draft and locks the mic until then', async () => {
+    let release;
+    transcribeRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+    let delivered: (value: boolean) => void = () => {};
+    const onSend = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          delivered = resolve;
+        })
+    );
+    draft.value = 'First draft';
+    recorderState.cursor = { start: 11, end: 11 };
+    const view = render(<MessageInput sessionId="s1" onSend={onSend} />);
+    fireEvent.click(screen.getByLabelText('Stop, transcribe and send'));
+    await waitFor(() => expect(transcribeRequest).toHaveBeenCalledOnce());
+    const draftEditor = view.container.querySelector('textarea');
+    expect(screen.getByRole('button', { name: 'Send message' }).disabled).toBe(true);
+    fireEvent.keyDown(draftEditor, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.input(draftEditor, { target: { value: 'New draft' } });
+    expect(screen.queryByRole('button', { name: 'Start voice input' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Transcribing' }).disabled).toBe(
+      true
+    );
+
+    release({ text: 'first transcript' });
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    expect(onSend).toHaveBeenCalledWith('First draft first transcript', undefined, 'immediate');
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel transcription' }).disabled
+      ).toBe(true)
+    );
+    delivered(true);
+    await screen.findByRole('button', { name: 'Start voice input' });
+    expect(draft.value).toBe('New draft');
   });
 
   it('delivers the transcript as a sent message (send) when the composer unmounts mid-transcription', async () => {
@@ -843,6 +987,31 @@ describe('MessageInput — recording UI', () => {
   });
 
   describe('pending audio chip', () => {
+    beforeEach(() => {
+      recorderState.isRecording = false;
+    });
+
+    it('keeps Resend locked while the microphone is recording', async () => {
+      recorderState.isRecording = true;
+      listVoiceRecords.mockResolvedValue([
+        {
+          id: 'r1',
+          sessionId: 's1',
+          audioBase64: 'aGk=',
+          mimeType: 'audio/wav',
+          peakLevel: 0.5,
+          createdAt: Date.now(),
+        },
+      ]);
+      render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+      await waitFor(() => expect(screen.getByTestId('pending-voice-audio-tray')).toBeTruthy());
+
+      const resend = screen.getByLabelText<HTMLButtonElement>('Resend voice recording');
+      expect(resend.disabled).toBe(true);
+      fireEvent.click(resend);
+      expect(transcribeRequest).not.toHaveBeenCalled();
+    });
+
     it('lists pending records for the current session with Resend and Delete', async () => {
       listVoiceRecords.mockResolvedValue([
         {
@@ -991,7 +1160,7 @@ describe('MessageInput — recording UI', () => {
       expect(deleteVoiceRecord).not.toHaveBeenCalled();
     });
 
-    it('disables the microphone while a resend is transcribing', async () => {
+    it('locks the microphone while a resend is transcribing', async () => {
       recorderState.isRecording = false;
       let resolveTranscribe!: (value: { text: string }) => void;
       transcribeRequest.mockReturnValueOnce(
@@ -1013,11 +1182,9 @@ describe('MessageInput — recording UI', () => {
       await waitFor(() => expect(screen.getByTestId('pending-voice-audio-tray')).toBeTruthy());
 
       fireEvent.click(screen.getByLabelText('Resend voice recording'));
-      await waitFor(() => {
-        expect((screen.getByLabelText('Start voice input') as HTMLButtonElement).disabled).toBe(
-          true
-        );
-      });
+      await waitFor(() => expect(transcribeRequest).toHaveBeenCalledOnce());
+      expect(screen.queryByLabelText('Start voice input')).toBeNull();
+      expect((screen.getByLabelText('Transcribing') as HTMLButtonElement).disabled).toBe(true);
 
       resolveTranscribe({ text: 'hello world' });
       await waitFor(() => expect(draft.value).toBe('hello world'));

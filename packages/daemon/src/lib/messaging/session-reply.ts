@@ -29,7 +29,7 @@ export function withReplyLine(
     origin?.kind === 'session' ? origin.sessionId : parseRemoteAddress(from) ? from : null;
   if (!replyTo) return message;
   if (format === 'mcp')
-    return `${message}\n\nReport milestones with ${sessionReplyCall(replyTo)}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`;
+    return `${message}\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall(replyTo)}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`;
   const argument = sender
     ? `${shellArgument(replyTo)} --from ${shellArgument(sender)}`
     : shellArgument(replyTo);
@@ -52,6 +52,14 @@ export function withOwnReplySender(message: string, sender: string): string {
   return argument.includes(' --from ')
     ? message
     : `${message.slice(0, end)} --from ${shellArgument(sender)}${CLI_SUFFIX}`;
+}
+
+export function withPlanCheckSender(message: string, sender: string): string {
+  return message.replace(
+    /^(From Bash use hyperneo send \S+) (--check pass\|fail --steps )/m,
+    (_command, target: string, check: string) =>
+      `${target} --from ${shellArgument(sender)} ${check}`
+  );
 }
 
 function shellArgument(value: string): string {

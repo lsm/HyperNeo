@@ -29,6 +29,62 @@ function baseInput(overrides: Partial<ContextBudgetInput> = {}) {
 }
 
 describe('decideContextBudgetCompaction', () => {
+  test('desktop workers get one notice starting at 70% regardless of compaction settings', () => {
+    const input = {
+      desktop: true,
+      configuredWindow: 200_000,
+      autoCompactPercent: 100,
+      cooldownActive: true,
+      compactingActive: true,
+    };
+    expect(
+      decideContextBudgetCompaction(baseInput({ ...input, totalUsed: 139_999 }))
+    ).toMatchObject({
+      action: 'none',
+    });
+    expect(
+      decideContextBudgetCompaction(baseInput({ ...input, totalUsed: 140_000 }))
+    ).toMatchObject({
+      action: 'notice',
+    });
+    expect(
+      decideContextBudgetCompaction(baseInput({ ...input, totalUsed: 140_001, noticed: true }))
+    ).toMatchObject({ action: 'none' });
+  });
+
+  test.each([
+    { used: 170_000, sdkAutoCompactThreshold: 195_000, autoCompactThreshold: 180_000 },
+    { used: 145_000, sdkAutoCompactThreshold: 165_000, autoCompactThreshold: 190_000 },
+    { used: 145_000, sdkAutoCompactThreshold: undefined, autoCompactThreshold: 165_000 },
+  ])('desktop tools are gated at the first limit: %j', ({ used, ...thresholds }) => {
+    const input = { ...thresholds, desktop: true, noticed: true, configuredWindow: 200_000 };
+    expect(
+      decideContextBudgetCompaction(baseInput({ ...input, totalUsed: used - 1 }))
+    ).toMatchObject({
+      action: 'none',
+    });
+    expect(decideContextBudgetCompaction(baseInput({ ...input, totalUsed: used }))).toMatchObject({
+      action: 'gate',
+    });
+    expect(
+      decideContextBudgetCompaction(baseInput({ ...input, totalUsed: used, gated: true }))
+    ).toMatchObject({ action: 'none' });
+  });
+
+  test('the fixed desktop reserve can gate an empty context before the notice', () => {
+    expect(
+      decideContextBudgetCompaction(
+        baseInput({
+          desktop: true,
+          noticed: false,
+          totalUsed: 0,
+          configuredWindow: 16_000,
+          autoCompactThreshold: 14_400,
+        })
+      )
+    ).toMatchObject({ action: 'gate' });
+  });
+
   test('no valid window short-circuits every downstream arm', () => {
     for (const configuredWindow of [undefined, 0, -1, Number.NaN]) {
       expect(

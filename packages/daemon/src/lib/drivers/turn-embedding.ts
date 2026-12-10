@@ -1,3 +1,4 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { AgentMemoryEmbedder } from '../../storage/repositories/agent-memory-repository.ts';
@@ -15,8 +16,8 @@ const TURN_BATCH = 32;
 const TURN_EMBED_INTERVAL_MS = 30_000;
 const TURN_EMBED_BUDGET_MS = 15_000;
 
-export function scheduleTurnEmbedding(queue: JobQueueRepository): void {
-  queue.enqueueUniquePending({
+export async function scheduleTurnEmbedding(queue: JobQueueRepository): Promise<void> {
+  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: WORK_TURN_EMBED,
     payload: { scope: 'turns' },
     matchPayload: { scope: 'turns' },

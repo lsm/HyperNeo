@@ -102,6 +102,10 @@ import mdevolutionEpisodeJudge from './evolution/episode-judge.md' with { type: 
 import mdprovidersCodexProbeInstructions from './providers/codex-probe-instructions.md' with {
   type: 'text',
 };
+import mdneoSystemAttentionClone from './neo/system/attention-clone.md' with { type: 'text' };
+import mdneoSystemAttentionCloneReturn from './neo/system/attention-clone-return.md' with {
+  type: 'text',
+};
 import mdsessionCloneBrief from './session/clone-brief.md' with { type: 'text' };
 import mdspaceScopeBriefing from './space/scope/briefing.md' with { type: 'text' };
 import mdspaceScopeRoleAgent from './space/scope/role-agent.md' with { type: 'text' };
@@ -176,19 +180,19 @@ import mddriversCodexWorker from './drivers/codex-worker.md' with { type: 'text'
 import mddriversClaudeDesktopPrepare from './drivers/claude-desktop-prepare.md' with {
   type: 'text',
 };
-import mddriversClaudeDesktopWakeBrief from './drivers/claude-desktop-wake-brief.md' with {
+import mddriversClaudeDesktopUnifiedHelperBrief from './drivers/claude-desktop-unified-helper-brief.md' with {
   type: 'text',
 };
 import mddriversClaudeDesktopWakeRequest from './drivers/claude-desktop-wake-request.md' with {
+  type: 'text',
+};
+import mddriversClaudeRcReadRequest from './drivers/claude-rc-read-request.md' with {
   type: 'text',
 };
 import mddriversClaudeRcToggleRequest from './drivers/claude-rc-toggle-request.md' with {
   type: 'text',
 };
 import mddriversClaudeRcActivate from './drivers/claude-rc-activate.md' with { type: 'text' };
-import mddriversClaudeDesktopHelperBrief from './drivers/claude-desktop-helper-brief.md' with {
-  type: 'text',
-};
 import mddriversClaudeDesktopHelperArchiveRequest from './drivers/claude-desktop-helper-archive-request.md' with {
   type: 'text',
 };
@@ -221,20 +225,23 @@ import mdToolSessionFollow from './neo/tools/neo.session.follow.md' with { type:
 import mdToolSessionMute from './neo/tools/neo.session.mute.md' with { type: 'text' };
 import mdToolSessionTrack from './neo/tools/neo.session.track.md' with { type: 'text' };
 import mdToolPackRead from './neo/tools/neo.pack.read.md' with { type: 'text' };
-import mdToolAskHistory from './neo/tools/neo.ask.history.md' with { type: 'text' };
+import mdToolMatterHistory from './neo/tools/neo.matter.history.md' with { type: 'text' };
 import mdToolSnapshot from './neo/tools/neo.snapshot.md' with { type: 'text' };
 import mdToolProjectSave from './neo/tools/neo.project.save.md' with { type: 'text' };
-import mdToolAskDoneTodos from './neo/tools/neo.ask.doneTodos.md' with { type: 'text' };
-import mdToolAskRead from './neo/tools/neo.ask.read.md' with { type: 'text' };
-import mdToolAskPropose from './neo/tools/neo.ask.propose.md' with { type: 'text' };
-import mdToolAskOutcome from './neo/tools/neo.ask.outcome.md' with { type: 'text' };
-import mdToolAskTopic from './neo/tools/neo.ask.topic.md' with { type: 'text' };
-import mdToolAskSettle from './neo/tools/neo.ask.settle.md' with { type: 'text' };
+import mdToolMatterDoneTodos from './neo/tools/neo.matter.doneTodos.md' with { type: 'text' };
+import mdToolMatterRead from './neo/tools/neo.matter.read.md' with { type: 'text' };
+import mdToolMatterPropose from './neo/tools/neo.matter.propose.md' with { type: 'text' };
+import mdToolMatterOutcome from './neo/tools/neo.matter.outcome.md' with { type: 'text' };
+import mdToolMatterTopic from './neo/tools/neo.matter.topic.md' with { type: 'text' };
+import mdToolMatterSettle from './neo/tools/neo.matter.settle.md' with { type: 'text' };
 import mdToolTopicMerge from './neo/tools/neo.topic.merge.md' with { type: 'text' };
 import mdToolConversationAsksRead from './neo/tools/neo.conversation.asks.read.md' with {
   type: 'text',
 };
 import mdToolConversationImageRead from './neo/tools/neo.conversation.image.read.md' with {
+  type: 'text',
+};
+import mdToolQuestionRecordReply from './neo/tools/neo.question.recordReply.md' with {
   type: 'text',
 };
 import mdToolQuestionAnswer from './neo/tools/neo.question.answer.md' with { type: 'text' };
@@ -250,6 +257,7 @@ import mdToolTodoDone from './neo/tools/neo.todo.done.md' with { type: 'text' };
 import mdToolTodoEdit from './neo/tools/neo.todo.edit.md' with { type: 'text' };
 import mdToolTodoHold from './neo/tools/neo.todo.hold.md' with { type: 'text' };
 import mdToolTodoWait from './neo/tools/neo.todo.wait.md' with { type: 'text' };
+import mdToolTodoAccounts from './neo/tools/neo.todo.accounts.md' with { type: 'text' };
 import mdToolTodoRead from './neo/tools/neo.todo.read.md' with { type: 'text' };
 import mdToolTodoRemove from './neo/tools/neo.todo.remove.md' with { type: 'text' };
 import mdToolTodoRetarget from './neo/tools/neo.todo.retarget.md' with { type: 'text' };
@@ -260,7 +268,7 @@ import mdToolPackPreferencesAsk from './neo/tools/pack.preferences.ask.md' with 
 import mdToolPackPreferencesGet from './neo/tools/pack.preferences.get.md' with { type: 'text' };
 import mdToolPackPreferencesList from './neo/tools/pack.preferences.list.md' with { type: 'text' };
 import mdToolPackPreferencesSet from './neo/tools/pack.preferences.set.md' with { type: 'text' };
-import mdToolAskSearch from './neo/tools/neo.ask.search.md' with { type: 'text' };
+import mdToolMatterSearch from './neo/tools/neo.matter.search.md' with { type: 'text' };
 import mdToolCodingAssign from './neo/tools/neo.coding.assign.md' with { type: 'text' };
 import mdToolCodingMergeHuman from './neo/tools/neo.coding.merge.human.md' with { type: 'text' };
 import mdToolCodingMergePrepare from './neo/tools/neo.coding.merge.prepare.md' with {
@@ -300,6 +308,7 @@ import mdToolVoiceTestSpeech from './neo/tools/voice.testSpeech.md' with { type:
 import mdToolVoiceApplyProviderPreset from './neo/tools/voice.applyProviderPreset.md' with {
   type: 'text',
 };
+import mdToolVoiceSetPart from './neo/tools/voice.setPart.md' with { type: 'text' };
 import mdToolVoiceTestConnection from './neo/tools/voice.testConnection.md' with { type: 'text' };
 import mdToolVoiceTestLive from './neo/tools/voice.testLive.md' with { type: 'text' };
 import { buildPromptRegistry, fillPrompt } from './loader.ts';
@@ -443,6 +452,8 @@ const registry: Record<string, string> = {
   'agents/default-instructions.md': mdagentsDefaultInstructions,
   'evolution/episode-judge.md': mdevolutionEpisodeJudge,
   'providers/codex-probe-instructions.md': mdprovidersCodexProbeInstructions,
+  'neo/system/attention-clone.md': mdneoSystemAttentionClone,
+  'neo/system/attention-clone-return.md': mdneoSystemAttentionCloneReturn,
   'session/clone-brief.md': mdsessionCloneBrief,
   'space/scope/briefing.md': mdspaceScopeBriefing,
   'space/scope/role-agent.md': mdspaceScopeRoleAgent,
@@ -487,11 +498,11 @@ const registry: Record<string, string> = {
   'drivers/claude-desktop-relay.md': mddriversClaudeDesktopRelay,
   'drivers/codex-worker.md': mddriversCodexWorker,
   'drivers/claude-desktop-prepare.md': mddriversClaudeDesktopPrepare,
-  'drivers/claude-desktop-wake-brief.md': mddriversClaudeDesktopWakeBrief,
+  'drivers/claude-desktop-unified-helper-brief.md': mddriversClaudeDesktopUnifiedHelperBrief,
   'drivers/claude-desktop-wake-request.md': mddriversClaudeDesktopWakeRequest,
+  'drivers/claude-rc-read-request.md': mddriversClaudeRcReadRequest,
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
   'drivers/claude-rc-activate.md': mddriversClaudeRcActivate,
-  'drivers/claude-desktop-helper-brief.md': mddriversClaudeDesktopHelperBrief,
   'drivers/claude-desktop-helper-archive-request.md': mddriversClaudeDesktopHelperArchiveRequest,
   'drivers/claude-desktop-helper-unarchive-request.md':
     mddriversClaudeDesktopHelperUnarchiveRequest,
@@ -594,6 +605,8 @@ export const {
   AGENT_DEFAULT_INSTRUCTIONS,
   EVOLUTION_EPISODE_JUDGE_PROMPT,
   CODEX_PROBE_INSTRUCTIONS,
+  NEO_ATTENTION_CLONE,
+  NEO_ATTENTION_CLONE_RETURN,
   SESSION_CLONE_BRIEF,
   SPACE_SCOPE_BRIEFING,
   SPACE_SCOPE_ROLE_AGENT,
@@ -637,11 +650,11 @@ export const {
   CLAUDE_DESKTOP_RELAY,
   CODEX_WORKER_INSTRUCTIONS,
   CLAUDE_DESKTOP_PREPARE,
-  CLAUDE_DESKTOP_WAKE_BRIEF,
+  CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
+  CLAUDE_RC_READ_REQUEST,
   CLAUDE_RC_TOGGLE_REQUEST,
   CLAUDE_RC_ACTIVATE,
-  CLAUDE_DESKTOP_HELPER_BRIEF,
   CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   MAILBOX_DELIVERY_FAILED,
@@ -726,18 +739,19 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.session.mute.md': mdToolSessionMute,
     'neo/tools/neo.session.track.md': mdToolSessionTrack,
     'neo/tools/neo.pack.read.md': mdToolPackRead,
-    'neo/tools/neo.ask.history.md': mdToolAskHistory,
+    'neo/tools/neo.matter.history.md': mdToolMatterHistory,
     'neo/tools/neo.snapshot.md': mdToolSnapshot,
     'neo/tools/neo.project.save.md': mdToolProjectSave,
-    'neo/tools/neo.ask.doneTodos.md': mdToolAskDoneTodos,
-    'neo/tools/neo.ask.read.md': mdToolAskRead,
-    'neo/tools/neo.ask.propose.md': mdToolAskPropose,
-    'neo/tools/neo.ask.outcome.md': mdToolAskOutcome,
-    'neo/tools/neo.ask.topic.md': mdToolAskTopic,
-    'neo/tools/neo.ask.settle.md': mdToolAskSettle,
+    'neo/tools/neo.matter.doneTodos.md': mdToolMatterDoneTodos,
+    'neo/tools/neo.matter.read.md': mdToolMatterRead,
+    'neo/tools/neo.matter.propose.md': mdToolMatterPropose,
+    'neo/tools/neo.matter.outcome.md': mdToolMatterOutcome,
+    'neo/tools/neo.matter.topic.md': mdToolMatterTopic,
+    'neo/tools/neo.matter.settle.md': mdToolMatterSettle,
     'neo/tools/neo.topic.merge.md': mdToolTopicMerge,
     'neo/tools/neo.conversation.asks.read.md': mdToolConversationAsksRead,
     'neo/tools/neo.conversation.image.read.md': mdToolConversationImageRead,
+    'neo/tools/neo.question.recordReply.md': mdToolQuestionRecordReply,
     'neo/tools/neo.question.answer.md': mdToolQuestionAnswer,
     'neo/tools/neo.question.ask.md': mdToolQuestionAsk,
     'neo/tools/neo.question.get.md': mdToolQuestionGet,
@@ -751,6 +765,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.todo.edit.md': mdToolTodoEdit,
     'neo/tools/neo.todo.hold.md': mdToolTodoHold,
     'neo/tools/neo.todo.wait.md': mdToolTodoWait,
+    'neo/tools/neo.todo.accounts.md': mdToolTodoAccounts,
     'neo/tools/neo.todo.read.md': mdToolTodoRead,
     'neo/tools/neo.todo.remove.md': mdToolTodoRemove,
     'neo/tools/neo.todo.retarget.md': mdToolTodoRetarget,
@@ -759,7 +774,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/pack.preferences.get.md': mdToolPackPreferencesGet,
     'neo/tools/pack.preferences.list.md': mdToolPackPreferencesList,
     'neo/tools/pack.preferences.set.md': mdToolPackPreferencesSet,
-    'neo/tools/neo.ask.search.md': mdToolAskSearch,
+    'neo/tools/neo.matter.search.md': mdToolMatterSearch,
     'neo/tools/neo.coding.assign.md': mdToolCodingAssign,
     'neo/tools/neo.coding.merge.human.md': mdToolCodingMergeHuman,
     'neo/tools/neo.coding.merge.prepare.md': mdToolCodingMergePrepare,
@@ -795,6 +810,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.speech.say.md': mdToolSpeechSay,
     'neo/tools/voice.testSpeech.md': mdToolVoiceTestSpeech,
     'neo/tools/voice.applyProviderPreset.md': mdToolVoiceApplyProviderPreset,
+    'neo/tools/voice.setPart.md': mdToolVoiceSetPart,
     'neo/tools/voice.testConnection.md': mdToolVoiceTestConnection,
     'neo/tools/voice.testLive.md': mdToolVoiceTestLive,
   })

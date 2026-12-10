@@ -6,10 +6,9 @@ import {
 } from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
-  dropWorkFeedSession,
+  dropWorkFeedPaths,
   purgeWorkFeedSessions,
   readWorkFeedOffsets,
-  rereadWorkFeedPaths,
   saveWorkFeedChunk,
 } from '../../../../src/storage/work-feed';
 
@@ -20,16 +19,12 @@ function setup() {
     message_type TEXT, title TEXT, body TEXT, timestamp INTEGER, UNIQUE (kind, source_id))`);
   createWorkFeedOffsetsTable(db);
   createFeedTurnIndex(db);
-  let reads = 0;
-  const prepare = db.prepare.bind(db);
-  db.prepare = ((sql: string) => {
-    if (/^\s*SELECT .* FROM work_feed_offsets/.test(sql)) reads++;
-    return prepare(sql);
-  }) as typeof db.prepare;
   const table = () =>
     new Map(
       (
-        prepare('SELECT path, offset, size, mtime FROM work_feed_offsets ORDER BY path').all() as {
+        db
+          .prepare('SELECT path, offset, size, mtime FROM work_feed_offsets ORDER BY path')
+          .all() as {
           path: string;
           offset: number;
           size: number;
@@ -37,7 +32,7 @@ function setup() {
         }[]
       ).map(({ path, ...offset }) => [path, offset])
     );
-  return { db, reads: () => reads, table };
+  return { db, table };
 }
 
 const turn = (id: string, session: string) => ({
@@ -50,46 +45,53 @@ const turn = (id: string, session: string) => ({
 });
 
 describe('readWorkFeedOffsets', () => {
-  test('reads the offsets table once, then answers repeated feed polls from memory', () => {
-    const { db, reads } = setup();
-    for (let i = 0; i < 35; i++) readWorkFeedOffsets(db);
-    expect(reads()).toBe(1);
+  test('reads only descendants of the selected root', async () => {
+    const { db } = setup();
+    const offset = { offset: 1, size: 1, mtime: 1 };
+    for (const path of ['/sessions/a/file', '/sessions/a-other/file', '/sessions/a0/file'])
+      await saveWorkFeedChunk(db, 'claude', 't', [], path, offset);
+    expect(await readWorkFeedOffsets(db, '/sessions/a')).toEqual(
+      new Map([['/sessions/a/file', offset]])
+    );
   });
 
   test('stays equal to the table after every writer, including drop and purge', async () => {
     const { db, table } = setup();
-    expect(readWorkFeedOffsets(db)).toEqual(table());
-    saveWorkFeedChunk(db, 'claude', 't', [turn('a', 's1')], '/a.jsonl', {
+    expect(await readWorkFeedOffsets(db)).toEqual(table());
+    await saveWorkFeedChunk(db, 'claude', 't', [turn('a', 's1')], '/a.jsonl', {
       offset: 10,
       size: 10,
       mtime: 1,
     });
-    saveWorkFeedChunk(db, 'claude', 't', [turn('b', 's2')], '/b.jsonl', {
+    await saveWorkFeedChunk(db, 'claude', 't', [turn('b', 's2')], '/b.jsonl', {
       offset: 5,
       size: 9,
       mtime: 2,
     });
-    expect(readWorkFeedOffsets(db)).toEqual(table());
-    saveWorkFeedChunk(db, 'claude', 't', [], '/a.jsonl', { offset: 20, size: 20, mtime: 3 });
-    expect(readWorkFeedOffsets(db)).toEqual(table());
-    rereadWorkFeedPaths(db, ['/b.jsonl', '/missing.jsonl']);
-    expect(readWorkFeedOffsets(db)).toEqual(table());
-    await dropWorkFeedSession(db, 'claude', 's1', '/a.jsonl');
-    expect(readWorkFeedOffsets(db)).toEqual(table());
+    expect(await readWorkFeedOffsets(db)).toEqual(table());
+    await saveWorkFeedChunk(db, 'claude', 't', [], '/a.jsonl', { offset: 20, size: 20, mtime: 3 });
+    expect(await readWorkFeedOffsets(db)).toEqual(table());
+    await dropWorkFeedPaths(db, 'claude', ['/a.jsonl'], ['s1'], ['/b.jsonl', '/missing.jsonl']);
+    expect(table().get('/b.jsonl')).toEqual({ offset: 0, size: -1, mtime: 2 });
+    expect(await readWorkFeedOffsets(db)).toEqual(table());
     await purgeWorkFeedSessions(new DbGateway(':memory:', db), 'claude', ['s2']);
-    expect(readWorkFeedOffsets(db)).toEqual(table());
+    expect(await readWorkFeedOffsets(db)).toEqual(table());
     expect([...table().keys()]).toEqual(['/b.jsonl']);
   });
 
-  test('hands out a snapshot of frozen offsets, unchanged by later writes and impossible to mutate', () => {
+  test('hands out a snapshot of frozen offsets, unchanged by later writes and impossible to mutate', async () => {
     const { db } = setup();
-    saveWorkFeedChunk(db, 'codex', 't', [], '/a.jsonl', { offset: 1, size: 1, mtime: 1 });
-    const snapshot = readWorkFeedOffsets(db);
-    saveWorkFeedChunk(db, 'codex', 't', [], '/a.jsonl', { offset: 2, size: 2, mtime: 2 });
+    await saveWorkFeedChunk(db, 'codex', 't', [], '/a.jsonl', { offset: 1, size: 1, mtime: 1 });
+    const snapshot = await readWorkFeedOffsets(db);
+    await saveWorkFeedChunk(db, 'codex', 't', [], '/a.jsonl', { offset: 2, size: 2, mtime: 2 });
     expect(snapshot.get('/a.jsonl')).toEqual({ offset: 1, size: 1, mtime: 1 });
     expect(() => {
       (snapshot.get('/a.jsonl') as { offset: number }).offset = 99;
     }).toThrow();
-    expect(readWorkFeedOffsets(db).get('/a.jsonl')).toEqual({ offset: 2, size: 2, mtime: 2 });
+    expect((await readWorkFeedOffsets(db)).get('/a.jsonl')).toEqual({
+      offset: 2,
+      size: 2,
+      mtime: 2,
+    });
   });
 });

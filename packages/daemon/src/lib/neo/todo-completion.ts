@@ -1,4 +1,5 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { Logger } from '../logger.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
 
@@ -21,7 +22,8 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
   result: NeoTodoCheckResult | null
 ): Gate<T> {
   if (plan.patch?.state !== 'done') return { value: plan };
-  if (result?.done) return { value: { ...plan, patch: { ...plan.patch, reason: null } } };
+  if (result?.done && !result.failed)
+    return { value: { ...plan, patch: { ...plan.patch, reason: null } } };
   const check = plan.todo.check;
   return {
     value: {
@@ -38,4 +40,38 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
       },
     },
   };
+}
+
+const log = new Logger('neo-todo-completion');
+
+export const NEO_TODO_CHECK_ALREADY_MET =
+  'check_already_met: this check already passes, so the todo would close without its work. Name the outcome this work produces, such as the pull request it will open, not one that is already done.';
+
+export async function readNeoTodoDraftCheck(
+  packs: readonly NeoPack[],
+  draft: Pick<NeoTodo, 'check' | 'askId'> & { id?: string }
+): Promise<NeoTodoCheckResult | null> {
+  const rule = draft.check ? packs.find((pack) => pack.id === draft.check?.pack)?.todos : null;
+  if (!rule) return null;
+  const probe = { id: crypto.randomUUID(), ...draft } as NeoTodo;
+  return Promise.resolve()
+    .then(() => rule.check(probe, { readOnly: true }))
+    .catch((error) => {
+      log.warn(
+        'Draft check read failed; check_already_met not applied',
+        { pack: draft.check?.pack, kind: draft.check?.kind },
+        error
+      );
+      return null;
+    });
+}
+
+export function requireNeoTodoCheckUnmet<T>(
+  draft: T,
+  held: NeoTodoCheckResult | null,
+  startedAt: number | null = null
+): Gate<T> {
+  return startedAt === null && held?.done && !held.failed
+    ? { reason: { ok: false, reason: NEO_TODO_CHECK_ALREADY_MET } }
+    : { value: draft };
 }

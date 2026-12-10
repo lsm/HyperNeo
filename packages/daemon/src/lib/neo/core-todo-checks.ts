@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
-import type { NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -14,6 +14,7 @@ import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
 import { neoTodoWaitsOn } from './todo-dependencies.ts';
 import type {
   NeoPack,
+  NeoTodoCheckPeer,
   NeoTodoCheckResult,
   NeoTodoJudgement,
   NeoTodoWaitResult,
@@ -41,6 +42,23 @@ const TodoDone = z.object({
   kind: z.literal('todo_done'),
   params: z.strictObject({ todoId: Text }),
 });
+const CardAnswered = z.object({
+  pack: z.literal('core'),
+  kind: z.literal('card_answered'),
+  params: z.strictObject({ questionId: Text }),
+});
+type WaitCard = Pick<NeoQuestion, 'askId' | 'state'> | null;
+
+export function neoCardWaitResult(card: WaitCard, askId: string | undefined, id: string) {
+  const url = `card ${id}`;
+  if (!card || card.askId !== askId)
+    return { url, merged: false as const, reason: 'is not a card of this matter' };
+  if (card.state === 'answered') return { url, merged: true as const, event: 'was answered' };
+  return card.state === 'open'
+    ? ('pending' as const)
+    : { url, merged: false as const, reason: 'was withdrawn without an answer' };
+}
+
 export type NeoLinkExists = (url: string) => Promise<boolean | null>;
 const unmet: NeoTodoCheckResult = { done: false, evidence: null };
 
@@ -79,7 +97,7 @@ const admit = (superpipe({})('neo.todo.core-admission') as PipelineAPI)
     'result:refusal'
   )
   .pipe(
-    (check: CoreCheck, draft: CheckDraft, peers: readonly NeoTodo[]) => {
+    (check: CoreCheck, draft: CheckDraft, peers: readonly NeoTodoCheckPeer[]) => {
       const artifact =
         check.kind === 'evidence' && 'artifact' in check.params ? check.params.artifact : null;
       return {
@@ -99,7 +117,10 @@ const admit = (superpipe({})('neo.todo.core-admission') as PipelineAPI)
     ['refusal', 'draft', 'peers'],
     'refusal'
   )
-  .end('refusal') as (draft: CheckDraft, peers: readonly NeoTodo[]) => { refusal: string | null };
+  .end('refusal') as (
+  draft: CheckDraft,
+  peers: readonly NeoTodoCheckPeer[]
+) => { refusal: string | null };
 
 const isEvidence = (check: NeoTodoCheck | null | undefined): check is NeoTodoCheck =>
   check?.pack === 'core' && check.kind === 'evidence';
@@ -130,7 +151,8 @@ export function neoLinkExists(packs: () => readonly NeoPack[]): NeoLinkExists {
 
 export const coreTodoPolicy = {
   doneWhen,
-  refuse: (draft: CheckDraft, peers: readonly NeoTodo[] = []) => admit(draft, peers).refusal,
+  refuse: (draft: CheckDraft, peers: readonly NeoTodoCheckPeer[] = []) =>
+    admit(draft, peers).refusal,
 };
 
 export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): NeoPack {
@@ -227,11 +249,19 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
     todos: {
       wait: {
         accepts: (condition, waiter) => {
+          if (CardAnswered.safeParse(condition).success) return true;
           const parsed = TodoDone.safeParse(condition);
           const todo = parsed.success ? store.getTodo(parsed.data.params.todoId) : null;
           return !!todo && todo.state !== 'removed' && !reaches(todo.id, waiter);
         },
         read: async (condition, waiter): Promise<NeoTodoWaitResult | null> => {
+          const card = CardAnswered.safeParse(condition);
+          if (card.success)
+            return neoCardWaitResult(
+              store.getQuestion(card.data.params.questionId),
+              store.getTodo(waiter)?.askId,
+              card.data.params.questionId
+            );
           const parsed = TodoDone.safeParse(condition);
           if (!parsed.success) return null;
           const id = parsed.data.params.todoId;
@@ -241,7 +271,7 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
             return { url: `todo ${id}`, merged: false, reason: 'was removed' };
           return reaches(id, waiter)
             ? { url: `todo ${id}`, merged: false, reason: 'waits for this todo in turn' }
-            : null;
+            : 'pending';
         },
       },
       schema: () => {},

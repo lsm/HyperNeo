@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -47,7 +48,7 @@ async function rpc(name: string, input: unknown) {
           type: 'REQ',
           sessionId: 'global',
           method: 'operation.invoke',
-          data: { name, input },
+          data: { name, input: withTodoOperationWork(name, input) },
           timestamp: new Date().toISOString(),
           version: '1.0.0',
         })
@@ -74,7 +75,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Check outcomes',
     sourcePlan: null,

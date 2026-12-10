@@ -15,7 +15,12 @@ import { emitStructuredLogEvent } from '../logger.ts';
 import { projectAdmissionMessage, type SessionMailboxEntry } from './admission-plan.ts';
 import { parseAddress, renderAddress } from './address.ts';
 import { handoffPromptToMailbox } from './handoff.ts';
-import { mailboxMessageIsSynthetic, type MailboxEntry, parseMailboxEntry } from './entry.ts';
+import {
+  MAILBOX_FAILURE_ATTENTION,
+  mailboxMessageIsSynthetic,
+  type MailboxEntry,
+  parseMailboxEntry,
+} from './entry.ts';
 
 export interface MailboxFailureDeps {
   sdkMessageRepo: SDKMessageRepository;
@@ -237,7 +242,7 @@ export function renderMailboxFailureNotice(notice: MailboxFailureNotice): string
   });
 }
 
-export function createMailboxSenderNotifier(jobQueue: JobQueueRepository, wakeNeo = false) {
+export function createMailboxSenderNotifier(jobQueue: JobQueueRepository) {
   return (senderSessionId: string, notice: MailboxFailureNotice) =>
     handoffPromptToMailbox({
       to: renderAddress({ kind: 'session', sessionId: senderSessionId }),
@@ -246,7 +251,7 @@ export function createMailboxSenderNotifier(jobQueue: JobQueueRepository, wakeNe
         message: { content: renderMailboxFailureNotice(notice) },
         parent_tool_use_id: null,
         inputKind: 'system',
-        ...(wakeNeo ? { workerReportKind: 'blocked' as const } : {}),
+        neoAttentionKind: MAILBOX_FAILURE_ATTENTION,
       },
       origin: 'system',
       jobQueue,
@@ -280,7 +285,7 @@ export async function notifyFailedMailboxDelivery(
     target?.sessionId === delivery.sessionId &&
     target.messageUuid === delivery.messageUuid
   ) {
-    const report = await createMailboxSenderNotifier(jobQueue, true)(sender, {
+    const report = await createMailboxSenderNotifier(jobQueue)(sender, {
       messageUuid: target.messageUuid,
       targetSessionId: target.sessionId,
       reason,

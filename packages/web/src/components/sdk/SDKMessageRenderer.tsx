@@ -1,4 +1,9 @@
-import type { OxapInitDetails } from '@hyperneo/shared/types/oxap-harnesses';
+import type { OxapInitDetails, OxapPartialCatalog } from '@hyperneo/shared/types/oxap-harnesses';
+import type {
+  SessionToolChoiceKey,
+  SessionToolSelection,
+} from '@hyperneo/shared/types/session-tool-choice';
+import { OxapToolChoice } from '../SessionToolChoices.tsx';
 import type { ChatErrorRowAction } from '../ChatErrorRow.tsx';
 import { ChevronRightGlyph } from '../icons/common-glyphs.tsx';
 import type { JSX } from 'preact';
@@ -83,6 +88,8 @@ interface Props {
   stopped?: StoppedEpisode;
   errorActions?: ChatErrorRowAction[];
   disableDeliveryRetry?: boolean;
+  editableOxap?: boolean;
+  toolSelection?: SessionToolSelection;
 }
 
 function ReplacementStatusFrame({
@@ -154,9 +161,33 @@ function isToolResultUserMessage(message: SDKMessage): boolean {
   );
 }
 
-function SystemInitPill({ message }: { message: SystemInitMessage }) {
+function PartialCatalogNote({ partial }: { partial?: OxapPartialCatalog }) {
+  if (!partial) return null;
+  return <div>{['Partial list', partial.reason].filter(Boolean).join(': ')}</div>;
+}
+
+function SystemInitPill({
+  message,
+  sessionId,
+  selection,
+}: {
+  message: SystemInitMessage;
+  sessionId?: string;
+  selection?: SessionToolSelection;
+}) {
   const [expanded, setExpanded] = useState(false);
   const oxap = (message as { oxap?: OxapInitDetails }).oxap;
+  const choice = (key: SessionToolChoiceKey, label: string) => {
+    const entries = key.startsWith('mcp:')
+      ? oxap?.choices?.tool?.entries
+      : oxap?.choices?.skill?.entries;
+    return (
+      sessionId &&
+      entries?.some((entry) => entry.key === key) && (
+        <OxapToolChoice sessionId={sessionId} selection={selection} choiceKey={key} label={label} />
+      )
+    );
+  };
 
   return (
     <div class="py-1 px-2">
@@ -207,23 +238,39 @@ function SystemInitPill({ message }: { message: SystemInitMessage }) {
           {message.mcp_servers && message.mcp_servers.length > 0 && (
             <div>
               <span class="font-semibold text-fg-muted">MCP Servers: </span>
-              {message.mcp_servers.map((server: { name: string; status: string }) => (
-                <span key={server.name} class="font-mono">
+              {message.mcp_servers.map((server: { id?: string; name: string; status: string }) => (
+                <span key={server.id ?? server.name} class="font-mono">
                   {server.name}
                   {server.status && (
                     <span class={server.status === 'connected' ? 'text-success' : ''}>
                       ({server.status})
                     </span>
                   )}{' '}
+                  {server.id && choice(`mcp:${server.id}`, server.name)}
                 </span>
               ))}
             </div>
           )}
 
-          {message.tools && message.tools.length > 0 && (
+          {message.tools && (oxap || message.tools.length > 0) && (
             <div>
               <span class="font-semibold text-fg-muted">Tools ({message.tools.length}): </span>
               <span class="font-mono">{message.tools.join(', ')}</span>
+              <PartialCatalogNote partial={oxap?.toolsPartial} />
+            </div>
+          )}
+
+          {oxap?.skills && (
+            <div>
+              <span class="font-semibold text-fg-muted">Skills ({oxap.skills.length}): </span>
+              <PartialCatalogNote partial={oxap.skillsPartial} />
+              {oxap.skills.map(({ name, description, enabled }) => (
+                <div key={name}>
+                  <span class="font-mono">{name}</span> ({enabled ? 'Enabled' : 'Disabled'})
+                  {enabled && choice(`skill:${name}`, name)}
+                  {description && <div>{description}</div>}
+                </div>
+              ))}
             </div>
           )}
 
@@ -267,6 +314,8 @@ function SDKMessageRendererImpl({
   stopped,
   errorActions,
   disableDeliveryRetry,
+  editableOxap,
+  toolSelection,
 }: Props) {
   const minimal = useChatDisplayMode() === 'minimal';
   if (isHyperNeoActionMessage(message)) {
@@ -287,7 +336,13 @@ function SDKMessageRendererImpl({
 
   if (isSDKSystemInit(sdkMessage)) {
     if (taskContext || 'oxap' in sdkMessage) {
-      return <SystemInitPill message={sdkMessage as SystemInitMessage} />;
+      return (
+        <SystemInitPill
+          message={sdkMessage as SystemInitMessage}
+          sessionId={editableOxap ? sessionId : undefined}
+          selection={toolSelection}
+        />
+      );
     }
     return null;
   }
@@ -452,7 +507,9 @@ function areMessageRendererPropsEqual(prev: Props, next: Props): boolean {
     prev.isLiveTail === next.isLiveTail &&
     prev.stopped === next.stopped &&
     prev.errorActions === next.errorActions &&
-    prev.disableDeliveryRetry === next.disableDeliveryRetry
+    prev.disableDeliveryRetry === next.disableDeliveryRetry &&
+    prev.editableOxap === next.editableOxap &&
+    prev.toolSelection === next.toolSelection
   );
 }
 

@@ -1,3 +1,4 @@
+import { runMigration360 } from '../../../../src/storage/schema/m360-workspace-projects';
 import { MessageQueue } from '../../../../src/lib/agent/message-queue';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
@@ -337,7 +338,8 @@ describe('hyperneo adapter send and status', () => {
   });
 
   test('prefix discovery finds older sessions before history limits', async () => {
-    db.exec('CREATE TABLE workspace_history (path TEXT, last_used_at INTEGER)');
+    db.exec('CREATE TABLE workspace_history (path TEXT PRIMARY KEY, last_used_at INTEGER)');
+    runMigration360(db);
     const insert = db.prepare(
       "INSERT INTO sessions (id,title,workspace_path,status,last_active_at,type) VALUES (?, 'Synthetic', '/focus/dolmen', 'archived', ?, 'worker')"
     );
@@ -404,7 +406,7 @@ describe('hyperneo adapter send and status', () => {
       expect(handed).toEqual([
         {
           sessionId: id,
-          message: `after this turn\n\nReport milestones with ${sessionReplyCall('sender')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+          message: `after this turn\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('sender')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
           from: 'session:sender',
           messageUuid: expect.any(String),
           deliveryMode: 'defer',
@@ -843,7 +845,7 @@ describe('hyperneo adapter send and status', () => {
       caller: { source: 'rpc' },
     });
     expect(handed[0].message).toBe(
-      `go on\n\nReport milestones with ${sessionReplyCall('daemon:imac::session:neo-root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`
+      `go on\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('daemon:imac::session:neo-root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`
     );
   });
 
@@ -853,13 +855,13 @@ describe('hyperneo adapter send and status', () => {
     expect(handed).toEqual([
       {
         sessionId: 'idle',
-        message: `go on\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+        message: `go on\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
         from: 'session:neo:root',
         messageUuid: expect.any(String),
       },
       {
         sessionId: 'busy',
-        message: `next\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+        message: `next\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
         from: 'session:neo:root',
         messageUuid: expect.any(String),
       },
@@ -883,7 +885,7 @@ describe('hyperneo adapter send and status', () => {
     expect(handed).toEqual([
       {
         sessionId: 'busy',
-        message: `also check the parser\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+        message: `also check the parser\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
         from: 'session:neo:root',
         messageUuid: expect.any(String),
       },
@@ -1001,7 +1003,7 @@ describe('hyperneo adapter start and stop', () => {
     });
     expect(events).toEqual(['create /focus/repo', 'worktree new', 'announce new']);
     expect(handed).toEqual([
-      `new: make it larger\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+      `new: make it larger\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
     ]);
     expect(result).toMatchObject({
       value: { receipt: { executionId: 'new', inputId: uuids[0] } },
@@ -1016,7 +1018,7 @@ describe('hyperneo adapter start and stop', () => {
     expect(events[0]).toBe('create /focus/notes on glm-5.3');
     expect(result).toMatchObject({ ok: true, value: { model: 'glm-5.3' } });
     expect(handed).toEqual([
-      `new: write it\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+      `new: write it\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
     ]);
   });
 
@@ -1061,9 +1063,8 @@ describe('hyperneo adapter start and stop', () => {
 
   test.each([
     [' high ', 'high'],
-    ['extra  high', 'extra high'],
-    [' THINK24K ', 'high'],
-  ])('normalizes effort %s before applying it', async (effort, confirmed) => {
+    [' XHIGH ', 'xhigh'],
+  ])('reports canonical effort for %s after the worker confirms it', async (effort, confirmed) => {
     const result = await adapter({ effort: () => confirmed }).start!(
       { place: place('/focus/notes'), title: 'task', message: 'write it', effort },
       from
@@ -1081,22 +1082,24 @@ describe('hyperneo adapter start and stop', () => {
     expect(handed).toEqual([]);
   });
 
-  test.each([{ model: 'unavailable' }, { effort: 'unknown' }])(
-    'refuses unsupported configuration before creating a session: %j',
-    async (configuration) => {
-      expect(
-        await adapter().start!(
-          { place: place('/focus/notes'), title: 'essay', message: 'write it', ...configuration },
-          from
-        )
-      ).toMatchObject({
-        ok: false,
-        reason: 'model' in configuration ? 'unsupported_model' : 'unsupported_effort',
-      });
-      expect(events).toEqual([]);
-      expect(handed).toEqual([]);
-    }
-  );
+  test.each([
+    { model: 'unavailable' },
+    { effort: 'unknown' },
+    { effort: 'extra  high' },
+    { effort: ' THINK24K ' },
+  ])('refuses unsupported configuration before creating a session: %j', async (configuration) => {
+    expect(
+      await adapter().start!(
+        { place: place('/focus/notes'), title: 'essay', message: 'write it', ...configuration },
+        from
+      )
+    ).toMatchObject({
+      ok: false,
+      reason: 'model' in configuration ? 'unsupported_model' : 'unsupported_effort',
+    });
+    expect(events).toEqual([]);
+    expect(handed).toEqual([]);
+  });
 
   test.each(['gpt-6-luna', null])(
     'keeps the first message unsent for observed model %s',

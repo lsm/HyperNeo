@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from '../types.ts';
+import type { Thinking } from '../thinking.ts';
 import type { SettingSource } from './settings.ts';
 import type { AgentModelPoolEntry, SpaceAgentAutonomyLevel } from './space.ts';
 
@@ -19,7 +19,7 @@ export interface SpaceAgent {
   model: string | null;
   provider: string | null;
   modelPool: AgentModelPoolEntry[] | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   settingSources: SettingSource[] | null;
   tools: string[] | null;
   createdAt: number;
@@ -39,7 +39,7 @@ export interface CreateSpaceAgentParams {
   model?: string | null;
   provider?: string | null;
   modelPool?: AgentModelPoolEntry[] | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   settingSources?: SettingSource[] | null;
   tools?: string[] | null;
 }
@@ -55,7 +55,7 @@ export interface UpdateSpaceAgentParams {
   model?: string | null;
   provider?: string | null;
   modelPool?: AgentModelPoolEntry[] | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   settingSources?: SettingSource[] | null;
   tools?: string[] | null;
 }

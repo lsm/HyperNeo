@@ -76,8 +76,8 @@ const requests=()=>readFileSync(join(run,'evidence/requests.jsonl'),'utf8').trim
 const count=(phase:string)=>requests().filter(r=>r.phase===phase&&r.family==='ancestry').length;
 async function seed(){
  const db=app!.db.getDatabase(),at=Date.now();
- db.prepare('INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,?,?)').run('synthetic-ask','synthetic-session','Synthetic ancestry','Synthetic',at,at);
- db.prepare('INSERT INTO neo_todos(id,ask_id,position,title,done_when,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('synthetic-todo','synthetic-ask',0,'Synthetic ancestry','Synthetic containment',at,at);
+ db.prepare('INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,?,?)').run('synthetic-ask','synthetic-session','Synthetic ancestry','Synthetic',at,at);
+ db.prepare('INSERT INTO neo_todos(id,matter_id,position,title,done_when,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run('synthetic-todo','synthetic-ask',0,'Synthetic ancestry','Synthetic containment',at,at);
  const merge=new CodingMergeFactsRepository(db),delivery=new CodingDeliveryFactsRepository(db);
  for(const number of [7,8,9,10,11]){
   assert((await merge.observeCurrent(repo,number,{value:{state:'MERGED',mergeCommit:base(number)},source:'synthetic'},at,0)).accepted);

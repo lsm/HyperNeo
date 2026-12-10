@@ -1,0 +1,227 @@
+import { describe, expect, test } from 'bun:test';
+import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { CodingDaemonMergeFacts } from '../../../../src/lib/neo/packs/coding/daemon-merge-gates.ts';
+import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
+import {
+  CODING_MERGE_SIGNOFF,
+  codingMergeNeedsOnlySignoff,
+  codingMergeSigned,
+  codingMergeSignoffCard,
+  codingMergeSignoffHeldBack,
+  codingMergeSignoffWaiting,
+  planCodingMergeSignoff,
+} from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
+
+const head = 'a'.repeat(40);
+const url = 'https://github.com/o/r/pull/7';
+const facts: Extract<CodingDaemonMergeFacts, { ok: true }> = {
+  ok: true,
+  head,
+  state: 'OPEN',
+  draft: false,
+  mergeable: 'MERGEABLE',
+  passingCommitStatus: true,
+  requiredCi: { count: 1, head, green: true },
+  threads: { head, unresolved: 0 },
+  reviews: [{ login: 'bot', head, state: 'APPROVED' }],
+  files: ['src/app.ts'],
+  labels: ['human-merge'],
+};
+const policy = {
+  mergeBy: 'daemon',
+  mergePolicy: 'review_bot',
+  reviewBot: 'bot',
+  humanSignoff: ['label:human-merge'],
+} as const;
+
+describe('the coding merge sign-off card', () => {
+  test('opens only when human sign-off is the one gate left', () => {
+    expect(codingMergeNeedsOnlySignoff(facts, policy)).toBe(true);
+    expect(codingMergeNeedsOnlySignoff({ ...facts, labels: [] }, policy)).toBe(false);
+    expect(
+      codingMergeNeedsOnlySignoff(
+        { ...facts, requiredCi: { count: 1, head, green: false } },
+        policy
+      )
+    ).toBe(false);
+    expect(codingMergeNeedsOnlySignoff(facts, { ...policy, mergePolicy: 'human' })).toBe(false);
+    expect(codingMergeNeedsOnlySignoff({ ...facts, planConsent: false }, policy)).toBe(false);
+  });
+
+  test('is a one-button card bound to the pull request head', () => {
+    const card = codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy);
+    expect(card).toMatchObject({
+      kind: 'choice',
+      options: ['Merge'],
+      cause: CODING_MERGE_SIGNOFF,
+      todoId: 't1',
+      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } },
+    });
+    expect(card.text).toContain('Review approved');
+    expect(
+      codingMergeSignoffCard(url, facts, { todoId: 't1' }, { mergePolicy: 'ci_only' }).text
+    ).not.toContain('Review');
+  });
+
+  test('counts as signed only when the human pressed Merge', () => {
+    const card = {
+      cause: CODING_MERGE_SIGNOFF,
+      state: 'answered',
+      answeredBy: 'button',
+      answer: 'Merge',
+    } as const;
+    expect(codingMergeSigned(card)).toBe(true);
+    expect(codingMergeSigned({ ...card, answeredBy: 'chat' })).toBe(false);
+    expect(codingMergeSigned({ ...card, state: 'retired' })).toBe(false);
+    expect(codingMergeSigned(null)).toBe(false);
+  });
+
+  test('a card that is neither open nor signed no longer holds the merge silently', () => {
+    const card = { cause: CODING_MERGE_SIGNOFF, answer: null, answeredBy: null } as const;
+    expect(codingMergeSignoffWaiting({ ...card, state: 'open' })).toBe(true);
+    expect(
+      codingMergeSignoffWaiting({
+        ...card,
+        state: 'answered',
+        answeredBy: 'button',
+        answer: 'Merge',
+      })
+    ).toBe(true);
+    expect(
+      codingMergeSignoffWaiting({ ...card, state: 'answered', answeredBy: 'chat', answer: 'ok' })
+    ).toBe(false);
+    expect(codingMergeSignoffWaiting({ ...card, state: 'retired' })).toBe(false);
+  });
+
+  const tracking = (signoffCard: boolean, current = head) => ({
+    mergeCardReceipts: () => [{ askId: 'a1', todoId: 't1' }],
+    hasMergeCardTracking: () => true,
+    hasMergeSignoffCard: () => signoffCard,
+    stageFacts: { readHead: () => ({ head: current }) },
+  });
+
+  test("refuses Neo's own approval card when the daemon already opened one", () => {
+    const request = {
+      kind: 'open',
+      proposal: {
+        kind: 'choice',
+        buttonOnly: true,
+        intent: { pack: 'coding', kind: 'merge_approval' },
+        retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } },
+      },
+    } as const;
+    const policyFor = (open: boolean) =>
+      codingMergeCardPolicy(
+        tracking(open) as unknown as Parameters<typeof codingMergeCardPolicy>[0],
+        request
+      );
+    expect(policyFor(true)).toMatchObject({
+      kind: 'reject',
+      reason: expect.stringContaining('merge_signoff_is_daemon_owned'),
+    });
+    expect(policyFor(false)).toEqual({ kind: 'scope', askId: 'a1', todoId: 't1' });
+  });
+
+  test('Neo may withdraw the sign-off card but not a plan sign-off', () => {
+    const question = {
+      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+    } as unknown as NeoQuestion;
+    const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
+    expect(codingMergeCardPolicy(track, { kind: 'withdraw', question })).toEqual({
+      kind: 'withdraw',
+    });
+    expect(
+      codingMergeCardPolicy(track, {
+        kind: 'withdraw',
+        question: { ...question, cause: 'plan-signoff' },
+      })
+    ).toBeNull();
+    expect(codingMergeCardPolicy(track, { kind: 'discard', question })).toBeNull();
+  });
+
+  test('holds the card back while the step waits or already asks about the pull request', () => {
+    type Step = Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'wait'>;
+    const doing = { id: 't1', state: 'doing' } as Step;
+    type Card = Pick<NeoQuestion, 'cause' | 'state' | 'todoId' | 'todos' | 'retireWhen'>;
+    const card = { state: 'open', todos: [] as string[] } as Card;
+    expect(codingMergeSignoffHeldBack(url, [doing], [])).toBe(false);
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [{ ...doing, state: 'blocked', blockedBy: 'waiting' } as Step],
+        []
+      )
+    ).toBe(true);
+    expect(codingMergeSignoffHeldBack(url, [{ ...doing, wait: { since: 1 } } as Step], [])).toBe(
+      true
+    );
+    expect(codingMergeSignoffHeldBack(url, [doing], [{ ...card, todoId: 't1' } as Card])).toBe(
+      true
+    );
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [
+          {
+            ...card,
+            retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+          } as Card,
+        ]
+      )
+    ).toBe(true);
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [{ ...card, state: 'answered', todoId: 't1' } as Card]
+      )
+    ).toBe(false);
+    const previous = codingMergeSignoffCard(
+      url,
+      { ...facts, head: 'b'.repeat(40) },
+      { todoId: 't1' },
+      policy
+    );
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [{ ...previous, state: 'open', todoId: 't1', todos: [] } as Card]
+      )
+    ).toBe(false);
+  });
+
+  test('a withdrawn card holds the merge and is never opened again for that head', () => {
+    const card = codingMergeSignoffCard(url, facts, { todoId: 'todo' }, policy);
+    const existing = { ...card, state: 'retired' as const, answeredBy: null, answer: null };
+    let asked = false;
+    const heldBack = () => {
+      asked = true;
+      return false;
+    };
+    expect(planCodingMergeSignoff(existing, heldBack)).toBe('held');
+    expect(planCodingMergeSignoff({ ...existing, state: 'open' }, heldBack)).toBe('waiting');
+    expect(asked).toBe(false);
+    expect(planCodingMergeSignoff(null, heldBack)).toBe('open');
+    expect(planCodingMergeSignoff(null, () => true)).toBe('held');
+  });
+
+  test('a new head retires the card', () => {
+    const question = {
+      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+    } as unknown as NeoQuestion;
+    expect(
+      codingMergeCardPolicy(
+        tracking(true, 'b'.repeat(40)) as unknown as Parameters<typeof codingMergeCardPolicy>[0],
+        { kind: 'sweep', question }
+      )
+    ).toMatchObject({ kind: 'reject', retire: true });
+  });
+});

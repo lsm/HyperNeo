@@ -2,8 +2,8 @@ import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts'
 import { createTables, runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 
 export const todoQueries = {
-  list: `SELECT id, ask_id, position, title, done_when FROM neo_todos
-    WHERE ask_id = ? ORDER BY position, created_at`,
+  list: `SELECT id, matter_id, position, title, done_when FROM neo_todos
+    WHERE matter_id = ? ORDER BY position, created_at`,
   recovery: `SELECT s.todo_id FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
     WHERE s.ref IS NULL AND t.state = 'doing'`,
   live: `UPDATE neo_todo_sessions SET live_status = ?1, link = COALESCE(?2, link), remote_link = ?4
@@ -15,10 +15,10 @@ export function syntheticTodoDb() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
-  const ask = db.prepare(`INSERT INTO neo_asks
+  const ask = db.prepare(`INSERT INTO neo_matters
     (id, session_id, title, request, created_at, updated_at) VALUES (?, 'neo', 'Synthetic ask', '', 1, 1)`);
   const todo = db.prepare(`INSERT INTO neo_todos
-    (id, ask_id, position, title, done_when, state, started_at, created_at, updated_at)
+    (id, matter_id, position, title, done_when, state, started_at, created_at, updated_at)
     VALUES (?, ?, ?, 'Synthetic todo', 'Synthetic completion', ?, ?, 1, 1)`);
   const session = db.prepare(`INSERT INTO neo_todo_sessions
     (todo_id, target, ref, started_at) VALUES (?, '{}', ?, ?)`);

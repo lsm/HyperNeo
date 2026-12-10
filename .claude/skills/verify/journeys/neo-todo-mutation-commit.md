@@ -14,7 +14,7 @@ No new public mutation RPC or runtime caller is activated in this slice.
 
 A synthetic connection holds the WAL writer lock while a full-report edit is
 queued. The command must stay pending, announce nothing, and leave the actual
-public `neo.ask.read` card unchanged; `system.health` must still answer. After
+public `neo.matter.read` card unchanged; `system.health` must still answer. After
 releasing the lock, the committed receipt and public card contain the entire
 Unicode report, and committed table notifications precede caller resumption.
 This is a correctness proof, not a contention-latency target measurement.

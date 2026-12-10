@@ -7,11 +7,13 @@ import type {
   SkillEnablementOverride,
 } from '@hyperneo/shared';
 import { initialSessionToolSelection } from './session-initial-tool-selection.ts';
+import { claimExclusiveWorkspace } from './work-started-sessions-worker.ts';
 import type { SessionUpdate } from './session-status-write.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { neoSessionStatus } from '../../lib/neo/session-status.ts';
+import { markGoalActivity } from './activity-marks-worker.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import type { ReactiveDatabase, TableChangeScope } from '../reactive-database.ts';
 import {
@@ -58,7 +60,10 @@ export interface SessionCreationOptions {
   enforceWorkspaceOwnership?: boolean;
   ownershipPath?: string;
   initialSkillOverrides?: SkillEnablementOverride[];
+  exclusiveWorkspace?: { folder: string; identity: string };
 }
+
+export class ExclusiveWorkspaceCreationRejected extends Error {}
 
 export class SessionRepository {
   constructor(
@@ -134,16 +139,24 @@ export class SessionRepository {
 
   createSessionWithToolDefaults(session: Session, options?: SessionCreationOptions) {
     const selection = initialSessionToolSelection(this.db, session, options?.initialSkillOverrides);
-    this.createSession(
-      { ...session, config: { ...session.config, toolSelection: selection } },
-      options
-    );
-    return selection;
+    try {
+      this.createSession(
+        { ...session, config: { ...session.config, toolSelection: selection } },
+        options
+      );
+      return { selection };
+    } catch (error) {
+      if (error instanceof ExclusiveWorkspaceCreationRejected) return { rejected: error.message };
+      throw error;
+    }
   }
 
   createSession(
     session: Session,
-    options?: { enforceWorkspaceOwnership?: boolean; ownershipPath?: string }
+    options?: Pick<
+      SessionCreationOptions,
+      'enforceWorkspaceOwnership' | 'ownershipPath' | 'exclusiveWorkspace'
+    >
   ): void {
     const stmt = this.db.prepare(
       `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata, is_worktree, worktree_path, main_repo_path, worktree_branch, git_branch, sdk_session_id, acp_session_id, sdk_origin_path, available_commands, processing_state, archived_at, type, session_context, parent_id)
@@ -176,19 +189,23 @@ export class SessionRepository {
 
     const spaceId = session.context?.spaceId;
     const ownershipPath = options?.ownershipPath;
-    if (
-      options?.enforceWorkspaceOwnership &&
-      spaceId &&
-      ownershipPath &&
-      this.workspaceTablesExist()
-    ) {
-      const tx = this.db.transaction(() => {
-        this.guardSpaceWorkspaceOwnership(spaceId, ownershipPath);
-        stmt.run(...values);
-      });
-      tx();
-    } else {
+    const claim = options?.exclusiveWorkspace;
+    const guardWorkspace =
+      options?.enforceWorkspaceOwnership && spaceId && ownershipPath && this.workspaceTablesExist();
+    const insert = () => {
+      if (guardWorkspace) this.guardSpaceWorkspaceOwnership(spaceId, ownershipPath);
+      if (claim) claimExclusiveWorkspace(this.db, session.id, claim.folder, claim.identity);
       stmt.run(...values);
+    };
+    try {
+      if (guardWorkspace || claim) this.db.transaction(insert)();
+      else insert();
+    } catch (error) {
+      if (claim)
+        throw new ExclusiveWorkspaceCreationRejected(
+          error instanceof Error ? error.message : String(error)
+        );
+      throw error;
     }
     this.changes?.notifyChange('sessions', {
       sessionId: session.id,
@@ -526,8 +543,9 @@ export class SessionRepository {
       const shouldRebuildSearchRows =
         updates.status !== undefined || updates.type !== undefined || 'context' in updates;
       if (updates.status === 'archived') {
-        this.db.prepare(`UPDATE sessions SET parent_id = NULL WHERE parent_id = ?`).run(id);
+        const marked = this.detachChildren(id, now);
         this.deleteMessageSearchRows(id);
+        if (marked) this.changes?.notifyChange('activity_marks');
       } else if (shouldRebuildSearchRows) {
         this.rebuildMessageSearchRows(id, now);
       }
@@ -756,22 +774,22 @@ export class SessionRepository {
     const deleteTurnEndRows = this.tableExists('delivery_turn_end')
       ? this.db.prepare(`DELETE FROM delivery_turn_end WHERE session_id = ?`)
       : null;
-    const detachChildren = this.db.prepare(
-      `UPDATE sessions SET parent_id = NULL WHERE parent_id = ?`
-    );
     const deleteGoals = this.tableExists('neo_goals')
-      ? this.db.prepare(`DELETE FROM neo_goals WHERE owner_session_id = ?`)
+      ? this.db.prepare(`DELETE FROM neo_goals WHERE owner_session_id = ? RETURNING id`)
       : null;
     const deleteSession = this.db.prepare(`DELETE FROM sessions WHERE id = ?`);
-    const tx = this.db.transaction((sessionId: string) => {
-      detachChildren.run(sessionId);
-      deleteOverrides.run(sessionId);
-      deleteSearchRows?.run(sessionId);
-      deleteTurnEndRows?.run(sessionId);
-      deleteGoals?.run(sessionId);
-      deleteSession.run(sessionId);
-    });
-    tx(id);
+    const marked = this.db.transaction(() => {
+      const now = Date.now();
+      const detached = this.detachChildren(id, now);
+      deleteOverrides.run(id);
+      deleteSearchRows?.run(id);
+      deleteTurnEndRows?.run(id);
+      const deleted = (deleteGoals?.all(id) ?? []) as { id: string }[];
+      for (const goal of deleted) markGoalActivity(this.db, goal.id, now);
+      deleteSession.run(id);
+      return detached || deleted.length > 0;
+    })();
+    if (marked) this.changes?.notifyChange('activity_marks');
     this.changes?.notifyChange('sessions', { sessionId: id });
   }
 
@@ -782,13 +800,36 @@ export class SessionRepository {
     return rows.map((row) => this.rowToSession(row));
   }
 
+  private markSessionGoals(sessions: { id: string }[], now: number): boolean {
+    if (!sessions.length || !this.tableExists('neo_goals')) return false;
+    const query = this.db.prepare('SELECT id FROM neo_goals WHERE owner_session_id = ?');
+    let marked = false;
+    for (const session of sessions) {
+      const goals = query.all(session.id) as { id: string }[];
+      for (const goal of goals) markGoalActivity(this.db, goal.id, now);
+      marked ||= goals.length > 0;
+    }
+    return marked;
+  }
+
+  private detachChildren(id: string, now: number): boolean {
+    const detached = this.db
+      .prepare('UPDATE sessions SET parent_id = NULL WHERE parent_id = ? RETURNING id')
+      .all(id) as { id: string }[];
+    return this.markSessionGoals(detached, now);
+  }
+
   detachFromParent(id: string): void {
-    this.db.prepare(`UPDATE sessions SET parent_id = NULL WHERE id = ?`).run(id);
-    this.changes?.notifyChange('sessions', { sessionId: id });
+    this.setParent(id, null);
   }
 
   setParent(id: string, parentId: string | null): void {
-    this.db.prepare(`UPDATE sessions SET parent_id = ? WHERE id = ?`).run(parentId, id);
+    const reparented = this.db
+      .prepare(
+        'UPDATE sessions SET parent_id = ?1 WHERE id = ?2 AND parent_id IS NOT ?1 RETURNING id'
+      )
+      .all(parentId, id) as { id: string }[];
+    if (this.markSessionGoals(reparented, Date.now())) this.changes?.notifyChange('activity_marks');
     this.changes?.notifyChange('sessions', { sessionId: id });
   }
 

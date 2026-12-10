@@ -2088,7 +2088,7 @@ describe('QueryRunner', () => {
       try {
         mockSession.workspacePath = tmpdir();
         mockSession.config.provider = 'custom:thinking-sync-test' as Session['config']['provider'];
-        getEffectiveThinkingLevelSpy.mockReturnValue('think8k');
+        getEffectiveThinkingLevelSpy.mockReturnValue('low');
 
         const ctx = createContext();
         runner = new QueryRunner(ctx);
@@ -2096,7 +2096,7 @@ describe('QueryRunner', () => {
         await ctx.queryPromise?.catch(() => {});
 
         expect(setSessionThinkingConfigSpy).toHaveBeenCalledTimes(1);
-        expect(setSessionThinkingConfigSpy).toHaveBeenCalledWith(mockSession.id, 'think8k');
+        expect(setSessionThinkingConfigSpy).toHaveBeenCalledWith(mockSession.id, 'low');
       } finally {
         registry.unregister('custom:thinking-sync-test');
       }

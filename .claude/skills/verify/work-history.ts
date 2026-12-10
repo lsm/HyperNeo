@@ -47,8 +47,8 @@ try {
   repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ language: 'en' });
   const db = app.db.getDatabase();
-  const ask = db.prepare(`INSERT INTO neo_asks (id,project_id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,? ,?,'Synthetic request',?,?,?)`);
-  const todo = db.prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,instruction,report,created_at,updated_at) VALUES (?,?,0,'Synthetic task','Observed bytes',?,?,?,0,0)`);
+  const ask = db.prepare(`INSERT INTO neo_matters (id,project_id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,? ,?,'Synthetic request',?,?,?)`);
+  const todo = db.prepare(`INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,instruction,report,created_at,updated_at) VALUES (?,?,0,'Synthetic task','Observed bytes',?,?,?,0,0)`);
   for (const [project, count] of [['small', 3], ['busy', 63]] as const) {
     repo.saveProject({ id: project, title: project, summary: '', context: '' }, 0);
     for (let i = 0; i < count; i++) ask.run(`${project}-open-${i}`, project, root, `Open ${project} ${i}`, 'open', i, i);
@@ -59,7 +59,7 @@ try {
     }
     for (const suffix of ['unverified', 'waiting']) ask.run(`${project}-${suffix}`, project, root, `${project} ${suffix}`, 'done', -1, -1);
     todo.run(`${project}-unverified-todo`, `${project}-unverified`, 'blocked', 'Inspect this unfinished task', 'Not verified');
-    db.prepare(`INSERT INTO neo_questions (id,ask_id,text,kind,state,created_at) VALUES (?,?,'Answer this older question','reply','open',-1)`).run(`${project}-q`, `${project}-waiting`);
+    db.prepare(`INSERT INTO neo_questions (id,matter_id,text,kind,state,created_at) VALUES (?,?,'Answer this older question','reply','open',-1)`).run(`${project}-q`, `${project}-waiting`);
   }
   await opened;
   for (const [project, count] of [['small', 3], ['busy', 63]] as const) {
@@ -74,21 +74,21 @@ try {
     let cursor = view.historyCursor;
     const pages = [];
     while (cursor) {
-      const page = await invoke<NeoAskHistoryPage>('neo.ask.history', { projectId: project, before: cursor });
+      const page = await invoke<Omit<NeoAskHistoryPage, 'entries'> & { entries: (Omit<NeoAskHistoryPage['entries'][number], 'ask'> & { matter: NeoAskHistoryPage['entries'][number]['ask'] })[] }>('neo.matter.history', { projectId: project, before: cursor });
       assert(page.ok);
       pages.push(page.entries.length);
       for (const entry of page.entries) {
-        assert.equal(entry.ask.projectId, project);
-        assert(!seen.has(entry.ask.id));
+        assert.equal(entry.matter.projectId, project);
+        assert(!seen.has(entry.matter.id));
         assert(entry.summary);
         assert(entry.todos.every(item => item.instruction === null && item.report === null));
-        seen.add(entry.ask.id);
+        seen.add(entry.matter.id);
       }
       cursor = page.nextCursor;
     }
     assert.deepEqual(pages, [20, 2]);
     assert.equal(seen.size, count + 34);
-    const full = await invoke<{ ok: boolean; entry: { todos: { instruction: string }[] } }>('neo.ask.read', { askId: `${project}-done-00` });
+    const full = await invoke<{ ok: boolean; entry: { todos: { instruction: string }[] } }>('neo.matter.read', { matterId: `${project}-done-00` });
     assert(full.ok);
     assert.equal(full.entry.todos[0].instruction, 'Full synthetic instruction');
     observed[`${project}Pages`] = pages;

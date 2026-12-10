@@ -25,14 +25,15 @@ SDK's linked JSON-RPC transports with the synthetic session's identity.
 The first neo.todo.add call uses input A and opens one ask. Plain message B then
 continues it through neo.todo.add with input B and that askId. A later call with
 input B alone must reach the same ask. The helper prints ask count 1 and both
-follow-up todos' askId, and asserts that one neo_ask_inputs row owns message B.
+follow-up todos' askId and checks that one neo_ask_inputs row owns message B.
+An attached neo.question.ask call on B must return the same askId.
 The proof counts SQL mentioning neo_ask_inputs on the main daemon connection
 during these calls. It records that measured count, then requires it to be zero.
 A nonzero count fails the proof and remains in its failure evidence. This checks
 that registered input-binding operations use the actual gateway workers. This proves the public input and tool paths without
 a model turn or web UI.
 
-It then settles that synthetic ask through neo.ask.settle and reuses input B to
+It then settles that synthetic ask through neo.matter.settle and reuses input B to
 open a fresh ask. Two simultaneous neo.todo.add calls for a further plain input
 must share one new ask. The old ask stays settled, and the evidence records both
 concurrent receipts and the new input owner.

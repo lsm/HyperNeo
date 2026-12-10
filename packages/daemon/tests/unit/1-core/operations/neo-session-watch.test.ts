@@ -4,6 +4,7 @@ import type { MessageHub } from '@hyperneo/shared';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
+import { parseMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   keepNeoSessionNoticeGroups,
@@ -246,6 +247,41 @@ describe('planNeoSessionNotice', () => {
   test('holds a notice the human may be answering, and reads the session again next pass', () => {
     const planned = planNeoSessionNotice(session, running, read('needs_you', now - 30_000), now);
     expect(planned).toEqual({ seen: running, notice: null });
+  });
+});
+
+describe.each([
+  ['planNeoSessionNotice', planNeoSessionNotice],
+  ['planNeoSessionRevisit', planNeoSessionRevisit],
+] as const)('%s live Codex waits', (_name, plan) => {
+  test.each([
+    ['the first witnessed boundary after zero', 0, 20, true],
+    ['a different stamp even when lower', 30, 20, true],
+    ['the same boundary', 20, 20, false],
+    ['a zero stamp after restart', 20, 0, false],
+    ['an old seen row without a stamp', undefined, 20, false],
+    ['a question without a stamp', 20, undefined, false],
+  ] as const)('a settled wait with %s', (_label, priorWait, wait, notices) => {
+    const prior: NeoSessionSeen = {
+      listed: 'x',
+      status: 'needs_you',
+      question: 'codex-wait:t',
+      ...(priorWait === undefined ? {} : { wait: priorWait }),
+    };
+    const question: WorkTurnQuestion = {
+      id: 'codex-wait:t',
+      at: now,
+      text: 'Codex is waiting for you in the app.',
+      actions: [],
+      answerInApp: true,
+      ...(wait === undefined ? {} : { wait }),
+    };
+    const next = plan(session, prior, { status: 'needs_you', lastInputAt: null, question }, now);
+    if (notices) {
+      expect(next).toMatchObject({ notice: { kind: 'needs_you', question }, seen: { wait } });
+    } else {
+      expect(next?.notice ?? null).toBeNull();
+    }
   });
 });
 
@@ -594,6 +630,14 @@ describe('refreshDriverWork', () => {
   };
   const holdNotices = () =>
     events.filter(([name]) => name === 'neo.session.notice').map(([, notice]) => notice);
+  const questionRounds = () =>
+    db
+      .getJobQueueRepo()
+      .listActiveByPayload('mailbox', { 'to.sessionId': 'neo:root' })
+      .map(({ payload }) => String(parseMailboxEntry(payload)?.message.message.content))
+      .filter(
+        (text) => text.startsWith('# Neo attention round') && text.includes('kind:relay,session:')
+      );
 
   test('a Neo login hold alerts once across restart and clears when it ends', async () => {
     const held = { status: 'rate_limit_cooldown', reason: 'login', since: now };
@@ -795,7 +839,6 @@ describe('refreshDriverWork', () => {
   test('tells Neo when a session with no todo ends its turn with a question', async () => {
     let clock = Date.now();
     const time = spyOn(Date, 'now').mockImplementation(() => clock);
-    const tell = spyOn(service, 'deliverForward').mockResolvedValue();
     try {
       listed = [work({ lastActivityAt: clock - 1_000 })];
       await service.refreshDriverWork();
@@ -808,13 +851,10 @@ describe('refreshDriverWork', () => {
       };
       await service.refreshDriverWork();
       await service.refreshDriverWork();
-      const told = tell.mock.calls.filter(([, id]) => id.startsWith('neo-session-question:'));
-      expect(told).toHaveLength(1);
-      expect(told[0][0]).toBe('neo:root');
-      expect(told[0][2]).toContain('ended its turn with a question: Ship it?');
-      expect(told[0][4]).toBe('event');
+      expect(questionRounds()).toEqual([
+        expect.stringContaining('ended its turn with a question: Ship it?'),
+      ]);
     } finally {
-      tell.mockRestore();
       time.mockRestore();
     }
   });
@@ -822,9 +862,6 @@ describe('refreshDriverWork', () => {
   test('a re-read tells Neo of a question the listing never showed', async () => {
     let clock = Date.now();
     const time = spyOn(Date, 'now').mockImplementation(() => clock);
-    const tell = spyOn(service, 'deliverForward').mockResolvedValue();
-    const heard = () =>
-      tell.mock.calls.filter(([, id]) => id.startsWith('neo-session-question:')).length;
     try {
       const lastActivityAt = clock - 1_000;
       listed = [work({ lastActivityAt })];
@@ -838,17 +875,16 @@ describe('refreshDriverWork', () => {
       };
       clock += NEO_SESSION_RECHECK_MS;
       await service.refreshDriverWork();
-      expect(heard()).toBe(1);
+      expect(questionRounds()).toHaveLength(1);
       expect(service.sessionNotices.at(-1)?.question?.id).toBe('tool-1');
       clock += NEO_SESSION_RECHECK_MS;
       await service.refreshDriverWork();
-      expect(heard()).toBe(1);
+      expect(questionRounds()).toHaveLength(1);
       status = { ...status, turnQuestion: { id: 'tool-2', at: clock, text: 'Next?', actions: [] } };
       clock += NEO_SESSION_RECHECK_MS;
       await service.refreshDriverWork();
-      expect(heard()).toBe(2);
+      expect(questionRounds()).toHaveLength(2);
     } finally {
-      tell.mockRestore();
       time.mockRestore();
     }
   });
@@ -856,9 +892,6 @@ describe('refreshDriverWork', () => {
   test('a re-read held by the human tries again without waiting for the next recheck', async () => {
     let clock = Date.now();
     const time = spyOn(Date, 'now').mockImplementation(() => clock);
-    const tell = spyOn(service, 'deliverForward').mockResolvedValue();
-    const heard = () =>
-      tell.mock.calls.filter(([, id]) => id.startsWith('neo-session-question:')).length;
     try {
       const lastActivityAt = clock - 1_000;
       listed = [work({ lastActivityAt })];
@@ -872,12 +905,11 @@ describe('refreshDriverWork', () => {
         turnQuestion: { id: 'tool-1', at: clock, text: 'Ship it?', actions: [] },
       };
       await service.refreshDriverWork();
-      expect(heard()).toBe(0);
+      expect(questionRounds()).toHaveLength(0);
       clock += RUN_MS;
       await service.refreshDriverWork();
-      expect(heard()).toBe(1);
+      expect(questionRounds()).toHaveLength(1);
     } finally {
-      tell.mockRestore();
       time.mockRestore();
     }
   });

@@ -22,10 +22,14 @@ additional context in the next actual model request, including the explicit
 root-only neo.todo.add/neo.todo.continue routing and prohibition on direct
 work.start/work.send calls. The ordinary worker must
 retain 600000, finish its short command and receive no coordinator-only context.
+Before its timeout work, the command also puts a fake gh in `$TMPDIR/bin` and that
+folder first on PATH. Root Neo's result must show a TMPDIR without `:` and
+`GH=FAKE`; a colon would split PATH and run the next gh instead.
 The script records native hook inputs without synthesizing a timeout signal.
 The first real full run reproduced automatic backgrounding at 120000; timeout
 environment values alone do not terminate the command in this SDK.
-Without --full, it only proves environment propagation, not command termination.
+Without --full, it only proves environment propagation and the PATH probe, not
+command termination.
 
 Focused QueryOptionsBuilder tests also pin project/focused and unbound sessions,
 ordinary failures, user interruption and output merely mentioning a timeout.

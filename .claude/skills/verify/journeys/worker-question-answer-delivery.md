@@ -12,17 +12,21 @@ daemon's enrolled local credential. Relay the report and read the stored
 WebSocket RPC and check that the pending route has no receipt and the worker
 transcript has no answer. Answer the second card, read the step as `doing`, and
 run the driver refresh. The worker SDK consumes the deferred answer once. Neo's
-model input must contain the answer in its durable context.
+model input must contain the answer in its durable context. Read the worker's
+consumed input and verify it names the button the human pressed on the card.
 
 Create another card and reply through `neo.message.send` with a question quote
-and a new requestId. The free-text answer retains chat provenance and reaches
-the worker SDK once the card closes.
+and a new requestId. Invoke `neo.question.recordReply` as Neo, since the loopback
+model does not call tools. The consumed worker input names chat as the answer
+source and retains the human's original words. Keep both notes in `observed.json`.
 
 For restart recovery, defer another answer behind a second card, then close
 that card. Restart the daemon with an unclaimed pending answer and a saved
 refresh job. The job submits the answer and a refresh confirms the SDK receipt.
-Replay the original chat request and a closed button answer. Each of the three
-answer receipts identifies exactly one consumed worker user-message row.
+Seed one historical Neo-resolved question and check that the worker input says
+Neo resolved it and includes the stored reason. Replay the original chat
+request and a closed button answer. Each of the four answer receipts identifies
+exactly one consumed worker user-message row.
 Continue the worker with one more unanswered card and read it back as retired.
 
 Inline dispatch is scoped to the answered question for both buttons and chat.

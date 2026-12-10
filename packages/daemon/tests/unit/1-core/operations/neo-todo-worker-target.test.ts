@@ -84,8 +84,8 @@ function world(coding = false) {
       if (name === 'work.start' && failing.start)
         return completed({ ok: false, reason: 'start_failed', detail: 'driver down' });
       if (name === 'work.start' && failing.closeOnStart) {
-        const open = store.getAsk('ask');
-        if (open) store.settleAsk(open, 'dropped', 'Dropped', 2);
+        const open = store.getMatter('ask');
+        if (open) store.settleMatter(open, 'dropped', 'Dropped', 2);
       }
       if (name === 'work.start')
         return completed({ ok: true, value: { ref: { adapter: 'hyperneo', id: 'fresh' } } });
@@ -101,7 +101,7 @@ function world(coding = false) {
     changed: () => {},
     limits: () => ({ running: 6, perGroup: 3 }),
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: 'p',
     sessionId: 'neo',

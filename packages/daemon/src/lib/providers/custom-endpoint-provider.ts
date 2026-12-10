@@ -1,3 +1,4 @@
+import { parseThinking, supportedThinking, thinkingBudget } from '@hyperneo/shared/thinking';
 import type {
   ModelTier,
   Provider,
@@ -12,7 +13,6 @@ import {
   DEFAULT_CUSTOM_ENDPOINT_CAPABILITIES,
   resolveAutoCompactPercent,
   resolveCustomEndpointType,
-  THINKING_LEVEL_TOKENS,
   type CustomEndpointConfig,
   type CustomEndpointModel,
   type CustomEndpointModelCapabilities,
@@ -297,7 +297,9 @@ export class CustomEndpointProvider implements Provider {
   }
 
   getModelEffortLevels(modelId: string): ThinkingEffort[] | undefined {
-    return this.namedEffortModel(modelId) ? ['low', 'medium', 'high'] : undefined;
+    return this.namedEffortModel(modelId)
+      ? [...supportedThinking({ namedEffort: true })]
+      : undefined;
   }
 
   private namedEffortModel(modelId: string): boolean {
@@ -310,11 +312,12 @@ export class CustomEndpointProvider implements Provider {
   }
 
   setSessionThinkingConfig(sessionId: string, thinkingLevel: string | undefined): void {
-    const tokens = THINKING_LEVEL_TOKENS[thinkingLevel as keyof typeof THINKING_LEVEL_TOKENS];
+    const level = parseThinking(thinkingLevel);
+    const tokens = level === undefined ? undefined : thinkingBudget(level);
     const thinking =
       tokens !== undefined
         ? ({ type: 'enabled' as const, budget_tokens: tokens } as const)
-        : thinkingLevel === 'off' && this.type === 'anthropic-messages'
+        : level === 'off' && this.type === 'anthropic-messages'
           ? { type: 'disabled' as const }
           : undefined;
     for (const bridge of this.bridges.values()) {

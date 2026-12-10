@@ -63,8 +63,8 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
     createCodingPackTables(db);
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
-    if (!store.getAsk('ask'))
-      store.openAsk({
+    if (!store.getMatter('ask'))
+      store.openMatter({
         id: 'ask',
         projectId: null,
         sessionId: 'neo',

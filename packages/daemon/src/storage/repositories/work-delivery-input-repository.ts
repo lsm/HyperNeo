@@ -4,7 +4,7 @@ import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 
-type Target = NeoDeliveryTarget | { verb: 'todo'; todoId: string };
+type Target = (NeoDeliveryTarget | { verb: 'todo'; todoId: string }) & { noticeTodoId?: string };
 type Outcome = ReturnType<typeof readDriverOutcome> & { notSent?: true };
 type InputRow = {
   id: string;
@@ -30,6 +30,18 @@ function readInput({ seq: _seq, ...row }: InputRow & { seq: number }) {
   };
 }
 
+function readNoticeTodo(db: Database, ref: WorkRef): string | undefined {
+  const row = db
+    .prepare(`SELECT min(t.id) AS id FROM neo_todo_sessions s
+      JOIN neo_todos t ON t.id = s.todo_id
+      WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
+        AND json_extract(s.ref, '$.daemon') IS ?
+        AND (t.state IN ('todo', 'doing') OR (t.state = 'blocked' AND t.blocked_by IS NOT 'failure'))
+      HAVING count(*) = 1`)
+    .get(ref.adapter, ref.id, ref.daemon ?? null) as { id: string } | null;
+  return row?.id;
+}
+
 export const acceptWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.accept',
   mode: 'write',
@@ -40,17 +52,22 @@ export const acceptWorkDeliveryInput = defineDbOp({
       todoId: string | null;
       originSessionId: string;
       target: Target;
+      notice?: boolean;
       message: string;
       now: number;
     }
   ): void => {
+    const noticeTodoId =
+      input.notice && input.target.verb === 'send'
+        ? readNoticeTodo(db, input.target.ref)
+        : undefined;
     db.prepare(`INSERT INTO work_delivery_inputs
       (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
       input.id,
       input.todoId,
       input.originSessionId,
-      JSON.stringify(input.target),
+      JSON.stringify({ ...input.target, noticeTodoId }),
       input.message,
       input.now,
       input.now + 30_000
@@ -87,7 +104,8 @@ export class WorkDeliveryInputRepository {
     originSessionId: string,
     target: Target,
     message: string,
-    now: number
+    now: number,
+    notice?: boolean
   ): Promise<string> {
     const id = crypto.randomUUID();
     await gatewayFor(this.db).run(acceptWorkDeliveryInput, {
@@ -95,6 +113,7 @@ export class WorkDeliveryInputRepository {
       todoId,
       originSessionId,
       target,
+      notice,
       message,
       now,
     });
@@ -105,44 +124,69 @@ export class WorkDeliveryInputRepository {
     return gatewayFor(this.db).run(recordWorkDeliveryOutcome, { id, outcome, now });
   }
 
-  list(scope: string | { adapter: string; id: string; daemon?: string }) {
+  list(scope: string | WorkRef, { includeNotices = false } = {}) {
     const names = (column: 'outcome' | 'target') =>
       `${SELECT} WHERE json_extract(${column}, '$.ref.adapter') = ?1
         AND json_extract(${column}, '$.ref.id') = ?2 AND json_extract(${column}, '$.ref.daemon') IS ?3`;
+    const attributedNotice = includeNotices
+      ? " OR (todo_id IS NULL AND json_extract(target, '$.noticeTodoId') = ?1)"
+      : '';
     const sql =
       typeof scope === 'string'
-        ? `${SELECT} WHERE todo_id = ?1 ORDER BY acceptedAt, seq`
+        ? `${SELECT} WHERE todo_id = ?1${attributedNotice} ORDER BY acceptedAt, seq`
         : `${names('outcome')} UNION ${names('target')} ORDER BY acceptedAt, seq`;
     const params =
       typeof scope === 'string' ? [scope] : [scope.adapter, scope.id, scope.daemon ?? null];
     return (this.db.prepare(sql).all(...params) as (InputRow & { seq: number })[]).map(readInput);
   }
 
-  queuedFor(todoId: string, message: string, ref: WorkRef) {
-    return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, message, ref });
+  queuedFor(todoId: string, messages: readonly string[], ref: WorkRef) {
+    return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, messages, ref });
   }
 
-  openWorkerRefs(): { ref: WorkRef; lastActivityAt: number | null }[] {
+  catchUpWorkerRefs(finishedSince: number): { ref: WorkRef; lastActivityAt: number | null }[] {
     const rows = this.db
-      .prepare(`WITH workers(ref) AS (
-          SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref'))
-            FROM neo_asks a JOIN neo_todos t ON t.ask_id = a.id
-            JOIN work_delivery_inputs d ON d.todo_id = t.id
-            WHERE a.status = 'open'
-              AND t.state NOT IN ('done', 'removed')
-          UNION
-          SELECT s.ref
-            FROM neo_asks a JOIN neo_todos t ON t.ask_id = a.id
+      .prepare(`WITH eligible(id, finishedAt) AS (
+          SELECT t.id, NULL FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
+            WHERE a.status = 'open' AND t.state NOT IN ('done', 'removed')
+          UNION ALL
+          SELECT t.id, COALESCE(t.finished_at, t.updated_at) FROM neo_todos t
+            WHERE (t.state IN ('done', 'failed', 'removed') OR (t.state = 'blocked' AND t.blocked_by = 'failure'))
+              AND COALESCE(t.finished_at, t.updated_at) >= ?
+        ), workers(ref, finishedAt) AS (
+          SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
+            FROM eligible t JOIN work_delivery_inputs d ON d.todo_id = t.id
+            WHERE t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE
+          UNION ALL
+          SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
+            FROM work_delivery_inputs d JOIN eligible t ON t.id = json_extract(d.target, '$.noticeTodoId')
+            WHERE d.todo_id IS NULL
+              AND (t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE)
+          UNION ALL
+          SELECT s.ref, t.finishedAt FROM eligible t
             JOIN neo_todo_sessions s ON s.todo_id = t.id
-            WHERE a.status = 'open'
-              AND t.state NOT IN ('done', 'removed')
-              AND json_extract(s.target, '$.verb') = 'adopt'
+            WHERE json_extract(s.target, '$.verb') = 'adopt'
+          UNION ALL
+          SELECT json_object('adapter', s.adapter, 'id', s.id), t.finishedAt FROM eligible t
+            JOIN work_started_sessions s ON s.todo_id = t.id WHERE t.finishedAt IS NOT NULL
+          UNION ALL
+          SELECT CASE WHEN s.daemon IS NULL THEN json_object('adapter', s.adapter, 'id', s.id)
+            ELSE json_object('adapter', s.adapter, 'id', s.id, 'daemon', s.daemon) END, t.finishedAt
+            FROM eligible t JOIN work_adoptions s ON s.todo_id = t.id WHERE t.finishedAt IS NOT NULL
+          UNION ALL
+          SELECT json_object('adapter', json_extract(c.value, '$.worker.adapter'),
+              'id', json_extract(c.value, '$.worker.id')), t.finishedAt
+            FROM eligible t JOIN pack_facts f ON f.todo_id = t.id, json_each(f.value_json, '$.compactions') c
+            WHERE f.pack = 'core' AND f.key = 'worker_reuse'
+        ), by_ref AS (
+          SELECT ref, CASE WHEN count(*) = count(finishedAt) THEN max(finishedAt) END AS finishedAt
+          FROM workers WHERE ref IS NOT NULL GROUP BY ref
         )
-        SELECT workers.ref AS ref, w.last_activity_at AS lastActivityAt FROM workers
-        LEFT JOIN work_sessions w ON w.adapter = json_extract(workers.ref, '$.adapter')
-          AND w.id = json_extract(workers.ref, '$.id')
-        WHERE workers.ref IS NOT NULL ORDER BY workers.ref`)
-      .all() as { ref: string; lastActivityAt: number | null }[];
+        SELECT by_ref.ref, CASE WHEN by_ref.finishedAt IS NULL THEN w.last_activity_at
+          ELSE max(by_ref.finishedAt, COALESCE(w.last_activity_at, by_ref.finishedAt)) END AS lastActivityAt
+        FROM by_ref LEFT JOIN work_sessions w ON w.adapter = json_extract(by_ref.ref, '$.adapter')
+          AND w.id = json_extract(by_ref.ref, '$.id') ORDER BY by_ref.ref`)
+      .all(finishedSince) as { ref: string; lastActivityAt: number | null }[];
     return rows.map((row) => ({ ...row, ref: JSON.parse(row.ref) as WorkRef }));
   }
 
@@ -155,18 +199,29 @@ export class WorkDeliveryInputRepository {
   }
 }
 
+export const readCatchUpWorkers = defineDbOp({
+  name: 'work.deliveryInput.catchUpWorkers',
+  mode: 'read',
+  run: (db: Database, finishedSince: number) =>
+    new WorkDeliveryInputRepository(db).catchUpWorkerRefs(finishedSince),
+});
+
 export const findWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.find',
   mode: 'read',
-  run: (db: Database, input: { todoId: string; message: string; ref: WorkRef }) =>
-    new WorkDeliveryInputRepository(db)
-      .list(input.todoId)
-      .findLast(
-        (row) =>
-          row.message === input.message.trim() &&
-          row.target.verb === 'send' &&
-          row.target.ref.adapter === input.ref.adapter &&
-          row.target.ref.id === input.ref.id &&
-          row.target.ref.daemon === input.ref.daemon
-      ) ?? null,
+  run: (db: Database, input: { todoId: string; messages: readonly string[]; ref: WorkRef }) => {
+    const messages = input.messages.map((message) => message.trim());
+    return (
+      new WorkDeliveryInputRepository(db)
+        .list(input.todoId)
+        .findLast(
+          (row) =>
+            messages.includes(row.message) &&
+            row.target.verb === 'send' &&
+            row.target.ref.adapter === input.ref.adapter &&
+            row.target.ref.id === input.ref.id &&
+            row.target.ref.daemon === input.ref.daemon
+        ) ?? null
+    );
+  },
 });

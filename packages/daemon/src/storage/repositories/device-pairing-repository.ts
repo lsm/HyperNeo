@@ -441,7 +441,7 @@ export class DevicePairingRepository {
   pairRequest(code: string, now: number): PairRequestRecord | null {
     const row = this.db
       .prepare(
-        `SELECT id, approved_at IS NOT NULL AS approved, requested_name AS requestedName,
+        `SELECT id, kind, approved_at IS NOT NULL AS approved, requested_name AS requestedName,
            requested_by AS requestedBy, voided_at IS NOT NULL AS voided, two_way AS twoWay,
            expires_at AS expiresAt, denied_at IS NOT NULL AS denied, expires_at <= ? AS expired
          FROM pairing_codes WHERE code_hash = ? AND used_at IS NULL`

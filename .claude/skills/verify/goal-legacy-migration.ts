@@ -53,7 +53,7 @@ try {
     const withAsk = make('Ten paying users');
     const noAsk = make('Plan the trip');
     const asks = new NeoAskTodoRepository(app.db.getDatabase());
-    asks.openAsk({ id: crypto.randomUUID(), goalId: withAsk, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
+    asks.openMatter({ id: crypto.randomUUID(), goalId: withAsk, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
     const db = app.db.getDatabase();
     db.prepare('UPDATE neo_goals SET works_note = ? WHERE id = ?').run('Demos convert; cold mail does not.', withAsk);
     db.prepare('INSERT INTO goal_journal (id, goal_id, session_id, done, effect, evidence, worked, failed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -63,7 +63,7 @@ try {
   });
   const legacy = new Database(dbPath);
   try {
-    legacy.exec("DELETE FROM migration_markers WHERE key = 'migration_550'");
+    legacy.exec("CREATE VIEW neo_asks AS SELECT * FROM neo_matters; DELETE FROM migration_markers WHERE key = 'migration_550'");
     evidence.beforeUpgrade = legacy.prepare('SELECT id, planner, sink, summary FROM neo_goals ORDER BY title').all();
   } finally {
     legacy.close();
@@ -72,6 +72,7 @@ try {
 
   const upgraded = await daemon(async (call, app) => {
     const db = app.db.getDatabase();
+    db.exec('DROP VIEW neo_asks');
     assert(db.prepare("SELECT 1 FROM migration_markers WHERE key = 'migration_550'").get());
     const get = async (goalId: string) => (await call('goal.session.get', { ownerSessionId: seeded.ownerSessionId, goalId })).goal;
     const a = await get(seeded.withAsk);

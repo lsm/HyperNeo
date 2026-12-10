@@ -25,7 +25,7 @@ function newAsk() {
   const id = crypto.randomUUID();
   const db = new Database(`${run}/data/daemon.db`);
   try {
-    db.query("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic home proposal','Review the proposed home text','open',?,?)").run(id, sessionId, Date.now(), Date.now());
+    db.query("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic home proposal','Review the proposed home text','open',?,?)").run(id, sessionId, Date.now(), Date.now());
   } finally { db.close(); }
   return id;
 }

@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,8 +27,7 @@ try {
   const replacements = new Map(world.operations.map(op => [op.name, op]));
   const proofRegistry = createOperationRegistry(registry.entries.map(op => replacements.get(op.name) ?? op));
   app.sessionManager.setOperationRegistryProvider(() => proofRegistry);
-  await world.open();
-  const ask = world.store.listOpenAsks()[0];
+  const ask = await approveStandaloneProposal(world.store, await world.open());
   const author = await world.invoke('neo.todo.add', { after: [], askId: ask.id, ...world.draft('Author'), instruction: null, target: undefined });
   world.bind(author.todo.id, 'author');
   const prior = await world.invoke('neo.todo.add', { after: [], askId: ask.id, ...world.draft('Earlier actor'), instruction: null, target: undefined });

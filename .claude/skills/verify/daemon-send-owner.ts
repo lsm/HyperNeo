@@ -132,7 +132,7 @@ try {
     },
   });
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Shared worker',
     request: 'Synthetic work on one worker',

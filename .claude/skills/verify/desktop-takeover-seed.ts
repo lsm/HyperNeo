@@ -12,12 +12,12 @@ if (!startedAt) throw new Error(`no process identity for ${pid}`);
 const db = new Database(join(run, 'data/daemon.db'));
 const now = Date.now();
 db.run(
-  `INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+  `INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
    VALUES ('desktop-ask', 'neo:proof', 'Desktop proof', 'Book the dentist', 'open', ?, ?)`,
   [now, now]
 );
 db.run(
-  `INSERT INTO neo_todos (id, ask_id, position, title, done_when, named, state, approved_at, created_at, updated_at, started_at)
+  `INSERT INTO neo_todos (id, matter_id, position, title, done_when, named, state, approved_at, created_at, updated_at, started_at)
    VALUES ('desktop-todo', 'desktop-ask', 0, 'Book the dentist on the clinic site', 'Booked', ?, 'doing', ?, ?, ?, ?)`,
   [JSON.stringify({ desktopControl: true }), now, now, now, now]
 );

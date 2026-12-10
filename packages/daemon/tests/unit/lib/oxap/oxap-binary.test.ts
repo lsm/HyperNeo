@@ -9,7 +9,7 @@ const expected = { version: '0.1.0', sha256: 'a'.repeat(64) };
 
 describe('decideBinaryCheck', () => {
   test('rejects an incorrect version or SHA256', () => {
-    expect(decideBinaryCheck(expected, { version: '0.2.0', sha256: expected.sha256 })).toEqual({
+    expect(decideBinaryCheck(expected, { version: '0.2.1', sha256: expected.sha256 })).toEqual({
       ok: false,
       reason: 'version_mismatch',
     });

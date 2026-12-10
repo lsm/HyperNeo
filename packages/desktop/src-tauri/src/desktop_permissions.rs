@@ -117,10 +117,7 @@ pub(crate) fn open_desktop_permission_settings(
     #[cfg(target_os = "macos")]
     {
         open_desktop_permission_settings_with(permission, macos::request, |pane| {
-            run_settings_command(std::process::Command::new("/usr/bin/open").arg(format!(
-                "x-apple.systempreferences:com.apple.preference.security?{pane}"
-            )))
-            .map_err(|error| error.to_string())
+            open_privacy_pane(pane)
         })?;
         let screen_recording = permission == "screenRecording";
         app.run_on_main_thread(move || unsafe {
@@ -133,6 +130,14 @@ pub(crate) fn open_desktop_permission_settings(
         let _ = (app, permission);
         Err("Desktop permissions are only available on macOS".into())
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn open_privacy_pane(pane: &str) -> Result<(), String> {
+    run_settings_command(std::process::Command::new("/usr/bin/open").arg(format!(
+        "x-apple.systempreferences:com.apple.preference.security?{pane}"
+    )))
+    .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

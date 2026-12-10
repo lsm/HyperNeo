@@ -26,8 +26,9 @@ describe('createScheduleDelivery', () => {
     await db.updateSession('neo:root', { status: 'archived' });
     expect(await delivery.status({ adapter: 'hyperneo', id: 'neo:root' })).toBe('not_open');
   });
-  test('enqueue rejection rolls back the wake receipt and allows a clean retry', async () => {
-    const row = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo()).create({
+  test('enqueue rejection rolls back the note and wake receipt and allows a clean retry', async () => {
+    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const row = scheduler.create({
       target: { adapter: 'hyperneo', id: 'recipient' },
       sourceKind: 'reminder',
       sourceId: 'release',
@@ -38,12 +39,13 @@ describe('createScheduleDelivery', () => {
     });
     const messageId = `schedule:${row.id}:${row.nextRunAt}`;
     const delivery = createScheduleDelivery(db, () => createOperationRegistry([]));
+    const update = { previousNote: row.note, note: 'Pending review', title: 'Check release' };
+    const send = () => delivery.deliver(row, messageId, 'Check release', undefined, update);
     const raw = db.getDatabase();
     raw.exec(`CREATE TRIGGER reject_scheduled_mail BEFORE INSERT ON job_queue
       WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'synthetic queue unavailable'); END`);
-    await expect(delivery.deliver(row, messageId, 'Check release')).rejects.toThrow(
-      'synthetic queue unavailable'
-    );
+    await expect(send()).rejects.toThrow('synthetic queue unavailable');
+    expect(scheduler.repo.get(row.id)?.note).toBe(row.note);
     const wake = () =>
       raw
         .prepare('SELECT * FROM session_schedule_wakes WHERE session_id = ? AND message_id = ?')
@@ -53,7 +55,8 @@ describe('createScheduleDelivery', () => {
       []
     );
     raw.exec('DROP TRIGGER reject_scheduled_mail');
-    await delivery.deliver(row, messageId, 'Check release');
+    await send();
+    expect(scheduler.repo.get(row.id)?.note).toBe(update.note);
     expect(wake()).toBeTruthy();
     expect(
       db.getJobQueueRepo().listActiveByPayload('mailbox', { messageUuid: messageId })
@@ -239,48 +242,61 @@ describe('schedule target lifecycle and external delivery', () => {
     );
     return { scheduler, row, job: db.getJobQueueRepo().getJob(row.pendingJobId!)! };
   };
-  test.each([false, true])(
-    'scheduled reminders distinguish a prompt from a turn-ended question, question=%s',
-    async (question) => {
-      const { scheduler, row, job } = create('claude-desktop');
-      const received: string[] = [];
-      const registry = createOperationRegistry([
-        defineOperation({
-          name: 'work.status',
-          description: 'Question or permission prompt',
-          inputSchema: z.unknown(),
-          resultSchema: z.unknown(),
-          execute: async () => ({
-            ok: true,
-            value: {
-              status: 'needs_you',
-              ...(question
-                ? { turnQuestion: { text: 'Continue?', actions: ['Yes', 'Wait'] } }
-                : {}),
-            },
-          }),
-        }),
-        defineOperation({
-          name: 'work.send',
-          description: 'Scheduled native inbox',
-          inputSchema: z.object({ message: z.string() }),
-          resultSchema: z.unknown(),
-          execute: async (input) => {
-            received.push(input.message);
-            return { ok: true, value: { delivered: true } };
+  test.each([
+    ['permission prompt', { adapter: 'claude-desktop', question: undefined, sends: false }],
+    [
+      'turn-ended question',
+      {
+        adapter: 'claude-desktop',
+        question: { text: 'Continue?', actions: ['Yes', 'Wait'] },
+        sends: true,
+      },
+    ],
+    [
+      'native question',
+      {
+        adapter: 'copilot-cli',
+        question: { text: 'Continue?', actions: ['Yes', 'Wait'], answerInApp: true },
+        sends: false,
+      },
+    ],
+  ] as const)('scheduled reminders respect a %s', async (_label, { adapter, question, sends }) => {
+    const { scheduler, row, job } = create(adapter);
+    const received: string[] = [];
+    const registry = createOperationRegistry([
+      defineOperation({
+        name: 'work.status',
+        description: 'Question or permission prompt',
+        inputSchema: z.unknown(),
+        resultSchema: z.unknown(),
+        execute: async () => ({
+          ok: true,
+          value: {
+            status: 'needs_you',
+            ...(question ? { turnQuestion: question } : {}),
           },
         }),
-      ]);
-      const result = await createSessionScheduleFire({
-        scheduler,
-        ...createScheduleDelivery(db, () => registry),
-      })(job);
-      expect(result.outcome).toBe(question ? 'fired' : 'skipped_needs_you');
-      expect(scheduler.repo.get(row.id)?.lastOutcome).toBe(result.outcome);
-      expect(received).toHaveLength(question ? 1 : 0);
-      if (question) expect(received[0]).toContain('Check release');
-    }
-  );
+      }),
+      defineOperation({
+        name: 'work.send',
+        description: 'Scheduled native inbox',
+        inputSchema: z.object({ message: z.string() }),
+        resultSchema: z.unknown(),
+        execute: async (input) => {
+          received.push(input.message);
+          return { ok: true, value: { delivered: true } };
+        },
+      }),
+    ]);
+    const result = await createSessionScheduleFire({
+      scheduler,
+      ...createScheduleDelivery(db, () => registry),
+    })(job);
+    expect(result.outcome).toBe(sends ? 'fired' : 'skipped_needs_you');
+    expect(scheduler.repo.get(row.id)?.lastOutcome).toBe(result.outcome);
+    expect(received).toHaveLength(sends ? 1 : 0);
+    if (sends) expect(received[0]).toContain('Check release');
+  });
   test.each(['not_found', 'not_open', 'stopped'] as const)(
     '%s completes the schedule instead of retrying or reporting fired',
     async (reason) => {
@@ -639,6 +655,88 @@ describe('schedule target lifecycle and external delivery', () => {
       }
       expect(sends).toBe(1);
       expect(commits).toBe(1);
+    }
+  );
+});
+
+describe('a Codex thread whose status is unconfirmed', () => {
+  const busy = { ok: false, reason: 'busy', detail: 'Codex thread status is unconfirmed.' };
+  const setup = (alwaysFire: boolean) => {
+    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const row = scheduler.create({
+      target: { adapter: 'codex-desktop', id: 'thread' },
+      sourceKind: 'reminder',
+      sourceId: 'venue',
+      note: 'Call the venue',
+      nudgeEvery: 1,
+      cadence: { kind: 'once', at: Date.now() + 60_000 },
+      createdBySession: null,
+    });
+    scheduler.registerSource({
+      kind: 'reminder',
+      alwaysFire,
+      facts: async () => ({ digest: 'venue', summary: 'Call the venue' }),
+      message: (_id, change) => change.summary,
+    });
+    const receipt = { executionId: 'execution', inputId: 'input' };
+    const sent: string[] = [];
+    const reads: Array<() => unknown> = [];
+    const registry = createOperationRegistry([
+      defineOperation({
+        name: 'work.send',
+        description: 'Synthetic send whose acknowledgment is delayed',
+        inputSchema: z.object({ message: z.string() }),
+        resultSchema: z.unknown(),
+        execute: async (input) => {
+          sent.push(input.message);
+          return { ok: true, value: { delivered: false, unconfirmed: true, receipt } };
+        },
+      }),
+      defineOperation({
+        name: 'work.status',
+        description: 'Synthetic status reads',
+        inputSchema: z.unknown(),
+        resultSchema: z.unknown(),
+        execute: async () => reads.shift()!(),
+      }),
+    ]);
+    const delivery = createScheduleDelivery(db, () => registry);
+    const fire = () =>
+      createSessionScheduleFire({ scheduler, ...delivery })(
+        db.getJobQueueRepo().getJob(scheduler.repo.get(row.id)!.pendingJobId!)!
+      );
+    return { scheduler, row, receipt, sent, reads, fire };
+  };
+
+  test('a due wake is skipped as busy and the schedule survives', async () => {
+    const { scheduler, row, sent, reads, fire } = setup(false);
+    reads.push(() => busy);
+    expect(await fire()).toEqual({ outcome: 'skipped_busy' });
+    expect(sent).toEqual([]);
+    expect(scheduler.repo.get(row.id)).toMatchObject({
+      status: 'active',
+      lastOutcome: 'skipped_busy',
+      pendingJobId: expect.any(String),
+    });
+  });
+
+  test.each([false, true])(
+    'a thread that turns busy between the two reads keeps the saved receipt (alwaysFire %p)',
+    async (alwaysFire) => {
+      const { scheduler, row, receipt, sent, reads, fire } = setup(alwaysFire);
+      const done = (state: string) => () => ({
+        ok: true,
+        value: { status: 'done', inputEvidence: { receipt, state } },
+      });
+      reads.push(done('pending'));
+      expect(await fire()).toEqual({ outcome: 'skipped_delivery_unconfirmed' });
+      reads.push(done('pending'), () => busy);
+      expect(await fire()).toEqual({ outcome: 'skipped_delivery_unconfirmed' });
+      expect(scheduler.repo.get(row.id)?.status).toBe('active');
+      reads.push(alwaysFire ? () => busy : done('pending'), done('observed'));
+      expect(await fire()).toEqual({ outcome: 'fired' });
+      expect(sent).toHaveLength(1);
+      expect(scheduler.repo.get(row.id)).toMatchObject({ status: 'done', lastOutcome: 'fired' });
     }
   );
 });

@@ -1,3 +1,4 @@
+import type { WorktreeProtection } from './work-placement.ts';
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
 import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { z } from 'zod';
@@ -7,6 +8,10 @@ import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import type { UsageSourceId } from '../usage/calls.ts';
+import {
+  WorkRemoteControlStateSchema,
+  type RemoteControlWorkValue,
+} from './remote-control-state.ts';
 
 export const WorkStatusSchema = z.enum([
   'queued',
@@ -93,12 +98,8 @@ export const WorkSummarySchema = z.object({
     .describe('Last observed assistant runtime identity; not a prediction of the next turn.')
     .optional(),
   remoteLink: z.string().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
+  remoteControlDetail: z.string().optional(),
   score: z.number().optional(),
   hits: z.number().int().nonnegative().optional(),
   lastHitAt: z.number().optional(),
@@ -127,6 +128,22 @@ export const WorkTurnFactSchema = z.object({
   finalUrls: z.array(z.string()),
   complete: z.boolean(),
   cursor: z.string().min(1),
+  usage: z
+    .object({
+      models: z.array(
+        z.object({
+          model: z.string(),
+          rounds: z.number(),
+          input: z.number(),
+          cacheRead: z.number(),
+          cacheWrite: z.number(),
+          output: z.number(),
+        })
+      ),
+      context: z.object({ first: z.number(), peak: z.number() }),
+      usageComplete: z.boolean(),
+    })
+    .optional(),
 });
 
 export const AdapterIdentitySchema = z.object({
@@ -153,6 +170,8 @@ export const WorkRejectionSchema = z.enum([
   'human_only',
   'live_todo',
   'not_started_by_us',
+  'human_input',
+  'input_unverified',
   'todo_required',
 ]);
 
@@ -217,12 +236,7 @@ export const WorkDeliverySchema = z.object({
   startedTurnId: z.string().min(1).optional(),
   clientMessageId: z.string().min(1).optional(),
   confirmedAt: z.number().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
 });
 
 export type WorkDelivery = z.infer<typeof WorkDeliverySchema>;
@@ -268,12 +282,18 @@ export const WorkTurnEndSchema = z.object({
 export const WorkTurnQuestionSchema = z.object({
   id: z.string(),
   at: z.number(),
+  wait: z
+    .number()
+    .optional()
+    .describe('Opt-in stamp for the latest observed wait boundary in this turn.'),
   text: z.string(),
   actions: z.array(z.string()),
+  answerInApp: z.literal(true).optional(),
 });
 export type WorkTurnQuestion = z.infer<typeof WorkTurnQuestionSchema>;
 
 export const WorkDetailSchema = WorkSummarySchema.extend({
+  startupNotice: z.string().optional(),
   turnEnds: z.array(WorkTurnEndSchema).optional(),
   inputEvidence: WorkInputEvidenceSchema.optional(),
   startReceipt: WorkInputReceiptSchema.optional(),
@@ -281,9 +301,22 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
   lastReplyAt: z.number().optional(),
   waitingFor: z.string().max(200).optional(),
   turnQuestion: WorkTurnQuestionSchema.optional().describe(
-    'The worker ended its turn on this question. It is idle, so a reply is a normal next turn.'
+    'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
+  humanInputSince: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the transcript shows human input at or after since. Omitted when that interval could not be checked.'
+    ),
+  turnCutAt: z
+    .number()
+    .nullable()
+    .optional()
+    .describe(
+      'When the last turn was cut off by a restart of the daemon that ran it. Null while that cannot be told from a running turn.'
+    ),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
   exchangeCut: z.boolean().optional(),
   linkedPrs: z
@@ -343,6 +376,7 @@ export type WorkWithdrawal = {
 };
 
 export type ArchiveAdmission = () => Rejected | null;
+export type ArchiveInputCheck = () => Promise<Rejected | null>;
 
 export interface FindQuery {
   all?: true;
@@ -359,6 +393,7 @@ export interface StartRequest {
   sessionTitle?: string;
   prepareFolder?: () => { value: string } | { reason: Rejected };
   inPlace?: boolean;
+  exclusiveWorkspace?: true;
   place: Place;
   title: string;
   message: string;
@@ -469,12 +504,18 @@ export interface WorkAdapter {
   readonly remoteControl?: (
     ref: WorkRef,
     context?: WorkCallContext
-  ) => Promise<Result<{ delivered: boolean }>>;
+  ) => Promise<Result<RemoteControlWorkValue>>;
   readonly compact?: (
     ref: WorkRef,
     context: WorkCallContext
-  ) => Promise<Result<{ compacted: boolean }>>;
+  ) => Promise<Result<{ compacted: boolean; turnId?: string }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
-  readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly archive?: (
+    ref: WorkRef,
+    admit: ArchiveAdmission,
+    protection?: WorktreeProtection,
+    admitRelated?: (ref: WorkRef) => boolean,
+    checkInput?: ArchiveInputCheck
+  ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

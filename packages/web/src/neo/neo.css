@@ -419,6 +419,12 @@
   background: transparent;
 }
 
+@media (max-width: 639px) {
+  .neo-shell [data-ask-question] .code-block-wrapper pre {
+    padding-top: 3.5rem;
+  }
+}
+
 .neo-markdown strong {
   color: var(--neo-markdown-emphasis);
 }

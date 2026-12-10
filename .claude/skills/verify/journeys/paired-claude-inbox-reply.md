@@ -24,3 +24,15 @@ private socket must reach the sender's mailbox through that same paired route.
 Keep `observed.json`, `proof.log` and `run-status.json`. This verifies the daemon
 RPC, authenticated forwarding, inbox socket and mailbox. Live Desktop rendering
 and a model-generated reply require an attended check.
+
+### Closing a request from a paired worker
+
+On a macOS host whose hostname ends in `.local`, run the same helper with
+`--neo-request` and a fresh evidence directory. The worker is paired under
+its short name. It sends a question through the real daemon forwarder. The
+helper closes the recorded todo as Neo and checks that the reply job
+completes and its answer reaches the paired inbox. A manual notice to that
+worker must also reach the inbox, and a notice to a session that never
+messaged Neo must return `todo_required`. Expect exactly two inbox frames
+and two clean daemon exits. The caller fixture binds the Neo role directly
+to the operation registry and requires no model turn.

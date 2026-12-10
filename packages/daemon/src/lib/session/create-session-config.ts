@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel } from '../thinking-level-write.ts';
 import type { CreateSessionRequest, ModelInfo, SessionConfig } from '@hyperneo/shared';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { isDeepStrictEqual } from 'node:util';
@@ -162,7 +163,12 @@ export function admitCreateSessionIdentity(
   );
   return 'ok' in gated
     ? { reason: gated.detail }
-    : { value: { ...config, provider: gated.provider as SessionConfig['provider'] } };
+    : {
+        value: canonicalThinkingLevel({
+          ...config,
+          provider: gated.provider as SessionConfig['provider'],
+        }),
+      };
 }
 
 export function admitCreateSessionConfig(
@@ -224,5 +230,5 @@ export function admitUpdateSessionConfig(
     if (!(field in requested)) continue;
     admitted[field] = requested[field];
   }
-  return admitted as Partial<SessionConfig>;
+  return canonicalThinkingLevel(admitted as Partial<SessionConfig>);
 }

@@ -1,6 +1,6 @@
 [package]
 name = "hyperneo-desktop"
-version = "0.66.0"
+version = "0.67.1"
 description = "HyperNeo - AI Assistant Desktop App"
 authors = ["HyperNeo contributors"]
 license = "Apache-2.0"
@@ -28,9 +28,12 @@ tauri-plugin-global-shortcut = "2"
 tokio = { version = "1", features = ["full"] }
 dirs = "6"
 reqwest = { version = "0.12", features = ["json"] }
+ring = "=0.17.14"
+base64 = "=0.22.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "340c7e1c59ceb036acb669299e445def107cd0f4" }
+cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "3618789d9bcce8cf6967b1497019b0268cddcce3" }
+platform-macos = { git = "https://github.com/lsm/cua.git", rev = "3618789d9bcce8cf6967b1497019b0268cddcce3" }
 libc = "=0.2.186"
 tempfile = "=3.27.0"
 core-foundation = "=0.10.1"
@@ -39,7 +42,7 @@ security-framework = { version = "=3.7.0", features = ["OSX_10_15"] }
 dispatch2 = "=0.3.1"
 objc2 = { version = "=0.6.4", default-features = false, features = ["std"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSGeometry", "NSLocale", "NSString", "NSURL"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSImage", "NSImageView", "NSLayoutConstraint", "NSResponder", "NSStackView", "NSUserInterfaceLayout", "NSView", "NSWorkspace"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSImage", "NSImageView", "NSLayoutConstraint", "NSPasteboard", "NSResponder", "NSStackView", "NSUserInterfaceLayout", "NSView", "NSWorkspace"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }

@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNeoHomeOperations } from '../../../../src/lib/neo/home/operations.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { NeoHomeRepository } from '../../../../src/lib/neo/packs/coding/home/repository.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
@@ -93,7 +94,11 @@ beforeEach(async () => {
   await git(fixture, 'clone', '--bare', peer, remote);
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(
+    root,
+    new NeoRepository(db.getDatabase()),
+    new NeoAskTodoRepository(db.getDatabase())
+  );
   expect(await home.init(remote)).toMatchObject({ ok: true });
   await mkdir(join(fixture, 'bin'));
   const shim = join(fixture, 'bin', 'git');
@@ -206,7 +211,7 @@ describe('Home sync conflict questions', () => {
     const first = await read();
     expect(first).toMatchObject({ ok: false, reason: expect.stringContaining('conflict') });
     const store = new NeoAskTodoRepository(db.getDatabase());
-    const questions = store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id));
+    const questions = store.standaloneQuestions();
     expect(questions).toHaveLength(1);
     const question = questions[0] as (typeof questions)[number] & { document: string };
     expect(question.text.length).toBeLessThan(1800);
@@ -221,18 +226,40 @@ describe('Home sync conflict questions', () => {
     expect(question.document).toContain(localHead);
     expect(question.document).toContain(remoteHead);
     expect(question.kind).toBe('choice');
+    expect(question).toMatchObject({
+      cause: 'home-conflict',
+      subject: { local: localHead, remote: remoteHead, paths: ['direction.md'], diverged: false },
+    });
+    expect(neoSystemCardCodes(question, [])).toEqual({
+      textCodes: [
+        {
+          code: 'question.homeConflict',
+          params: {
+            paths: '"direction.md"',
+            excerpt: expect.stringContaining('Other machine choice'),
+          },
+        },
+      ],
+      optionCodes: [
+        { code: 'question.homeKeepLocal', params: {} },
+        { code: 'question.homeUseRemote', params: {} },
+        { code: 'question.homeReviewTogether', params: {} },
+      ],
+    });
     expect(await readFile(join(root, 'direction.md'), 'utf8')).toBe(local);
     expect(await git(root, 'rev-parse', 'HEAD')).toBe(localHead);
     expect(await git(root, 'status', '--porcelain')).toBe('');
     expect(await git(peer, 'rev-parse', 'HEAD')).toBe(remoteHead);
     await read('mandate.md');
-    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
-    await read();
+    home = new NeoHomeRepository(
+      root,
+      new NeoRepository(db.getDatabase()),
+      new NeoAskTodoRepository(db.getDatabase())
+    );
+    expect(await read()).toMatchObject({ questionId: question.id });
     store.answerQuestion(question, ['Keep local'], 'button', Date.now());
-    await read();
-    expect(
-      store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id))
-    ).toHaveLength(1);
+    expect(await read()).toMatchObject({ questionId: question.id });
+    expect(store.standaloneQuestions()).toHaveLength(0);
     expect(store.getQuestion(question.id)).toMatchObject({
       state: 'answered',
       document: question.document,
@@ -254,7 +281,7 @@ describe('Conflict document filenames', () => {
     await git(peer, 'push', 'origin', 'main');
     expect(await read()).toMatchObject({ ok: false, reason: expect.stringContaining('conflict') });
     const store = new NeoAskTodoRepository(db.getDatabase());
-    const questions = store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id));
+    const questions = store.standaloneQuestions();
     expect(questions).toHaveLength(1);
     expect(questions[0].document).toContain('File: " notes.md"');
     expect(questions[0].document).toContain('Local complete text\n');

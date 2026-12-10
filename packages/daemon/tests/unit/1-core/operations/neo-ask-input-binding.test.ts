@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -11,7 +12,7 @@ import {
   createNeoTodoOperations,
   type NeoTodoControls,
 } from '../../../../src/lib/neo/todo-operations.ts';
-import { resolveNeoInputAsk, type NeoInputReads } from '../../../../src/lib/neo/input-ask.ts';
+import { resolveNeoInputMatter, type NeoInputReads } from '../../../../src/lib/neo/input-matter.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 
@@ -44,7 +45,7 @@ function setup() {
     publication: (id) => publications.get(conversationId, id),
   };
   const open = (id: string, title: string) =>
-    store.openAsk({
+    store.openMatter({
       id,
       sessionId: session,
       originMessageId: null,
@@ -96,6 +97,7 @@ function setup() {
   const add = async (input: Record<string, unknown>) =>
     (await addOp.execute(
       addOp.inputSchema.parse({
+        ...todoWork,
         title: 'Fix the two Open buttons',
         instruction: 'Fix both buttons.',
         check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },
@@ -121,12 +123,12 @@ describe('neo ask binding from human input', () => {
       expect(repeated.ok && repeated.todo?.askId).toBe(f.slow.id);
       const question = await f.ask({ input });
       expect(question.ok && question.question.askId).toBe(f.slow.id);
-      expect(f.store.listOpenAsks()).toHaveLength(1);
+      expect(f.store.listOpenMatters()).toHaveLength(1);
       expect(
         f.db
-          .prepare('SELECT ask_id FROM neo_ask_inputs WHERE session_id = ? AND message_id = ?')
+          .prepare('SELECT matter_id FROM neo_ask_inputs WHERE session_id = ? AND message_id = ?')
           .get(session, input)
-      ).toEqual({ ask_id: f.slow.id });
+      ).toEqual({ matter_id: f.slow.id });
     } finally {
       f.db.close();
     }
@@ -153,11 +155,11 @@ describe('neo ask binding from human input', () => {
       const input = f.human('Book the dentist for Friday');
       const first = await f.add({ sourcePlan: null, input, topic: '健康' });
       if (!first.ok || !first.todo) throw new Error('add failed');
-      expect(f.store.getAsk(first.todo.askId)).toMatchObject({ topic: '健康', status: 'open' });
+      expect(f.store.getMatter(first.todo.askId)).toMatchObject({ topic: '健康', status: 'open' });
       expect(f.store.listQuestions(first.todo.askId)).toEqual([]);
       const again = await f.add({ input, topic: '其他', title: 'Add it to the calendar' });
       expect(again.ok && again.todo?.askId).toBe(first.todo.askId);
-      expect(f.store.getAsk(first.todo.askId)?.topic).toBe('健康');
+      expect(f.store.getMatter(first.todo.askId)?.topic).toBe('健康');
     } finally {
       f.db.close();
     }
@@ -169,18 +171,18 @@ describe('neo ask binding from human input', () => {
       const f = setup();
       try {
         const input = f.human('Also check the count query');
-        if (kind === 'settled') f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+        if (kind === 'settled') f.store.settleMatter(f.slow, 'done', 'Finished', 2);
         if (kind === 'foreign')
           f.db
-            .prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?')
+            .prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?')
             .run('neo:other', f.slow.id);
-        const before = f.store.listAsks(null, 10).length;
+        const before = f.store.listMatters(null, 10).length;
         const result = await f.add({ input, askId: kind === 'unknown' ? 'missing' : f.slow.id });
         expect(result).toMatchObject({
           ok: false,
           reason: expect.stringContaining(kind === 'settled' ? 'ask_settled' : 'not_owned'),
         });
-        expect(f.store.listAsks(null, 10)).toHaveLength(before);
+        expect(f.store.listMatters(null, 10)).toHaveLength(before);
         expect(f.db.prepare('SELECT COUNT(*) AS count FROM neo_ask_inputs').get()).toEqual({
           count: 0,
         });
@@ -208,8 +210,8 @@ describe('neo ask binding from human input', () => {
         reason: expect.stringContaining(`ask_mismatch: input ${input} belongs to ask ${f.slow.id}`),
       });
       expect(f.store.listTodos(other.id)).toEqual([]);
-      expect(f.db.prepare('SELECT ask_id FROM neo_ask_inputs').all()).toEqual([
-        { ask_id: f.slow.id },
+      expect(f.db.prepare('SELECT matter_id FROM neo_ask_inputs').all()).toEqual([
+        { matter_id: f.slow.id },
       ]);
     } finally {
       f.db.close();
@@ -221,22 +223,28 @@ describe('neo ask binding from human input', () => {
     try {
       const other = f.open('other', 'Other request');
       const input = f.human('Also check the count query');
-      const bind = f.store.claimNeoInputAsk.bind(f.store);
+      const bind = f.store.claimNeoInputMatter.bind(f.store);
       let interleave = true;
-      f.store.claimNeoInputAsk = async (...args) => {
+      f.store.claimNeoInputMatter = async (...args) => {
         if (interleave) {
           interleave = false;
           expect(
-            await resolveNeoInputAsk(f.store, f.reads, owner, { input, askId: other.id }, 'Other')
-          ).toEqual({ value: { askId: other.id } });
+            await resolveNeoInputMatter(
+              f.store,
+              f.reads,
+              owner,
+              { input, matterId: other.id },
+              'Other'
+            )
+          ).toEqual({ value: { matterId: other.id } });
         }
         return bind(...args);
       };
-      const result = await resolveNeoInputAsk(
+      const result = await resolveNeoInputMatter(
         f.store,
         f.reads,
         owner,
-        { input, askId: f.slow.id },
+        { input, matterId: f.slow.id },
         'Slow'
       );
       expect(result).toMatchObject({
@@ -247,8 +255,8 @@ describe('neo ask binding from human input', () => {
           ),
         },
       });
-      expect(f.db.prepare('SELECT ask_id FROM neo_ask_inputs').all()).toEqual([
-        { ask_id: other.id },
+      expect(f.db.prepare('SELECT matter_id FROM neo_ask_inputs').all()).toEqual([
+        { matter_id: other.id },
       ]);
     } finally {
       f.db.close();
@@ -261,13 +269,14 @@ describe('neo ask binding from human input', () => {
       const f = setup();
       try {
         const input = f.human('Also check the count query');
-        const claim = f.store.claimNeoInputAsk.bind(f.store);
-        f.store.claimNeoInputAsk = async (...args) => {
-          if (kind === 'settled') f.store.settleAsk(f.slow, 'done', 'Finished', 2);
-          if (kind === 'missing') f.db.prepare('DELETE FROM neo_asks WHERE id = ?').run(f.slow.id);
+        const claim = f.store.claimNeoInputMatter.bind(f.store);
+        f.store.claimNeoInputMatter = async (...args) => {
+          if (kind === 'settled') f.store.settleMatter(f.slow, 'done', 'Finished', 2);
+          if (kind === 'missing')
+            f.db.prepare('DELETE FROM neo_matters WHERE id = ?').run(f.slow.id);
           if (kind === 'foreign')
             f.db
-              .prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?')
+              .prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?')
               .run('neo:other', f.slow.id);
           return claim(...args);
         };
@@ -279,7 +288,7 @@ describe('neo ask binding from human input', () => {
         expect(f.db.prepare('SELECT COUNT(*) AS count FROM neo_ask_inputs').get()).toEqual({
           count: 0,
         });
-        expect(f.store.findAsk(session, input, null)).toBeNull();
+        expect(f.store.findMatter(session, input, null)).toBeNull();
         expect(f.store.listTodos(f.slow.id)).toEqual([]);
       } finally {
         f.db.close();
@@ -292,15 +301,15 @@ describe('neo ask binding from human input', () => {
     try {
       const input = f.human('Also check the count query');
       expect((await f.add({ input, askId: f.slow.id })).ok).toBe(true);
-      f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+      f.store.settleMatter(f.slow, 'done', 'Finished', 2);
       const next = await f.add({ sourcePlan: null, input, title: 'Check again' });
       expect(next.ok && next.todo?.askId).toBeTruthy();
       if (!next.ok || !next.todo) throw new Error('The follow-up did not open a new ask');
       expect(next.todo.askId).not.toBe(f.slow.id);
       const repeated = await f.add({ input, title: 'Verify again' });
       expect(repeated.ok && repeated.todo?.askId).toBe(next.todo.askId);
-      expect(f.store.getAsk(f.slow.id)?.status).toBe('done');
-      expect(f.store.listOpenAsks()).toHaveLength(1);
+      expect(f.store.getMatter(f.slow.id)?.status).toBe('done');
+      expect(f.store.listOpenMatters()).toHaveLength(1);
     } finally {
       f.db.close();
     }
@@ -311,13 +320,13 @@ describe('neo ask binding from human input', () => {
     try {
       const input = f.human('Also check the count query');
       expect((await f.add({ input, askId: f.slow.id })).ok).toBe(true);
-      f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+      f.store.settleMatter(f.slow, 'done', 'Finished', 2);
       const other = f.open('other', 'New request');
       const rebound = await f.add({ input, askId: other.id });
       expect(rebound.ok && rebound.todo?.askId).toBe(other.id);
       const repeated = await f.add({ input, title: 'Check the result' });
       expect(repeated.ok && repeated.todo?.askId).toBe(other.id);
-      expect(f.store.getAsk(f.slow.id)?.status).toBe('done');
+      expect(f.store.getMatter(f.slow.id)?.status).toBe('done');
     } finally {
       f.db.close();
     }
@@ -329,13 +338,13 @@ describe('neo ask binding from human input', () => {
       const f = setup();
       try {
         const input = f.human('Also check the count query');
-        const claim = f.store.claimNeoInputAsk.bind(f.store);
+        const claim = f.store.claimNeoInputMatter.bind(f.store);
         let release: () => void = () => {};
         const claimed = new Promise<void>((resolve) => {
           release = resolve;
         });
-        f.store.claimNeoInputAsk = async (request) => {
-          const goesFirst = (first === 'bind') === Boolean(request.askId);
+        f.store.claimNeoInputMatter = async (request) => {
+          const goesFirst = (first === 'bind') === Boolean(request.matterId);
           if (!goesFirst) await claimed;
           const winner = await claim(request);
           if (goesFirst) release();
@@ -360,7 +369,7 @@ describe('neo ask binding from human input', () => {
         }
         const repeated = await f.add({ input, title: 'Check again' });
         expect(repeated.ok && repeated.todo?.askId).toBe(accepted[0]);
-        expect(f.store.listOpenAsks()).toHaveLength(accepted[0] === f.slow.id ? 1 : 2);
+        expect(f.store.listOpenMatters()).toHaveLength(accepted[0] === f.slow.id ? 1 : 2);
       } finally {
         f.db.close();
       }
@@ -374,9 +383,9 @@ describe('neo ask binding from human input', () => {
       f.db.exec(`CREATE TRIGGER refuse_input_link BEFORE INSERT ON neo_ask_inputs
         BEGIN SELECT RAISE(ABORT, 'Synthetic link failure'); END`);
       await expect(f.add({ sourcePlan: null, input })).rejects.toThrow('Synthetic link failure');
-      expect(f.store.listOpenAsks().map((ask) => ask.id)).toEqual([f.slow.id]);
-      expect(f.store.findAsk(session, input, null)).toBeNull();
-      expect(await f.store.findAskInput(session, input)).toBeNull();
+      expect(f.store.listOpenMatters().map((ask) => ask.id)).toEqual([f.slow.id]);
+      expect(f.store.findMatter(session, input, null)).toBeNull();
+      expect(await f.store.findInputMatter(session, input)).toBeNull();
     } finally {
       f.db.close();
     }
@@ -393,7 +402,7 @@ describe('neo ask binding from human input', () => {
       const askIds = results.map((result) => result.ok && result.todo?.askId);
       expect(askIds[0]).toBeTruthy();
       expect(askIds[1]).toBe(askIds[0]);
-      expect(f.store.listOpenAsks()).toHaveLength(2);
+      expect(f.store.listOpenMatters()).toHaveLength(2);
     } finally {
       f.db.close();
     }
@@ -407,7 +416,7 @@ describe('neo ask binding from human input', () => {
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.question.askId).not.toBe(f.slow.id);
-      const opened = f.store.getAsk(result.question.askId)!;
+      const opened = f.store.getMatter(result.question.askId)!;
       expect(opened.originMessageId).toBe(input);
       expect(opened.request).toBe('There are two Open buttons on the card');
       expect(opened.title).toBe('Which button?');
@@ -443,11 +452,11 @@ describe('neo ask binding from human input', () => {
       const asked = await f.ask({ askId: f.slow.id });
       if (!asked.ok) throw new Error(asked.reason);
       const input = f.human('Use the index', { kind: 'question', id: asked.question.id });
-      f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+      f.store.settleMatter(f.slow, 'done', 'Finished', 2);
       expect(await f.add({ input })).toEqual({
         ok: false,
         reason:
-          'ask_settled: this ask is done; the todo was not added. Use neo.ask.propose with a new title.',
+          'ask_settled: this ask is done; the todo was not added. Use neo.matter.propose with a new title.',
       });
       expect(f.store.listTodos(f.slow.id)).toEqual([]);
     } finally {
@@ -459,7 +468,7 @@ describe('neo ask binding from human input', () => {
     const f = setup();
     try {
       const origin = f.human('Grow the guide');
-      f.store.openAsk({
+      f.store.openMatter({
         id: 'goal-ask',
         sessionId: session,
         originMessageId: origin,
@@ -470,7 +479,7 @@ describe('neo ask binding from human input', () => {
         createdAt: 1,
       });
       f.db.exec(
-        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('goal', 'neo:synthetic', 'Grow', 1, 1); UPDATE neo_asks SET goal_id = 'goal' WHERE id = 'goal-ask'"
+        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('goal', 'neo:synthetic', 'Grow', 1, 1); UPDATE neo_matters SET goal_id = 'goal' WHERE id = 'goal-ask'"
       );
       const again = await f.add({ input: origin });
       expect(again.ok && again.todo?.askId).toBe('goal-ask');
@@ -486,7 +495,13 @@ describe('neo ask binding from human input', () => {
     const f = setup();
     try {
       const origin = f.human('Make the query fast');
-      const bound = await resolveNeoInputAsk(f.store, f.reads, owner, { input: origin }, 'Speed');
+      const bound = await resolveNeoInputMatter(
+        f.store,
+        f.reads,
+        owner,
+        { input: origin },
+        'Speed'
+      );
       if ('reason' in bound) throw new Error(bound.reason.reason);
       const publicationId = crypto.randomUUID();
       const told = f.publications.append({
@@ -503,8 +518,8 @@ describe('neo ask binding from human input', () => {
         id: publicationId,
         author: 'neo',
       });
-      const again = await resolveNeoInputAsk(f.store, f.reads, owner, { input }, 'Count');
-      expect(again).toEqual({ value: { askId: bound.value.askId } });
+      const again = await resolveNeoInputMatter(f.store, f.reads, owner, { input }, 'Count');
+      expect(again).toEqual({ value: { matterId: bound.value.matterId } });
     } finally {
       f.db.close();
     }
@@ -513,13 +528,12 @@ describe('neo ask binding from human input', () => {
   test('askId alone stays valid; unknown input and neither field are rejected', async () => {
     const f = setup();
     try {
-      expect(await resolveNeoInputAsk(f.store, f.reads, owner, { askId: f.slow.id }, 't')).toEqual({
-        value: { askId: f.slow.id },
-      });
+      const existing = await f.add({ askId: f.slow.id });
+      expect(existing.ok && existing.todo?.askId).toBe(f.slow.id);
       const unknown = await f.add({ input: crypto.randomUUID() });
       expect(unknown.ok ? '' : unknown.reason).toContain('unknown_input');
-      expect(() => f.store.listAsks(null, 10)).not.toThrow();
-      expect(await resolveNeoInputAsk(f.store, f.reads, owner, {}, 't')).toEqual({
+      expect(() => f.store.listMatters(null, 10)).not.toThrow();
+      expect(await resolveNeoInputMatter(f.store, f.reads, owner, {}, 't')).toEqual({
         reason: {
           ok: false,
           reason: expect.stringContaining('input_required'),

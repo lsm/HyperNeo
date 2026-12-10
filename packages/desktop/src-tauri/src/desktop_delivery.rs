@@ -1,9 +1,8 @@
 use serde_json::{json, Value};
 
 /// Seconds without keyboard or mouse input before HyperNeo may bring a window forward.
-#[cfg(not(test))]
 const AWAY: f64 = 5.0;
-const MISSED: &str = "You may have missed: check the screenshot, or click by element_token.";
+const MISSED: &str = "Check the window for the expected change before repeating the action.";
 const KEPT: &str = "This cannot be done in the background, and HyperNeo did not bring the \
                     window forward: act by element_token, or try again later.";
 const TOOLS: [&str; 7] = [
@@ -22,7 +21,6 @@ pub(super) fn chosen(tool: &str) -> bool {
 }
 
 /// Seconds since the last physical keyboard, mouse or trackpad input on this Mac.
-#[cfg(not(test))]
 pub(super) fn seconds_since_input() -> f64 {
     #[link(name = "CoreGraphics", kind = "framework")]
     extern "C" {
@@ -39,7 +37,15 @@ pub(super) fn person_away(_: &Value) -> bool {
 }
 
 #[cfg(test)]
+pub(super) fn live_proof() -> bool {
+    std::env::var_os("FIXTURE_REAL_DESKTOP").is_some()
+}
+
+#[cfg(test)]
 pub(super) fn person_away(arguments: &Value) -> bool {
+    if live_proof() {
+        return seconds_since_input() >= AWAY;
+    }
     arguments["fixture_away"] == true
         || arguments["fixture_away"]
             .as_str()
@@ -51,10 +57,66 @@ fn escalates(structured: &Value) -> bool {
     escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
-/// The driver refused background input before sending any, and asks for foreground.
-pub(super) fn wants_foreground(body: &Value) -> bool {
+fn element_press(tool: &str, arguments: &Value) -> bool {
+    tool == "click"
+        && arguments["element_token"].is_string()
+        && arguments["button"]
+            .as_str()
+            .is_none_or(|button| button == "left")
+        && arguments["action"].as_str().is_none_or(|action| {
+            ["press", "click", "AXPress", "AXClick"]
+                .iter()
+                .any(|press| action.eq_ignore_ascii_case(press))
+        })
+}
+
+fn chromium_browser(bundle: &str) -> bool {
+    matches!(
+        bundle.to_ascii_lowercase().as_str(),
+        "org.chromium.chromium"
+            | "com.google.chrome"
+            | "com.google.chrome.beta"
+            | "com.google.chrome.dev"
+            | "com.google.chrome.canary"
+            | "company.thebrowser.browser"
+            | "com.microsoft.edgemac"
+            | "com.brave.browser"
+            | "com.vivaldi.vivaldi"
+            | "com.operasoftware.opera"
+    )
+}
+
+/// A sampled copy press can use clipboard evidence when the driver cannot verify its effect.
+pub(super) fn wants_foreground(
+    tool: &str,
+    arguments: &Value,
+    body: &Value,
+    repeatable: bool,
+    copy_target: Option<&str>,
+) -> bool {
     let structured = &body["structuredContent"];
-    structured["effect"] == "refused" && escalates(structured)
+    let escalation = &structured["escalation"];
+    if repeatable
+        && structured["effect"] == "unverifiable"
+        && escalation
+            .get("target")
+            .or_else(|| escalation.get("recommended"))
+            .is_none_or(|route| route == "foreground")
+        && copy_target.is_some_and(chromium_browser)
+        && element_press(tool, arguments)
+    {
+        return true;
+    }
+    escalates(structured)
+        && match structured["effect"].as_str() {
+            Some("refused") => true,
+            Some("suspected_noop") if repeatable => element_press(tool, arguments),
+            // The driver gives an unverifiable key a foreground escalation only for Chromium/Electron.
+            Some("unverifiable") if repeatable => {
+                tool == "press_key" && arguments["window_id"].is_u64()
+            }
+            _ => false,
+        }
 }
 
 /// Driver tools HyperNeo does not expose, which driver hints still name.
@@ -97,7 +159,30 @@ fn names_hidden_tool(text: &str) -> bool {
 }
 
 fn without_foreground(text: &str) -> String {
-    without(text, |sentence| sentence.contains("foreground"))
+    let mentions_foreground = |text: &str| {
+        text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .any(|word| word.eq_ignore_ascii_case("foreground"))
+    };
+    if !mentions_foreground(text) {
+        return text.to_owned();
+    }
+    let text = text.replace(" (delivery_mode:foreground)", "");
+    without(&text, mentions_foreground)
+}
+
+fn strip_foreground_advice(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = without_foreground(text),
+        Value::Array(items) => items.iter_mut().for_each(strip_foreground_advice),
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                if !(matches!(name.as_str(), "mode" | "delivery_mode") && value == "foreground") {
+                    strip_foreground_advice(value);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
@@ -117,28 +202,34 @@ fn without(text: &str, drop: impl Fn(&str) -> bool) -> String {
 /// Replaces the driver's foreground advice on an action, which the model cannot act on.
 /// Window reads keep their own text.
 pub(super) fn reword(tool: &str, body: &mut Value) {
-    if !chosen(tool) || !escalates(&body["structuredContent"]) {
+    if !chosen(tool) {
         return;
     }
-    let Some(structured) = body
-        .get_mut("structuredContent")
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    let hint = if structured.get("effect") == Some(&json!("refused")) {
-        KEPT
-    } else {
-        MISSED
-    };
-    structured.remove("escalation");
-    if structured
-        .get("suggestion")
-        .is_some_and(|suggestion| suggestion.to_string().contains("foreground"))
-    {
-        structured.insert("suggestion".into(), json!(hint));
-    }
-    structured.insert("hint".into(), json!(hint));
+    let hint = body.get_mut("structuredContent").and_then(|structured| {
+        let hint = escalates(structured).then(|| {
+            if structured["effect"] == "refused" {
+                KEPT
+            } else {
+                MISSED
+            }
+        });
+        let fields = structured.as_object_mut()?;
+        if hint.is_some() {
+            fields.remove("escalation");
+        }
+        if let Some(args) = fields
+            .get_mut("next_call")
+            .and_then(|call| call.get_mut("arguments"))
+            .and_then(Value::as_object_mut)
+        {
+            args.remove("delivery_mode");
+        }
+        strip_foreground_advice(structured);
+        if let Some(hint) = hint {
+            structured["hint"] = json!(hint);
+        }
+        hint
+    });
     let content = body
         .get_mut("content")
         .and_then(Value::as_array_mut)
@@ -148,15 +239,15 @@ pub(super) fn reword(tool: &str, body: &mut Value) {
     for block in content.filter(|block| block["type"] == "text") {
         if let Some(text) = block["text"].as_str() {
             let kept = without_foreground(text);
-            block["text"] = json!(match (told, kept.is_empty()) {
-                (true, _) => kept,
-                (false, true) => hint.to_owned(),
-                (false, false) => format!("{kept}\n{hint}"),
+            block["text"] = json!(match hint.filter(|_| !told) {
+                Some(hint) if kept.is_empty() => hint.to_owned(),
+                Some(hint) => format!("{kept}\n{hint}"),
+                None => kept,
             });
             told = true;
         }
     }
-    if !told {
+    if let Some(hint) = hint.filter(|_| !told) {
         let block = json!({"type": "text", "text": hint});
         match body.get_mut("content").and_then(Value::as_array_mut) {
             Some(content) => content.push(block),
@@ -213,7 +304,11 @@ mod tests {
         let mut body = json!({
             "content": [{"type": "text", "text": "No change. Retry with delivery_mode:\"foreground\" if allowed.\nSent."}],
             "structuredContent": {"effect": "suspected_noop", "hint": "Retry in foreground.",
-                "escalation": {"recommended": "foreground"}, "next_call": {"tool": "get_window_state"}},
+                "escalation": {"target": "foreground", "reason": "suspected_noop"},
+                "route": "accessibility", "delivery": {"mode": "background"},
+                "summary": "No change. Retry with delivery_mode:\"foreground\" if allowed.",
+                "next_call": {"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7,
+                    "delivery_mode": "foreground"}}},
         });
         reword("click", &mut body);
         assert!(!body.to_string().contains("foreground"), "{body}");
@@ -223,10 +318,53 @@ mod tests {
         );
         assert_eq!(body["structuredContent"]["hint"], MISSED);
         assert_eq!(
-            body["structuredContent"]["next_call"]["tool"],
-            "get_window_state"
+            body["structuredContent"]["next_call"],
+            json!({"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7}})
         );
-        assert!(!wants_foreground(&body));
+        assert_eq!(body["structuredContent"]["summary"], "No change.");
+        assert!(!wants_foreground(
+            "click",
+            &json!({"element_token": "s00000001:2"}),
+            &body,
+            true,
+            None,
+        ));
+    }
+
+    #[test]
+    fn a_refused_key_keeps_the_error_code_and_strips_nested_advice() {
+        let mut body = json!({"structuredContent": {
+            "effect": "refused", "route": "synthetic_events",
+            "error": {"code": "background_unavailable", "hint": "Check the window. Foreground only if allowed."},
+            "summary": "No input sent. Retry with delivery_mode:\"foreground\".",
+            "next_call": {"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7,
+                "delivery_mode": "background"}}
+        }});
+        reword("press_key", &mut body);
+        assert_eq!(body["structuredContent"]["summary"], "No input sent.");
+        assert_eq!(
+            body["structuredContent"]["error"],
+            json!({"code": "background_unavailable", "hint": "Check the window."})
+        );
+        assert_eq!(
+            body["structuredContent"]["next_call"]["arguments"],
+            json!({"pid": 42, "window_id": 7})
+        );
+    }
+
+    #[test]
+    fn a_foreground_key_keeps_its_delivery_receipt() {
+        let mut body = json!({"structuredContent": {
+            "effect": "unverifiable", "route": "synthetic_events",
+            "delivery": {"mode": "foreground"},
+            "summary": "Pressed Return on pid 42 (delivery_mode:foreground)."
+        }});
+        reword("press_key", &mut body);
+        assert_eq!(body["structuredContent"]["delivery"]["mode"], "foreground");
+        assert_eq!(
+            body["structuredContent"]["summary"],
+            "Pressed Return on pid 42."
+        );
     }
 
     #[test]
@@ -249,20 +387,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_refusal_asks_for_foreground() {
+    fn foreground_escalation_covers_refusals_and_missed_presses() {
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
-        assert!(wants_foreground(&refused("refused")));
-        assert!(!wants_foreground(&refused("unverifiable")));
+        let foreground = |body: &Value| wants_foreground("click", &Value::Null, body, false, None);
+        assert!(foreground(&refused("refused")));
+        assert!(!foreground(&refused("unverifiable")));
         let contract = |effect: &str, reason: &str| {
             json!({"structuredContent": {"effect": effect,
                 "escalation": {"target": "foreground", "reason": reason}}})
         };
-        assert!(wants_foreground(&contract("refused", "delivery_failed")));
-        assert!(!wants_foreground(&contract(
-            "unverifiable",
-            "delivery_failed"
-        )));
+        assert!(foreground(&contract("refused", "delivery_failed")));
+        assert!(!foreground(&contract("unverifiable", "delivery_failed")));
         let mut noop = contract("suspected_noop", "suspected_noop");
+        let press = json!({"element_token": "s00000001:2"});
+        assert!(!wants_foreground("click", &press, &noop, false, None));
+        assert!(wants_foreground("click", &press, &noop, true, None));
         reword("click", &mut noop);
         assert_eq!(
             noop["structuredContent"],
@@ -270,9 +409,10 @@ mod tests {
         );
         let mut other = contract("refused", "window_not_foreground");
         other["structuredContent"]["escalation"]["target"] = json!("page");
-        assert!(!wants_foreground(&other));
+        assert!(!foreground(&other));
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
+        assert!(!wants_foreground("click", &press, &pixel, true, None));
         let unchanged = pixel.clone();
         reword("click", &mut pixel);
         assert_eq!(pixel, unchanged);

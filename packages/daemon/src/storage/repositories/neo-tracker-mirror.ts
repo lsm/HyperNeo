@@ -5,7 +5,7 @@ import {
   NEO_TRACKER_FAILURE_LIMIT,
   type NeoTrackerMirror,
 } from '../../lib/neo/tracker-mirror-plan.ts';
-import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 
 export class NeoTrackerMirrorRepository {
   constructor(
@@ -18,19 +18,19 @@ export class NeoTrackerMirrorRepository {
       tracker, home, ref, parent_ref AS parentRef, state, failures, updated_at AS updatedAt
       FROM neo_tracker_mirrors WHERE state != 'closed' AND failures < ?`)
       .all(NEO_TRACKER_FAILURE_LIMIT) as NeoTrackerMirror[];
-    const store = new NeoAskTodoRepository(this.db);
+    const store = new NeoMatterRepository(this.db);
     const asks = [
       ...new Map(
         [
-          ...store.listOpenAsks(),
+          ...store.listOpenMatters(),
           ...mirrors.flatMap((row) => {
             const askId = row.ownerKind === 'ask' ? row.ownerId : store.getTodo(row.ownerId)?.askId;
-            return askId ? (store.getAsk(askId) ?? []) : [];
+            return askId ? (store.getMatter(askId) ?? []) : [];
           }),
         ].map((ask) => [ask.id, ask])
       ).values(),
     ];
-    const todos = store.listTodosForAsks(asks.map((ask) => ask.id));
+    const todos = store.listTodosForMatters(asks.map((ask) => ask.id));
     const owners = [
       ...asks.map((ask) => ['ask', ask.id]),
       ...todos.map((todo) => ['todo', todo.id]),

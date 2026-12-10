@@ -121,8 +121,8 @@ appears answered never shows open again in that view.
 
 ## Silent style and formatter
 
-The record reuses the closed card-reply line: one plain line, no bubble, faint
-text color: `问：<question> · 你选了：<answer>`.
+The record reuses the closed card-reply recap: plain text, no bubble, faint
+text color, `问：<question>` with `你选了：<answer>` on its own line below.
 
 One formatter decides both parts. Web and daemon share it from
 `packages/shared`; iOS and Android port it with the same fixture table.

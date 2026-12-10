@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -56,10 +57,10 @@ try {
   await app.db.createSession({ id: owner, title: 'Synthetic card owner', workspacePath: workspace, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: {} } as never);
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
+  store.openMatter({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
   const invoke = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' }));
   async function add(title: string, params: Record<string, string>) {
-    const reply = JSON.parse((await invoke({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'synthetic-ask', title, check: { pack: 'core', kind: 'evidence', params } } })).content[0].text);
+    const reply = JSON.parse((await invoke({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'synthetic-ask', title, check: { pack: 'core', kind: 'evidence', params } }) })).content[0].text);
     assert(reply.ok && reply.todo, JSON.stringify(reply));
     return reply.todo as NeoTodo;
   }
@@ -74,7 +75,7 @@ try {
   store.askQuestion('synthetic-start', 'synthetic-ask', { text: 'Ready for these steps?', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null, todos: [internal.id, external.id] }, Date.now());
   socket = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('WebSocket failed')); });
-  const card = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.ask.read', { askId: 'synthetic-ask' });
+  const card = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.matter.read', { matterId: 'synthetic-ask' });
   assert(card.ok);
   assert.equal(card.entry.todos.find(todo => todo.id === internal.id)?.doneWhen, '', 'The human card must hide its internal completion sentence');
   assert.equal(card.entry.todos.find(todo => todo.id === external.id)?.doneWhen, external.doneWhen);
@@ -88,7 +89,7 @@ try {
   const editCompletion = async (doneWhen: string) => {
     const edited = JSON.parse((await invoke({ name: 'neo.todo.edit', input: { todoId: internal.id, doneWhen } })).content[0].text);
     assert.equal(edited.ok, true, JSON.stringify(edited));
-    const updated = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.ask.read', { askId: 'synthetic-ask' });
+    const updated = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.matter.read', { matterId: 'synthetic-ask' });
     assert(updated.ok);
     return updated.entry.todos.find(todo => todo.id === internal.id)!.doneWhen;
   };

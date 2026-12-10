@@ -12,8 +12,18 @@ type PairState =
 
 function pairFailureMessage(
   status: number,
-  body: { error?: unknown; retryAfterMs?: unknown }
+  body: { error?: unknown; retryAfterMs?: unknown; kind?: unknown }
 ): string {
+  if (status === 400 && body.error === 'non_human_code_in_browser') {
+    switch (body.kind) {
+      case 'daemon':
+        return 'This code is for a remote daemon. Use a web or phone pairing code.';
+      case 'relay':
+        return 'This code is for a push relay. Use a web or phone pairing code.';
+      case 'agent':
+        return 'This code is for an agent. Use a web or phone pairing code.';
+    }
+  }
   if (status === 403) return 'Approval was refused. Use an already paired phone or browser.';
   if (status === 401 && body.error === 'code_denied')
     return 'This code was denied. Make a new one with hyperneo pair.';
@@ -166,24 +176,10 @@ export function PairPage() {
           </div>
         ) : (
           <form class="space-y-4" onSubmit={pair}>
-            <p class="text-sm text-fg-muted">
-              Enter the code from hyperneo pair or from a paired device.
-            </p>
             <p class="text-xs text-fg-muted">
               If pairing was interrupted after the code was used, check Devices on a paired device
               before making a new code.
             </p>
-            <FormField label="Pairing code">
-              <input
-                class={formControlClass(state.kind === 'failed')}
-                value={code}
-                disabled={busy}
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck={false}
-                onInput={(event) => setCode(event.currentTarget.value)}
-              />
-            </FormField>
             <FormField label="Name for this browser">
               <input
                 class={formControlClass()}

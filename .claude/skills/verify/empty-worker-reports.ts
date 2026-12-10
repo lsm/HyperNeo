@@ -120,7 +120,7 @@ try {
     const worker = `report-${scenario}`;
     await seedSession(worker);
     const at = Date.now();
-    todos.openAsk({
+    todos.openMatter({
       id: worker,
       title: worker,
       request: 'Observe worker report',

@@ -1,5 +1,5 @@
 import { basename, dirname } from 'node:path';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import type { Place, PlaceGroup } from './types.ts';
 
 type CodeIdentity = Pick<Place, 'codeIdentity' | 'remotes' | 'repoName'>;

@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -25,7 +26,7 @@ function fixture(
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -99,6 +100,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        ...todoWork,
         plan: false,
         after: [],
         askId: 'ask',
@@ -115,6 +117,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        ...todoWork,
         plan: false,
         after: [],
         askId: 'ask',
@@ -232,9 +235,9 @@ describe('todo target identity at the MCP add door', () => {
   test('does not add a todo if the ask settles during target lookup', async () => {
     const f = fixture({
       beforeLookup: (todos) => {
-        const ask = todos.getAsk('ask')!;
+        const ask = todos.getMatter('ask')!;
         if (ask.status === 'open')
-          todos.settleAsk(ask, 'done', 'Settled during lookup', Date.now());
+          todos.settleMatter(ask, 'done', 'Settled during lookup', Date.now());
       },
     });
     try {

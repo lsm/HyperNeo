@@ -1,6 +1,6 @@
 import type { ModelInfo } from '@hyperneo/shared';
 import type { WorkAdapter } from '../../../drivers/types.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { usableModels } from '../../../usable-models.ts';
 import type { NeoLine, NeoLineRanking, NeoLineScope, NeoWorkKind } from '../../pack-contract.ts';
@@ -25,9 +25,21 @@ export type CodingLines = {
 };
 
 export const CODING_WORK_KINDS: readonly NeoWorkKind[] = [
-  { id: 'coding.write', label: { en: 'Coding: write', 'zh-Hans': '编码：编写' } },
-  { id: 'coding.review', label: { en: 'Coding: review', 'zh-Hans': '编码：审查' } },
-  { id: 'coding.verify', label: { en: 'Coding: verify', 'zh-Hans': '编码：验证' } },
+  {
+    id: 'coding.write',
+    label: { en: 'Coding: write', 'zh-Hans': '编码：编写' },
+    estimate: 'files',
+  },
+  {
+    id: 'coding.review',
+    label: { en: 'Coding: review', 'zh-Hans': '编码：审查' },
+    estimate: 'none',
+  },
+  {
+    id: 'coding.verify',
+    label: { en: 'Coding: verify', 'zh-Hans': '编码：验证' },
+    estimate: 'steps',
+  },
 ];
 
 async function pinnedModel(lines: CodingLines, adapter: string, provider: string, id: string) {
@@ -130,8 +142,8 @@ export async function rankCodingTargets<T extends Candidate>(
 }
 
 export function codingLineScope(db: Database, todoId: string, repo?: string): NeoLineScope {
-  const asks = new NeoAskTodoRepository(db);
+  const asks = new NeoMatterRepository(db);
   const todo = asks.getTodo(todoId);
-  const projectId = todo ? asks.getAsk(todo.askId)?.projectId : null;
+  const projectId = todo ? asks.getMatter(todo.askId)?.projectId : null;
   return { ...(repo ? { repo } : {}), ...(projectId ? { projectId } : {}) };
 }

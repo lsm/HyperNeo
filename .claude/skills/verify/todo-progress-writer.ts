@@ -46,7 +46,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'progress-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic progress card', request: 'Observe one committed status', createdAt: 1 });
+  todos.openMatter({ id: 'progress-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic progress card', request: 'Observe one committed status', createdAt: 1 });
   todos.addTodo('progress-todo', 'progress-ask', { title: 'Atomic worker progress', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1);
   prepare("UPDATE neo_todos SET state='doing', started_at=1 WHERE id='progress-todo'").run();
   sessions.bind('progress-todo', { adapter: 'hyperneo', id: worker }, 1);

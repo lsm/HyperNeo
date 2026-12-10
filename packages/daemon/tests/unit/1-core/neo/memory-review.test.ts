@@ -1,12 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  buildMemoryReviewMessage,
   buildNeoMemoryReview,
-  selectReviewWindow,
+  type ReviewAsk,
+  type ReviewMemory,
 } from '../../../../src/lib/neo/memory-review.ts';
 
-const nightly = { hour: 3, timeZone: 'America/New_York' };
-const midday = new Date('2026-12-02T17:00:00Z');
 const night = new Date('2026-12-02T08:20:00Z');
 
 function asks(from: number, count: number, text = (n: number) => `message ${n}`) {
@@ -20,30 +18,22 @@ function memories(count: number) {
   return Array.from({ length: count }, (_, i) => ({ key: `key-${i}`, content: `content ${i}` }));
 }
 
-describe('selectReviewWindow', () => {
-  test('waits until n messages arrive after the cursor', () => {
-    expect(selectReviewWindow(asks(1, 25), 6, 20, midday, nightly)).toBeNull();
-    expect(selectReviewWindow(asks(1, 25), 5, 20, midday, nightly)).toEqual({
-      due: 'count',
-      upTo: 25,
-    });
-  });
+function reviewMessage(
+  waiting: readonly ReviewAsk[],
+  saved: readonly ReviewMemory[],
+  rules: string
+) {
+  const todos = Array.from({ length: 5 }, (_, i) => ({
+    title: `Todo ${i + 1}`,
+    endState: 'done',
+    finishedAt: night.getTime() - 1,
+  }));
+  return buildNeoMemoryReview(waiting, saved, rules, { todos, cards: [] });
+}
 
-  test('reviews any unreviewed message during the nightly hour', () => {
-    expect(selectReviewWindow(asks(1, 3), 2, 20, night, nightly)).toEqual({
-      due: 'nightly',
-      upTo: 3,
-    });
-    expect(selectReviewWindow(asks(1, 3), 3, 20, night, nightly)).toBeNull();
-    expect(
-      selectReviewWindow(asks(1, 3), 2, 20, new Date('2026-12-02T09:00:00Z'), nightly)
-    ).toBeNull();
-  });
-});
-
-describe('buildMemoryReviewMessage', () => {
+describe('buildNeoMemoryReview message', () => {
   test('lists human words, existing memories and the save rules', () => {
-    const message = buildMemoryReviewMessage(
+    const message = reviewMessage(
       [
         { sequence: 7, content: [{ type: 'text', text: 'Always reply in English.' }] },
         {
@@ -64,7 +54,7 @@ describe('buildMemoryReviewMessage', () => {
   });
 
   test('caps each message at 1500 characters', () => {
-    const message = buildMemoryReviewMessage(
+    const message = reviewMessage(
       asks(1, 1, () => 'x'.repeat(2000)),
       [],
       ''
@@ -74,7 +64,7 @@ describe('buildMemoryReviewMessage', () => {
   });
 
   test('never cuts a character in half at the cap', () => {
-    const message = buildMemoryReviewMessage(
+    const message = reviewMessage(
       asks(1, 1, () => `${'x'.repeat(1499)}😀yy`),
       [],
       ''
@@ -83,10 +73,8 @@ describe('buildMemoryReviewMessage', () => {
   });
 
   test('switches from the full list to memory.search above 200 entries', () => {
-    expect(buildMemoryReviewMessage(asks(1, 1), memories(200), '')).toContain(
-      '- key-199: content 199'
-    );
-    const large = buildMemoryReviewMessage(asks(1, 1), memories(201), '');
+    expect(reviewMessage(asks(1, 1), memories(200), '')).toContain('- key-199: content 199');
+    const large = reviewMessage(asks(1, 1), memories(201), '');
     expect(large).not.toContain('key-0');
     expect(large).toContain('memory.search');
   });
@@ -102,31 +90,19 @@ describe('buildMemoryReviewMessage', () => {
   ])(
     'shows standing rules $rules and routes lasting rules to neo.rule.ask',
     ({ rules, shows, hides }) => {
-      const message = buildMemoryReviewMessage(asks(1, 1), [], rules);
+      const message = reviewMessage(asks(1, 1), [], rules);
       for (const text of shows) expect(message).toContain(text);
       for (const text of hides) expect(message).not.toContain(text);
       expect(message).toContain('Do not save a standing rule again as a memory.');
-      expect(message).toContain('propose it with neo.rule.ask');
-      expect(message).toContain('preferences, environment facts and lessons go to memory.save');
+      expect(message).toContain('single neo.rule.ask call');
     }
   );
 });
 
-describe('buildNeoMemoryReview', () => {
-  test('returns the window and message once 20 messages are waiting', () => {
-    const review = buildNeoMemoryReview(asks(1, 20), 0, [], '- Rule one.', midday);
-    expect(review).toMatchObject({ due: 'count', upTo: 20 });
-    expect(typeof review === 'object' && review.message).toContain('message 20');
-    expect(typeof review === 'object' && review.message).toContain('- Rule one.');
-  });
-
-  test('returns not_due and builds nothing below the threshold', () => {
-    expect(buildNeoMemoryReview(asks(1, 19), 0, [], '', midday)).toBe('not_due');
-  });
-
-  test('leaves already reviewed messages out of the message', () => {
-    const review = buildNeoMemoryReview(asks(1, 40), 20, [], '', midday);
-    expect(typeof review === 'object' && review.message).not.toContain('[20]');
-    expect(typeof review === 'object' && review.message).toContain('[21] message 21');
-  });
+test('renders an empty brief and asks the child to file a report', () => {
+  const brief = buildNeoMemoryReview([], [], '', { todos: [], cards: [] });
+  expect(brief).toContain('Human messages in the review window (0)');
+  expect(brief).toContain('Finished todos in the review window (0)');
+  expect(brief).toContain('Answered cards in the review window (0)');
+  expect(brief).toContain('Call memory.review.done with summaries and full details');
 });

@@ -555,7 +555,9 @@ describe('withCodexDesktopIpc', () => {
         await accepted.promise;
         turn('task_started', startedId);
         append({ type: 'compacted', payload: {} });
-        expect(await driver.status!(ref)).toMatchObject({ ok: true, value: { status: 'running' } });
+        expect(await driver.status!(ref)).toMatchObject(
+          startedId ? { ok: false, reason: 'busy' } : { ok: true, value: { status: 'running' } }
+        );
         expect(await driver.compact!(ref, context)).toMatchObject({ ok: false, reason: 'busy' });
         if (startedId) turn('task_complete', 'other');
         const beforeDelivery = f.seen.length;
@@ -567,7 +569,10 @@ describe('withCodexDesktopIpc', () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(f.seen).toHaveLength(beforeDelivery);
         turn('task_complete', finishedId);
-        expect(await compacting).toEqual({ ok: true, value: { compacted: true } });
+        expect(await compacting).toEqual({
+          ok: true,
+          value: { compacted: true, ...(startedId ? { turnId: startedId } : {}) },
+        });
         const [sent, steered, queued] = await Promise.all(deliveries);
         expect(sent.ok).toBe(true);
         expect(steered.ok).toBe(true);

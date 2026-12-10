@@ -112,7 +112,7 @@ test('forgetting a watched repository refreshes Neo’s stored prompt', async ()
 });
 
 test('a refused forget leaves repository watches untouched', async () => {
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'open',
     sessionId: 'synthetic-root',
     projectId: 'forgotten',

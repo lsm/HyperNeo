@@ -1,0 +1,48 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pairMessageCopyBrowser } from './neo-whole-message-copy-web.mjs';
+
+const [port, daemonPort, run] = process.argv.slice(2);
+const { chromium } = createRequire(import.meta.url)('playwright');
+const browser = await chromium.launch({
+  headless: true,
+  ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
+});
+try {
+  const storageState = await pairMessageCopyBrowser(browser, {
+    pairBase: `http://127.0.0.1:${daemonPort}`,
+    pairCode: readFileSync(0, 'utf8'),
+  });
+  const page = await browser.newPage({ storageState, locale: 'en-US', viewport: { width: 1400, height: 960 } });
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
+  );
+  await page.goto(`http://127.0.0.1:${port}/neo`);
+  const chat = page.locator('[aria-label="Public conversation"]');
+  const replacement = chat.locator('[data-chat-question="replacement"]');
+  const yes = replacement.getByRole('button', { name: 'Run the check', exact: true });
+  const choice = chat.locator('[data-chat-question="choice"] [data-choice-option]', { hasText: 'Smoke test' });
+  const recaps = ['You chose: Run the check', 'You chose: Smoke test'];
+  async function seeRecaps() {
+    for (const recap of recaps)
+      await chat.locator('[data-card-reply-line]').getByText(recap, { exact: true }).waitFor();
+  }
+  try {
+    await yes.waitFor();
+    await choice.waitFor();
+    await replacement.getByText('Check the revised draft?', { exact: true }).waitFor();
+    await page.screenshot({ path: join(run, 'evidence/card-replies-open.png'), animations: 'disabled' });
+    await yes.click();
+    await choice.click();
+    await seeRecaps();
+    await page.reload();
+    await seeRecaps();
+    await page.screenshot({ path: join(run, 'evidence/card-replies-answered.png'), animations: 'disabled' });
+  } catch (error) {
+    await page.screenshot({ path: join(run, 'evidence/card-replies-failure.png') });
+    throw error;
+  }
+} finally {
+  await browser.close();
+}

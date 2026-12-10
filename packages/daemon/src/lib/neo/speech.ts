@@ -190,7 +190,7 @@ export class NeoSpeech {
             const sessionId = 'sessionId' in input ? input.sessionId : caller.sessionId;
             const admitted =
               action === 'say'
-                ? caller.source === 'mcp' && caller.role === 'neo'
+                ? caller.source === 'mcp' && caller.role === 'neo' && !caller.cloneSessionId
                 : caller.source === 'rpc' && caller.principal === 'local' && !!caller.clientId;
             const available =
               sessionId &&

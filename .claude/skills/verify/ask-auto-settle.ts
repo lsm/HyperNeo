@@ -7,9 +7,10 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
-import { neoFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
+import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
 
-const run = resolve(process.argv[2]);
+const [revision] = process.argv.slice(2, -1);
+const run = resolve(process.argv.at(-1)!);
 assert(run.startsWith('/private/tmp/'));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -24,7 +25,7 @@ const at = Date.now(),
 let clock = at;
 Date.now = () => clock;
 const evidence: Record<string, unknown> = {
-  head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+  head: revision ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   checks: [],
 };
 const config = getConfig({
@@ -62,7 +63,7 @@ try {
     '{}'
   );
   const open = (id: string, withCard = false, withLive = false) => {
-    service!.todos.openAsk({
+    service!.todos.openMatter({
       id,
       sessionId: root,
       projectId: null,
@@ -110,13 +111,10 @@ try {
   );
   service!.todos.updateTodo(step, { state: 'done', evidence: 'Merged' }, at);
   const wakeUuid = (askId: string) =>
-    neoFinishedAskUuids({
-      id: askId,
-      ...(db
-        .prepare(`SELECT title, COALESCE((SELECT MAX(updated_at) FROM neo_todos
-          WHERE ask_id = neo_asks.id), updated_at) AS since FROM neo_asks WHERE id = ?`)
-        .get(askId) as { title: string; since: number }),
-    })[0]!;
+    neoDerivedId(JSON.stringify([
+      'neo-attention', 'ask.finished', 'ask', askId, at, 0,
+      `Ask: ${askId} (${askId})\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.`,
+    ]));
   let seq = 0;
   const sdk = (kind: 'user' | 'result', uuid: string, consumedSeq: number) =>
     db
@@ -142,7 +140,7 @@ try {
   const asks = () =>
     Object.fromEntries(
       (
-        db.prepare('SELECT id, status, outcome FROM neo_asks ORDER BY id').all() as {
+        db.prepare('SELECT id, status, outcome FROM neo_matters ORDER BY id').all() as {
           id: string;
           status: string;
           outcome: string | null;

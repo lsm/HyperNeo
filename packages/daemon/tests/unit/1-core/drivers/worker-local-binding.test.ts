@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -121,6 +122,25 @@ test('unsandboxed worker refresh clears a legacy evidence hint while preserving 
   expect(settings().env).not.toHaveProperty('HYPERNEO_EVIDENCE');
   expect(settings().env.CUSTOM_WORKER_VALUE).toBe('retain');
   expect(settings().customSetting).toBe(true);
+});
+
+test('an unreadable Git index preserves settings and blocks policy installation', async () => {
+  const initialized = spawnSync('git', ['init', '--quiet'], { cwd: root, encoding: 'utf8' });
+  expect(initialized.status, initialized.stderr).toBe(0);
+  writeFileSync(join(root, '.git/index'), 'broken index');
+  mkdirSync(join(root, '.claude'));
+  const path = join(root, '.claude/settings.local.json');
+  const original = '{ "env": { "PROJECT_SETTING": "retain" } }\n';
+  writeFileSync(path, original);
+
+  const persist = await prepareClaudeWorkEnvironment(root);
+  await persist();
+  expect(readFileSync(path, 'utf8')).toBe(original);
+
+  await expect(installClaudeNativeWrites(root, [join(root, 'source')])).rejects.toThrow(
+    /could not verify the Claude settings/i
+  );
+  expect(readFileSync(path, 'utf8')).toBe(original);
 });
 
 test('installed Claude worker settings export the data-root work locations', async () => {

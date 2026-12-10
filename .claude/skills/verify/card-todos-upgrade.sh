@@ -20,8 +20,14 @@ ROOT=$(sqlite3 -readonly "$DB" "SELECT session_id FROM neo_session_bindings WHER
 
 NOW=$(($(date +%s) * 1000))
 TARGET="{\"verb\":\"start\",\"adapter\":\"hyperneo\",\"place\":{\"machine\":\"local\",\"name\":\"Fixture\",\"folder\":\"$RUN/home\"}}"
+bun "$HERE/card-todos-legacy-schema.ts" "$DB"
 sqlite3 "$DB" "
-INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at) VALUES
+ALTER TABLE neo_todos RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE neo_questions RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE neo_card_search_content RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE neo_ask_inputs RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE work_started_sessions RENAME COLUMN matter_id TO ask_id;
+INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES
   ('ask-held', '$ROOT', 'Held', 'Held', 'open', $NOW, $NOW),
   ('ask-free', '$ROOT', 'Free', 'Free', 'open', $NOW, $NOW),
   ('ask-start', '$ROOT', 'Start', 'Start', 'open', $NOW, $NOW),
@@ -47,11 +53,13 @@ ALTER TABLE neo_questions ADD COLUMN start_todos TEXT;
 INSERT INTO neo_questions (id, ask_id, text, kind, start_todos, created_at) VALUES
   ('q-start', 'ask-start', 'Start this?', 'start', '[\"waiting\"]', $NOW);
 ALTER TABLE neo_questions DROP COLUMN todos;
-DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524');"
+CREATE VIEW neo_asks AS SELECT * FROM neo_matters;
+DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524', 'migration_564', 'migration_574');"
 [ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM pragma_table_info('neo_questions') WHERE name = 'todos'")" = 0 ]
 echo "seeded legacy cards: no todos column, migration 502 marker removed"
 
 "$HERE/launch.sh" "$PORT" "$RUN"
+sqlite3 "$DB" "DROP VIEW neo_asks"
 lists=$(sqlite3 -readonly "$DB" "SELECT id || '=' || todos FROM neo_questions WHERE id IN ('q-ask', 'q-one', 'q-start') ORDER BY id" | tr '\n' ' ')
 echo "after upgrade: $lists"
 [ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM pragma_table_info('neo_questions') WHERE name = 'start_todos'")" = 0 ]
@@ -60,15 +68,15 @@ echo "the upgrade dropped start_todos after copying it into todos"
 read=$(bun "$HERE/rpc.ts" neo.question.get '{"questionId":"q-ask"}' 2>&1 || true)
 echo "$read" | tr -d '\n ' | grep -q '"ok":true,"question":{"id":"q-ask".*"state":"open"'
 echo "the upgraded card reads through neo.question.get"
-old=$(sqlite3 -readonly "$DB" "SELECT id || '=' || state || '/' || COALESCE(blocked_by, '-') || '/' || COALESCE(blocked_reason, '-') FROM neo_todos WHERE ask_id = 'ask-old' ORDER BY id" | tr '\n' ' ')
+old=$(sqlite3 -readonly "$DB" "SELECT id || '=' || state || '/' || COALESCE(blocked_by, '-') || '/' || COALESCE(blocked_reason, '-') FROM neo_todos WHERE matter_id = 'ask-old' ORDER BY id" | tr '\n' ' ')
 echo "old closed unverified and failed rows after upgrade: $old"
 [ "$old" = 'old-failed=blocked/failure/Worker died old-started=done/-/- old-unstarted=removed/-/- ' ]
 settled=$(sqlite3 -readonly "$DB" "SELECT state || '/' || reason FROM neo_todos WHERE id = 'settled-failed'")
 echo "old failed row in a settled ask after upgrade: $settled"
 [ "$settled" = 'removed/CI red' ]
-bun "$HERE/rpc.ts" neo.ask.read '{"askId":"ask-old"}' 2>&1 | tr -d '\n ' | grep -q '"id":"old-started"'
-bun "$HERE/rpc.ts" neo.ask.read '{"askId":"ask-settled"}' 2>&1 | tr -d '\n ' | grep -q '"id":"settled-failed"'
-echo "the ask with rewritten rows reads through neo.ask.read"
+bun "$HERE/rpc.ts" neo.matter.read '{"matterId":"ask-old"}' 2>&1 | tr -d '\n ' | grep -q '"id":"old-started"'
+bun "$HERE/rpc.ts" neo.matter.read '{"matterId":"ask-settled"}' 2>&1 | tr -d '\n ' | grep -q '"id":"settled-failed"'
+echo "the ask with rewritten rows reads through neo.matter.read"
 
 state() { sqlite3 -readonly "$DB" "SELECT state || '/' || COALESCE(blocked_by, '-') || '/' || CASE WHEN started_at IS NULL THEN 'unstarted' ELSE 'started' END FROM neo_todos WHERE id = '$1'"; }
 for _ in $(seq 1 90); do

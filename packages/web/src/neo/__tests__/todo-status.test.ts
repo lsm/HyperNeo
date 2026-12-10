@@ -37,26 +37,22 @@ describe('neoTodoStatus', () => {
 });
 
 describe('neoQuestionText', () => {
-  it('renders a removal card and its buttons in each language', () => {
+  it('renders a system card and its buttons in each language', () => {
     const card = {
-      text: '"Build" was removed. Continue "Deploy" without it, or remove this step too?',
-      textCodes: [
-        { code: 'question.removedOneOne', params: { removed: '"Build"', steps: '"Deploy"' } },
-      ],
-      options: ['Continue', 'Remove these'],
+      text: 'Change your standing rules?\n+ Reply in English',
+      textCodes: [{ code: 'question.ruleChange', params: { changes: '\n+ Reply in English' } }],
+      options: ['Apply these rule changes', 'Keep current rules'],
       optionCodes: [
-        { code: 'question.removedContinue', params: {} },
-        { code: 'question.removedRemove', params: {} },
+        { code: 'question.ruleApply', params: {} },
+        { code: 'question.ruleKeep', params: {} },
       ],
     };
     expect(neoQuestionText(card)).toBe(card.text);
-    expect(neoQuestionOption(card, 'Remove these')).toBe('Remove these');
+    expect(neoQuestionOption(card, 'Keep current rules')).toBe('Keep current rules');
     locale.value = 'zh-Hans';
-    expect(neoQuestionText(card)).toBe(
-      '"Build" 已移除。不等它，继续 "Deploy"？还是把这一步也移除？'
-    );
-    expect(neoQuestionOption(card, 'Continue')).toBe('继续');
-    expect(neoQuestionOption(card, 'Remove these')).toBe('一起移除');
+    expect(neoQuestionText(card)).toBe('修改你的常设规则？\n+ Reply in English');
+    expect(neoQuestionOption(card, 'Apply these rule changes')).toBe('应用这些规则修改');
+    expect(neoQuestionOption(card, 'Keep current rules')).toBe('保留当前规则');
     expect(neoQuestionOption({ options: ['Ship'] }, 'Ship')).toBe('Ship');
   });
 

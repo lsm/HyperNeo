@@ -395,10 +395,26 @@ static CGEventRef onInput(CGEventTapProxy proxy, CGEventType type, CGEventRef ev
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        double seconds = argc > 1 ? atof(argv[1]) : 0;
-        if (seconds <= 0) seconds = 60;
         pid_t ownerPID = getppid();
         if (!ownerIsHyperNeo(ownerPID)) return say(@"ended untrusted_owner"), 2;
+        if (argc == 2 && strncmp(argv[1], "--setup-", 8) == 0) {
+            if (strcmp(argv[1], "--setup-accessibility") == 0) {
+                AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)@{
+                    (__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES
+                });
+            } else if (strcmp(argv[1], "--setup-input-monitoring") == 0) {
+                CGRequestListenEventAccess();
+            } else if (strcmp(argv[1], "--setup-status") != 0) {
+                return 2;
+            }
+            printf("{\"installed\":%s,\"guardianAccessibility\":%s,\"guardianInputMonitoring\":%s}\n",
+                   pluginInstalled() ? "true" : "false",
+                   AXIsProcessTrusted() ? "true" : "false",
+                   CGPreflightListenEventAccess() ? "true" : "false");
+            return 0;
+        }
+        double seconds = argc > 1 ? atof(argv[1]) : 0;
+        if (seconds <= 0) seconds = 60;
         NSMutableArray<NSString *> *refused = [NSMutableArray array];
         if (!pluginInstalled()) [refused addObject:@"not_installed"];
         if (!screenLocked()) [refused addObject:@"not_locked"];

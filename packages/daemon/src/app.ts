@@ -1,3 +1,4 @@
+import { scheduleUniqueJob } from './storage/repositories/job-enqueue-writes.ts';
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
 import { NEO_DRIVER_REFRESH } from './lib/neo/driver-refresh.ts';
@@ -21,6 +22,7 @@ import {
   reportGitHubWatchHealth,
 } from './lib/external-events/github/github-watch-inventory.ts';
 import { CodingPrLedgerRepository } from './lib/neo/packs/coding/pr-ledger.ts';
+import { desktopContextHandoffReads } from './storage/repositories/desktop-context-handoff-worker.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
@@ -37,7 +39,10 @@ import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/inde
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
+import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
+import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
+import { createJoinRoute } from './lib/pairing/join-route.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
@@ -63,7 +68,8 @@ import { DaemonConfigService } from './lib/daemon-config-service.ts';
 import { SettingsManager } from './lib/settings-manager.ts';
 import { StateProjectionService } from './lib/state-projection-service.ts';
 import { BUILD_METADATA } from './lib/build-metadata.ts';
-import { dialableHost, writeRuntimeDescriptor } from './lib/runtime-descriptor.ts';
+import { runtimeUrl, writeRuntimeDescriptor } from './lib/runtime-descriptor.ts';
+import { pairingRequestReads } from './storage/repositories/pairing-request-repository.ts';
 import { createClientEventBridge } from './lib/client-event-bridge.ts';
 import {
   MAX_GITHUB_POLLING_INTERVAL_SECONDS,
@@ -104,7 +110,10 @@ import {
   ingestSessionEvent,
 } from './lib/external-events/index.ts';
 import type { ExternalEventStore } from '../../space/src/external-events/external-event-store.ts';
-import { mailSessionEvent } from './lib/external-events/session-event-delivery.ts';
+import {
+  mailSessionEvent,
+  type SessionEventDelivery,
+} from './lib/external-events/session-event-delivery.ts';
 import { readLatestSessionPrState } from './lib/external-events/session-external-event-store.ts';
 import { replaySessionTerminals } from './lib/external-events/session-terminal-replay.ts';
 import {
@@ -192,7 +201,6 @@ import {
   JobQueueRepository,
   jobQueueWrites,
 } from './storage/repositories/job-queue-repository.ts';
-import { purgeWorkFeedSessions } from './storage/work-feed.ts';
 import { JobQueueProcessor, applyStaleReclaimJitter } from './storage/job-queue-processor.ts';
 import { createCleanupHandler } from './lib/job-handlers/cleanup.handler.ts';
 import {
@@ -419,6 +427,7 @@ export interface DaemonAppContext {
   handlePair: (req: Request) => Promise<Response>;
   handleSetup: (req: Request) => Promise<Response>;
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
+  handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -1053,6 +1062,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       (event) => db.gateway.run(ingestSessionEvent, event)
     );
     const sessionEventSubscriptions = new SessionEventSubscriptionRepository(db.getDatabase());
+    let attendSessionExternalEvent:
+      | ((delivery: SessionEventDelivery) => Promise<boolean>)
+      | undefined;
     const sessionEventRouteDeps: SessionEventRouteDeps = {
       readEvent: (eventId) => sessionExternalEventStore.getById(eventId),
       listSubscriptions: () => sessionEventSubscriptions.listAll(),
@@ -1060,6 +1072,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         (sessionManager?.getCachedSession(sessionId)?.getProcessingState().status ?? 'idle') !==
         'idle',
       deliver: async (delivery) => {
+        if (await attendSessionExternalEvent?.(delivery)) return;
         const outcome = await mailSessionEvent(db.getJobQueueRepo(), delivery);
         if (outcome.kind === 'rejected') {
           const reason = `[Daemon] External event for session ${delivery.sessionId} was rejected: ${outcome.reason}`;
@@ -1077,9 +1090,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       { subscriberName: 'session-external-events', namespaceId: SESSION_EVENT_SCOPE }
     );
     const usesOxap = (sessionId: string) => isOxapHarness(db.getSession(sessionId)?.config.harness);
+    const desktopHandoffs = new Set(
+      await db.gateway.call(desktopContextHandoffReads, 'listPending')
+    );
     const restartRecoveryDeps: RestartRecoveryDeps = {
       readEvidence: async (sessionId) => {
-        if (usesOxap(sessionId)) return null;
+        if (desktopHandoffs.has(sessionId) || usesOxap(sessionId)) return null;
         await db.waitForSdkMessageColumns(sessionId);
         return db.getSDKMessageRepo().readRestartRecoveryEvidence(sessionId);
       },
@@ -1259,6 +1275,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             }
           )
         : undefined;
+    let setupLink: (SetupLink & { origin: string }) | null = null;
+    let setupOrigin: string | null = null;
+    const laterLinks = createLaterLinks();
     const rpcHandlers = await setupRPCHandlers(
       {
         admitCodexWork:
@@ -1268,8 +1287,16 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             return codexHost.admit(send);
           }),
         codexSetup,
+        setupLinkOperation: createSetupLinkOperation(
+          () => setupLink,
+          () => db.gateway.call(pairingRequestReads, 'setupWindow'),
+          {
+            generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
+            mint: (generation) => laterLinks.mint(generation, Date.now()),
+            origin: () => setupOrigin,
+          }
+        ),
         extensions,
-        purgeClaudeFeed: (sessionIds) => purgeWorkFeedSessions(db.gateway, 'claude', sessionIds),
         deviceOf: (clientId) => transport.deviceOf(clientId),
         watchSessionRepo: async (owner, repo) =>
           (await githubEventExtension?.watchSessionRepo(owner, repo)) ?? null,
@@ -1318,6 +1345,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         AbortSignal.any([usageIngestStop.signal, ...(context ? [context.signal] : [])])
       )
     );
+    for (const id of desktopHandoffs)
+      void sessionManager
+        .getSessionAsync(id)
+        .catch((error) => logError('[Daemon] Desktop context handoff recovery failed:', error));
     void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;
@@ -1342,6 +1373,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const { cleanup: rpcHandlerCleanup, space } = rpcHandlers;
     attendPollingConcern = rpcHandlers.attendPollingConcern;
+    attendSessionExternalEvent = rpcHandlers.attendSessionExternalEvent;
     taskAgentManager = space?.taskAgentManager ?? null;
 
     startupTimer.start('space runtime ready kickoff + HTTP/WS server bind');
@@ -1379,12 +1411,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       now: Date.now,
       waits: daemonPairWaits,
     });
-    let setupLink: SetupLink | null = null;
     const handleSetup = createSetupRoute({
       db: db.gateway,
       limiter: daemonPairingLimiter,
       now: Date.now,
       link: () => setupLink,
+      later: laterLinks,
     });
     const authenticateUpgrade = createUpgradeAuthenticator({
       db: () => db.gateway,
@@ -1399,6 +1431,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
           })
         : null;
+    const handleJoin = createJoinRoute({
+      db: db.gateway,
+      now: Date.now,
+      port: () => server?.port ?? config.port,
+      httpsHosts: () => settingsManager.getGlobalSettings().allowedHosts ?? [],
+      authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+    });
     const handleAskMarkdown = createAskMarkdownHandler(
       () => sessionManager.getOperationRegistry(),
       createUpgradeAuthenticator({ db: () => db.gateway, now: Date.now, agentRead: true })
@@ -1552,7 +1591,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         }
 
         if (url.pathname === '/pair' && req.method === 'POST') return handlePair(req);
-        if (url.pathname === '/setup' && req.method === 'POST') return handleSetup(req);
+        if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+          return handleSetup(req);
+        const joined = await handleJoin(req, client?.remoteAddress ?? null);
+        if (joined) return joined;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')
@@ -1602,12 +1644,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     removeRuntimeDescriptorFile =
       process.env.NODE_ENV === 'test' ? () => {} : writeRuntimeDescriptor(config.host, server.port);
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR) {
-      await ensureLocalCredential(
-        db.gateway,
-        'agent',
-        new URL(`http://${dialableHost(config.host)}:${server.port}`).origin
-      );
-      setupLink = await mintSetupToken(db.gateway);
+      setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
+      await ensureLocalCredential(db.gateway, 'agent', setupOrigin);
+      const link = await mintSetupToken(db.gateway);
+      if (link) setupLink = { ...link, origin: setupOrigin };
     }
 
     startupTimer.start('post-bind jobs + background services');
@@ -1646,6 +1686,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       );
     registerMailboxJobs({
       jobQueue,
+      attendSessionAttention: rpcHandlers.attendSessionAttention,
       jobProcessor,
       mailboxExpireProcessor,
       db,
@@ -1778,7 +1819,11 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
-        ...createScheduleDelivery(db, () => sessionManager.getOperationRegistry()),
+        ...createScheduleDelivery(
+          db,
+          () => sessionManager.getOperationRegistry(),
+          rpcHandlers.attendSessionAttention
+        ),
       })
     );
 
@@ -1790,23 +1835,17 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logInfo('[Daemon] OAuth refresh scheduler skipped: test daemon without the human login');
     }
 
-    const pendingCleanup = jobQueue.listJobs({
-      queue: JOB_QUEUE_CLEANUP,
-      status: 'pending',
-      limit: 1,
-    });
-    if (pendingCleanup.length === 0) {
-      jobQueue.enqueue({ queue: JOB_QUEUE_CLEANUP, payload: {}, runAt: Date.now() });
+    if (await scheduleUniqueJob(jobQueue, JOB_QUEUE_CLEANUP, Date.now())) {
       logInfo('[Daemon] Enqueued initial job_queue.cleanup job');
     }
     if (spaceEnabled) {
-      enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
+      await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
       logInfo('[Daemon] Ensured initial memory_consolidation job');
     }
-    enqueueMailboxExpireIfMissing(jobQueue, Date.now());
+    await enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_TEST_USAGE_INGEST === '1')
-      scheduleUsageIngest(jobQueue, Date.now());
+      await scheduleUsageIngest(jobQueue, Date.now());
     await extensions.start();
     jobProcessor.start();
     logInfo('[Daemon] Job queue processor started');
@@ -1829,6 +1868,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             logError('[Daemon] Session door not started:', error);
             return null;
           });
+    if (setupLink && sessionDoor) logInfo('Run hyperneo open to finish setup.');
     if (process.env.NODE_ENV !== 'test') {
       processWatchdog.start();
       logInfo('[Daemon] Process watchdog started');
@@ -1842,6 +1882,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         return;
       }
       isCleanedUp = true;
+      await rpcHandlers.drainTodoStarts();
       await stopAttachmentSweep();
       db.stopSdkMessageColumnsBackfill();
       startupLogCaptureCleanup = null;
@@ -2017,6 +2058,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair,
       handleSetup,
       handlePair2,
+      handleJoin,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,

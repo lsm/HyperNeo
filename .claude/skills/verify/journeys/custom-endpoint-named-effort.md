@@ -13,7 +13,7 @@ its bridge, then runs one real SDK `query()` turn per case against a loopback
 upstream that records the `/v1/messages` body the endpoint receives.
 
 - A model with `capabilities.namedEffort: true` sends adaptive thinking with
-  `output_config.effort` `low` for Low and `high` for High, and no token budget.
+  `output_config.effort` `low` for Low and `high` for Extra High, and no token budget.
 - Off on that model is byte-for-byte what a model without the capability gets:
   disabled thinking and no HyperNeo-chosen effort.
 - A model without the capability keeps the fixed budget: Low arrives as

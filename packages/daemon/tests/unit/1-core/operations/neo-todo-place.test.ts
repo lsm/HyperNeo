@@ -1,12 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { neoWorkCounts, projectNeoAskEntries } from '../../../../src/lib/neo/ask-entries.ts';
+import { neoWorkCounts, projectNeoMatterEntries } from '../../../../src/lib/neo/matter-entries.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
-import {
-  NEO_TODO_STALLED_CARD_TAIL,
-  neoTodoCovered,
-  neoTodoPlace,
-} from '../../../../src/lib/neo/todo-state.ts';
+import { decideNeoTodoNudge } from '../../../../src/lib/neo/nudge.ts';
+import { neoTodoCovered, neoTodoPlace } from '../../../../src/lib/neo/todo-state.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -45,14 +42,14 @@ describe('neoTodoPlace', () => {
   });
 });
 
-describe('NeoTodoSessionRepository.claimNudge', () => {
+describe('todo place and nudge admission', () => {
   test('a started todo under an open stalled card waits in the list and is not nudged', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -82,7 +79,7 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
       'stalled',
       'ask',
       {
-        text: `"step"${NEO_TODO_STALLED_CARD_TAIL}`,
+        text: 'Where should "step" continue?',
         kind: 'reply',
         options: null,
         multiple: false,
@@ -95,17 +92,17 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
     const read = () => {
       const step = store.getTodo('step')!;
       const snapshot = store.snapshot(undefined, 10, true);
+      const facts = sessions.nudgeFacts(step.id)!;
+      const nudge = decideNeoTodoNudge(
+        facts,
+        { status: 'stopped', lastActivityAt: 0 },
+        21 * 60_000,
+        true
+      );
       return {
         place: neoTodoPlace(step, store.todoCards(step)),
-        section: projectNeoAskEntries(snapshot.asks, snapshot.facts, [])[0]?.state,
-        nudged: !!sessions.claimNudge(
-          'step',
-          ref,
-          { status: 'stopped', lastActivityAt: 0 },
-          21 * 60_000,
-          step.updatedAt,
-          true
-        ),
+        section: projectNeoMatterEntries(snapshot.matters, snapshot.facts, [])[0]?.state,
+        nudged: !!nudge?.plan && sessions.claimNudge(facts, nudge.next),
       };
     };
     expect(read()).toEqual({ place: 'waiting', section: 'waiting', nudged: false });
@@ -115,7 +112,7 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
   });
 });
 
-describe('projectNeoAskEntries', () => {
+describe('projectNeoMatterEntries', () => {
   test('the sections, the counts and the runner agree on a child todo that a parent card covers', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -123,7 +120,7 @@ describe('projectNeoAskEntries', () => {
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
     const open = (id: string, parentId?: string) =>
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -177,10 +174,10 @@ describe('projectNeoAskEntries', () => {
     const facts = () => {
       const snapshot = store.snapshot(undefined, 10, true);
       const step = store.getTodo('step')!;
-      const detail = store.askFacts({ askId: 'child' });
+      const detail = store.matterFacts({ matterId: 'child' });
       return {
-        detail: projectNeoAskEntries([detail.ask!], detail, [])[0],
-        section: projectNeoAskEntries(snapshot.asks, snapshot.facts, []).find(
+        detail: projectNeoMatterEntries([detail.matter!], detail, [])[0],
+        section: projectNeoMatterEntries(snapshot.matters, snapshot.facts, []).find(
           (entry) => entry.ask.id === 'child'
         )?.state,
         needsYou: neoWorkCounts(

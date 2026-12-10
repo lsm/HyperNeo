@@ -81,7 +81,7 @@ try {
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: 'synthetic-neo', projectId: null, kind: 'neo' });
   if (mode === 'remote') await rpc('daemon.attach', { daemonId: 'synthetic-remote', url });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: Date.now() });
+  store.openMatter({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: Date.now() });
   const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Build', doneWhen: 'Built', instruction: null, check: null, named: null }, Date.now());
   const ref = { adapter: 'codex-desktop', id: 'synthetic', ...(mode === 'remote' ? { daemon: 'synthetic-remote' } : {}) };
   new NeoTodoSessionRepository(app.db.getDatabase()).bind(todo.id, ref, Date.now());

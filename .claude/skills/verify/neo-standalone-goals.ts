@@ -49,8 +49,8 @@ try {
     hasNeoGoals: !!db.prepare("SELECT 1 FROM sqlite_master WHERE name='neo_goals'").get(),
   };
   assert.deepEqual(evidence.storage, { spaceGoals: { n: 0 }, spaceEvents: { n: 0 }, hasNeoGoals: true });
-  const ask = new NeoAskTodoRepository(db).openAsk({ id: 'synthetic-ask', sessionId: ownerSessionId, projectId: null, goalId: input.goalId, originMessageId: null, title: 'Goal-owned ask', request: 'Retain this association', createdAt: Date.now() });
-  evidence.ask = { ask: new NeoAskTodoRepository(db).getAsk(ask.id) };
+  const ask = new NeoAskTodoRepository(db).openMatter({ id: 'synthetic-ask', sessionId: ownerSessionId, projectId: null, goalId: input.goalId, originMessageId: null, title: 'Goal-owned ask', request: 'Retain this association', createdAt: Date.now() });
+  evidence.ask = { ask: new NeoAskTodoRepository(db).getMatter(ask.id) };
   assert.equal(evidence.ask.ask.goalId, input.goalId);
   const insert = db.prepare('INSERT INTO goal_journal (id, goal_id, run_id, session_id, done, effect, evidence, worked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   for (let i = 0; i < 10; i++) insert.run(crypto.randomUUID(), input.goalId, `run-${i}`, ownerSessionId, `Cycle ${i}`, 'Reader tried it', '[]', 'Examples', Date.now() + i);
@@ -59,20 +59,20 @@ try {
   evidence.journal = await rpc('goal.journal.list', input);
   assert.equal(evidence.goal.goal.progress, 40);
   assert.equal(evidence.journal.entries.length, 10);
-  assert((await rpc('goal.session.update', { ...input, status: 'completed' })).accepted);
+  assert((await rpc('goal.session.update', { ...input, status: 'archived' })).accepted);
   assert((await rpc('goal.session.update', { ...input, status: 'active' })).accepted);
   evidence.beforeReopen = await rpc('goal.session.get', input);
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
   evidence.reopened = await rpc('goal.session.get', input);
   evidence.reopenedJournal = await rpc('goal.journal.list', input);
-  evidence.reopenedAsk = { ask: new NeoAskTodoRepository(app!.db.getDatabase()).getAsk(evidence.ask.ask.id) };
+  evidence.reopenedAsk = { ask: new NeoAskTodoRepository(app!.db.getDatabase()).getMatter(evidence.ask.ask.id) };
   assert.equal(evidence.reopenedAsk.ask.goalId, input.goalId);
   evidence.foreignKeys = app!.db.getDatabase().prepare('PRAGMA foreign_key_check').all();
   assert.deepEqual(evidence.reopened, evidence.beforeReopen);
   assert.equal(evidence.reopenedJournal.entries.length, 10);
   assert.deepEqual(evidence.foreignKeys, []);
-  console.log(`PASS: standalone goal, retained journal, completion and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
+  console.log(`PASS: standalone goal, retained journal, archive and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {
   writeFileSync(join(run, 'evidence/neo-standalone-goals.json'), JSON.stringify(evidence, null, 2));
   ws?.close(); await app?.cleanup();

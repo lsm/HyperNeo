@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -137,7 +138,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: root,
     projectId: null,
@@ -170,7 +171,7 @@ try {
       source: 'mcp',
       sessionId,
     });
-  const requestAsks = () => todos.listOpenAsks().filter((ask) => ask.id !== 'ask');
+  const requestAsks = () => todos.listOpenMatters().filter((ask) => ask.id !== 'ask');
   const title = 'Close the merged synthetic todo';
   const sent = await send('synthetic-requester', `${title}\nIts pull request merged.`);
   assert.equal((sent as { value?: { kind?: string } }).value?.kind, 'accepted', JSON.stringify(sent));
@@ -221,7 +222,7 @@ try {
         .all(root) as { text: string }[]
     )
       .map((row) => String(row.text))
-      .filter((text) => text.startsWith('Steps waiting on your next move'));
+      .filter((text) => text.startsWith('# Neo attention round'));
   const sweep = async (name: string, hours: number) => {
     clock = at + hours * HOUR;
     await service!.sweepPacks();
@@ -347,7 +348,7 @@ try {
   assert.equal(told.length, 1, 'Neo is woken with the failed answer');
   (evidence.checks as unknown[]).push({ name: 'reply to an unknown session fails visibly', failed });
   const allAsks = () =>
-    (db.prepare('SELECT COUNT(*) AS n FROM neo_asks').get() as { n: number }).n;
+    (db.prepare('SELECT COUNT(*) AS n FROM neo_matters').get() as { n: number }).n;
   const asksBefore = allAsks();
   const reported = await send('synthetic-worker', 'Which synthetic region should I use?');
   assert.equal((reported as { value?: { kind?: string } }).value?.kind, 'accepted');
@@ -375,20 +376,52 @@ try {
   const filed = await invokeOperation(
     registry,
     'neo.todo.add',
-    {
+    withTodoOperationWork('neo.todo.add', {
       askId: named,
       title: 'Add the synthetic label',
       check: { pack: 'core', kind: 'evidence', params: {} },
       instruction: 'Add the synthetic label.',
       plan: false,
       after: [],
-    },
+    }),
     asNeo
   );
   assert.equal((filed as { kind?: string }).kind, 'completed', JSON.stringify(filed));
   assert.equal((filed as { value?: { ok?: boolean } }).value?.ok, false, JSON.stringify(filed));
   assert.deepEqual(todos.listTodos(splitAsk.id).map((todo) => todo.title), [split]);
   (evidence.checks as unknown[]).push({ name: 'request cannot accept work', envelope, report, filed });
+  const enqueueReply = (todoId: string, deferred = 0) =>
+    app!.jobQueue.enqueue({
+      queue: NEO_REQUEST_REPLY,
+      payload: { todoId, from: root, to: 'synthetic-requester', text: todoId, deferred },
+    });
+  for (let i = 0; i < 6; i++) enqueueReply(`Synthetic reply ${i}`);
+  assert.deepEqual(await deliver(), Array.from({ length: 6 }, () => ({ kind: 'accepted' })));
+  enqueueReply('Retry this reply', 9);
+  assert.deepEqual(await deliver(), [{ kind: 'deferred' }]);
+  enqueueReply('Give up on this reply', 10);
+  assert.deepEqual(await deliver(), [{ kind: 'rejected' }]);
+  const delay = 10 * 60_000;
+  const pending = app.jobQueue.listJobs({ queue: NEO_REQUEST_REPLY, status: 'pending' });
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0]!.payload.deferred, 10);
+  assert.equal(pending[0]!.runAt, clock + delay);
+  const capNotice = inbox(root).filter((entry) =>
+    entry.text.includes('request todo Give up on this reply did not reach session synthetic-requester')
+  );
+  assert.equal(capNotice.length, 1);
+  assert.match(capNotice[0]!.text, /rate_limited:/);
+  const retriedReplies = () =>
+    inbox('synthetic-requester').filter((entry) => entry.text.includes('Retry this reply'));
+  assert.equal(retriedReplies().length, 0);
+  clock += delay - 1;
+  assert.deepEqual(await deliver(), []);
+  clock += 1;
+  assert.deepEqual(await deliver(), [{ kind: 'accepted' }]);
+  const retried = retriedReplies();
+  assert.equal(retried.length, 1);
+  evidence.rateLimit = { delay, deferred: pending[0]!.payload.deferred, capNotice, retried };
+  console.log(`Rate limit delay_ms=${delay} retried_replies=${retried.length} cap_notices=${capNotice.length}`);
   const desktopTitle = 'Answer the synthetic Desktop request';
   const desktopSender = 'claude-desktop:local_fixture';
   assert.equal(

@@ -1,5 +1,12 @@
 #!/usr/bin/env bun
-import { appendFileSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  existsSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 const sdkCliVersion: string = JSON.parse(
@@ -8,6 +15,36 @@ const sdkCliVersion: string = JSON.parse(
     'utf8'
   )
 ).copilotCliVersion;
+
+const nextVersion = process.argv.includes('--next-version');
+const protocolFour = nextVersion || process.argv.includes('--protocol-four');
+const version = protocolFour
+  ? nextVersion
+    ? '1.0.115'
+    : '1.0.114'
+  : process.argv.includes('--wrong-version')
+    ? 'unsupported-fixture'
+    : process.argv.includes('--production-version')
+      ? sdkCliVersion
+      : 'fixture-1';
+if (process.argv.includes('--version')) {
+  if (process.argv.includes('--slow-version-probe')) await Bun.sleep(10_000);
+  if (process.argv.includes('--failed-version-probe')) {
+    process.stderr.write('Copilot CLI failed its version check.\n');
+    process.exit(1);
+  }
+  const reportedVersion = protocolFour ? version : sdkCliVersion;
+  process.stdout.write(`GitHub Copilot CLI ${reportedVersion}.\n`);
+  process.exit(0);
+}
+if (protocolFour && process.argv.includes('--no-remote')) {
+  process.stderr.write('error: --no-remote was removed.\n');
+  process.exit(1);
+}
+if (protocolFour && !process.argv.includes('--sync-session=off')) {
+  process.stderr.write('Expected session sync to be disabled.\n');
+  process.exit(1);
+}
 
 if (process.argv.includes('--disable-builtin-mcps')) {
   process.stderr.write("copilot-runtime: unsupported argument '--disable-builtin-mcps'\n");
@@ -18,9 +55,16 @@ let buffer = Buffer.alloc(0);
 let sessionId = '';
 let sessionModel: unknown;
 let sessionEffort: unknown;
+function configureModel(params?: Record<string, unknown>) {
+  sessionModel = params?.model;
+  sessionEffort = protocolFour
+    ? (params?.inference as { reasoningEffort?: unknown } | undefined)?.reasoningEffort
+    : params?.reasoningEffort;
+}
 let permissionMode = 'manual';
 let input = 0;
 let eventId = 0;
+let pendingReply: { requestId: string; input: number } | undefined;
 let pendingAck: (() => void) | undefined;
 const serial: { id: string; interaction: string; prompt: string }[] = [];
 const queueItems: { id: string; messageId: string }[] = [];
@@ -67,7 +111,9 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
   switch (msg.method) {
     case 'connect': {
       const answer = () =>
-        reply({ protocolVersion: process.argv.includes('--bad-protocol') ? 99 : 3 });
+        reply({
+          protocolVersion: process.argv.includes('--bad-protocol') ? 99 : protocolFour ? 4 : 3,
+        });
       if (!process.argv.includes('--held-connect')) answer();
       else {
         const timer = setInterval(() => {
@@ -80,12 +126,8 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
     }
     case 'status.get':
       reply({
-        version: process.argv.includes('--wrong-version')
-          ? 'unsupported-fixture'
-          : process.argv.includes('--production-version')
-            ? sdkCliVersion
-            : 'fixture-1',
-        protocolVersion: 3,
+        version,
+        protocolVersion: protocolFour ? 4 : 3,
       });
       break;
     case 'auth.getStatus':
@@ -143,8 +185,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
     }
     case 'session.create':
       sessionId = String(msg.params?.sessionId);
-      sessionModel = msg.params?.model;
-      sessionEffort = msg.params?.reasoningEffort;
+      configureModel(msg.params);
       if (process.argv.includes('--durable-inputs')) writeFileSync(fixtureState(), '0');
       reply({ sessionId });
       break;
@@ -179,8 +220,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
         });
         break;
       }
-      sessionModel = msg.params?.model;
-      sessionEffort = msg.params?.reasoningEffort;
+      configureModel(msg.params);
       input = Number(readFileSync(fixtureState(), 'utf8'));
       reply({ sessionId });
       break;
@@ -362,8 +402,10 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
         event('session.idle', {});
       }
       if (prompt === 'permission-send' || prompt === 'permission-shell') {
+        const requestId = `permission-shell-${input}`;
+        pendingReply = { requestId, input };
         event('permission.requested', {
-          requestId: 'permission-shell-1',
+          requestId,
           permissionRequest: {
             kind: 'shell',
             fullCommandText:
@@ -378,13 +420,6 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
             canOfferSessionApproval: false,
           },
         });
-        event('assistant.message', {
-          messageId: `reply-${input}`,
-          content: 'SENT',
-          interactionId: `interaction-${input}`,
-          phase: 'final_answer',
-        });
-        event('session.idle', {});
       }
       if (prompt === 'settled' || prompt === 'late-ack' || prompt === 'ping-ack') {
         event('assistant.message', {
@@ -482,6 +517,27 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
       if (!process.argv.includes('--lost-remove-ack')) reply({ removed: index >= 0 });
       break;
     }
+    case 'session.permissions.handlePendingPermissionRequest': {
+      const pending = pendingReply;
+      const result = msg.params?.result as { kind?: string } | undefined;
+      if (
+        pending &&
+        msg.params?.requestId === pending.requestId &&
+        result?.kind === 'approve-once'
+      ) {
+        pendingReply = undefined;
+        event('permission.completed', { requestId: pending.requestId });
+        event('assistant.message', {
+          messageId: `reply-${pending.input}`,
+          content: 'SENT',
+          interactionId: `interaction-${pending.input}`,
+          phase: 'final_answer',
+        });
+        event('session.idle', {});
+      }
+      reply({});
+      break;
+    }
     case 'session.abort':
       reply({});
       if (process.argv.includes('--abort-ack-only')) break;
@@ -503,7 +559,22 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
           : { success: true, tokensRemoved: 512, messagesRemoved: 3 }
       );
       break;
-    case 'ping':
+    case 'session.eventLog.registerInterest':
+      reply({ handle: msg.params?.eventType });
+      break;
+    case 'session.eventLog.releaseInterest':
+      reply({ success: true });
+      break;
+    case 'ping': {
+      const script = join(process.cwd(), 'question-events.json');
+      if (existsSync(script)) {
+        const records = JSON.parse(readFileSync(script, 'utf8')) as {
+          type: string;
+          data: object;
+        }[];
+        unlinkSync(script);
+        for (const record of records) event(record.type, record.data);
+      }
       if (existsSync(join(process.cwd(), 'block-ping'))) break;
       if (process.argv.includes('--crash-on-ping')) process.exit(1);
       if (process.argv.includes('--initial-idle') && input === 0) event('session.idle', {});
@@ -513,6 +584,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
         pendingAck = undefined;
       }
       break;
+    }
     case 'runtime.shutdown':
       if (process.argv.includes('--hang-stop')) break;
       if (process.argv.includes('--slow-stop')) {

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -60,12 +61,12 @@ try {
   evidence.push({ openedNeo, coordinatorPrompt, rootWords: NEO_ROOT_PROMPT.split(/\s+/).length, discussionWords: NEO_FOCUSED_DISCUSSION.split(/\s+/).length });
   const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: sender, role: 'neo' }));
   const invoke = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse(reply.content[0].text);
     evidence.push({ name, input, result });
     return result;
   };
-  const open = (id: string, request: string, projectId: string | null = 'project:synthetic-life') => store.openAsk({ id, projectId, sessionId: sender, originMessageId: null, title: 'Synthetic task', sourcePlan: null, request, createdAt: Date.now() });
+  const open = (id: string, request: string, projectId: string | null = 'project:synthetic-life') => store.openMatter({ id, projectId, sessionId: sender, originMessageId: null, title: 'Synthetic task', sourcePlan: null, request, createdAt: Date.now() });
   const target = { verb: 'start', adapter: 'hyperneo' };
   const add = (askId: string, extra: Record<string, unknown> = {}, check = { pack: 'core', kind: 'evidence', params: {} }) => invoke('neo.todo.add', { plan: false, after: [], askId, title: askId, check, instruction: 'Synthetic work only', target: { ...target, ...extra } });
   open('default', 'Organize my life admin');

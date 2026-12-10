@@ -180,7 +180,7 @@ function world(verb: 'start' | 'send' = 'start', daemon?: string) {
     },
     changed: () => {},
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

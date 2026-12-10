@@ -13,7 +13,7 @@
   },
   {
     "name": "get_window_state",
-    "description": "Read the authorized target window as accessibility content or an image after the required grants are verified. Call this before any click, drag or other pointer action; their x and y are pixels in this screenshot (Retina pixels, not points). Use fresh element handles for subsequent actions.",
+    "description": "Read the approved window before pointer input. Use fresh tokens or screenshot pixels, not points. Off-Space windows can read blank or stale. This read tries to bring them here when idle. If it cannot, ask the person to move the window.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -33,8 +33,47 @@
     }
   },
   {
+    "name": "clipboard_status",
+    "description": "Read clipboard change count, first format byte length, and type for an approved app. No content.",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "pid": { "type": "integer" } },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "clipboard_clear",
+    "description": "Clear the clipboard before a copy. Requires an idle desktop or one-time secret-copy approval. Returns metadata only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer" },
+        "secret_copy": {
+          "type": "boolean",
+          "description": "Request approval in a secret-copy flow."
+        }
+      },
+      "required": ["pid"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "clipboard_save",
+    "description": "With owner approval, save clipboard bytes to a new private workspace file and clear the clipboard. Returns byte length only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer" },
+        "filename": { "type": "string", "description": "A filename without directories." }
+      },
+      "required": ["pid", "filename"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "launch_app",
-    "description": "Launch only the authorized target application when human input has been idle for at least 60 seconds. Arbitrary arguments, URLs and helper-process launches are refused.",
+    "description": "Launch an approved app after 60 seconds of human inactivity. No arguments, URLs or helper processes.",
     "inputSchema": {
       "type": "object",
       "properties": { "bundle_id": { "type": "string" }, "session": { "type": "string" } },
@@ -44,12 +83,12 @@
   },
   {
     "name": "open_tab",
-    "description": "Open a new window in running Google Chrome; returns its pid and window_id. Open Chrome pages this way: the window closes when the todo ends, while tabs from Cmd+T, Cmd+N or links stay open. automation_not_allowed: the human declined.",
+    "description": "Open a managed Chrome window and return its pid and window ID. Use this for Chrome pages so they close with the todo. automation_not_allowed means the human declined.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
   },
   {
     "name": "click",
-    "description": "Click or focus an element or point inside the authorized target window. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points). Secure and credential surfaces are refused.",
+    "description": "Click or focus in an approved window. Read get_window_state first. Use screenshot pixels. Secure and credential surfaces are refused. Returns clipboard change metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -60,6 +99,15 @@
         "y": { "type": "number" },
         "action": { "type": "string" },
         "button": { "enum": ["left", "right", "middle"], "type": "string" },
+        "copy_step": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,40}$",
+          "description": "Copy step ID; reuse it on retry."
+        },
+        "repeatable": {
+          "type": "boolean",
+          "description": "Allow one idle retry only if two presses have the same effect as one."
+        },
         "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },
@@ -68,7 +116,7 @@
   },
   {
     "name": "double_click",
-    "description": "Double-click inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+    "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -85,7 +133,7 @@
   },
   {
     "name": "right_click",
-    "description": "Open a context menu inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+    "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -102,7 +150,7 @@
   },
   {
     "name": "drag",
-    "description": "Drag between points inside the authorized target window after target and sensitive-surface checks. Call get_window_state first; x and y are pixels in its screenshot (Retina pixels, not points).",
+    "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -139,7 +187,7 @@
   },
   {
     "name": "press_key",
-    "description": "Send a key to the authorized target window after checking the focused field and requested effect. On macOS, * is not a key name. For * and other shifted symbols, send the base key with shift in modifiers (for example, key 8 with shift for * on a US keyboard). Unknown key names return driver_error. Credential entry, clipboard shortcuts and process-launch shortcuts are refused.",
+    "description": "Check focus and effect before sending a key. For shifted symbols send the base key plus shift (US * is shift+8). Unknown keys return driver_error. Credential entry, clipboard and process-launch shortcuts are refused. Returns clipboard change metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -148,6 +196,15 @@
         "element_token": { "pattern": "^s[0-9a-f]{8}:[0-9]+$", "type": "string" },
         "key": { "type": "string" },
         "modifiers": { "items": { "type": "string" }, "type": "array" },
+        "copy_step": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,40}$",
+          "description": "Copy step ID; reuse it on retry."
+        },
+        "repeatable": {
+          "type": "boolean",
+          "description": "Allow one idle retry only if two key presses have the same effect as one."
+        },
         "ui_tree_revision": { "type": "integer", "minimum": 0 },
         "session": { "type": "string" }
       },

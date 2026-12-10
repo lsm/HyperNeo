@@ -493,7 +493,7 @@ describe('ModelsSettings — default thinking beside the default model', () => {
     settingsRef.value = {
       model: 'claude-sonnet-5',
       modelProvider: 'anthropic',
-      thinkingLevel: 'think24k',
+      thinkingLevel: 'high',
     };
     serveModels([
       {
@@ -508,15 +508,15 @@ describe('ModelsSettings — default thinking beside the default model', () => {
 
     const select = (await screen.findByLabelText('Default thinking')) as HTMLSelectElement;
     await waitFor(() => expect(screen.getByText(/Sonnet · /)).toBeTruthy());
-    expect(select.value).toBe('think24k');
+    expect(select.value).toBe('high');
     expect([...select.options].map((option) => option.value)).toEqual([
       'off',
-      'think8k',
-      'think16k',
-      'think24k',
-      'think32k',
-      'think48k',
-      'think64k',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+      'ultra',
     ]);
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -539,10 +539,10 @@ describe('ModelsSettings — default thinking beside the default model', () => {
     render(<ModelsSettings />);
 
     const select = (await screen.findByLabelText('Default thinking')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 'think16k' } });
+    fireEvent.change(select, { target: { value: 'medium' } });
 
     await waitFor(() =>
-      expect(updateGlobalSettings).toHaveBeenCalledWith({ thinkingLevel: 'think16k' })
+      expect(updateGlobalSettings).toHaveBeenCalledWith({ thinkingLevel: 'medium' })
     );
   });
 
@@ -550,7 +550,7 @@ describe('ModelsSettings — default thinking beside the default model', () => {
     settingsRef.value = {
       model: 'minimax-m3',
       modelProvider: 'minimax',
-      thinkingLevel: 'think32k',
+      thinkingLevel: 'xhigh',
     };
     serveModels([
       {
@@ -565,8 +565,8 @@ describe('ModelsSettings — default thinking beside the default model', () => {
 
     await waitFor(() => expect(screen.getByText(/MiniMax M3 · /)).toBeTruthy());
     const select = screen.getByLabelText('Default thinking') as HTMLSelectElement;
-    expect(select.value).toBe('think32k');
-    expect([...select.options].map((option) => option.value)).toEqual(['off', 'think32k']);
+    expect(select.value).toBe('xhigh');
+    expect([...select.options].map((option) => option.value)).toEqual(['off', 'xhigh']);
     expect(screen.getByText(/not supported by this model/)).toBeTruthy();
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -601,7 +601,7 @@ describe('ModelsSettings — default thinking beside the default model', () => {
     settingsRef.value = {
       model: 'claude-sonnet-5',
       modelProvider: 'anthropic',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
     };
     serveModels([
       {
@@ -616,10 +616,10 @@ describe('ModelsSettings — default thinking beside the default model', () => {
     render(<ModelsSettings />);
 
     const select = (await screen.findByLabelText('Default thinking')) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: 'think64k' } });
+    fireEvent.change(select, { target: { value: 'ultra' } });
 
     await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(select.value).toBe('think8k'));
+    await waitFor(() => expect(select.value).toBe('low'));
   });
 });
 
@@ -650,7 +650,7 @@ describe('ModelsSettings — default fallback chain thinking', () => {
     { id: 'custom-1', display_name: 'Custom', description: '', provider: 'custom-endpoint' },
   ];
   const chain = [
-    { model: 'claude-opus-5', provider: 'anthropic', thinkingLevel: 'think24k' },
+    { model: 'claude-opus-5', provider: 'anthropic', thinkingLevel: 'high' },
     { model: 'claude-sonnet-5', provider: 'anthropic' },
   ];
 
@@ -683,7 +683,7 @@ describe('ModelsSettings — default fallback chain thinking', () => {
   it('shows each saved level, keeps unset rows on Use default and writes nothing on open', async () => {
     await open(chain);
 
-    expect(row(1).value).toBe('think24k');
+    expect(row(1).value).toBe('high');
     expect(row(2).value).toBe('');
     expect(row(2).options[0]?.textContent).toBe('Use default');
     expect(updateGlobalSettings).not.toHaveBeenCalled();
@@ -692,11 +692,11 @@ describe('ModelsSettings — default fallback chain thinking', () => {
   it('saves the chosen level on its own row and leaves the others as they were', async () => {
     await open(chain);
 
-    fireEvent.change(row(2), { target: { value: 'think8k' } });
+    fireEvent.change(row(2), { target: { value: 'low' } });
 
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenCalledWith({
-        fallbackModels: [chain[0], { ...chain[1], thinkingLevel: 'think8k' }],
+        fallbackModels: [chain[0], { ...chain[1], thinkingLevel: 'low' }],
       })
     );
   });
@@ -720,15 +720,15 @@ describe('ModelsSettings — default fallback chain thinking', () => {
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenCalledWith({ fallbackModels: [chain[1], chain[0]] })
     );
-    await waitFor(() => expect(row(2).value).toBe('think24k'));
+    await waitFor(() => expect(row(2).value).toBe('high'));
     expect(row(1).value).toBe('');
   });
 
   it('offers what the row model supports and keeps an unsupported saved level with a warning', async () => {
-    await open([{ model: 'minimax-m3', provider: 'minimax', thinkingLevel: 'think32k' }]);
+    await open([{ model: 'minimax-m3', provider: 'minimax', thinkingLevel: 'xhigh' }]);
 
-    expect(row(1).value).toBe('think32k');
-    expect([...row(1).options].map((option) => option.value)).toEqual(['', 'off', 'think32k']);
+    expect(row(1).value).toBe('xhigh');
+    expect([...row(1).options].map((option) => option.value)).toEqual(['', 'off', 'xhigh']);
     expect(screen.getByText(/not supported by this model/)).toBeTruthy();
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -744,10 +744,10 @@ describe('ModelsSettings — default fallback chain thinking', () => {
     vi.mocked(updateGlobalSettings).mockRejectedValue(new Error('offline'));
     await open(chain);
 
-    fireEvent.change(row(1), { target: { value: 'think8k' } });
+    fireEvent.change(row(1), { target: { value: 'low' } });
 
     await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(row(1).value).toBe('think24k'));
+    await waitFor(() => expect(row(1).value).toBe('high'));
   });
 });
 
@@ -779,7 +779,7 @@ describe('ModelsSettings — override fallback thinking', () => {
   const key = 'anthropic/claude-opus-5';
   const other = { 'anthropic/claude-sonnet-5': [{ model: 'minimax-m3', provider: 'minimax' }] };
   const chain = [
-    { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'think24k' },
+    { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'high' },
     { model: 'minimax-m3', provider: 'minimax' },
   ];
 
@@ -818,7 +818,7 @@ describe('ModelsSettings — override fallback thinking', () => {
   it('shows each saved level and writes nothing on open', async () => {
     await edit();
 
-    expect(row(1).value).toBe('think24k');
+    expect(row(1).value).toBe('high');
     expect(row(2).value).toBe('');
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -826,14 +826,14 @@ describe('ModelsSettings — override fallback thinking', () => {
   it('saves the chosen level on Save and leaves other overrides alone', async () => {
     await edit();
 
-    fireEvent.change(row(1), { target: { value: 'think8k' } });
+    fireEvent.change(row(1), { target: { value: 'low' } });
     expect(updateGlobalSettings).not.toHaveBeenCalled();
     save();
 
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenCalledWith({
         modelFallbackMap: {
-          [key]: [{ ...chain[0], thinkingLevel: 'think8k' }, chain[1]],
+          [key]: [{ ...chain[0], thinkingLevel: 'low' }, chain[1]],
           ...other,
         },
       })
@@ -843,12 +843,12 @@ describe('ModelsSettings — override fallback thinking', () => {
   it('drops an edit on Cancel', async () => {
     await edit();
 
-    fireEvent.change(row(1), { target: { value: 'think8k' } });
+    fireEvent.change(row(1), { target: { value: 'low' } });
     fireEvent.click(screen.getByText('Cancel'));
     fireEvent.click(screen.getAllByTitle('Edit')[0] as HTMLElement);
 
     await screen.findByLabelText('Override fallback 1 thinking');
-    expect(row(1).value).toBe('think24k');
+    expect(row(1).value).toBe('high');
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
 
@@ -856,7 +856,7 @@ describe('ModelsSettings — override fallback thinking', () => {
     await edit();
 
     fireEvent.click(screen.getAllByTitle('Move down')[0] as HTMLElement);
-    await waitFor(() => expect(row(2).value).toBe('think24k'));
+    await waitFor(() => expect(row(2).value).toBe('high'));
     save();
 
     await waitFor(() =>
@@ -878,10 +878,10 @@ describe('ModelsSettings — override fallback thinking', () => {
   });
 
   it('keeps an unsupported saved level with a warning', async () => {
-    await edit([{ model: 'minimax-m3', provider: 'minimax', thinkingLevel: 'think32k' }]);
+    await edit([{ model: 'minimax-m3', provider: 'minimax', thinkingLevel: 'xhigh' }]);
 
-    expect(row(1).value).toBe('think32k');
-    expect([...row(1).options].map((option) => option.value)).toEqual(['', 'off', 'think32k']);
+    expect(row(1).value).toBe('xhigh');
+    expect([...row(1).options].map((option) => option.value)).toEqual(['', 'off', 'xhigh']);
     expect(screen.getByText(/not supported by this model/)).toBeTruthy();
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -916,7 +916,7 @@ describe('ModelsSettings — desktop control models', () => {
     },
     { id: 'eyes-off', display_name: 'Eyes Off', description: '', provider: 'custom-ai0' },
   ];
-  const sonnet = { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'think8k' };
+  const sonnet = { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'low' };
   const opus = { model: 'claude-opus-5', provider: 'anthropic' };
 
   async function open(desktopControlModels?: unknown[]) {
@@ -986,7 +986,7 @@ describe('ModelsSettings — desktop control models', () => {
     ).toEqual(['Sonnet', 'Opus']);
     expect(
       (within(card).getByLabelText('Desktop model 1 thinking') as HTMLSelectElement).value
-    ).toBe('think8k');
+    ).toBe('low');
   });
 
   it('offers only eligible models not already listed, keeping unavailable ones disabled', async () => {
@@ -1025,18 +1025,18 @@ describe('ModelsSettings — desktop control models', () => {
     );
 
     fireEvent.change(within(card).getByLabelText('Desktop model 1 thinking'), {
-      target: { value: 'think16k' },
+      target: { value: 'medium' },
     });
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith({
-        desktopControlModels: [{ ...opus, thinkingLevel: 'think16k' }, sonnet],
+        desktopControlModels: [{ ...opus, thinkingLevel: 'medium' }, sonnet],
       })
     );
 
     fireEvent.click(within(card).getAllByTitle('Remove')[1] as HTMLElement);
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith({
-        desktopControlModels: [{ ...opus, thinkingLevel: 'think16k' }],
+        desktopControlModels: [{ ...opus, thinkingLevel: 'medium' }],
       })
     );
     fireEvent.click(within(card).getByTitle('Remove'));

@@ -1,6 +1,8 @@
-# Daily worker worktree cleanup
+# Hourly worker worktree cleanup
 
-Step 5b releases worker worktrees without an age delay. Worker and todo evidence
+The sweep archives eligible finished workers and keeps their legacy checkouts.
+The [exclusive workspace journey](exclusive-worker-workspace.md) exercises
+reclaiming a released exclusive checkout through the same sweep. Worker and todo evidence
 live separately under `work/evidence`; fresh evidence stays here, and its
 age/reference cleanup is covered by `work-cleanup-evidence.md`.
 
@@ -14,19 +16,23 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 The helper creates an isolated daemon and a synthetic Git repository with a local
 bare origin. It stops background jobs, creates archived clean and unsaved sessions
 and an active session, and calls `work.cleanup.sweep` over the real owner RPC.
-An archived session without a worker-start marker keeps its worktree. A done todo's recorded worker worktree disappears; the worker has a
-permanent release fence and recorded release receipt. The unmarked, unsaved, active and ownerless folders
-stay. Human Codex and Claude folders are excluded from the receipt. The attention
+An archived session without a worker-start marker keeps its worktree. A finished
+todo's quiet worker is archived and fenced, and its legacy checkout remains. A
+finished worker with newer human input remains active through both the owner RPC
+and the hourly sweep, even after todo release records that it was kept. Unmarked,
+unsaved, active and ownerless folders also stay. Human Codex and Claude folders are excluded from the receipt. The attention
 entry records a cleanup digest, and a second sweep is safe.
-It then runs the registered cleanup job once and observes one pending next-day run.
-The RPC and daily job both enter the cleanup pipeline. A direct operation call
-also checks that an unauthorized caller cannot release the worktree.
-Fresh worker and todo evidence files keep their exact contents through both RPC
-calls and the daily job, even though the finished worktree is removed immediately.
+It then runs the registered cleanup job and observes exactly one pending next
+run, scheduled an hour later. The hourly job queues a digest only if it removes
+folders. The helper verifies that two manual sweeps and one low-disk sweep queue
+their digests, while an hourly sweep with no removals queues none. A direct
+operation call also checks that an unauthorized caller cannot release the
+worktree. Fresh worker and todo evidence files keep their exact contents through
+both RPC calls and the jobs.
 
-`work-cleanup-sweep.json` records both RPC receipts and the delivered digest.
-Removed entries retain their owner reason. A deliberately invalid listing root
-appears under `kept.error` while the remaining removals and daily job complete.
+`work-cleanup-sweep.json` records both RPC receipts, the delivered digest and
+the next run's scheduled time.
+A deliberately invalid listing root appears under `kept.error` while the sweep and scheduled job complete.
 Focused tests cover owner selection, scoped refreshes, bounded status concurrency,
 rebinding, the release fence and archive refusals preserved in the digest.
 The runtime fixture uses the same root helpers as the adapters, a custom database
@@ -36,7 +42,8 @@ confirmed removal receipts exclude released refs. Saved-work checks belong to th
 archive path's worktree cleanup, not the sweep; the first pass inspects at most four
 folders at a time. Each fresh read re-resolves worker locations and also counts
 unarchived sessions working directly in the folder.
-This proof does not exercise native Desktop clients or a day of elapsed time.
+This proof checks the queued run time without waiting for an hour to elapse.
+It does not exercise native Desktop clients.
 
 Run the focused contracts under Node 24 and Vitest, matching CI, with pinned Bun
 on PATH for the isolated fixture children. A Bun-only parent run does not verify

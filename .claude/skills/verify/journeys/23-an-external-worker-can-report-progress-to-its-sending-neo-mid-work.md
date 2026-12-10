@@ -28,4 +28,4 @@
     a question, done or failed, with no acknowledgments or progress pings. The
     helper asserts that policy on the actual inbox frame and sends a structured blocked report
     through the CLI. This proves prompt delivery, not model compliance or queue
-    filtering (the latter is tracked separately in #8647). It also asserts workerReportKind=blocked survives into the persisted transcript. No model turn is claimed by this transport-only journey.
+    filtering (the latter is tracked separately in #8647). It also checks that the worker conversation retains the blocked kind under the original receipt. No model turn is claimed by this transport-only journey.

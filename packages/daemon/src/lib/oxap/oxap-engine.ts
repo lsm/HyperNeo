@@ -37,17 +37,15 @@ function validateIdentity(options: OxapEngineOptions): OxapEngineOptions {
 
 function hubLaunch(options: OxapEngineOptions) {
   return {
-    config: { adapters: options.hub.adapters },
-    args: [
-      'serve',
-      '--stdio',
-      '--config',
-      join(options.stateDirectory, 'oap-serve.json'),
-      '--session-history',
-      join(options.stateDirectory, 'session-history.jsonl'),
-      '--session-tool-sources',
-      join(options.stateDirectory, 'session-tool-sources'),
-    ],
+    config: {
+      agent: {
+        stdio: 'multi_session',
+        adapters: options.hub.adapters,
+        session_history: join(options.stateDirectory, 'session-history.jsonl'),
+        session_tool_sources: join(options.stateDirectory, 'session-tool-sources'),
+      },
+    },
+    args: ['serve', '--config', join(options.stateDirectory, 'oap-serve.json')],
     environment: options.hub.environment,
   };
 }
@@ -111,7 +109,7 @@ async function writeConfig(
 ): Promise<{ launch: OxapHubClientOptions; binary: typeof validated.binary }> {
   const { config, binary } = validated;
   try {
-    if (config.config.adapters.deepseek?.model_provider && config.environment.DSH_HOME) {
+    if (config.config.agent.adapters.deepseek?.model_provider && config.environment.DSH_HOME) {
       const home = config.environment.DSH_HOME;
       await mkdir(home, { recursive: true, mode: 0o700 });
       if ((await readdir(home)).includes('.credentials.yaml')) {

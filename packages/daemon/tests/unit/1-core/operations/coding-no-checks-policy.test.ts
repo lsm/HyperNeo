@@ -84,7 +84,12 @@ describe('zero-check merge policy', () => {
     }
   });
   test('a configured bot must actually approve the current head', () => {
-    const bot = { ...policy, mergePolicy: 'review_bot' as const, reviewBot: 'bot' };
+    const bot = {
+      ...policy,
+      mergePolicy: 'review_bot' as const,
+      reviewBot: 'bot',
+      allowNoChecksMerge: true,
+    };
     expect(
       decideCodingDaemonMerge(
         { ...facts, reviews: [{ login: 'bot', head, state: 'APPROVED' }] },
@@ -100,6 +105,19 @@ describe('zero-check merge policy', () => {
     expect(decideCodingDaemonMerge(facts, { ...policy, reviewBot: 'bot' }).kind).toBe(
       'needs_human_signoff'
     );
+  });
+  test('bot approval with no checks still needs a repository opt-in', () => {
+    const bot = { ...policy, mergePolicy: 'review_bot' as const, reviewBot: 'bot' };
+    const approved = { ...facts, reviews: [{ login: 'bot', head, state: 'APPROVED' }] };
+    expect(decideCodingDaemonMerge(approved, { ...bot, allowNoChecksMerge: false }).kind).toBe(
+      'needs_human_signoff'
+    );
+    expect(
+      decideCodingDaemonMerge(
+        { ...approved, requiredCi: { ...approved.requiredCi, hasOptionalChecks: true } },
+        bot
+      ).kind
+    ).toBe('merge');
   });
   test('only an exact repository opt-in counts; global defaults do not authorize it', () => {
     const db = new Database(':memory:');

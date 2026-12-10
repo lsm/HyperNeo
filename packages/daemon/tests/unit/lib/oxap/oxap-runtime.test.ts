@@ -151,7 +151,9 @@ describe('OAP daemon runtime', () => {
       adapter: 'anthropic-codex',
       directory: '/synthetic/workspace',
       request: {
-        protocol: 'open-agent-protocol',
+        protocol: 'oxap',
+        version: '0.2',
+        profile: 'oxap.agent-control-core',
         type: 'session.open.request',
         payload: { session_id: 'session-a' },
       },

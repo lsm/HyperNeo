@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VoiceWaveform } from '../voice/VoiceWaveform.tsx';
-import { applyLanguage } from '../../lib/i18n/index.ts';
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -12,7 +11,6 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  applyLanguage('en');
   vi.unstubAllGlobals();
   vi.useRealTimers();
   delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
@@ -26,62 +24,8 @@ function stubClientWidth(px: number) {
 }
 
 describe('VoiceWaveform', () => {
-  it.each([undefined, 'neo'] as const)(
-    'allows cancellation during transcription only in the Neo appearance (%s)',
-    (appearance) => {
-      const onCancel = vi.fn();
-      render(
-        <VoiceWaveform
-          appearance={appearance}
-          canCancel={appearance === 'neo'}
-          getLevel={() => 0}
-          isRecording={false}
-          isTranscribing={true}
-          onCancel={onCancel}
-        />
-      );
-      const cancel = screen.getByRole('button', { name: 'Cancel recording' }) as HTMLButtonElement;
-      expect(cancel.disabled).toBe(appearance !== 'neo');
-      fireEvent.click(cancel);
-      expect(onCancel).toHaveBeenCalledTimes(appearance === 'neo' ? 1 : 0);
-    }
-  );
-  it('keeps waveform bars and inline progress in the classic composer', () => {
-    render(
-      <VoiceWaveform
-        getLevel={() => 0}
-        isRecording={false}
-        isTranscribing={true}
-        onCancel={() => {}}
-      />
-    );
-    expect(screen.getByTestId('voice-bars')).toBeTruthy();
-    expect(screen.getByTestId('voice-transcribing').querySelector('.animate-spin')).toBeTruthy();
-  });
-
-  it.each([undefined, 'neo'] as const)('localizes Chinese transcription for %s', (appearance) => {
-    applyLanguage('zh-Hans');
-    render(
-      <VoiceWaveform
-        appearance={appearance}
-        getLevel={() => 0}
-        isRecording={false}
-        isTranscribing={true}
-        onCancel={() => {}}
-      />
-    );
-    expect(screen.getByTestId('voice-transcribing').textContent).toBe('正在转写…');
-  });
-
   it('counts down the four-minute limit in the classic composer', () => {
-    render(
-      <VoiceWaveform
-        getLevel={() => 0}
-        isRecording={true}
-        isTranscribing={false}
-        onCancel={() => {}}
-      />
-    );
+    render(<VoiceWaveform getLevel={() => 0} onCancel={() => {}} />);
     expect(screen.getByTestId('voice-recording-panel')).toBeTruthy();
     expect(screen.getByTestId('voice-timer').textContent).toBe('4:00');
   });
@@ -93,8 +37,6 @@ describe('VoiceWaveform', () => {
       <VoiceWaveform
         appearance="neo"
         getLevel={() => 0}
-        isRecording={true}
-        isTranscribing={false}
         startedAt={Date.now()}
         onCancel={() => {}}
       />
@@ -106,33 +48,9 @@ describe('VoiceWaveform', () => {
     expect(screen.getByTestId('voice-timer').textContent).toBe('1:15');
   });
 
-  it('shows the transcribing state instead of the timer while transcribing', () => {
-    render(
-      <VoiceWaveform
-        appearance="neo"
-        getLevel={() => 0}
-        isRecording={false}
-        isTranscribing={true}
-        onCancel={() => {}}
-      />
-    );
-    expect(screen.getByTestId('voice-transcribing')).toBeTruthy();
-    expect(screen.getByTestId('voice-transcribing').textContent).toBe('Transcribing…');
-    expect(screen.queryByTestId('voice-bars')).toBeNull();
-    expect(document.querySelector('.animate-spin')).toBeNull();
-    expect(screen.queryByTestId('voice-timer')).toBeNull();
-  });
-
   it('discards the recording via the X button at the left end', () => {
     const onCancel = vi.fn();
-    render(
-      <VoiceWaveform
-        getLevel={() => 0}
-        isRecording={true}
-        isTranscribing={false}
-        onCancel={onCancel}
-      />
-    );
+    render(<VoiceWaveform getLevel={() => 0} onCancel={onCancel} />);
     const cancel = screen.getByLabelText('Cancel recording');
     const panel = screen.getByTestId('voice-recording-panel');
     expect(panel.firstElementChild).toBe(cancel);
@@ -143,14 +61,7 @@ describe('VoiceWaveform', () => {
   it('derives the column count from the row width on narrow viewports', () => {
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: true }));
     stubClientWidth(160);
-    render(
-      <VoiceWaveform
-        getLevel={() => 0}
-        isRecording={true}
-        isTranscribing={false}
-        onCancel={() => {}}
-      />
-    );
+    render(<VoiceWaveform getLevel={() => 0} onCancel={() => {}} />);
     expect(screen.getByTestId('voice-bars').children.length).toBe(40);
   });
 
@@ -158,14 +69,7 @@ describe('VoiceWaveform', () => {
     vi.unstubAllGlobals();
     stubClientWidth(600);
     vi.useFakeTimers();
-    render(
-      <VoiceWaveform
-        getLevel={() => 0.9}
-        isRecording={true}
-        isTranscribing={false}
-        onCancel={() => {}}
-      />
-    );
+    render(<VoiceWaveform getLevel={() => 0.9} onCancel={() => {}} />);
     vi.advanceTimersByTime(500);
 
     const row = screen.getByTestId('voice-bars');
@@ -188,14 +92,7 @@ describe('Voice waveform cadence', () => {
       return 1;
     });
     const getLevel = vi.fn(() => 0.5);
-    render(
-      <VoiceWaveform
-        getLevel={getLevel}
-        isRecording={true}
-        isTranscribing={false}
-        onCancel={() => {}}
-      />
-    );
+    render(<VoiceWaveform getLevel={getLevel} onCancel={() => {}} />);
     await act(async () => {});
     for (let frame = 0; frame <= hz; frame++) {
       const callback = next;
@@ -205,8 +102,6 @@ describe('Voice waveform cadence', () => {
     expect(getLevel.mock.calls.length).toBeGreaterThanOrEqual(Math.min(hz, 60) - 1);
     expect(getLevel.mock.calls.length).toBeLessThanOrEqual(62);
     const bars = [...screen.getByTestId('voice-bars').children] as HTMLElement[];
-    expect(
-      Math.max(...bars.map((bar) => Number(bar.style.transform.slice(7, -1))))
-    ).toBeGreaterThan(0.4);
+    expect(bars.filter((bar) => Number(bar.style.transform.slice(7, -1)) > 0.4)).toHaveLength(40);
   });
 });

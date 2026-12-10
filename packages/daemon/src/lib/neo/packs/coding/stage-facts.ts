@@ -56,12 +56,16 @@ export function codingStagePasses(
 export class CodingStageFactsRepository {
   constructor(private readonly db: Database) {}
 
+  readHead(url: string) {
+    return this.db
+      .prepare('SELECT observed_at AS at, head FROM pack_coding_stage_heads WHERE url = ?')
+      .get(githubUrlKey(url)) as { at: number; head: string } | undefined;
+  }
+
   observeHead(url: string, head: string, observedAt: number): void {
     const key = githubUrlKey(url);
     this.db.transaction(() => {
-      const previous = this.db
-        .prepare('SELECT observed_at AS at, head FROM pack_coding_stage_heads WHERE url = ?')
-        .get(key) as { at: number; head: string } | undefined;
+      const previous = this.readHead(key);
       if (previous && observedAt < previous.at) return;
       if (previous && observedAt === previous.at) {
         if (previous.head !== head) {
@@ -206,6 +210,9 @@ export const codingReviewerPolicy = (superpipe({})('coding.reviewer-provenance')
 
 export const codingHasAuthorLine = (body: string) => !!parseAuthor(body);
 
+export const codingCrossModelReason = (body: string) =>
+  parseAuthor(body) ? 'cross_model_review_required' : 'author_provenance_required';
+
 export const codingCrossModelFindings = (head: string, facts: readonly CodingStageFact[]) =>
   facts.flatMap((fact) =>
     fact.stage === 'review' && fact.verdict === 'fail' && fact.head === head ? fact.evidence : []
@@ -216,7 +223,6 @@ export const codingCrossModelReviewed = (
   head: string,
   facts: readonly CodingStageFact[]
 ) =>
-  !parseAuthor(body) ||
   facts.some(
     (fact) =>
       fact.stage === 'review' &&

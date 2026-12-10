@@ -394,7 +394,7 @@ describe('resolveNodeAgentConfig: template source', () => {
       makeTemplate({
         model: 'template-model',
         provider: 'anthropic',
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
         settingSources: ['project'],
         toolPermissions: { tools: ['Read', 'Bash'] },
       }),
@@ -414,7 +414,7 @@ describe('resolveNodeAgentConfig: template source', () => {
         instructions: 'Template base contract',
         autonomyLevel: null,
         model: 'template-model',
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
         provider: 'anthropic',
         settingSources: ['project'],
         toolPermissions: { tools: ['Read', 'Bash'] },
@@ -449,14 +449,14 @@ describe('resolveNodeAgentConfig: template source', () => {
 
   test('per-node role name, model, and thinking level override the template fields', () => {
     const config = resolveNodeAgentConfig(
-      makeTemplate({ model: 'template-model', thinkingLevel: 'think8k' }),
-      { name: 'implementer', model: 'override-model', thinkingLevel: 'think32k' },
+      makeTemplate({ model: 'template-model', thinkingLevel: 'low' }),
+      { name: 'implementer', model: 'override-model', thinkingLevel: 'xhigh' },
       []
     );
 
     expect(config?.agent.displayName).toBe('implementer');
     expect(config?.agent.model).toBe('override-model');
-    expect(config?.agent.thinkingLevel).toBe('think32k');
+    expect(config?.agent.thinkingLevel).toBe('xhigh');
   });
 
   test('per-node provider overrides the template provider', () => {
@@ -485,7 +485,7 @@ describe('resolveNodeAgentConfig: template source', () => {
       makeTemplate({
         model: 'template-model',
         provider: 'anthropic',
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
         settingSources: ['project'],
       }),
       { name: 'coder' },
@@ -494,7 +494,7 @@ describe('resolveNodeAgentConfig: template source', () => {
 
     expect(config?.agent.model).toBe('template-model');
     expect(config?.agent.provider).toBe('anthropic');
-    expect(config?.agent.thinkingLevel).toBe('think8k');
+    expect(config?.agent.thinkingLevel).toBe('low');
     expect(config?.agent.settingSources).toEqual(['project']);
   });
 
@@ -542,14 +542,14 @@ describe('resolveNodeAgentConfig: legacy agentId fallback', () => {
         agentId: 'agent-1',
         name: 'coder',
         model: 'override-model',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       },
-      [makeAgent({ model: 'agent-model', thinkingLevel: 'think8k' })]
+      [makeAgent({ model: 'agent-model', thinkingLevel: 'low' })]
     );
 
     expect(config?.agent.displayName).toBe('coder');
     expect(config?.agent.model).toBe('override-model');
-    expect(config?.agent.thinkingLevel).toBe('think16k');
+    expect(config?.agent.thinkingLevel).toBe('medium');
   });
 
   test('applies the per-node provider over the registry agent provider', () => {
@@ -577,11 +577,11 @@ describe('resolveNodeAgentConfig: legacy agentId fallback', () => {
 
   test('keeps the registry agent own model and thinking level when the node sets none', () => {
     const config = resolveNodeAgentConfig(null, { agentId: 'agent-1' }, [
-      makeAgent({ model: 'agent-model', thinkingLevel: 'think8k' }),
+      makeAgent({ model: 'agent-model', thinkingLevel: 'low' }),
     ]);
 
     expect(config?.agent.model).toBe('agent-model');
-    expect(config?.agent.thinkingLevel).toBe('think8k');
+    expect(config?.agent.thinkingLevel).toBe('low');
   });
 
   test('reports a null template key for registry agents without a template', () => {
@@ -627,7 +627,7 @@ function makeStoredTemplate(overrides: Partial<SpaceAgentTemplate> = {}): SpaceA
     model: 'stored-model',
     provider: 'anthropic',
     modelPool: null,
-    thinkingLevel: 'think8k',
+    thinkingLevel: 'low',
     settingSources: ['project'],
     tools: ['Read', 'Grep'],
     labels: [],
@@ -649,7 +649,7 @@ describe('spaceAgentTemplateToNodeSource', () => {
     expect(source.suggestedAutonomyLevel).toBe(2);
     expect(source.model).toBe('stored-model');
     expect(source.provider).toBe('anthropic');
-    expect(source.thinkingLevel).toBe('think8k');
+    expect(source.thinkingLevel).toBe('low');
     expect(source.settingSources).toEqual(['project']);
     expect(source.toolPermissions).toEqual({ tools: ['Read', 'Grep'] });
     expect(source.suggestedEventSubscriptions).toEqual([]);

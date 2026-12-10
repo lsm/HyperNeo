@@ -16,12 +16,12 @@ describe('ThinkingLevelIcon', () => {
   afterEach(() => cleanup());
 
   it.each([
-    ['think8k', 1 / 6, '#d97706'],
-    ['think16k', 2 / 6, '#ea8a0a'],
-    ['think24k', 3 / 6, '#f59e0b'],
-    ['think32k', 4 / 6, '#fbbf24'],
-    ['think48k', 5 / 6, '#fcd34d'],
-    ['think64k', 1, '#fde68a'],
+    ['low', 1 / 6, '#d97706'],
+    ['medium', 2 / 6, '#ea8a0a'],
+    ['high', 3 / 6, '#f59e0b'],
+    ['xhigh', 4 / 6, '#fbbf24'],
+    ['max', 5 / 6, '#fcd34d'],
+    ['ultra', 1, '#fde68a'],
   ] as const)('ring fills %s as a %s share in the level color', (level, share, color) => {
     const { container } = render(<ThinkingLevelIcon level={level} />);
     const arc = ringArc(container)!;
@@ -39,9 +39,9 @@ describe('ThinkingLevelIcon', () => {
   });
 
   it.each([
-    ['think8k', '16.6', '0'],
-    ['think16k', '4.5', '0'],
-    ['think24k', '4.5', '0.75'],
+    ['low', '16.6', '0'],
+    ['medium', '4.5', '0'],
+    ['high', '4.5', '0.75'],
   ] as const)('the bulb at %s lights from y=%s with inside opacity %s', (level, fromY, fill) => {
     const { container } = render(<ThinkingLevelIcon level={level} />);
     expect(container.querySelector('clipPath rect')?.getAttribute('y')).toBe(fromY);
@@ -49,11 +49,11 @@ describe('ThinkingLevelIcon', () => {
   });
 
   it.each([
-    ['think24k', []],
-    ['think32k', ['M12 3v1']],
-    ['think48k', ['M12 3v1', 'M21 12h-1', 'M4 12H3']],
+    ['high', []],
+    ['xhigh', ['M12 3v1']],
+    ['max', ['M12 3v1', 'M21 12h-1', 'M4 12H3']],
     [
-      'think64k',
+      'ultra',
       ['M12 3v1', 'M18.364 5.636l-.707.707', 'M21 12h-1', 'M4 12H3', 'M6.343 6.343l-.707-.707'],
     ],
   ] as const)('rays lit at %s', (level, rays) => {
@@ -62,10 +62,10 @@ describe('ThinkingLevelIcon', () => {
   });
 
   it('only 64k glows with a halo behind the bulb', () => {
-    const glow = (level: 'think48k' | 'think64k') =>
+    const glow = (level: 'max' | 'ultra') =>
       render(<ThinkingLevelIcon level={level} />).container.querySelector('circle[r="7.5"]');
-    expect(glow('think48k')).toBeNull();
+    expect(glow('max')).toBeNull();
     cleanup();
-    expect(glow('think64k')?.getAttribute('fill')).toBe('#fde68a');
+    expect(glow('ultra')?.getAttribute('fill')).toBe('#fde68a');
   });
 });

@@ -58,7 +58,7 @@ describe('neo.plan.context', () => {
     }, 1);
     const full = await context('startup');
     for (const ask of asks) expect(full).toContain(`Ask ${ask.id} `);
-    expect(full).toContain('neo.ask.read ask-0');
+    expect(full).toContain('neo.matter.read ask-0');
     fail = true;
     await expect(context('prompt')).rejects.toThrow('Synthetic read failed');
     fail = false;
@@ -66,53 +66,19 @@ describe('neo.plan.context', () => {
   });
 });
 
-test('carries Neo turns after compaction and at the 30-minute prompt boundary', async () => {
-  let now = 2_000_000;
-  const state: { shown: number | null } = { shown: null };
-  let reads = 0;
-  const turns = {
-    now: () => now,
-    read: async () => {
-      reads++;
-      return [{ id: step.id, title: step.title, reason: 'failed' as const, since: 1 }];
-    },
-    lastShownAt: async () => state.shown,
-    markShown: async (at: number) => {
-      state.shown = at;
-    },
-  };
+test('keeps missed replies in prompts alongside plan changes', async () => {
   const context = createNeoPlanContext(
     async () => ({ asks, todos: [step], questions: [] }),
     12_000,
-    turns
+    {
+      now: () => 2_000_000,
+      missedReplies: async () => ['unanswered-message'],
+    }
   );
-  expect(await context('compact')).toContain('First step');
-  expect(state.shown).toBe(now);
-  expect(await context('prompt')).not.toContain('Steps waiting on your next move');
-  expect(reads).toBe(1);
-  now += 30 * 60_000;
-  expect(await context('prompt')).toContain('Steps waiting on your next move');
-  expect(reads).toBe(2);
-  expect(state.shown).toBe(now);
-});
-
-test('restores the display time and drops steps no longer waiting on Neo', async () => {
-  const now = 4_000_000;
-  const state: { shown: number | null } = { shown: null };
-  let entries = [{ id: step.id, title: step.title, reason: 'failed' as const, since: 1 }];
-  const turns = {
-    now: () => now,
-    read: async () => entries,
-    lastShownAt: async () => state.shown,
-    markShown: async (at: number) => {
-      state.shown = at;
-    },
-  };
-  const readFacts = async () => ({ asks, todos: [step], questions: [] });
-  await createNeoPlanContext(readFacts, 12_000, turns)('compact');
-  const restarted = createNeoPlanContext(readFacts, 12_000, turns);
-  expect(await restarted('prompt')).not.toContain('Steps waiting on your next move');
-  entries = [];
-  expect(await restarted('compact')).not.toContain('Steps waiting on your next move');
-  expect(state.shown).toBe(now);
+  const prompt = await context('prompt');
+  expect(prompt).toContain('Human messages left without a reply: unanswered-message');
+  expect(prompt).toContain('Ask ask-0 ');
+  const compact = await context('compact');
+  expect(compact).toContain('Ask ask-0 ');
+  expect(compact).not.toContain('Human messages left without a reply');
 });

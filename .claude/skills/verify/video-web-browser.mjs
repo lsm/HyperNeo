@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 const run = process.argv[2];
-const { port, refs, paths, pairCodes } = JSON.parse(
+const { port, refs, paths, pairCode } = JSON.parse(
   readFileSync(join(run, 'fixture.json'), 'utf8')
 );
 assert(![8399, 8499].includes(port));
@@ -15,16 +15,24 @@ const browser = await chromium.launch({
 const base = `http://127.0.0.1:${port}`;
 const outside = [];
 let lastPage;
+let storageState;
 const evidence = { passed: false, browser: browser.version(), states: [], readCounts: [] };
 try {
   for (const width of process.argv.includes('--red') ? [1280] : [1280, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: 850 }, locale: 'en-US' });
-    const paired = await context.request.post(`${base}/pair`, {
-      headers: { origin: base },
-      data: { code: pairCodes[width === 1280 ? 0 : 1], name: 'Video proof browser' },
+    const context = await browser.newContext({
+      viewport: { width, height: 850 },
+      locale: 'en-US',
+      storageState,
     });
-    assert.equal(paired.status(), 200);
-    assert.equal((await paired.json()).kind, 'human');
+    if (!storageState) {
+      const paired = await context.request.post(`${base}/pair`, {
+        headers: { origin: base },
+        data: { code: pairCode, name: 'Video proof browser' },
+      });
+      assert.equal(paired.status(), 200);
+      assert.equal((await paired.json()).kind, 'human');
+      storageState = await context.storageState();
+    }
     await context.addInitScript(() => {
       window.__videoUrls = { made: [], revoked: [] };
       const create = URL.createObjectURL.bind(URL),
@@ -143,6 +151,9 @@ try {
       localSeeking: true,
       snapshotReleased: true,
     });
+    await page.goto(`${base}/neo?artifact=${refs['quicktime.mp4'].artifactId}`);
+    await play();
+    await shot('snapshot-quicktime-named-mp4');
     await page.goto(`${base}/neo?artifact=${refs['external.mp4'].artifactId}`);
     await page.waitForFunction(
       () =>
@@ -204,8 +215,13 @@ try {
           ? 'unsupported'
           : false;
     });
+    if ((await mov.jsonValue()) === 'ready') await play();
     await shot('quicktime');
     await close('sample.mov');
+    await tap(paths[3]);
+    await play();
+    await shot('live-quicktime-named-mp4');
+    await close('quicktime.mp4');
     evidence.states.push({
       width,
       livePlayed: true,
@@ -214,6 +230,7 @@ try {
       liveReleased: true,
       reopenedPaused: true,
       quickTime: await mov.jsonValue(),
+      quickTimeNamedMp4Played: true,
     });
     await context.close();
   }

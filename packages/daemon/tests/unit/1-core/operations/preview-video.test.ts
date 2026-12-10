@@ -26,13 +26,14 @@ describe('registered video classification', () => {
       expect(liveFileByteLimit(extension)).toBe(16 * 1024 * 1024);
     }
   });
-  test('accepts matching MP4 and modern QuickTime headers only', () => {
+  test('types MP4 and modern QuickTime files from their bytes under either extension', () => {
     const cases: [Buffer, string, ReturnType<typeof matchingVideoType>][] = [
       [container('isom', 'mp42'), 'clip.MP4', 'video/mp4'],
       [container('qt  '), 'clip.mov', 'video/quicktime'],
       [container('avif'), 'clip.mp4', null],
-      [container('qt  '), 'clip.mp4', null],
-      [container('mp42'), 'clip.mov', null],
+      [container('qt  '), 'clip.mp4', 'video/quicktime'],
+      [container('mp42'), 'clip.mov', 'video/mp4'],
+      [container('mp42'), 'clip.txt', null],
       [container('mp42').subarray(0, 20), 'clip.mp4', null],
       [Buffer.from('not a video'), 'clip.mp4', null],
     ];

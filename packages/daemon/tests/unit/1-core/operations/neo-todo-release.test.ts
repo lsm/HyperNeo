@@ -31,6 +31,8 @@ import {
   readStartedWork,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
+import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
+import { planTurnTodo } from '../../../../src/lib/neo/turn-todo.ts';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke.ts';
 
 const worker = { adapter: 'hyperneo', id: 'worker-1' };
@@ -68,7 +70,7 @@ function setup() {
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   recordWorkerStarted(db, worker);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -134,7 +136,11 @@ function setup() {
     if (name === 'work.status')
       return completed({
         ok: true,
-        value: { ref: input.ref, execution: { directory: folder, machine: 'laptop' } },
+        value: {
+          ref: input.ref,
+          execution: { directory: folder, machine: 'laptop' },
+          humanInputSince: false,
+        },
       });
     return completed(null);
   });
@@ -251,6 +257,57 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       await h.refresh();
       expect(h.archived).toEqual([worker]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('retries and archives a superseded worker after its replacement was released', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+
+      await h.refresh();
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      await h.refresh();
+
+      expect(h.archived).toEqual([previous, previous]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('keeps a superseded worker bound to live work', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      const live = h.add({ verb: 'send', ref: previous });
+      h.sessions.recordRef(live.id, previous);
+      h.store.updateTodo(live, { state: 'doing' }, Date.now());
+
+      await h.refresh();
+
+      expect(h.archived).toEqual([]);
     } finally {
       h.db.close();
     }
@@ -523,6 +580,28 @@ describe('neo todo runner refresh releases finished workers', () => {
       h.db.close();
     }
   });
+
+  test('waits ten minutes before retrying an archive that was not delivered', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      await h.refresh();
+      clock.mockReturnValue(now + 10 * 60_000 - 1);
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+      clock.mockReturnValue(now + 10 * 60_000);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
 });
 
 describe('neo todo runner refresh releases removed todos and busy folders', () => {
@@ -559,7 +638,7 @@ describe('neo todo runner refresh releases removed todos and busy folders', () =
       busy.kill();
       await new Promise((done) => busy.once('exit', done));
       await h.refresh();
-      expect(existsSync(linked)).toBe(false);
+      expect(existsSync(linked)).toBe(true);
       expect(h.released()).toHaveLength(1);
     } finally {
       busy.kill();
@@ -724,7 +803,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
         expect(h.released()).toEqual([]);
         process.env.PATH = path;
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -736,7 +815,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
 
 describe('neo todo runner refresh on Linux', () => {
   test.skipIf(process.platform !== 'linux')(
-    'finds a process inside the folder without lsof and removes it once the process exits',
+    'finds a live process without lsof and keeps the legacy checkout after exit',
     async () => {
       const h = setup();
       const root = join(scratch, `nolsof-${crypto.randomUUID()}`);
@@ -762,7 +841,7 @@ describe('neo todo runner refresh on Linux', () => {
         busy.kill();
         await new Promise((done) => busy.once('exit', done));
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -856,13 +935,15 @@ describe('neo todo runner refresh reports a pending release', () => {
     }
   });
 
-  test('keeps a worker whose folder cannot be found', async () => {
+  test('archives a finished worker whose folder cannot be found', async () => {
     const h = setup();
     try {
-      await h.finishTodo(h.add(started));
-      rmSync(h.folder(), { recursive: true, force: true });
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setFolder(join(h.folder(), 'missing'));
       await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.archived).toEqual([worker]);
+      expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {
       h.db.close();
     }
@@ -898,7 +979,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       expect(h.archived).toEqual([]);
       expect(h.released()).toEqual([]);
       expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      h.store.settleAsk(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toHaveLength(1);
@@ -927,7 +1008,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     try {
       h.reuse('long_lived');
       await h.finishTodo(h.add(started));
-      h.store.settleAsk(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
     } finally {
@@ -943,6 +1024,41 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       await h.start(next.id);
       expect(h.events).toEqual([`compact ${worker.id}`, `send ${worker.id}`]);
       expect(h.sessions.readRef(next.id)).toEqual(worker);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('gives the compaction turn to the todo its worker was compacted for', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => ({ ok: true, value: { compacted: true, turnId: 'compaction' } }));
+      await h.start(next.id);
+      expect(h.events).toEqual([`send ${worker.id}`]);
+      expect(
+        planTurnTodo({ id: 'compaction', inputs: [] }, readTurnTodoFacts(h.db, worker))?.todo
+      ).toBe(next.id);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('gives the compaction turn to a todo removed before its send', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => {
+        h.store.updateTodo(h.store.getTodo(next.id)!, { state: 'removed' }, Date.now());
+        return { ok: true, value: { compacted: true, turnId: 'compaction' } };
+      });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(
+        planTurnTodo({ id: 'compaction', inputs: [] }, readTurnTodoFacts(h.db, worker))?.todo
+      ).toBe(next.id);
     } finally {
       h.db.close();
     }
@@ -1095,7 +1211,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
         folder: h.folder(),
         harness: worker.adapter,
       });
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'other',
         projectId: null,
         sessionId: 'neo',
@@ -1679,7 +1795,7 @@ describe('neo todo runner refresh settles shared and local-only work', () => {
       });
       await h.refresh();
       await h.refresh();
-      expect(h.archived).toEqual([worker]);
+      expect(h.archived).toEqual([worker, worker]);
       expect(h.released()).toHaveLength(2);
     } finally {
       h.db.close();

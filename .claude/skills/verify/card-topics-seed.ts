@@ -46,12 +46,12 @@ try {
   }
   const store = new NeoAskTodoRepository(db);
   for (const [id, title, topic, state] of cards) {
-    const ask = store.openAsk({ id, title, topic, sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic topic proof only.', createdAt: Date.now() });
+    const ask = store.openMatter({ id, title, topic, sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic topic proof only.', createdAt: Date.now() });
     const todo = store.addTodo(`${id}-1`, id, { title: 'Synthetic step', doneWhen: 'Observed', check: null, instruction: null, named: null }, Date.now());
     const session = projectSessions[id as keyof typeof projectSessions];
     if (session) new NeoTodoSessionRepository(db).create(todo.id, { verb: 'send', ref: { adapter: 'claude-code', id: session } });
     if (state === 'doing') store.updateTodo(todo, { state: 'doing' }, Date.now());
-    if (state === 'done' || state === 'dropped') store.settleAsk(ask, state, 'Synthetic outcome', Date.now());
+    if (state === 'done' || state === 'dropped') store.settleMatter(ask, state, 'Synthetic outcome', Date.now());
   }
   writeFileSync(join(run, 'evidence/seed.json'), JSON.stringify({ root, cards, synthetic: true }, null, 2));
 } finally {

@@ -19,9 +19,9 @@ must carry the message ID as `replyTo`, and the daemon still writes the
 
 At 402 and 1280 widths the chat shows the question once, quoting
 `回复：发布前要不要先跑一遍冒烟？`, with no `我给你回了` bubble. After clicking
-`先跑` the card leaves the chat and one faint line reads
-`问：要先跑冒烟再发吗？ · 你选了：1 (先跑)`. A reload and a fresh 402 page show
-the same line, read back through `neo.ask.read`. Evidence: `open-*.png`,
+`先跑` the card leaves the chat and a faint recap reads `问：要先跑冒烟再发吗？`
+with `你选了：先跑` on its own line below. A reload and a fresh 402 page show
+the same recap, read back through `neo.snapshot`. Evidence: `open-*.png`,
 `closed-*.png`, `reloaded-1280.png`, `browser.json`, `observed.json`.
 
 Held, withdrawn, replaced and title-only lines are covered by the Vitest

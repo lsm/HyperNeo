@@ -101,7 +101,10 @@ export const ArtifactReadResultSchema: z.ZodType<ArtifactReadResult> = z.union([
 ]);
 
 export const ArtifactFileMetadataSchema: z.ZodType<ArtifactFileMetadata> = z.strictObject({
-  context: z.strictObject({ kind: z.enum(['todo', 'ask']), id: z.string().min(1).max(200) }),
+  context: z.strictObject({
+    kind: z.enum(['todo', 'ask', 'message']),
+    id: z.string().min(1).max(200),
+  }),
   artifact: ArtifactRefSchema,
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   createdAt: byteCount,

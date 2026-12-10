@@ -7,7 +7,7 @@ export async function neoReadAccess(
   cwd: string | undefined,
   readToken: () => Promise<string | null> = () => Promise.resolve(null)
 ) {
-  const temp = join(tmpdir(), 'hyperneo-neo', sessionId);
+  const temp = join(tmpdir(), 'hyperneo-neo', sessionId.replaceAll(':', '-'));
   mkdirSync(join(temp, 'gh'), { recursive: true });
   const token =
     (await readToken().catch(() => null)) ||

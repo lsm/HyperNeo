@@ -31,7 +31,7 @@ describe('standalone Neo goals', () => {
   test('asks and journal reference Neo goals while Space requires its own space', () => {
     const { db } = setup();
     try {
-      for (const table of ['neo_asks', 'goal_journal']) {
+      for (const table of ['neo_matters', 'goal_journal']) {
         const refs = db.prepare(`PRAGMA foreign_key_list(${table})`).all() as {
           from: string;
           table: string;

@@ -95,8 +95,8 @@ export class NeoRepository {
       .prepare(`SELECT c.id, c.title, c.created_at AS createdAt,
           (c.epic_url IS NOT NULL OR EXISTS (SELECT 1 FROM neo_concerns k WHERE k.parent_id = c.id)) AS section,
           length(c.context) AS context,
-          (SELECT count(*) FROM neo_asks n WHERE n.project_id = c.id) AS asks,
-          (SELECT count(*) FROM neo_asks n WHERE n.project_id = c.id
+          (SELECT count(*) FROM neo_matters n WHERE n.project_id = c.id) AS asks,
+          (SELECT count(*) FROM neo_matters n WHERE n.project_id = c.id
             AND n.status = 'open') AS liveAsks
         FROM neo_concerns c
         WHERE c.id NOT IN (SELECT source_id FROM neo_project_merges)`)
@@ -122,7 +122,7 @@ export class NeoRepository {
         .prepare(`SELECT 1 FROM neo_concerns c WHERE c.id = ? AND length(c.context) = 0
           AND c.epic_url IS NULL
           AND NOT EXISTS (SELECT 1 FROM neo_concerns k WHERE k.parent_id = c.id)
-          AND NOT EXISTS (SELECT 1 FROM neo_asks n WHERE n.project_id = c.id)`)
+          AND NOT EXISTS (SELECT 1 FROM neo_matters n WHERE n.project_id = c.id)`)
         .get(projectId);
       if (!empty) throw new Error('the project is no longer empty');
       this.db.prepare('DELETE FROM neo_project_workspaces WHERE project_id = ?').run(projectId);
@@ -163,7 +163,7 @@ export class NeoRepository {
       }
       const used = this.db
         .prepare(`SELECT 1 WHERE EXISTS (SELECT 1 FROM neo_concerns WHERE parent_id = ?1)
-          OR EXISTS (SELECT 1 FROM neo_asks WHERE project_id = ?1 AND status = 'open')
+          OR EXISTS (SELECT 1 FROM neo_matters WHERE project_id = ?1 AND status = 'open')
           OR EXISTS (SELECT 1 FROM neo_session_bindings WHERE concern_id = ?1)
           OR EXISTS (SELECT 1 FROM neo_project_merges WHERE source_id = ?1 OR target_id = ?1)`)
         .get(projectId);
@@ -175,7 +175,9 @@ export class NeoRepository {
         const history = new WorkspaceHistoryRepository(this.db);
         for (const { folder } of folders) history.remove(folder, true);
       }
-      this.db.prepare('UPDATE neo_asks SET project_id = NULL WHERE project_id = ?').run(projectId);
+      this.db
+        .prepare('UPDATE neo_matters SET project_id = NULL WHERE project_id = ?')
+        .run(projectId);
       this.db.prepare('DELETE FROM neo_project_workspaces WHERE project_id = ?').run(projectId);
       this.db.prepare('DELETE FROM neo_concerns WHERE id = ?').run(projectId);
       afterForget();

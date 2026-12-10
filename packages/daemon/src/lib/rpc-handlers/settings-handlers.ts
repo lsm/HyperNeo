@@ -4,6 +4,7 @@ import { configureDesktopObservationCollapse } from '../providers/custom-endpoin
 import type { MessageHub } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { VOICE_CHANGED_SINCE_EDIT } from '../../storage/repositories/global-settings-writes.ts';
 import { bumpProviderCatalogEpoch, clearModelsCache } from '../model-service.js';
 import type { SettingsManager } from '../settings-manager.ts';
@@ -16,9 +17,73 @@ import type { NeoPack } from '../neo/pack-contract.ts';
 import { refuseSecondLineRanker } from '../neo/pack-selection.ts';
 import { voiceParts } from '../voice/voice-parts.ts';
 import { Logger } from '../logger.ts';
+import { desktopThinkingLevelRefusal } from '../session/desktop-thinking-level.ts';
+import { canonicalThinkingLevel, requireThinking } from '../thinking-level-write.ts';
+import type { FallbackModelEntry } from '@hyperneo/shared';
 
 export const VOICE_CREDENTIAL_PROVIDER_ID = 'voice-transcription';
 export { EXA_CREDENTIAL_PROVIDER_ID };
+
+type GlobalSettingsUpdateInput = {
+  updates: Partial<GlobalSettings>;
+  voiceBaseline?: VoiceSettings | null;
+};
+type GlobalSettingsUpdateAdmission = { value: GlobalSettingsUpdateInput } | { reason: string };
+type GlobalSettingsUpdate = (data: GlobalSettingsUpdateInput) => Promise<unknown>;
+
+function admitThinkingLevels(data: GlobalSettingsUpdateInput): GlobalSettingsUpdateAdmission {
+  const rows = (entries: FallbackModelEntry[], path: string) =>
+    entries.map((entry, index) =>
+      canonicalThinkingLevel(entry, (level) => {
+        const field = `${path}[${index}].thinkingLevel`;
+        const refusal =
+          path === 'desktopControlModels' && desktopThinkingLevelRefusal(level, field);
+        if (refusal) throw new Error(refusal);
+        return requireThinking(level, field);
+      })
+    );
+
+  try {
+    const updates = { ...canonicalThinkingLevel(data.updates) };
+    for (const field of ['fallbackModels', 'desktopControlModels'] as const) {
+      const entries = updates[field];
+      if (Array.isArray(entries)) updates[field] = rows(entries, field);
+    }
+    if (updates.modelFallbackMap) {
+      updates.modelFallbackMap = Object.fromEntries(
+        Object.entries(updates.modelFallbackMap).map(([key, entries]) => [
+          key,
+          rows(entries, `modelFallbackMap[${key}]`),
+        ])
+      );
+    }
+    return { value: { ...data, updates } };
+  } catch (error) {
+    return { reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function admitSettingsOwnership(data: GlobalSettingsUpdateInput): GlobalSettingsUpdateAdmission {
+  assertNoToolSelectionDefaults(data.updates);
+  if (Object.hasOwn(data.updates, 'codexAppServerBridge')) {
+    return { reason: 'Use the local hyperneo codex-setup command to change the Codex bridge.' };
+  }
+  return { value: data };
+}
+
+function guardGlobalSettingsUpdate(save: GlobalSettingsUpdate): GlobalSettingsUpdate {
+  const update = (superpipe({ save })('settings.global.update') as PipelineAPI)
+    .input(['data'])
+    .pipe(admitThinkingLevels, 'data', 'result:outcome')
+    .pipe(admitSettingsOwnership, 'outcome', 'result:outcome')
+    .pipe('save', 'outcome', 'outcome')
+    .endAsync('outcome') as GlobalSettingsUpdate;
+  return async (data) => {
+    const outcome = await update(data);
+    if (typeof outcome === 'string') throw new Error(outcome);
+    return outcome;
+  };
+}
 
 function providerIdsFromAllowlistEnv(): string[] {
   const raw = process.env.HYPERNEO_PROVIDER_MODEL_ALLOWLISTS;
@@ -84,10 +149,7 @@ export function registerSettingsHandlers(
   );
   messageHub.onRequest(
     'settings.global.update',
-    async (data: { updates: Partial<GlobalSettings>; voiceBaseline?: VoiceSettings | null }) => {
-      assertNoToolSelectionDefaults(data.updates);
-      if (Object.hasOwn(data.updates, 'codexAppServerBridge'))
-        throw new Error('Use the local hyperneo codex-setup command to change the Codex bridge.');
+    guardGlobalSettingsUpdate(async (data) => {
       const packs = data.updates.neo?.packs;
       const refusal = packs ? refuseSecondLineRanker(packs, installedPacks()) : null;
       if (refusal) throw new Error(refusal);
@@ -226,7 +288,7 @@ export function registerSettingsHandlers(
       };
       const { withCustomEndpointsLock } = await import('./custom-endpoint-handlers.js');
       return withCustomEndpointsLock(run);
-    }
+    })
   );
 }
 

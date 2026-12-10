@@ -13,7 +13,7 @@ export function admitNeoCaller(
   const binding = caller.sessionId ? service.repo.getBindingBySession(caller.sessionId) : null;
   if (caller.source !== 'mcp' || binding?.kind !== 'neo')
     return { reason: { ok: false, reason: 'This operation belongs to Neo.' } };
-  if (['neo.restart', 'neo.session.track', 'neo.front.set'].includes(name))
+  if (['neo.restart', 'neo.session.track', 'neo.front.set', 'neo.rule.save'].includes(name))
     return { reason: { ok: false, reason: 'This action needs the user.' } };
   return { value: caller };
 }

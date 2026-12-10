@@ -1,6 +1,8 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { appendGoalEvent, insertGoalQuestion } from './goal-round-worker.ts';
+import { markGoalActivity } from './activity-marks-worker.ts';
+import { appendGoalEvent, insertGoalQuestion, queueGoalPlace } from './goal-round-worker.ts';
 
 export type GoalStepOutcome = 'done' | 'failed' | 'dropped';
 
@@ -30,6 +32,12 @@ export type GoalStepStatus = Pick<
   'status' | 'working' | 'note' | 'outcome' | 'handoff' | 'reportRevision' | 'settledAt'
 >;
 
+export type GoalStepReopen = {
+  step: GoalStepStatus & Pick<GoalStep, 'id' | 'goalId'>;
+  filed: FiledGoalStepHandoff | null;
+  revision: number;
+};
+
 const SELECT = `SELECT id, goal_id AS goalId, round_id AS roundId, title, done_when AS doneWhen,
   instruction, plan, sink_ref AS sinkRef, status, working, note, outcome, handoff,
   report_revision AS reportRevision, created_at AS createdAt, settled_at AS settledAt FROM goal_steps`;
@@ -48,7 +56,15 @@ const toStep = (row: Row): GoalStep => ({
 });
 
 export class GoalStepRows {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
+
+  private markChanged(goalId: string, at?: number): void {
+    markGoalActivity(this.db, goalId, at);
+    this.changes?.notifyChange('activity_marks');
+  }
 
   create(
     step: Pick<GoalStep, 'id' | 'goalId' | 'title' | 'doneWhen' | 'instruction' | 'createdAt'> &
@@ -101,12 +117,15 @@ export class GoalStepRows {
   }
 
   fileHandoff(id: string, worker: string, handoff: FiledGoalStepHandoff): boolean {
-    return !!this.db
+    const row = this.db
       .prepare(
         `UPDATE goal_steps SET filed_handoff = ? WHERE id = ? AND status = 'open'
-         AND (${WORKER_SESSION}) = ?`
+         AND (${WORKER_SESSION}) = ? RETURNING goal_id AS goalId`
       )
-      .run(JSON.stringify(handoff), id, worker).changes;
+      .get(JSON.stringify(handoff), id, worker) as { goalId: string } | null;
+    if (!row) return false;
+    this.markChanged(row.goalId);
+    return true;
   }
 
   held(goalId: string): GoalStep[] {
@@ -121,15 +140,21 @@ export class GoalStepRows {
     now: number
   ): GoalStep | null {
     const pending = `WHERE id = ? AND status = 'open' AND sink_ref IS NULL`;
-    if ('ref' in receipt)
-      this.db
-        .prepare(`UPDATE goal_steps SET sink_ref = ?, note = '' ${pending}`)
-        .run(receipt.ref, id);
-    else if ('held' in receipt)
-      this.db
-        .prepare(`UPDATE goal_steps SET note = ?, working = 0 ${pending}`)
-        .run(receipt.held, id);
-    else {
+    if ('ref' in receipt) {
+      const updated = this.db
+        .prepare(
+          `UPDATE goal_steps SET sink_ref = ?, note = '' ${pending} RETURNING goal_id AS goalId`
+        )
+        .get(receipt.ref, id) as { goalId: string } | null;
+      if (updated) this.markChanged(updated.goalId, now);
+    } else if ('held' in receipt) {
+      const updated = this.db
+        .prepare(
+          `UPDATE goal_steps SET note = ?, working = 0 ${pending} RETURNING goal_id AS goalId`
+        )
+        .get(receipt.held, id) as { goalId: string } | null;
+      if (updated) this.markChanged(updated.goalId, now);
+    } else {
       const step = this.get(id);
       const refused = this.db
         .prepare(
@@ -151,9 +176,34 @@ export class GoalStepRows {
           text: `The sink refused step "${step.title}": ${receipt.reason}`,
           askedAt: now,
         });
+        this.changes?.notifyChange('activity_marks');
       }
     }
     return this.get(id);
+  }
+
+  restoreReopen({ step, filed, revision }: GoalStepReopen): boolean {
+    const restored = this.db
+      .prepare(
+        `UPDATE goal_steps SET status = ?, working = ?, note = ?, outcome = ?, handoff = ?,
+       settled_at = ?, filed_handoff = COALESCE(filed_handoff, ?) WHERE id = ? AND report_revision = ?`
+      )
+      .run(
+        step.status,
+        Number(step.working),
+        step.note,
+        step.outcome,
+        step.handoff,
+        step.settledAt,
+        filed ? JSON.stringify(filed) : null,
+        step.id,
+        revision
+      );
+    if (restored.changes) {
+      queueGoalPlace(this.db, step.goalId, Date.now());
+      this.changes?.notifyChange('activity_marks');
+    }
+    return restored.changes > 0;
   }
 
   saveStatus(id: string, status: GoalStepStatus, by: string): GoalStep | null {
@@ -186,6 +236,8 @@ export class GoalStepRows {
         by,
         detail: { stepId: id, outcome: step.outcome, handoff: step.handoff },
       });
+    else markGoalActivity(this.db, step.goalId);
+    this.changes?.notifyChange('activity_marks');
     return step;
   }
 }

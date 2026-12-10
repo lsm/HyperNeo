@@ -63,8 +63,8 @@ try {
     sdkToOxap: await refusedBy('session.update', { sessionId: sdkSession, config: { provider: 'anthropic-codex', model: OXAP_CODEX_MODEL } }),
     oxapToSdk: await refusedBy('session.update', { sessionId, config: { provider: 'anthropic', model: 'haiku' } }),
     planMode: await refusedBy('session.update', { sessionId, config: { permissionMode: 'plan' } }),
-    thinkingUpdate: await refusedBy('session.update', { sessionId, config: { thinkingLevel: 'think48k' } }),
-    thinkingSet: await refusedBy('session.thinking.set', { sessionId, level: 'think48k' }),
+    thinkingUpdate: await refusedBy('session.update', { sessionId, config: { thinkingLevel: 'max' } }),
+    thinkingSet: await refusedBy('session.thinking.set', { sessionId, level: 'max' }),
     sandboxSwitch: await refusedBy('session.sandbox.switch', { sessionId, sandboxEnabled: true }),
     coordinatorSwitch: await refusedBy('session.coordinator.switch', { sessionId, coordinatorMode: true }),
   };

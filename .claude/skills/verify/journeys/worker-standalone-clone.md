@@ -24,14 +24,14 @@ object hardlinks to the source. Focused Git tests also start from a source that
 borrows objects: `--dissociate` must leave no alternates dependency in the clone. A real edit/add/commit in that directory must
 use the source repo-local identity/signing policy and produce a commit absent
 from the source object store, preserving source HEAD and
-dirty bytes. A synthetic CLI refusal after preparation must release only its new
-clone, keeping the confirmed worker clone.
+dirty bytes. A failing CLI writes a synthetic draft before it exits. Its
+checkout and draft remain, along with the confirmed worker checkout.
 
 The B1 handoff case separately confirms a preparation transcript, injects native
 import failure and writes synthetic human bytes into that new execution clone.
 Those bytes and its HEAD remain; the refusal reports the retained session ID and
-directory for recovery. This differs from a CLI preparation that never confirms
-any session: only the latter releases its unused private clone.
+directory for recovery. Prelaunch settings refusal still releases the unused
+private clone.
 
 The tracked Git LFS case explicitly refuses preparation before CLI launch; it
 does not materialize LFS objects, download them or copy their cache/credentials.
@@ -42,6 +42,21 @@ cover project attribution, existing-destination preservation, partial failure cl
 and idempotent explicit resource release. Only selected local user/commit/signing-program
 configuration is copied; credential helpers, HTTP headers and key material are not.
 Signing-key access or a real signed commit is not tested.
+
+The tracked local settings cases use a regular file and a symlink to a tracked
+file. With sandboxing off, work.start leaves the tracked bytes and Git status
+unchanged and includes the Runtime Location brief in the launch. When the daemon
+skips the settings write, the prepared conversation's brief is the source of
+daemon-provided work paths in Desktop. With sandboxing on, work.start reports why
+it cannot install the policy and never launches the Desktop worker. A sandboxed
+SDK start reports the same refusal for the regular file. A synthetic Git ownership
+refusal also leaves settings unchanged, allows the unsandboxed start with its
+brief, and blocks sandboxed starts before launch. Stop each synthetic Desktop
+worker and send it another message through work.send. Its headless launch receives
+the same work locations without changing the tracked file. With a legacy sandbox
+marker present, sending returns a
+preparation failure with recovery guidance and starts no child. Inspect
+`evidence/observed.json` for the replies and settings observations.
 
 This slice proves checkout preparation through the actual daemon and Git, with a
 synthetic CLI peer. It does not prove OS sandbox enforcement, native path denials,

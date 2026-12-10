@@ -37,7 +37,15 @@ import { NeoTopicChips } from './NeoTopicChips.tsx';
 import { NeoAskTodos, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoHumanQueue, type NeoInboxTab, neoHumanQueueHolds } from './NeoHumanQueue.tsx';
 import { NeoWorkSearch, NeoWorkSearchButton, WORK_SEARCH_TRIGGER } from './NeoWorkSearch.tsx';
-import { useNeoWorkSearch } from './useNeoWorkSearch.ts';
+import { type MatterSearchHit, useNeoWorkSearch } from './useNeoWorkSearch.ts';
+import { NeoStandaloneSearchHits } from './NeoStandaloneSearchHits.tsx';
+import {
+  fromMatterEntry,
+  fromMatterOwner,
+  type MatterDoneTodosPage,
+  type MatterEntry,
+  type MatterHistoryPage,
+} from './matter-client.ts';
 import { NeoComposer } from './NeoComposer.tsx';
 import { NeoModelHoldLine } from './NeoModelHoldLine.tsx';
 import { shownModelHold } from '@hyperneo/shared/types/model-hold';
@@ -53,7 +61,6 @@ import { publicAskText } from './NeoPublicConversation.tsx';
 import { NeoSessionPane } from './NeoSessionPane.tsx';
 import {
   type NeoAskGroup,
-  type NeoDoneTodosPage,
   neoAskEntriesInOrder,
   neoAskEntryGroup,
   neoOpenCards,
@@ -69,6 +76,7 @@ import { createNeoDraftReloadBuffer } from './neo-draft-reload-buffer.ts';
 import { useNeoPreviewCandidate } from './useNeoPreviewCandidate.ts';
 import { neoFileQuestionText } from './neo-file-question.ts';
 import { useNeo } from './useNeo.ts';
+import type { WorkerActivity } from './worker-activity.ts';
 import { useNeoDraftReloadRecovery } from './useNeoDraftReloadRecovery.ts';
 import { publicationConversationId } from './useNeoPublications.ts';
 import { useNeoSheetSwipe } from './useNeoSheetSwipe.ts';
@@ -93,28 +101,33 @@ import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
 import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
 
+import { readSearchQuestion } from './standalone-search-question.ts';
 const NO_ASKS: NeoAskEntry[] = [];
+const NO_QUESTIONS: NeoQuestionEntry[] = [];
 const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
 
 async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAskEntry> {
   const hub = await connectionManager.getHub();
-  const result = await invokeOperation<
-    { ok: true; entry: NeoAskEntry } | { ok: false; reason: string }
-  >(hub, 'neo.ask.read', typeof input === 'string' ? { askId: input } : input);
+  const { askId: matterId, ...selector } = typeof input === 'string' ? { askId: input } : input;
+  const result = await invokeOperation<NeoResult<{ ok: true; entry: MatterEntry }>>(
+    hub,
+    'neo.matter.read',
+    { ...selector, ...(matterId === undefined ? {} : { matterId }) }
+  );
   if (!result.ok) throw new Error(result.reason);
-  return result.entry;
+  return fromMatterEntry(result.entry);
 }
 
 async function findNeoWork(
   query: string,
   cursor?: string
-): Promise<{ results: { askId: string }[]; nextCursor: string | null }> {
+): Promise<{ results: MatterSearchHit[]; nextCursor: string | null }> {
   type Page =
-    | { ok: true; results: { askId: string }[]; nextCursor: string | null }
+    | { ok: true; results: MatterSearchHit[]; nextCursor: string | null }
     | { ok: false; reason: string };
   const hub = await connectionManager.getHub();
   try {
-    const result = await invokeOperation<Page>(hub, 'neo.ask.search', {
+    const result = await invokeOperation<Page>(hub, 'neo.matter.search', {
       query,
       limit: 50,
       ...(cursor ? { cursor } : {}),
@@ -136,7 +149,7 @@ async function findNeoWork(
 const sessionTitle = (sessionId: string) =>
   workerIdentity({ adapter: 'hyperneo', id: sessionId }, null).label;
 
-export function NeoLive() {
+export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity }) {
   const neo = useNeo();
   const [sendFlight, setSendFlight] = useState<NeoSendFlightRequest | null>(null);
   useEffect(() => setSendFlight(null), [neo.sessionId]);
@@ -155,7 +168,10 @@ export function NeoLive() {
     () => window.matchMedia('(min-width: 720px)').matches
   );
   const [roomy, setRoomy] = useState(() => window.matchMedia('(min-width: 2400px)').matches);
-  const [cardTarget, setCardTarget] = useState<NeoWorkFocus | null>(null);
+  const [workFocus, setCardTarget] = useState<
+    NeoWorkFocus | { questionId: string; askId?: never } | null
+  >(null);
+  const cardTarget = workFocus?.askId ? workFocus : null;
   const [reveal, setReveal] = useState(0);
   const [cardDetails, setCardDetails] = useState<Record<string, NeoAskEntry>>({});
   const [cardUnavailable, setCardUnavailable] = useState(false);
@@ -269,6 +285,14 @@ export function NeoLive() {
     requestAnimationFrame(() => document.getElementById(WORK_SEARCH_TRIGGER)?.focus());
   };
   const search = useNeoWorkSearch(workEntries, workQuery, loadNeoAskDetails, findNeoWork);
+  const openStandaloneQuestion = (questionId: string) => {
+    setCardTarget({ questionId });
+    setReveal((value) => value + 1);
+    setWorkQuery('');
+    setSearchOpen(false);
+    if (!view?.standaloneQuestions?.some((question) => question.id === questionId))
+      void neo.refresh().catch(() => neo.setError(t('queue.refreshFailed')));
+  };
   useEffect(() => {
     setHistory(null);
     setReferenced(null);
@@ -289,16 +313,17 @@ export function NeoLive() {
     if (!historyCursor || loadingHistory) return;
     setLoadingHistory(true);
     try {
-      const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<NeoAskHistoryPage>>(hub, 'neo.ask.history', {
-        before: historyCursor,
-      });
+      const result = await invokeOperation<NeoResult<MatterHistoryPage>>(
+        await connectionManager.getHub(),
+        'neo.matter.history',
+        { before: historyCursor }
+      );
       if (currentScope.current !== sceneScope) return;
       if (!result.ok) throw new Error(result.reason);
       setHistory({
         ...result,
         scope: sceneScope,
-        entries: [...(older?.entries ?? []), ...result.entries],
+        entries: [...(older?.entries ?? []), ...result.entries.map(fromMatterEntry)],
       });
     } catch (cause) {
       if (currentScope.current === sceneScope)
@@ -310,7 +335,9 @@ export function NeoLive() {
   const cardReplyLines = useNeoCardReplyLines(
     publicConversation?.entries ?? NO_ASKS_ENTRIES,
     view?.todoAsks ?? NO_ASKS,
-    loadNeoAskDetails
+    loadNeoAskDetails,
+    view?.standaloneQuestions ?? NO_QUESTIONS,
+    async (id) => readSearchQuestion(id, await connectionManager.getHub())
   );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
@@ -366,10 +393,12 @@ export function NeoLive() {
     <NeoAskTodos
       key={entry.ask.id}
       entry={entry}
+      workerActivity={workerActivity}
       focusedItem={cardTarget?.askId === entry.ask.id ? cardTarget : undefined}
       disabled={!connected || !!neo.busyWork || refreshing}
       onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
       onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+      onDiscard={(questionId) => void neo.discardQuestion(questionId)}
       onControl={(todo, control) => neo.controlTodo(todo, control)}
       onReply={replyToQuestion}
       hideOpenCards={hideOpenCards}
@@ -398,14 +427,14 @@ export function NeoLive() {
               chooseTopic(next);
             }
       }
-      onLoadDone={(askId, offset) =>
-        connectionManager.getHub().then((hub) =>
-          invokeOperation<NeoDoneTodosPage>(hub, 'neo.ask.doneTodos', {
-            askId,
-            offset,
-          })
-        )
-      }
+      onLoadDone={async (matterId, offset) => {
+        const page = await invokeOperation<MatterDoneTodosPage>(
+          await connectionManager.getHub(),
+          'neo.matter.doneTodos',
+          { matterId, offset }
+        );
+        return page.ok ? { ...page, todos: page.todos.map(fromMatterOwner) } : page;
+      }}
       onLoadDetails={
         listed && queueState !== 'all'
           ? (input) => loadNeoAskDetails(input).then(withoutQueued)
@@ -415,6 +444,7 @@ export function NeoLive() {
     />
   );
   const workCount = sceneGroups.reduce((total, group) => total + group.entries.length, 0);
+  const hasWork = workCount > 0 || !!inboxQueue?.items.length;
   const sceneEntries = sceneGroups.flatMap((group) => group.entries);
   const [savedTopic, setSavedTopic] = useState(() => {
     try {
@@ -771,7 +801,7 @@ export function NeoLive() {
         neo.setError(t('live.attachWait'));
         return;
       }
-      void attachments.add(files, neo.setError);
+      void attachments.add(files, neo.setError, true);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -1051,6 +1081,7 @@ export function NeoLive() {
                 disabled: !connected || !!neo.busyWork,
                 onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),
                 onHold: (questionId, held) => void neo.holdQuestion(questionId, held),
+                onDiscard: (questionId) => void neo.discardQuestion(questionId),
                 onReply: replyToQuestion,
                 onOpen: openSession,
               }}
@@ -1069,7 +1100,7 @@ export function NeoLive() {
               }
               onEditAsk={(requestId) => {
                 const failed = neo.pendingAsks.find((ask) => ask.requestId === requestId);
-                if (!failed || !restoreNeoImages(failed.sessionId, failed.images)) {
+                if (!failed || !restoreNeoImages(failed.sessionId, failed.images, failed.videos)) {
                   if (failed)
                     neo.setError(
                       'Remove some attachments first: a message can carry up to 6 files, 8 MB in all.'
@@ -1359,7 +1390,9 @@ export function NeoLive() {
             {showTab('inbox') && (
               <>
                 {!!workQuery.trim() &&
-                  (search.pending || search.failed || !search.results.length) && (
+                  (search.pending ||
+                    search.failed ||
+                    (!search.results.length && !search.questions.length)) && (
                     <p role="status" class="mt-4 text-sm text-fg-muted">
                       {t(
                         search.pending
@@ -1370,7 +1403,7 @@ export function NeoLive() {
                       )}
                     </p>
                   )}
-                {publicConversation && !workQuery.trim() && workCount === 0 && (
+                {publicConversation && !workQuery.trim() && !hasWork && (
                   <div role="status">
                     <NeoWorkEmpty
                       icon="work"
@@ -1385,14 +1418,16 @@ export function NeoLive() {
                 {fullQueue && (
                   <NeoHumanQueue
                     queue={fullQueue}
+                    standaloneQuestions={view?.standaloneQuestions}
                     onState={setQueueState}
                     entries={workEntries}
                     disabled={!connected || !!neo.busyWork}
                     onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
                     onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+                    onDiscard={(questionId) => void neo.discardQuestion(questionId)}
                     onLoadDetails={loadNeoAskDetails}
                     onOpen={openSession}
-                    focus={cardTarget}
+                    focus={workFocus}
                     reveal={reveal}
                     renderAsk={(entry, refreshing) => askCard(entry, false, refreshing)}
                     onStale={() =>
@@ -1415,6 +1450,13 @@ export function NeoLive() {
                             })
                         : undefined
                     }
+                  />
+                )}
+                {!!search.questions.length && (
+                  <NeoStandaloneSearchHits
+                    key={JSON.stringify([sceneScope, workQuery])}
+                    hits={search.questions}
+                    onOpen={openStandaloneQuestion}
                   />
                 )}
                 {!fullQueue && !workQuery.trim() && openCards.length > 0 && (

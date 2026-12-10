@@ -1,3 +1,5 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -42,10 +44,22 @@ assert(![8399, 8499].includes(app.server.port));
 const model = 'desktop-template-proof';
 const instruction = 'Identify the open Calculator window.';
 const ordinaryInstruction = 'Summarize this ordinary task.';
+const ordinaryReport = 'The ordinary worker sent its milestone.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
-const modelTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const modelTools = ['report', 'blue_pill', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const ordinaryPrefix = 'mcp__hyperneo-operations__';
+const ordinaryCalls = [
+  { name: 'operations_list', input: { query: 'message.send' } },
+  { name: 'operations_describe', input: { name: 'message.send' } },
+  { name: 'report', input: { kind: 'done', text: ordinaryReport } },
+].map((call) => ({ ...call, name: ordinaryPrefix + call.name }));
+const ordinarySearch = {
+  name: 'ToolSearch',
+  input: { query: `select:${ordinaryCalls.map(({ name }) => name).join(',')}`, max_results: ordinaryCalls.length },
+};
+const ordinarySteps = [ordinarySearch, ...ordinaryCalls];
 const reportText = 'Calculator observation recorded.';
 const previousReport = 'Calculator was open. The previous worker stopped before pressing a key.';
 const toolCalls = [
@@ -55,9 +69,11 @@ const toolCalls = [
 ];
 const modelRequest = Promise.withResolvers<{ tools: string[]; system: string; brief: string }>();
 const ordinaryRequest = Promise.withResolvers<string>();
-type ModelBlock = { type: string; tool_use_id?: string; content?: string | { type: string; text?: string }[] };
+type ModelBlock = { type: string; tool_use_id?: string; is_error?: boolean; content?: string | { type: string; text?: string; tool_name?: string }[] };
 const modelResults = Promise.withResolvers<ModelBlock[]>();
+const ordinaryResults = Promise.withResolvers<ModelBlock[]>();
 let modelStep = 0;
+let ordinaryStep = 0;
 const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   const path = new URL(request.url).pathname;
   if (path.endsWith('/models')) return Response.json({ data: [{ id: model, type: 'model' }] });
@@ -65,22 +81,25 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (!path.endsWith('/messages')) return Response.json({});
   const body = await request.json() as { stream?: boolean; tools?: { name: string }[]; system?: unknown; messages?: { content: string | ModelBlock[] }[] };
   const brief = JSON.stringify(body.messages ?? []);
-  if (body.stream && brief.includes(ordinaryInstruction) && brief.includes('Worker delivery:'))
-    ordinaryRequest.resolve(brief);
+  const ordinary = body.stream && brief.includes(ordinaryInstruction) && brief.includes('Worker delivery:');
+  if (ordinary) ordinaryRequest.resolve(brief);
   if (brief.includes(instruction)) modelRequest.resolve({
     tools: (body.tools ?? []).map(({ name }) => name),
     system: JSON.stringify(body.system ?? ''),
     brief,
   });
-  const command = body.stream && brief.includes(instruction) ? toolCalls[modelStep++] : undefined;
+  const command = ordinary ? ordinarySteps[ordinaryStep++]
+    : body.stream && brief.includes(instruction) ? toolCalls[modelStep++] : undefined;
+  const results = () => (body.messages ?? []).flatMap(({ content }) =>
+    typeof content === 'string' ? [] : content.filter(block => block.type === 'tool_result')
+  );
+  if (ordinary && ordinaryStep === ordinarySteps.length + 1) ordinaryResults.resolve(results());
   if (body.stream && brief.includes(instruction) && modelStep === toolCalls.length + 1) {
-    modelResults.resolve((body.messages ?? []).flatMap(({ content }) =>
-      typeof content === 'string' ? [] : content.filter(block => block.type === 'tool_result')
-    ));
+    modelResults.resolve(results());
   }
   const usage = { input_tokens: 20, output_tokens: 5 };
   const block = command
-    ? { type: 'tool_use', id: `toolu_desktop_${modelStep}`, name: toolPrefix + command.name, input: {} }
+    ? { type: 'tool_use', id: ordinary ? `toolu_ordinary_${ordinaryStep}` : `toolu_desktop_${modelStep}`, name: ordinary ? command.name : toolPrefix + command.name, input: {} }
     : { type: 'text', text: '' };
   const text = 'Synthetic desktop reply.';
   const stopReason = command ? 'tool_use' : 'end_turn';
@@ -106,6 +125,7 @@ let legacyHost = false;
 let hostBusy = false;
 let hostTimeout = false;
 let hostLocked = false;
+let hostDisconnect = false;
 let secretObservation = false;
 const token = 'ghp_' + 'SyntheticToken012345678901234567890123';
 const driverError = {
@@ -128,6 +148,10 @@ const host = createServer(socket => {
       return;
     }
     assert.deepEqual(Object.keys(request).sort(), ['action', 'apps', 'arguments', 'callId', 'todo', 'todos', 'tool', 'workDir', 'worker']);
+    if (hostDisconnect) {
+      socket.end();
+      return;
+    }
     if (holdDispatch) {
       pendingDispatch.resolve(() => socket.end(JSON.stringify({ ok: true, result: { call_id: request.callId, bundle_id: null, class: null, decision: 'refused', reason: 'turn_stopped', dispatched: false } }) + '\n'));
       return;
@@ -162,12 +186,17 @@ try {
   host.listen(join(run, 'data/desktop/control.sock'));
   await once(host, 'listening');
   await transport.connect();
+  const { servers } = await hub.request<{ servers: { id: string }[] }>('mcp.registry.list', {});
+  for (const { id } of servers) await hub.request('mcp.registry.setEnabled', { id, enabled: false });
   await hub.request('customEndpoints.add', { endpoint: {
     id: model, name: 'Synthetic desktop endpoint', type: 'anthropic-messages',
     baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic desktop model', capabilities: { toolUse: true } }],
   } });
   await hub.request('models.list', { forceRefresh: true });
-  await hub.request('settings.global.update', { updates: { coordinatorMode: true, desktopObservationCollapse: collapse } });
+  await hub.request('settings.global.update', { updates: {
+    coordinatorMode: false, desktopObservationCollapse: collapse,
+    desktopControlModels: [{ provider: `custom:${model}`, model }],
+  } });
   const sql = app.db.getDatabase();
   const now = Date.now();
   const root = `neo:${crypto.randomUUID()}`;
@@ -177,17 +206,17 @@ try {
   const registry = app.sessionManager.getOperationRegistry();
   const neo = createOperationMcpHandler(registry, () => ({ sessionId: root, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
-    JSON.parse((await neo({ name, input })).content[0].text);
+    JSON.parse((await neo({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   app.jobProcessor.start();
-  const ordinary = await fromNeo('neo.ask.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
+  const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
   assert(ordinary.ok, JSON.stringify(ordinary));
   const ask = new NeoAskTodoRepository(sql);
-  const ordinaryAnswer = await hub.request<{ ok: boolean }>('operation.invoke', {
-    name: 'neo.question.answer', input: { questionId: ask.listQuestions(ordinary.ask.id)[0]!.id, answer: 'yes' },
+  const pressYes = (questionId: string) => hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'neo.question.answer', input: { questionId, answer: 'yes' },
   });
-  assert(ordinaryAnswer.ok, JSON.stringify(ordinaryAnswer));
+  const ordinaryMatter = await approveStandaloneProposal(ask, ordinary, pressYes);
   const ordinaryTodo = await fromNeo('neo.todo.add', {
-    askId: ordinary.ask.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
+    askId: ordinaryMatter.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'ordinary') } },
     target: { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
   });
@@ -204,14 +233,31 @@ try {
     .replaceAll(ordinaryTodo.todo.id, '<task>')
     .replace(/Worker delivery: [0-9a-f-]+/, 'Worker delivery: <delivery>');
   writeFileSync(join(run, 'evidence/ordinary-worker-brief.txt'), ordinaryText);
-  const opened = await fromNeo('neo.ask.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
+  assert.match(ordinaryText, /use report \{kind, text\} for milestones/);
+  assert.match(ordinaryText, /Use operations_list to find operations, operations_describe \{name\} for their schemas/);
+  const ordinaryToolResults = await Promise.race([
+    ordinaryResults.promise,
+    delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No ordinary worker tool results reached the model'); }),
+  ]);
+  writeFileSync(join(run, 'evidence/ordinary-worker-results.json'), JSON.stringify(ordinaryToolResults, null, 2));
+  assert.equal(ordinaryToolResults.length, ordinarySteps.length);
+  assert(ordinaryToolResults.every(({ is_error }) => !is_error));
+  const [searchResult, ...directResults] = ordinaryToolResults;
+  assert(Array.isArray(searchResult.content));
+  assert.deepEqual(searchResult.content.map(({ tool_name }) => tool_name), ordinaryCalls.map(({ name }) => name));
+  const [listResult, describeResult, reportResult] = directResults.map(({ content }) =>
+    typeof content === 'string' ? content : content?.map(({ text }) => text).join('') ?? ''
+  );
+  assert(JSON.parse(listResult).some(({ name }: { name: string }) => name === 'message.send'));
+  assert.equal(JSON.parse(describeResult).found, true);
+  assert.equal(reportResult, 'Report received.');
+  console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
+  await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
+  const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
-  const card = ask.listQuestions(opened.ask.id)[0]!;
+  const card = ask.getQuestion(opened.proposal.questionId)!;
   assert(card.text.includes('The worker and its model will see everything these apps show, on every page.'));
-  const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-    name: 'neo.question.answer', input: { questionId: card.id, answer: 'yes' },
-  });
-  assert(answered.ok, JSON.stringify(answered));
+  const matter = await approveStandaloneProposal(ask, opened, pressYes);
   if (longBrief) {
     const updated = await hub.request<{ ok: boolean }>('operation.invoke', {
       name: 'pack.preferences.set',
@@ -221,20 +267,27 @@ try {
   }
   secretObservation = true;
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
+  const preparedPath = join(run, 'evidence', 'prepared');
+  const preparation = longBrief ? await fromNeo('neo.todo.add', {
+    askId: matter.id, title: 'Prepare the inspection', plan: false, after: [],
+    instruction: 'Prepare the Calculator inspection.',
+    check: { pack: 'core', kind: 'evidence', params: { path: preparedPath } },
+  }) : null;
+  if (preparation) assert(preparation.ok && preparation.todo, JSON.stringify(preparation));
   const added = await fromNeo('neo.todo.add', {
-    askId: opened.ask.id, title: 'Identify the Calculator window', plan: false, after: [],
+    askId: matter.id, title: 'Identify the Calculator window', plan: false,
+    after: preparation ? [preparation.todo.id] : [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
-    instruction: longBrief ? null : instruction,
-    target: longBrief ? undefined : target,
+    instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000) : instruction,
+    target,
     desktopApps: [bundleId],
   });
   assert(added.ok && added.todo, JSON.stringify(added));
-  if (longBrief) {
+  if (preparation) {
     sql.prepare('UPDATE neo_todos SET report = ? WHERE id = ?').run(previousReport, added.todo.id);
+    writeFileSync(preparedPath, 'Calculator inspection prepared.\n');
     const started = await fromNeo('neo.todo.edit', {
-      todoId: added.todo.id,
-      instruction: instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000),
-      target,
+      todoId: preparation.todo.id, done: 'met', evidence: 'Calculator inspection prepared.',
     });
     assert(started.ok, JSON.stringify(started));
   }
@@ -295,7 +348,10 @@ try {
     assert.deepEqual(preferences.humanStep, { value: 'computer', configured: false });
     assert.match(brief, /payment self: The human handles the entire payment\./);
     assert.match(brief, /fillStop: Prepare the form and leave the final button to the human\./);
-    assert.match(brief, /confirmed: Press the final button only after the human explicitly approves that payment\./);
+    assert.match(brief, /confirmed: Request an action card for the final payment button\./);
+    assert.match(brief, /direct: Prepare those actions and request an action card for the final step\./);
+    assert.match(outbound.system, /question\.action \{kind, app, summary, call\}/);
+    assert.match(outbound.system, /action_needs_card/);
     const { declarations } = await fromNeo('pack.preferences.list', { pack: 'delegation' });
     assert.deepEqual(Object.keys(declarations).sort(), Object.keys(preferences).sort());
     for (const [key, declaration] of Object.entries(declarations as Record<string, { valueLabels: Record<string, unknown> }>)) {
@@ -311,9 +367,6 @@ try {
     }, { completion: true, previousReport: true });
     console.log(`long desktop brief PASS preferences=${Object.keys(preferences).length} delegation_guidance=6 completion=1 previous_report=1`);
   }
-  const expectedDesktopTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)]
-    .map(name => 'mcp__desktop__' + name).sort();
-  assert.deepEqual([...outbound.tools].sort(), expectedDesktopTools);
   assert.doesNotMatch(outbound.brief.replaceAll(run, '<fixture>'), /\bneo\b/i);
   assert.doesNotMatch((outbound.system + outbound.brief).replaceAll(run, '<fixture>'), /hyperneo(?! desktop)|operations\.describe|message\.send|Most non-coding tasks/i);
   assert.deepEqual([...init.tools].sort(), [...modelTools].sort());
@@ -331,9 +384,12 @@ try {
   const refused = JSON.parse(refusal.content[0].text ?? '');
   assert(Array.isArray(sent.content));
   assert.equal(sent.content[0]?.text, 'Report received.');
-  const pendingReports = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': root });
+  const heldReport = app.db.getJobQueueRepo().getLatestByPayload('neo_notes', {
+    'to.sessionId': root, 'neoAttention.kind': 'worker.report', 'neoAttention.subject.id': added.todo.id,
+  });
   const received = app.db.getSDKMessagesByType(root, 'user');
-  assert(JSON.stringify([...pendingReports, ...received]).includes(reportText), 'Result did not reach the assigning session');
+  assert(JSON.stringify([heldReport?.payload ?? null, ...received]).includes(reportText),
+    'Result did not reach the assigning session');
   assert.equal(refused.reason, 'app_not_in_todo_scope');
   assert.equal(refused.dispatched, false);
   assert(Number.isFinite(Date.parse(refused.at)));
@@ -366,7 +422,7 @@ try {
   assert.deepEqual(Object.keys(options.mcpServers ?? {}), ['desktop']);
   assert(options.systemPrompt && typeof options.systemPrompt === 'object');
   assert.equal(options.systemPrompt.type, 'custom');
-  const [registrySource, resolveCaller, recordRefusal] = templated.getOperationMcpRegistration();
+  const [registrySource, resolveCaller, recordRefusal] = await templated.getOperationMcpRegistration();
   const templateCall = createOperationMcpHandler(registrySource, resolveCaller, recordRefusal);
   for (const name of ['operations.list', 'operations.describe', 'file.reference.read']) {
     const denied = await templateCall({ name, input: {} });
@@ -383,7 +439,7 @@ try {
   assert.match(JSON.stringify(redacted.content[1]), /redacted/);
   assert(!JSON.stringify(redacted).includes(token));
   const setScope = (apps: { bundleId: string; name: string; seen?: 'all' }[]) =>
-    sql.prepare('UPDATE neo_asks SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), opened.ask.id);
+    sql.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), matter.id);
   const reasonForCapture = async () => JSON.parse((await templateCall(observation)).content[0].text).reason;
   setScope([{ bundleId: 'com.apple.TextEdit', name: 'TextEdit', seen: 'all' }]);
   assert.equal(await reasonForCapture(), 'desktop_not_enabled');
@@ -394,7 +450,7 @@ try {
   assert.equal(requests.length, 1);
   setScope([{ bundleId, name: 'Calculator', seen: 'all' }]);
   sql.prepare('UPDATE neo_todos SET approved_at = ? WHERE id = ?').run(now, added.todo.id);
-  const { instance } = templated.getOperationMcpServer();
+  const { instance } = await templated.getOperationMcpServer();
   const report = (instance as unknown as {
     _registeredTools: { report: { handler: ReturnType<typeof createOperationMcpHandler> } };
   })._registeredTools.report.handler;
@@ -402,7 +458,7 @@ try {
     const title = kind === 'question' ? 'Use Calculator now?' : 'Allow Calculator access?';
     const reply = await report({ kind, text: title, question: { title, options: ['Yes', 'No'], language: 'en' } });
     assert.equal(reply.content[0].text, 'Report received.');
-    assert.equal(ask.getTodo(added.todo.id)?.blockedReason, title);
+    assert.equal(ask.getTodo(added.todo.id)?.report, title);
     assert.equal(new NeoTodoSessionRepository(sql).readNudge(added.todo.id)?.workerQuestion?.title, title);
   }
   await hub.request('settings.global.update', { updates: { coordinatorMode: false } });
@@ -423,16 +479,17 @@ try {
     { bundleId: 'org.example.Fixture', name: 'Fixture', seen: 'all' },
     { bundleId: 'org.example.other', name: 'Other', seen: 'all' },
   ]);
-  sql.prepare("INSERT INTO neo_asks(id,session_id,title,request,status,desktop_apps,created_at,updated_at) VALUES('ask','neo:fixture','Synthetic action','','open',?,?,?)").run(disclosedApps, now, now);
-  sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('todo','ask',0,'Synthetic click','Observed',?, 'doing',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
+  sql.prepare("INSERT INTO neo_matters(id,session_id,title,request,status,desktop_apps,created_at,updated_at) VALUES('ask','neo:fixture','Synthetic action','','open',?,?,?)").run(disclosedApps, now, now);
+  sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('todo','ask',0,'Synthetic click','Observed',?, 'doing',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('todo', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: worker }));
-  const call = operationInvoke(agent.getOperationMcpServer());
+  const call = operationInvoke(await agent.getOperationMcpServer());
   const described = JSON.stringify(JSON.parse((await call({ name: 'operations.describe', input: { name: 'desktop.call' } })).content[0].text));
   const listedTools = catalog.filter(tool => described.includes(`"const":"${tool.name}"`));
   assert.equal(listedTools.length, catalog.length, described);
   assert(described.includes('list the windows of every app this todo may use'));
-  assert(described.includes('For * and other shifted symbols, send the base key with shift'));
-  assert(described.includes('Unknown key names return driver_error'));
+  assert(described.includes('"filename"'));
+  assert(described.includes('shift+8'));
+  assert.match(described, /Unknown keys? (?:names? )?return driver_error/);
   const input = { tool: 'click', args: { pid: 123, x: 5, y: 7 } };
   sql.prepare("UPDATE neo_todos SET desktop_apps=NULL WHERE id='todo'").run();
   const noScope = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
@@ -452,7 +509,7 @@ try {
   const audit = sql.prepare("SELECT session_id, params_summary FROM mcp_audit_log WHERE tool_name='desktop.call'").all() as Array<{ session_id: string; params_summary: string }>;
   assert.equal(audit.length, 1);
   assert.equal(audit[0].session_id, worker);
-  assert.deepEqual(JSON.parse(audit[0].params_summary), { todo: 'todo', session: worker, tool: 'click', app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: null, dispatched: true });
+  assert.deepEqual(JSON.parse(audit[0].params_summary), { todo: 'todo', session: worker, tool: 'click', callId: requests[0].callId, app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: null, dispatched: true, clipboard: 'unverifiable' });
   const failed = await call({ name: 'desktop.call', input: { tool: 'get_window_state', args: { pid: 123, window_id: 7 } } });
   const failure = JSON.parse(failed.content[0].text);
   assert.equal(failure.ok, false, JSON.stringify(failed));
@@ -463,7 +520,7 @@ try {
   assert.deepEqual(failed.content.slice(1), driverError.content);
   const audited = sql.prepare("SELECT params_summary FROM mcp_audit_log WHERE tool_name='desktop.call' ORDER BY rowid").all() as Array<{ params_summary: string }>;
   assert.equal(audited.length, 2);
-  assert.deepEqual(JSON.parse(audited[1].params_summary), { todo: 'todo', session: worker, tool: 'get_window_state', app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: 'driver_error', dispatched: true });
+  assert.deepEqual(JSON.parse(audited[1].params_summary), { todo: 'todo', session: worker, tool: 'get_window_state', callId: requests[1].callId, app: 'org.example.fixture', class: 'pointer', decision: 'allowed', reason: 'driver_error', dispatched: true });
   const rpc = await invokeOperation(registry, 'desktop.call', input, { source: 'rpc', principal: 'local', sessionId: worker, role: 'direct_task_worker' });
   assert(!('value' in rpc) || !(rpc.value as { dispatched?: boolean }).dispatched);
   const door = planSessionDoorCall({ sender: worker, name: 'desktop.call', input });
@@ -479,7 +536,7 @@ try {
   sql.prepare("UPDATE neo_todos SET state='todo' WHERE id='todo'").run();
   const pending = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
   assert.equal(pending.dispatched, true, JSON.stringify(pending));
-  sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('older','ask',1,'Older task','Observed',?, 'blocked',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
+  sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('older','ask',1,'Older task','Observed',?, 'blocked',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('older', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: worker }));
   sql.prepare("UPDATE neo_todos SET state='doing' WHERE id='todo'").run();
   const current = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
@@ -513,8 +570,8 @@ try {
   assert.equal(requests.length, 8);
   hostTimeout = false;
   const sibling = await app.sessionManager.createSession({ workspacePath: run, title: 'Synthetic sibling worker', config: modelConfig });
-  const siblingCall = operationInvoke(app.sessionManager.getSession(sibling)!.getOperationMcpServer());
-  sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,created_at,updated_at) VALUES('sibling','ask',2,'Sibling task','Observed','{}','doing',?,?,?)").run(now, now, now);
+  const siblingCall = operationInvoke(await app.sessionManager.getSession(sibling)!.getOperationMcpServer());
+  sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,created_at,updated_at) VALUES('sibling','ask',2,'Sibling task','Observed','{}','doing',?,?,?)").run(now, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('sibling', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: sibling }));
   const isolated = JSON.parse((await siblingCall({ name: 'desktop.call', input })).content[0].text);
   assert.equal(isolated.reason, 'desktop_not_enabled');
@@ -542,7 +599,7 @@ try {
 
   await agent.stateManager.setProcessing('fixture-input');
   let turn = new DesktopTurn();
-  const invokeTurn = operationInvoke(agent.getOperationMcpServer(undefined, () => turn));
+  const invokeTurn = operationInvoke(await agent.getOperationMcpServer(undefined, () => turn));
   const dispatch = async () => JSON.parse((await invokeTurn({ name: 'desktop.call', input })).content[0].text);
   holdDispatch = true;
   const inFlight = dispatch();
@@ -576,7 +633,7 @@ try {
   const { at, ms, ...revoked } = await dispatch();
   assert(Number.isFinite(Date.parse(at)));
   assert(Number.isInteger(ms) && ms >= 0);
-  assert.deepEqual(revoked, { ok: false, reason: 'turn_stopped', decision: 'refused', dispatched: false });
+  assert.deepEqual(revoked, { ok: false, reason: 'turn_stopped', decision: 'refused', dispatched: false, clipboard: 'unverifiable' });
   assert.equal(requests.length, 13);
   turn = new DesktopTurn();
   assert.equal((await dispatch()).dispatched, true);
@@ -596,13 +653,25 @@ try {
   console.log('work.stop journey PASS stop_waited_for_host=1 revoked_turn_refused=1 next_turn_dispatched=1 legacy_stop_degraded=1 host_requests=6');
 
   const browser = { bundleId: 'org.mozilla.firefox', name: 'Firefox' };
-  sql.prepare("UPDATE neo_asks SET desktop_apps=? WHERE id='ask'").run(JSON.stringify([...JSON.parse(disclosedApps), { ...browser, seen: 'all' }]));
+  sql.prepare("UPDATE neo_matters SET desktop_apps=? WHERE id='ask'").run(JSON.stringify([...JSON.parse(disclosedApps), { ...browser, seen: 'all' }]));
   sql.prepare("UPDATE neo_todos SET desktop_apps=? WHERE id='todo'").run(JSON.stringify([browser]));
   assert.equal((await dispatch()).dispatched, true);
   const browserApps = requests.at(-1)!.apps;
   assert.deepEqual(browserApps, ['org.mozilla.firefox', 'com.1password.1password']);
   writeFileSync(join(run, 'evidence/desktop-browser-helper.json'), JSON.stringify({ apps: browserApps }, null, 2));
   console.log(`browser helper journey PASS apps=${browserApps.join(',')}`);
+
+  const workerAudit = () => sql.prepare("SELECT params_summary FROM mcp_audit_log WHERE tool_name='desktop.call' AND session_id=? ORDER BY rowid").all(worker) as { params_summary: string }[];
+  const beforeDisconnect = workerAudit().length;
+  hostDisconnect = true;
+  const dropped = await call({ name: 'desktop.call', input });
+  assert.equal(dropped.isError, true);
+  const afterDisconnect = workerAudit();
+  assert.equal(afterDisconnect.length, beforeDisconnect + 1, 'A sent call with no reply needs one audit entry');
+  const unknown = JSON.parse(afterDisconnect.at(-1)!.params_summary);
+  assert.deepEqual(unknown, { todo: 'todo', session: worker, tool: 'click', callId: requests.at(-1)!.callId, app: null, class: null, decision: 'unknown', reason: 'desktop_host_error', dispatched: 'unknown', error: 'Desktop host closed without a reply.' });
+  writeFileSync(join(run, 'evidence/desktop-dispatch-unknown.json'), JSON.stringify(unknown, null, 2));
+  console.log('desktop dispatch audit PASS disconnects=1 unknown_audit_rows=1');
 } finally {
   await transport.close();
   await new Promise<void>(done => host.close(() => done()));

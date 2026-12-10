@@ -9,7 +9,7 @@ import type {
   StoredReferenceSource,
 } from '../../lib/artifacts/reference-plan.ts';
 import { loadRegistrationBinding } from '../../lib/artifacts/registration-binding.ts';
-import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { readPublicFileSource } from './public-file-source.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
@@ -33,7 +33,7 @@ export class ArtifactReferenceSourceRepository {
       .prepare(`SELECT 'todo' AS kind, todo_id AS id FROM neo_todo_sessions
       WHERE json_extract(ref, '$.adapter') = 'hyperneo' AND json_extract(ref, '$.id') = ?
         AND json_extract(ref, '$.daemon') IS NULL
-      UNION SELECT 'ask' AS kind, id FROM neo_asks WHERE session_id = ? LIMIT 101`)
+      UNION SELECT 'ask' AS kind, id FROM neo_matters WHERE session_id = ? LIMIT 101`)
       .all(sessionId, sessionId) as ArtifactContext[];
   }
 
@@ -54,7 +54,7 @@ export class ArtifactReferenceSourceRepository {
         : publication.askOrigin
           ? (this.db
               .prepare(
-                `SELECT 'ask' AS kind, id FROM neo_asks WHERE session_id = ? AND origin_message_id = ? LIMIT 101`
+                `SELECT 'ask' AS kind, id FROM neo_matters WHERE session_id = ? AND origin_message_id = ? LIMIT 101`
               )
               .all(
                 publication.askOrigin.sessionId,
@@ -73,9 +73,9 @@ export class ArtifactReferenceSourceRepository {
   }
 
   private binding(context: ArtifactContext): ReferenceBinding | null {
-    const work = new NeoAskTodoRepository(this.db);
+    const work = new NeoMatterRepository(this.db);
     const todo = context.kind === 'todo' ? work.getTodo(context.id) : null;
-    const ask = work.getAsk(todo?.askId ?? context.id);
+    const ask = work.getMatter(todo?.askId ?? context.id);
     const local = loadRegistrationBinding(this.db, this.daemonId, context, this.home);
     const ref = todo ? new NeoTodoSessionRepository(this.db).readRef(todo.id) : null;
     const binding =

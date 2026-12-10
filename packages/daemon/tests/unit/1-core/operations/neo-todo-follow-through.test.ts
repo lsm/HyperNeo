@@ -37,7 +37,7 @@ function world(packs: NeoPack[] = []) {
     ['ask', 'm1'],
     ['tracked', 'neo-track:session:tracked'],
   ])
-    store.openAsk({
+    store.openMatter({
       id,
       projectId: null,
       sessionId: 'neo',
@@ -226,6 +226,24 @@ describe('blocked worker attention on refresh', () => {
 });
 
 describe('a doing todo never sits idle without someone on it', () => {
+  test('an idle focused conversation stays doing without reminders or a replacement', async () => {
+    const w = (current = world());
+    const todo = w.add();
+    await w.runner.start(todo.id);
+    const ref = w.sessions.readRef(todo.id)!;
+    w.store.focusMatter(
+      todo.askId,
+      { ...ref, name: null, label: 'Focused conversation', provider: 'claude', link: null },
+      Date.now()
+    );
+
+    for (const minutes of [20, 40, 60, 120]) await w.at(minutes);
+
+    expect(w.todo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+    expect(w.named('work.send')).toHaveLength(0);
+    expect(w.named('work.start')).toHaveLength(1);
+  });
+
   test('an idle worker is reminded, then the todo goes to a fresh worker once, then stalls loudly', async () => {
     const w = (current = world());
     const todo = w.add();
@@ -727,7 +745,7 @@ describe('idle-worker reminders for failing CI are timed from when the worker we
       await w.at(minutes);
       await sweep(Date.now());
     };
-    return { status, minute, digests: notes.digests };
+    return { status, minute, digests: notes.stuck };
   };
 
   test('a worker that ran for five hours is told once when it goes idle, and again four hours later', async () => {

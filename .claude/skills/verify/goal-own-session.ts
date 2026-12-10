@@ -37,9 +37,9 @@ assert(listed.goals.some((goal: { id: string }) => goal.id === goalId), "Neo's g
 const schedules = db.query("SELECT COUNT(*) AS n FROM session_schedules WHERE source_id = ?").get(goalId) as { n: number };
 evidence.schedules = schedules.n;
 assert(schedules.n === 0, 'Creating the goal made a schedule');
-const closed = await rpc('goal.session.update', { ownerSessionId: owner, goalId, status: 'completed' });
+const closed = await rpc('goal.session.update', { ownerSessionId: owner, goalId, status: 'archived' });
 evidence.closed = closed;
-assert(closed.goal?.status === 'completed', 'The goal session could not close its goal');
+assert(closed.goal?.status === 'archived', 'The goal session could not close its goal');
 const released = db.query('SELECT id, status FROM sessions WHERE id = ?').get(owner) as Record<string, string> | null;
 evidence.released = released;
 assert(released?.status === 'active', 'Closing the goal removed its session');

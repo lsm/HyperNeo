@@ -90,8 +90,8 @@ try {
     const handler = createMailboxDeliveryHandler({
       jobQueue: db.getJobQueueRepo(), db: db.getDatabase(), sdkMessageRepo: db.getSDKMessageRepo(),
       getSession: async (id) => id === root ? agent : null, isSessionArchived: () => false,
-      prepareEntry: (entry, jobId) => db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue,
-        { prepare: [entry, jobId, true] }),
+      prepareEntry: (entry) => db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue,
+        { prepare: [entry, true] }),
     });
     try {
       evidence.delivery = await handler(queued);

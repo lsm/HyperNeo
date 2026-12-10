@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
+import {
+  McpAuditLogRepository,
+  type CreateMcpAuditLogParams,
+} from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { type DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
+import {
+  ClipboardStatus,
+  CopyStep,
+  observesClipboard,
+  provesClipboardCopy,
+} from './clipboard-evidence.ts';
+
+type Reply = z.infer<typeof DesktopDispatchReply>;
+type Request = Parameters<typeof dispatchDesktopCall>[1];
+type AuditTarget = Pick<Reply, 'bundle_id' | 'class'>;
+const ClipboardSaved = z.object({ byte_length: z.number().int().positive() });
+type AuditOutcome =
+  | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'> & {
+      cleared?: z.infer<typeof ClipboardStatus>;
+      saved?: z.infer<typeof ClipboardSaved>;
+    })
+  | {
+      decision: 'unknown';
+      reason: 'desktop_host_error' | 'copy_pending';
+      dispatched: 'unknown';
+      error?: string;
+    };
+
+function desktopCallAuditEntry(
+  { worker, todo, tool, callId, approvedCard }: Request,
+  outcome: AuditOutcome,
+  target: AuditTarget,
+  copyStep: string | undefined
+): CreateMcpAuditLogParams {
+  return {
+    sessionId: worker,
+    toolName: 'desktop.call',
+    paramsSummary: JSON.stringify({
+      todo,
+      session: worker,
+      tool,
+      callId,
+      approvedCard,
+      app: target.bundle_id,
+      class: target.class,
+      decision: outcome.decision,
+      reason: outcome.reason,
+      dispatched: outcome.dispatched,
+      copyStep,
+      clipboard: observesClipboard(tool) && 'clipboard' in outcome ? outcome.clipboard : undefined,
+      cleared: 'cleared' in outcome ? outcome.cleared : undefined,
+      saved: 'saved' in outcome ? outcome.saved : undefined,
+      error: 'error' in outcome ? outcome.error : undefined,
+    }),
+  };
+}
+
+const SECRET_SHAPE =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[a-z]-[A-Za-z0-9-]{12,}|AKIA[A-Z0-9]{16})\b/;
+
+function redactDesktopResult(reply: Reply): Reply {
+  const text = reply.content?.some(
+    (block) =>
+      block.type === 'text' && typeof block.text === 'string' && SECRET_SHAPE.test(block.text)
+  );
+  if (!text && !SECRET_SHAPE.test(JSON.stringify(reply.structuredContent ?? null))) return reply;
+  return {
+    ...reply,
+    content: [
+      { type: 'text', text: 'Desktop observation redacted because it contains a possible secret.' },
+    ],
+    structuredContent: undefined,
+  };
+}
+
+export async function dispatchAuditedDesktopCall(
+  dataDir: string,
+  input: Omit<Request, 'callId'>,
+  recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
+  fallback: AuditTarget = { bundle_id: null, class: null }
+): Promise<Reply> {
+  const request = { ...input, callId: randomUUID() };
+  const copyStep = CopyStep.safeParse(input.arguments.copy_step).data;
+  const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>
+    recordAudit(
+      desktopCallAuditEntry(request, outcome, target, copyStep),
+      copyStep ? request.callId : undefined
+    );
+  if (copyStep) {
+    await record({ decision: 'unknown', reason: 'copy_pending', dispatched: 'unknown' });
+  }
+  const reply = await dispatchDesktopCall(dataDir, request).catch(async (error: Error) => {
+    const outcome = {
+      decision: 'unknown',
+      reason: 'desktop_host_error',
+      dispatched: 'unknown',
+      error: (error as NodeJS.ErrnoException).code ?? error.message,
+    } as const;
+    await record(outcome);
+    throw error;
+  });
+  const clipboardTool = observesClipboard(input.tool);
+  const completed =
+    clipboardTool && reply.decision === 'allowed' && reply.reason === null && reply.dispatched;
+  if (clipboardTool) {
+    reply.clipboard = completed ? (reply.clipboard ?? 'unverifiable') : 'unverifiable';
+    reply.clipboard_changed = copyStep ? provesClipboardCopy(reply.clipboard) : undefined;
+  }
+  const target = {
+    bundle_id: reply.bundle_id ?? fallback.bundle_id,
+    class: reply.class ?? fallback.class,
+  };
+  if (request.tool === 'clipboard_save') {
+    const saved =
+      reply.decision === 'allowed' && reply.dispatched && !reply.reason
+        ? ClipboardSaved.safeParse(reply.structuredContent).data
+        : undefined;
+    const reason = saved
+      ? null
+      : ((reply.reason === 'tool_not_allowed' ? null : reply.reason) ?? 'unverifiable');
+    await record({ ...reply, reason, saved }, target);
+    return {
+      ...reply,
+      reason,
+      content: undefined,
+      clipboard: undefined,
+      clipboard_changed: undefined,
+      structuredContent: saved,
+    };
+  }
+  if (request.tool === 'clipboard_status' || request.tool === 'clipboard_clear') {
+    const status = ClipboardStatus.safeParse(reply.structuredContent);
+    const clearing = request.tool === 'clipboard_clear';
+    const cleared =
+      clearing &&
+      reply.decision === 'allowed' &&
+      reply.dispatched &&
+      !reply.reason &&
+      status.data?.type === null &&
+      status.data.byte_length === null
+        ? status.data
+        : undefined;
+    const reason = clearing
+      ? ((reply.reason === 'tool_not_allowed' ? 'unverifiable' : reply.reason) ??
+        (cleared ? null : 'unverifiable'))
+      : (reply.reason ?? (status.success ? null : 'clipboard_unavailable'));
+    await record({ ...reply, reason, cleared }, target);
+    return {
+      ...reply,
+      reason,
+      content: undefined,
+      structuredContent: reason ? undefined : status.data,
+    };
+  }
+  await record(reply, target);
+  return redactDesktopResult(reply);
+}
+
+export const desktopCallAuditWrite = defineDbOp<CreateMcpAuditLogParams, void>({
+  name: 'desktop.auditWrite',
+  mode: 'write',
+  run: (db, entry) => {
+    new McpAuditLogRepository(db).createEntry(entry);
+  },
+});

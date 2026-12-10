@@ -319,7 +319,7 @@ test('daemon merge receipts preserve executor/head/time and acknowledge only com
 
 function mirroredTodo() {
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'synthetic',
@@ -423,7 +423,7 @@ test('irrelevant mirrors add zero PR ownership reads', () => {
   const store = new NeoAskTodoRepository(db);
   const mirrors = new NeoTrackerMirrorRepository(db);
   for (const id of ['missing', 'disabled', 'capped', 'retired']) {
-    store.openAsk({
+    store.openMatter({
       id: `${id}-ask`,
       projectId: null,
       sessionId: 'synthetic',

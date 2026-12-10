@@ -1,10 +1,29 @@
 import type { ModelInfo } from '../models.ts';
-import { THINKING_OPTIONS, type ThinkingLevel } from '../types.ts';
+import { THINKING_OPTIONS, type Thinking } from '../types.ts';
+import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
+import type { SessionToolChoiceKey } from './session-tool-choice.ts';
+
+export type OxapSkill = { name: string; description: string; enabled: boolean };
+export type OxapPartialCatalog = { reason?: string };
+export type OxapChoiceCatalog = Partial<
+  Record<
+    'tool' | 'skill',
+    {
+      scope: 'session' | 'run';
+      degradedFeature?: string;
+      entries: { key: SessionToolChoiceKey; names: string[] }[];
+    }
+  >
+>;
 
 export type OxapInitDetails = {
   client: string;
   version: string;
   contextWindow?: number;
+  toolsPartial?: OxapPartialCatalog;
+  skills?: OxapSkill[];
+  skillsPartial?: OxapPartialCatalog;
+  choices?: OxapChoiceCatalog;
 };
 
 export type OxapHarness = {
@@ -180,31 +199,28 @@ export function isOxapModelLocked(
   return adapter === 'deepseek' || adapter === 'acp';
 }
 
-const codexEfforts: Partial<Record<ThinkingLevel, string>> = {
-  off: 'none',
-  think8k: 'low',
-  think16k: 'medium',
-  think24k: 'high',
-  think32k: 'xhigh',
-  think48k: 'max',
-};
-
 export function oxapThinkingOptions(harness: unknown, model: ModelInfo | null | undefined) {
   if (!isOxapHarness(harness)) return THINKING_OPTIONS;
   if (harness !== 'oxap-codex') return [];
-  return THINKING_OPTIONS.flatMap(({ value }) => {
-    const label = codexEfforts[value];
-    return label && model?.codexReasoning?.levels.includes(label) ? [{ value, label }] : [];
-  });
+  return supportedThinking({ harness, publishedEfforts: model?.codexReasoning?.levels }).map(
+    (level) => ({ value: level, label: level === 'off' ? 'none' : level })
+  );
 }
 
-export function oxapCodexReasoning(level: ThinkingLevel | undefined): string | undefined {
-  const effort = level && codexEfforts[level];
-  return effort === 'none' ? 'off' : effort;
+export function oxapCodexReasoning(level: Thinking | undefined): string | undefined {
+  const thinking = parseThinking(level);
+  return (
+    thinking &&
+    toNative(thinking, {
+      harness: 'oxap-codex',
+      reopening: true,
+      ...(thinking === 'off' ? { publishedEfforts: ['none'] } : {}),
+    })
+  );
 }
 
 export function oxapCodexDefaultThinking(model: ModelInfo | null | undefined) {
   return oxapThinkingOptions('oxap-codex', model).find(
-    ({ value }) => codexEfforts[value] === model?.codexReasoning?.defaultLevel
+    ({ label }) => label === model?.codexReasoning?.defaultLevel
   )?.value;
 }

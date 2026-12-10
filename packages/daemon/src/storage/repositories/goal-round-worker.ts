@@ -4,16 +4,21 @@ import {
   GOAL_PLACE,
   GOAL_ROUND_START,
   GOAL_STEP_SUBMIT,
+  GOAL_WAKE,
+  MAX_UNCHANGED_TIMED_WAITS,
   admitRoundAction,
   placeOf,
   roundPromptUuid,
   roundEndQuestion,
+  type GoalMeasure,
   type GoalPlace,
   type GoalPlaceFacts,
   type GoalRoundAction,
   type GoalRoundActFacts,
 } from '../../lib/goals/goal-round-admit.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { markGoalActivity } from './activity-marks-worker.ts';
 import { GoalStepRows } from './goal-step-worker.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 
@@ -30,6 +35,8 @@ export interface GoalRound {
   eventCursor: number;
   outcome: GoalRoundOutcome | null;
   note: string;
+  measure: GoalMeasure | null;
+  waitUntil: number | null;
 }
 
 export interface GoalEvent {
@@ -43,17 +50,32 @@ export interface GoalEvent {
 
 const ROUND = `SELECT id, goal_id AS goalId, number, session_id AS sessionId, started_at AS startedAt,
   ended_at AS endedAt, observed_revision AS observedRevision, event_cursor AS eventCursor, outcome,
-  note FROM goal_rounds`;
+  note, measure, wait_until AS waitUntil FROM goal_rounds`;
 
-export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
+type RoundRow = Omit<GoalRound, 'measure'> & { measure: string | null };
+
+function readRound(row: RoundRow): GoalRound {
+  return { ...row, measure: row.measure === null ? null : JSON.parse(row.measure) };
+}
+
+export function insertGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
   db.prepare(
     `INSERT INTO goal_events (goal_id, seq, at, kind, by, detail)
      SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3, ?4, ?5 FROM goal_events WHERE goal_id = ?1`
   ).run(event.goalId, event.at, event.kind, event.by, JSON.stringify(event.detail));
-  queueGoalPlace(db, event.goalId);
 }
 
-function queueGoalPlace(db: Database, goalId: string): void {
+export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
+  insertGoalEvent(db, event);
+  queueGoalPlace(db, event.goalId, event.at);
+}
+
+export function queueGoalPlace(db: Database, goalId: string, at: number): void {
+  enqueueGoalPlace(db, goalId);
+  markGoalActivity(db, goalId, at);
+}
+
+export function enqueueGoalPlace(db: Database, goalId: string): void {
   new JobQueueRepository(db).enqueueUniquePending({
     queue: GOAL_PLACE,
     payload: { goalId },
@@ -71,13 +93,24 @@ export function openGoalRoundSession(db: Database, sessionId: string): boolean {
 
 export function insertGoalQuestion(
   db: Database,
-  question: { id: string; goalId: string; text: string; askedAt: number }
+  question: {
+    id: string;
+    goalId: string;
+    text: string;
+    askedAt: number;
+    purpose?: GoalQuestion['purpose'];
+    roundId?: string;
+  }
 ): void {
-  db.prepare('INSERT INTO goal_questions (id, goal_id, text, asked_at) VALUES (?, ?, ?, ?)').run(
+  db.prepare(
+    'INSERT INTO goal_questions (id, goal_id, text, asked_at, purpose, round_id) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(
     question.id,
     question.goalId,
     question.text,
-    question.askedAt
+    question.askedAt,
+    question.purpose ?? null,
+    question.roundId ?? null
   );
   new JobQueueRepository(db).enqueue({
     queue: GOAL_NEEDS_HUMAN,
@@ -93,6 +126,8 @@ export interface GoalQuestion {
   askedAt: number;
   answeredAt: number | null;
   answer: string | null;
+  purpose: 'standard' | 'confirm' | null;
+  roundId: string | null;
 }
 
 export interface GoalCardQuestion extends GoalQuestion {
@@ -100,7 +135,7 @@ export interface GoalCardQuestion extends GoalQuestion {
 }
 
 const QUESTION = `SELECT id, goal_id AS goalId, text, asked_at AS askedAt,
-  answered_at AS answeredAt, answer FROM goal_questions`;
+  answered_at AS answeredAt, answer, purpose, round_id AS roundId FROM goal_questions`;
 
 export interface GoalRoundStartFacts {
   round: GoalRound;
@@ -117,37 +152,80 @@ export interface GoalRoundActWrite {
   summary: string;
   steps: { id: string; title: string; doneWhen: string; instruction: string; plan: boolean }[];
   question: { id: string; text: string } | null;
-  evidence: string | null;
+  measure: GoalMeasure;
+  until?: number;
   by: string;
   sessionId: string | null;
   now: number;
 }
 
 export class GoalRoundRows {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
 
-  actFacts(roundId: string): GoalRoundActFacts {
+  actFacts(roundId: string, action: GoalRoundAction, until?: number): GoalRoundActFacts {
     const round = this.get(roundId);
     const goal = round
       ? (this.db
-          .prepare('SELECT id, title, revision, status FROM neo_goals WHERE id = ?')
+          .prepare(
+            'SELECT id, title, revision, status, done_test AS doneTest FROM neo_goals WHERE id = ?'
+          )
           .get(round.goalId) as GoalRoundActFacts['goal'])
       : null;
     const open = this.db
       .prepare("SELECT COUNT(*) AS open FROM goal_steps WHERE goal_id = ? AND status = 'open'")
       .get(round?.goalId ?? '') as { open: number };
-    return { round, goal, openSteps: open.open };
+    const events = round ? this.eventsAfter(round.goalId, 0, -1) : [];
+    const confirm =
+      round && action === 'complete'
+        ? (this.db
+            .prepare(
+              `SELECT q.id, q.answer, r.event_cursor AS eventCursor, r.measure
+        FROM goal_questions q JOIN goal_rounds r ON r.id = q.round_id AND r.goal_id = q.goal_id
+        WHERE q.goal_id = ? AND q.purpose = 'confirm' ORDER BY r.number DESC LIMIT 1`
+            )
+            .get(round.goalId) as {
+            id: string;
+            answer: string | null;
+            eventCursor: number;
+            measure: string | null;
+          } | null)
+        : null;
+    const latestConfirm = confirm && {
+      ...confirm,
+      measure: confirm.measure === null ? null : JSON.parse(confirm.measure),
+    };
+    const recentRounds =
+      round && action === 'wait' && until !== undefined
+        ? this.before(round.goalId, round.number, MAX_UNCHANGED_TIMED_WAITS)
+        : [];
+    return { round, goal, openSteps: open.open, events, latestConfirm, recentRounds };
   }
 
   act(write: GoalRoundActWrite): string | null {
-    const facts = this.actFacts(write.roundId);
-    const refusal = admitRoundAction(facts, { ...write, steps: write.steps.length });
+    const facts = this.actFacts(write.roundId, write.action, write.until);
+    const refusal = admitRoundAction(facts, {
+      ...write,
+      steps: write.steps.length,
+      now: Date.now(),
+    });
     if (refusal) return refusal;
     const goalId = facts.goal!.id;
     const complete = write.action === 'complete' ? 1 : 0;
     this.db
-      .prepare('UPDATE goal_rounds SET outcome = ?, note = ?, observed_revision = ? WHERE id = ?')
-      .run(write.action, write.note, write.revision, write.roundId);
+      .prepare(
+        'UPDATE goal_rounds SET outcome = ?, note = ?, observed_revision = ?, measure = ?, wait_until = ? WHERE id = ?'
+      )
+      .run(
+        write.action,
+        write.note,
+        write.revision,
+        JSON.stringify(write.measure),
+        write.until ?? null,
+        write.roundId
+      );
     this.db
       .prepare(
         `UPDATE neo_goals SET summary = ?1, revision = revision + 1, updated_at = ?2,
@@ -157,6 +235,8 @@ export class GoalRoundRows {
       .run(write.summary, write.now, complete, goalId);
     const steps = new GoalStepRows(this.db);
     const jobs = new JobQueueRepository(this.db);
+    if (write.until !== undefined)
+      jobs.enqueue({ queue: GOAL_WAKE, payload: { goalId }, runAt: write.until });
     for (const step of write.steps) {
       steps.create({ ...step, goalId, roundId: write.roundId, createdAt: write.now });
       jobs.enqueue({
@@ -165,16 +245,30 @@ export class GoalRoundRows {
         maxRetries: 5,
       });
     }
-    if (write.question)
-      insertGoalQuestion(this.db, { ...write.question, goalId, askedAt: write.now });
-    if (write.evidence !== null)
+    if (write.question) {
+      const purpose = !facts.goal!.doneTest?.trim()
+        ? 'standard'
+        : write.measure.verdict === 'met'
+          ? 'confirm'
+          : null;
+      insertGoalQuestion(this.db, {
+        ...write.question,
+        goalId,
+        askedAt: write.now,
+        purpose,
+        roundId: purpose === 'confirm' ? write.roundId : undefined,
+      });
+    }
+    if (complete)
       appendGoalEvent(this.db, {
         goalId,
         at: write.now,
         kind: 'complete',
         by: write.by,
-        detail: { evidence: write.evidence },
+        detail: { roundId: write.roundId },
       });
+    else markGoalActivity(this.db, goalId, write.now);
+    this.changes?.notifyChange('activity_marks');
     return null;
   }
 
@@ -187,7 +281,7 @@ export class GoalRoundRows {
     if (!goal?.planner) return null;
     const last = this.db
       .prepare(`${ROUND} WHERE goal_id = ? ORDER BY number DESC LIMIT 1`)
-      .get(goalId) as GoalRound | null;
+      .get(goalId) as RoundRow | null;
     const count = (sql: string) => (this.db.prepare(sql).get(goalId) as { n: number }).n;
     const facts = {
       status: goal.status,
@@ -196,12 +290,13 @@ export class GoalRoundRows {
       ),
       running: !!last && last.endedAt === null,
       lastCursor: last?.eventCursor ?? null,
+      waitUntil: last?.waitUntil ?? null,
       lastSeq: count('SELECT COALESCE(MAX(seq), 0) AS n FROM goal_events WHERE goal_id = ?'),
       openSteps: count(
         "SELECT COUNT(*) AS n FROM goal_steps WHERE goal_id = ? AND status = 'open'"
       ),
     };
-    return { revision: goal.revision, last, facts };
+    return { revision: goal.revision, last: last ? readRound(last) : null, facts };
   }
 
   place(
@@ -212,7 +307,7 @@ export class GoalRoundRows {
     const read = this.placeFacts(goalId);
     if (!read) return { place: null };
     const { revision, last, facts } = read;
-    const place = placeOf(facts);
+    const place = placeOf(facts, now);
     if (place !== 'think') return { place };
     this.db
       .prepare(
@@ -225,6 +320,8 @@ export class GoalRoundRows {
       payload: { roundId },
       maxRetries: 5,
     });
+    markGoalActivity(this.db, goalId, now);
+    this.changes?.notifyChange('activity_marks');
     return { place, roundId };
   }
 
@@ -251,9 +348,14 @@ export class GoalRoundRows {
   }
 
   link(roundId: string, sessionId: string): void {
-    this.db
-      .prepare('UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL')
-      .run(sessionId, roundId);
+    const row = this.db
+      .prepare(
+        'UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL RETURNING goal_id AS goalId'
+      )
+      .get(sessionId, roundId) as { goalId: string } | null;
+    if (!row) return;
+    markGoalActivity(this.db, row.goalId);
+    this.changes?.notifyChange('activity_marks');
   }
 
   openLinked(): { id: string; sessionId: string }[] {
@@ -302,7 +404,8 @@ export class GoalRoundRows {
     const text = roundEndQuestion(round.number, round.outcome, failure);
     if (text)
       insertGoalQuestion(this.db, { id: questionId, goalId: round.goalId, text, askedAt: now });
-    queueGoalPlace(this.db, round.goalId);
+    queueGoalPlace(this.db, round.goalId, now);
+    this.changes?.notifyChange('activity_marks');
     return true;
   }
 
@@ -334,7 +437,7 @@ export class GoalRoundRows {
              JOIN chain ON q.id = chain.id WHERE q.replaced_by IS NOT NULL
          )
          SELECT g.id, g.goal_id AS goalId, g.text, g.asked_at AS askedAt,
-           g.answered_at AS answeredAt, g.answer,
+           g.answered_at AS answeredAt, g.answer, g.purpose, g.round_id AS roundId,
            (SELECT c.id FROM chain c JOIN neo_questions n ON n.id = c.id
              WHERE c.root = g.id AND n.replaced_by IS NULL LIMIT 1) AS cardId
          FROM goal_questions g WHERE g.id IN (SELECT id FROM listed)
@@ -343,7 +446,13 @@ export class GoalRoundRows {
       .all(goalId, since) as GoalCardQuestion[];
   }
 
-  answer(question: GoalQuestion, answer: string, by: string, now: number): boolean {
+  answer(
+    question: GoalQuestion,
+    answer: string,
+    by: string,
+    now: number,
+    answeredBy?: 'button' | 'chat'
+  ): boolean {
     const stamped = this.db
       .prepare(
         'UPDATE goal_questions SET answered_at = ?, answer = ? WHERE id = ? AND answered_at IS NULL'
@@ -355,8 +464,25 @@ export class GoalRoundRows {
       at: now,
       kind: 'answer',
       by,
-      detail: { questionId: question.id, question: question.text, answer },
+      detail: { questionId: question.id, question: question.text, answer, answeredBy },
     });
+    if (
+      question.purpose === 'standard' &&
+      this.db
+        .prepare(
+          `UPDATE neo_goals SET done_test = ?, revision = revision + 1, updated_at = ?
+        WHERE id = ? AND (done_test IS NULL OR trim(done_test) = '')`
+        )
+        .run(answer, now, question.goalId).changes
+    )
+      appendGoalEvent(this.db, {
+        goalId: question.goalId,
+        at: now,
+        kind: 'edit',
+        by,
+        detail: { doneTest: answer },
+      });
+    this.changes?.notifyChange('activity_marks');
     return true;
   }
 
@@ -368,13 +494,16 @@ export class GoalRoundRows {
   }
 
   get(id: string): GoalRound | null {
-    return (this.db.prepare(`${ROUND} WHERE id = ?`).get(id) as GoalRound | null) ?? null;
+    const row = this.db.prepare(`${ROUND} WHERE id = ?`).get(id) as RoundRow | null;
+    return row ? readRound(row) : null;
   }
 
   before(goalId: string, number: number, limit: number): GoalRound[] {
-    return this.db
-      .prepare(`${ROUND} WHERE goal_id = ? AND number < ? ORDER BY number DESC LIMIT ?`)
-      .all(goalId, number, limit) as GoalRound[];
+    return (
+      this.db
+        .prepare(`${ROUND} WHERE goal_id = ? AND number < ? ORDER BY number DESC LIMIT ?`)
+        .all(goalId, number, limit) as RoundRow[]
+    ).map(readRound);
   }
 
   eventsAfter(goalId: string, seq: number, at = 0): GoalEvent[] {

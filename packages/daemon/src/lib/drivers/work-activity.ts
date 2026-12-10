@@ -2,6 +2,7 @@ import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { ACTIVITY_MARK_KINDS } from '../../storage/repositories/activity-marks-worker.ts';
 import type { ReactiveDatabase, TableChangeEvent } from '../../storage/reactive-database.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { Logger } from '../logger.ts';
@@ -17,6 +18,7 @@ import {
   type ActivityRows,
   type ActivitySource as Source,
   type DeliveryRow,
+  type MarkRow,
   type MessageRow,
   type StateRow,
 } from '../../storage/repositories/work-activity-read.ts';
@@ -25,18 +27,26 @@ const logger = new Logger('work-activity');
 export const ACTIVITY_TEXT_CHARS = 280;
 export const WORK_ACTIVITY_CHANNEL = 'work.activity';
 const PUBLISH_LIMIT = 100;
-const ACTIVITY_TABLES = ['work_sessions', 'neo_session_messages', 'work_delivery_inputs'];
-const SOURCES: readonly Source[] = ['deliveries', 'messages', 'sessions'];
+const ACTIVITY_TABLES = [
+  'work_sessions',
+  'neo_session_messages',
+  'work_delivery_inputs',
+  'activity_marks',
+];
+const SOURCES: readonly Source[] = ['deliveries', 'marks', 'messages', 'sessions'];
 
 const PositionSchema = z.object({
   deliveries: z.number().int().nonnegative(),
   messages: z.number().int().nonnegative(),
   sessions: z.number().int().nonnegative(),
+  marks: z.number().int().nonnegative().default(0),
   after: z.tuple([z.string(), z.string()]).optional(),
 });
 
-export function encodeActivityCursor(position: Position): string {
-  return Buffer.from(JSON.stringify(position)).toString('base64url');
+export function encodeActivityCursor({ marks, ...position }: Position): string {
+  return Buffer.from(JSON.stringify(marks ? { ...position, marks } : position)).toString(
+    'base64url'
+  );
 }
 
 export function decodeActivityCursor(cursor: string): Position | null {
@@ -57,6 +67,7 @@ const ActivityInputSchema = z.object({
     .optional()
     .describe('The cursor or next of a previous reply. Omit it to read a snapshot.'),
   limit: z.number().int().min(1).max(500).default(100),
+  marks: z.boolean().optional().describe('Include desktop, goal and schedule change marks.'),
 });
 
 const WorkStateEventSchema = z.object({
@@ -83,23 +94,40 @@ const WorkMessageEventSchema = z.object({
   text: z.string(),
 });
 
+const MarkEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('desktop.changed'), at: z.number(), worker: z.string() }),
+  z.object({ kind: z.literal('goal.changed'), at: z.number(), goalId: z.string() }),
+  z.object({
+    kind: z.literal('schedule.changed'),
+    at: z.number(),
+    scheduleId: z.string(),
+    target: WorkRefSchema,
+  }),
+]);
+
 const ActivityResultSchema = z.object({
   events: z.array(z.union([WorkStateEventSchema, WorkMessageEventSchema])),
   cursor: z.string(),
   snapshot: z.literal(true).optional(),
   next: z.string().optional(),
+  marks: z.array(MarkEventSchema).optional(),
+  markKinds: z.array(z.enum(ACTIVITY_MARK_KINDS)).optional(),
+  more: z.boolean().optional(),
 });
 
 export const WorkActivityEventSchema = z.object({
   events: ActivityResultSchema.shape.events,
   cursor: z.string(),
   from: z.string(),
+  marks: ActivityResultSchema.shape.marks,
+  more: ActivityResultSchema.shape.more,
 });
 
 type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>;
 type ActivityInput = z.infer<typeof ActivityInputSchema>;
 type ActivityResult = z.infer<typeof ActivityResultSchema>;
 type ActivityEvent = ActivityResult['events'][number];
+type MarkEvent = z.infer<typeof MarkEventSchema>;
 
 export function cutActivityText(text: string): string {
   const chars = [...text];
@@ -149,32 +177,60 @@ function deliveryEvent(row: DeliveryRow): ActivityEvent {
   };
 }
 
+function markEvent({ kind, key, owner, at }: MarkRow): MarkEvent {
+  switch (kind) {
+    case 'desktop':
+      return { kind: 'desktop.changed', at, worker: key };
+    case 'goal':
+      return { kind: 'goal.changed', at, goalId: key };
+    case 'schedule':
+      return {
+        kind: 'schedule.changed',
+        at,
+        scheduleId: key,
+        target: WorkRefSchema.parse(JSON.parse(owner as string)),
+      };
+  }
+}
+
 export function mergeActivity(
   position: Positions,
   rows: Pick<ActivityRows, Source>,
   limit: number
-): { events: ActivityEvent[]; position: Positions } {
-  const heads: Record<Source, ActivityEvent[]> = {
+) {
+  const sourceRows = { ...rows, marks: rows.marks ?? [] };
+  const heads: Record<Source, (ActivityEvent | MarkEvent)[]> = {
     deliveries: rows.deliveries.map(deliveryEvent),
     messages: rows.messages.map(messageEvent),
     sessions: rows.sessions.map(stateEvent),
+    marks: sourceRows.marks.map(markEvent),
   };
-  const taken: Record<Source, number> = { deliveries: 0, messages: 0, sessions: 0 };
+  const taken: Record<Source, number> = { deliveries: 0, messages: 0, sessions: 0, marks: 0 };
   const next = { ...position };
   const events: ActivityEvent[] = [];
-  while (events.length < limit) {
-    const source = SOURCES.filter((name) => taken[name] < heads[name].length).reduce<Source | null>(
+  const marks: MarkEvent[] = [];
+  const hasMore = (name: Source) => taken[name] < heads[name].length;
+  while (events.length + marks.length < limit) {
+    const source = SOURCES.filter(hasMore).reduce<Source | null>(
       (best, name) =>
         best === null || heads[name][taken[name]].at < heads[best][taken[best]].at ? name : best,
       null
     );
     if (source === null) break;
-    events.push(heads[source][taken[source]]);
-    next[source] = rows[source][taken[source]].seq;
+    const event = heads[source][taken[source]];
+    if (event.kind === 'work.state' || event.kind === 'work.message') events.push(event);
+    else marks.push(event);
+    next[source] = sourceRows[source][taken[source]].seq;
     taken[source] += 1;
   }
-  return { events, position: next };
+  return { events, marks, position: next, more: SOURCES.some(hasMore) };
 }
+
+const SUPPORTED_MARK_KINDS = [
+  'desktop',
+  'goal',
+  'schedule',
+] as const satisfies readonly (typeof ACTIVITY_MARK_KINDS)[number][];
 
 export function buildActivityPage(
   position: Position | null,
@@ -184,24 +240,25 @@ export function buildActivityPage(
   if (rows.baseline) {
     const page = rows.sessions.slice(0, limit);
     const last = page.at(-1);
+    const more = rows.sessions.length > limit;
     return {
       events: page.map(stateEvent),
       cursor: encodeActivityCursor(rows.baseline),
       snapshot: true,
-      ...(rows.sessions.length > limit && last
+      ...(rows.marks ? { marks: [], markKinds: [...SUPPORTED_MARK_KINDS], more } : {}),
+      ...(more && last
         ? { next: encodeActivityCursor({ ...rows.baseline, after: [last.adapter, last.id] }) }
         : {}),
     };
   }
-  const from = position as Positions;
+  const { after: _after, ...from } = position as Position;
   const merged = mergeActivity(from, rows, limit);
   return {
     events: merged.events,
-    cursor: encodeActivityCursor({
-      deliveries: merged.position.deliveries,
-      messages: merged.position.messages,
-      sessions: merged.position.sessions,
-    }),
+    cursor: encodeActivityCursor(merged.position),
+    ...(rows.marks
+      ? { marks: merged.marks, markKinds: [...SUPPORTED_MARK_KINDS], more: merged.more }
+      : {}),
   };
 }
 
@@ -214,7 +271,11 @@ const runWorkActivityRead = (superpipe({})('work.activity.read') as PipelineAPI)
   )
   .pipe(
     (position: Position | null, input: ActivityInput, db: Database) =>
-      gatewayFor(db).run(readWorkActivityRows, { position, limit: input.limit }),
+      gatewayFor(db).run(readWorkActivityRows, {
+        position,
+        limit: input.limit,
+        marks: input.marks,
+      }),
     ['position', 'input', 'db'],
     'rows'
   )
@@ -243,7 +304,7 @@ const runWorkActivityPublish = (superpipe({})('work.activity.publish') as Pipeli
   .pipe((from: string) => decodeActivityCursor(from), 'from', 'position')
   .pipe(
     (position: Position, db: Database) =>
-      gatewayFor(db).run(readWorkActivityRows, { position, limit: PUBLISH_LIMIT }),
+      gatewayFor(db).run(readWorkActivityRows, { position, limit: PUBLISH_LIMIT, marks: true }),
     ['position', 'db'],
     'rows'
   )
@@ -254,7 +315,8 @@ const runWorkActivityPublish = (superpipe({})('work.activity.publish') as Pipeli
   )
   .pipe(
     (page: ActivityResult, from: string, emit: (event: WorkActivityEvent) => void) => {
-      if (page.events.length) emit({ events: page.events, cursor: page.cursor, from });
+      const { events, marks, cursor, more } = page;
+      if (events.length || marks?.length) emit({ events, marks, cursor, from, more });
       return page;
     },
     ['page', 'from', 'emit'],
@@ -271,7 +333,7 @@ export function startWorkActivityPublish(
   db: () => Database,
   emit: (event: WorkActivityEvent) => void
 ): () => Promise<void> {
-  let cursor = runWorkActivityRead({ limit: 1 }, db()).then((page) => page.cursor);
+  let cursor = runWorkActivityRead({ limit: 1, marks: true }, db()).then((page) => page.cursor);
   let running: Promise<void> | undefined;
   let pending = false;
   let closed = false;
@@ -283,7 +345,7 @@ export function startWorkActivityPublish(
         pending = false;
         const page = await runWorkActivityPublish(await cursor, db(), emit);
         cursor = Promise.resolve(page.cursor);
-        if (page.events.length === PUBLISH_LIMIT) pending = true;
+        if (page.more) pending = true;
       }
     })()
       .catch((error) => logger.warn('Work activity publish failed', error))

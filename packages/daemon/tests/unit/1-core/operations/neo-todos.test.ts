@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
 import { describe, expect, test } from 'bun:test';
@@ -8,7 +9,7 @@ import {
 } from '../../../../src/lib/neo/todo-operations.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
-import { NEO_HUMAN_STEP, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -26,7 +27,7 @@ function setup(packs: NeoPack[] = []) {
   let changes = 0;
   const stopped: string[] = [];
   const repo = new NeoAskTodoRepository(db, () => changes++);
-  repo.openAsk({
+  repo.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
@@ -60,9 +61,10 @@ function setup(packs: NeoPack[] = []) {
     ).map((op) => [op.name, op])
   );
   const call = async (name: string, input: unknown, caller = owner) =>
-    (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as
-      | { ok: true; todo: NeoTodo; todos: NeoTodo[] }
-      | { ok: false; reason: string };
+    (await ops[name].execute(
+      ops[name].inputSchema.parse(withTodoOperationWork(name, input)),
+      caller
+    )) as { ok: true; todo: NeoTodo; todos: NeoTodo[] } | { ok: false; reason: string };
   return {
     db,
     repo,
@@ -165,7 +167,7 @@ describe('neo.todo operations', () => {
 
   test('changes only an open ask', async () => {
     const { db, call } = setup();
-    db.exec("UPDATE neo_asks SET status = 'done'");
+    db.exec("UPDATE neo_matters SET status = 'done'");
     expect(
       await call('neo.todo.add', {
         plan: false,
@@ -179,7 +181,7 @@ describe('neo.todo operations', () => {
     ).toEqual({
       ok: false,
       reason:
-        'ask_settled: this ask is done; the todo was not added. Pass the human message input without askId to open a new ask, or use neo.ask.propose with a new title.',
+        'ask_settled: this ask is done; the todo was not added. Pass the human message input without askId to open a new ask, or use neo.matter.propose with a new title.',
     });
     expect(
       await call('neo.todo.add', {
@@ -316,7 +318,7 @@ describe('neo.todo operations', () => {
     expect(stopped).toEqual([]);
   });
 
-  test('refuses to finish a human step while a daemon card from before still waits, and keeps it', async () => {
+  test('refuses to finish a human step while a hold card still waits, and keeps it', async () => {
     const { db, call, repo } = setup();
     db.prepare(
       "INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('neo-a','Neo','/tmp','2026-11-13T00:00:00Z','2026-11-13T00:00:00Z','active','{}','{}')"
@@ -337,7 +339,7 @@ describe('neo.todo operations', () => {
       repo,
       'legacy-step',
       'ask',
-      { ...neoDaemonCardDraft(NEO_HUMAN_STEP, [added.todo]), todoId: added.todo.id },
+      { ...stepCardDraft([added.todo]), todoId: added.todo.id },
       Date.now()
     );
     expect(card.state).toBe('open');

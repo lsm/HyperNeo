@@ -9,7 +9,8 @@ import {
   readNeoReply,
 } from '../../../../src/lib/neo/intake.ts';
 import { nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
-import { planNeoHoldCard } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
+import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { neoTodoCovered } from '../../../../src/lib/neo/todo-state.ts';
 import { prepareCodingTodoStorage } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
@@ -39,6 +40,7 @@ import { runMigration446 } from '../../../../src/storage/schema/m446-neo-questio
 import { runMigration450 } from '../../../../src/storage/schema/m450-neo-question-artifacts.ts';
 import { runMigration452 } from '../../../../src/storage/schema/m452-neo-question-source.ts';
 import { runMigration453 } from '../../../../src/storage/schema/m453-neo-ask-focused-session.ts';
+import { runMigration461 } from '../../../../src/storage/schema/m461-neo-card-search-fts.ts';
 import { runMigration463 } from '../../../../src/storage/schema/m463-neo-todo-priority.ts';
 import { runMigration464 } from '../../../../src/storage/schema/m464-neo-todo-dependencies.ts';
 import { runMigration466 } from '../../../../src/storage/schema/m466-neo-question-retire-when.ts';
@@ -63,7 +65,14 @@ import { runMigration555 } from '../../../../src/storage/schema/m555-neo-questio
 import { runMigration557 } from '../../../../src/storage/schema/m557-neo-source-plan.ts';
 import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
 import { createNeoGoalsTable } from '../../../../src/storage/schema/m444-neo-goals.ts';
+import { runMigration546 } from '../../../../src/storage/schema/m546-goal-rounds.ts';
 import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questions.ts';
+import { runMigration561 } from '../../../../src/storage/schema/m561-goal-round-measure.ts';
+import { runMigration564 } from '../../../../src/storage/schema/m564-standalone-questions.ts';
+import { runMigration565 } from '../../../../src/storage/schema/m565-neo-question-action.ts';
+import { runMigration570 } from '../../../../src/storage/schema/m570-neo-todo-delivery-scope.ts';
+import { runMigration571 } from '../../../../src/storage/schema/m571-neo-question-subject.ts';
+import { runMigration575 } from '../../../../src/storage/schema/m575-neo-todo-breakdown.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 
@@ -118,9 +127,23 @@ describe('neo.message.send replyTo', () => {
     runMigration555(mailbox.db);
     runMigration557(mailbox.db);
     createNeoGoalsTable(mailbox.db);
+    runMigration546(mailbox.db);
     runMigration548(mailbox.db);
+    runMigration561(mailbox.db);
     createNeoPublicationTable(mailbox.db);
     runMigration344(mailbox.db);
+    runMigration461(mailbox.db);
+    runMigration564(mailbox.db);
+    runMigration565(mailbox.db);
+    runMigration570(mailbox.db);
+    runMigration571(mailbox.db);
+    mailbox.db.exec(`
+      ALTER TABLE neo_asks RENAME TO neo_matters;
+      ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
+      ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id;
+      ALTER TABLE neo_card_search_content RENAME COLUMN ask_id TO matter_id;
+    `);
+    runMigration575(mailbox.db);
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);
@@ -138,7 +161,7 @@ describe('neo.message.send replyTo', () => {
       gateway: gatewayFor(mailbox.db),
     } as unknown as Database;
     store = new NeoAskTodoRepository(mailbox.db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: 'c1',
       sessionId: root,
@@ -177,6 +200,47 @@ describe('neo.message.send replyTo', () => {
       { sessionId: root, requestId, content, replyTo },
       human
     );
+  const ops = () =>
+    createOperationRegistry(
+      createNeoQuestionOperations(
+        store,
+        async () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (messageId) =>
+          new NeoConversationAskRepository(mailbox.db).find(repo.conversationId()!, messageId)
+      )
+    );
+  const record = (
+    questionId: string,
+    messageId: string,
+    answer?: string | string[],
+    sessionId = root
+  ) =>
+    invokeOperation(
+      ops(),
+      'neo.question.recordReply',
+      { questionId, messageId, answer },
+      {
+        source: 'mcp',
+        role: 'neo',
+        sessionId,
+      }
+    );
+  const reply = async (questionId: string, words: string) => {
+    const messageId = crypto.randomUUID();
+    await send(messageId, words, { kind: 'question', id: questionId });
+    return messageId;
+  };
   const prompt = (requestId: string) => {
     const raw: {
       session_id?: string;
@@ -208,7 +272,33 @@ describe('neo.message.send replyTo', () => {
       ).payload_json
     );
 
-  test('a reply to a question goes to root Neo and records the words as its answer', async () => {
+  test.each(['1', 'Apply', 'What changes?'])(
+    'a quoted %s reaches Neo and leaves a button-only card open',
+    async (content) => {
+      const card = store.askQuestion(
+        'protected',
+        'ask',
+        {
+          text: 'Apply the change?',
+          kind: 'choice',
+          options: ['Apply'],
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          cause: 'button-only',
+        },
+        1
+      );
+      const requestId = crypto.randomUUID();
+      expect(await send(requestId, content, { kind: 'question', id: card.id })).toMatchObject({
+        value: { ok: true, created: true },
+      });
+      expect(prompt(requestId)).toMatchObject({ reference: card.text, words: content });
+      expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+    }
+  );
+
+  test('a reply to a question goes to root Neo and stays open until Neo records it', async () => {
     const id = crypto.randomUUID();
     expect(await send(id, '在做 / 做完', { kind: 'question', id: 'q1' })).toMatchObject({
       value: { ok: true, created: true },
@@ -221,6 +311,10 @@ describe('neo.message.send replyTo', () => {
     expect(ledger(id)).toMatchObject({
       content: [{ type: 'text', text: '在做 / 做完' }],
       replyTo: { kind: 'question', id: 'q1' },
+    });
+    expect(store.getQuestion('q1')).toMatchObject({ state: 'open' });
+    expect(await record('q1', id)).toMatchObject({
+      value: { ok: true, answer: '在做 / 做完', words: '在做 / 做完' },
     });
     expect(store.getQuestion('q1')).toMatchObject({
       state: 'answered',
@@ -356,182 +450,44 @@ describe('neo.message.send replyTo', () => {
     expect(ledger(requestId).replyTo).toEqual(replyTo);
   });
 
-  test('a retry records an answer the first send missed, and a reply without words answers nothing', async () => {
-    const id = crypto.randomUUID();
+  test('retry and empty text cannot record answers through intake', async () => {
+    const id = await reply('q1', '在做');
     await send(id, '在做', { kind: 'question', id: 'q1' });
-    mailbox.db.exec("UPDATE neo_questions SET state = 'open', answer = NULL");
-    await send(id, '在做', { kind: 'question', id: 'q1' });
-    expect(store.getQuestion('q1')).toMatchObject({ state: 'answered', answer: '在做' });
-    mailbox.db.exec("UPDATE neo_questions SET state = 'open', answer = NULL");
-    await send(crypto.randomUUID(), '   ', { kind: 'question', id: 'q1' });
-    expect(store.getQuestion('q1')?.state).toBe('open');
+    const blank = await reply('q1', '   ');
+    expect(await record('q1', blank)).toMatchObject({ value: { ok: false } });
+    expect(store.getQuestion('q1')).toMatchObject({ state: 'open', answer: null });
   });
 
-  const removedPrerequisiteCard = (keepPlanSteps = false) => {
-    const draft = { doneWhen: 'Observed', check: null, instruction: null, named: null };
-    const gone = store.addTodo('gone', 'ask', { ...draft, title: 'Gone', dependsOn: [] }, 1);
-    if (keepPlanSteps) store.addTodo('plan', 'ask', { ...draft, title: 'Plan', plan: true }, 1);
-    const dependsOn = keepPlanSteps ? ['gone', 'plan'] : ['gone'];
-    store.addTodo('next', 'ask', { ...draft, title: 'Next', dependsOn }, 1);
-    store.updateTodo(gone, { state: 'removed' }, 1);
-    store.askQuestion(
-      'removed',
-      'ask',
-      {
-        text: '"Gone" was removed. Continue "Next" without it, or remove this step too?',
-        kind: 'choice',
-        options: ['Continue', 'Remove these'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-        todos: ['gone', 'next'],
-        cause: 'removed_prerequisite',
-      },
-      1
-    );
-  };
-
-  test('a number reply to a removed-prerequisite card applies its decision', async () => {
-    removedPrerequisiteCard();
-    await send(crypto.randomUUID(), '2', { kind: 'question', id: 'removed' });
-    expect(store.getQuestion('removed')).toMatchObject({ answer: ['Remove these'] });
-    expect(store.getTodo('next')?.state).toBe('removed');
-  });
-
-  test('continuing without a removed prerequisite leaves a second card in control of the wait', async () => {
-    removedPrerequisiteCard();
-    store.askQuestion(
-      'other',
-      'ask',
-      {
-        text: 'Which destination?',
-        kind: 'reply',
-        options: null,
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-        todos: ['next'],
-      },
-      2
-    );
-    await send(crypto.randomUUID(), '1', { kind: 'question', id: 'removed' });
-    expect(store.getQuestion('removed')).toMatchObject({ state: 'answered' });
-    expect(store.getTodo('next')).toMatchObject({
-      dependsOn: [],
-      state: 'blocked',
-      blockedBy: 'waiting',
-      wait: { since: 1 },
+  test('Neo cannot record a wrong card, wrong owner, invalid option or held card', async () => {
+    const card = layoutCard('gated');
+    const messageId = await reply(card.id, 'Use cards');
+    expect(await record(card.id, messageId, 'Cards', holder)).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^other_session:/) },
     });
-    await send(crypto.randomUUID(), 'Staging', { kind: 'question', id: 'other' });
-    expect(store.getTodo('next')).toMatchObject({ state: 'todo', blockedBy: null });
-  });
-
-  test('a refused chat pick publishes why the card is still open', async () => {
-    removedPrerequisiteCard(true);
-    const requestId = crypto.randomUUID();
-    await send(requestId, '2', { kind: 'question', id: 'removed' });
-    await send(requestId, '2', { kind: 'question', id: 'removed' });
-    expect(store.getQuestion('removed')).toMatchObject({ state: 'open', answer: null });
-    expect(store.getTodo('next')?.state).not.toBe('removed');
-    expect(prompt(requestId).words).toBe('2');
-    expect(notices()).toEqual([
-      'The card is still open. plan_steps_missing: Add the plan steps as dependent todos.',
-    ]);
-  });
-
-  test('a number reply to a choice question answers with that option, like a tap', async () => {
-    const choice = (id: string, multiple: boolean) =>
-      store.askQuestion(
-        id,
-        'ask',
-        {
-          text: 'Which layout?',
-          kind: 'choice',
-          options: ['保留旧的列表布局，只调整间距', 'Cards', 'Use the compact table everywhere'],
-          multiple,
-          noLabel: null,
-          yesLabel: null,
-        },
-        1
-      );
-    const replies: [string, string[]][] = [
-      ['1', ['保留旧的列表布局，只调整间距']],
-      ['选一', ['保留旧的列表布局，只调整间距']],
-      ['第二个吧', ['Cards']],
-      ['option 3', ['Use the compact table everywhere']],
-      ['the third one.', ['Use the compact table everywhere']],
-    ];
-    for (const [index, [words, answer]] of replies.entries()) {
-      choice(`c${index}`, false);
-      const id = crypto.randomUUID();
-      await send(id, words, { kind: 'question', id: `c${index}` });
-      expect(store.getQuestion(`c${index}`)).toMatchObject({ answer, answeredBy: 'chat' });
-      expect(prompt(id).reference).toBe('Which layout?');
-    }
-    store.askQuestion(
-      'numeric-option',
-      'ask',
-      {
-        text: 'How many days?',
-        kind: 'choice',
-        options: ['7', '30', '90'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-      },
-      1
+    expect(await record(card.id, await reply('q1', 'Use cards'), 'Cards')).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^unrelated_message:/) },
+    });
+    expect(await record(card.id, messageId, 'Other')).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^invalid_answer:/) },
+    });
+    await invokeOperation(
+      ops(),
+      'neo.question.hold',
+      { questionId: card.id, held: true, requestId: crypto.randomUUID() },
+      human
     );
-    await send(crypto.randomUUID(), '30', { kind: 'question', id: 'numeric-option' });
-    expect(store.getQuestion('numeric-option')?.answer).toEqual(['30']);
-    store.askQuestion(
-      'numeric-ambiguous',
-      'ask',
-      {
-        text: 'How many days?',
-        kind: 'choice',
-        options: ['30', '1', '90'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-      },
-      1
-    );
-    await send(crypto.randomUUID(), '1', { kind: 'question', id: 'numeric-ambiguous' });
-    expect(store.getQuestion('numeric-ambiguous')?.answer).toEqual(['30']);
-    choice('many', true);
-    await send(crypto.randomUUID(), '1、3', { kind: 'question', id: 'many' });
-    expect(store.getQuestion('many')?.answer).toEqual([
-      '保留旧的列表布局，只调整间距',
-      'Use the compact table everywhere',
-    ]);
-    choice('both', true);
-    await send(crypto.randomUUID(), 'first and second', { kind: 'question', id: 'both' });
-    expect(store.getQuestion('both')?.answer).toEqual(['保留旧的列表布局，只调整间距', 'Cards']);
-    choice('glued', true);
-    await send(crypto.randomUUID(), '第二天出发', { kind: 'question', id: 'glued' });
-    expect(store.getQuestion('glued')).toMatchObject({ state: 'open', answer: null });
-    for (const [index, words] of ['A', 'no one', 'the one', 'a bit of both'].entries()) {
-      choice(`raw${index}`, false);
-      await send(crypto.randomUUID(), words, { kind: 'question', id: `raw${index}` });
-      expect(store.getQuestion(`raw${index}`)).toMatchObject({ state: 'open', answer: null });
-    }
-    for (const [index, words] of [
-      '4',
-      '第五个',
-      '1、3',
-      '7',
-      '0',
-      '七',
-      'seventh',
-      '第十个',
-      '100',
-    ].entries()) {
-      choice(`bad${index}`, false);
-      const id = crypto.randomUUID();
-      await send(id, words, { kind: 'question', id: `bad${index}` });
-      expect(store.getQuestion(`bad${index}`)).toMatchObject({ state: 'open', answer: null });
-      expect(prompt(id).words).toBe(words);
-    }
+    expect(await record(card.id, messageId, 'Cards')).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^question_held:/) },
+    });
+    expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+    expect(
+      await invokeOperation(
+        ops(),
+        'neo.question.answer',
+        { questionId: card.id, answer: 'Cards' },
+        human
+      )
+    ).toMatchObject({ value: { ok: true } });
   });
 
   const notices = () =>
@@ -594,15 +550,19 @@ describe('neo.message.send replyTo', () => {
     expect(notices()).toEqual([]);
   });
 
-  test.each([
-    ['2', ['Cards']],
-    ['Cards', 'Cards'],
-  ])('a chat reply %p answers a choice card', async (words, answer) => {
-    layoutCard('pick');
-    await send(crypto.randomUUID(), words, { kind: 'question', id: 'pick' });
-    expect(store.getQuestion('pick')).toMatchObject({ state: 'answered', answer });
-    expect(notices()).toEqual([]);
-  });
+  test.each(['2', 'Cards'])(
+    'intake leaves a choice open after %p until Neo records it',
+    async (words) => {
+      layoutCard('pick');
+      const messageId = await reply('pick', words);
+      expect(store.getQuestion('pick')).toMatchObject({ state: 'open', answer: null });
+      expect(await record('pick', messageId, 'Cards')).toMatchObject({
+        value: { ok: true, answer: ['Cards'], words },
+      });
+      expect(store.getQuestion('pick')).toMatchObject({ state: 'answered', answer: ['Cards'] });
+      expect(notices()).toEqual([]);
+    }
+  );
 
   test('an option number the card does not have leaves it open without a notice', async () => {
     layoutCard('invalid');
@@ -613,9 +573,16 @@ describe('neo.message.send replyTo', () => {
 
   test('a chat remark leaves a Resume/Remove card open', async () => {
     const todo = runningTodo();
-    const plan = planNeoHoldCard(todo, [], 'Should this step go on?');
-    if ('reason' in plan) throw new Error(plan.reason);
-    store.askQuestion('hold', 'ask', plan.value, 1);
+    store.askQuestion(
+      'hold',
+      'ask',
+      {
+        ...stepCardDraft([todo]),
+        text: 'Should this step go on?',
+        todoId: todo.id,
+      },
+      1
+    );
     await send(crypto.randomUUID(), remark, { kind: 'question', id: 'hold' });
     expect(store.getQuestion('hold')).toMatchObject({ state: 'open', answer: null });
     expect(notices()).toEqual([]);
@@ -631,9 +598,12 @@ describe('neo.message.send replyTo', () => {
       provider: 'codex',
       link: null,
     });
-    await send(crypto.randomUUID(), remark, { kind: 'question', id: 'relayed' });
+    const routed = await reply('relayed', remark);
+    expect(await record('relayed', routed)).toMatchObject({ value: { ok: true, answer: remark } });
     expect(store.getQuestion('relayed')).toMatchObject({ state: 'answered', answer: remark });
-    await send(crypto.randomUUID(), remark, { kind: 'question', id: 'q1' });
+    expect(await record('q1', await reply('q1', remark))).toMatchObject({
+      value: { ok: true, answer: remark },
+    });
     expect(store.getQuestion('q1')).toMatchObject({ state: 'answered', answer: remark });
     expect(notices()).toEqual([]);
   });
@@ -659,7 +629,7 @@ describe('neo.message.send replyTo', () => {
   });
 
   test('a reply about an ask a holder still owns goes to root Neo without recording an answer', async () => {
-    mailbox.db.prepare('UPDATE neo_asks SET session_id = ?').run(holder);
+    mailbox.db.prepare('UPDATE neo_matters SET session_id = ?').run(holder);
     const id = crypto.randomUUID();
     await send(id, '在做', { kind: 'question', id: 'q1' });
     const sent = prompt(id);

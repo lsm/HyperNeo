@@ -21,14 +21,18 @@ function fixture() {
 }
 
 describe('Copilot discovery boundary', () => {
-  test('lists SDK metadata with the same titles and recovered project folders', async () => {
+  const runtimes = [
+    ['protocol 3', '--production-version'],
+    ['protocol 4', '--protocol-four'],
+  ];
+  test.each(runtimes)('lists metadata and restores folders on %s', async (_protocol, flag) => {
     const { home, bin } = fixture();
     const updatedAt = new Date().toISOString();
     const sdk = fileURLToPath(new URL('../../../fixtures/copilot-sdk.ts', import.meta.url));
     const command = join(bin, 'copilot');
     writeFileSync(
       command,
-      `#!/usr/bin/env bun\nprocess.argv.push('--production-version'); await import(${JSON.stringify(sdk)});\n`,
+      `#!/usr/bin/env bun\nprocess.argv.push(${JSON.stringify(flag)}); await import(${JSON.stringify(sdk)});\n`,
       { mode: 0o700 }
     );
     writeFileSync(

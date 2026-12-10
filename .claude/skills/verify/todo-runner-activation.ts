@@ -30,7 +30,7 @@ const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges;
 const legacyRecompute=NeoAskTodoRepository.prototype.recompute,legacyClaim=NeoAskTodoRepository.prototype.claimStart;
 let record=false,mainSql=0,held=false;
 const tables:string[]=[],effects:{name:string;input?:Record<string,unknown>}[]=[];
-const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
+const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});
 const result:Record<string,unknown>={runtimeCallersMoved:true};
 const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 }),store,sessions,write:async(op,args)=>{
   record=true;
@@ -57,21 +57,21 @@ try {
   const root='neo:10000000-0000-4000-8000-000000009041';
   await app.db.createSession({id:root,title:'Synthetic runner activation',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
-  const ask=(id:string)=>store.openAsk({id,projectId:null,sessionId:root,originMessageId:null,title:'Ordered work',request:'Keep full work',createdAt:1});
+  const ask=(id:string)=>store.openMatter({id,projectId:null,sessionId:root,originMessageId:null,title:'Ordered work',request:'Keep full work',createdAt:1});
   ask('ask'); seed('state'); seed('claim');
   const text='Stored runner report 🦊\n'.repeat(20000).trim();
   prepare("UPDATE neo_todos SET state='doing',started_at=2,report=? WHERE id='state'").run(text);
   startCard('start','state');
   const checked=store.getTodo('state')!,before=await visible();
   db.prepare=((sql:string)=>{
-    if(record && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) {
+    if(record && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) {
       mainSql++;
       process.stderr.write(`${new Error(`Main SQL during guarded admission: ${sql}`).stack}\n`);
     }
     return prepare(sql);
   }) as typeof db.prepare;
   app.db.gateway.onChanges=changes=>{if(record) tables.push(...changes.map(change=>change.table)); replay(changes);};
-  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
+  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
   record=true;
   await assert.rejects(runner.recompute(checked,{},10,{state:'done',evidence:'Complete'}),/synthetic rollback/);
   record=false; assert.equal(tables.length,0); assert.deepEqual(await visible(),before); assert.deepEqual(effects,[]);
@@ -106,7 +106,7 @@ try {
   assert.deepEqual(effects.slice(prior),[{name:'changed'}]);
   await runner.recompute(store.getTodo('stable')!); assert.equal(effects.length,prior+1);
   result.pruneOnlyChange=true; result.quietNoops=true;
-  store.settleAsk(store.getAsk('quiet')!,'done','Settled',6);
+  store.settleMatter(store.getMatter('quiet')!,'done','Settled',6);
   const settled=await visible('quiet'),noop=await runner.start('stable');
   assert(noop.ok && noop.records?.some(line=>line.startsWith('ask_settled:')));
   assert.deepEqual(await visible('quiet'),settled); assert.equal(effects.length,prior+1);

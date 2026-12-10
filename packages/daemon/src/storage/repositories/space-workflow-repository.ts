@@ -1,3 +1,4 @@
+import { canonicalThinkingFields, storedThinking } from '../../lib/thinking-level-write.ts';
 import { buildWorkflowOptionsPatch } from './workflow-options-patch.ts';
 import { buildWorkflowNodeConfig, type WorkflowNodeConfig } from './workflow-node-config.ts';
 import { buildWorkflowNodeView } from './workflow-node-view.ts';
@@ -20,6 +21,7 @@ import {
   computeDefinitionVersion,
   stableVersionTimestamp,
   verifyDefinitionVersion,
+  workflowWithCanonicalThinking,
 } from '../../lib/workflows/definition-version.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
@@ -134,6 +136,12 @@ function rowToWorkflow(row: WorkflowRow, nodes: WorkflowNode[]): SpaceWorkflow {
   return wf;
 }
 
+function admitNodeThinking(node: WorkflowNodeInput): WorkflowNodeInput {
+  return node.agents
+    ? { ...node, agents: node.agents.map((agent) => canonicalThinkingFields(agent)) }
+    : node;
+}
+
 export class SpaceWorkflowRepository {
   private readonly definitionVersions: SpaceWorkflowDefinitionVersionRepository;
 
@@ -152,7 +160,7 @@ export class SpaceWorkflowRepository {
     const resolvedNodes: Array<{ id: string; input: WorkflowNodeInput }> = nodeInputs.map(
       (input) => ({
         id: input.id ?? generateUUID(),
-        input,
+        input: admitNodeThinking(input),
       })
     );
 
@@ -341,6 +349,7 @@ export class SpaceWorkflowRepository {
     fields.push(...options.fields);
     values.push(...options.values);
 
+    const nodes = params.nodes?.map(admitNodeThinking);
     const hasNodeReplacement = params.nodes !== undefined;
 
     if (fields.length > 0 || hasNodeReplacement) {
@@ -354,8 +363,7 @@ export class SpaceWorkflowRepository {
     }
 
     if (hasNodeReplacement) {
-      const nodes = params.nodes ?? [];
-      this.updateWorkflowNodesInPlace(id, nodes as WorkflowNodeInput[], now);
+      this.updateWorkflowNodesInPlace(id, nodes ?? [], now);
     }
 
     const updated = this.getWorkflow(id)!;
@@ -371,7 +379,7 @@ export class SpaceWorkflowRepository {
 
     for (const node of nodes) {
       const cfg: NodeConfigJson = {
-        agents: node.agents,
+        agents: node.agents.map((agent) => canonicalThinkingFields(agent, storedThinking)),
         ...(node.postApproval ? { postApproval: node.postApproval } : {}),
         ...(node.transitions && node.transitions.length > 0
           ? { transitions: node.transitions }
@@ -393,7 +401,9 @@ export class SpaceWorkflowRepository {
 
   private recordDefinitionVersion(workflow: SpaceWorkflow, source: DefinitionVersionSource): void {
     try {
-      const { versionHash, payload } = computeDefinitionVersion(workflow);
+      const { versionHash, payload } = computeDefinitionVersion(
+        workflowWithCanonicalThinking(workflow)
+      );
       this.definitionVersions.appendVersion({
         workflowId: workflow.id,
         spaceId: workflow.spaceId,
@@ -416,8 +426,15 @@ export class SpaceWorkflowRepository {
       try {
         const workflow = this.getWorkflow(id);
         if (!workflow) continue;
-        const { versionHash } = computeDefinitionVersion(workflow);
-        if (this.definitionVersions.getVersion(id, versionHash)) continue;
+        const existing = computeDefinitionVersion(workflow).versionHash;
+        const canonical = computeDefinitionVersion(
+          workflowWithCanonicalThinking(workflow)
+        ).versionHash;
+        if (
+          this.definitionVersions.getVersion(id, existing) ||
+          this.definitionVersions.getVersion(id, canonical)
+        )
+          continue;
         this.recordDefinitionVersion(workflow, 'backfill');
         count += 1;
       } catch (err) {

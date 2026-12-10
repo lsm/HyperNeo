@@ -68,7 +68,7 @@ beforeEach(async () => {
   );
   service.deliverForward = async () => {};
   service.repo.reserveBinding({ sessionId, kind: 'neo', projectId: null });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'work',
     projectId: null,
     sessionId,

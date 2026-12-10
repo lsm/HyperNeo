@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from './todo-work.ts';
 import type { NeoWorkerNameSource } from '../../../src/lib/neo/worker-name.ts';
 import { createCodingPackTables } from '../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -8,7 +9,7 @@ import type { OperationOutcome } from '../../../src/lib/operations/invoke.ts';
 import { recordedWorkInvoke } from './recorded-work-invoke.ts';
 import { createNeoTodoRunner } from '../../../src/lib/neo/todo-runner.ts';
 import { createNeoTodoOperations } from '../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../src/lib/neo/matter-record-operations.ts';
 import { gatewayFor } from '../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -80,7 +81,7 @@ export function packWorkerStartFixture(
   const controls = { ...runner, resolveTarget: async (ref: WorkRef) => ({ value: ref }) };
   const operations = [
     ...createNeoTodoOperations(store, sessions, controls, packs, () => null),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -95,7 +96,7 @@ export function packWorkerStartFixture(
   ];
   const invoke = async (name: string, input: unknown) => {
     const op = operations.find((item) => item.name === name)!;
-    return (await op.execute(op.inputSchema.parse(input), {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), {
       source: 'mcp',
       role: 'neo',
       sessionId: 'fixture-neo',
@@ -115,7 +116,7 @@ export function packWorkerStartFixture(
     after: [],
   });
   const open = () =>
-    invoke('neo.ask.propose', {
+    invoke('neo.matter.propose', {
       title: 'Synthetic matter',
       request: 'Track tasks',
       sourcePlan: null,

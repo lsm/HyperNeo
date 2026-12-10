@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -90,7 +91,7 @@ const rpc = (name: string, input: unknown) => new Promise<any>((done, fail) => {
     clearTimeout(timer);
     result.error ? fail(new Error(JSON.stringify(result.error))) : done(result.data);
   };
-  ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+  ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input: withTodoOperationWork(name, input) }, timestamp: new Date().toISOString(), version: '1.0.0' }));
 });
 const refresh = async () => {
   const job = app!.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
@@ -109,7 +110,7 @@ const put = (worker: string, id: string, type: string, text: string, consumed: n
   app!.db.getDatabase().prepare("INSERT INTO sdk_messages(id,session_id,sdk_uuid,message_type,sdk_message,timestamp,send_status,consumed_seq,is_terminal) VALUES (?,?,?,?,?,?,'consumed',?,?)").run(id, worker, uuid(id), type, JSON.stringify(body), new Date(at + consumed).toISOString(), consumed, type === 'result' ? 1 : 0);
 };
 const seed = async (id: string, packed: boolean, receipt: boolean) => {
-  store.openAsk({ id, title: id, sourcePlan: null, request: 'Synthetic explicit worker result', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
+  store.openMatter({ id, title: id, sourcePlan: null, request: 'Synthetic explicit worker result', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
   const todo = store.addTodo(id, id, { title: id, doneWhen: packed ? 'Synthetic PR merged' : 'Human confirms result', check: packed ? { pack: 'coding', kind: 'pr_merged', params: { urls: [pr] } } : null, instruction: `Perform ${id}`, named: null }, at - 100);
   await seedSession(id);
   const ref = { adapter: 'hyperneo', id };
@@ -147,7 +148,7 @@ try {
     console.log('REPRODUCED: an opening-matched result without a dispatch receipt replaces the stored todo report.');
   } else {
     assert.equal(store.getTodo('legacy')?.report, prior);
-    store.openAsk({ id: 'silent', title: 'Silent worker', sourcePlan: null, request: 'Observe an empty worker turn', sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now() });
+    store.openMatter({ id: 'silent', title: 'Silent worker', sourcePlan: null, request: 'Observe an empty worker turn', sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now() });
     evidence.silentStart = await rpc('neo.todo.add', { plan: false, after: [], askId: 'silent', title: 'Silent worker', doneWhen: 'Synthetic PR merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [pr] } }, instruction: 'Finish an empty synthetic turn', target: { verb: 'send', ref: { adapter: 'codex-desktop', id: 'silent' } } });
     const silentTodo = (evidence.silentStart as any).todo;
     assert(silentTodo?.id);

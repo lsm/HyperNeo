@@ -15,7 +15,8 @@ describe('Runtime runner commits before external effects', () => {
   let gateway: DbGateway;
   let effects: string[];
   let beforeWrite: () => void | Promise<void>;
-  let afterWrite: () => void | Promise<void>;
+  let afterWrite: (method?: string) => void | Promise<void>;
+  let recoveryClaim: number | null;
   let runner: ReturnType<typeof createNeoTodoRunner>;
   beforeEach(() => {
     db = new Database(':memory:');
@@ -26,12 +27,13 @@ describe('Runtime runner commits before external effects', () => {
     sessions = new NeoTodoSessionRepository(db);
     gateway = new DbGateway(':memory:', db);
     effects = [];
+    recoveryClaim = null;
     beforeWrite = () => {};
     afterWrite = () => {};
     const write: RunDbOp = async (op, args) => {
       await beforeWrite();
       const result = await gateway.run(op, args);
-      await afterWrite();
+      await afterWrite((args as { method?: string }).method);
       return result;
     };
     runner = createNeoTodoRunner({
@@ -48,6 +50,23 @@ describe('Runtime runner commits before external effects', () => {
         effects.push('tell');
       },
       invoke: async (_caller, name) => {
+        if (name === 'work.status' && recoveryClaim !== null)
+          return {
+            kind: 'completed',
+            value: {
+              ok: true,
+              value: {
+                status: 'running',
+                lastActivityAt: recoveryClaim + 1,
+                recentInputs: [
+                  {
+                    at: recoveryClaim + 1,
+                    text: `Todo dispatch: first/${recoveryClaim}\nContinue`,
+                  },
+                ],
+              },
+            },
+          };
         if (name === 'work.status' && store.getTodo('first')?.state === 'todo')
           return {
             kind: 'completed',
@@ -64,7 +83,7 @@ describe('Runtime runner commits before external effects', () => {
         };
       },
     });
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -118,7 +137,7 @@ describe('Runtime runner commits before external effects', () => {
   };
   const snapshot = () => ({
     todo: store.getTodo('first'),
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     cards: store.listQuestions('ask'),
   });
 
@@ -128,7 +147,7 @@ describe('Runtime runner commits before external effects', () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(
       runner.recompute(store.getTodo('first')!, {}, 10, { state: 'done', evidence: 'Complete' })
@@ -141,7 +160,7 @@ describe('Runtime runner commits before external effects', () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(runner.start('first')).rejects.toThrow('synthetic rollback');
     expect(snapshot()).toEqual(before);
@@ -200,12 +219,18 @@ describe('Runtime runner commits before external effects', () => {
     }
   });
 
-  test('a refused recovery commit preserves the interruption flag and cards without notices', async () => {
-    store.updateTodo(store.getTodo('first')!, { state: 'doing', report: 'Keep full work' }, 2);
+  const seedInterruptedSend = (report: string) => {
+    recoveryClaim = Date.now();
+    const todo = store.updateTodo(store.getTodo('first')!, { report }, recoveryClaim);
+    store.claimStart(todo, recoveryClaim);
+  };
+
+  test('a refused recovery commit preserves the work card without binding a worker', async () => {
+    seedInterruptedSend('Keep full work');
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic recovery rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic recovery rollback'); END"
     );
     const warnings: string[] = [];
     await runner.refresh((_message, error) => {
@@ -213,45 +238,43 @@ describe('Runtime runner commits before external effects', () => {
     });
     expect(warnings.some((warning) => warning.includes('synthetic recovery rollback'))).toBe(true);
     expect(snapshot()).toEqual(before);
-    expect(sessions.readStartInterrupted('first')).toBe(false);
+    expect(sessions.readRef('first')).toBeNull();
     expect(effects).toEqual([]);
   });
 
-  test('a recovered interrupted start is committed once and left for the sweep to tell', async () => {
-    store.updateTodo(store.getTodo('first')!, { state: 'doing', report: 'Full prior report' }, 2);
-    let committed!: () => void;
-    let release!: () => void;
-    const reached = new Promise<void>((resolve) => {
-      committed = resolve;
-    });
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    afterWrite = async () => {
-      committed();
-      await gate;
+  test('a recovered input binds the worker once before announcing the change', async () => {
+    seedInterruptedSend('Full prior report');
+    const reached = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let recoveryWrites = 0;
+    afterWrite = async (method) => {
+      if (method !== 'recover') return;
+      recoveryWrites++;
+      reached.resolve();
+      await gate.promise;
     };
-    const pending = runner.refresh((_message, error) => {
-      throw error;
-    });
-    await reached;
+    const refresh = () =>
+      runner.refresh((_message, error) => {
+        throw error;
+      });
+    const pending = refresh();
+    await Promise.race([reached.promise, pending]);
     try {
+      expect(recoveryWrites).toBe(1);
       expect(store.getTodo('first')).toMatchObject({
-        state: 'blocked',
+        state: 'doing',
         report: 'Full prior report',
       });
-      expect(sessions.readStartInterrupted('first')).toBe(true);
+      expect(sessions.readRef('first')).toEqual({ adapter: 'hyperneo', id: 'worker' });
       expect(effects).toEqual([]);
     } finally {
-      release();
+      gate.resolve();
       await pending;
     }
-    expect(effects).toEqual(['changed']);
-    afterWrite = () => {};
-    await runner.refresh((_message, error) => {
-      throw error;
-    });
-    expect(effects).toEqual(['changed']);
+    expect(effects[0]).toBe('changed');
+    await refresh();
+    expect(recoveryWrites).toBe(1);
+    expect(effects.every((effect) => effect === 'changed')).toBe(true);
   });
 
   test('a completion queued behind a changed check cannot advance the todo', async () => {
@@ -283,7 +306,7 @@ describe('Runtime runner commits before external effects', () => {
   });
 
   test('a settled ask returns a successful no-op receipt without dispatch or notice', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Settled', 2);
+    store.settleMatter(store.getMatter('ask')!, 'done', 'Settled', 2);
     const before = snapshot();
     expect(await runner.start('first')).toEqual({
       ok: true,

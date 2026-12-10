@@ -24,7 +24,7 @@ function setup(result: NeoTodoCheckResult = merged, judgement?: NeoTodoJudgement
   createTables(db);
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -136,7 +136,9 @@ describe('a todo check revalidates the one todo it checked', () => {
   test('a todo whose ask closes while its check runs is not finished', async () => {
     const { db, store, runner, add, whileChecking } = setup();
     const todo = add();
-    whileChecking(() => db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'ask'").run());
+    whileChecking(() =>
+      db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'ask'").run()
+    );
     await runner.refresh(() => {});
     expect(store.getTodo(todo.id)).toMatchObject({ state: 'doing', evidence: null });
   });

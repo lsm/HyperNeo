@@ -136,6 +136,11 @@ describe('servicePlist', () => {
     expect(plist).toContain('<key>KeepAlive</key>\n  <true/>');
     expect(plist).toContain('/Users/owner/.hyperneo/logs/service.err.log');
   });
+
+  test('asks macOS not to limit the daemon like a background job', () => {
+    const plist = servicePlist({ program: ['bun'], env: {}, home: '/h', workingDirectory: '/src' });
+    expect(plist).toContain('<key>ProcessType</key>\n  <string>Interactive</string>');
+  });
 });
 
 describe('runService', () => {

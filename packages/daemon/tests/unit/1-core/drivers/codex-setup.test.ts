@@ -14,6 +14,7 @@ async function fixture(
   run: (fixture: {
     setup: ReturnType<typeof createCodexSetup>;
     read: () => GlobalSettings['codexAppServerBridge'];
+    write: (next: GlobalSettings['codexAppServerBridge']) => void;
     environment: () => string | null;
     tokenFile: string;
     effects: string[];
@@ -87,6 +88,9 @@ async function fixture(
     await run({
       setup,
       read: () => state,
+      write: (next) => {
+        state = next;
+      },
       environment: () => value,
       tokenFile: join(data, 'codex-app-server-bridge', 'token'),
       effects,
@@ -245,6 +249,73 @@ test('login opens the bridge even when the Codex app-server cannot start', async
     await setup.manual({ noRemoteControl: true });
     effects.length = 0;
     failStart(true);
+    await setup.login();
+    expect(effects).toEqual(['environment', 'bridge', 'start']);
+  });
+});
+
+test.each(['Set up Codex', 'Keep current setup'] as const)(
+  'an interrupted chat approval stays inactive until the new card: %s',
+  async (choice) => {
+    await fixture('ws://distinct.example/', async ({ setup, read, write, effects }) => {
+      await setup.manual({ noRemoteControl: true });
+      write({ ...read()!, decision: 'approved', questionId: 'legacy' });
+      let fresh = '';
+      let answer: boolean | undefined;
+      setup.bindQuestion({
+        async open(id) {
+          fresh = id;
+        },
+        answer: (id) => (id === 'legacy' ? null : answer),
+        retire() {},
+      });
+      effects.length = 0;
+      await setup.login();
+      expect(await setup.recover()).toBe(false);
+      setup.check();
+      await vi.waitFor(() => expect(fresh).not.toBe(''));
+      expect(read()).toMatchObject({
+        enabled: true,
+        decision: 'asked',
+        unconfirmed: true,
+        questionId: fresh,
+      });
+      expect(fresh).not.toBe('legacy');
+      await setup.login();
+      expect(await setup.recover()).toBe(false);
+      expect(effects).toEqual([]);
+      answer = choice === 'Set up Codex';
+      setup.check();
+      if (answer) {
+        await vi.waitFor(() => expect(effects).toContain('restart'));
+        expect(read()).toMatchObject({ enabled: true });
+        expect(read()?.decision).toBeUndefined();
+        expect(read()?.unconfirmed).toBeUndefined();
+      } else {
+        await vi.waitFor(() =>
+          expect(read()).toMatchObject({ enabled: false, decision: 'declined' })
+        );
+        await setup.login();
+        expect(await setup.recover()).toBe(false);
+        expect(effects).toEqual([]);
+        await setup.manual({ noRemoteControl: true });
+        expect(read()).toMatchObject({ enabled: true });
+        expect(read()?.unconfirmed).toBeUndefined();
+        expect(effects).toContain('restart');
+      }
+    });
+  }
+);
+
+test('declining a completed setup re-asked after drift preserves login recovery', async () => {
+  await fixture('ws://distinct.example/', async ({ setup, read, write, effects }) => {
+    await setup.manual({ noRemoteControl: true });
+    write({ ...read()!, decision: 'asked', questionId: 'drift' });
+    setup.bindQuestion({ async open() {}, answer: () => false, retire() {} });
+    effects.length = 0;
+    setup.check();
+    await vi.waitFor(() => expect(read()).toMatchObject({ enabled: true, decision: 'declined' }));
+    expect(effects).toEqual([]);
     await setup.login();
     expect(effects).toEqual(['environment', 'bridge', 'start']);
   });

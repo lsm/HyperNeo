@@ -30,6 +30,51 @@ describe('hyperneo send, question and build', () => {
       planSessionCommand(['send', 'neo:root', 'PR merged', '--kind', 'done'], 'worker')
     ).toHaveProperty('reason');
   });
+  test('send --check submits a verdict and named steps with the report text', () => {
+    expect(
+      planSessionCommand(
+        ['send', 'neo:root', '--check', 'pass', '--steps', 'a,b', 'Checked.'],
+        'worker'
+      )
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: {
+          to: 'neo:root',
+          text: 'Checked.',
+          check: { verdict: 'pass', stepIds: ['a', 'b'] },
+        },
+      },
+    });
+    for (const args of [
+      ['--check', 'unknown', '--steps', 'a', 'Checked.'],
+      ['--check', 'fail', '--steps', 'a,', 'Checked.'],
+      ['--check', 'fail', '--steps', 'a'],
+      ['Checked.', '--steps', 'a'],
+      ['--kind', 'done', '--check', 'pass', '--steps', 'a', 'Checked.'],
+      ['--check', 'pass', '--steps', 'a', '--kind', 'done', 'Checked.'],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
+  test('send --breakdown submits a done report with structured steps', () => {
+    const steps = [{ title: 'Build', instruction: 'Update the reader', after: [] }];
+    const json = JSON.stringify(steps);
+    expect(
+      planSessionCommand(['send', 'neo:root', '--breakdown', json, 'Drafted.'], 'worker')
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'Drafted.', kind: 'done', steps },
+      },
+    });
+    for (const args of [
+      ['--breakdown', 'invalid JSON', 'Drafted.'],
+      ['--breakdown', '[]', 'Drafted.'],
+      ['--breakdown', json],
+      ['--kind', 'done', '--breakdown', json, 'Drafted.'],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
   test('a misplaced --from flag fails instead of silently becoming report text', () => {
     for (const args of [
       ['send', 'neo:root', '--kind', 'done', '--from', 'copilot-cli:w1', 'shipped'],
@@ -80,6 +125,12 @@ describe('hyperneo send, question and build', () => {
       await runSessionCommand(['send', 'neo-root', 'hi'], { HYPERNEO_SESSION_DOOR: '/nowhere' })
     ).toBe(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('hyperneo send: no sender'));
+    expect(
+      await runSessionCommand(['wake', 'in', '2', 'x'], { HYPERNEO_SESSION_DOOR: '/nowhere' })
+    ).toBe(1);
+    expect(error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^hyperneo wake: no sender\. Run it inside/)
+    );
     error.mockRestore();
   });
 
@@ -95,6 +146,17 @@ describe('hyperneo send, question and build', () => {
       value: { name: 'system.restart.reserve', input: {} },
     });
     expect(planSessionCommand(['reserve-restart', 'force'], 'cli')).toHaveProperty('reason');
+  });
+
+  test('open accepts only the optional print flag', () => {
+    for (const args of [[], ['--print']]) {
+      expect(planSessionCommand(['open', ...args], 'cli')).toEqual({
+        value: { name: 'device.setup.link', input: {} },
+      });
+    }
+    for (const args of [['--remote'], ['--print', '--print']]) {
+      expect(planSessionCommand(['open', ...args], 'cli')).toHaveProperty('reason');
+    }
   });
   test('codex-setup uses the local operation and accepts exactly one optional flag', () => {
     for (const [flags, undo, noRemoteControl] of [
@@ -267,5 +329,42 @@ describe('hyperneo usage', () => {
     for (const days of ['Infinity', '1e9', '0', '-1', 'abc'])
       expect(planSessionCommand(['usage', '--days', days], 'cli', now)).toHaveProperty('reason');
     expect(planSessionCommand(['usage', '--verbose'], 'cli', now)).toHaveProperty('reason');
+  });
+});
+
+describe('hyperneo wake', () => {
+  const now = Date.parse('2026-12-08T12:00:00.000Z');
+  const sender = 'codex-desktop:thread-1';
+  test('in books a one-time wake and every a repeating one, in minutes', () => {
+    expect(planSessionCommand(['wake', 'in', '2', 'Check', 'the', 'PR.'], sender, now)).toEqual({
+      value: {
+        name: 'schedule.self.create',
+        input: { cadence: { kind: 'once', at: now + 120_000 }, note: 'Check the PR.' },
+      },
+    });
+    expect(planSessionCommand(['wake', 'every', '5', 'Check.'], sender, now)).toEqual({
+      value: {
+        name: 'schedule.self.create',
+        input: { cadence: { kind: 'every', everyMs: 300_000 }, note: 'Check.' },
+      },
+    });
+  });
+  test('list and delete reach the self-wake operations', () => {
+    expect(planSessionCommand(['wake', 'list'], sender, now)).toEqual({
+      value: { name: 'schedule.self.list', input: {} },
+    });
+    expect(planSessionCommand(['wake', 'delete', 's-1'], sender, now)).toEqual({
+      value: { name: 'schedule.self.delete', input: { scheduleId: 's-1' } },
+    });
+  });
+  test('zero minutes, a missing note or an unknown mode is refused', () => {
+    for (const args of [
+      ['wake', 'in', '0', 'x'],
+      ['wake', 'in', '2'],
+      ['wake', 'in', '1.5', 'x'],
+      ['wake', 'at', '2', 'x'],
+      ['wake'],
+    ])
+      expect(planSessionCommand(args, sender, now)).toHaveProperty('reason');
   });
 });

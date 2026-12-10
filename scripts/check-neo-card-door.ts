@@ -6,7 +6,7 @@ import { Glob } from 'bun';
 const SOURCE_ROOT = 'packages/daemon/src';
 const ALLOWED = new Set([
   `${SOURCE_ROOT}/lib/neo/human-card.ts`,
-  `${SOURCE_ROOT}/storage/repositories/neo-ask-todo-repository.ts`,
+  `${SOURCE_ROOT}/storage/repositories/neo-matter-repository.ts`,
 ]);
 const WRITE = /\.(askQuestion|replaceQuestion)\(/;
 

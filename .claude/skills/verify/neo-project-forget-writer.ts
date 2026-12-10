@@ -51,12 +51,12 @@ try {
   }
   const prepare = db.prepare.bind(db);
   prepare("UPDATE neo_pack_preferences SET value_json=? WHERE pack='coding' AND key='watchedRepos'").run(JSON.stringify(['chosen/repo', 'kept/repo']));
-  prepare(`INSERT INTO neo_asks(id,session_id,project_id,title,request,status,created_at,updated_at)
+  prepare(`INSERT INTO neo_matters(id,session_id,project_id,title,request,status,created_at,updated_at)
     VALUES ('settled','neo:synthetic','forgotten','Retained ask','Retained request','done',1,1)`).run();
   const watches = () => JSON.parse((prepare("SELECT value_json FROM neo_pack_preferences WHERE pack='coding' AND key='watchedRepos'").get() as { value_json: string }).value_json);
   assert.deepEqual(watches(), ['chosen/repo', 'kept/repo']);
   db.prepare = ((sql: string) => {
-    if (/SELECT DISTINCT lower|SELECT 1 FROM neo_concerns WHERE id|SELECT 1 WHERE EXISTS|DELETE FROM neo_(?:concerns|project_workspaces)|UPDATE neo_asks SET project_id = NULL|neo_pack_preferences|SELECT canonical FROM pack_coding_repo_aliases/i.test(sql)) mainSql.push(sql);
+    if (/SELECT DISTINCT lower|SELECT 1 FROM neo_concerns WHERE id|SELECT 1 WHERE EXISTS|DELETE FROM neo_(?:concerns|project_workspaces)|UPDATE neo_matters SET project_id = NULL|neo_pack_preferences|SELECT canonical FROM pack_coding_repo_aliases/i.test(sql)) mainSql.push(sql);
     return prepare(sql);
   }) as typeof db.prepare;
   const send = app.db.gateway.run.bind(app.db.gateway);
@@ -71,7 +71,7 @@ try {
   assert(JSON.stringify(report.failed).includes('synthetic_unwatch_failure'));
   assert(prepare("SELECT id FROM neo_concerns WHERE id='forgotten'").get());
   assert(prepare("SELECT alias FROM neo_project_workspaces WHERE project_id='forgotten'").get());
-  assert.equal((prepare("SELECT project_id FROM neo_asks WHERE id='settled'").get() as { project_id: string }).project_id, 'forgotten');
+  assert.equal((prepare("SELECT project_id FROM neo_matters WHERE id='settled'").get() as { project_id: string }).project_id, 'forgotten');
   assert.deepEqual(watches(), ['chosen/repo', 'kept/repo']);
   prepare('DROP TRIGGER reject_unwatch').run();
   const start = performance.now();
@@ -81,7 +81,7 @@ try {
   assert(responses.some(result => (result as { reason: string }).reason === 'project_missing'));
   assert.equal(prepare("SELECT id FROM neo_concerns WHERE id='forgotten'").get(), null);
   assert.deepEqual(watches(), ['kept/repo']);
-  const settled = prepare("SELECT project_id,request FROM neo_asks WHERE id='settled'").get() as { project_id: string | null; request: string };
+  const settled = prepare("SELECT project_id,request FROM neo_matters WHERE id='settled'").get() as { project_id: string | null; request: string };
   assert.equal(settled.project_id, null);
   assert.equal(settled.request, 'Retained request');
   report.responses = responses;

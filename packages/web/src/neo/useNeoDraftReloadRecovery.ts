@@ -5,9 +5,10 @@ import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { connectionState } from '../lib/state.ts';
+import { neoDraftRecoveryStep } from './neo-draft-recovery-step.ts';
 import {
-  type NeoDraftReloadEntry,
   type createNeoDraftReloadBuffer,
+  type NeoDraftReloadEntry,
   neoDraftRecoveryInput,
 } from './neo-draft-reload-buffer.ts';
 
@@ -84,26 +85,36 @@ export function useNeoDraftReloadRecovery(
     generation.current = { key, ticket: generation.current.ticket + 1 };
   const ticket = generation.current.ticket;
   const [settled, setSettled] = useState(() => (sessionId && buffer.read(sessionId) ? -1 : ticket));
+  const settledForTicket = settled === ticket;
 
-  const pendingId = sessionId && settled !== ticket ? buffer.read(sessionId)?.id : null;
+  const pendingId = sessionId && !settledForTicket ? buffer.read(sessionId)?.id : null;
   const origin = useRef({ ticket, id: pendingId });
   if (origin.current.ticket !== ticket) origin.current = { ticket, id: pendingId };
 
   useLayoutEffect(() => {
-    if (settled === ticket) return;
-    const entry = sessionId ? buffer.read(sessionId) : null;
-    const transferred = sessionId ? flights.current.get(sessionId)?.handoff : null;
-    if (transferred && (!entry || transferred.id === entry.id)) {
-      if (transferred.done) setSettled(ticket);
-      else if (connected) void handoff().catch(() => {});
-      return;
-    }
-    if (!entry) {
-      setSettled(ticket);
-      return;
+    const entry = sessionId && !settledForTicket ? buffer.read(sessionId) : null;
+    const { step } = neoDraftRecoveryStep({
+      sessionId,
+      settled: settledForTicket,
+      connected,
+      entryId: entry?.id,
+      handoff: sessionId ? flights.current.get(sessionId)?.handoff : null,
+    });
+    switch (step) {
+      case 'none':
+      case 'wait':
+        return;
+      case 'settle':
+        setSettled(ticket);
+        return;
+      case 'handoff':
+        void handoff().catch(() => {});
+        return;
+      case 'recover':
+        break;
     }
     const hub = connectionManager.getHubIfConnected();
-    if (!sessionId || !connected || !hub) return;
+    if (!sessionId || !entry || !hub) return;
     let active = true;
     if (captures.current.get(sessionId)?.id !== entry.id)
       captures.current.set(sessionId, { id: entry.id, version: versionRef.current() });
@@ -159,12 +170,13 @@ export function useNeoDraftReloadRecovery(
       active = false;
     };
   }, [sessionId, connected, ticket, pendingId]);
-  const entry = sessionId ? buffer.read(sessionId) : null;
-  const transferred = sessionId ? flights.current.get(sessionId)?.handoff : null;
-  const ready =
-    transferred && (!entry || entry.id === transferred.id)
-      ? transferred.done
-      : !sessionId || !entry || settled === ticket;
+  const { ready } = neoDraftRecoveryStep({
+    sessionId,
+    settled: settledForTicket,
+    connected,
+    entryId: sessionId ? buffer.read(sessionId)?.id : undefined,
+    handoff: activeHandoff,
+  });
   function handoff(): Promise<void> {
     if (!sessionId || ready) return Promise.resolve();
     const scope = sessionId;

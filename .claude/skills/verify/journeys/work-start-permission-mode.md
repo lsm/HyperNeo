@@ -31,7 +31,7 @@ non-zero on any failure:
 - HyperNeo refuses `auto` as `unsupported` with `notSent: true`.
 - The Copilot start reports `permissionMode: bypassPermissions`, and the runtime gets
   `session.permissions.setMode` with `allow-all` before the first `session.send`.
-- Copilot refuses `auto`, and `default` on Copilot Desktop, as `unsupported` with `notSent: true`.
+- Copilot refuses `auto`, and `default` on disconnected Copilot Desktop, as `unsupported` with `notSent: true`. The `control-manual` run in [Copilot Desktop and CLI](copilot-desktop-and-cli.md) covers `default` with a connected App 1.5 peer.
 
 Evidence is in `$RUN/evidence/`: one reply file per start, `hyperneo-session.json` and
 `launch-args.jsonl`. The Desktop start may end `not_delivered`: the fixture stops after

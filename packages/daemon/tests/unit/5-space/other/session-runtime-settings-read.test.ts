@@ -161,7 +161,7 @@ describe('session.runtimeSettings.read', () => {
     h.sessions.set('haiku', withProvider('haiku', 'anthropic'));
     expect(settingsOf(await read(h, 'copilot')).thinkingOptions).toEqual(THINKING_OPTIONS);
     expect(settingsOf(await read(h, 'haiku')).thinkingOptions).toEqual(
-      expect.arrayContaining([expect.objectContaining({ value: 'think32k' })])
+      expect.arrayContaining([expect.objectContaining({ value: 'xhigh' })])
     );
   });
 

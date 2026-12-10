@@ -220,9 +220,9 @@ describe('owned Copilot lifecycle', () => {
     expect(spawnSync('git', ['-C', folder, 'clean', '-fd']).status).toBe(0);
     expect(await adapter.archive!(result.value.ref, () => null)).toMatchObject({
       ok: true,
-      value: { archived: false, worktree: { directory: folder, removed: true } },
+      value: { archived: false, worktree: { directory: folder, removed: false } },
     });
-    expect(existsSync(folder)).toBe(false);
+    expect(existsSync(folder)).toBe(true);
   });
 
   test.each([
@@ -326,7 +326,7 @@ describe('owned Copilot lifecycle', () => {
       createTables(db);
       const store = new NeoAskTodoRepository(db);
       const sessions = new NeoTodoSessionRepository(db);
-      store.openAsk({
+      store.openMatter({
         id: 'copilot-matter',
         sessionId: 'neo',
         title: 'Summary matter',
@@ -838,16 +838,20 @@ describe('owned Copilot lifecycle', () => {
     expect(work.link).toBeUndefined();
     expect(work.watchHint).toContain('work.status');
     const calls = readFileSync(join(fixture.run, 'calls.jsonl'), 'utf8');
-    expect(calls).toContain('"availableTools":["bash"]');
+    expect(calls).toContain('"availableTools":["bash","ask_user"]');
     expect(calls).toContain('"mode":"enqueue"');
   });
 
-  test('permission denial stays needs_you with incomplete evidence', async () => {
+  test('pending permission shows a question and incomplete input evidence', async () => {
     const fixture = setup();
     const work = await start(fixture, 'permission');
     expect(await fixture.adapter.status!(work.ref, undefined, work.receipt)).toMatchObject({
       ok: true,
-      value: { status: 'needs_you', inputEvidence: { replyAvailability: 'incomplete' } },
+      value: {
+        status: 'needs_you',
+        turnQuestion: { id: 'permission:permission-1', actions: ['Approve once', 'Deny'] },
+        inputEvidence: { replyAvailability: 'incomplete' },
+      },
     });
   });
 
@@ -991,7 +995,7 @@ describe('owned Copilot lifecycle', () => {
     expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).not.toContain('session.send');
   });
 
-  test('starts a chosen permission mode on the CLI, never on Copilot Desktop', async () => {
+  test('routes a chosen permission mode to Desktop only when explicitly selected', async () => {
     const f = setup();
     let desktopStarts = 0;
     const adapter = createCopilotAdapter(f.discovery, {
@@ -999,8 +1003,9 @@ describe('owned Copilot lifecycle', () => {
       desktop: {
         ...f.discovery,
         capabilities: ['find', 'start'],
-        start: async () => {
+        start: async (request) => {
           desktopStarts++;
+          expect(request.permissionMode).toBe('default');
           return { ok: false, reason: 'unreachable', detail: 'unused' };
         },
       },
@@ -1012,11 +1017,11 @@ describe('owned Copilot lifecycle', () => {
         { ...f.request, permissionMode: 'default', copilotClient: 'desktop' },
         context
       )
-    ).toMatchObject({ ok: false, reason: 'unsupported', notSent: true });
+    ).toMatchObject({ ok: false, reason: 'unreachable' });
     expect(
       await adapter.start!({ ...f.request, permissionMode: 'default' }, context)
     ).toMatchObject({ ok: true, value: { copilotClient: 'cli', permissionMode: 'default' } });
-    expect(desktopStarts).toBe(0);
+    expect(desktopStarts).toBe(1);
     expect(readFileSync(join(f.run, 'calls.jsonl'), 'utf8')).toContain('"mode":"manual"');
   });
 

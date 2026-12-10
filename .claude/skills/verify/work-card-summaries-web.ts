@@ -78,7 +78,7 @@ try {
   });
   app.db.updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: 'a-api', title: 'Draft the iOS API client', request: 'Synthetic ask menu parity',
     sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now(),
   });
@@ -96,7 +96,7 @@ try {
     store.updateTodo(done, { state: 'done' }, Date.now());
   }
   store.askQuestion("synthetic-choice", "a-api", { text: "Which synthetic option?", kind: "choice", options: ["Ship", "Wait"], multiple: false, noLabel: null, yesLabel: null, confirm: null }, Date.now());
-  store.openAsk({
+  store.openMatter({
     id: 'a-history', title: 'Finished synthetic history', request: 'Synthetic summary outside the queue',
     sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now() - 1000,
   });
@@ -125,7 +125,7 @@ try {
   );
   assert.equal(await child.exited, 0, 'headless ask Reply journey');
   }
-  assert.equal(store.getAsk('a-api')?.status, 'open');
+  assert.equal(store.getMatter('a-api')?.status, 'open');
   evidence.verified = true;
 } finally {
   front.stop(true);

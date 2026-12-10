@@ -114,6 +114,20 @@ describe('authored publication client', () => {
     });
   });
 
+  it('preserves an optional card reference through the publication reader', async () => {
+    const card = { askId: 'ask-plan', questionId: 'confirm-plan' };
+    const row = { ...item(), card };
+    const io = transport(response([row]));
+    expect(await readNeoPublications({ conversationId, after: 0 }, io.getHub, current)).toEqual({
+      state: 'ready',
+      items: [row],
+      nextAfter: 1,
+    });
+    expect(
+      presentPublicationPage(response([{ ...item(), card: { askId: 'ask-plan' } }]), page)
+    ).toEqual({ reason: { state: 'unavailable' } });
+  });
+
   it('preserves the speaker and rejects an unknown one', () => {
     const row = { ...item(), publishedBy: 'neo' };
     expect(presentPublicationPage(response([row]), page)).toEqual({
@@ -558,13 +572,17 @@ describe('card reply publication metadata', () => {
     questionId: 'question',
     mutationId: '40000000-0000-4000-8000-000000000001',
   };
-  it('retains the typed association across repeated page reads', async () => {
-    const wire = { ...item(), cardReply };
-    const { getHub } = transport(response([wire]));
-    const first = await readNeoPublications(page, getHub, current);
-    expect(first).toMatchObject({ state: 'ready', items: [{ cardReply }] });
-    expect(await readNeoPublications(page, getHub, current)).toEqual(first);
-  });
+  const { askId: _askId, ...standalone } = cardReply;
+  it.each([cardReply, standalone])(
+    'retains the typed association across repeated page reads',
+    async (cardReply) => {
+      const wire = { ...item(), cardReply };
+      const { getHub } = transport(response([wire]));
+      const first = await readNeoPublications(page, getHub, current);
+      expect(first).toMatchObject({ state: 'ready', items: [{ cardReply }] });
+      expect(await readNeoPublications(page, getHub, current)).toEqual(first);
+    }
+  );
   it.each([
     { ...cardReply, sourceMessageIds: [] },
     { ...cardReply, mutationId: 'bad' },

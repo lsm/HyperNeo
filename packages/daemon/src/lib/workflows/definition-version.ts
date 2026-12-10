@@ -1,3 +1,4 @@
+import { canonicalThinkingFields, storedThinking } from '../thinking-level-write.ts';
 import { createHash } from 'node:crypto';
 import type { SpaceWorkflow } from '@hyperneo/shared';
 
@@ -17,6 +18,24 @@ export function stableStringify(value: unknown): string {
     .sort();
   const parts = keys.map((k) => `${JSON.stringify(k)}:${stableStringify(obj[k])}`);
   return `{${parts.join(',')}}`;
+}
+
+export function workflowWithCanonicalThinking(workflow: SpaceWorkflow): SpaceWorkflow {
+  return {
+    ...workflow,
+    nodes: workflow.nodes.map((node) => ({
+      ...node,
+      agents: node.agents.map((agent) => canonicalThinkingFields(agent, storedThinking)),
+    })),
+    ...(workflow.templateSnapshots && {
+      templateSnapshots: Object.fromEntries(
+        Object.entries(workflow.templateSnapshots).map(([key, snapshot]) => [
+          key,
+          canonicalThinkingFields(snapshot, storedThinking),
+        ])
+      ),
+    }),
+  };
 }
 
 function canonicalPayload(workflow: SpaceWorkflow): Record<string, unknown> {

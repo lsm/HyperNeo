@@ -8,6 +8,7 @@ export const NEO_MESSAGE_STATUSES = [
   'queued',
   'working',
   'read',
+  'acknowledged',
   'answered',
   'failed',
 ] as const;
@@ -24,6 +25,7 @@ export interface NeoConversationAskInput {
 }
 
 export interface NeoConversationAsk extends NeoConversationAskInput {
+  readonly videoAttachments?: readonly NeoPreviewReference[];
   readonly sequence: number;
   readonly createdAt: string;
   readonly delivery?: {

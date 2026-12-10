@@ -9,6 +9,7 @@ import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { judgeOriginHost } from '../pairing/origin-host.ts';
 import { readBoundedText } from '../pairing/pair-route.ts';
 import { createHttpWsServer, type ServerHandle } from '../runtime-server/index.ts';
+import { NEO_NIGHTLY_PREFIX } from '../neo/session-policy.ts';
 import { registerOperationMcpTools } from './mcp-server.ts';
 
 const HOST = '127.0.0.1';
@@ -20,8 +21,12 @@ type McpConnection = {
   ready: Promise<void>;
 };
 
+type Registration = Awaited<ReturnType<AgentSession['getOperationMcpRegistration']>>;
 type Grant = {
-  session: AgentSession;
+  id: string;
+  session?: AgentSession;
+  registration(): Registration | Promise<Registration>;
+  active?(): boolean;
   bearer: Buffer;
   connection?: McpConnection;
   capabilities: Map<string, Promise<void>>;
@@ -33,13 +38,44 @@ export class OperationMcpHttpServer {
   private closed = false;
 
   async grant(session: AgentSession) {
-    if (this.closed) throw new Error('Operations MCP server is closed.');
     const { id } = session.getSessionData();
-    const grant = this.grants.get(id) ?? {
-      session,
-      bearer: Buffer.from(randomBytes(32).toString('base64url')),
-      capabilities: new Map<string, Promise<void>>(),
+    if (id.startsWith(NEO_NIGHTLY_PREFIX))
+      throw new Error('Nightly operations require a scoped grant.');
+    const existing = this.grants.get(id);
+    if (existing && !existing.session) throw new Error('A scoped operations grant already exists.');
+    return this.openGrant(
+      existing ?? this.createGrant(id, () => session.getOperationMcpRegistration(), { session })
+    );
+  }
+
+  async grantScoped(id: string, registration: Registration, active: () => boolean) {
+    if (this.grants.has(id)) throw new Error('An operations grant already exists.');
+    const grant = this.createGrant(id, () => registration, { active });
+    return {
+      ...(await this.openGrant(grant)),
+      revoke: async () => {
+        if (this.grants.get(id) === grant) await this.revoke(id);
+      },
     };
+  }
+
+  private createGrant(
+    id: string,
+    registration: Grant['registration'],
+    lifetime: Pick<Grant, 'session' | 'active'>
+  ): Grant {
+    return {
+      id,
+      registration,
+      ...lifetime,
+      bearer: Buffer.from(randomBytes(32).toString('base64url')),
+      capabilities: new Map(),
+    };
+  }
+
+  private async openGrant(grant: Grant) {
+    if (this.closed) throw new Error('Operations MCP server is closed.');
+    const { id } = grant;
     this.grants.set(id, grant);
     try {
       this.listener ??= createHttpWsServer({
@@ -52,7 +88,7 @@ export class OperationMcpHttpServer {
         throw error;
       });
       const listener = await this.listener;
-      if (this.grants.get(id) !== grant) throw new Error('Operations MCP grant was revoked.');
+      if (!this.isActive(grant)) throw new Error('Operations MCP grant was revoked.');
       return {
         endpoint: `http://${HOST}:${listener.port}${PATH}`,
         bearer: grant.bearer.toString(),
@@ -61,6 +97,10 @@ export class OperationMcpHttpServer {
       if (this.grants.get(id) === grant) await this.revoke(id);
       throw error;
     }
+  }
+
+  private isActive(grant: Grant) {
+    return this.grants.get(grant.id) === grant && (grant.active?.() ?? true);
   }
 
   async capability(session: AgentSession, directory: string) {
@@ -146,12 +186,12 @@ export class OperationMcpHttpServer {
     return matched;
   }
 
-  private connect(grant: Grant): McpConnection {
+  private connect(registration: Registration): McpConnection {
     const server = new McpServer({ name: OPERATIONS_MCP_SERVER_NAME, version: '1' });
     registerOperationMcpTools(
       (name, description, inputSchema, handler) =>
         server.registerTool(name, { description, inputSchema }, handler),
-      ...grant.session.getOperationMcpRegistration()
+      ...registration
     );
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
@@ -188,19 +228,20 @@ export class OperationMcpHttpServer {
       }
     }
 
-    const id = grant.session.getSessionData().id;
-    if (this.grants.get(id) !== grant) return new Response(null, { status: 401 });
-    const previous = grant.connection;
+    if (!this.isActive(grant)) return new Response(null, { status: 401 });
     if (mcpSessionId === null) {
       if (!isInitializeRequest(parsedBody)) return new Response(null, { status: 400 });
-      grant.connection = this.connect(grant);
+      const registration = await grant.registration();
+      if (!this.isActive(grant)) return new Response(null, { status: 401 });
+      const previous = grant.connection;
+      grant.connection = this.connect(registration);
       await previous?.transport.close();
     }
     const connection = grant.connection;
     if (!connection) return new Response(null, { status: 401 });
     await connection.ready;
     if (
-      this.grants.get(id) !== grant ||
+      !this.isActive(grant) ||
       connection !== grant.connection ||
       (mcpSessionId !== null && mcpSessionId !== connection.transport.sessionId)
     )

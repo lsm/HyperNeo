@@ -30,7 +30,7 @@ try {
   const clone = await hub.request<{ accepted: boolean }>('operation.invoke', { name: 'session.clone.spawn', input: { parentSessionId: sessionId } });
   assert.equal(clone.accepted, true);
   const before = app.db.listSessions().length;
-  const result = await hub.request('operation.invoke', { name: 'session.clone.spawn', input: { parentSessionId: sessionId, thinkingLevel: 'think48k' } }).catch((error: Error) => ({ thrown: error.message }));
+  const result = await hub.request('operation.invoke', { name: 'session.clone.spawn', input: { parentSessionId: sessionId, thinkingLevel: 'max' } }).catch((error: Error) => ({ thrown: error.message }));
   const after = app.db.listSessions().length;
   const evidence = { result, before, after };
   writeFileSync(join(run, 'evidence/result.json'), JSON.stringify(evidence, null, 2));

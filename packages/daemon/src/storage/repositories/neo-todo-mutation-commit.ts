@@ -1,3 +1,4 @@
+import { neoTodosAfterWrites } from '../../lib/neo/todo-removal.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -11,6 +12,7 @@ import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
+import { SessionScheduleCreator } from './session-schedule-create-write.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
 type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
@@ -54,7 +56,6 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
   )
   .pipe(
     (plan: Plan, args: Input) =>
-      args.input.kind === 'done' ||
       plan.patch.state !== 'done' ||
       !args.checked ||
       sameNeoTodoCheck({ ...plan.todo, check: args.checked.check }, plan.todo)
@@ -115,20 +116,45 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       args: Input,
       changes: ChangeRecorder
     ): Outcome => {
-      const committed = todos.commitState(plan.todo.id, plan.patch, args.now, {
-        state: 'no_opinion',
-      });
+      const family = todos.listFamilyTodos(plan.todo.askId);
+      const frozen = todos.planFreeze(
+        family,
+        neoTodosAfterWrites(family, [plan, ...(plan.removal?.writes ?? [])])
+      );
+      if (frozen) return { ok: false, reason: frozen };
+      const committed =
+        plan.todo.state === 'removed'
+          ? { todo: todos.restoreTodo(plan.todo, plan.patch, args.now), startNext: null }
+          : todos.commitState(plan.todo.id, plan.patch, args.now, { state: 'no_opinion' });
+      const wait = committed.todo?.wait;
+      if (wait?.probe && plan.probeTarget)
+        new SessionScheduleCreator(db, changes).create(
+          {
+            sourceKind: 'wait_probe',
+            sourceId: `${plan.todo.id}:${wait.since}`,
+            cadence: { kind: 'every', everyMs: wait.probe.every * 60_000 },
+            target: plan.probeTarget,
+            note: null,
+            nudgeEvery: 1,
+            createdBySession: todos.getMatter(plan.todo.askId)?.sessionId ?? null,
+          },
+          wait.since
+        );
       for (const { todo, patch } of plan.removal?.writes ?? [])
         todos.updateTodo(todo, patch, args.now);
       if (args.input.kind === 'edit' && args.input.target)
-        new NeoTodoSessionRepository(db, changes).create(plan.todo.id, args.input.target);
+        new NeoTodoSessionRepository(db, changes).create(
+          plan.todo.id,
+          plan.desktopTarget ?? args.input.target,
+          plan.desktopTarget !== undefined || plan.todo.state === 'removed'
+        );
       if (args.input.kind !== 'edit')
         queueNeoRequestReply(
           db,
           plan.todo,
           committed.todo!,
           args.input.reason,
-          todos.getAsk(plan.todo.askId)?.sessionId ?? null
+          todos.getMatter(plan.todo.askId)?.sessionId ?? null
         );
       return {
         ok: true,

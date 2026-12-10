@@ -560,11 +560,11 @@ describe('CodingPrLedgerRepository owners and snapshot', () => {
     ref: unknown
   ) => {
     db.prepare(
-      `INSERT INTO neo_asks (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
+      `INSERT INTO neo_matters (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
        VALUES ('ask', NULL, 'neo', NULL, 'A', 'R', 'open', 1, 1) ON CONFLICT DO NOTHING`
     ).run();
     db.prepare(
-      `INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, started_at, created_at, updated_at)
+      `INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, started_at, created_at, updated_at)
        VALUES (?, 'ask', 0, 'T', 'D', ?, ?, 1, 1)`
     ).run(todo, state, startedAt);
     db.prepare('INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, ?, ?)').run(
@@ -877,9 +877,9 @@ describe('CodingPrLedgerRepository owners and snapshot', () => {
   test('tags only the PRs a todo owns, not other PRs it was ever matched to', async () => {
     const { ledger, db } = setup();
     await reconcile(ledger, ['lsm/hyperneo'], async () => response([node(1), node(2)]), 100);
-    db.exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('ask', 'neo', 'A', 'R', 'open', 1, 1);
-      INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+      INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
       VALUES ('live', 'ask', 0, 'T', 'D', 'doing', 1, 1)`);
     const todoPrs = new CodingTodoPrRepository(db);
     const url = (n: number) => `https://github.com/lsm/hyperneo/pull/${n}`;
@@ -1418,7 +1418,7 @@ describe('reconcileCodingPrLedger cross-model review on a GitHub Enterprise host
 });
 
 describe('reconcileCodingPrLedger cross-model review without an Agent line', () => {
-  test('a PR with no exact Agent line is not held, and the daemon may merge it', async () => {
+  test('a PR with no exact Agent line waits, and the daemon holds it for the missing line', async () => {
     const { db, ledger } = setup();
     try {
       for (const [key, value] of Object.entries({
@@ -1436,7 +1436,7 @@ describe('reconcileCodingPrLedger cross-model review without an Agent line', () 
         },
       });
       await reconcile(ledger, ['lsm/hyperneo'], async () => response([pr]), 100);
-      expect(ledger.list()[0].state).toBe('approved_green');
+      expect(ledger.list()[0].state).toBe('waiting_cross_review');
       const head = 'a'.repeat(40);
       expect(
         decideCodingDaemonMerge(
@@ -1457,7 +1457,7 @@ describe('reconcileCodingPrLedger cross-model review without an Agent line', () 
           },
           { ...ledger.policy('lsm/hyperneo'), mergeBy: 'daemon' }
         )
-      ).toEqual({ kind: 'merge', head });
+      ).toEqual({ kind: 'skip', reason: 'author_provenance_required' });
     } finally {
       db.close();
     }

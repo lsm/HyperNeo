@@ -1,7 +1,9 @@
+import { stepCardDraft } from '../../helpers/step-card.ts';
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoTodoLimits } from '@hyperneo/shared/types/settings';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -88,7 +90,7 @@ function setup(
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -105,13 +107,13 @@ function setup(
     const op = operations.find((candidate) => candidate.name === name)!;
     const draft = input as { title?: string; request?: string; todos?: unknown[] };
     if (
-      name === 'neo.ask.propose' &&
+      name === 'neo.matter.propose' &&
       draft.todos?.length &&
       draft.title &&
       draft.request &&
-      !store.findAsk(caller.sessionId!, null, draft.title)
+      !store.findMatter(caller.sessionId!, null, draft.title)
     )
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: null,
         sessionId: caller.sessionId!,
@@ -121,11 +123,11 @@ function setup(
         request: draft.request,
         createdAt: 1,
       });
-    return (await op.execute(op.inputSchema.parse(input), caller)) as {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), caller)) as {
       ok: boolean;
       reason?: string;
       todo: NeoTodo;
-      todos: NeoTodo[];
+      todos: (Omit<NeoTodo, 'askId'> & { matterId: string })[];
     };
   };
   const step = (title: string, after: (string | number)[] = []) => ({
@@ -168,7 +170,7 @@ describe('todo automatic start', () => {
   test('an added chain starts step by step with no Start card', async () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Chain',
         request: 'A, then B, then C.',
@@ -179,7 +181,7 @@ describe('todo automatic start', () => {
         ],
       });
       const [a, b, c] = opened.todos;
-      expect(openCards(store, a.askId)).toEqual([]);
+      expect(openCards(store, a.matterId)).toEqual([]);
       expect(store.getTodo(a.id)?.state).toBe('doing');
       expect(store.getTodo(b.id)).toMatchObject({ state: 'todo', startedAt: null });
       await complete(runner, store.getTodo(a.id)!);
@@ -189,7 +191,7 @@ describe('todo automatic start', () => {
       await complete(runner, store.getTodo(b.id)!);
       await runner.refresh(() => {});
       expect(store.getTodo(c.id)?.state).toBe('doing');
-      expect(openCards(store, a.askId)).toEqual([]);
+      expect(openCards(store, a.matterId)).toEqual([]);
       expect(sent).toHaveLength(3);
     } finally {
       db.close();
@@ -199,14 +201,14 @@ describe('todo automatic start', () => {
   test('a todo added to a running ask starts with no Start card', async () => {
     const { db, store, invoke, step, sent, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Running',
         request: 'A now, B later.',
         todos: [{ ...step('A', []), ...work }],
       });
       const added = await invoke('neo.todo.add', {
-        askId: opened.todos[0].askId,
+        askId: opened.todos[0].matterId,
         ...step('B', []),
         ...work,
         target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w2' } },
@@ -223,22 +225,28 @@ describe('todo automatic start', () => {
   test('closing an unrelated card leaves a held todo held', async () => {
     const { db, store, invoke, step, runner, sent, work, reply } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Held',
         request: 'B waits for the human.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
       });
       const [x, b] = opened.todos;
-      await invoke('neo.todo.hold', { todoId: b.id, reason: 'Human said wait.', decision: true });
-      const unrelated = reply(x.askId);
+      const held = store.getTodo(b.id)!;
+      store.askQuestion(
+        'hold',
+        held.askId,
+        { ...stepCardDraft([held]), text: 'Human said wait.', todoId: held.id },
+        Date.now()
+      );
+      const unrelated = reply(x.matterId);
       store.updateTodo(store.getTodo(x.id)!, { state: 'done' }, Date.now());
       store.answerQuestion(unrelated, 'The next one', 'button', Date.now());
       await runner.refresh(() => {});
       expect(store.getTodo(b.id)).toMatchObject({ startedAt: null });
       expect(
         store.todoCards(store.getTodo(b.id)!).filter((card) => card.state === 'open')
-      ).toMatchObject([{ cause: 'hold', todos: [b.id] }]);
+      ).toMatchObject([{ id: 'hold', todos: [b.id] }]);
       expect(sent).toHaveLength(0);
     } finally {
       db.close();
@@ -248,20 +256,20 @@ describe('todo automatic start', () => {
   test('closing an unrelated card leaves an unapproved todo held', async () => {
     const { db, store, invoke, step, runner, sent, work, reply, seedUnapproved } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Unapproved',
         request: 'B waits for approval.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
       });
       const [x, b] = opened.todos;
-      seedUnapproved(b);
-      const unrelated = reply(x.askId);
+      seedUnapproved(store.getTodo(b.id)!);
+      const unrelated = reply(x.matterId);
       store.updateTodo(store.getTodo(x.id)!, { state: 'done' }, Date.now());
       store.answerQuestion(unrelated, 'The next one', 'button', Date.now());
       await runner.refresh(() => {});
       expect(store.getTodo(b.id)).toMatchObject({ approvedAt: null, startedAt: null });
-      expect(openCards(store, b.askId)).toEqual([]);
+      expect(openCards(store, b.matterId)).toEqual([]);
       expect(sent).toHaveLength(0);
     } finally {
       db.close();
@@ -271,14 +279,14 @@ describe('todo automatic start', () => {
   test('every start path refuses an unapproved todo', async () => {
     const { db, store, invoke, step, runner, sent, work, seedUnapproved } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Gate',
         request: 'B waits for approval.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
       });
       const [x, b] = opened.todos;
-      seedUnapproved(b);
+      seedUnapproved(store.getTodo(b.id)!);
       store.updateTodo(store.getTodo(x.id)!, { state: 'done' }, Date.now());
       expect(await runner.start(b.id)).toMatchObject({
         ok: false,
@@ -294,20 +302,20 @@ describe('todo automatic start', () => {
   test('an open question on the parent ask holds a child step', async () => {
     const { db, store, invoke, step, runner, sent, work, reply } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Split',
         request: 'A here, B elsewhere.',
         todos: [step('A', []), { ...step('B', [0]), ...work }],
       });
       const [a, b] = opened.todos;
-      const child = store.openAsk({
-        ...store.getAsk(a.askId)!,
+      const child = store.openMatter({
+        ...store.getMatter(a.matterId)!,
         id: 'historical-child',
-        parentId: a.askId,
+        parentId: a.matterId,
       });
-      db.prepare('UPDATE neo_todos SET ask_id = ? WHERE id = ?').run(child.id, b.id);
-      const parent = reply(a.askId);
+      db.prepare('UPDATE neo_todos SET matter_id = ? WHERE id = ?').run(child.id, b.id);
+      const parent = reply(a.matterId);
       store.updateTodo(store.getTodo(a.id)!, { state: 'done' }, Date.now());
       expect(await runner.start(b.id)).toMatchObject({
         ok: false,
@@ -335,7 +343,7 @@ describe('todo automatic start', () => {
     });
     let removing: Promise<unknown> | undefined;
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Limit',
         request: 'One at a time.',

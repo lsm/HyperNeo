@@ -1,16 +1,22 @@
-**Neo's memory review fires once after 20 human messages, never before.**
+Run the nightly review on an isolated daemon with a fresh database and a loopback
+model server. The daemon receives its loopback test credential through RPC.
 
-Build web first, then run
-`VERIFY_MOCK_PORT=<free port> .claude/skills/verify/with-run.sh bash -c 'bash .claude/skills/verify/neo-memory-review.sh <free port> "$RUN"'`.
+```bash
+bash .claude/skills/verify/proof-run.sh <absolute-evidence-directory> .claude/skills/verify/neo-memory-review.ts
+```
 
-The script opens root Neo and waits for its single `memory_review` schedule (every 15 minutes,
-cursor at the end of the row's readable `note`, `Neo memory review after ask N`, and each
-wake keeps the note it was delivered with as its title in Neo's conversation; it starts at the
-latest ask). It sends 19 synthetic human messages
-through `neo.message.send`, then makes the pending check due by moving its job's `run_at` in
-the run's own DB. PASS needs: `skipped_not_due` and no review after 19 asks, with the schedule
-still active; `fired` and exactly one `Memory review:` daemon note in Neo's transcript after
-ask 20, listing asks 1 to 20; the note ending in the last ask's sequence while the delivered wake's
-recorded title still reads `after ask 0`; and `skipped_not_due` again on
-the next check. Evidence: `evidence/memory-review-message.json` and
-`evidence/memory-review-runs.txt`.
+The proof drives the production scheduler before and after 03:00 Eastern and
+observes native SDK turns. It reads the date-keyed morning reports over the
+public WebSocket operation and retains their full Markdown files. It covers a
+normal day, an empty day, a failed filing that rolls back before retry, a daemon
+restart during a turn, structured refusal when root Neo tries to file for a
+child, refusal of a second publication, and a retry
+limit after two turns end without filing. It verifies that earlier unreviewed
+evidence reaches the next brief while its report still covers one date. A
+synthetic database trigger fails
+child creation so the proof can verify that the next scheduled attempt still
+files once. It checks the nightly brief separately by comparing the original
+and retry model inputs.
+
+Check the wrapper exit code, `scheduler-review.json`, and the six Markdown
+files. Model responses are scripted and the inputs are synthetic.

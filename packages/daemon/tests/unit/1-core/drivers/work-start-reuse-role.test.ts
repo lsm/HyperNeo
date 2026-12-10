@@ -30,7 +30,7 @@ function setup(
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -110,7 +110,7 @@ function setup(
       freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
       ...(perAsk
         ? {
-            reusePolicy: async () => ({ mode: 'per_ask' as const, sameAsk: [...idle] }),
+            reusePolicy: async () => ({ mode: 'per_ask' as const, sameMatter: [...idle] }),
             todoWorker: { on: () => false, wait: async () => 'message' as const },
           }
         : {}),

@@ -12,6 +12,7 @@ import { MessageHub, type Session, WebSocketClientTransport } from '@hyperneo/sh
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { readNeoPublications } from '../../../../web/src/neo/publication-client.ts';
 import { createOperationRegistry } from '../../../src/lib/operations/registry.ts';
+import { NEO_PACK_SWEEP } from '../../../src/lib/neo/pack-sweep.ts';
 import { createScheduleDelivery } from '../../../src/lib/scheduler/session-schedule-delivery.ts';
 import { NeoAskTodoRepository } from '../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { SessionScheduleRepository } from '../../../src/storage/repositories/session-schedule-repository.ts';
@@ -19,6 +20,10 @@ import { SessionScheduleRepository } from '../../../src/storage/repositories/ses
 async function verifyNeoGithubSource(githubSource: 'store' | 'daemon-gh') {
   const isolated = mkdtempSync(join(tmpdir(), 'neo-sdk-publication-'));
   const requestId = randomUUID();
+  const nextId = randomUUID();
+  const nextTurnText = 'Start a separate turn to check for a missed reply.';
+  const nextTurnContexts: string[] = [];
+  let sentFollowUpAcknowledgment = false;
   const githubToken = 'ghp_synthetic_loopback_only_012345678901234567890123456789';
   const root = `neo:${randomUUID()}`;
   const approvalProbeFile = join(isolated, 'approval-probe.txt');
@@ -95,6 +100,38 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
   const publicationGate = new Promise<void>((resolve) => {
     releasePublication = resolve;
   });
+  const acknowledgmentText = "I'll look into the moon garden.";
+  let acknowledgmentReady = false;
+  let releaseAcknowledgment = () => {};
+  const acknowledgmentGate = new Promise<void>((resolve) => {
+    releaseAcknowledgment = resolve;
+  });
+  const replyTo = [requestId];
+  const sequence = [
+    {
+      name: 'neo.publication.publish',
+      input: { requestId: 'fictional-ack', text: acknowledgmentText, progress: true, replyTo },
+    },
+    {
+      name: 'neo.publication.publish',
+      input: { requestId: 'fictional-send', text: shortText, details: fullText, replyTo },
+    },
+    {
+      name: 'neo.publication.publish',
+      input: { requestId: 'fictional-verbatim', text: verbatimText, replyTo },
+    },
+    { name: 'neo.rule.save', input: { add: ['Keep synthetic garden changes as drafts.'] } },
+    {
+      name: 'neo.question.ask',
+      input: {
+        retireWhen: pendingTodoCheck,
+        askId: 'fictional-garden',
+        kind: 'reply',
+        text: 'Which synthetic flower?',
+        replyTo,
+      },
+    },
+  ];
   let round = 0;
   const fixture = createServer(async (req, res) => {
     if (req.url?.startsWith('/v1/models')) {
@@ -141,6 +178,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     if (JSON.stringify(body.messages ?? []).includes('had no visible output'))
       nudged.push(req.url ?? '');
     const invoke = body.tools?.find((tool) => tool.name.endsWith('hyperneo-operations__invoke'));
+    const transcript = JSON.stringify(body.messages ?? []);
+    if (invoke && transcript.includes(nextTurnText)) nextTurnContexts.push(transcript);
     const active = !!invoke && JSON.stringify(body.messages).includes('fictional moon garden');
     requests.push({ path: req.url ?? '', tools: body.tools?.length ?? 0, active });
     if (active && !sent.length)
@@ -177,10 +216,17 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     }
     const approvalProbe = active && nativeProbeIndex < nativeReadProbes.length;
     if (approvalProbe) approvalProbeIssued = true;
-    const publishing = active && !approvalProbe && round < 4;
+    const publishing = active && !approvalProbe && round < sequence.length;
+    const acknowledgeFollowUp =
+      !!invoke && transcript.includes(nextTurnText) && !sentFollowUpAcknowledgment;
+    if (acknowledgeFollowUp) sentFollowUpAcknowledgment = true;
     if (publishing && round === 0) {
       publicationReady = true;
       await publicationGate;
+    }
+    if (publishing && round === 1) {
+      acknowledgmentReady = true;
+      await acknowledgmentGate;
     }
     const block = approvalProbe
       ? {
@@ -191,46 +237,26 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       : publishing
         ? {
             type: 'tool_use',
-            id: `tool-fictional-${++round}`,
+            id: `tool-fictional-${round + 1}`,
             name: invoke!.name,
-            input: {
-              name:
-                round <= 2
-                  ? 'neo.publication.publish'
-                  : round === 3
-                    ? 'neo.rule.save'
-                    : 'neo.question.ask',
-              input:
-                round <= 2
-                  ? round === 2
-                    ? {
-                        requestId: 'fictional-verbatim',
-                        text: verbatimText,
-                        links: [],
-                        replyTo: [requestId],
-                      }
-                    : {
-                        requestId: 'fictional-send',
-                        text: shortText,
-                        details: fullText,
-                        links: [],
-                        replyTo: [requestId],
-                      }
-                  : round === 3
-                    ? {
-                        messageId: requestId,
-                        add: ['Keep synthetic garden changes as drafts.'],
-                      }
-                    : {
-                        retireWhen: pendingTodoCheck,
-                        askId: 'fictional-garden',
-                        kind: 'reply',
-                        text: 'Which synthetic flower?',
-                        replyTo: [requestId],
-                      },
-            },
+            input: sequence[round++],
           }
-        : { type: 'text', text: 'Done.' };
+        : acknowledgeFollowUp
+          ? {
+              type: 'tool_use',
+              id: 'tool-acknowledge-follow-up',
+              name: invoke!.name,
+              input: {
+                name: 'neo.publication.publish',
+                input: {
+                  requestId: nextId,
+                  text: 'I will check.',
+                  progress: true,
+                  replyTo: [nextId],
+                },
+              },
+            }
+          : { type: 'text', text: 'Done.' };
     if (active) calls.push(block.type);
     const message = {
       id: `msg-fictional-${randomUUID()}`,
@@ -238,7 +264,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       role: 'assistant',
       model: 'claude-haiku-4-5-20251001',
       content: [block],
-      stop_reason: approvalProbe || publishing ? 'tool_use' : 'end_turn',
+      stop_reason: block.type === 'tool_use' ? 'tool_use' : 'end_turn',
       stop_sequence: null,
       usage: { input_tokens: 100, output_tokens: 30 },
     };
@@ -573,7 +599,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(wakeConsumed()).toBe(true);
     expect(JSON.parse(wakeSession.processingState ?? '{}')).toMatchObject({ status: 'idle' });
     const todos = new NeoAskTodoRepository(daemon.db.getDatabase());
-    todos.openAsk({
+    todos.openMatter({
       id: 'fictional-garden',
       projectId: null,
       sessionId: opened.sessionId,
@@ -612,22 +638,43 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
         name: 'neo.publication.read',
         input: { conversationId: opened.sessionId.slice(4) },
       });
+    const acknowledgmentDeadline = Date.now() + 15000;
+    while (!acknowledgmentReady && Date.now() < acknowledgmentDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(acknowledgmentReady).toBe(true);
+    const acknowledgedPage = await readNeoPublications(
+      { conversationId: opened.sessionId.slice(4), after: 0 },
+      async () => hub,
+      () => true
+    );
+    expect(acknowledgedPage.state).toBe('ready');
+    if (acknowledgedPage.state !== 'ready') throw new Error('Publication read unavailable');
+    const acknowledgments = acknowledgedPage.items.filter(
+      (item) => item.fullText === acknowledgmentText
+    );
+    const acknowledgedStatus = await statusPage();
+    expect(acknowledgments).toEqual([expect.objectContaining({ replyTo })]);
+    expect(acknowledgedStatus.items).toEqual([
+      expect.objectContaining({ requestId, messageStatus: 'acknowledged' }),
+    ]);
+    releaseAcknowledgment();
     let page = await read();
     const deadline = Date.now() + 45000;
     while (
       (!page.items?.some((item: NeoPublication) => item.shortText === shortText) ||
-        !page.items?.some((item: NeoPublication) => item.verbatim === true)) &&
+        !page.items?.some((item: NeoPublication) => item.fullText === verbatimText)) &&
       Date.now() < deadline
     ) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       page = await read();
     }
     expect(page.ok).toBe(true);
-    const verbatim = page.items.filter((item) => item.verbatim === true);
+    const verbatim = page.items.filter((item) => item.fullText === verbatimText);
     expect(verbatim, JSON.stringify({ calls, receipts, sdkErrors })).toHaveLength(1);
+    expect(verbatim[0].verbatim).toBe(true);
     expect(verbatim[0]).not.toHaveProperty('shortText');
     expect(verbatim[0].fullText).toBe(verbatimText);
-    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(3);
+    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(4);
     expect(
       page.items.filter((item) => item.shortText?.startsWith('Daily dropped work '))
     ).toHaveLength(1);
@@ -643,10 +690,14 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       replyTo: [requestId],
     });
     const end = Date.now() + 15000;
-    while (calls.length < nativeReadProbes.length + 5 && Date.now() < end)
+    while (calls.length < nativeReadProbes.length + sequence.length + 1 && Date.now() < end)
       await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(calls).toEqual([...Array(nativeReadProbes.length + 4).fill('tool_use'), 'text']);
+    expect(calls).toEqual([
+      ...Array(nativeReadProbes.length + sequence.length).fill('tool_use'),
+      'text',
+    ]);
     expect(receipts).toMatchObject([
+      { accepted: true, created: true, publication: { replyTo } },
       {
         accepted: true,
         created: true,
@@ -657,7 +708,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
         created: true,
         publication: { publicationId: verbatim[0].publicationId },
       },
-      { ok: false, reason: expect.stringContaining('picked apply') },
+      { ok: false, reason: 'This action needs the user.' },
       { ok: true, question: { replyTo: [requestId] } },
     ]);
     expect(daemon.db.getGlobalSettings().neo?.standingRules ?? []).toEqual([]);
@@ -672,7 +723,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       })
     ).toMatchObject({ ok: true, question: { replyTo: [requestId] } });
     page = await read();
-    expect(page.items).toHaveLength(4);
+    expect(page.items).toHaveLength(5);
     const notices = page.items.filter((item) => item.cardReply);
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatchObject({
@@ -686,7 +737,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       },
     });
     expect(notices[0].replyTo).toBeUndefined();
-    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(3);
+    expect(page.items.filter((item) => !item.cardReply)).toHaveLength(4);
     expect((await read()).items).toEqual(page.items);
     const messageStatuses = await hub.request<{
       items: { requestId: string; messageStatus?: string }[];
@@ -790,6 +841,8 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
             question,
             messageStatuses,
             workingStatus,
+            acknowledgedStatus,
+            acknowledgments,
             unansweredStatus,
             wakeHistory: history,
             webRead,
@@ -862,15 +915,96 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(turn).not.toContain('[message id:');
     expect(turn.match(/<human-message id="/g)).toHaveLength(1);
     expect(human.map((part) => part.text).slice(-2)).toEqual([
-      '[listening: no]\nBefore time-consuming work, publish one short reply first: what you will do, plus a line or two of what you already know. Answer a quick question directly instead. Then continue.',
+      '[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.',
       '[listening: no]',
     ]);
+    expect(
+      await hub.request('operation.invoke', {
+        name: 'neo.message.send',
+        input: { sessionId: root, requestId: nextId, content: nextTurnText },
+      })
+    ).toMatchObject({ ok: true, messageId: nextId });
+    const nextTurnDeadline = Date.now() + 15_000;
+    while (nextTurnContexts.length === 0 && Date.now() < nextTurnDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(nextTurnContexts).not.toHaveLength(0);
+    const nextTurnContext = nextTurnContexts[0];
+    expect(nextTurnContext).toMatch(
+      new RegExp(`Human messages left without a reply: ${unansweredId}(?!,)`)
+    );
+    const finishedFollowUp = async () =>
+      (await statusPage()).items.some(
+        (item) => item.requestId === nextId && item.messageStatus === 'acknowledged'
+      ) && JSON.parse(daemon!.db.getSession(root)?.processingState ?? '{}').status === 'idle';
+    const followUpDeadline = Date.now() + 15_000;
+    while (!(await finishedFollowUp()) && Date.now() < followUpDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await finishedFollowUp()).toBe(true);
+
+    const sweep = async () => {
+      const job = daemon!.jobQueue.enqueue({ queue: NEO_PACK_SWEEP, payload: { scope: 'neo' } });
+      const deadline = Date.now() + 15_000;
+      while (daemon!.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(daemon!.jobQueue.getJob(job.id)?.status).toBe('completed');
+    };
+    const reminders = () =>
+      nextTurnContexts.filter((text) => text.includes(`(${nextId}): you acknowledged it`));
+    const cards = async () => {
+      const page = await hub.request<{
+        standaloneQuestions?: { replyTo?: string[]; text: string }[];
+      }>('operation.invoke', { name: 'neo.snapshot', input: {} });
+      return (page.standaloneQuestions ?? []).filter((card) => card.replyTo?.includes(nextId));
+    };
+    await sweep();
+    const listDeadline = Date.now() + 15_000;
+    while (!reminders().length && Date.now() < listDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reminders()[0]).toContain('# Neo attention round');
+    expect(await cards()).toEqual([]);
+    database
+      .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?')
+      .run(new Date(Date.now() - 25 * 3_600_000).toISOString(), nextId);
+    await sweep();
+    expect(await cards()).toEqual([]);
+    database
+      .prepare("UPDATE neo_turn_told SET told_at = ? WHERE kind = 'neo.turn_list' AND id = ?")
+      .run(Date.now() - 31 * 60_000, nextId);
+    await sweep();
+    const toldTimes = () =>
+      (
+        database
+          .prepare("SELECT times FROM neo_turn_told WHERE kind = 'neo.turn_list' AND id = ?")
+          .get(nextId) as { times: number } | undefined
+      )?.times ?? 0;
+    const cloneDeadline = Date.now() + 45_000;
+    while (toldTimes() < 2 && Date.now() < cloneDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(toldTimes()).toBe(2);
+    await sweep();
+    const escalations = await cards();
+    expect(escalations).toEqual([
+      expect.objectContaining({ text: expect.stringContaining('has not followed up for a day') }),
+    ]);
+    if (process.env.VERIFY_EVIDENCE_DIR)
+      await writeFile(
+        join(process.env.VERIFY_EVIDENCE_DIR, `neo-unanswered-reminders-${githubSource}.json`),
+        JSON.stringify(
+          { unansweredId, nextId, nextTurnContext, waitingList: reminders()[0], escalations },
+          null,
+          2
+        )
+      );
   } finally {
     releasePublication();
+    releaseAcknowledgment();
     QueryOptionsBuilder.prototype.build = build;
     await transport?.close();
     await daemon?.cleanup();
-    await rm(join(tmpdir(), 'hyperneo-neo', root), { recursive: true, force: true });
+    await rm(join(tmpdir(), 'hyperneo-neo', root.replaceAll(':', '-')), {
+      recursive: true,
+      force: true,
+    });
     await new Promise<void>((resolve, reject) =>
       fixture.close((cause) => (cause ? reject(cause) : resolve()))
     );

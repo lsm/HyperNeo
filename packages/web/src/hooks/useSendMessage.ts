@@ -1,6 +1,7 @@
 import type { MessageDeliveryMode, MessageImage, Session } from '@hyperneo/shared';
 import { useCallback, useRef } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager';
+import { planMessageSend } from '../lib/message-send-plan';
 import { enqueueAction } from '../lib/outbound-queue';
 import { connectionState } from '../lib/state';
 import { toast } from '../lib/toast';
@@ -53,33 +54,42 @@ export function useSendMessage({
       images?: MessageImage[],
       deliveryMode: MessageDeliveryMode = 'immediate'
     ) => {
-      if (!content.trim() || (isSending && !allowQueueWhileProcessing)) return false;
+      const connected = connectionState.value === 'connected';
+      const hub = connected ? connectionManager.getHubIfConnected() : null;
+      const plan = planMessageSend({
+        sessionId,
+        content,
+        images,
+        deliveryMode,
+        isSending,
+        allowQueue: allowQueueWhileProcessing,
+        archived: session?.status === 'archived',
+        connected,
+        hubReady: !!hub,
+      });
 
-      if (session?.status === 'archived') {
-        toast.error('Cannot send messages to archived sessions');
+      if (plan.kind === 'ignore') return false;
+      if (plan.kind === 'reject') {
+        toast.error(plan.error);
         return false;
       }
-
-      const isConnected = connectionState.value === 'connected';
-      if (!isConnected) {
-        const label =
-          content.length > 40 ? `Message: ${content.slice(0, 40)}…` : `Message: ${content}`;
-        enqueueAction(label, async () => {
-          const hub = connectionManager.getHubIfConnected();
-          if (!hub) throw new Error('Not connected');
-          const payload: {
-            sessionId: string;
-            content: string;
-            images?: MessageImage[];
-            deliveryMode?: MessageDeliveryMode;
-          } = { sessionId, content, images };
-          if (deliveryMode !== 'immediate') {
-            payload.deliveryMode = deliveryMode;
-          }
-          const result = await hub.request<{ messageId?: string }>('message.send', payload);
-          if (result?.messageId) onMessageAccepted?.(result.messageId);
-        });
+      if (plan.kind === 'queue') {
+        if (!plan.executeImmediately) onSendStart();
+        enqueueAction(
+          plan.label,
+          async () => {
+            const queuedHub = connectionManager.getHubIfConnected();
+            if (!queuedHub) throw new Error('Not connected');
+            const result = await queuedHub.request<{ messageId?: string }>(
+              'message.send',
+              plan.payload
+            );
+            if (result?.messageId) onMessageAccepted?.(result.messageId);
+          },
+          { executeImmediately: plan.executeImmediately }
+        );
         toast.info('Message queued — will send when reconnected.');
+        if (!plan.executeImmediately) onSendComplete();
         return true;
       }
 
@@ -92,47 +102,7 @@ export function useSendMessage({
           toast.error('Message send timed out.');
         }, SEND_TIMEOUT_MS);
 
-        const hub = connectionManager.getHubIfConnected();
-        if (!hub) {
-          const qLabel =
-            content.length > 40 ? `Message: ${content.slice(0, 40)}…` : `Message: ${content}`;
-          const qPayload: {
-            sessionId: string;
-            content: string;
-            images?: MessageImage[];
-            deliveryMode?: MessageDeliveryMode;
-          } = { sessionId, content, images };
-          if (deliveryMode !== 'immediate') {
-            qPayload.deliveryMode = deliveryMode;
-          }
-          enqueueAction(
-            qLabel,
-            async () => {
-              const h = connectionManager.getHubIfConnected();
-              if (!h) throw new Error('Not connected');
-              const res = await h.request<{ messageId?: string }>('message.send', qPayload);
-              if (res?.messageId) onMessageAccepted?.(res.messageId);
-            },
-            { executeImmediately: false }
-          );
-          toast.info('Message queued — will send when reconnected.');
-          onSendComplete();
-          clearSendTimeout();
-          return true;
-        }
-
-        const requestPayload: {
-          sessionId: string;
-          content: string;
-          images?: MessageImage[];
-          deliveryMode?: MessageDeliveryMode;
-        } = { sessionId, content, images };
-
-        if (deliveryMode !== 'immediate') {
-          requestPayload.deliveryMode = deliveryMode;
-        }
-
-        const result = await hub.request<{ messageId?: string }>('message.send', requestPayload);
+        const result = await hub!.request<{ messageId?: string }>('message.send', plan.payload);
         if (result?.messageId) {
           onMessageAccepted?.(result.messageId);
         }

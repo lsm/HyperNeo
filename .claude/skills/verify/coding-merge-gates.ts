@@ -44,7 +44,7 @@ try {
         prSweepDeps: { tell: async () => true, wake: async () => true } });
       const assignments = new CodingAssignmentsRepository(db);
       if (phase === 'initial') {
-        db.exec("INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES ('ask','synthetic','Merge','Merge',1,1); INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES ('todo','ask',1,'Merge','Verified','doing',1,1)");
+        db.exec("INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES ('ask','synthetic','Merge','Merge',1,1); INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES ('todo','ask',1,'Merge','Verified','doing',1,1)");
         await todos.write('record', 'todo', [{ url, head: qa.head, state: 'OPEN', checks: 'passing', review: 'approved' }], Date.now());
         const base = { url, head: qa.head, acceptanceContract: qa.acceptanceContract, newDispatch: true as const, write };
         assert(await assignments.recordLater('todo', 'review', { ...base, bot: review.login }));

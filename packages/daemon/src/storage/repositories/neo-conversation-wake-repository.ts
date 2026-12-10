@@ -20,17 +20,18 @@ export const NeoConversationWakeSchema: z.ZodType<NeoConversationWake> = z.objec
   ),
 });
 const FROM = `FROM session_schedule_wakes o CROSS JOIN sdk_messages m INDEXED BY idx_sdk_messages_session_uuid
-  ON m.session_id = o.session_id AND m.sdk_uuid = o.message_id
+  ON m.session_id = o.session_id
+  AND m.sdk_uuid = COALESCE(json_extract(o.metadata_json, '$.roundMessageId'), o.message_id)
   WHERE o.session_id = 'neo:' || ? AND m.message_type = 'user'
 `;
 export const NEO_WAKE_SELECT = `SELECT
   strftime('%Y-%m-%dT%H:%M:%fZ', o.fired_at / 1000.0, 'unixepoch') AS at,
-  'wake' AS role, m.seq AS sequence, o.message_id AS id ${FROM}`;
+  'wake' AS role, o.rowid AS sequence, o.message_id AS id ${FROM}`;
 export const NEO_WAKE_ADDITIONS = `WITH asks AS (
-        SELECT id, title FROM neo_asks WHERE session_id = ?1 AND origin_message_id = ?2)
+        SELECT id, title FROM neo_matters WHERE session_id = ?1 AND origin_message_id = ?2)
       SELECT 'ask' AS kind, id, title AS label FROM asks
-      UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.ask_id
-      UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.ask_id
+      UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.matter_id
+      UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.matter_id
       UNION ALL SELECT 'publication', publication_id, json_extract(payload_json, '$.shortText')
         FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?5 AND (
           (json_extract(payload_json, '$.producerInput.sessionId') = ?1 AND json_extract(payload_json, '$.producerInput.messageId') = ?2)
@@ -54,11 +55,12 @@ export class NeoConversationWakeRepository {
 
   get(conversationId: string, messageId: string): NeoConversationWake | null {
     const input = this.db
-      .prepare(`SELECT o.fired_at AS firedAt, m.consumed_seq AS consumed,
+      .prepare(`SELECT o.fired_at AS firedAt, m.consumed_seq AS consumed, m.sdk_uuid AS deliveredId,
       o.metadata_json AS metadata ${FROM} AND o.message_id = ?`)
       .get(conversationId, messageId) as {
       firedAt: number;
       consumed: number | null;
+      deliveredId: string;
       metadata: string;
     } | null;
     if (!input) return null;
@@ -97,7 +99,7 @@ export class NeoConversationWakeRepository {
       .get(
         `neo:${conversationId}`,
         input.consumed,
-        messageId,
+        input.deliveredId,
         JSON.stringify(source.legacyInputs ?? [])
       ) as {
       timestamp: string;
@@ -107,7 +109,7 @@ export class NeoConversationWakeRepository {
       .prepare(NEO_WAKE_ADDITIONS)
       .all(
         `neo:${conversationId}`,
-        messageId,
+        input.deliveredId,
         conversationId,
         source.sourceKind === 'goal' ? source.sourceId : null,
         new Date(input.firedAt).toISOString()

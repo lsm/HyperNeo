@@ -1,3 +1,5 @@
+import { handoffPromptToMailbox } from '../../../src/lib/mailbox/handoff.ts';
+import { wrapSessionContent } from '../../../src/lib/messaging/session-envelope.ts';
 import { createLocalSocket } from '../../../src/lib/pairing/local-credential.ts';
 import { pendingTodoCheck } from '../../unit/helpers/todo-check-packs.ts';
 import { testDirectories } from '../../helpers/temporary-directory';
@@ -225,7 +227,7 @@ test('Costco human input survives a consumed teammate prompt when question.ask o
     const root = opened.sessionId;
     const conversationId = root.slice(4);
     const todos = new NeoAskTodoRepository(daemon.db.getDatabase());
-    todos.openAsk({
+    todos.openMatter({
       id: 'costco',
       title: 'Costco',
       request: 'Synthetic weekend choice',
@@ -241,17 +243,27 @@ test('Costco human input survives a consumed teammate prompt when question.ask o
       })
     ).toMatchObject({ ok: true, messageId: requestId });
     await firstModel.promise;
-    const report = await hub.request<{ kind: string; messageId: string }>('operation.invoke', {
-      name: 'message.send',
-      input: {
-        to: root,
-        from: 'session:synthetic-teammate',
-        kind: 'question',
-        text: 'Synthetic teammate question; not human input.',
-      },
-    });
-    expect(report.kind).toBe('accepted');
-    const systemId = report.messageId;
+    const systemId = crypto.randomUUID();
+    expect(
+      await handoffPromptToMailbox({
+        to: `session:${encodeURIComponent(root)}`,
+        origin: 'session:synthetic-teammate',
+        jobQueue: daemon.jobQueue,
+        messageUuid: systemId,
+        message: {
+          type: 'user',
+          inputKind: 'task',
+          parent_tool_use_id: null,
+          workerReportKind: 'question',
+          message: {
+            content: wrapSessionContent('Synthetic teammate question.', {
+              sessionId: 'synthetic-teammate',
+              name: null,
+            }) as string,
+          },
+        },
+      })
+    ).toMatchObject({ kind: 'enqueued' });
     await until(() => !!daemon!.db.getMessageByStatusAndUuid(root, 'consumed', systemId));
     const during = daemon.sessionManager.getCachedSession(root)!.getProcessingState();
     expect(during).toMatchObject({ status: 'processing', messageId: systemId });

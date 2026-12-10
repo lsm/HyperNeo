@@ -7,13 +7,15 @@ import { NeoHumanQueue } from '../NeoHumanQueue.tsx';
 import { locale } from '../../lib/i18n/index.ts';
 import { testAskEntry, testTodo } from './neo-test-views.ts';
 
+type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
+
 beforeEach(() => {
   locale.value = 'en';
 });
 
 afterEach(() => cleanup());
 
-const question = (id: string, askId: string, patch: Partial<NeoQuestionEntry> = {}) =>
+const question = (id: string, askId: string, patch: Partial<AttachedQuestionEntry> = {}) =>
   ({
     id,
     askId,
@@ -32,9 +34,9 @@ const question = (id: string, askId: string, patch: Partial<NeoQuestionEntry> = 
     replacedBy: null,
     createdAt: 1,
     ...patch,
-  }) as NeoQuestionEntry;
+  }) as AttachedQuestionEntry;
 
-const entry = (id: string, title: string, questions: NeoQuestionEntry[] = []) =>
+const entry = (id: string, title: string, questions: AttachedQuestionEntry[] = []) =>
   ({
     ask: { id, title, updatedAt: 1 },
     todos: [],
@@ -91,11 +93,49 @@ function show(onHold = vi.fn(), onAnswer = vi.fn()) {
     <NeoHumanQueue queue={queue} entries={entries} onHold={onHold} onAnswer={onAnswer} />
   );
   const states = within(view.getByRole('group', { name: 'State' }));
-  const asks = within(view.getByRole('group', { name: 'Ask' }));
+  const asks = within(view.getByRole('group', { name: 'Matter' }));
   return { view, states, asks, onHold, onAnswer };
 }
 
 describe('NeoHumanQueue', () => {
+  it('shows the standalone card in All after selecting an ask and answers it by question ID', () => {
+    const { askId: _askId, ...fields } = question('standalone', 'trip', {
+      yesLabel: 'Keep preference',
+    });
+    const standalone = { ...fields, sessionId: 'neo:owner' };
+    const onAnswer = vi.fn();
+    const onHold = vi.fn();
+    const onLoadDetails = vi.fn();
+    const view = render(
+      <NeoHumanQueue
+        queue={{
+          items: [
+            queue.items[0],
+            { step: 'you', questionId: standalone.id, text: standalone.text, todos: [] },
+          ],
+          counts: {},
+        }}
+        entries={entries}
+        standaloneQuestions={[standalone]}
+        onAnswer={onAnswer}
+        onHold={onHold}
+        onLoadDetails={onLoadDetails}
+      />
+    );
+    const answerButton = { name: 'Keep preference', exact: true };
+    expect(view.getByRole('button', answerButton)).toBeTruthy();
+    const asks = within(view.getByRole('group', { name: 'Matter' }));
+    fireEvent.click(asks.getByRole('button', { name: 'Plan the trip 1' }));
+    expect(view.queryByRole('button', answerButton)).toBeNull();
+    const states = within(view.getByRole('group', { name: 'State' }));
+    fireEvent.click(states.getByRole('button', { name: 'All 2' }));
+    fireEvent.click(view.getByRole('button', answerButton));
+    expect(onAnswer).toHaveBeenCalledWith(standalone.id, 'yes');
+    fireEvent.click(view.getByRole('button', { name: 'Hold' }));
+    expect(onHold).toHaveBeenCalledWith(standalone.id, true);
+    expect(onLoadDetails).not.toHaveBeenCalled();
+  });
+
   it('shows what waits on the human by default, grouped by ask, with counts', async () => {
     const { view, states } = show();
     expect(
@@ -120,12 +160,12 @@ describe('NeoHumanQueue', () => {
     expect(onHold).toHaveBeenCalledWith('q1', true);
   });
 
-  it('lists held cards with a take-back button and says when a card is about the whole ask', async () => {
+  it('lists held cards with a take-back button and says when a card is about the whole matter', async () => {
     const { view, states, onHold } = show();
     fireEvent.click(states.getByRole('button', { name: 'On hold 1' }));
     const trip = within(view.getByRole('region', { name: 'Plan the trip' }));
     expect(await trip.findByText('Question q2')).toBeTruthy();
-    expect(trip.getByText('The whole ask')).toBeTruthy();
+    expect(trip.getByText('The whole matter')).toBeTruthy();
     expect(trip.getByText('On hold')).toBeTruthy();
     expect(trip.queryByText('Awaiting your answer')).toBeNull();
     fireEvent.click(trip.getByRole('button', { name: 'Take back' }));
@@ -370,7 +410,7 @@ describe('NeoHumanQueue', () => {
     const props = { entries, onHold: vi.fn(), onAnswer: vi.fn() };
     const view = render(<NeoHumanQueue {...props} queue={queue} />);
     const states = within(view.getByRole('group', { name: 'State' }));
-    const asks = within(view.getByRole('group', { name: 'Ask' }));
+    const asks = within(view.getByRole('group', { name: 'Matter' }));
     fireEvent.click(states.getByRole('button', { name: 'Working 2' }));
     fireEvent.click(asks.getByRole('button', { name: 'Service the car 1' }));
     const { car: _car, ...counts } = queue.counts;
@@ -957,7 +997,7 @@ describe('NeoHumanQueue', () => {
       createdAt: 1,
     });
     const newer = question('q0', 'trip', { text: 'Question q0', createdAt: 5 });
-    const at = (updatedAt: number, summary: boolean, questions: NeoQuestionEntry[]) => {
+    const at = (updatedAt: number, summary: boolean, questions: AttachedQuestionEntry[]) => {
       const shown = testAskEntry('trip', 'Plan the trip', { state: 'waiting', questions });
       return {
         ...shown,
@@ -1083,7 +1123,7 @@ describe('NeoHumanQueue', () => {
         onAnswer={vi.fn()}
       />
     );
-    const asks = within(view.getByRole('group', { name: 'Ask' }));
+    const asks = within(view.getByRole('group', { name: 'Matter' }));
     expect(asks.getAllByRole('button')).toHaveLength(4);
     const more = asks.getByRole('combobox', { name: 'More' });
     fireEvent.change(more, { target: { value: 'a5' } });

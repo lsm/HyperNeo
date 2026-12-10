@@ -46,7 +46,7 @@ try {
  db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,'Synthetic pack facts',?,?,?,'active','{\"queryMode\":\"manual\"}','{}')").run(root,join(run,'workspace'),new Date(now).toISOString(),new Date(now).toISOString());
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
  const store=new NeoAskTodoRepository(db);
- store.openAsk({id:'facts-ask',sessionId:root,projectId:null,originMessageId:null,title:'Synthetic facts',request:'Read observed facts',createdAt:now});
+ store.openMatter({id:'facts-ask',sessionId:root,projectId:null,originMessageId:null,title:'Synthetic facts',request:'Read observed facts',createdAt:now});
  const todo=store.addTodo('facts-todo','facts-ask',{title:'Land synthetic PR',doneWhen:'PR merged',check:{pack:'coding',kind:'pr_merged',params:{urls:[url]}},instruction:null,named:null},now);
  store.updateTodo(todo,{report},now);
  const fixture=(state:string)=>writeFileSync(ghJson,JSON.stringify({url,state,headRefOid:'synthetic-head',reviews:[],statusCheckRollup:[],createdAt:new Date(now).toISOString(),...(state==='MERGED'?{mergedAt:new Date(now+1).toISOString()}: {})}));

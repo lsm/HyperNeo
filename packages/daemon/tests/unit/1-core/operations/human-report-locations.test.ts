@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ROOT_TURN_END } from '@hyperneo/prompts';
-import { projectNeoAskEntries } from '../../../../src/lib/neo/ask-entries.ts';
+import { projectNeoMatterEntries } from '../../../../src/lib/neo/matter-entries.ts';
 import { workerWorkLocationsBrief, todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 
 describe('human report locations', () => {
@@ -31,7 +31,7 @@ describe('human report locations', () => {
         evidence,
         report: 'Read the report at /results/Travel/report.md',
       } as NeoTodo;
-      const [entry] = projectNeoAskEntries(
+      const [entry] = projectNeoMatterEntries(
         [{ id: 'ask', status: 'open' } as NeoAsk],
         { todos: [original], questions: [], links: new Map() },
         []

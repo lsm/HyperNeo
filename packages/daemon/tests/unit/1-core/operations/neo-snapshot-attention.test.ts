@@ -34,7 +34,7 @@ afterEach(() => {
 });
 function ask(id: string, state = 'open', project = 'a', at = 0) {
   db.getDatabase()
-    .prepare(`INSERT INTO neo_asks
+    .prepare(`INSERT INTO neo_matters
     (id,project_id,session_id,title,request,status,created_at,updated_at)
     VALUES (?,?,'synthetic',?,'Synthetic request',?,?,?)`)
     .run(id, project, id, state, at, at);
@@ -71,7 +71,7 @@ test.each(['todo', 'doing', 'blocked'])(
     ask('attention', 'done', 'a', -1);
     db.getDatabase()
       .prepare(`INSERT INTO neo_todos
-      (id,ask_id,position,title,done_when,state,created_at,updated_at)
+      (id,matter_id,position,title,done_when,state,created_at,updated_at)
       VALUES ('attention-todo','attention',0,'Needs attention','Observed outcome',?,-1,-1)`)
       .run(state);
     const view = await snapshot();
@@ -88,7 +88,7 @@ test('history pages preserve same-time ordering, project scope, summaries and re
   ask('waiting', 'done', 'a', -1);
   db.getDatabase()
     .prepare(`INSERT INTO neo_questions
-    (id,ask_id,text,kind,state,created_at) VALUES ('q','waiting','What next?','reply','open',-1)`)
+    (id,matter_id,text,kind,state,created_at) VALUES ('q','waiting','What next?','reply','open',-1)`)
     .run();
   const first = await snapshot('a');
   expect(
@@ -97,7 +97,7 @@ test('history pages preserve same-time ordering, project scope, summaries and re
   const page = async (before: unknown) => {
     const result = await invokeOperation(
       registry,
-      'neo.ask.history',
+      'neo.matter.history',
       { projectId: 'a', before },
       {
         source: 'rpc',
@@ -107,16 +107,21 @@ test('history pages preserve same-time ordering, project scope, summaries and re
     );
     expect(result.kind).toBe('completed');
     if (result.kind !== 'completed') throw new Error(result.message);
-    return result.value as { entries: NonNullable<NeoSnapshot['todoAsks']>; nextCursor: unknown };
+    return result.value as {
+      entries: { matter: { id: string; projectId: string }; summary?: unknown }[];
+      nextCursor: unknown;
+    };
   };
   const older = await page({ updatedAt: 1000, id: 'done-22' });
   expect(older.entries).toHaveLength(20);
-  expect(older.entries.map((entry) => entry.ask.id)).toEqual(
+  expect(older.entries.map((entry) => entry.matter.id)).toEqual(
     Array.from({ length: 20 }, (_, i) => `done-${String(21 - i).padStart(2, '0')}`)
   );
-  expect(older.entries.every((entry) => !!entry.summary && entry.ask.projectId === 'a')).toBe(true);
+  expect(older.entries.every((entry) => !!entry.summary && entry.matter.projectId === 'a')).toBe(
+    true
+  );
   const last = await page(older.nextCursor);
-  expect(last.entries.map((entry) => entry.ask.id)).toEqual(['done-01', 'done-00']);
+  expect(last.entries.map((entry) => entry.matter.id)).toEqual(['done-01', 'done-00']);
   expect(last.nextCursor).toBeNull();
 });
 
@@ -125,10 +130,10 @@ test("snapshot asks carry their project's topic, else Neo's pick, else the other
   ask('picked');
   ask('plain');
   db.getDatabase()
-    .prepare("UPDATE neo_asks SET topic = 'OAP' WHERE id IN ('in-project', 'picked')")
+    .prepare("UPDATE neo_matters SET topic = 'OAP' WHERE id IN ('in-project', 'picked')")
     .run();
   db.getDatabase()
-    .prepare("UPDATE neo_asks SET project_id = NULL WHERE id IN ('picked', 'plain')")
+    .prepare("UPDATE neo_matters SET project_id = NULL WHERE id IN ('picked', 'plain')")
     .run();
   const view = await snapshot();
   const topic = (id: string) => {

@@ -16,7 +16,7 @@ import { runCodexFeed } from '../../../../src/lib/drivers/codex-feed';
 import { runClaudeFeed } from '../../../../src/lib/drivers/claude-feed';
 import {
   listFeedFilesAsync,
-  pruneVanishedFeeds,
+  pruneWorkFeed,
   vanishedFeedPaths,
   withKnownFeedFiles,
 } from '../../../../src/lib/drivers/work-feed';
@@ -84,7 +84,7 @@ test.each(['codex', 'claude'])('timed %s listing yields during slow metadata I/O
     enqueueUniquePending: vi.fn(),
   }) as unknown as JobQueueRepository;
   expect(await responsive(() => run(queue, db, root, Date.now()))).toEqual({ files: 1, turns: 0 });
-  expect([...readWorkFeedOffsets(db)]).toEqual([
+  expect([...(await readWorkFeedOffsets(db))]).toEqual([
     [
       path,
       {
@@ -99,21 +99,27 @@ test.each(['codex', 'claude'])('timed %s listing yields during slow metadata I/O
 test('pruning yields while checking a retained path and keeps its offset', async () => {
   const path = join(root, 'retained.jsonl');
   writeFileSync(path, 'retained');
-  saveWorkFeedChunk(db, 'codex', '', [], path, { offset: 3, size: 8, mtime: 1 });
-  const before = [...readWorkFeedOffsets(db)];
+  await saveWorkFeedChunk(db, 'codex', '', [], path, { offset: 3, size: 8, mtime: 1 });
+  const offsets = await readWorkFeedOffsets(db, root);
+  const before = [...offsets];
   delay.path = path;
   delay.operation = 'prune';
   expect(
     await responsive(() =>
-      pruneVanishedFeeds(db, root, {
-        kind: 'codex',
-        sessionOf: () => 'retained',
-        meta: () => null,
-        turns: () => [],
-      })
+      pruneWorkFeed(
+        db,
+        root,
+        {
+          kind: 'codex',
+          sessionOf: () => 'retained',
+          meta: () => null,
+          turns: () => [],
+        },
+        offsets
+      )
     )
   ).toEqual([]);
-  expect([...readWorkFeedOffsets(db)]).toEqual(before);
+  expect([...(await readWorkFeedOffsets(db))]).toEqual(before);
 });
 
 test('known-file metadata yields and keeps descending order and unchanged file sizes', async () => {

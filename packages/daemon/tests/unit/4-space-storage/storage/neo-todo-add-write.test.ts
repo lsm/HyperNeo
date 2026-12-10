@@ -32,7 +32,7 @@ describe('Whole todo-add writer', () => {
     createTables(db);
     createCodingPackTables(db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -100,16 +100,16 @@ describe('Whole todo-add writer', () => {
       { todo_id: 'one', repo: 'github.com/synthetic/first' },
       { todo_id: 'two', repo: 'github.com/synthetic/second' },
     ]);
-    expect(store.getAsk('ask')?.status).toBe('open');
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.getMatter('ask')?.status).toBe('open');
+    expect(store.listChildMatters('ask')).toEqual([]);
   });
   test('late target failure rolls back todo, target and all notifications', async () => {
     db.exec(
       "CREATE TRIGGER refuse_target BEFORE INSERT ON neo_todo_sessions BEGIN SELECT RAISE(ABORT, 'late target failure'); END"
     );
-    const before = store.getAsk('ask');
+    const before = store.getMatter('ask');
     await expect(add('one')).rejects.toThrow('late target failure');
-    expect(store.getAsk('ask')).toEqual(before);
+    expect(store.getMatter('ask')).toEqual(before);
     expect(store.listTodos('ask')).toEqual([]);
     expect(new NeoTodoSessionRepository(db).get('one')).toBeNull();
     expect(changes).toEqual([]);
@@ -120,7 +120,7 @@ describe('Whole todo-add writer', () => {
     expect(store.listQuestions('ask')).toEqual([]);
   });
   test('settled ask refuses the todo and changes nothing', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
+    store.settleMatter(store.getMatter('ask')!, 'dropped', 'No longer needed', 2);
     expect(await add('one')).toMatchObject({
       ok: false,
       reason: expect.stringMatching(/^ask_settled: this ask is dropped; the todo was not added\./),
@@ -196,7 +196,7 @@ describe('Whole todo-add writer', () => {
     expect(store.listTodos('ask')).toHaveLength(1);
   });
   test('a late target failure also rolls back a newly routed child ask', async () => {
-    db.exec("UPDATE neo_asks SET repo='synthetic/original' WHERE id='ask'");
+    db.exec("UPDATE neo_matters SET repo='synthetic/original' WHERE id='ask'");
     db.exec(
       "CREATE TRIGGER refuse_child_target BEFORE INSERT ON neo_todo_sessions BEGIN SELECT RAISE(ABORT, 'child start failure'); END"
     );
@@ -214,7 +214,7 @@ describe('Whole todo-add writer', () => {
       },
     };
     await expect(add('one', coding)).rejects.toThrow('child start failure');
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
     expect(store.getTodo('one')).toBeNull();
     expect(changes).toEqual([]);
   });

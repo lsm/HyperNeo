@@ -42,17 +42,17 @@ if (process.argv[2] === '--phase') {
       const triggers = db.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name GLOB 'neo_card_search_*' ORDER BY name").all();
       assert.equal(triggers.length, 12);
       const question = () => db.prepare("SELECT body,updated_at FROM neo_card_search_content WHERE source='question'").get();
-      const matches = (term: string) => db.prepare(`SELECT c.source,c.entity_id,c.ask_id FROM neo_card_search_fts f
+      const matches = (term: string) => db.prepare(`SELECT c.source,c.entity_id,c.matter_id FROM neo_card_search_fts f
         JOIN neo_card_search_content c ON c.id=f.rowid WHERE neo_card_search_fts MATCH ? ORDER BY c.id`).all(term);
       if (phase === 'upgrade') {
         assert.deepEqual(question(), { body: 'Original', updated_at: 42 });
         assert.equal(matches('atlas').length, 1);
         assert.equal(matches('cedar').length, 1);
         db.exec(`UPDATE neo_questions SET answer='"Catalog"',answered_at=99 WHERE id='index-question';
-          UPDATE neo_todos SET ask_id='index-ask-b' WHERE id='index-todo'`);
+          UPDATE neo_todos SET matter_id='index-ask-b' WHERE id='index-todo'`);
       }
       assert.deepEqual(question(), { body: 'Catalog', updated_at: 99 });
-      assert.deepEqual(matches('cedar'), [{ source: 'todo', entity_id: 'index-todo', ask_id: 'index-ask-b' }]);
+      assert.deepEqual(matches('cedar'), [{ source: 'todo', entity_id: 'index-todo', matter_id: 'index-ask-b' }]);
       assert.equal(matches('Original').length, 0);
       assert.equal(matches('Catalog').length, 1);
       db.exec("INSERT INTO neo_card_search_fts(neo_card_search_fts,rank) VALUES('integrity-check',1)");

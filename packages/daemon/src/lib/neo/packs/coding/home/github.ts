@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { isLocalUser } from '../../../../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../../../../operations/registry.ts';
 import { neoFolderPath } from '../../../folder.ts';
-import { readNeoQuestion } from '../../../question-operations.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
-import { applyOrKeepCard, humanPickedApply, openHumanCard } from '../../../human-card.ts';
+import { readHomeGithubProposal } from './github-proposal.ts';
+import { humanPickedApply, openHumanCard } from '../../../human-card.ts';
+import { homeRepositoryCard, homeRepositoryText } from './github-card.ts';
 
 const Input = z.union([
   z.object({ askId: z.string().min(1) }).strict(),
@@ -22,22 +23,15 @@ const Result = z.union([
     repository: z.string().nullable(),
   }),
 ]);
-type Proposal = {
-  question_id: string | null;
-  repository: string | null;
-  question_text: string | null;
-  state: 'local' | 'proposed' | 'creating' | 'created';
-};
 const fail = (reason: string) => ({ reason: { ok: false as const, reason } });
 
 export function createNeoHomeGithubOperation(
   service: Pick<NeoService, 'db' | 'repo' | 'todos' | 'defaultSessionId'>,
-  home = new NeoHomeRepository(neoFolderPath(), service.repo)
+  home = new NeoHomeRepository(neoFolderPath(), service.repo, service.todos)
 ) {
   const db = service.db.getDatabase();
-  const prior = () =>
-    db.prepare('SELECT * FROM neo_home_github WHERE id=1').get() as Proposal | undefined;
-  const receipt = (row: Proposal) =>
+  const prior = () => readHomeGithubProposal(db);
+  const receipt = (row: NonNullable<ReturnType<typeof prior>>) =>
     row.state === 'creating'
       ? {
           ok: false as const,
@@ -50,8 +44,22 @@ export function createNeoHomeGithubOperation(
           questionId: row.question_id,
           repository: row.repository,
         };
-  const text = (repository: string) =>
-    `Create private GitHub repository ${repository} and push this Neo home's committed curated history? Coordinator transcripts stay ignored. No keeps this home local.`;
+  const boundQuestion = (row: ReturnType<typeof prior>) => {
+    if (!row?.question_id || !row.repository) return null;
+    const card = service.todos.getQuestion(row.question_id);
+    const sessionId = service.defaultSessionId();
+    return card &&
+      sessionId &&
+      card.text === row.question_text &&
+      card.text === homeRepositoryText(row.repository) &&
+      service.todos.getMatter(card.askId)?.sessionId === sessionId
+      ? card
+      : null;
+  };
+  const reopenProposal = (row: ReturnType<typeof prior>, card = boundQuestion(row)) => {
+    if (row?.state === 'proposed' && card?.answeredBy === 'chat' && humanPickedApply(card))
+      service.todos.reopenChatApproval(card, card.options!, Date.now());
+  };
   const run = (superpipe({})('neo.home.github') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -71,24 +79,20 @@ export function createNeoHomeGithubOperation(
       (input: z.infer<typeof Input>) => {
         if ('questionId' in input) {
           const row = prior();
-          const q = service.todos.getQuestion(input.questionId);
-          const read = readNeoQuestion(q);
+          const q = row?.question_id === input.questionId ? boundQuestion(row) : null;
+          if (q) reopenProposal(row, q);
           return row?.question_id === input.questionId &&
-            row.repository &&
             q &&
-            read.ok &&
-            read.answeredByHuman &&
+            q.state === 'answered' &&
+            q.answeredBy === 'button' &&
             humanPickedApply(q) &&
-            q.answeredAt !== null &&
-            q.text === row.question_text &&
-            q.text === text(row.repository) &&
-            service.todos.getAsk(q.askId)?.sessionId === service.defaultSessionId()
+            q.answeredAt !== null
             ? { value: input }
             : fail(
                 'confirmation_required: use the bound root-Neo question where the human picked Create private repo.'
               );
         }
-        const ask = service.todos.getAsk(input.askId);
+        const ask = service.todos.getMatter(input.askId);
         return ask?.status === 'open' &&
           !!service.defaultSessionId() &&
           ask.sessionId === service.defaultSessionId()
@@ -104,7 +108,10 @@ export function createNeoHomeGithubOperation(
       async (input: z.infer<typeof Input>) => {
         let row = prior();
         if ('askId' in input) {
-          if (row) return receipt(row);
+          if (row) {
+            reopenProposal(row);
+            return receipt(row);
+          }
           const initialized = await home.init();
           if (!initialized.ok) return initialized;
           const available = await home.github(['auth', 'status']).catch(() => null);
@@ -120,17 +127,11 @@ export function createNeoHomeGithubOperation(
             } else {
               const repository = `${owner.text}/neo-home`;
               const questionId = crypto.randomUUID();
-              const body = text(repository);
-              openHumanCard(
-                service.todos,
-                questionId,
-                input.askId,
-                applyOrKeepCard(body, 'Create private repo', 'Keep local'),
-                Date.now()
-              );
+              const card = homeRepositoryCard(repository);
+              openHumanCard(service.todos, questionId, input.askId, card, Date.now());
               db.prepare(
                 "INSERT INTO neo_home_github (id,question_id,repository,question_text,state) VALUES (?,?,?,?,'proposed')"
-              ).run(1, questionId, repository, body);
+              ).run(1, questionId, repository, card.text);
             }
             return receipt(prior()!);
           }, 'immediate')();

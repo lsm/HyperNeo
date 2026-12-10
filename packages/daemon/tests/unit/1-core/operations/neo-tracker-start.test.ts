@@ -64,7 +64,7 @@ beforeEach(() => {
       };
     },
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'synthetic',
@@ -219,7 +219,7 @@ test.each(['removed', 'done', 'dropped'] as const)(
     tracker.home = () => null;
     await sweepNeoTrackerMirrors(db, [tracker]);
     if (state === 'dropped')
-      db.prepare("UPDATE neo_asks SET status='dropped' WHERE id='ask'").run();
+      db.prepare("UPDATE neo_matters SET status='dropped' WHERE id='ask'").run();
     else store.updateTodo(store.getTodo('todo')!, { state }, 5);
     tracker.home = () => 'example/repo';
     let calls = 0;
@@ -241,7 +241,7 @@ test.each(['removed', 'done', 'dropped'] as const)(
     ).toMatchObject({ state: 'closed', ref: null });
     expect(calls).toBe(0);
     db.prepare("UPDATE neo_todos SET state='todo' WHERE id='todo'").run();
-    db.prepare("UPDATE neo_asks SET status='open' WHERE id='ask'").run();
+    db.prepare("UPDATE neo_matters SET status='open' WHERE id='ask'").run();
     expect(
       planNeoTrackerStarts(mirrors.facts(), [{ todoId: 'todo', tracker: 'synthetic' }]).holds.todo
     ).toBeNull();

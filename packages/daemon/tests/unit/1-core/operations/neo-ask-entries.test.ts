@@ -8,16 +8,16 @@ import type {
   NeoTodoEntry,
 } from '@hyperneo/shared/types/neo-ask';
 import {
-  createNeoDoneTodosOperation,
-  createNeoAskReadOperation,
+  createNeoDoneTodosOperations,
+  createNeoMatterReadOperations,
   createNeoTodoReadOperation,
-  neoAskEntryState,
-  neoSnapshotAskEntries,
+  neoMatterEntryState,
+  neoSnapshotMatterEntries,
   neoTodoStatusLine,
   neoWorkCounts,
-  projectNeoAskEntries,
-  summarizeNeoAskEntry,
-} from '../../../../src/lib/neo/ask-entries.ts';
+  projectNeoMatterEntries,
+  summarizeNeoMatterEntry,
+} from '../../../../src/lib/neo/matter-entries.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import {
   NeoTodoSessionRepository,
@@ -27,7 +27,6 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 
-import { NEO_TODO_STALLED_CARD_TAIL } from '../../../../src/lib/neo/todo-state.ts';
 import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 
 const todo = (patch: Partial<NeoTodo>): NeoTodo =>
@@ -50,7 +49,7 @@ describe('human-facing completion conditions', () => {
       doneWhen: 'The human has reviewed the summary.',
       check: { pack: 'core', kind: 'evidence', params: { path: todoEvidenceFile('t') } },
     });
-    const [entry] = projectNeoAskEntries(
+    const [entry] = projectNeoMatterEntries(
       [{ id: 'ask', status: 'open' } as NeoAsk],
       { todos: [original], questions: [], links: new Map() },
       []
@@ -74,7 +73,7 @@ describe('human-facing completion conditions', () => {
                 params: { path: kind === 'external' ? '/results/report.md' : path },
               },
       });
-      const [entry] = projectNeoAskEntries(
+      const [entry] = projectNeoMatterEntries(
         [{ id: 'ask', status: 'open' } as NeoAsk],
         { todos: [original], questions: [], links: new Map() },
         []
@@ -88,10 +87,10 @@ describe('human-facing completion conditions', () => {
 
 function facts(store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, asks: NeoAsk[]) {
   const ids = asks.map((ask) => ask.id);
-  const todos = store.listTodosForAsks(ids);
+  const todos = store.listTodosForMatters(ids);
   return {
     todos,
-    questions: store.listQuestionsForAsks(ids),
+    questions: store.listQuestionsForMatters(ids),
     links: sessions.readLinksForTodos(todos.map((todo) => todo.id)),
   };
 }
@@ -104,10 +103,10 @@ describe('blocked todo cards', () => {
       statusCodes: [{ code: 'todo.blocked', params: { reason: 'CI keeps failing' } }],
     });
     const held = todo({ state: 'blocked', blockedBy: 'held' });
-    expect(neoAskEntryState(ask(), [held], [])).toBe('doing');
+    expect(neoMatterEntryState(ask(), [held], [])).toBe('doing');
     expect(neoWorkCounts([held], [], [])).toEqual({ needsYou: 0, neoUnhandled: 0 });
-    expect(neoAskEntryState(ask(), [blocked, todo({ state: 'done' })], [])).toBe('doing');
-    expect(neoAskEntryState(ask(), [blocked], [question('open')])).toBe('waiting');
+    expect(neoMatterEntryState(ask(), [blocked, todo({ state: 'done' })], [])).toBe('doing');
+    expect(neoMatterEntryState(ask(), [blocked], [question('open')])).toBe('waiting');
   });
 });
 
@@ -133,27 +132,9 @@ describe('neoTodoStatusLine', () => {
   test('a step the human holds is on hold; a waiting step says what it waits for', () => {
     const paused = (blockedBy: 'held' | 'waiting') =>
       todo({ state: 'blocked', blockedBy, blockedReason: 'PR 12 merges', startedAt: null });
-    expect(neoTodoStatusLine(paused('held'), [], null)).toEqual(coded('On hold', 'todo.held'));
+    expect(neoTodoStatusLine(paused('held'), [], null)).toEqual(coded('Paused', 'todo.held'));
     expect(neoTodoStatusLine(paused('waiting'), [], null)).toEqual(
       coded('Waiting: PR 12 merges', 'todo.waitingOn', { reason: 'PR 12 merges' })
-    );
-  });
-
-  test('a step with an open pause or hold card says so instead of In progress', () => {
-    const card = (cause: string, state: 'open' | 'answered' = 'open') => ({
-      state,
-      cause,
-      todos: ['t'],
-    });
-    const running = todo({ id: 't', state: 'doing', startedAt: 1 });
-    expect(neoTodoStatusLine(running, [], packLine, [card('pause')])).toEqual(
-      coded('On hold', 'todo.held')
-    );
-    expect(neoTodoStatusLine(todo({ id: 't' }), [], null, [card('hold')])).toEqual(
-      coded('On hold', 'todo.held')
-    );
-    expect(neoTodoStatusLine(running, [], null, [card('pause', 'answered')])).toEqual(
-      coded('In progress', 'todo.doing')
     );
   });
 
@@ -240,30 +221,30 @@ describe('neoTodoStatusLine', () => {
   });
 });
 
-describe('neoAskEntryState', () => {
+describe('neoMatterEntryState', () => {
   test('waiting beats doing, all done is done, and the ask status wins', () => {
     const doing = [todo({ state: 'doing' })];
-    expect(neoAskEntryState(ask(), doing, [question('open')])).toBe('waiting');
-    expect(neoAskEntryState(ask(), doing, [question('answered')])).toBe('doing');
-    expect(neoAskEntryState(ask(), [todo({ state: 'done' }), todo({ state: 'removed' })], [])).toBe(
-      'done'
-    );
-    expect(neoAskEntryState(ask(), [todo({}), todo({ state: 'done' })], [])).toBe('todo');
-    expect(neoAskEntryState(ask(), [], [])).toBe('todo');
-    expect(neoAskEntryState(ask('dropped'), doing, [question('open')])).toBe('dropped');
+    expect(neoMatterEntryState(ask(), doing, [question('open')])).toBe('waiting');
+    expect(neoMatterEntryState(ask(), doing, [question('answered')])).toBe('doing');
+    expect(
+      neoMatterEntryState(ask(), [todo({ state: 'done' }), todo({ state: 'removed' })], [])
+    ).toBe('done');
+    expect(neoMatterEntryState(ask(), [todo({}), todo({ state: 'done' })], [])).toBe('todo');
+    expect(neoMatterEntryState(ask(), [], [])).toBe('todo');
+    expect(neoMatterEntryState(ask('dropped'), doing, [question('open')])).toBe('dropped');
   });
 
   test('an ask whose open cards are all held is not waiting', () => {
     const held = { state: 'open', heldAt: 5, todos: ['t'] } as NeoQuestion;
     const blocked = todo({ state: 'blocked', blockedBy: 'waiting' });
-    expect(neoAskEntryState(ask(), [blocked], [held])).toBe('doing');
-    expect(neoAskEntryState(ask(), [todo({})], [held])).toBe('todo');
+    expect(neoMatterEntryState(ask(), [blocked], [held])).toBe('doing');
+    expect(neoMatterEntryState(ask(), [todo({})], [held])).toBe('todo');
     const restored = { state: 'open', heldAt: null, todos: ['t'] } as NeoQuestion;
-    expect(neoAskEntryState(ask(), [blocked], [restored])).toBe('waiting');
+    expect(neoMatterEntryState(ask(), [blocked], [restored])).toBe('waiting');
   });
 });
 
-describe('projectNeoAskEntries', () => {
+describe('projectNeoMatterEntries', () => {
   test('projects todos with their links and questions per ask', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -273,7 +254,7 @@ describe('projectNeoAskEntries', () => {
     );
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const opened = store.openAsk({
+    const opened = store.openMatter({
       id: 'ask',
       projectId: 'p',
       sessionId: 'neo',
@@ -291,12 +272,14 @@ describe('projectNeoAskEntries', () => {
     sessions.create(row.id, { verb: 'send', ref: { adapter: 'hyperneo', id: 'w1' } });
     sessions.recordRef(row.id, { adapter: 'hyperneo', id: 'w1' });
     store.claimStart(row, 2);
-    expect(store.listAsks('p', 10).map((item) => item.id)).toEqual(['ask']);
-    expect(store.listAsks('other', 10)).toEqual([]);
-    expect([store.countAsks('p'), store.countAsks('other'), store.countAsks(undefined)]).toEqual([
-      1, 0, 1,
-    ]);
-    const [entry] = projectNeoAskEntries([opened], facts(store, sessions, [opened]), []);
+    expect(store.listMatters('p', 10).map((item) => item.id)).toEqual(['ask']);
+    expect(store.listMatters('other', 10)).toEqual([]);
+    expect([
+      store.countMatters('p'),
+      store.countMatters('other'),
+      store.countMatters(undefined),
+    ]).toEqual([1, 0, 1]);
+    const [entry] = projectNeoMatterEntries([opened], facts(store, sessions, [opened]), []);
     expect(entry).toMatchObject({
       state: 'doing',
       todos: [
@@ -311,93 +294,16 @@ describe('projectNeoAskEntries', () => {
       questions: [],
     });
   });
-
-  test('a removal card carries codes for its text and its options', () => {
-    const db = new Database(':memory:');
-    runMigrations(db, () => {});
-    createTables(db);
-    const store = new NeoAskTodoRepository(db);
-    const sessions = new NeoTodoSessionRepository(db);
-    const opened = store.openAsk({
-      id: 'ask',
-      projectId: null,
-      sessionId: 'neo',
-      originMessageId: null,
-      title: 'Ship',
-      request: 'Ship it',
-      createdAt: 1,
-    });
-    const draft = { doneWhen: 'Merged', check: null, instruction: 'Do', named: null };
-    store.addTodo('gone', 'ask', { ...draft, title: 'Build' }, 1);
-    store.addTodo('next', 'ask', { ...draft, title: 'Deploy' }, 1);
-    store.addTodo('last', 'ask', { ...draft, title: 'Announce' }, 1);
-    store.updateTodo(store.getTodo('gone')!, { state: 'removed', reason: 'Not needed' }, 2);
-    const card = (id: string, todos: string[], text: string) =>
-      store.askQuestion(
-        id,
-        'ask',
-        {
-          text,
-          kind: 'choice',
-          options: ['Continue', 'Remove these'],
-          multiple: false,
-          noLabel: null,
-          yesLabel: null,
-          todos,
-          cause: 'removed_prerequisite',
-        },
-        2
-      );
-    card(
-      'r1',
-      ['next', 'gone'],
-      '"Build" was removed. Continue "Deploy" without it, or remove this step too?'
-    );
-    card(
-      'r2',
-      ['next', 'last', 'gone'],
-      '"Build" was removed. Continue "Deploy", "Announce" without it, or remove these steps too?'
-    );
-    const [entry] = projectNeoAskEntries([opened], facts(store, sessions, [opened]), []);
-    const optionCodes = [
-      { code: 'question.removedContinue', params: {} },
-      { code: 'question.removedRemove', params: {} },
-    ];
-    expect(entry.questions).toMatchObject([
-      {
-        id: 'r1',
-        optionLabels: ['1', '2'],
-        textCodes: [
-          { code: 'question.removedOneOne', params: { removed: '"Build"', steps: '"Deploy"' } },
-        ],
-        optionCodes,
-      },
-      {
-        id: 'r2',
-        textCodes: [
-          {
-            code: 'question.removedOneMany',
-            params: { removed: '"Build"', steps: '"Deploy", "Announce"' },
-          },
-        ],
-        optionCodes,
-      },
-    ]);
-    store.updateTodo(store.getTodo('next')!, { title: 'Release' }, 3);
-    const [renamed] = projectNeoAskEntries([opened], facts(store, sessions, [opened]), []);
-    expect(renamed.questions[0]).not.toHaveProperty('textCodes');
-    expect(renamed.questions[0]).toMatchObject({ optionCodes });
-  });
 });
 
-describe('projectNeoAskEntries todo order and done todos', () => {
+describe('projectNeoMatterEntries todo order and done todos', () => {
   function seed(states: NeoTodo['state'][]) {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const opened = store.openAsk({
+    const opened = store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -428,7 +334,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
       'blocked',
       'done',
     ]);
-    const [entry] = projectNeoAskEntries([opened], facts(store, sessions, [opened]), []);
+    const [entry] = projectNeoMatterEntries([opened], facts(store, sessions, [opened]), []);
     expect(entry.todos.map((todo) => todo.id)).toEqual(['t4', 't3', 't1', 't0', 't5', 't2']);
     expect(entry.doneCount).toBe(2);
     expect(entry.state).toBe('doing');
@@ -436,8 +342,8 @@ describe('projectNeoAskEntries todo order and done todos', () => {
 
   test('up to twenty done todos stay on the snapshot card while clients learn to page them', () => {
     const twenty = seed(['doing', ...Array.from({ length: 20 }, () => 'done' as const)]);
-    const kept = neoSnapshotAskEntries(
-      projectNeoAskEntries(
+    const kept = neoSnapshotMatterEntries(
+      projectNeoMatterEntries(
         [twenty.opened],
         facts(twenty.store, twenty.sessions, [twenty.opened]),
         []
@@ -453,17 +359,17 @@ describe('projectNeoAskEntries todo order and done todos', () => {
       'doing',
       ...Array.from({ length: 21 }, () => 'done' as const),
     ]);
-    const entries = projectNeoAskEntries([opened], facts(store, sessions, [opened]), []);
+    const entries = projectNeoMatterEntries([opened], facts(store, sessions, [opened]), []);
     expect(entries[0].todos).toHaveLength(22);
-    const shown = neoSnapshotAskEntries(entries, 20);
+    const shown = neoSnapshotMatterEntries(entries, 20);
     expect(shown.todoAsks[0].todos.map((todo) => todo.id)).toEqual(['t0']);
     expect(shown.todoAsks[0].doneCount).toBe(21);
     expect(shown.todoAsks[0].state).toBe('doing');
     expect(shown.pinned).toHaveLength(22);
-    store.settleAsk(opened, 'done', 'Shipped', 3);
-    const settledAsks = [store.getAsk('ask')!];
-    const settled = projectNeoAskEntries(settledAsks, facts(store, sessions, settledAsks), []);
-    expect(neoSnapshotAskEntries(settled).pinned).toEqual([]);
+    store.settleMatter(opened, 'done', 'Shipped', 3);
+    const settledAsks = [store.getMatter('ask')!];
+    const settled = projectNeoMatterEntries(settledAsks, facts(store, sessions, settledAsks), []);
+    expect(neoSnapshotMatterEntries(settled).pinned).toEqual([]);
   });
 
   test('the snapshot summary keeps only the request marker and the computer switch', () => {
@@ -482,9 +388,9 @@ describe('projectNeoAskEntries todo order and done todos', () => {
       ['both', { requestFrom: 'worker-2', desktopControl: true }],
     ] as const)
       store.updateTodo(store.getTodo(id)!, { named }, 2);
-    const [entry] = projectNeoAskEntries([opened], facts(store, sessions, [opened]), []);
+    const [entry] = projectNeoMatterEntries([opened], facts(store, sessions, [opened]), []);
     const named = Object.fromEntries(
-      summarizeNeoAskEntry(entry).todos.map((todo) => [todo.id, todo.named])
+      summarizeNeoMatterEntry(entry).todos.map((todo) => [todo.id, todo.named])
     );
     expect(named).toEqual({
       t0: null,
@@ -498,18 +404,20 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     });
   });
 
-  test('neo.ask.read returns an exact card and refuses missing or denied reads', async () => {
+  test('neo.matter.read returns an exact card and refuses missing or denied reads', async () => {
     const { store } = seed(['doing', 'done']);
     let allowed = true;
-    const op = createNeoAskReadOperation(
+    const [op] = createNeoMatterReadOperations(
       store,
       () => [],
       (caller) => (allowed ? { value: caller } : { reason: { ok: false, reason: 'denied' } }),
       async (todos) => [...todos]
     );
-    const read = (askId: string) => op.execute(op.inputSchema.parse({ askId }), { source: 'rpc' });
-    const result = await read('ask');
-    expect(result).toMatchObject({ ok: true, entry: { ask: { id: 'ask' }, doneCount: 1 } });
+    type Read = { ok: true; entry: { todos: NeoTodo[] } } | { ok: false; reason: string };
+    const read = (matterId: string) =>
+      op.execute(op.inputSchema.parse({ matterId }), { source: 'rpc' });
+    const result = (await read('ask')) as Read;
+    expect(result).toMatchObject({ ok: true, entry: { matter: { id: 'ask' }, doneCount: 1 } });
     if (!result.ok) throw new Error(result.reason);
     expect(result.entry.todos.map((todo) => [todo.id, todo.state])).toEqual([
       ['t0', 'doing'],
@@ -520,7 +428,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     expect(await read('ask')).toEqual({ ok: false, reason: 'denied' });
   });
 
-  test('neo.ask.read gives an agent one line per todo and neo.todo.read gives one todo in full', async () => {
+  test('neo.matter.read gives an agent one line per todo and neo.todo.read gives one todo in full', async () => {
     const { store, sessions } = seed(['doing', 'todo']);
     sessions.create('t0', {
       verb: 'start',
@@ -540,15 +448,18 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     const admit = (caller: OperationCaller) => ({ value: caller });
     const project = async <T extends NeoTodo>(todos: readonly T[]) => [...todos];
     const mcp = { source: 'mcp' as const, sessionId: 'neo', role: 'neo' as const };
-    const askRead = createNeoAskReadOperation(store, () => [], admit, project);
+    const [askRead] = createNeoMatterReadOperations(store, () => [], admit, project);
     type Read = { ok: true; entry: { todos: object[] } } | { ok: false; reason: string };
-    const agent = (await askRead.execute(askRead.inputSchema.parse({ askId: 'ask' }), mcp)) as Read;
-    expect(agent).toMatchObject({ ok: true, entry: { ask: { id: 'ask' } } });
+    const agent = (await askRead.execute(
+      askRead.inputSchema.parse({ matterId: 'ask' }),
+      mcp
+    )) as Read;
+    expect(agent).toMatchObject({ ok: true, entry: { matter: { id: 'ask' } } });
     expect(agent.ok && agent.entry.todos).toEqual([
       { id: 't0', title: 'T0', state: 'doing' },
       { id: 't1', title: 'T1', state: 'todo' },
     ]);
-    const human = (await askRead.execute(askRead.inputSchema.parse({ askId: 'ask' }), {
+    const human = (await askRead.execute(askRead.inputSchema.parse({ matterId: 'ask' }), {
       source: 'rpc',
     })) as Read;
     expect(human.ok && human.entry.todos[0]).toMatchObject({ instruction: 'Build the parser' });
@@ -577,11 +488,11 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     });
   });
 
-  test('neo.ask.doneTodos pages the done todos in list order', async () => {
+  test('neo.matter.doneTodos pages the done todos in list order', async () => {
     const { store, sessions } = seed(['done', 'done', 'doing', 'done', 'done']);
     let projections = 0;
     let projectionError: Error | undefined;
-    const op = createNeoDoneTodosOperation(
+    const [op] = createNeoDoneTodosOperations(
       store,
       sessions,
       () => [],
@@ -601,7 +512,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
         sessionId: 'neo',
         role: 'neo',
       })) as Page;
-    const first = await read({ askId: 'ask', limit: 3 });
+    const first = await read({ matterId: 'ask', limit: 3 });
     expect(first).toMatchObject({ ok: true, doneCount: 4, nextOffset: 3 });
     expect(first.ok && first.todos.every((todo) => todo.title.startsWith('Projected '))).toBe(true);
     expect(first.ok && first.todos.map((todo) => [todo.id, todo.status])).toEqual([
@@ -609,16 +520,16 @@ describe('projectNeoAskEntries todo order and done todos', () => {
       ['t1', 'Done'],
       ['t3', 'Done'],
     ]);
-    const second = await read({ askId: 'ask', offset: 3, limit: 3 });
+    const second = await read({ matterId: 'ask', offset: 3, limit: 3 });
     expect(second).toMatchObject({ ok: true, doneCount: 4, nextOffset: null });
     expect(second.ok && second.todos.map((todo) => todo.id)).toEqual(['t4']);
-    expect(await read({ askId: 'missing' })).toEqual({
+    expect(await read({ matterId: 'missing' })).toEqual({
       ok: false,
       reason: 'not_found: no such ask.',
     });
     expect(projections).toBe(2);
     projectionError = new Error('projection failed');
-    await expect(read({ askId: 'ask' })).rejects.toBe(projectionError);
+    await expect(read({ matterId: 'ask' })).rejects.toBe(projectionError);
   });
 });
 
@@ -640,7 +551,7 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -665,13 +576,13 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     });
   });
 
-  test('sends a Claude Desktop session its claude:// link and its https link apart', () => {
+  test('keeps the local Claude Desktop link while withholding its saved bridge', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -701,7 +612,7 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     );
     expect(sessions.readLinks('t')).toMatchObject({
       link: 'claude://resume?session=local_1',
-      remoteLink: 'https://claude.ai/code/session_01abc',
+      remoteLink: null,
     });
     sessions.recordLive('t', 'running', undefined, 'claude://other');
     expect(sessions.readLinks('t').remoteLink).toBeNull();
@@ -750,10 +661,9 @@ describe('neoWorkCounts', () => {
       id: string,
       blockedBy: NeoTodo['blockedBy'],
       cards: number,
-      cardTodo: string | null = null,
-      text = 'Which one?'
+      cardTodo: string | null = null
     ) => {
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -769,7 +679,7 @@ describe('neoWorkCounts', () => {
           `${id}-q${card}`,
           id,
           {
-            text,
+            text: 'Which one?',
             kind: 'reply',
             options: null,
             multiple: false,
@@ -785,14 +695,14 @@ describe('neoWorkCounts', () => {
     ask('needs-neo', null, 0);
     ask('stalled', 'stalled', 0);
     ask('environment', 'environment', 0);
-    ask('stalled-carded', 'stalled', 1, 'stalled-carded-t', `T${NEO_TODO_STALLED_CARD_TAIL}`);
+    ask('stalled-carded', 'stalled', 1, 'stalled-carded-t');
     ask('held', 'held', 0);
     ask('check', 'check', 0);
     ask('running', null, 0);
     ask('settled', null, 1);
     store.addTodo('other-todo', 'carded', { ...draft, title: 'Other' }, 1);
     store.updateTodo(store.getTodo('other-todo')!, { state: 'doing' }, 2);
-    store.settleAsk(store.getAsk('settled')!, 'dropped', 'Not needed', 3);
+    store.settleMatter(store.getMatter('settled')!, 'dropped', 'Not needed', 3);
     const { openWork } = store.snapshot(undefined, 1, true);
     expect(neoWorkCounts(openWork.todos, openWork.questions, openWork.awaitingNeo)).toEqual({
       needsYou: 3,

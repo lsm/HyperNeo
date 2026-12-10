@@ -17,6 +17,34 @@ const provider: NeoPackPreferenceDeclaration = {
   ask: 'Which voice service should HyperNeo use?',
 };
 
+const partSetting = (
+  label: NeoPackPreferenceDeclaration['label'],
+  question: NeoPackPreferenceDeclaration['label']
+): NeoPackPreferenceDeclaration => ({
+  label,
+  question,
+  valueLabels: {},
+  scope: 'global',
+  type: { kind: 'text' },
+  default: '',
+  ask: question.en,
+});
+
+const partSettings = {
+  recordedModel: partSetting(
+    { en: 'Recorded voice model', 'zh-Hans': '录音转写模型' },
+    { en: 'Which model should transcribe recorded voice?', 'zh-Hans': '录音转写使用哪个模型？' }
+  ),
+  speechModel: partSetting(
+    { en: 'Speech model', 'zh-Hans': '语音朗读模型' },
+    { en: 'Which model should speak replies?', 'zh-Hans': '朗读回复使用哪个模型？' }
+  ),
+  speechVoice: partSetting(
+    { en: 'Speech voice', 'zh-Hans': '朗读声音' },
+    { en: 'Which voice should speak replies?', 'zh-Hans': '朗读回复使用哪个声音？' }
+  ),
+};
+
 export const VOICE_PACK_BRIEF: NeoPackBrief = {
   id: 'voice',
   describe: 'Voice provider choice for recorded voice, live voice and spoken replies.',
@@ -27,7 +55,7 @@ export const VOICE_PACK_BRIEF: NeoPackBrief = {
 export function createVoicePack(): NeoPack {
   return {
     ...VOICE_PACK_BRIEF,
-    preferences: { provider },
+    preferences: { provider, ...partSettings },
     instructions: () => NEO_PACK_VOICE_INSTRUCTIONS,
   };
 }

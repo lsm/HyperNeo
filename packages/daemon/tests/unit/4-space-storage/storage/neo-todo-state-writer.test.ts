@@ -16,7 +16,7 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
   const gateway = new DbGateway(':memory:', db);
   bindGateway(db, gateway);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -63,7 +63,7 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
     },
     3
   );
-  if (askClosed) db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+  if (askClosed) db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
   return {
     db,
     gateway,
@@ -173,7 +173,7 @@ test.each(cases)(
       expect(writer.store.getQuestion('stale-start')).toEqual(
         legacy.store.getQuestion('stale-start')
       );
-      expect(writer.store.getAsk('ask')).toEqual(legacy.store.getAsk('ask'));
+      expect(writer.store.getMatter('ask')).toEqual(legacy.store.getMatter('ask'));
       expect(writer.store.getTodo('next')?.state).toBe('todo');
     } finally {
       await legacy.close();
@@ -188,10 +188,10 @@ test('a refused ask stamp rolls back pruning and todo changes before returning',
     const before = {
       todo: f.store.getTodo('first'),
       question: f.store.getQuestion('stale-start'),
-      ask: f.store.getAsk('ask'),
+      ask: f.store.getMatter('ask'),
     };
     f.db.exec(
-      "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END"
+      "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END"
     );
     await expect(
       f.store.write('commitState', 'first', {}, 10, { state: 'done', evidence: 'Complete' })
@@ -199,7 +199,7 @@ test('a refused ask stamp rolls back pruning and todo changes before returning',
     expect({
       todo: f.store.getTodo('first'),
       question: f.store.getQuestion('stale-start'),
-      ask: f.store.getAsk('ask'),
+      ask: f.store.getMatter('ask'),
     }).toEqual(before);
   } finally {
     await f.close();
@@ -216,7 +216,7 @@ test.each(['unknown', 'deleted'] as const)(
       const before = {
         todos: f.store.listTodos('ask'),
         questions: f.store.listQuestions('ask'),
-        ask: f.store.getAsk('ask'),
+        ask: f.store.getMatter('ask'),
       };
       const result = await f.store.write('commitState', id, {}, 20, {
         state: 'done',
@@ -226,7 +226,7 @@ test.each(['unknown', 'deleted'] as const)(
       expect({
         todos: f.store.listTodos('ask'),
         questions: f.store.listQuestions('ask'),
-        ask: f.store.getAsk('ask'),
+        ask: f.store.getMatter('ask'),
       }).toEqual(before);
     } finally {
       await f.close();

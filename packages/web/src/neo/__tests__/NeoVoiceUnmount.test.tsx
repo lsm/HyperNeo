@@ -35,6 +35,8 @@ rec.cancel.mockImplementation(async () => {
 vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
   isVoiceRecordingSupported: () => true,
   voiceRecorderStore: {
+    onBlocks: () => true,
+    offBlocks: () => {},
     isRecording: {
       get value() {
         return rec.isRecording;
@@ -68,7 +70,6 @@ vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
     stop: rec.stop,
     cancel: rec.cancel,
     getLevel: () => 0,
-    setPcmTap: vi.fn(),
     orphan: (ownerId: string) => {
       if (rec.ownerId === ownerId) rec.ownerId = null;
     },
@@ -78,6 +79,9 @@ vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
 
 const records = vi.hoisted(() => ({ map: new Map<string, Record<string, unknown>>() }));
 vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   listVoiceRecords: async () => [...records.map.values()].map((r) => ({ ...r })),
   getVoiceRecord: async (id: string) => records.map.get(id) ?? null,
   putVoiceRecord: async (entry: Record<string, unknown>) => {
@@ -102,9 +106,6 @@ vi.mock('../../lib/voice/voice-transcript-outbox.ts', async (importOriginal) => 
   ...(await importOriginal()),
   enqueueTranscript: vi.fn(() => true),
   removePendingTranscript: vi.fn(),
-}));
-vi.mock('../../lib/voice/voice-stream.ts', () => ({
-  openVoiceStream: vi.fn(() => ({ push: vi.fn(), close: vi.fn(), finish: vi.fn() })),
 }));
 vi.mock('../useNeoVoiceSettings.ts', () => ({ useNeoVoiceSettings: () => true }));
 vi.mock('../../components/voice/VoiceWaveform.tsx', () => ({
