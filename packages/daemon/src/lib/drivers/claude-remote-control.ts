@@ -487,8 +487,31 @@ export async function openCurrentDesktopHelper(
   return archiveRetired(opened, [...retired, ...stale], deps, context);
 }
 
-const openLifecycleHelper = (deps: ClaudeDesktopAdapterDeps) =>
-  openCurrentDesktopHelper(deps, undefined, undefined, 'lifecycle');
+function findIdleHelper(
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[]
+): RcToggle['record'] | undefined {
+  const idle = new Set(
+    liveSessions
+      .filter((session) => session.owner === 'desktop' && session.status === 'idle')
+      .map((session) => session.sessionId)
+  );
+  return records
+    .filter(
+      (record): record is RcToggle['record'] =>
+        isDesktopHelper(record) && !record.isArchived && idle.has(record.cliSessionId ?? '')
+    )
+    .sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
+}
+
+async function openLifecycleHelper(deps: ClaudeDesktopAdapterDeps): Promise<OpenHelper> {
+  const opened = await openCurrentDesktopHelper(deps, undefined, undefined, 'lifecycle');
+  if ('value' in opened) return opened;
+  const live = await probeLiveClaudeSessions(deps);
+  if ('reason' in live) return opened;
+  const record = findIdleHelper(await loadClaudeDesktopRecords(deps, new Map()), live.value);
+  return record ? { value: { record, liveSessions: live.value } } : opened;
+}
 
 async function openHelper(
   records: readonly ClaudeDesktopRecord[],
