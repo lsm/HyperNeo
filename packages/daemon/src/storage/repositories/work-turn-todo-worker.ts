@@ -96,3 +96,19 @@ export const retargetWorkDeliveryInput = defineDbOp({
 export function retargetDeliveryInput(db: Database, id: string, ref: WorkRef | null) {
   return gatewayFor(db).run(retargetWorkDeliveryInput, { id, ref });
 }
+
+export const readQueuedDeliveries = defineDbOp({
+  name: 'work.deliveryInput.queued',
+  mode: 'read',
+  run: (db: Database, { ref, clientMessageIds }: { ref: WorkRef; clientMessageIds: string[] }) =>
+    db
+      .prepare(`SELECT id, json_extract(outcome, '$.delivery.clientMessageId') AS clientMessageId
+        FROM work_delivery_inputs WHERE json_extract(outcome, '$.ref.adapter') = ?1
+          AND json_extract(outcome, '$.ref.id') = ?2 AND json_extract(outcome, '$.ref.daemon') IS ?3
+          AND json_extract(outcome, '$.delivery.delivered') = 0
+          AND json_extract(outcome, '$.delivery.clientMessageId') IN (SELECT value FROM json_each(?4))`)
+      .all(ref.adapter, ref.id, ref.daemon ?? null, JSON.stringify(clientMessageIds)) as {
+      id: string;
+      clientMessageId: string;
+    }[],
+});
