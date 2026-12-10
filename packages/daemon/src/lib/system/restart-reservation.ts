@@ -5,6 +5,7 @@ import { SESSION_DOOR_PRINCIPAL } from '../pairing/pairing-operations.ts';
 
 type IdleFacts = { neo: string; streams: boolean; speech: boolean };
 type RestartFacts = IdleFacts & { workerTurn: boolean };
+const WORKER_HOLD_MS = 5 * 60_000;
 type Reservation = { ok: true; pid: number; expiresAt: number } | { ok: false; reason: string };
 
 export function planRestartReservation(facts: RestartFacts): { value: true } | { reason: string } {
@@ -18,6 +19,7 @@ export function planRestartReservation(facts: RestartFacts): { value: true } | {
 export class RestartReservation {
   private expiresAt = 0;
   private workerTurns = 0;
+  private heldSince: number | null = null;
 
   remaining(now = Date.now()): number {
     return Math.max(0, this.expiresAt - now);
@@ -34,8 +36,14 @@ export class RestartReservation {
   reserve(read: () => IdleFacts, now = Date.now()): Reservation {
     if (this.remaining(now)) return { ok: false, reason: 'updating' };
     try {
-      const plan = planRestartReservation({ ...read(), workerTurn: this.workerTurns > 0 });
-      if ('reason' in plan) return { ok: false, reason: plan.reason };
+      const heldSince = this.heldSince ?? now;
+      const workerTurn = this.workerTurns > 0 && now - heldSince < WORKER_HOLD_MS;
+      const plan = planRestartReservation({ ...read(), workerTurn });
+      if ('reason' in plan) {
+        if (plan.reason === 'worker_busy') this.heldSince = heldSince;
+        return { ok: false, reason: plan.reason };
+      }
+      this.heldSince = null;
       this.expiresAt = now + 15_000;
       return { ok: true, pid: process.pid, expiresAt: this.expiresAt };
     } catch {
@@ -67,7 +75,7 @@ export function createRestartReservationOperation(
   return defineOperation({
     name: 'system.restart.reserve',
     description:
-      'Reserve an idle daemon restart for 15 seconds through the paired local session socket. Busy or unavailable state defers the restart.',
+      'Reserve an idle daemon restart for 15 seconds through the paired local session socket. Busy or unavailable state defers the restart; running worker turns defer it for at most five minutes after the first worker_busy refusal.',
     inputSchema: z.strictObject({}),
     resultSchema: z.union([
       z.object({

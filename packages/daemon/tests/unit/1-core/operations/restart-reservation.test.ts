@@ -49,7 +49,7 @@ test('reservation expires without extending on a repeated request', () => {
 test('a running worker turn holds a restart for five minutes from the first refusal', async () => {
   const reservation = new RestartReservation();
   const limit = 5 * 60_000;
-  const busy = { ok: false, reason: 'worker_busy' };
+  const busy = { ok: false, reason: 'worker_busy' } as const;
   const first = Promise.withResolvers<number>();
   reservation.trackWorkerTurn(first.promise);
   expect(reservation.reserve(() => clear, 100)).toEqual(busy);
