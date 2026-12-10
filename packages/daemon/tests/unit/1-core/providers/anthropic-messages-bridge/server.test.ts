@@ -438,6 +438,34 @@ describe.skipIf(!isBun)('anthropic-messages-bridge: session thinking enforcement
     expect(upstreamThinking).toEqual({ type: 'adaptive' });
   });
 
+  it('caps a Max budget below max tokens so thinking stays on', async () => {
+    let upstreamBody: Record<string, unknown> = {};
+    server = await createAnthropicMessagesBridgeServer({
+      baseUrl: 'http://127.0.0.1:1',
+      disableThinkingWithChatTemplate: true,
+      fetchImpl: Object.assign(
+        async (...[, init]: Parameters<typeof fetch>) => {
+          upstreamBody = JSON.parse(new TextDecoder().decode(init?.body as ArrayBuffer));
+          return Response.json({ content: [{ type: 'text', text: 'hi' }] });
+        },
+        { preconnect: () => undefined }
+      ),
+    });
+    server.setSessionThinkingConfig?.('sess-max', { type: 'enabled', budget_tokens: 48000 });
+
+    const res = await postWithSession(server.port, 'sess-max', {
+      model: 'local-model',
+      max_tokens: 32000,
+      messages: [{ role: 'user', content: 'hi' }],
+      thinking: { type: 'adaptive' },
+    });
+
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(upstreamBody.thinking).toEqual({ type: 'enabled', budget_tokens: 31999 });
+    expect(upstreamBody.chat_template_kwargs).toBeUndefined();
+  });
+
   it('leaves short-output requests unchanged when their max tokens cannot fit the budget', async () => {
     let upstreamThinking: unknown = 'not-captured';
     server = await makeServer(async (_url, init) => {
