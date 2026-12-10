@@ -88,6 +88,16 @@ try {
     await page.keyboard.press('Escape');
     await line.waitFor({ state: 'detached' });
   }
+  const message = page.locator('[data-public-entry]').filter({ has: page.getByText(raised['zh-Hans'], { exact: true }) });
+  const messageRef = await message.getAttribute('data-message-ref');
+  await message.getByRole('button', { name: '回复 Neo 的消息' }).click();
+  const composer = page.getByRole('textbox', { name: '给 Neo 发消息' });
+  await composer.fill('我来看');
+  await composer.press('Enter');
+  const quote = page.locator(`[data-reply-to="message:${messageRef}"] [data-quote-bar]`);
+  await quote.waitFor();
+  await page.screenshot({ path: `${run}/evidence/overdue-raised-reply-zh-Hans.png` });
+  assert((await quote.innerText()).includes(raised['zh-Hans']), `the sent reply quotes ${await quote.innerText()}`);
   await page.close();
   writeFileSync(`${run}/evidence/overdue-answered.json`, JSON.stringify(answered, null, 2));
   const stored = rpc('neo.question.answer', { questionId: cards.stored, answer: 'Leave it' });

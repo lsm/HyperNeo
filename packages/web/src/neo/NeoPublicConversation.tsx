@@ -251,9 +251,9 @@ function RefPhoto({
   );
 }
 
-export function neoMessageReplyLabels(
-  entries: Conversation['entries']
-): Map<string, { label: string; askId: string }> {
+type ReplyLabels = ReadonlyMap<string, { label: string; askId: string; coded?: true }>;
+
+export function neoMessageReplyLabels(entries: Conversation['entries']): ReplyLabels {
   return new Map(
     entries.flatMap((entry) =>
       entry.kind === 'ask'
@@ -267,7 +267,11 @@ export function neoMessageReplyLabels(
           ? [
               [
                 `message:${entry.publication.publicationId}`,
-                { label: neoPublicationQuoteExcerpt(entry.publication), askId: '' },
+                {
+                  label: neoPublicationQuoteExcerpt(entry.publication),
+                  askId: '',
+                  ...(entry.publication.textCodes ? { coded: true as const } : {}),
+                },
               ] as const,
             ]
           : []
@@ -610,7 +614,7 @@ function ReplyQuote({
 }: {
   replyTo: NeoReplyTo;
   onOpenWork?: (anchor: string) => void;
-  labels?: ReadonlyMap<string, { label: string; askId: string }>;
+  labels?: ReplyLabels;
   onSeek?: (messageId: string) => void;
 }) {
   const label = labels?.get(`${replyTo.kind}:${replyTo.id}`);
@@ -634,7 +638,7 @@ function ReplyQuote({
   return (
     <NeoQuoteBar
       author={replyTo.author && (replyTo.author === 'user' ? 'You' : 'Neo')}
-      excerpt={replyTo.excerpt ?? label?.label}
+      excerpt={label?.coded ? label.label : (replyTo.excerpt ?? label?.label)}
       onOpen={() => (onSeek ? onSeek(replyTo.id) : revealMessage(replyTo.id))}
     />
   );
@@ -660,7 +664,7 @@ function PublicEntry({
   onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
   onSeek?: (messageId: string) => void;
-  replyLabels?: ReadonlyMap<string, { label: string; askId: string }>;
+  replyLabels?: ReplyLabels;
   onQuote?: (quote: NeoQuote) => void;
   onEditUndelivered?: NeoEditUndelivered;
   onRetryUndelivered?: NeoRetryUndelivered;
