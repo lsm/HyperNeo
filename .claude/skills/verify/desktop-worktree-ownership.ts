@@ -209,6 +209,7 @@ try {
     const directory = adapter === codex ? codexDirectory : claudeDirectory;
     assert.equal(started.place.folder, source);
     assert(existsSync(directory));
+    if (adapter === claude) assert(existsSync(join(directory, '.claude/settings.local.json')));
     const worker = app.db
       .getDatabase()
       .prepare('SELECT folder FROM work_started_sessions WHERE adapter = ? AND id = ?')
@@ -242,15 +243,14 @@ try {
     );
     const archived = row.archived as { ok: boolean; value?: unknown };
     assert(archived.ok, JSON.stringify(archived));
-    assert.equal(
-      WorkArchivedSchema.parse(archived.value).worktree?.removed,
-      true,
-      JSON.stringify(archived)
-    );
-    assert.equal(row.exists, false);
+    assert.deepEqual(WorkArchivedSchema.parse(archived.value).worktree, {
+      directory: row.directory,
+      removed: false,
+      reason: 'Exclusive ownership could not be established; kept.',
+    });
+    assert.equal(row.exists, true);
   }
   const ref = { adapter: codex.id, id: 'codex-proof' };
-  git(source, 'worktree', 'add', '--quiet', '--detach', codexDirectory, 'HEAD');
   codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(ref.id);
   const registry = createOperationRegistry([...verbs, archive]);
   const runtime = createWorkCleanupRuntime({
@@ -272,14 +272,14 @@ try {
   codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(ref.id);
   const retry = await runtime.execute({}, caller);
   sweepEvidence.archived = { retry, exists: existsSync(codexDirectory) };
-  assert(!existsSync(codexDirectory), JSON.stringify(sweepEvidence));
+  assert(existsSync(codexDirectory), JSON.stringify(sweepEvidence));
   console.log(
-    'PASS: the sweep kept the reopened Desktop worker with a terminal PR and reclaimed its checkout after an explicit archive.'
+    'PASS: the sweep kept the Desktop checkout while its worker was reopened and after an explicit archive.'
   );
 
   assert(existsSync(source));
   console.log(
-    'PASS: both Desktop adapters recorded new worktree paths. Archive reclaimed both legacy worktrees from the right project, refused unrelated ownership, and preserved the source checkout.'
+    'PASS: both Desktop adapters recorded new worktree paths. Archive kept both worktrees for unproven exclusive ownership, not for the Claude settings file, and refused unrelated ownership.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });

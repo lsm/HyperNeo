@@ -16,6 +16,7 @@ import {
   readExpandedWorktreeHistory,
   readGeneratedPaths,
   readWorkerBranchHistory,
+  statusWithoutClaudeSettings,
 } from './worktree-cleanup-facts.ts';
 import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
 
@@ -553,7 +554,7 @@ async function readCleanupFacts(
   const [status, pushed, submodules, stash, worktrees] = await Promise.all([
     clone
       ? git.raw(['status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'])
-      : linkedCleanupStatus(canonical),
+      : linkedCleanupStatus(canonical).then(statusWithoutClaudeSettings),
     clone
       ? git
           .raw([
