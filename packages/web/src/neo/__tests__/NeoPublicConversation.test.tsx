@@ -1535,6 +1535,14 @@ describe('card reply inside the card', () => {
 
   it.each([
     [{ state: 'answered', answer: 'Send' }, 'You chose: Send'],
+    [
+      {
+        state: 'answered',
+        answer: 'Send',
+        optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
+      },
+      'You chose: Let Neo handle it now',
+    ],
     [{ state: 'answered', answer: [], multiple: true }, 'You chose: None'],
     [{ state: 'retired' }, 'Withdrawn'],
     [{ heldAt: 5 }, 'Set aside'],

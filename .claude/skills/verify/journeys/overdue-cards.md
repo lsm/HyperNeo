@@ -15,5 +15,7 @@ NODE_PATH=<playwright modules> VERIFY_BROWSER=<Chromium executable> \
 It seeds the cards through the production writer, plus one free-text card as
 stored before the fixed kinds. It reads them in English and Chinese at desktop
 and phone widths, then presses each Chinese button. The stored answers stay
-English, and Neo's session is told which step, matter or message to act on. The
-older card still takes a typed answer. Look at `evidence/overdue-cards-*.png`.
+English, and Neo's session is told which step, matter or message to act on. Each
+answered card then shows the Chinese button text in chat and in Work. The
+older card still takes a typed answer. Look at
+`evidence/overdue-cards-*.png` and `evidence/overdue-answered-*.png`.

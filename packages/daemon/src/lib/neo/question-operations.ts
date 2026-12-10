@@ -51,7 +51,7 @@ import {
   type PlanFacts,
 } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
-import { neoSystemCardTold } from './system-cards.ts';
+import { neoSystemCardCodes, neoSystemCardTold } from './system-cards.ts';
 
 const ReportLine = z
   .string()
@@ -625,14 +625,17 @@ const QuestionReadResult = z.union([
       retireWhen: true,
       heldAt: true,
       discardAction: true,
-    }),
+    }).extend({ optionCodes: NeoStatusCodesSchema }),
     answeredByHuman: z.boolean(),
     resolvedByAgent: z.boolean(),
     answerDelivery: z.array(AnswerDelivery).optional(),
   }),
 ]);
 
-export function readNeoQuestion(question: NeoQuestion | null): z.infer<typeof QuestionReadResult> {
+export function readNeoQuestion(
+  question: NeoQuestion | null,
+  packs: Parameters<typeof neoSystemCardCodes>[2]
+): z.infer<typeof QuestionReadResult> {
   if (!question) return { ok: false, reason: 'not_found: no such question.' };
   const {
     id,
@@ -659,6 +662,7 @@ export function readNeoQuestion(question: NeoQuestion | null): z.infer<typeof Qu
     heldAt,
     discardAction,
   } = question;
+  const { optionCodes } = kind === 'choice' ? neoSystemCardCodes(question, [], packs) : {};
   return {
     ok: true,
     question: {
@@ -669,6 +673,7 @@ export function readNeoQuestion(question: NeoQuestion | null): z.infer<typeof Qu
       replacedBy,
       options,
       ...(optionDetails ? { optionDetails } : {}),
+      ...(optionCodes ? { optionCodes } : {}),
       multiple,
       yesLabel,
       noLabel,
@@ -1039,7 +1044,7 @@ export function createNeoQuestionOperations(
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
   policies: () => readonly (NeoTodoPolicy &
-    Pick<NeoPack, 'cardPolicy' | 'matterKey'>)[] = questionPolicies,
+    Pick<NeoPack, 'cardPolicy' | 'matterKey' | 'systemCards'>)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -1592,7 +1597,7 @@ export function createNeoQuestionOperations(
     .pipe(readSnapshot, 'input', 'snapshot')
     .pipe(
       ({ question, answerDelivery }: ReturnType<typeof readSnapshot>) => ({
-        ...readNeoQuestion(question && projectNeoCardActions(question, policies())),
+        ...readNeoQuestion(question && projectNeoCardActions(question, policies()), policies()),
         ...(question ? { answerDelivery } : {}),
       }),
       'snapshot',

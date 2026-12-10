@@ -289,6 +289,25 @@ describe('the one-day cards', () => {
     });
   });
 
+  test('an answered card outside any matter is still read with its button code', async () => {
+    open(message);
+    await answer(MESSAGE_CARD, NEO);
+    const read = await invokeOperation(
+      createOperationRegistry(createNeoOperations(service)),
+      'neo.question.get',
+      { questionId: MESSAGE_CARD },
+      { source: 'rpc', principal: 'local' }
+    );
+    expect(read).toMatchObject({
+      value: {
+        question: {
+          answer: [NEO],
+          optionCodes: [{ code: 'question.overdueNeoPress', params: {} }],
+        },
+      },
+    });
+  });
+
   describe('stored before the fixed kinds', () => {
     const store = (id: string, cause: string | null) =>
       service.todos.askQuestion(
