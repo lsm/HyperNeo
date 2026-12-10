@@ -244,6 +244,7 @@ describe('planNeoSignoffCard', () => {
     expect(planNeoSignoffCard({ ...unsigned, cards: [legacy] }, policy, false)?.subject).toEqual({
       ...subject,
       attempt: attempt.id,
+      manual: false,
     });
   });
 
