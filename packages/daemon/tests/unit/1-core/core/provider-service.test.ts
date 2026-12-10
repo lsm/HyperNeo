@@ -2043,6 +2043,15 @@ describe('ProviderService', () => {
       expect(process.env.ANTHROPIC_BASE_URL).toBeUndefined();
     });
 
+    it('passes a provider retry limit to the CLI process', () => {
+      const env = service.providerProcessEnv(
+        { config: { provider: 'custom:local' } } as unknown as Session,
+        { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', CLAUDE_CODE_MAX_RETRIES: '6' }
+      );
+
+      expect(env.CLAUDE_CODE_MAX_RETRIES).toBe('6');
+    });
+
     it('clears leaked OpenCode Go client headers for an anthropic model', async () => {
       process.env.ANTHROPIC_CUSTOM_HEADERS = 'x-opencode-session: leaked';
 
