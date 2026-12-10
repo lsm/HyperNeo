@@ -455,13 +455,13 @@ describe('immutable human settings proposals', () => {
       repos: ['synthetic/one'],
       lines: [
         { provider: 'p1', model: 'm1', harness: 'h1', effort: 'high', stopAtPercent: 80 },
-        { provider: 'p2', model: 'm2' },
+        { provider: 'p2', model: 'm2', daemon: 'mini' },
       ],
     },
   ];
   const rules = [
     {
-      line: { provider: 'p1', model: 'm1' },
+      line: { provider: 'p1', model: 'm1', daemon: 'local' },
       only: { kinds: ['review'], repos: ['synthetic/one'] },
       never: { projects: ['demo'] },
     },
@@ -485,14 +485,14 @@ describe('immutable human settings proposals', () => {
     const { questionId } = (reply as { value: { questionId: string } }).value;
     const question = service.todos.getQuestion(questionId)!;
     expect(question.text.split('\n').slice(2)).toEqual([
-      '- Set “Which lines does each kind of work prefer?” to `review` work in `synthetic/one` uses `m1` from `p1` on `h1` at `high` effort up to 80% usage, then `m2` from `p2`.',
-      '- Set “Where may each line be used?” to `m1` from `p1` only for `review` work in `synthetic/one`, never for any work in project `demo`.',
+      '- Set “Which lines does each kind of work prefer?” to `review` work in `synthetic/one` uses `m1` from `p1` on `h1` at `high` effort up to 80% usage, then `m2` from `p2` on machine `mini`.',
+      '- Set “Where may each line be used?” to `m1` from `p1` on this machine only for `review` work in `synthetic/one`, never for any work in project `demo`.',
       '- Set “When a worker is held on a line, how long should it wait before Neo hears?” to tell Neo after 30 minutes when `m1` from `p1` reaches a usage limit; keep waiting when a line has a network problem.',
     ]);
     const [text] = neoSystemCardCodes(question, []).textCodes!;
     expect(text.params.zh.split('\n').slice(2)).toEqual([
-      '- 把「各类工作优先用哪些模型线路？」设为：`synthetic/one` 的 `review` 工作用 `p1` 的 `m1`（工具 `h1`，思考等级 `high`，用量上限 80%），然后 `p2` 的 `m2`。',
-      '- 把「每条线路可以用在哪里？」设为：`p1` 的 `m1` 只用于 `synthetic/one` 的 `review` 工作，不用于 项目 `demo` 的任何工作。',
+      '- 把「各类工作优先用哪些模型线路？」设为：`synthetic/one` 的 `review` 工作用 `p1` 的 `m1`（工具 `h1`，思考等级 `high`，用量上限 80%），然后 `p2` 的 `m2`（机器 `mini`）。',
+      '- 把「每条线路可以用在哪里？」设为：`p1` 的 `m1`（本机） 只用于 `synthetic/one` 的 `review` 工作，不用于 项目 `demo` 的任何工作。',
       '- 把「工作者被某条线路挡住时，等多久再告诉 Neo？」设为：`p1` 的 `m1` 用量到上限时，30 分钟后告诉 Neo；线路网络出问题时，一直等待。',
     ]);
     await invoke('neo.question.answer', { questionId, answer: option(questionId, 0) }, human);

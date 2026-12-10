@@ -173,6 +173,18 @@ describe('validatePackPreference', () => {
       ],
       true,
     ],
+    [
+      'a route line that names a machine',
+      'routes',
+      [{ kind: 'coding.write', lines: [{ ...lineA, daemon: 'mini' }] }],
+      true,
+    ],
+    [
+      'a rule that names this machine',
+      'lineRules',
+      [{ line: { ...lineA, daemon: 'local' }, never: {} }],
+      true,
+    ],
     ['a route with no lines', 'routes', [{ kind: 'coding.write', lines: [] }], false],
     [
       'stopAtPercent above 100',
