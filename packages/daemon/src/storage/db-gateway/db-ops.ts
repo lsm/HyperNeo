@@ -47,7 +47,10 @@ import {
   fileNightlyReview,
   readNightlyEvidence,
 } from '../repositories/neo-nightly-review-worker.ts';
-import { neoPublicationWrites } from '../repositories/neo-publication-repository.ts';
+import {
+  neoPublicationReads,
+  neoPublicationWrites,
+} from '../repositories/neo-publication-repository.ts';
 import {
   neoMatterSettlementReads,
   neoMatterSettlementWrites,
@@ -320,6 +323,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     voiceRecordingReads,
     voiceRecordingWrites,
     turnVectorWrites,
+    neoPublicationReads,
     neoPublicationWrites,
     fileNightlyReview,
     readNightlyEvidence,
