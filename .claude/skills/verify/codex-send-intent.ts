@@ -278,6 +278,7 @@ try {
     const first = results.find(result => result.value?.queuedSubmissionId === 'collision-0');
     const second = results.find(result => result.value?.queuedSubmissionId === 'collision-1');
     collisions.push({ identical, first, second });
+    assert.equal(collisionRequests.length, 2, 'Each concurrent send must enqueue exactly once');
     const receipt = { executionId: 'synthetic', inputId: collisionRequests[0].request.params.clientUserMessageId };
     assert.deepEqual(first.value, { delivered: true, queuedSubmissionId: 'collision-0', receipt });
     assert.deepEqual(second.value, { delivered: false, queuedSubmissionId: 'collision-1' }, 'The unconsumed submission must not borrow another input receipt');
