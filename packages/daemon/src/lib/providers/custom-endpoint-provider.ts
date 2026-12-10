@@ -521,7 +521,8 @@ export class CustomEndpointProvider implements Provider {
       }
       case 'ollama-native': {
         const factory =
-          this.options.bridgeFactories?.['ollama-native'] ?? createOllamaNativeBridgeServer;
+          this.options.bridgeFactories?.['ollama-native'] ??
+          ((config) => createOllamaNativeBridgeServer(config, listen));
         return factory({
           baseUrl,
           apiKey,
