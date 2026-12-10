@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
 import { vi } from 'vitest';
-import { mirrorNeoWorkspaceProjectsAsync } from '../../../../src/lib/neo/packs/coding/project-mirror-async';
+import {
+  mirrorNeoWorkspaceProjectsAsync,
+  stopProjectMirror,
+} from '../../../../src/lib/neo/packs/coding/project-mirror-async';
 
 class FixtureWorker {
   onmessage: ((event: { data: { changed: boolean } | { error: string } }) => void) | null = null;
@@ -51,7 +54,9 @@ test('an unresponsive worker times out and releases the next mirror', async () =
     expect(outcome).toEqual({ error: 'Project mirror worker timed out' });
     expect(stoppedBeforeReply).toBe(true);
     expect(workersAfterTimeout).toBe(2);
-    expect(workers.every((worker) => worker.stopped)).toBe(true);
+    expect(workers[1].stopped).toBe(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(workers[1].stopped).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     vi.useRealTimers();
@@ -75,6 +80,31 @@ test('same-database mirrors complete in order and retain a false result', async 
   expect(workers).toHaveLength(1);
   workers[0].onmessage!({ data: { changed: true } });
   expect(await second).toBe(true);
+  expect(workers[0].stopped).toBe(false);
+  stopProjectMirror('/synthetic/serial.db');
+  expect(workers[0].stopped).toBe(true);
+});
+
+test('a thread that crashes while idle is replaced, and stopping fails the run in progress', async () => {
+  const workers: FixtureWorker[] = [];
+  const mirror = () =>
+    mirrorNeoWorkspaceProjectsAsync(database('/synthetic/idle.db'), [], () => {
+      const w = new FixtureWorker();
+      workers.push(w);
+      return w.asWorker();
+    });
+  const first = mirror();
+  await turn();
+  workers[0].onmessage!({ data: { changed: false } });
+  await first;
+  workers[0].onerror!({ message: 'synthetic crash' });
+  expect(workers[0].stopped).toBe(true);
+  const rejection = expect(mirror()).rejects.toThrow('Project mirror stopped');
+  await turn();
+  expect(workers).toHaveLength(2);
+  stopProjectMirror('/synthetic/idle.db');
+  await rejection;
+  expect(workers[1].stopped).toBe(true);
 });
 
 test.each(['reply', 'event', 'post', 'spawn'])(
@@ -102,6 +132,7 @@ test.each(['reply', 'event', 'post', 'spawn'])(
     await turn();
     next.onmessage!({ data: { changed: false } });
     expect(await retried).toBe(false);
+    stopProjectMirror(`/synthetic/${kind}.db`);
     expect(next.stopped).toBe(true);
   }
 );

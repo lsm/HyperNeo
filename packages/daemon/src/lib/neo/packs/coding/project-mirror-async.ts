@@ -11,7 +11,25 @@ import type { PlaceGroup } from '../../../drivers/types.ts';
 import { runLagPhase } from '../../../event-loop-activity.ts';
 import { mirrorNeoWorkspaceProjects } from './project-mirror.ts';
 
+const IDLE_MS = 60_000;
 const pending = new Map<string, Promise<boolean>>();
+type MirrorThread = {
+  worker: Worker & { ref?(): void; unref?(): void };
+  idle?: ReturnType<typeof setTimeout>;
+  abort?: (error: Error) => void;
+};
+const running = new Map<string, MirrorThread>();
+
+export function stopProjectMirror(dbPath: string): void {
+  const path = resolve(dbPath);
+  const active = running.get(path);
+  if (!active) return;
+  running.delete(path);
+  clearTimeout(active.idle);
+  active.worker.terminate();
+  active.abort?.(new Error('Project mirror stopped'));
+}
+
 const createWorker = () =>
   new Worker(
     runtimeWorkerUrl(
@@ -37,19 +55,32 @@ export function mirrorNeoWorkspaceProjectsAsync(
     .then(
       () =>
         new Promise<boolean>((done, fail) => {
-          let worker: Worker | undefined;
           let timer: ReturnType<typeof setTimeout> | undefined;
           let settled = false;
           const finish = (changed: boolean, error?: Error) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            worker?.terminate();
+            const active = running.get(path);
+            if (error) stopProjectMirror(path);
+            else if (active) {
+              active.abort = undefined;
+              active.idle = setTimeout(() => stopProjectMirror(path), IDLE_MS);
+              active.idle.unref?.();
+              active.worker.unref?.();
+            }
             if (error) fail(error);
             else done(changed);
           };
           try {
-            worker = runLagPhase('neo:project_mirror:worker_start', spawn);
+            const active: MirrorThread = running.get(path) ?? {
+              worker: runLagPhase('neo:project_mirror:worker_start', spawn),
+            };
+            running.set(path, active);
+            clearTimeout(active.idle);
+            active.abort = (error) => finish(false, error);
+            const { worker } = active;
+            worker.ref?.();
             worker.onmessage = (
               event: MessageEvent<{ changed: boolean } | { error: string } | SQLiteWorkerLog>
             ) => {
@@ -60,7 +91,10 @@ export function mirrorNeoWorkspaceProjectsAsync(
               if ('error' in event.data) finish(false, new Error(event.data.error));
               else finish(event.data.changed);
             };
-            worker.onerror = (event) => finish(false, new Error(event.message));
+            worker.onerror = (event) => {
+              finish(false, new Error(event.message));
+              if (running.get(path) === active) stopProjectMirror(path);
+            };
             timer = setTimeout(
               () => finish(false, new Error('Project mirror worker timed out')),
               30_000

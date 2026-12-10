@@ -17,6 +17,7 @@ import {
 import { getAvailableModels, setProviderRepository } from './lib/model-service.ts';
 import { createCodexSetupHost } from './lib/drivers/codex-setup-host.ts';
 import { createCodexSetup } from './lib/drivers/codex-setup.ts';
+import { stopProjectMirror } from './lib/neo/packs/coding/project-mirror-async.ts';
 import {
   GitHubWatchInventory,
   reportGitHubWatchHealth,
@@ -1514,7 +1515,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           release?.();
         },
       ]);
-      await releaseFailedStartup([() => db.close()]);
+      await releaseFailedStartup([() => stopProjectMirror(db.getDbPath()), () => db.close()]);
     };
     const codexBridge = settingsManager.getGlobalSettings().codexAppServerBridge;
     if (codexHost && codexBridge?.enabled === true) {
@@ -2013,6 +2014,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         unsubscribeProviderFailureChanges?.();
         await invalidateInFlightModelLoads();
 
+        stopProjectMirror(db.getDbPath());
         await db.close();
 
         logInfo('[Daemon] Graceful shutdown complete');
