@@ -963,25 +963,14 @@ export class JobQueueRepository {
 
   getLatestByPayload(queue: string, matchPayload: Record<string, unknown>): Job | null {
     if (Object.keys(matchPayload).length === 0) return null;
-    const payloadPredicates = Object.entries(matchPayload).map(([key, value]) =>
-      value === null
-        ? `json_type(payload, ?) = 'null'`
-        : key === 'messageUuid'
-          ? `json_extract(payload, '$.messageUuid') = ?`
-          : `json_extract(payload, ?) = ?`
-    );
-    const params: (string | number | null)[] = [queue];
-    for (const [key, value] of Object.entries(matchPayload)) {
-      if (key !== 'messageUuid' || value === null) params.push(`$.${key}`);
-      if (value !== null) params.push(sqliteJsonScalar(value));
-    }
+    const match = payloadMatch(matchPayload);
     const row = this.db
       .prepare(
         `SELECT * FROM job_queue
-          WHERE queue = ? AND ${payloadPredicates.join(' AND ')}
+          WHERE queue = ? AND ${match.sql}
           ORDER BY created_at DESC, rowid DESC LIMIT 1`
       )
-      .get(...params) as Record<string, unknown> | undefined;
+      .get(queue, ...match.params) as Record<string, unknown> | undefined;
     return row ? this.rowToJob(row) : null;
   }
 
@@ -992,22 +981,15 @@ export class JobQueueRepository {
   ): Job[] {
     if (activeStatuses.length === 0 || Object.keys(matchPayload).length === 0) return [];
     const statusPlaceholders = activeStatuses.map(() => '?').join(',');
-    const payloadPredicates = Object.values(matchPayload).map((value) =>
-      value === null ? `json_type(payload, ?) = 'null'` : `json_extract(payload, ?) = ?`
-    );
-    const params: (string | number | null)[] = [queue, ...activeStatuses];
-    for (const [key, value] of Object.entries(matchPayload)) {
-      params.push(`$.${key}`);
-      if (value !== null) params.push(sqliteJsonScalar(value));
-    }
+    const match = payloadMatch(matchPayload);
     const rows = this.db
       .prepare(
         `SELECT * FROM job_queue
           WHERE queue = ? AND status IN (${statusPlaceholders})
-            AND ${payloadPredicates.join(' AND ')}
+            AND ${match.sql}
           ORDER BY created_at ASC, rowid ASC`
       )
-      .all(...params) as Record<string, unknown>[];
+      .all(queue, ...activeStatuses, ...match.params) as Record<string, unknown>[];
     return rows.map((row) => this.rowToJob(row));
   }
 
@@ -1128,23 +1110,18 @@ export class JobQueueRepository {
   ): Job | null {
     if (activeStatuses.length === 0) return null;
     const statusPlaceholders = activeStatuses.map(() => '?').join(',');
-    const payloadPredicates = Object.values(matchPayload).map((value) =>
-      value === null ? `json_type(payload, ?) = 'null'` : `json_extract(payload, ?) = ?`
-    );
+    const match = payloadMatch(matchPayload);
     const stmt = this.db.prepare(
       `SELECT * FROM job_queue
 			 WHERE queue = ?
 				 AND status IN (${statusPlaceholders})
-				 ${payloadPredicates.length > 0 ? `AND ${payloadPredicates.join(' AND ')}` : ''}
+				 ${match.sql && `AND ${match.sql}`}
 			 ORDER BY created_at DESC
 			 LIMIT 1`
     );
-    const params: (string | number | null)[] = [queue, ...activeStatuses];
-    for (const [key, value] of Object.entries(matchPayload)) {
-      params.push(`$.${key}`);
-      if (value !== null) params.push(sqliteJsonScalar(value));
-    }
-    const row = stmt.get(...params) as Record<string, unknown> | undefined;
+    const row = stmt.get(queue, ...activeStatuses, ...match.params) as
+      | Record<string, unknown>
+      | undefined;
     return row ? this.rowToJob(row) : null;
   }
 
@@ -1220,6 +1197,23 @@ export class JobQueueRepository {
       claimToken: typeof rawPayload.__claimToken === 'string' ? rawPayload.__claimToken : null,
     };
   }
+}
+
+function payloadMatch(matchPayload: Record<string, unknown>) {
+  const params: (string | number | null)[] = [];
+  const predicates = Object.entries(matchPayload).map(([key, value]) => {
+    if (value === null) {
+      params.push(`$.${key}`);
+      return `json_type(payload, ?) = 'null'`;
+    }
+    if (key === 'messageUuid') {
+      params.push(sqliteJsonScalar(value));
+      return `json_extract(payload, '$.messageUuid') = ?`;
+    }
+    params.push(`$.${key}`, sqliteJsonScalar(value));
+    return `json_extract(payload, ?) = ?`;
+  });
+  return { sql: predicates.join(' AND '), params };
 }
 
 function sqliteJsonScalar(value: unknown): string | number | null {
