@@ -564,6 +564,7 @@ describe('neo todo runner refresh releases finished workers', () => {
 
   test('retries a refused or failing archive on the next refresh without throwing', async () => {
     const h = setup();
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now());
     try {
       await h.finishTodo(h.add(started));
       h.setArchive(() => ({ ok: false, reason: 'busy', detail: 'still in a turn' }));
@@ -577,6 +578,7 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker, worker, worker]);
     } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
@@ -916,6 +918,7 @@ describe('neo todo runner refresh reports a pending release', () => {
   test('logs a pending archive reason once when its details change', async () => {
     const h = setup();
     const warnings: unknown[] = [];
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now());
     let detail = 1;
     try {
       await h.finishTodo(h.add(started));
@@ -933,6 +936,7 @@ describe('neo todo runner refresh reports a pending release', () => {
       await h.refresh(warn);
       expect(warnings).toHaveLength(2);
     } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
