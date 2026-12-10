@@ -229,13 +229,16 @@ describe('spoken replies separate from publications', () => {
     expect(speech.prepareInput('ordinary', ordinary)).toBe(ordinary);
   });
 
-  test('refuses speech from a Neo clone acting as the Neo session', async () => {
+  test("refuses speech from Neo's helper and the nightly review acting as the Neo session", async () => {
     await listen();
-    const refused = await call(
-      'say',
-      { requestId: 'clone', text: 'hello' },
-      { ...neo, cloneSessionId: 'neo:clone:one' }
-    );
+    const input = { requestId: 'clone', text: 'hello' };
+    expect(
+      await invokeOperation(registry, 'neo.speech.say', input, {
+        ...neo,
+        cloneSessionId: 'neo:clone:one',
+      })
+    ).toMatchObject({ kind: 'failed', code: 'forbidden' });
+    const refused = await call('say', input, { ...neo, cloneSessionId: 'neo:nightly:one' });
     expect(refused).toMatchObject({ ok: false, reason: 'neo_speech_not_available' });
     expect((await say('real')).ok).toBe(true);
   });

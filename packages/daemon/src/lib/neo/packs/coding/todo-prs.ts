@@ -41,6 +41,11 @@ import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import type { NeoTodoRepositoryDraft, NeoTodoPolicyScope } from '../../pack-contract.ts';
 import type { NeoWorkPrReader } from './work-prs.ts';
 
+const todosOfPr = (match = '') => `SELECT todo_id AS todoId FROM pack_coding_todo_prs
+  WHERE instr(lower(prs_json), ?1) > 0
+    AND EXISTS (SELECT 1 FROM json_each(prs_json) pr
+      WHERE lower(json_extract(pr.value, '$.url')) = ?1 ${match})`;
+
 export class CodingTodoPrRepository {
   readonly stageFacts: CodingStageFactsRepository;
   readonly deliveryFacts: CodingDeliveryFactsRepository;
@@ -146,29 +151,22 @@ export class CodingTodoPrRepository {
     return row ? (JSON.parse(row.prs) as NeoWorkPr[]) : [];
   }
 
-  private trackingReceipts(filter: string, args: (string | null)[], active = true) {
-    return this.db
-      .prepare(
-        `SELECT t.matter_id AS askId, t.id AS todoId, p.prs_json AS prs
-           FROM pack_coding_todo_prs p
-           JOIN neo_todos t ON t.id = p.todo_id
-             ${active ? "AND t.state IN ('todo', 'doing', 'blocked')" : ''}
-           ${filter}`
-      )
-      .all(...args) as { askId: string; todoId: string; prs: string }[];
+  private rows<Row>(sql: string, ...args: (string | null)[]): Row[] {
+    return this.db.prepare(sql).all(...args) as Row[];
   }
 
   mergeCardReceipts(url: string, head: string) {
-    return this.trackingReceipts(
-      `JOIN neo_matters a ON a.id = t.matter_id AND a.status = 'open'
-       JOIN pack_coding_stage_heads h ON h.url = ?1 AND h.head = ?2
-       WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
-         WHERE lower(json_extract(pr.value, '$.url')) = ?1
-           AND json_extract(pr.value, '$.head') = ?2
-           AND json_extract(pr.value, '$.state') = 'OPEN')
-       ORDER BY t.id`,
-      [url, head]
-    ).map(({ askId, todoId }) => ({ askId, todoId }));
+    const open = `AND json_extract(pr.value, '$.head') = ?2
+      AND json_extract(pr.value, '$.state') = 'OPEN'`;
+    return this.rows<{ askId: string; todoId: string }>(
+      `SELECT t.matter_id AS askId, t.id AS todoId FROM neo_todos t
+         CROSS JOIN neo_matters a ON a.id = t.matter_id AND a.status = 'open'
+         JOIN pack_coding_stage_heads h ON h.url = ?1 AND h.head = ?2
+        WHERE t.id IN (${todosOfPr(open)}) AND +t.state IN ('todo', 'doing', 'blocked')
+        ORDER BY t.id`,
+      url,
+      head
+    );
   }
 
   hasMergeSignoffCard(url: string, head: string) {
@@ -177,13 +175,12 @@ export class CodingTodoPrRepository {
   }
 
   hasMergeCardTracking(url: string) {
-    const receipts = this.trackingReceipts(
-      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
-         WHERE lower(json_extract(pr.value, '$.url')) = ?1)
-       LIMIT 1`,
-      [url]
+    const tracked = this.rows(
+      `SELECT 1 FROM neo_todos t
+        WHERE t.id IN (${todosOfPr()}) AND +t.state IN ('todo', 'doing', 'blocked') LIMIT 1`,
+      url
     );
-    if (receipts.length) return true;
+    if (tracked.length) return true;
     return new NeoAskTodoRepository(this.db)
       .listCheckable()
       .some((todo) => todo.check?.pack === 'coding' && codingNamedPrKeys(todo).includes(url));
@@ -191,11 +188,16 @@ export class CodingTodoPrRepository {
 
   holder(url: string, ref: WorkRef): string | undefined {
     const key = codingPrKey(url);
-    const rows = this.trackingReceipts(
-      `JOIN neo_todo_sessions s ON s.todo_id = p.todo_id
-       WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
-         AND json_extract(s.ref, '$.daemon') IS ?`,
-      [ref.adapter, ref.id, ref.daemon ?? null]
+    const rows = this.rows<{ todoId: string; prs: string }>(
+      `SELECT t.id AS todoId, p.prs_json AS prs
+         FROM pack_coding_todo_prs p
+         JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
+         JOIN neo_todo_sessions s ON s.todo_id = p.todo_id
+        WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
+          AND json_extract(s.ref, '$.daemon') IS ?`,
+      ref.adapter,
+      ref.id,
+      ref.daemon ?? null
     );
     const holders = rows.filter((row) =>
       (JSON.parse(row.prs) as NeoWorkPr[]).some((pr) => codingPrKey(pr.url) === key)
@@ -350,21 +352,17 @@ export class CodingTodoPrRepository {
   }
 
   plansForPr(url: string): NeoTodo[] {
-    const store = new NeoAskTodoRepository(this.db);
-    const recorded = this.trackingReceipts(
-      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
-        WHERE lower(json_extract(pr.value, '$.url')) = ?)`,
-      [url],
-      false
+    const recorded = this.rows<{ todoId: string }>(todosOfPr(), url);
+    const planned = this.rows<{ todoId: string }>(
+      `SELECT t.id AS todoId FROM neo_matters m CROSS JOIN neo_todos t ON t.matter_id = m.id
+        WHERE m.status = 'open' AND t.plan = 1`
     );
-    const todos = new Map(
-      store.getTodos(recorded.map(({ todoId }) => todoId)).map((todo) => [todo.id, todo])
-    );
-    for (const todo of store.listTodosForMatters(store.listOpenMatters().map(({ id }) => id)))
-      todos.set(todo.id, todo);
-    return [...todos.values()].filter(
-      (todo) => this.planConsentNeeded(todo) && codingPrKey(this.planUrls(todo)[0]) === url
-    );
+    const ids = [...recorded, ...planned].map(({ todoId }) => todoId);
+    return new NeoAskTodoRepository(this.db)
+      .getTodos(ids)
+      .filter(
+        (todo) => this.planConsentNeeded(todo) && codingPrKey(this.planUrls(todo)[0]) === url
+      );
   }
 
   planPrMerged(url: string, todoId?: string | null): boolean {

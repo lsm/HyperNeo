@@ -145,7 +145,7 @@ function fixture(
         }
         expect(name).toBe('work.start');
         const request = StartWorkInputSchema.parse(input);
-        const admitted = admitPlace(request, { source: 'internal', role: 'neo' });
+        const admitted = await admitPlace(request, { source: 'internal', role: 'neo' });
         if (!('value' in admitted)) return { kind: 'completed', value: admitted.reason };
         starts.push(request);
         return simulate ? simulate(request, starts.length) : success(request, starts.length);

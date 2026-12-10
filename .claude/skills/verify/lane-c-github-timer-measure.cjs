@@ -29,7 +29,7 @@ function walk(node) {
 }
 walk(sf);
 if (!caller || selected.length !== selectedNames.length) throw Error('Missing owned timer roots');
-if (hash(JSON.stringify(unchanged)) !== '3d36aa2e60b741fcb96f0b445ddcd7323ceee770c34b952c5b65c613370e2cd6') throw Error('Other extension method or field changed');
+if (hash(JSON.stringify(unchanged)) !== 'caf6e7728e8808aaef5d5eb023ffd0f60954946ef66810beee93b4b05ddbfead') throw Error('Other extension method or field changed');
 if (hash(JSON.stringify(otherRpcs)) !== '9879bba995657bbbe54ed36ef788becddb65eec9e7cfe2488f443b9c46dcf534') throw Error('Other public RPC caller changed');
 const specs = [
   ['github-polling-usage-read.ts', 47, '84752c5c336df50f98a7941c53eb93c343ac0ff443e7c669fc52566a33145289'],

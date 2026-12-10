@@ -123,11 +123,11 @@ try {
   assert(inbox(ids.plain).length > 0, 'an ordinary cut turn still resumes');
   for (const id of [ids.worked, ids.unanswered]) {
     assert.deepEqual(inbox(id), [], `${id} must not resume`);
-    assert.equal(app.db.getSession(id)?.status, 'ended', `${id} must be closed`);
+    assert.equal(app.db.getSession(id)?.status, 'archived', `${id} must be archived`);
   }
   assert.equal(app.db.getSession(ids.root)?.status, 'active');
   assert.equal(app.db.getSession(ids.plain)?.status, 'active');
-  console.log('PASS a crash closes leftover clones and resumes only the ordinary turn');
+  console.log('PASS a crash archives leftover clones and resumes only the ordinary turn');
 } finally {
   writeFileSync(join(run, 'evidence/neo-clone-restart.json'), JSON.stringify(evidence, null, 2));
   await app.sessionManager.interruptInMemorySession(ids.plain);
