@@ -110,7 +110,7 @@ describe('the Neo attention round and one-day card', () => {
       sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
-      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }, sessions),
       messages: async () => {
         if (!reading) {
           reading = true;
@@ -210,12 +210,17 @@ describe('the Neo attention round and one-day card', () => {
     await sweep(T0 + DAY);
     expect(cards()).toEqual([
       {
-        text: `Neo has not moved "Ship it" for a day: it has no instruction. What should happen to it? Neo was last told at ${new Date(T0 + DAY - MINUTE).toISOString()}.`,
+        text: '"Ship it" has not moved for a day; it has no instruction yet; let Neo take it up now',
         todos: [],
         state: 'open',
       },
     ]);
-    store.answerQuestion(store.listQuestions('ask-1')[0], 'Leave it', 'chat', T0 + DAY + MINUTE);
+    store.answerQuestion(
+      store.listQuestions('ask-1')[0],
+      ['Let Neo handle it now'],
+      'button',
+      T0 + DAY + MINUTE
+    );
     await sweep(T0 + 3 * DAY);
     expect(cards()).toHaveLength(1);
   });
@@ -291,7 +296,7 @@ describe('the Neo attention round and one-day card', () => {
     await sweep(T0 + 2 * DAY);
     expect(cards().map(({ text }) => text)).toEqual([
       'Which region?',
-      expect.stringContaining('Neo has not moved "Ship it" for a day'),
+      expect.stringContaining('"Ship it" has not moved for a day'),
     ]);
   });
 

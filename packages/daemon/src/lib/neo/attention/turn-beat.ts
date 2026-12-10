@@ -1,9 +1,18 @@
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { neoTurnTold } from '../../../storage/repositories/neo-turn-list-worker.ts';
-import { neoAskTurnOverdueCause, neoTurnOverdueCause } from '../daemon-cards.ts';
+import {
+  NEO_ASK_TURN_OVERDUE,
+  NEO_MESSAGE_TURN_OVERDUE,
+  NEO_TURN_OVERDUE,
+  neoOverdueId,
+} from '../daemon-cards.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
+import { parseNeoWorkerBlocker } from '../worker-blocker.ts';
+import { neoOverdueCard } from './overdue-card.ts';
 import type { NeoStepRow } from './sweep.ts';
 import {
   type NeoTurnEntry,
@@ -25,7 +34,7 @@ export type NeoTurnChat = {
 export type NeoTurnEffects = {
   told(): Promise<(NeoTurnTold & { toldAt: number })[]>;
   cards(list: readonly NeoTurnEntry[]): ReadonlyMap<string, NeoTurnCards>;
-  escalate(entry: NeoTurnEntry, now: number, toldAt?: number): void;
+  escalate(entry: NeoTurnEntry, now: number): void;
   raise(entry: NeoTurnEntry, cardId: string): Promise<boolean>;
 };
 
@@ -72,15 +81,40 @@ const messageCardId = ({ sessionId, id }: { sessionId: string; id: string }) =>
 const raisedId = (cardId: string) => neoDerivedId(`neo-card-raised:${cardId}`);
 const turnCard = (store: NeoAskTodoRepository, entry: WorkEntry) =>
   'askId' in entry
-    ? { askId: entry.askId, cause: neoAskTurnOverdueCause(entry.askId) }
-    : { askId: store.getTodo(entry.id)?.askId, cause: neoTurnOverdueCause(entry.id) };
+    ? { askId: entry.askId, kind: NEO_ASK_TURN_OVERDUE, id: entry.askId }
+    : { askId: store.getTodo(entry.id)?.askId, kind: NEO_TURN_OVERDUE, id: entry.id };
+
+type TurnSessions = Pick<NeoTodoSessionRepository, 'readNudge' | 'readFollowAnchor'>;
+
+function blockerStillStands(sessions: TurnSessions, todoId: string): boolean {
+  const blocker = sessions.readNudge(todoId)?.blockerReport;
+  return blocker?.triagedAt !== undefined && blocker.at >= (sessions.readFollowAnchor(todoId) ?? 0);
+}
+
+function stepCard(
+  entry: WorkEntry,
+  todo: Pick<NeoTodo, 'report' | 'blockedReason'> | null,
+  sessions: TurnSessions
+) {
+  const { id, title, reason } = entry;
+  if (reason === 'environment')
+    return neoOverdueCard(NEO_TURN_OVERDUE, id, entry, todo?.blockedReason);
+  const blocker =
+    (reason === 'idle_worker' || reason === 'worker') && blockerStillStands(sessions, id)
+      ? parseNeoWorkerBlocker(todo?.report ?? '')
+      : null;
+  return blocker?.kind === 'needs-human'
+    ? neoOverdueCard(NEO_TURN_OVERDUE, id, { title, reason: 'needs_you' }, blocker.reason)
+    : neoOverdueCard(NEO_TURN_OVERDUE, id, entry, entry.detail);
+}
 
 const noCards = { open: [], raised: new Set<string>() };
 
 export const neoTurnEffects = (
   store: NeoAskTodoRepository,
   run: RunDbOp,
-  chat: NeoTurnChat
+  chat: NeoTurnChat,
+  sessions: TurnSessions
 ): NeoTurnEffects => ({
   told: () => run(neoTurnTold, null),
   cards: (list) =>
@@ -88,7 +122,7 @@ export const neoTurnEffects = (
       list.map((entry): [string, NeoTurnCards] => {
         if (entry.reason === 'message_unanswered')
           return [entry.id, { ...noCards, opened: !!store.getQuestion(messageCardId(entry)) }];
-        const { askId, cause } = turnCard(store, entry);
+        const { askId, kind, id } = turnCard(store, entry);
         if (!askId) return [entry.id, { ...noCards, opened: true }];
         const cards = store.listQuestions(askId);
         const open = cards
@@ -99,7 +133,8 @@ export const neoTurnEffects = (
           {
             opened: cards.some(
               (card) =>
-                card.cause === cause && (!('askId' in entry) || card.createdAt >= entry.since)
+                neoOverdueId(card, kind) === id &&
+                (!('askId' in entry) || card.createdAt >= entry.since)
             ),
             open,
             raised: new Set(open.filter((id) => chat.posted(raisedId(id)))),
@@ -113,43 +148,26 @@ export const neoTurnEffects = (
       cardId,
       `Neo has not moved "${entry.title}" for a day: ${neoTurnReason(entry)}. This card is still waiting on you.`
     ),
-  escalate: (entry, now, toldAt) => {
-    const lastTold =
-      toldAt === undefined ? '' : ` Neo was last told at ${new Date(toldAt).toISOString()}.`;
+  escalate: (entry, now) => {
     if (entry.reason === 'message_unanswered') {
       openHumanCard(
         store,
         messageCardId(entry),
         { sessionId: entry.sessionId },
-        {
-          text: `Neo acknowledged "${entry.title}" but has not followed up for a day. Should Neo still follow up?${lastTold}`,
-          kind: 'reply',
-          options: null,
-          multiple: false,
-          noLabel: null,
-          yesLabel: null,
-          replyTo: [entry.id],
-        },
+        { ...neoOverdueCard(NEO_MESSAGE_TURN_OVERDUE, entry.id, entry), replyTo: [entry.id] },
         now
       );
       return;
     }
-    const { askId, cause } = turnCard(store, entry);
+    const { askId, kind, id } = turnCard(store, entry);
     if (!askId) return;
     openHumanCard(
       store,
       crypto.randomUUID(),
       askId,
-      {
-        text: `Neo has not moved "${entry.title}" for a day: ${neoTurnReason(entry)}. What should happen to it?${lastTold}`,
-        kind: 'reply',
-        options: null,
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-        todos: [],
-        cause,
-      },
+      kind === NEO_TURN_OVERDUE
+        ? stepCard(entry, store.getTodo(id), sessions)
+        : neoOverdueCard(kind, id, entry),
       now
     );
   },
