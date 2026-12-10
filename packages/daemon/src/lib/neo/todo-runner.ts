@@ -587,7 +587,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ) =>
         deps.write(neoTodoRunnerWrites, {
           method: 'recompute',
-          args: [todo.id, todo.check, patch, now, judgement, folder],
+          args: [todo.id, todo.check, patch, now, judgement, folder, todo.updatedAt],
         }),
       ['todo', 'folder', 'patch', 'now', 'judgement'],
       'receipt'

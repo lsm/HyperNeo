@@ -26,6 +26,7 @@ describe('worker folder done gate', () => {
   let sessions: NeoTodoSessionRepository;
   let runner: ReturnType<typeof createNeoTodoRunner>;
   let folder: unknown;
+  let duringRead: () => unknown;
   let passes: boolean;
   let judged: boolean;
   let sends: string[];
@@ -38,6 +39,7 @@ describe('worker folder done gate', () => {
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
     folder = dirty;
+    duringRead = () => {};
     passes = true;
     judged = false;
     sends = [];
@@ -76,7 +78,10 @@ describe('worker folder done gate', () => {
       sessions,
       packs: () => [pack()],
       invoke: async (_caller, name, input) => {
-        if (name === 'work.folder.status') return { kind: 'completed', value: folder };
+        if (name === 'work.folder.status') {
+          await duringRead();
+          return { kind: 'completed', value: folder };
+        }
         if (name === 'work.send') {
           sends.push(String(input.message));
           return { kind: 'completed', value: { ok: true, value: { delivered: true } } };
@@ -177,6 +182,26 @@ describe('worker folder done gate', () => {
       await sweep();
       expect(todo()).toMatchObject({ state: 'done', blockedBy: null });
       expect(sends).toEqual([]);
+    }
+  );
+
+  test.each([clean, dirty])(
+    'work sent to the worker during the folder read is not overwritten by the earlier check',
+    async (value) => {
+      folder = value;
+      add(checked);
+      duringRead = async () => {
+        duringRead = () => {};
+        passes = false;
+        await runner.proceed('todo', 'Also rename the flag.');
+      };
+      await sweep();
+      expect(todo()).toMatchObject({ state: 'doing', blockedBy: null, evidence: null });
+      expect(sends).toHaveLength(1);
+      passes = true;
+      folder = clean;
+      await sweep();
+      expect(todo()).toMatchObject({ state: 'done', evidence: 'Merged' });
     }
   );
 

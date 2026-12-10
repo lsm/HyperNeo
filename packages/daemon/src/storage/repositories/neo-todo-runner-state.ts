@@ -41,8 +41,24 @@ type Claim =
   | ({ ok: true; todo: NeoTodo; records?: string[] } & Partial<Start>);
 
 const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
-  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement', 'folder'])
+  .input(['store', 'doers', 'id', 'check', 'change', 'now', 'judgement', 'folder', 'readAt'])
   .pipe((store: NeoAskTodoRepository, id: string) => store.getTodo(id), ['store', 'id'], 'current')
+  .pipe(
+    (todo: NeoTodo | null, folder: NeoWorkerFolder | null, readAt: number | null) =>
+      todo && folder && readAt !== null && todo.updatedAt !== readAt
+        ? {
+            reason: {
+              todo,
+              startNext: null,
+              records: [
+                'todo_changed: it changed while its folder was read; no state was changed.',
+              ],
+            },
+          }
+        : { value: todo },
+    ['current', 'folder', 'readAt'],
+    'result:outcome'
+  )
   .pipe(
     (todo: NeoTodo | null, check: NeoTodo['check'], judgement: NeoTodoJudgement) =>
       todo && judgement.state !== 'no_opinion' && !sameNeoTodoCheck({ ...todo, check }, todo)
@@ -168,7 +184,8 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
   change: NeoTodoPatch,
   now: number,
   judgement: NeoTodoJudgement,
-  folder: NeoWorkerFolder | null
+  folder: NeoWorkerFolder | null,
+  readAt: number | null
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
@@ -253,10 +270,11 @@ class NeoTodoRunnerState {
     change: NeoTodoPatch,
     now: number,
     judgement: NeoTodoJudgement,
-    folder: NeoWorkerFolder | null = null
+    folder: NeoWorkerFolder | null = null,
+    readAt: number | null = null
   ) {
     return {
-      ...recompute(this.store, this.doers, id, check, change, now, judgement, folder),
+      ...recompute(this.store, this.doers, id, check, change, now, judgement, folder, readAt),
       changed: this.changed,
     };
   }
