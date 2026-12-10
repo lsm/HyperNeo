@@ -7,6 +7,7 @@ import {
 import { CustomEndpointProvider } from '../../../../src/lib/providers/custom-endpoint-provider';
 import { getProviderCatalogEpoch } from '../../../../src/lib/model-service';
 import type { CustomEndpointConfig } from '@hyperneo/shared';
+import { createHttpWsServer } from '../../../../src/lib/runtime-server';
 
 const baseConfig: CustomEndpointConfig = {
   id: 'lmstudio',
@@ -32,6 +33,59 @@ describe('syncCustomEndpointProviders - diff skip', () => {
     await syncCustomEndpointProviders([baseConfig]);
     const second = getProviderRegistry().get('custom:lmstudio');
     expect(second).toBe(first);
+  });
+
+  it('routes an existing SDK connection to the edited address and key', async () => {
+    const serve = (label: string) =>
+      createHttpWsServer({
+        hostname: '127.0.0.1',
+        port: 0,
+        fetch: (request) =>
+          new Response(label, {
+            status: request.headers.get('x-api-key') === `synthetic-${label}` ? 200 : 401,
+          }),
+      });
+    const before = await serve('before');
+    const after = await serve('after');
+    try {
+      const config: CustomEndpointConfig = {
+        ...baseConfig,
+        type: 'anthropic-messages',
+        baseUrl: `http://127.0.0.1:${before.port}`,
+        apiKey: 'synthetic-before',
+      };
+      await syncCustomEndpointProviders([config]);
+      const provider = getProviderRegistry().get('custom:lmstudio') as CustomEndpointProvider;
+      const model = config.models[0].id;
+      await provider.ensureBridgeStarted(model);
+      const { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN } = provider.buildSdkConfig(model).envVars;
+      const send = () =>
+        fetch(`${ANTHROPIC_BASE_URL}/v1/messages`, {
+          method: 'POST',
+          body: JSON.stringify({ model, messages: [], max_tokens: 1 }),
+          headers: {
+            Authorization: `Bearer ${ANTHROPIC_AUTH_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+        });
+      const first = await send();
+      expect(first.status).toBe(200);
+      expect(await first.text()).toBe('before');
+
+      await syncCustomEndpointProviders([
+        { ...config, baseUrl: `http://127.0.0.1:${after.port}`, apiKey: 'synthetic-after' },
+      ]);
+      const second = await send();
+      expect(second.status).toBe(200);
+      expect(await second.text()).toBe('after');
+
+      await syncCustomEndpointProviders([]);
+      await expect(send()).rejects.toThrow();
+    } finally {
+      await syncCustomEndpointProviders([]);
+      before.stop(true);
+      after.stop(true);
+    }
   });
 
   it('rebuilds the provider when its config changes', async () => {
