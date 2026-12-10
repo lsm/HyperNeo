@@ -11,6 +11,7 @@ import {
   closeArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import type { SessionStore } from '../../lib/session-store.ts';
+import { locale } from '../../lib/i18n/index.ts';
 import { connectionState } from '../../lib/state.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { NeoConversation } from '../NeoConversation.tsx';
@@ -110,6 +111,7 @@ it('does not auto-link bare or relative PR filenames in a public reply', async (
 afterEach(() => {
   cleanup();
   closeArtifactPreview();
+  locale.value = 'en';
   connectionState.value = initialConnectionState;
   vi.clearAllMocks();
 });
@@ -698,6 +700,33 @@ describe('durable public conversation presentation', () => {
     await waitFor(() => expect(container.textContent).toContain('from first line to last line'));
     expect(screen.queryByRole('button', { name: /^more$/ })).toBeNull();
     expect(container.querySelector('[data-publication-details]')).toBeNull();
+  });
+
+  it('shows, copies and quotes a message with text codes in the language on screen', async () => {
+    const quote = vi.fn();
+    const stored = '"Ship it" has not moved for a day; this card is still waiting on you';
+    const value = publication({
+      shortText: stored,
+      fullText: stored,
+      links: [],
+      textCodes: [
+        { code: 'question.overdueStep', params: { title: 'Ship it' } },
+        { code: 'question.overdueWaiting', params: {} },
+      ],
+    });
+    render(<NeoPublicConversation conversation={conversation([], [value])} onQuote={quote} />);
+    expect(await screen.findByText(stored)).toBeTruthy();
+    act(() => {
+      locale.value = 'zh-Hans';
+    });
+    const chinese = '“Ship it”已经一天没有进展；这张卡片还在等你';
+    expect(await screen.findByText(chinese)).toBeTruthy();
+    expect(screen.queryByText(stored)).toBeNull();
+    expect(document.querySelector('[data-publication-details]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '复制 Neo 的消息' }));
+    await waitFor(() => expect(clipboard).toHaveBeenLastCalledWith(chinese));
+    fireEvent.click(screen.getByRole('button', { name: '回复 Neo 的消息' }));
+    expect(quote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: chinese }));
   });
 
   it.each(['ask', 'publication'])(

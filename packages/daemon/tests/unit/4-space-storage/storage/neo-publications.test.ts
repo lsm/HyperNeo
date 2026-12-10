@@ -53,6 +53,12 @@ describe('Neo publication ledger', () => {
     });
   });
 
+  test('a daemon message keeps its text codes', () => {
+    const textCodes = [{ code: 'question.overdueStep', params: { title: 'Ship it' } }];
+    expect(repo.append({ ...input, textCodes })).toMatchObject({ accepted: true, created: true });
+    expect(repo.list(input.conversationId)).toMatchObject([{ textCodes }]);
+  });
+
   test('identical retries preserve original sequence and timestamp despite object key order', () => {
     const first = repo.append(input);
     expect(first.accepted).toBe(true);
