@@ -266,13 +266,14 @@ import {
 import { sessionScheduleCreateWrites } from '../repositories/session-schedule-create-write.ts';
 import { workflowRunPinWrites } from '../repositories/workflow-run-pin-write.ts';
 import { agentReminderDeleteWrites } from '../repositories/agent-reminder-delete-write.ts';
+import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts';
 import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
 import { neoConversationAskPageReads } from '../repositories/neo-conversation-ask-page-db.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
-import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts';
+import { codingPrRowReads } from '../../lib/neo/packs/coding/pr-rows-worker.ts';
 import { neoPublicationPageWrites } from '../repositories/neo-publication-page-db.ts';
 import {
   pairingApproveWrite,
@@ -520,13 +521,14 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     agentReminderDeleteWrites,
     workflowDeleteWrites,
     taskSchedulePauseWrites,
+    neoNamedFolderReads,
     taskScheduleDeleteWrites,
     codingStageTargetReads,
     codingLedgerPollReads,
     neoConversationAskPageReads,
     sessionNativeIdReads,
     neoConversationPageReads,
-    neoNamedFolderReads,
+    codingPrRowReads,
     neoPublicationPageWrites,
     pairingApproveWrite,
     pairingDenyWrite,

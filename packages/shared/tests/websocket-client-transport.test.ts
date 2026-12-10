@@ -977,9 +977,9 @@ describe('WebSocketClientTransport - Network Failure Tests', () => {
       transport.onConnectionChange((state) => {
         states.push(state);
       });
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      while (mockWebSocketInstance === first)
+        await new Promise((resolve) => setTimeout(resolve, 5));
       expect(states).toContain('disconnected');
-      expect(mockWebSocketInstance).not.toBe(first);
     });
 
     it('keeps a socket that answers every PING, even with a timeout shorter than the interval', async () => {
