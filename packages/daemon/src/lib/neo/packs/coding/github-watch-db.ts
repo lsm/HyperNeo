@@ -1,6 +1,6 @@
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
-import type { Database } from '../sqlite-compat.ts';
-import { SessionEventSubscriptionRepository } from './session-event-subscription-repository.ts';
+import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
+import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { SessionEventSubscriptionRepository } from '../../../../storage/repositories/session-event-subscription-repository.ts';
 
 class GitHubWatchSources {
   constructor(private readonly db: Database) {}

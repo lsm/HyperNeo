@@ -271,7 +271,7 @@ import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
-import { githubWatchReads } from '../repositories/github-watch-inventory-worker.ts';
+import { githubWatchReads } from '../../lib/neo/packs/coding/github-watch-db.ts';
 import { neoPublicationPageWrites } from '../repositories/neo-publication-page-db.ts';
 import {
   pairingApproveWrite,

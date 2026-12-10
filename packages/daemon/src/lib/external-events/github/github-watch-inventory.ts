@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
-import { githubWatchReads } from '../../../storage/repositories/github-watch-inventory-worker.ts';
+import { githubWatchReads } from '../../neo/packs/coding/github-watch-db.ts';
 import { githubRepoOfTopic } from '../session-event-operations.ts';
 import type { GitHubWatchedRepo } from './github-repository.ts';
 import type { NeoAttentionEvent } from '../../neo/attention/decide.ts';
