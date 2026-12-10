@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { Database } from 'bun:sqlite';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -22,13 +22,16 @@ assert(!existsSync(dbPath));
 const records = join(home, 'Library/Application Support/Claude/claude-code-sessions/a/s');
 const projects = join(home, '.claude/projects');
 const turns = join(run, 'turns');
+const stopping = join(run, 'stopping');
+const restarted = join(run, 'restarted');
 for (const dir of [evidence, records, projects, turns]) mkdirSync(dir, { recursive: true });
 
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(
   join(run, 'bin/claude'),
   `#!/usr/bin/env bun
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const turns = ${JSON.stringify(turns)};
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -46,17 +49,33 @@ mkdirSync(dir, { recursive: true });
 const append = (type, body) => appendFileSync(join(dir, sessionId + '.jsonl'), JSON.stringify({
   type, uuid: crypto.randomUUID(), timestamp: new Date().toISOString(), entrypoint: 'sdk-cli', cwd: process.cwd(), message: body,
 }) + '\\n');
+const when = async (path) => { while (!existsSync(path)) await new Promise((done) => setTimeout(done, 20)); };
+if (process.env.LATE_RESULT) {
+  await when(${JSON.stringify(restarted)});
+  append('user', { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'Exit code 137' }] });
+  process.exit(0);
+}
 append('user', { role: 'user', content: message });
 if (message.includes('LONG')) {
   append('assistant', { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] });
+  if (message.includes('LATE'))
+    spawn(process.argv[0], process.argv.slice(1), { detached: true, stdio: 'ignore', env: { ...process.env, LATE_RESULT: '1' } }).unref();
   await new Promise((done) => setTimeout(done, 600000));
 }
 append('assistant', { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Finished' }] });
+if (message.includes('BACKGROUND')) {
+  await when(${JSON.stringify(stopping)});
+  appendFileSync(join(dir, sessionId + '.jsonl'), JSON.stringify({
+    type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId,
+    content: '<task-notification><task-id>b</task-id><status>killed</status></task-notification>',
+  }) + '\\n');
+  await new Promise((done) => setTimeout(done, 600000));
+}
 `,
   { mode: 0o700 }
 );
 
-const workers = ['cut', 'finished', 'paused', 'waiting', 'done', 'removed', 'human'] as const;
+const workers = ['cut', 'late', 'background', 'finished', 'paused', 'waiting', 'done', 'removed', 'human'] as const;
 type Worker = (typeof workers)[number];
 const ids = Object.fromEntries(workers.map((name) => [name, crypto.randomUUID()])) as Record<
   Worker,
@@ -172,11 +191,14 @@ const start = async () => {
     { detached: true, stdio: 'inherit' }
   );
   daemon = child;
+  rmSync(stopping, { force: true });
+  setTimeout(() => writeFileSync(restarted, ''), 300);
   const deadline = Date.now() + 120_000;
   while (!(await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false))) {
     assert(child.exitCode === null && Date.now() < deadline, 'daemon became ready');
     await Bun.sleep(200);
   }
+  rmSync(restarted, { force: true });
 };
 const stop = async () => {
   const child = daemon!;
@@ -185,6 +207,8 @@ const stop = async () => {
     child.kill('SIGTERM');
     await Promise.race([exited, Bun.sleep(20_000)]);
   }
+  writeFileSync(stopping, '');
+  await Bun.sleep(300);
   try {
     process.kill(-child.pid!, 'SIGKILL');
   } catch {}
@@ -234,16 +258,18 @@ const refreshes = async (count: number) => {
 };
 
 const none = Object.fromEntries(workers.map((name) => [name, 0]));
+const once = { cut: 1, late: 1, background: 1 };
 const observed: Record<string, unknown> = { baseline };
 try {
   await start();
-  for (const name of workers) await send(name, name === 'finished' ? 'Short turn' : 'LONG turn');
+  const turn = { finished: 'Short turn', late: 'LONG turn, LATE result', background: 'BACKGROUND turn' };
+  for (const name of workers) await send(name, turn[name as keyof typeof turn] ?? 'LONG turn');
   const group = String(daemon!.pid);
   observed.turnsInDaemonGroup = Bun.spawnSync(['/bin/ps', '-axo', 'pgid=,command='])
     .stdout.toString()
     .split('\n')
     .filter((line) => line.trim().startsWith(`${group} `) && line.includes('--resume')).length;
-  assert.equal(observed.turnsInDaemonGroup, 6, 'the running turns share the daemon process group');
+  assert.equal(observed.turnsInDaemonGroup, 8, 'the running turns share the daemon process group');
   observed.beforeRestart = await rpc('work.status', { ref: ref('cut') });
   await stop();
   withDb((db) => {
@@ -259,17 +285,17 @@ try {
   });
   await start();
   observed.afterRestart = await rpc('work.status', { ref: ref('cut') });
-  if (!baseline) await until(() => continued().cut === 1, 'the cut worker is continued');
+  await until(() => continued().cut === 1, 'the cut worker is continued');
   await refreshes(3);
   observed.firstRestart = continued();
-  assert.deepEqual(observed.firstRestart, { ...none, cut: baseline ? 0 : 1 });
+  assert.deepEqual(observed.firstRestart, { ...none, ...(baseline ? { cut: 1 } : once) });
   if (!baseline) {
     for (const restart of ['secondRestart', 'thirdRestart']) {
       await stop();
       await start();
       await refreshes(3);
       observed[restart] = continued();
-      assert.deepEqual(observed[restart], { ...none, cut: 1 });
+      assert.deepEqual(observed[restart], { ...none, ...once });
     }
     await send('cut', 'Another LONG turn');
     await stop();
@@ -277,7 +303,7 @@ try {
     await until(() => continued().cut === 2, 'a new interruption is continued');
     await refreshes(3);
     observed.newInterruption = continued();
-    assert.deepEqual(observed.newInterruption, { ...none, cut: 2 });
+    assert.deepEqual(observed.newInterruption, { ...none, ...once, cut: 2 });
   }
   observed.verified = true;
 } finally {
