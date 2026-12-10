@@ -47,7 +47,24 @@ function readStarter(db: Database, ref: WorkRef, rows: readonly Delivery[]): str
   return named || adopted ? null : starter;
 }
 
-export function readTurnTodoFacts(db: Database, ref: WorkRef): TurnTodoFacts {
+type Compaction = { todoId: string; turnId: string };
+
+export function readWorkerCompactions(db: Database): ReadonlyMap<string, Compaction[]> {
+  const rows = db
+    .prepare(`SELECT f.todo_id AS todoId, json_extract(c.value, '$.turnId') AS turnId,
+        json_array(json_extract(c.value, '$.worker.adapter'), json_extract(c.value, '$.worker.id')) AS worker
+      FROM pack_facts f, json_each(f.value_json, '$.compactions') c
+      WHERE f.pack = 'core' AND f.key = 'worker_reuse'
+        AND json_extract(c.value, '$.worker.daemon') IS NULL`)
+    .all() as (Compaction & { worker: string })[];
+  return Map.groupBy(rows, ({ worker }) => worker);
+}
+
+export function readTurnTodoFacts(
+  db: Database,
+  ref: WorkRef,
+  workerCompactions = readWorkerCompactions(db)
+): TurnTodoFacts {
   const rows = new WorkDeliveryInputRepository(db).list(ref);
   const keys: Record<string, string[]> = {};
   for (const row of rows) {
@@ -58,13 +75,7 @@ export function readTurnTodoFacts(db: Database, ref: WorkRef): TurnTodoFacts {
   }
   const compactions = ref.daemon
     ? []
-    : (db
-        .prepare(`SELECT f.todo_id AS todoId, json_extract(c.value, '$.turnId') AS turnId
-          FROM pack_facts f, json_each(f.value_json, '$.compactions') c
-          WHERE f.pack = 'core' AND f.key = 'worker_reuse'
-            AND json_extract(c.value, '$.worker.adapter') = ? AND json_extract(c.value, '$.worker.id') = ?
-            AND json_extract(c.value, '$.worker.daemon') IS NULL`)
-        .all(ref.adapter, ref.id) as { todoId: string; turnId: string }[]);
+    : (workerCompactions.get(JSON.stringify([ref.adapter, ref.id])) ?? []);
   for (const { todoId, turnId } of compactions)
     if (!keys[turnId]?.includes(todoId)) (keys[turnId] ??= []).push(todoId);
   const roles = ref.daemon

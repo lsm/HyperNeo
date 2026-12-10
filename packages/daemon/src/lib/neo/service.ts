@@ -242,7 +242,7 @@ export class NeoService {
   readonly todoSessions: NeoTodoSessionRepository;
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
-  private readonly attentionClone: ReturnType<typeof createNeoAttentionClone>;
+  readonly attentionClone: ReturnType<typeof createNeoAttentionClone>;
   private readonly attentionRound: ReturnType<typeof createNeoAttentionRound>;
   private readonly sweepAttention: (now: number) => Promise<void>;
   readonly runDbOp: RunDbOp;
@@ -515,7 +515,7 @@ export class NeoService {
       },
       create: (params) => this.sessions.createSession(params),
       jobQueue: () => this.db.getJobQueueRepo(),
-      children: (parentId) => this.db.listChildSessions(parentId),
+      sessions: () => this.sessions.listSessions(),
       close: async (id) => {
         await this.db.updateSession(id, { status: 'ended' });
         void this.sessions

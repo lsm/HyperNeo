@@ -10,9 +10,11 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createFindWorkOperation } from '../../../packages/daemon/src/lib/drivers/find-operation.ts';
 import { placeKey } from '../../../packages/daemon/src/lib/drivers/places.ts';
 import type { PlaceGroup } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { mirrorNeoWorkspaceProjectsAsync } from '../../../packages/daemon/src/lib/neo/packs/coding/project-mirror-async.ts';
 import { mirrorNeoWorkspaceProjects } from '../../../packages/daemon/src/lib/neo/packs/coding/project-mirror.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 
 const [mode, portText, runText] = process.argv.slice(2);
@@ -76,7 +78,7 @@ mock.module('node:fs', () => ({
   },
 }));
 const marker = join(run, 'probe-go');
-const probeCode = `import { existsSync } from 'node:fs'; const ws=new WebSocket('ws://127.0.0.1:${port}/ws'); let at; ws.onopen=()=>{console.log('READY'); const timer=setInterval(()=>{if(existsSync(${JSON.stringify(marker)})){clearInterval(timer);at=performance.now();ws.send(JSON.stringify({id:'health',type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));}},1);}; ws.onmessage=e=>{const r=JSON.parse(e.data);if(r.requestId==='health'){console.log(JSON.stringify({ms:performance.now()-at,data:r.data}));ws.close();process.exit(0);}};`;
+const probeCode = `import { existsSync } from 'node:fs'; import { createLocalSocket } from ${JSON.stringify(new URL('../../../packages/daemon/src/lib/pairing/local-credential.ts', import.meta.url).href)}; const ws=createLocalSocket('ws://127.0.0.1:${port}/ws'); let at; ws.onopen=()=>{console.log('READY'); const timer=setInterval(()=>{if(existsSync(${JSON.stringify(marker)})){clearInterval(timer);at=performance.now();ws.send(JSON.stringify({id:'health',type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));}},1);}; ws.onmessage=e=>{const r=JSON.parse(e.data);if(r.requestId==='health'){console.log(JSON.stringify({ms:performance.now()-at,data:r.data}));ws.close();process.exit(0);}};`;
 const workerEntry = join(run, 'mirror-worker.ts');
 const workerDelay = join(run, 'worker-delay.json');
 fs.writeFileSync(
@@ -135,7 +137,7 @@ const find = createFindWorkOperation({
 app.sessionManager.setOperationRegistryProvider(() =>
   createOperationRegistry([...originalRegistry.entries.filter((e) => e.name !== 'work.find'), find])
 );
-const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+const ws = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
 try {
   await new Promise<void>((done, fail) => {
     ws.onopen = () => done();
@@ -197,12 +199,26 @@ try {
   const nativeAt = performance.now();
   if (mode === 'verify') await mirrorNeoWorkspaceProjectsAsync(app.db, groups);
   const nativeWorkerMs = mode === 'verify' ? performance.now() - nativeAt : null;
+  let lockedMirrorMs: number | null = null;
+  if (mode === 'verify') {
+    const writer = new Database(join(run, 'data/mirror.db'));
+    writer.exec('BEGIN IMMEDIATE');
+    const lockedAt = performance.now();
+    try {
+      assert.equal(await mirrorNeoWorkspaceProjectsAsync(app.db, groups), false);
+      lockedMirrorMs = performance.now() - lockedAt;
+    } finally {
+      writer.exec('ROLLBACK');
+      writer.close();
+    }
+  }
   const report = {
     surface:
       'actual work.find operation.invoke RPC with synthetic adapter + real mirror, external WebSocket health probe',
     mode,
     maxLagMs: initialMaxLagMs,
     nativeWorkerMs,
+    lockedMirrorMs,
     concurrentEditMs,
     findMs,
     healthMs: health.ms,
