@@ -19,3 +19,7 @@ The baseline receives the first reply, then fails to receive the second.
 Require exit zero, both replies in the same session, and each prompt reaching
 only its corresponding server with the right key. Keep
 `custom-endpoint-live-update.json`, `proof.log` and `run-status.json`.
+
+Use `--remove-model` in a separate run to replace the only configured model.
+Require the old listener to refuse connections and a new session on the
+replacement model to receive its reply.

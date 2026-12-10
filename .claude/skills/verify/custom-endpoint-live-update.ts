@@ -5,6 +5,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -17,6 +18,7 @@ mkdirSync(join(run, 'evidence'));
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 
 type Turn = 'before' | 'after';
+const removeModel = process.argv.includes('--remove-model');
 const type = process.argv.includes('--ollama') ? 'ollama-native' : 'anthropic-messages';
 const calls: { server: Turn; turn: Turn; correctKey: boolean }[] = [];
 const markers = { before: 'initial model turn', after: 'follow-up model turn' };
@@ -96,12 +98,12 @@ try {
   await hub.request('customEndpoints.add', {
     endpoint: { ...endpoint, baseUrl: `http://127.0.0.1:${before.port}`, apiKey: syntheticKey('before') },
   });
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
+  const openSession = (model: string) => hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
     title: 'Live custom endpoint update',
-    config: { provider: 'custom:loopback-fixture', model: 'fixture', thinkingLevel: 'off' },
+    config: { provider: 'custom:loopback-fixture', model, thinkingLevel: 'off' },
   });
-  const send = async (turn: Turn) => {
+  const send = async (sessionId: string, turn: Turn) => {
     await hub.request('message.send', { sessionId, content: markers[turn] });
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
@@ -112,17 +114,39 @@ try {
       }
       await new Promise((done) => setTimeout(done, 100));
     }
-    assert.fail(`Missing reply from ${turn} in the same session (${calls.length} prompt requests reached the model servers)`);
+    assert.fail(`Missing reply from ${turn} (${calls.length} prompt requests reached the model servers)`);
   };
-  await send('before');
+  const { sessionId } = await openSession('fixture');
+  await send(sessionId, 'before');
+  const model = removeModel ? 'replacement' : 'fixture';
+  const oldBridge = getProviderRegistry()
+    .get('custom:loopback-fixture')
+    ?.buildSdkConfig('fixture').envVars.ANTHROPIC_BASE_URL;
+  assert(oldBridge);
+  const health = `${oldBridge}/health`;
+  assert.equal(await (await fetch(health)).text(), 'ok');
   await hub.request('customEndpoints.update', {
-    endpoint: { ...endpoint, baseUrl: `http://127.0.0.1:${after.port}`, apiKey: syntheticKey('after') },
+    endpoint: {
+      ...endpoint,
+      models: [{ id: model }],
+      baseUrl: `http://127.0.0.1:${after.port}`,
+      apiKey: syntheticKey('after'),
+    },
   });
   evidence.updated = true;
-  await send('after');
+  if (removeModel) {
+    const response = await fetch(health).catch(() => null);
+    evidence.oldBridgeReachable = response !== null;
+    await response?.body?.cancel();
+    assert.equal(evidence.oldBridgeReachable, false, 'Removed model still has a listening bridge');
+  }
+  const followUp = removeModel ? await openSession(model) : { sessionId };
+  await send(followUp.sessionId, 'after');
   assert(calls.every(({ server, turn }) => server === turn));
   evidence.passed = true;
-  console.log(`PASS: same session received both replies with the current address and key (${calls.length} upstream prompt requests)`);
+  console.log(removeModel
+    ? `PASS: removed model listener closed and its replacement answered (${calls.length} upstream prompt requests)`
+    : `PASS: same session received both replies with the current address and key (${calls.length} upstream prompt requests)`);
 } catch (error) {
   evidence.error = String(error);
   throw error;
