@@ -30,12 +30,15 @@ import {
 import {
   forwardWork,
   remoteSessionLifecycleTimeout,
+  runWorkFolderStatus,
   pickRoute,
   syncLocalSessions,
   reject,
   WorkRefInputSchema,
   type WorkVerbDeps,
 } from '../drivers/work-operations.ts';
+import { describeLeftovers, type WorkerFolder } from '../drivers/worker-folder-status.ts';
+import { WORKER_FOLDER_DIRTY } from '../drivers/work-placement.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
@@ -135,6 +138,13 @@ export function archiveInputRefusal(
       );
 }
 
+export function workerFolderRefusal(folder: Result<WorkerFolder>): Rejected | null {
+  if (!folder.ok) return folder;
+  return folder.value.state === 'leftovers'
+    ? reject(WORKER_FOLDER_DIRTY, describeLeftovers(folder.value))
+    : null;
+}
+
 async function archiveSession(
   route: ArchiveRoute,
   ref: WorkRef,
@@ -159,7 +169,9 @@ async function archiveSession(
     const admitRelated = async (related: WorkRef) =>
       !(await gatewayFor(raw).call(neoTodoSessionReads, 'wasNamedByHuman', related)) &&
       !(await admitArchiveCaller(related, caller, raw, approved));
-    const admit = () => admitSessionArchive(ref, caller, deps.db, started, approved);
+    const admit = async () =>
+      (await admitSessionArchive(ref, caller, deps.db, started, approved)) ??
+      workerFolderRefusal(await runWorkFolderStatus(ref, deps));
     const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
     const checkInput =
       isRelease(caller) && checksArchiveInput(ref)

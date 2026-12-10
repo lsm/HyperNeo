@@ -2771,7 +2771,21 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             Date.now()
           );
         },
-        deps.workerCompact
+        deps.workerCompact,
+        async (row, message) => {
+          const todo = store.getTodo(row.todoId);
+          const ask = todo && store.getMatter(todo.askId);
+          if (!ask) throw new Error('Pending worker todo or ask is missing');
+          const asked = readDriverOutcome(
+            { verb: 'send', ref: row.ref },
+            await deps.invoke(caller(ask), 'work.send', {
+              ref: row.ref,
+              message: withWorkerDeliveryId(message),
+              notice: true,
+            })
+          );
+          if ('failure' in asked) throw new Error(asked.failure);
+        }
       );
     },
   };
