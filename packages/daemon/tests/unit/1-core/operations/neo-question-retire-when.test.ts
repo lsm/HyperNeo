@@ -199,6 +199,46 @@ function fixture(path = ':memory:') {
   };
 }
 
+test('a matter-only pack cannot retire a standalone question with a missing matter', async () => {
+  const f = fixture();
+  try {
+    const card = f.store.askQuestion(
+      'standalone',
+      { sessionId: 'neo' },
+      {
+        text: 'Still needed?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        retireWhen: f.check,
+      },
+      2
+    );
+    const retire = createQuestionRetirement(f.store, () => [
+      {
+        id: 'test',
+        describe: 'Matter facts',
+        instructions: () => null,
+        todos: {
+          schema: () => {},
+          statusLine: () => null,
+          check: async (todo) => ({
+            done: !f.store.getMatter(todo.askId),
+            evidence: 'The matter was removed.',
+          }),
+        },
+      },
+    ]);
+    await retire(card, null, 3);
+    expect(f.store.getQuestion(card.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});
+
 test('neo.question.retire-when keeps a goal confirmation open even when its check passes', async () => {
   const f = fixture();
   try {
