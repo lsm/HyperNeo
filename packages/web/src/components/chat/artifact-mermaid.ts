@@ -1,4 +1,5 @@
 import bundleUrl from 'mermaid/dist/mermaid.min.js?url';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import frameHtml from './artifact-mermaid-frame.html?raw';
 
 const maxTextSize = 50_000;
@@ -11,16 +12,24 @@ type FrameMessage =
   | { kind: 'mermaid-ready' | 'mermaid-error' }
   | { kind: 'mermaid-size'; height: number };
 
-function loadBundle() {
-  bundlePromise ??= fetch(bundleUrl, { redirect: 'error' })
-    .then((response) => {
+const readMermaidBundle = (superpipe({})('artifact-mermaid-bundle') as PipelineAPI)
+  .input(['url'])
+  .pipe((url: string) => fetch(url, { redirect: 'error' }), 'url', 'response')
+  .pipe(
+    (response: Response) => {
       if (!response.ok) throw new Error('Mermaid renderer unavailable');
       return response.text();
-    })
-    .catch((error: unknown) => {
-      bundlePromise = undefined;
-      throw error;
-    });
+    },
+    'response',
+    'bundle'
+  )
+  .endAsync('bundle') as (url: string) => Promise<string>;
+
+function loadBundle() {
+  bundlePromise ??= readMermaidBundle(bundleUrl).catch((error: unknown) => {
+    bundlePromise = undefined;
+    throw error;
+  });
   return bundlePromise;
 }
 
