@@ -2,7 +2,7 @@ import type { NeoConversationAskPageItem } from '@hyperneo/shared/types/neo-conv
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { NeoSessionMessage } from '@hyperneo/shared/types/neo-session-message';
 import type { NeoConversationWake } from '@hyperneo/shared/types/neo-wake';
-import { presentNeoAskImageRefs } from '../../lib/neo/conversation-ask-read-operation.ts';
+import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';

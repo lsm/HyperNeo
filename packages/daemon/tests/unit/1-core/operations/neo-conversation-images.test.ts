@@ -1,4 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { vi } from 'vitest';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import {
   createNeoConversationAskReadOperation,
   createNeoConversationImageReadOperation,
@@ -235,4 +241,57 @@ describe('conversation photos as references', () => {
       await read('1:1', { source: 'mcp', role: 'neo', sessionId: 'neo:unbound' })
     ).toMatchObject({ value: { ok: false, reason: 'human_only' } });
   });
+});
+
+test('the chat page and a full photo are read by the gateway, not on the calling connection', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'neo-ask-page-'));
+  const path = join(dir, 'fictional.db');
+  const db = new Database(path);
+  const reader = new Database(path);
+  try {
+    createNeoTables(db);
+    runMigration289(db);
+    runMigration349(db);
+    bindGateway(db, new DbGateway(path, reader));
+    const repo = new NeoRepository(db);
+    const ledger = new NeoConversationAskRepository(db);
+    repo.reserveBinding(root);
+    const requestId = '20000000-0000-4000-8000-000000000001';
+    const data = png(1200, 800);
+    ledger.append({
+      conversationId,
+      requestId,
+      askOrigin: { sessionId: root.sessionId, messageId: requestId },
+      content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data } }],
+    });
+    const operations = createOperationRegistry([
+      createNeoConversationAskReadOperation(repo, ledger),
+      createNeoConversationImageReadOperation(repo, ledger),
+    ]);
+    const prepare = vi.spyOn(db, 'prepare');
+    expect(
+      await invokeOperation(
+        operations,
+        'neo.conversation.asks.read',
+        { conversationId, imageRefs: true },
+        human
+      )
+    ).toMatchObject({ value: { ok: true, items: [{ requestId }] } });
+    expect(
+      await invokeOperation(
+        operations,
+        'neo.conversation.image.read',
+        { conversationId, imageId: '1:0' },
+        human
+      )
+    ).toMatchObject({ value: { ok: true, data } });
+    expect(prepare).toHaveBeenCalled();
+    expect(
+      prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('neo_conversation_ask'))
+    ).toEqual([]);
+  } finally {
+    reader.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
