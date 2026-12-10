@@ -7,13 +7,10 @@ import { hasPlanSubject, NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 
-export function questionCheckTodo(
-  question: NeoQuestion & { askId: string },
-  todo: NeoTodo | null
-): NeoTodo {
+export function questionCheckTodo(question: NeoQuestion, todo: NeoTodo | null): NeoTodo {
   return {
     id: question.id,
-    askId: question.askId,
+    askId: question.askId ?? '',
     title: question.text,
     position: 0,
     doneWhen: '',
@@ -64,7 +61,6 @@ export function createQuestionRetirement(
     )
     .pipe(
       (question: NeoQuestion) =>
-        question.askId === undefined ||
         question.cause === NEO_PLAN_SIGNOFF ||
         question.cause === NEO_GOAL_CONFIRM ||
         question.cause === NEO_PLAN_DESIGN_SCOPE

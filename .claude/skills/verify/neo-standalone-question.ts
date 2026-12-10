@@ -104,6 +104,7 @@ try {
   assert.equal(store.listOpenMatters().length, 0);
   const retireInput = await human('Read the supporting notes.');
   const notes = join(run, 'notes.md');
+  const retireCheck = { ...check, params: { path: join(run, 'notes-reviewed.md') } };
   writeFileSync(notes, '# Current notes\n');
   const drafts = join(data, 'handoffs', encodeURIComponent(sessionId), 'drafts');
   mkdirSync(drafts, { recursive: true });
@@ -112,7 +113,7 @@ try {
   assert.equal(handoff.kind, 'published');
   const followUp = await call('neo.question.ask', {
     kind: 'reply', input: retireInput, text: 'Do the supporting notes cover it?',
-    document: notes, artifacts: [handoff.publicReference], retireWhen: check,
+    document: notes, artifacts: [handoff.publicReference], retireWhen: retireCheck,
   });
   assert(followUp.ok && followUp.question.sessionId === sessionId, JSON.stringify(followUp));
   const source = { kind: 'question', id: followUp.question.id };
@@ -128,7 +129,7 @@ try {
   assert(service);
   await service.sweepPacks();
   assert.equal(store.getQuestion(source.id)?.state, 'open');
-  writeFileSync(check.params.path, 'The check passed.');
+  writeFileSync(retireCheck.params.path, 'The check passed.');
   await service.sweepPacks();
   evidence.retirement = await rpc('neo.question.get', { questionId: source.id });
   evidence.noticeCount = app.db.getJobQueueRepo().listActiveByPayload('neo_notes', {
@@ -144,6 +145,7 @@ try {
   assert.match(Buffer.from(saved.data as string, 'base64').toString(), /Saved handoff/);
   assert.deepEqual(evidence.forgedFile, { accepted: false, reason: 'forbidden' });
   assert.deepEqual(evidence.forgedHandoff, { accepted: false, reason: 'forbidden' });
+  console.log('PASS: the standalone question opened both files, refused forged references, and retired with one notice.');
   const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic question browser' });
   await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', pair.code as string, 'neo-standalone-question-web.mjs');
   evidence.answer = store.getQuestion(asked.question.id)?.answer;

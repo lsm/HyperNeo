@@ -8,7 +8,9 @@ export function readCardHandoffReferences(
   if (source.kind === 'question') {
     const row = db
       .prepare(
-        'SELECT q.artifacts_json AS artifacts FROM neo_questions q JOIN neo_matters a ON a.id = q.matter_id WHERE q.id = ?'
+        `SELECT q.artifacts_json AS artifacts FROM neo_questions q
+         LEFT JOIN neo_matters a ON a.id = q.matter_id
+         WHERE q.id = ? AND (a.id IS NOT NULL OR q.session_id IS NOT NULL)`
       )
       .get(source.id) as { artifacts: string | null } | null;
     try {

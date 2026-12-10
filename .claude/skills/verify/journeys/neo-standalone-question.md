@@ -14,4 +14,10 @@ prompt and its question in paired browser chat. A chat reply cannot add work
 and the tool refusal must give the original input's ID. Click the choice in
 the browser and see the selected label in chat.
 
+On a second standalone question, read the referenced current document and the
+attached handoff through their human RPC operations. Both must return bytes.
+Unmentioned files and modified handoff references must be refused. Run the
+daemon's sweep with the check unmet, then again with evidence. The question
+must retire and queue one notice for Neo.
+
 Keep both screenshots, the receipts and the wrapper's exit status.
