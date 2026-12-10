@@ -16,6 +16,7 @@ const workers = new Set([
   'lib/message-search-merge-worker.ts',
   'lib/event-loop-watchdog-worker.ts',
   'lib/neo/packs/coding/project-mirror-worker.ts',
+  'lib/neo/packs/coding/pr-rows-worker.ts',
   'lib/neo/packs/coding/review-comment-marks-worker.ts',
   'lib/neo/packs/coding/review-after-worker.ts',
   'lib/neo/packs/coding/review-merge-hold-worker.ts',
