@@ -11,6 +11,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database as SqliteDatabase } from '../../storage/sqlite-compat.ts';
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
@@ -18,7 +19,7 @@ import {
   type NeoConversationAskImageRow,
   NeoConversationAskRepository,
 } from '../../storage/repositories/neo-conversation-ask-repository.ts';
-import { NeoPublicationRepository } from '../../storage/repositories/neo-publication-repository.ts';
+import { neoIntakeLookupReads } from '../../storage/repositories/neo-intake-lookup-worker.ts';
 import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { toMailboxMessage } from '../mailbox/entry.ts';
 import {
@@ -40,7 +41,6 @@ import {
   type StagedVideo,
 } from './staged-video.ts';
 import { stagedVideoText } from './staged-video-text.ts';
-import { stagedVideoProjection } from './staged-video-projection.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
@@ -606,43 +606,37 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   .pipe(admitNeoIntakeTarget, ['input', 'db', 'repo'], 'result:receipt')
   .pipe((db: Database) => db.getDatabase(), 'db', 'database')
   .pipe(
-    (input: IntakeInput, admitted: IntakeTarget, db: Database) =>
-      input.replyTo?.kind === 'message'
-        ? new NeoPublicationRepository(db.getDatabase()).get(
-            admitted.conversationId,
-            input.replyTo.id
-          )
-        : null,
-    ['input', 'receipt', 'db'],
-    'publication'
-  )
-  .pipe(
-    (input: IntakeInput, admitted: IntakeTarget, database: SqliteDatabase) => {
-      const asks = new NeoConversationAskRepository(database);
-      const stored = asks.find(admitted.conversationId, input.requestId);
-      const quoted =
-        !stored && input.replyTo?.kind === 'message'
-          ? asks.find(admitted.conversationId, input.replyTo.id)
-          : null;
-      return {
-        stored,
-        quoted: quoted ? stagedVideoProjection(database, asks)(quoted) : null,
-      };
-    },
+    (input: IntakeInput, admitted: IntakeTarget, database: SqliteDatabase) =>
+      gatewayFor(database).call(
+        neoIntakeLookupReads,
+        'lookup',
+        admitted.conversationId,
+        input.requestId,
+        input.replyTo
+      ),
     ['input', 'receipt', 'database'],
     'asks'
   )
   .pipe(
     (
       input: IntakeInput,
-      publication: NeoPublication | null,
-      asks: { quoted: NeoConversationAsk | null; stored: NeoConversationAsk | null },
+      asks: {
+        publication: NeoPublication | null;
+        quoted: NeoConversationAsk | null;
+        stored: NeoConversationAsk | null;
+      },
       reply: NeoReply | null
     ): IntakeInput => {
-      const replyTo = neoReplySnapshot(input.replyTo, publication, asks.quoted, asks.stored, reply);
+      const replyTo = neoReplySnapshot(
+        input.replyTo,
+        asks.publication,
+        asks.quoted,
+        asks.stored,
+        reply
+      );
       return replyTo ? { ...input, replyTo } : input;
     },
-    ['input', 'publication', 'asks', 'reply'],
+    ['input', 'asks', 'reply'],
     'input'
   )
   .pipe(

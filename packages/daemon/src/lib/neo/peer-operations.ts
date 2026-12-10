@@ -8,7 +8,6 @@ import { artifactIdentityWrites } from '../../storage/repositories/artifact-file
 import { createCredentialStore } from '../credentials/credential-store.ts';
 import { peerReads, peerWrites } from '../../storage/repositories/neo-peer-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { receivedNeoHumanInput } from './human-input.ts';
 import type { NeoService } from './service.ts';
 
 const Accepted = z.object({ accepted: z.literal(true) });
@@ -47,9 +46,9 @@ export function createPeerOperations(service: NeoService) {
     `hyperneo.peer.${await db.call(artifactIdentityWrites, 'ensure', randomUUID())}.${id}`,
     'message',
   ];
-  const facts = ({ sessionId = '', consumedInputId = '', role }: OperationCaller) => ({
+  const facts = async ({ sessionId = '', consumedInputId = '', role }: OperationCaller) => ({
     own: role === 'neo' && sessionId === service.repo.defaultBinding()?.sessionId,
-    human: !!receivedNeoHumanInput(service, sessionId, consumedInputId),
+    human: (await service.receivedHumanInputs(sessionId, [consumedInputId]))[0] !== null,
   });
   const run = <I, O>(
     pipeline: ReturnType<SuperPipeFactory>,
@@ -60,7 +59,7 @@ export function createPeerOperations(service: NeoService) {
       .input(['input', 'caller'])
       .pipe(facts, 'caller', 'facts')
       .pipe(
-        ({ own, human }: ReturnType<typeof facts>) => admit(own, human, manage),
+        ({ own, human }: Awaited<ReturnType<typeof facts>>) => admit(own, human, manage),
         'facts',
         'result:answer'
       )
@@ -149,7 +148,7 @@ export function createPeerOperations(service: NeoService) {
         .input(['input', 'caller'])
         .pipe(facts, 'caller', 'facts')
         .pipe(
-          ({ own, human }: ReturnType<typeof facts>) => admit(own, human, true),
+          ({ own, human }: Awaited<ReturnType<typeof facts>>) => admit(own, human, true),
           'facts',
           'result:answer'
         )
@@ -218,7 +217,7 @@ export function createPeerOperations(service: NeoService) {
         .input(['input', 'caller'])
         .pipe(facts, 'caller', 'facts')
         .pipe(
-          ({ own, human }: ReturnType<typeof facts>) => admit(own, human, true),
+          ({ own, human }: Awaited<ReturnType<typeof facts>>) => admit(own, human, true),
           'facts',
           'result:answer'
         )

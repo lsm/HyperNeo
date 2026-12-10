@@ -77,6 +77,29 @@ describe('neoQuestionText', () => {
     expect(neoQuestionText(plain)).not.toContain('评审');
   });
 
+  it('renders a one-day card in each language', () => {
+    const code = (code: string, params: Record<string, string> = {}) => ({ code, params });
+    const card = {
+      text: 'stored text',
+      textCodes: [
+        code('question.overdueStep', { title: 'Ship it' }),
+        code('question.stuck.needs_you'),
+        code('question.stuckDetail', { detail: 'sign in to the registry' }),
+        code('question.overdueDone'),
+      ],
+      options: ['Done, continue'],
+      optionCodes: [code('question.overdueDonePress')],
+    };
+    expect(neoQuestionText(card)).toBe(
+      '"Ship it" has not moved for a day; its worker needs you; sign in to the registry; do that, then let the work continue'
+    );
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(card)).toBe(
+      '“Ship it”已经一天没有进展；负责的会话需要你来做一件事；sign in to the registry；做好后，就让它继续'
+    );
+    expect(neoQuestionOption(card, 'Done, continue')).toBe('做好了，继续');
+  });
+
   it('renders a setting card in each language whichever language it was stored in', () => {
     const setting = (en: string, zh: string) => ({ code: 'question.setting', params: { en, zh } });
     const en = 'Apply these settings?\n\n- Set “Merge policy” to “Human approval”.';

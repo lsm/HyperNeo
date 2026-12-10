@@ -4,6 +4,7 @@ import { NeoFrontInputRepository } from './neo-front-input-worker.ts';
 import { SettingsRepository } from './settings-repository.ts';
 import type { NeoPreviewReference } from '@hyperneo/shared/types/neo-preview-context';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { sdkNeoIntake } from './sdk-message-transactions.ts';
 import type {
   NeoConversationAsk,
@@ -231,6 +232,15 @@ const acceptPrompt = (superpipe({})('neo-public-ask-intake') as PipelineAPI)
 export class NeoConversationAskRepository {
   constructor(private readonly db: Database) {}
 
+  read<K extends (typeof neoConversationAskReads.methods)[number]>(
+    method: K,
+    ...args: Parameters<NeoConversationAskRepository[K]>
+  ): Promise<ReturnType<NeoConversationAskRepository[K]>> {
+    return gatewayFor(this.db).call(neoConversationAskReads, method, ...(args as never)) as Promise<
+      ReturnType<NeoConversationAskRepository[K]>
+    >;
+  }
+
   append(input: unknown): NeoConversationAskAppendResult {
     const result = append(input, this.db);
     return result === 'invalid_ask' ? { accepted: false, reason: result } : result;
@@ -362,3 +372,10 @@ export class NeoConversationAskRepository {
     }
   }
 }
+
+export const neoConversationAskReads = defineRepositoryOp(
+  'neo.conversation.ask',
+  'read',
+  NeoConversationAskRepository,
+  ['find', 'images', 'newestFrom']
+);

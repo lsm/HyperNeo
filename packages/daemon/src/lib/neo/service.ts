@@ -1,3 +1,4 @@
+import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts';
@@ -96,7 +97,6 @@ import {
   type WorkerActionScope,
 } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
-import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
@@ -547,27 +547,35 @@ export class NeoService {
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
       clone: this.attentionClone,
-      turns: neoTurnEffects(this.todos, this.runDbOp, {
-        posted: (id) => {
-          const conversation = this.repo.readConversationId();
-          return !!conversation && !!this.publications.get(conversation, id);
+      turns: neoTurnEffects(
+        this.todos,
+        this.runDbOp,
+        {
+          posted: (id) => {
+            const conversation = this.repo.readConversationId();
+            return !!conversation && !!this.publications.get(conversation, id);
+          },
+          post: async (publicationId, cardQuestionId, text) => {
+            const conversationId = this.repo.conversationId();
+            if (!conversationId) return false;
+            const receipt = await this.writePublication(
+              { conversationId, publicationId, shortText: text, fullText: text, links: [] },
+              undefined,
+              cardQuestionId
+            );
+            if (!receipt.accepted) {
+              this.log.warn('Stuck step card not raised', {
+                cardQuestionId,
+                reason: receipt.reason,
+              });
+              return false;
+            }
+            if (receipt.created) this.notifyPublicationsChanged(conversationId);
+            return true;
+          },
         },
-        post: async (publicationId, cardQuestionId, text) => {
-          const conversationId = this.repo.conversationId();
-          if (!conversationId) return false;
-          const receipt = await this.writePublication(
-            { conversationId, publicationId, shortText: text, fullText: text, links: [] },
-            undefined,
-            cardQuestionId
-          );
-          if (!receipt.accepted) {
-            this.log.warn('Stuck step card not raised', { cardQuestionId, reason: receipt.reason });
-            return false;
-          }
-          if (receipt.created) this.notifyPublicationsChanged(conversationId);
-          return true;
-        },
-      }),
+        this.todoSessions
+      ),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
@@ -638,13 +646,8 @@ export class NeoService {
       }
     };
     const publicationRuntime: Parameters<typeof createNeoPublicationOperation>[0] = {
-      receivedHumanInput: (sessionId, id) => {
-        const conversation = this.repo.readConversationId();
-        return conversation && sessionId === frontSessionId(conversation)
-          ? !!this.asks.find(conversation, id) &&
-              this.db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(sessionId, [id]).length > 0
-          : !!receivedNeoHumanInput(this, sessionId, id);
-      },
+      receivedHumanInputs: (sessionId, ids) =>
+        this.db.gateway.call(neoHumanInputReads, 'receivedAll', sessionId, ids),
       sourceSession: (sessionId) => {
         const conversation = this.repo.conversationId();
         if (!conversation) return undefined;
@@ -781,6 +784,10 @@ export class NeoService {
       offStatus();
       offDeleted();
     };
+  }
+
+  receivedHumanInputs(sessionId: string, messageIds: readonly string[]) {
+    return this.db.gateway.call(neoHumanInputReads, 'received', sessionId, messageIds);
   }
 
   private currentInputIds(sessionId: string): string[] {

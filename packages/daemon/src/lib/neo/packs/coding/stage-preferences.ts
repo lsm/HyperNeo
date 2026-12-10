@@ -81,18 +81,18 @@ export const CODING_REVIEW_AFTER_PREFERENCE: NeoPackPreferenceDeclaration = {
   ask: 'Start a review automatically after the review bot approves a head? The reviewer line follows the coding.review routes; whether it holds the merge stays with crossModelReview.',
 };
 
-function codingRepoPreference(db: Database, repo: string, key: string): string {
+export function codingRepoValue(db: Database, repo: string, key: string): unknown {
   const scope = db
     .prepare(
       "SELECT scope_key FROM neo_pack_preferences WHERE pack = 'coding' AND scope_kind = 'repo' AND scope_key = ? COLLATE NOCASE AND key = ?"
     )
     .get(repo, key) as { scope_key: string } | undefined;
-  const value = getNeoPackPreference(
-    db,
-    'coding',
-    { kind: 'repo', key: scope?.scope_key ?? repo },
-    key
-  )?.value;
+  return getNeoPackPreference(db, 'coding', { kind: 'repo', key: scope?.scope_key ?? repo }, key)
+    ?.value;
+}
+
+function codingRepoPreference(db: Database, repo: string, key: string): string {
+  const value = codingRepoValue(db, repo, key);
   return typeof value === 'string' ? value.trim() : '';
 }
 

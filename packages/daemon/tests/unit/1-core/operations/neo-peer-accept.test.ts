@@ -134,6 +134,46 @@ test.each(['missing', 'foreign', 'system', 'task', 'unconsumed'])(
   }
 );
 
+test('the human input checks of peers, cards and publications leave the main connection alone', async () => {
+  const find = spyOn(service.asks, 'find');
+  const prompts = spyOn(db.getSDKMessageRepo(), 'getMessageByStatusAndUuid');
+  spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ credential: 'a'.repeat(64) }));
+  const input = caller.consumedInputId!;
+  const peer = { name: 'Contact B', address: 'https://peer.invalid', code: 'synthetic' };
+  expect(await call('neo.peer.accept', peer)).toMatchObject({ accepted: true });
+  const publication = { text: 'Contact B is added.', artifacts: [], links: [] };
+  expect(
+    await call('neo.publication.publish', {
+      ...publication,
+      requestId: 'answered',
+      replyTo: [input],
+    })
+  ).toMatchObject({ accepted: true });
+  expect(
+    await call('neo.publication.publish', {
+      ...publication,
+      requestId: 'stray',
+      replyTo: [input, crypto.randomUUID()],
+    })
+  ).toMatchObject({ accepted: false, reason: 'unknown_reply_target' });
+  expect(
+    await call('neo.question.ask', {
+      kind: 'reply',
+      text: 'Which address should Contact B use?',
+      input,
+      sourcePlan: null,
+      replyTo: [input, crypto.randomUUID()],
+      retireWhen: {
+        pack: 'core',
+        kind: 'evidence',
+        params: { url: 'https://example.invalid/contact-b' },
+      },
+    })
+  ).toMatchObject({ ok: true, question: { replyTo: [input] } });
+  expect(find).not.toHaveBeenCalled();
+  expect(prompts).not.toHaveBeenCalled();
+});
+
 test('accept stores a peer credential privately and remove revokes the relationship', async () => {
   const credential = 'a'.repeat(64);
   const network = spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ credential }));

@@ -320,6 +320,49 @@ test('a queued Front delivery falls back to Back when dual mode is disabled', as
   expect(db.getSession(front)).toBeNull();
 });
 
+test('delivery, settlement, reply and retry leave message lookups to the database worker', async () => {
+  const { id, job } = await accept();
+  const find = vi.spyOn(service.asks, 'find');
+  const images = vi.spyOn(service.asks, 'images');
+  expect(await createNeoFrontHandler(service)(job)).toEqual({ delivered: false, pending: true });
+  createFrontTools(service, conversationId);
+  const reply = vi
+    .mocked(createSdkMcpServer)
+    .mock.calls.at(-1)![0]
+    .tools!.find((tool) => tool.name === 'reply')!;
+  const refused = await reply.handler(
+    {
+      requestId: 'unknown',
+      replyTo: [id, crypto.randomUUID()],
+      text: 'I will check.',
+      work_on: true,
+    },
+    {}
+  );
+  expect(JSON.stringify(refused)).toContain('unknown_reply_target');
+  expect(await settleConvoInput(service, job, conversationId, front, id, 'delivery')).toEqual({
+    delivered: true,
+    outcome: 'handed_off',
+  });
+  const failed = await accept();
+  expect(
+    new NeoFrontInputRepository(db.getDatabase()).claim(conversationId, [failed.id], 'neo')
+  ).toBe('claimed');
+  await db.saveUserMessage(
+    root,
+    neoIntakeMessage({ sessionId: root, requestId: failed.id, content: 'Hello' }),
+    'failed'
+  );
+  expect(
+    await createNeoRetryOperation(service).execute(
+      { conversationId, requestId: failed.id },
+      { source: 'rpc', principal: 'local' }
+    )
+  ).toMatchObject({ accepted: true });
+  expect(find).not.toHaveBeenCalled();
+  expect(images).not.toHaveBeenCalled();
+});
+
 test('a hand-off gives Neo the recorded human message once and restates nothing', async () => {
   const { id } = await accept();
   createFrontTools(service, conversationId);

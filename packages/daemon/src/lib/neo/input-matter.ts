@@ -7,7 +7,10 @@ import type { OperationCaller } from '../operations/registry.ts';
 import { readNeoReply } from './intake.ts';
 
 export type NeoInputReads = {
-  input(caller: OperationCaller, id: string): NeoConversationAsk | null;
+  input(
+    caller: OperationCaller,
+    id: string
+  ): NeoConversationAsk | null | Promise<NeoConversationAsk | null>;
   publication(id: string): NeoPublication | null;
 };
 
@@ -136,7 +139,7 @@ export async function resolveNeoInputMatter<T = never>(
               reason: NEO_INPUT_REQUIRED,
             },
           };
-  const human = reads.input(caller, request.input);
+  const human = await reads.input(caller, request.input);
   if (!human)
     return {
       reason: {

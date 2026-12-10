@@ -56,6 +56,7 @@ import {
   type PlanFacts,
 } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
+import { neoSystemCardTold } from './system-cards.ts';
 
 const ReportLine = z
   .string()
@@ -1029,22 +1030,28 @@ export function neoQuestionAnsweredNote(question: NeoQuestion, matterId?: string
       ? `The human replied in chat to "${question.text}"; it was recorded as ${said}.`
       : `The human replied in chat to "${question.text}": ${words} (read as ${said}).`;
   }
-  return isAgentResolvedQuestion(question)
-    ? `Neo resolved "${question.text}": ${said}. ${question.retiredReason}`
+  if (isAgentResolvedQuestion(question))
+    return `Neo resolved "${question.text}": ${said}. ${question.retiredReason}`;
+  const next = neoSystemCardTold(question);
+  return next
+    ? `The human pressed ${said} on "${question.text}". ${next}`
     : `The human answered "${question.text}": ${said}.${matterId ? ` Matter ${matterId} is open. Add its todos with neo.todo.add using that id as askId.` : ''}`;
 }
 
 export function createNeoQuestionOperations(
   store: NeoAskTodoRepository,
   told: (owner: string, question: NeoQuestion, note: string) => Promise<void>,
-  receivedHumanInput: (caller: OperationCaller, messageId: string) => boolean = () => false,
+  receivedHumanInputs: (
+    caller: OperationCaller,
+    messageIds: readonly string[]
+  ) => readonly string[] | Promise<readonly string[]> = () => [],
   artifact: ArtifactRefReader = () => null,
   readSource: (ref: WorkRef) => Promise<NeoQuestionSource | null> = async () => null,
   replyContext: (
     caller: OperationCaller,
     ids: readonly string[] | undefined,
     askId: string | undefined
-  ) => NeoCardReplyContext | null = () => null,
+  ) => NeoCardReplyContext | null | Promise<NeoCardReplyContext | null> = () => null,
   publicationChanged: (conversationId: string) => void = () => {},
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
@@ -1161,24 +1168,24 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (
+      async (
         input: z.infer<typeof Ask>,
         caller: OperationCaller,
         {
           value,
         }: { value: ({ matterId: string } | { standalone: StandaloneInput }) & { todoId?: string } }
-      ): Bound => ({
+      ): Promise<Bound> => ({
         ...input,
         ...('standalone' in value ? { standalone: value.standalone } : { askId: value.matterId }),
         todoId: value.todoId,
-        replyTo: input.replyTo?.filter((id) => receivedHumanInput(caller, id)),
+        replyTo: input.replyTo && [...(await receivedHumanInputs(caller, input.replyTo))],
       }),
       ['input', 'caller', 'binding'],
       'input'
     )
     .pipe(
-      (input: Bound, caller: OperationCaller) => {
-        const context = replyContext(
+      async (input: Bound, caller: OperationCaller) => {
+        const context = await replyContext(
           caller,
           input.standalone ? [input.standalone.inputMessageId] : input.replyTo,
           input.askId

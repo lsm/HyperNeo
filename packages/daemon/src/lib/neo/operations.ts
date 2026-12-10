@@ -16,7 +16,6 @@ import { createNeoCardSearchOperation } from './card-search-operation.ts';
 import { readNeoReply } from './intake.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
-import { receivedNeoHumanInput } from './human-input.ts';
 import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './message-status.ts';
 import { WorkerIdentitySchema, WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { createNeoRuleQuestions } from './rule-questions.ts';
@@ -965,8 +964,8 @@ export function createNeoOperations(
     caller: OperationCaller
   ) => Promise<z.infer<typeof RulesResult>>;
   const inputReads: NeoInputReads = {
-    input: (caller, id) =>
-      caller.sessionId ? receivedNeoHumanInput(service, caller.sessionId, id) : null,
+    input: async (caller, id) =>
+      caller.sessionId ? (await service.receivedHumanInputs(caller.sessionId, [id]))[0] : null,
     publication: (id) => {
       const conversationId = service.repo.conversationId();
       return conversationId ? service.publications.get(conversationId, id) : null;
@@ -1171,14 +1170,18 @@ export function createNeoOperations(
           owner,
           'event'
         ),
-      (caller, id) => !!caller.sessionId && !!receivedNeoHumanInput(service, caller.sessionId, id),
+      async (caller, ids) => {
+        if (!caller.sessionId) return [];
+        const received = await service.receivedHumanInputs(caller.sessionId, ids);
+        return ids.filter((_id, index) => received[index]);
+      },
       createArtifactRefReader(() => service.db.getDatabase()),
       (ref) => service.readQuestionSource(ref),
-      (caller, ids, askId) => {
+      async (caller, ids, askId) => {
         const consumed = caller.consumedInputId;
         const source = ids ?? (consumed ? [consumed] : []);
         const inputs = caller.sessionId
-          ? source.map((id) => receivedNeoHumanInput(service, caller.sessionId!, id))
+          ? await service.receivedHumanInputs(caller.sessionId, source)
           : [];
         const conversationId = service.repo.conversationId();
         const related = inputs.every(
