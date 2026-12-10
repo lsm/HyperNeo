@@ -1189,6 +1189,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           sessionId
         )
       ),
+    workerCheckout: (ref: WorkRef) =>
+      gatewayFor(db()).call(workStartedSessionReads, 'workerCheckout', ref),
     startedIdentity: (ref: WorkRef) =>
       gatewayFor(db()).call(workStartedSessionReads, 'startedIdentity', ref),
     workerTemplate: (ref: WorkRef) =>

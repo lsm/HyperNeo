@@ -137,7 +137,6 @@ describe('coding todo pack', () => {
       repo,
       async () => null,
       undefined,
-      undefined,
       async (url) => {
         read.push(url);
         return { done: true, evidence: 'Named PR approved' };
@@ -547,16 +546,14 @@ test('merged PR completion ignores failing CI, requested changes and ledger huma
   const merged = pr(42, 'MERGED', { checks: 'failing', review: 'changes_requested' });
   const { db, repo, todo } = setup(async () => [merged]);
   try {
-    const pack = createCodingTodoPack(
-      repo,
-      async () => [merged],
-      () => 'waiting_human'
-    );
+    const pack = createCodingTodoPack(repo, async () => [merged]);
+    db.exec(`INSERT INTO pack_coding_pr_ledger (repo,number,title,branch,head,state,state_since,read_at)
+      VALUES ('lsm/neo-ios',42,'Rows','rows','abc','waiting_human',1,1)`);
     const row = todo({ pack: 'coding', kind: 'pr_merged', params: { urls: [merged.url] } });
     const facts = await pack.readFacts(row);
     expect(pack.judge(row, facts)).toEqual({ state: 'done', evidence: '#42 merged' });
     expect(await pack.check(row)).toEqual({ done: true, evidence: '#42 merged' });
-    expect(pack.statusLine(row)?.status).toContain('waiting on the human');
+    expect((await pack.statusLines!([row])).get(row.id)?.status).toContain('waiting on the human');
   } finally {
     db.close();
   }

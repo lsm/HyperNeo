@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { todoWork } from '../../helpers/todo-work.ts';
 import { beforeEach, expect, test } from 'vitest';
 import { createDesktopControlOperation } from '../../../../src/lib/desktop/control-operation.ts';
@@ -30,16 +31,19 @@ beforeEach(() => {
   runMigrations(db, () => {});
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
-  todos.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo',
-    originMessageId: null,
-    title: 'Errands',
-    request: '',
-    createdAt: 1,
-    desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' }],
-  });
+  approveMatter(
+    todos,
+    todos.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Errands',
+      request: '',
+      createdAt: 1,
+      desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' }],
+    })
+  );
   for (const [index, [todo, worker, named]] of (
     [
       ['dentist', 'worker-a', null],
@@ -273,7 +277,7 @@ test('a worker cannot opt a todo in to desktop control', async () => {
   );
   expect(outcome).toMatchObject({
     kind: 'completed',
-    value: { ok: false, reason: expect.stringContaining('desktop_control_requires_permission') },
+    value: { ok: false, reason: expect.stringContaining('not_owned') },
   });
   expect(storedOptIns()).toBe(0);
 });

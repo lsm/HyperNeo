@@ -10,6 +10,8 @@ export function recordedWorkInvoke(
   invoke: Invoke
 ): Invoke {
   return async (caller, name, input) => {
+    if (name === 'work.folder.status')
+      return { kind: 'completed', value: { ok: true, value: { state: 'clean' } } };
     if (name !== 'work.send' && name !== 'work.start') return invoke(caller, name, input);
     const target =
       name === 'work.send'

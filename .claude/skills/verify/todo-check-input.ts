@@ -1,3 +1,4 @@
+import { neoOperationDoor } from './neo-operation-door.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
@@ -30,6 +31,11 @@ const receipts: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
 async function rpc(name: string, input: unknown) {
+  if (name === 'neo.todo.add') {
+    const result = await neoOperationDoor(app!, owner)(name, withTodoOperationWork(name, input));
+    receipts.push({ name, input, result });
+    return result;
+  }
   assert(ws);
   const id = crypto.randomUUID();
   const result = await new Promise<{ ok?: boolean; todo?: NeoTodo; commit?: string }>(
@@ -82,7 +88,7 @@ try {
     request: 'Verify outcomes',
     sessionId: owner,
     projectId: null,
-    originMessageId: null,
+    originMessageId: 'neo-track:ask',
     createdAt: Date.now(),
   });
   ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
@@ -98,7 +104,7 @@ try {
   assert.notEqual(missing.ok, true, 'adding a todo without a check must be rejected');
   assert.match(JSON.stringify(missing), /check/);
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'result.txt') } };
-  const added = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Observe result', check });
+  const added = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Observe result', instruction: 'Observe the synthetic result.', check });
   assert(added.ok && added.todo, JSON.stringify(added));
   assert.equal(added.todo.doneWhen, `File ${check.params.path} exists.`);
   const unknown = await rpc('neo.todo.add', { plan: false, after: [],

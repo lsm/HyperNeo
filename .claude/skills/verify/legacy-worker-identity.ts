@@ -39,7 +39,7 @@ try {
   db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?, 'Synthetic Neo', ?, '2026-11-28T00:00:00Z', '2026-11-28T00:00:00Z', 'active', 'worker', '{}', '{}')").run(sender, join(run, 'home'));
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
-  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
+  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic-ask', title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const started = db.prepare('INSERT INTO work_started_sessions (adapter, id, started_at, provider, model, effort) VALUES (?, ?, 1, ?, ?, ?)');
   started.run('claude-desktop', 'local_observed', null, null, null);
   started.run('claude-desktop', 'local_partial', 'anthropic', 'claude-opus-5-5', null);

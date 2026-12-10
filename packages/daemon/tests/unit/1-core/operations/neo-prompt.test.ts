@@ -35,9 +35,9 @@ describe('root Neo system prompt', () => {
     (enabled) => {
       const prompt = neoPrompt(enabled ? neoSettingsPackBriefs() : []);
       expect(prompt).toContain('pass input for a human request');
-      expect(prompt).toContain(
-        'For a plain follow-up to an open matter you own, also pass its askId'
-      );
+      expect(prompt).toContain('plus askId when it continues an open matter');
+      expect(prompt).toContain('after names only the step it fixes or continues');
+      expect(prompt).toContain('propose those, new directions or projects');
       expect(prompt).not.toContain('Human requests use input, never askId');
     }
   );

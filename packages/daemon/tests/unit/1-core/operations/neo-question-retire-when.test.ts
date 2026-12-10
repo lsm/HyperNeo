@@ -171,7 +171,6 @@ function fixture(path = ':memory:') {
       instructions: () => null,
       todos: {
         schema: () => {},
-        statusLine: () => null,
         check: async () => {
           await observe();
           return result;

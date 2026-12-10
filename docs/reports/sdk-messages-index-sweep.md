@@ -71,9 +71,8 @@ predicate) but remains useful for equality-status maintenance queries.
 
 ## Production mechanics
 
-The daemon runs `PRAGMA optimize` on clean close (`DatabaseCore.close`), but a
-long-lived daemon that is killed or crashes never gets there, so `sqlite_stat1` can stay
-empty indefinitely. This sweep shows empty stats do not break the hot plans after the SQL
+At the time of this sweep the daemon only refreshed statistics on a clean close, so
+`sqlite_stat1` could stay empty indefinitely. This sweep shows empty stats do not break the hot plans after the SQL
 fixes — statistics are a refinement, not a dependency. The offline `ANALYZE`/`VACUUM`
 procedure lives in [docs/db-maintenance.md](../db-maintenance.md).
 

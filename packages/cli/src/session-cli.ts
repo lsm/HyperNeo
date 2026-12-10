@@ -55,9 +55,30 @@ export function planSessionCommand(
   if (command === 'usage') return planUsageCommand(args.slice(1), now);
   if (
     command === 'send' &&
-    (target === '--from' || target === '--breakdown' || rest.includes('--from'))
+    (target === '--from' ||
+      target === '--breakdown' ||
+      target === '--remaining' ||
+      rest.includes('--from'))
   )
     return { reason: SESSION_CLI_USAGE };
+  if (command === 'send' && target && rest[0] === '--remaining') {
+    const [, json, ...message] = rest;
+    const text = message.join(' ');
+    if (!json || !text.trim() || message.some((arg) => arg.startsWith('--')))
+      return { reason: SESSION_CLI_USAGE };
+    try {
+      const remaining: unknown = JSON.parse(json);
+      if (remaining && typeof remaining === 'object' && !Array.isArray(remaining))
+        return {
+          value: { name: 'message.send', input: { to: target, text, kind: 'done', remaining } },
+        };
+    } catch {}
+    return {
+      reason:
+        '--remaining requires JSON like {"todoId":"<id>","items":["still to do"]}; use [] for items when nothing remains.',
+    };
+  }
+  if (command === 'send' && rest.includes('--remaining')) return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--breakdown') {
     const [, json, ...message] = rest;
     const text = message.join(' ');

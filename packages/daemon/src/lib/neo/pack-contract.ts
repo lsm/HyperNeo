@@ -85,7 +85,7 @@ export interface NeoTodoPack {
   planRevision?(todo: NeoTodo): string | null;
   planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;
-  statusLine(todo: NeoTodo): NeoStatusLine | null;
+  statusLines?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoStatusLine>>;
   repository?(draft: NeoTodoRepositoryDraft, scope?: NeoTodoPolicyScope): string | null;
   openPr?(todoId: string): Promise<string | null>;
   waiting?(todos: readonly NeoTodo[]): Promise<ReadonlySet<string>>;
@@ -103,6 +103,19 @@ export interface NeoTodoPack {
     draft: Pick<NeoTodo, 'check' | 'instruction'> & { id?: string },
     peers?: readonly NeoTodoCheckPeer[]
   ): string | null;
+}
+
+export async function readNeoTodoStatusLines(
+  todos: readonly NeoTodo[],
+  packs: readonly NeoPack[]
+): Promise<ReadonlyMap<string, NeoStatusLine>> {
+  const lines = await Promise.all(
+    packs.map(async (pack) => {
+      const own = todos.filter((todo) => todo.check?.pack === pack.id);
+      return own.length ? [...((await pack.todos?.statusLines?.(own)) ?? [])] : [];
+    })
+  );
+  return new Map(lines.flat());
 }
 
 export function neoAcceptsTodoWait(packs: readonly NeoPack[], condition: NeoTodoCheck, id: string) {

@@ -3,6 +3,7 @@ export const WORK_OPERATION_NAMES = [
   'work.adapters',
   'work.cleanup.sweep',
   'work.find',
+  'work.folder.status',
   'work.health',
   'work.project.addFolder',
   'work.queue',

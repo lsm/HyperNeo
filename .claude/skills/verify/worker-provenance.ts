@@ -135,7 +135,7 @@ proof: try {
     if (checkPlan) {
       await app.jobProcessor.stop();
       new NeoRepository(db).reserveBinding({ sessionId: caller, kind: 'neo', projectId: null });
-      store.openMatter({ id: 'ask', projectId: null, sessionId: caller, originMessageId: null, title: 'Cache expiry', request: 'Plan cache expiry', createdAt: 1 });
+      store.openMatter({ id: 'ask', projectId: null, sessionId: caller, originMessageId: 'neo-track:ask', title: 'Cache expiry', request: 'Plan cache expiry', createdAt: 1 });
       store.addTodo('plan', 'ask', { title: 'Plan cache expiry', doneWhen: 'Covers expiry', check: null, instruction: 'Design cache expiry', named: null }, 1);
       db.prepare("UPDATE neo_todos SET plan=1, approved_at=1 WHERE id='plan'").run();
       store.addTodo('step', 'ask', { title: 'Add expiry', doneWhen: 'Cache entries expire', check: null, instruction: 'Preserve cache keys', named: null, dependsOn: ['plan'] }, 1);
@@ -253,7 +253,7 @@ proof: try {
     assert.equal(sessions.readCard(replaced.todo.id)?.effort, 'high');
     evidence.push({ productionBind: sessions.readCard(boundId), productionAddedBind: sessions.readCard(added.todo.id), productionReplacementBind: sessions.readCard(replaced.todo.id) });
     const askId = crypto.randomUUID();
-    store.openMatter({ id: askId, sessionId: caller, projectId: null, originMessageId: 'fixture', title: 'Provenance', sourcePlan: null, request: 'Write code and a report', createdAt: Date.now() });
+    store.openMatter({ id: askId, sessionId: caller, projectId: null, originMessageId: `neo-track:${askId}`, title: 'Provenance', sourcePlan: null, request: 'Write code and a report', createdAt: Date.now() });
     const todo = store.addTodo(crypto.randomUUID(), askId, { title: 'File evidence coding', doneWhen: 'report exists', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'report.md') } }, instruction: 'Write code and a report', named: null }, Date.now());
     sessions.bind(todo.id, ref, Date.now());
     sessions.recordRef(todo.id, ref, Date.now(), undefined, { model: 'stale', effort: 'low' });

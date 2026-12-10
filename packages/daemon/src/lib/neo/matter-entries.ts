@@ -16,7 +16,7 @@ import { z } from 'zod';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import type { NeoPack } from './pack-contract.ts';
+import { type NeoPack, readNeoTodoStatusLines } from './pack-contract.ts';
 import { neoSystemCardCodes } from './system-cards.ts';
 import {
   NeoStatusCodesSchema,
@@ -239,7 +239,7 @@ function projectNeoTodoEntries(
   shown: readonly NeoTodo[],
   todos: readonly NeoTodo[],
   links: ReturnType<NeoTodoSessionRepository['readLinksForTodos']>,
-  packs: readonly NeoPack[]
+  statusLines: ReadonlyMap<string, NeoStatusLine>
 ): NeoTodoEntry[] {
   return shown.map((todo) => ({
     ...todo,
@@ -251,11 +251,7 @@ function projectNeoTodoEntries(
         ? ''
         : todo.doneWhen,
     evidence: internalCompletionEvidence(todo) ? null : todo.evidence,
-    ...neoTodoStatusLine(
-      todo,
-      todos,
-      packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo) ?? null
-    ),
+    ...neoTodoStatusLine(todo, todos, statusLines.get(todo.id) ?? null),
     ...(links.get(todo.id) ?? { worker: null, link: null, remoteLink: null }),
   }));
 }
@@ -263,7 +259,8 @@ function projectNeoTodoEntries(
 export function projectNeoMatterEntries(
   matters: readonly NeoAsk[],
   facts: ReturnType<NeoMatterRepository['snapshot']>['facts'],
-  packs: readonly NeoPack[]
+  packs: readonly NeoPack[],
+  statusLines: ReadonlyMap<string, NeoStatusLine> = new Map()
 ): NeoAskEntry[] {
   if (!matters.length) return [];
   const { todos: allTodos, questions: allQuestions, links } = facts;
@@ -273,7 +270,7 @@ export function projectNeoMatterEntries(
     return {
       ask: matter,
       state: neoMatterEntryState(matter, todos, questions, allQuestions),
-      todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, packs),
+      todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, statusLines),
       doneCount: todos.filter((todo) => todo.state === 'done').length,
       questions: questions.map((card) => {
         const question = projectNeoCardActions(card, packs);
@@ -395,13 +392,18 @@ export function createNeoDoneTodosOperations(
     )
     .pipe(pageNeoDoneTodos, ['todos', 'input'], 'paged')
     .pipe(
-      (
+      async (
         paged: ReturnType<typeof pageNeoDoneTodos>,
         todos: NeoTodo[],
         facts: ReturnType<NeoMatterRepository['doneTodoFacts']>
-      ): DonePage => ({
+      ): Promise<DonePage> => ({
         ok: true,
-        todos: projectNeoTodoEntries(paged.page, todos, facts.links, packs()),
+        todos: projectNeoTodoEntries(
+          paged.page,
+          todos,
+          facts.links,
+          await readNeoTodoStatusLines(paged.page, packs())
+        ),
         doneCount: paged.doneCount,
         nextOffset: paged.nextOffset,
       }),
@@ -471,7 +473,9 @@ export function createNeoMatterReadOperations(
     )
     .pipe(
       async (facts: ReturnType<NeoMatterRepository['matterFacts']>) => {
-        const entry = projectNeoMatterEntries([facts.matter!], facts, packs())[0]!;
+        const installed = packs();
+        const lines = await readNeoTodoStatusLines(facts.todos, installed);
+        const entry = projectNeoMatterEntries([facts.matter!], facts, installed, lines)[0]!;
         return { ok: true as const, entry: { ...entry, todos: await project(entry.todos) } };
       },
       'facts',

@@ -95,6 +95,8 @@ function fixture() {
         notes.push(String(event.facts.text));
       },
       invoke: async (_caller, name) => {
+        if (name === 'work.folder.status')
+          return { kind: 'completed', value: { ok: true, value: { state: 'clean' } } };
         calls.push(name);
         return {
           kind: 'completed',

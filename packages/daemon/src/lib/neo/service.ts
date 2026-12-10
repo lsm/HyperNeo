@@ -172,7 +172,13 @@ import {
   requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
-import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './pack-contract.ts';
+import {
+  type NeoPack,
+  type NeoPackBrief,
+  type NeoPackRuntime,
+  type NeoTodoCheckPeer,
+  readNeoTodoStatusLines,
+} from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
@@ -461,11 +467,11 @@ export class NeoService {
         recallWorkerBriefMemories(query, (text, limit) => memory.searchForInjection(text, limit)),
       store: this.todos,
       sessions: this.todoSessions,
-      queueFollowUp: (todoId, message, origin, ref) =>
+      queueFollowUp: (todoId, message, origin, ref, continuation = true) =>
         gatewayFor(db.getDatabase()).call(
           workerInputWrites,
           'accept',
-          { todoId, message, ref, continuation: true },
+          { todoId, message, ref, continuation },
           selectSendOrigin({}, { source: 'internal', role: 'neo', sessionId: origin }),
           { source: 'internal', role: 'neo', sessionId: origin }
         ),
@@ -1490,6 +1496,7 @@ export class NeoService {
         }
         const line = await planBreakdownLine(packs, ask.projectId);
         if (!line) return reject('breakdown_model_unavailable');
+        const folder = await this.todoRunner.readFolder(job);
         const stored = await this.todos.write(
           'recordBreakdown',
           job.id,
@@ -1497,10 +1504,13 @@ export class NeoService {
           ref,
           drafts,
           line,
-          Date.now()
+          Date.now(),
+          folder
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');
         this.notifyChanged();
+        if (stored.todo && stored.leftovers)
+          await this.todoRunner.tellLeftovers(stored.todo, stored.leftovers);
         return { reason: { kind: 'recorded', todoId: job.id } };
       },
       ['input', 'origin'],
@@ -2313,20 +2323,15 @@ export class NeoService {
       return null;
     });
     if (!steps) return null;
-    const packs = this.installedPacks();
-    const todos = new Map(steps.map((row) => [row.todo.id, row.todo]));
+    const statusLines = await readNeoTodoStatusLines(
+      steps.map((row) => row.todo),
+      this.installedPacks()
+    );
     return neoHumanQueue({
       questions: [...facts.cards, ...standaloneQuestions],
       todos: steps.map((row) => row.todo),
       owners: neoStepOwners(steps, facts.cards),
-      packStatus: (todoId) => {
-        const todo = todos.get(todoId);
-        return (
-          (todo &&
-            packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo)?.status) ??
-          null
-        );
-      },
+      packStatus: (todoId) => statusLines.get(todoId)?.status ?? null,
     });
   }
 

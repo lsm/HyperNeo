@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -23,15 +24,18 @@ function setup() {
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db),
     sessions = new NeoTodoSessionRepository(db);
-  const ask = store.openMatter({
-    id: 'ask',
-    projectId: null,
-    sessionId: 'neo',
-    originMessageId: null,
-    title: 'Synthetic',
-    request: 'Synthetic',
-    createdAt: 1,
-  });
+  const ask = approveMatter(
+    store,
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Synthetic',
+      request: 'Synthetic',
+      createdAt: 1,
+    })
+  );
   const todo = store.addTodo(
     'todo',
     ask.id,
@@ -200,7 +204,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
           })
         ).toMatchObject(
           name === 'neo.todo.add'
-            ? { ok: false, reason: expect.stringContaining('ask_settled:') }
+            ? { ok: false, reason: expect.stringContaining('not_authorized:') }
             : { ok: true, records: [expect.stringContaining('ask_settled:')] }
         );
         expect(h.store.listTodos(h.ask.id)).toEqual(before);

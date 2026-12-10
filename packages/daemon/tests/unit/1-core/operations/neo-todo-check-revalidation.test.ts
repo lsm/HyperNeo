@@ -45,7 +45,6 @@ function setup(result: NeoTodoCheckResult = merged, judgement?: NeoTodoJudgement
         during(todo);
         return result;
       },
-      statusLine: () => null,
     },
   } satisfies NeoPack;
   const told: string[] = [];

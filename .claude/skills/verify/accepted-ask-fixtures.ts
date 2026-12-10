@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { approveMatter } from '../../../packages/daemon/tests/unit/helpers/approved-matter.ts';
 import type { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
 export function seedHistoricalAsk(
@@ -8,7 +9,7 @@ export function seedHistoricalAsk(
 ) {
   const prior = store.findMatter(sessionId, null, input.title, input.goalId ?? null);
   if (prior) return prior;
-  return store.openMatter({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, goalId: input.goalId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() });
+  return approveMatter(store, store.openMatter({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, goalId: input.goalId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() }));
 }
 
 export async function approveStandaloneProposal(
