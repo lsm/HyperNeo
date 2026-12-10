@@ -393,7 +393,7 @@ export async function prunePublishedWorkerHistory(project: string): Promise<void
 export type WorktreeProtection = (
   directory: string,
   project?: string
-) => Promise<string | undefined>;
+) => Promise<string | { checkout: string } | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
 type CleanupOptions = { protection?: WorktreeProtection; exclusive?: ExclusiveWorkspace };
 type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup> };
@@ -415,25 +415,30 @@ async function readExclusiveCleanup(
   git: SimpleGit,
   common: string,
   own: string,
-  claim: ExclusiveWorkspace,
+  claim: ExclusiveWorkspace | string,
   protection: WorktreeProtection,
   project?: string
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
   const root = exclusiveWorkerRoot();
+  const desktop = typeof claim === 'string';
+  const identity = desktop ? directoryIdentity(directory) : claim.identity;
   const adminParent = join(common, 'worktrees');
   const adminIdentity = directoryIdentity(own);
   const checkoutLink = join(canonical, '.git');
   const adminLink = join(own, 'gitdir');
   const matchesIdentity = () =>
-    directoryIdentity(directory) === claim.identity &&
+    !!identity &&
+    directoryIdentity(directory) === identity &&
     directoryIdentity(own) === adminIdentity &&
     lstatSync(checkoutLink).isFile() &&
     lstatSync(adminLink).isFile() &&
     realpathSync(readFileSync(adminLink, 'utf8').trim()) === checkoutLink;
   if (
-    canonical !== claim.folder ||
-    !directoryIdentity(root) ||
-    dirname(canonical) !== realpathSync(root) ||
+    (desktop
+      ? !isAbsolute(claim) || canonical !== realpathSync(claim)
+      : canonical !== claim.folder ||
+        !directoryIdentity(root) ||
+        dirname(canonical) !== realpathSync(root)) ||
     dirname(own) !== adminParent ||
     !directoryIdentity(adminParent) ||
     !adminIdentity ||
@@ -442,23 +447,32 @@ async function readExclusiveCleanup(
     return { reason: kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN) };
   const inUse = async () =>
     (await Promise.all([folderInUse(canonical, true), folderInUse(own, true)])).some(Boolean);
+  const locked = () => existsSync(join(own, 'locked'));
+  const lockedReason = 'The worktree is locked; kept.';
+  if (desktop && locked()) return { reason: kept(directory, lockedReason) };
   if (await inUse()) return { reason: kept(directory, WORKTREE_IN_USE) };
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.revparse(['HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
-  const history = await readExpandedWorktreeHistory(git, canonical, own, head, true);
+  const readHistory = () => readExpandedWorktreeHistory(git, canonical, own, head, true, desktop);
+  const history = await readHistory();
   if (!history || !(await readGeneratedPaths(git, canonical, status, true)))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const branchRef = `refs/heads/session/${basename(canonical)}`;
-  const branch = await readWorkerBranchHistory(git, common, branchRef, canonical);
+  const branch = desktop
+    ? undefined
+    : await readWorkerBranchHistory(git, common, branchRef, canonical);
   for (const commit of branch?.commits ?? []) history.add(commit);
   const hasNewHistory = (commits: Set<string>) =>
     [...commits].some((commit) => !history.has(commit));
   const sameBranch = (current: typeof branch) =>
     !!current && current.tip === branch?.tip && !hasNewHistory(current.commits);
 
-  const published = await headIsPushed(canonical, head).catch(() => false);
+  const published = desktop
+    ? await headIsPushed(canonical, head)
+    : await headIsPushed(canonical, head).catch(() => false);
+  if (desktop && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   for (const commit of history) {
     if (published && commit === head && !branch?.commits.has(commit)) continue;
     if ((await git.revparse(['--verify', `${commit}^{commit}`])).trim() !== commit)
@@ -473,15 +487,17 @@ async function readExclusiveCleanup(
       otherCloneState: false,
       inUse: false,
       remove: async () => {
+        if (desktop && !(await headIsPushed(canonical, head)))
+          return kept(directory, WORKTREE_UNSAVED[1]);
         if (await inUse()) return kept(directory, WORKTREE_IN_USE);
         const protectedReason = await protection(directory, project);
-        if (protectedReason) return kept(directory, protectedReason);
+        if (typeof protectedReason === 'string') return kept(directory, protectedReason);
         if (
           (await git.revparse(['HEAD'])).trim() !== head ||
           !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
         )
           return kept(directory, WORKTREE_UNSAVED[0]);
-        const currentHistory = await readExpandedWorktreeHistory(git, canonical, own, head, true);
+        const currentHistory = await readHistory();
         if (
           !currentHistory ||
           hasNewHistory(currentHistory) ||
@@ -489,6 +505,7 @@ async function readExclusiveCleanup(
         )
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
+        if (desktop && locked()) return kept(directory, lockedReason);
         const repoGit = simpleGit(common);
         await repoGit.raw(['worktree', 'remove', '--force', '--', canonical]);
         if (branch) {
@@ -535,15 +552,16 @@ async function readCleanupFacts(
     : undefined;
   const project = cloneSource ?? (basename(common) === '.git' ? dirname(common) : undefined);
   const protectedReason = await options.protection?.(directory, project);
-  if (protectedReason) return { reason: kept(directory, protectedReason) };
-  if (options.exclusive && options.protection && !clone)
+  if (typeof protectedReason === 'string') return { reason: kept(directory, protectedReason) };
+  const claim = options.exclusive ?? protectedReason?.checkout;
+  if (claim && options.protection && !clone)
     return readExclusiveCleanup(
       directory,
       canonical,
       git,
       common,
       own,
-      options.exclusive,
+      claim,
       options.protection,
       project
     );

@@ -162,9 +162,11 @@ export async function readExpandedWorktreeHistory(
   directory: string,
   own: string,
   head: string,
-  includeRefs = false
+  includeRefs = false,
+  desktop = false
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
+  if (desktop) files.push('FETCH_HEAD', 'CLAUDE_BASE');
   if (
     readdirSync(own, { withFileTypes: true }).some((entry) =>
       files.includes(entry.name)
@@ -199,6 +201,17 @@ export async function readExpandedWorktreeHistory(
   const paths = await git.raw(['ls-files', '-v', '-z']);
   if (paths.split('\0').some((entry) => entry && !entry.startsWith('H '))) return null;
   const history = new Set([head]);
+  if (desktop) {
+    for (const name of ['FETCH_HEAD', 'CLAUDE_BASE']) {
+      const path = join(own, name);
+      if (!existsSync(path)) continue;
+      for (const line of readFileSync(path, 'utf8').trimEnd().split('\n').filter(Boolean)) {
+        const commit = line.split('\t', 1)[0];
+        if (!oid.safeParse(commit).success) return null;
+        history.add(commit);
+      }
+    }
+  }
   for (const area of ['refs', 'logs'] as const) {
     const root = join(own, area);
     if (!existsSync(root)) continue;

@@ -1,4 +1,6 @@
 import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
+import { realpath } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
 import { errorMessage } from '../utils/error-message.ts';
@@ -38,7 +40,7 @@ import {
   type WorkVerbDeps,
 } from '../drivers/work-operations.ts';
 import { describeLeftovers, type WorkerFolder } from '../drivers/worker-folder-status.ts';
-import { WORKER_FOLDER_DIRTY } from '../drivers/work-placement.ts';
+import { WORKER_FOLDER_DIRTY, WORKTREE_REFERENCED } from '../drivers/work-placement.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
@@ -145,6 +147,36 @@ export function workerFolderRefusal(folder: Result<WorkerFolder>): Rejected | nu
     : null;
 }
 
+async function checkOpenWorktreeSessions(
+  directory: string,
+  ref: WorkRef,
+  adapters: readonly WorkAdapter[]
+) {
+  const root = await realpath(directory);
+  const inside = (path: string) => path === root || path.startsWith(`${root}${sep}`);
+  const query = {
+    all: true,
+    strict: true,
+    includeClosed: false,
+    limit: Number.MAX_SAFE_INTEGER,
+  } as const;
+  const groups = await Promise.all(adapters.map((adapter) => adapter.find(query)));
+  for (const { ref: other, archived, execution, place } of groups
+    .flat()
+    .flatMap(({ work }) => work)) {
+    if (archived || (other.adapter === ref.adapter && other.id === ref.id)) continue;
+    for (const path of [execution?.directory, place.folder]) {
+      if (!path) continue;
+      if (inside(resolve(path))) return WORKTREE_REFERENCED;
+      const canonical = await realpath(path).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return '';
+        throw error;
+      });
+      if (inside(canonical)) return WORKTREE_REFERENCED;
+    }
+  }
+}
+
 async function archiveSession(
   route: ArchiveRoute,
   ref: WorkRef,
@@ -190,10 +222,19 @@ async function archiveSession(
             return archiveInputRefusal(observed ?? null) ?? admit();
           }
         : undefined;
+    const checkout =
+      ref.adapter === 'claude-desktop' || ref.adapter === 'codex-desktop'
+        ? await gatewayFor(raw).call(workStartedSessionReads, 'workerCheckout', ref)
+        : null;
+    const protect = protectWorktree(deps.db, ref);
     const result = await route.local(
       ref,
       admit,
-      protectWorktree(deps.db, ref),
+      async (directory, project) =>
+        (await protect(directory, project)) ??
+        (checkout
+          ? ((await checkOpenWorktreeSessions(directory, ref, deps.adapters(true))) ?? { checkout })
+          : undefined),
       isRelease(caller) && started ? admitRelated : undefined,
       checkInput
     );

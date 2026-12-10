@@ -361,7 +361,7 @@ export async function loadCodexSnapshot(
   reconcileIndexed = false
 ): Promise<CodexSnapshot> {
   return runLagPhase('scanner:codex_desktop', () =>
-    deps.readSnapshot
+    deps.readSnapshot && !query.strict
       ? deps.readSnapshot(
           deps.statePath,
           query.includeClosed,
@@ -369,7 +369,14 @@ export async function loadCodexSnapshot(
           fullTitles,
           reconcileIndexed
         )
-      : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
+      : readCodexSnapshot(
+          deps.statePath,
+          query.includeClosed,
+          query.idPrefix,
+          fullTitles,
+          [],
+          query.strict
+        )
   );
 }
 

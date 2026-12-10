@@ -117,7 +117,7 @@ const WORKER_BUSY_DETAIL = {
 };
 
 export interface WorkVerbDeps {
-  adapters(): readonly WorkAdapter[];
+  adapters(strict?: true): readonly WorkAdapter[];
   health?: () => Record<string, DriverHealth> | Promise<Record<string, DriverHealth>>;
   usage?: () => Promise<Record<string, ClaudeUsage>>;
   remote: RemoteDaemons;

@@ -17,6 +17,8 @@ Cleanup also deletes before it decides. The archive paths (`archiveCodexThread`,
 
 An exclusive workspace is a disposable checkout the daemon assigns to one worker session at creation. Cleanup can remove it as a unit after the daemon stops using it and durable work is safe outside the workspace. Keep the checkout whenever either condition is unproven. Unpushed work, user content and databases must survive cleanup.
 
+For an archived Claude or Codex Desktop worker, the recorded checkout path authorizes removal of a linked worktree only when it is clean apart from verified generated files, its HEAD is published, and it is unlocked and unused, so a replacement at that path loses only a checkout that can be recreated.
+
 ## Design
 
 1. **Never write into a tracked settings file.** Both writers resolve their real target first (`resolveSettingsTarget`, following symlinks) and ask Git whether that target is tracked (`git ls-files --error-unmatch`). For an environment-only write, a tracked target is skipped; the worker still gets the paths in its Runtime Location brief (`workerWorkLocationsBrief`). A sandboxed start whose policy target is tracked is refused with that reason, so the policy is never silently dropped.

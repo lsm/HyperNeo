@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -101,6 +101,8 @@ const codex = createCodexDesktopAdapter({
 const claudeDirectory = join(source, '.claude/worktrees/neo-proof-wo');
 const projectsDir = join(run, 'claude-projects');
 const sessionsDir = join(run, 'claude-sessions');
+const scope = join(sessionsDir, 'account', 'scope');
+mkdirSync(scope, { recursive: true });
 const claude = createClaudeDesktopAdapter({
   ...placement,
   projectsDir,
@@ -130,8 +132,6 @@ const claude = createClaudeDesktopAdapter({
     }
     if (args.includes('--desktop')) {
       assert.equal(options?.cwd, claudeDirectory);
-      const scope = join(sessionsDir, 'account', 'scope');
-      mkdirSync(scope, { recursive: true });
       writeFileSync(
         join(scope, 'local_proof-worker.json'),
         JSON.stringify({
@@ -209,7 +209,69 @@ try {
     const directory = adapter === codex ? codexDirectory : claudeDirectory;
     assert.equal(started.place.folder, source);
     assert(existsSync(directory));
-    if (adapter === claude) assert(existsSync(join(directory, '.claude/settings.local.json')));
+    const noClaim = app.db.getDatabase().prepare('UPDATE work_started_sessions SET checkout = ? WHERE adapter = ? AND id = ?');
+    if (adapter === claude) {
+      noClaim.run(null, started.ref.adapter, started.ref.id);
+      const result = await archive.execute({ ref: started.ref }, caller) as { ok: boolean; value?: unknown };
+      assert(result.ok, JSON.stringify(result));
+      assert.equal(WorkArchivedSchema.parse(result.value).worktree?.removed, false);
+      assert(existsSync(directory));
+      sweepEvidence['no checkout claim'] = { worktree: WorkArchivedSchema.parse(result.value).worktree, exists: true };
+      noClaim.run(directory, started.ref.adapter, started.ref.id);
+      const backup = `${codexState}.backup`;
+      renameSync(codexState, backup);
+      try {
+        const unreadable = await archive.execute({ ref: started.ref }, caller) as { ok: boolean; value?: unknown };
+        assert(unreadable.ok, JSON.stringify(unreadable));
+        const worktree = WorkArchivedSchema.parse(unreadable.value).worktree;
+        assert.equal(worktree?.removed, false);
+        assert.match(worktree?.reason ?? '', /Could not verify/);
+        assert(existsSync(directory));
+        sweepEvidence['unreadable Codex state'] = { worktree, exists: true };
+      } finally {
+        renameSync(backup, codexState);
+      }
+    }
+    let localHistory: string | undefined;
+    if (adapter === claude) {
+      assert(existsSync(join(directory, '.claude/settings.local.json')));
+      git(directory, 'fetch', 'origin', 'dev');
+      const admin = git(directory, 'rev-parse', '--absolute-git-dir').toString().trim();
+      writeFileSync(join(admin, 'CLAUDE_BASE'), git(directory, 'rev-parse', 'HEAD'));
+      localHistory = git(directory, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Local history').toString().trim();
+      appendFileSync(join(admin, 'FETCH_HEAD'), `${localHistory}\t\tlocal history\n`);
+    } else {
+      const registry = createOperationRegistry([...verbs, archive]);
+      const runtime = createWorkCleanupRuntime({
+        deps: {
+          db: app.db,
+          config,
+          jobProcessor: { register: () => {} },
+          sessionManager: { getOperationRegistry: () => registry },
+        },
+        neoPacks: () => [{ finishedWorktreeOwners: async () => [started.ref] }],
+      } as unknown as FamilyOperationContext);
+      const swept = await runtime.execute({}, caller);
+      sweepEvidence.reopened = { swept, exists: existsSync(directory) };
+      assert(existsSync(directory), JSON.stringify(sweepEvidence));
+      assert.deepEqual(codexDb.prepare('SELECT archived FROM threads').get(), { archived: 0 });
+
+      const other = join(scope, 'local_other.json');
+      for (const [state, record, reason] of [
+        ['open Claude chat', JSON.stringify({ sessionId: 'local_other', originCwd: source, cwd: directory }), /open session/],
+        ['unreadable Claude chat', '{broken', /Could not verify/],
+      ] as const) {
+        writeFileSync(other, record);
+        const result = await archive.execute({ ref: started.ref }, caller) as { ok: boolean; value?: unknown };
+        assert(result.ok, JSON.stringify(result));
+        const worktree = WorkArchivedSchema.parse(result.value).worktree;
+        sweepEvidence[state] = { worktree, exists: existsSync(directory) };
+        assert.equal(worktree?.removed, false);
+        assert.match(worktree?.reason ?? '', reason);
+        assert(existsSync(directory));
+      }
+      rmSync(other);
+    }
     const worker = app.db
       .getDatabase()
       .prepare('SELECT folder FROM work_started_sessions WHERE adapter = ? AND id = ?')
@@ -222,6 +284,9 @@ try {
     assert(existsSync(directory));
     storedFolder.run(legacyPlace, started.ref.adapter, started.ref.id);
     const archived = await archive.execute({ ref: started.ref }, caller);
+    if (localHistory && !existsSync(directory)) {
+      assert.equal(git(source, 'rev-parse', `refs/hyperneo/kept/neo-proof-wo/${localHistory}`).toString().trim(), localHistory);
+    }
     evidence.push({
       adapter: adapter.id,
       directory,
@@ -249,36 +314,9 @@ try {
     });
     assert.equal(row.exists, false);
   }
-  const ref = { adapter: codex.id, id: 'codex-proof' };
-  codexDb.prepare('UPDATE threads SET archived = 0 WHERE id = ?').run(ref.id);
-  const registry = createOperationRegistry([...verbs, archive]);
-  const runtime = createWorkCleanupRuntime({
-    deps: {
-      db: app.db,
-      config,
-      jobProcessor: { register: () => {} },
-      sessionManager: { getOperationRegistry: () => registry },
-    },
-    neoPacks: () => [{ finishedWorktreeOwners: async () => [ref] }],
-  } as unknown as FamilyOperationContext);
-  const swept = await runtime.execute({}, caller);
-  sweepEvidence.reopened = { swept, exists: existsSync(codexDirectory) };
-  assert(existsSync(codexDirectory), JSON.stringify(sweepEvidence));
-  assert.deepEqual(codexDb.prepare('SELECT archived FROM threads WHERE id = ?').get(ref.id), {
-    archived: 0,
-  });
-
-  codexDb.prepare('UPDATE threads SET archived = 1 WHERE id = ?').run(ref.id);
-  const retry = await runtime.execute({}, caller);
-  sweepEvidence.archived = { retry, exists: existsSync(codexDirectory) };
-  assert(existsSync(codexDirectory), JSON.stringify(sweepEvidence));
-  console.log(
-    'PASS: the sweep kept the Desktop checkout while its worker was reopened and after an explicit archive.'
-  );
-
   assert(existsSync(source));
   console.log(
-    'PASS: both Desktop adapters recorded new worktree paths. Archive kept both worktrees for unproven exclusive ownership, not for the Claude settings file, and refused unrelated ownership.'
+    'PASS: removed 2 published Desktop worktrees, preserved local Git history, and kept the folders in 7 protected archive or sweep cases.'
   );
 } finally {
   mkdirSync(join(run, 'evidence'), { recursive: true });
