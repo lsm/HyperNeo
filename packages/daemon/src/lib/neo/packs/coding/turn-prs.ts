@@ -14,7 +14,10 @@ import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import { WorkDeliveryInputRepository } from '../../../../storage/repositories/work-delivery-input-repository.ts';
 import { WorkTurnRepository } from '../../../../storage/repositories/work-turn-repository.ts';
-import { readTurnTodoFacts } from '../../../../storage/repositories/work-turn-todo-worker.ts';
+import {
+  readTurnTodoFacts,
+  readWorkerCompactions,
+} from '../../../../storage/repositories/work-turn-todo-worker.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import type { NeoWorkPrReader } from './work-prs.ts';
@@ -81,10 +84,6 @@ export class CodingTurnPrRepository {
     this.deliveries = new WorkDeliveryInputRepository(db);
   }
 
-  private todosOf(ref: WorkRef) {
-    return readTurnTodoFacts(this.db, ref);
-  }
-
   private bindsOf(ref: WorkRef): CodingTurnBind[] {
     return this.db
       .prepare(`SELECT s.todo_id AS todo, json_extract(s.target, '$.boundAt') AS boundAt,
@@ -114,8 +113,9 @@ export class CodingTurnPrRepository {
       }),
       ...(bound ? [[JSON.stringify(bound), bound] as const] : []),
     ]);
+    const compactions = readWorkerCompactions(this.db);
     return [...refs.values()].flatMap((ref) => {
-      const todos = this.todosOf(ref);
+      const todos = readTurnTodoFacts(this.db, ref, compactions);
       const binds = this.bindsOf(ref);
       return this.turns
         .list(ref)
@@ -139,10 +139,14 @@ export class CodingTurnPrRepository {
     const found = this.turns.mentioning(urls);
     const refs = new Map(found.map((turn) => [JSON.stringify(turn.ref), turn.ref]));
     const binds = new Map([...refs].map(([key, ref]) => [key, this.bindsOf(ref)]));
+    const compactions = readWorkerCompactions(this.db);
     return {
       turns: found.map((turn) => ({ ...turn, bound: binds.get(JSON.stringify(turn.ref)) })),
       todos: Object.fromEntries(
-        [...refs.values()].map((ref) => [codingTurnSessionKey(ref), this.todosOf(ref)])
+        [...refs.values()].map((ref) => [
+          codingTurnSessionKey(ref),
+          readTurnTodoFacts(this.db, ref, compactions),
+        ])
       ),
     };
   }

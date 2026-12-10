@@ -1,7 +1,7 @@
 ## Workspace project mirroring responsiveness
 
 ```bash
-RUN=$(mktemp -d /Users/lsm/focus/verification/project-mirror-XXXXXX)
+RUN=$(mktemp -d "$HOME/project-mirror-XXXXXX")
 env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" \
   bun .claude/skills/verify/project-mirror-lag.ts verify 9380 "$RUN"
 ```
@@ -15,6 +15,8 @@ An independent child probes `system.health` during that wait; a concurrent
 synthetic project edit must complete before the wait ends and survive mirroring.
 The reply must retain all 40 groups and their original folder/project ownership.
 A second mirror exercises the default production worker entry without injection.
+A third one has nothing new to record and must finish while another connection
+holds the write lock.
 
 `observed.json` records max main-loop lag, health latency, edit timing and the
 default worker timing. Fixed `verify` requires lag below 1 s and health below

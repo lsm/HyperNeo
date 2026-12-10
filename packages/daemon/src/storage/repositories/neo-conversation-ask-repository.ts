@@ -1,4 +1,5 @@
 import { NEO_FRONT_INFERENCE } from '../../lib/job-queue-constants.ts';
+import { neoConversationAskPageReads } from './neo-conversation-ask-page-db.ts';
 import { NeoFrontInputRepository } from './neo-front-input-worker.ts';
 import { SettingsRepository } from './settings-repository.ts';
 import type { NeoPreviewReference } from '@hyperneo/shared/types/neo-preview-context';
@@ -233,6 +234,17 @@ export class NeoConversationAskRepository {
   append(input: unknown): NeoConversationAskAppendResult {
     const result = append(input, this.db);
     return result === 'invalid_ask' ? { accepted: false, reason: result } : result;
+  }
+
+  readPage(
+    page: { conversationId: string; after: number; limit: number; before?: number },
+    include: { imageRefs: boolean; videos: boolean }
+  ) {
+    return gatewayFor(this.db).call(neoConversationAskPageReads, 'page', page, include);
+  }
+
+  readImage(input: { conversationId: string; imageId: string }) {
+    return gatewayFor(this.db).call(neoConversationAskPageReads, 'image', input);
   }
 
   list(

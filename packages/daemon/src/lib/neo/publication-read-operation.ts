@@ -7,6 +7,7 @@ import type { NeoRepository } from '../../storage/repositories/neo-repository.ts
 import type { NeoPublicationRepository } from '../../storage/repositories/neo-publication-repository.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { readNeoConversationPage } from './conversation-page.ts';
 import { NeoPublicationOutputObject, publicationTextRule } from './publication.ts';
 
 export const NeoStoredPublicationSchema = NeoPublicationOutputObject.extend({
@@ -66,26 +67,6 @@ export function requirePublicationConversation<Page extends { conversationId: st
   return conversation !== null && page.conversationId === conversation
     ? { value: page }
     : { reason: { ok: false, reason: 'conversation_not_found' } };
-}
-
-export function readNeoConversationPage<T extends { sequence: number }>(
-  page: Page,
-  ledger: {
-    list(conversationId: string, after: number, limit: number, before?: number): T[] | null;
-  },
-  kind: string
-): { ok: true; conversationId: string; items: T[]; nextAfter: number } {
-  const items =
-    page.before === undefined
-      ? ledger.list(page.conversationId, page.after, page.limit)
-      : ledger.list(page.conversationId, 0, page.limit, page.before);
-  if (!items) throw new Error(`Invalid admitted Neo ${kind} page`);
-  return {
-    ok: true,
-    conversationId: page.conversationId,
-    items,
-    nextAfter: items.at(-1)?.sequence ?? page.after,
-  };
 }
 
 export const readNeoPublicationPage = (

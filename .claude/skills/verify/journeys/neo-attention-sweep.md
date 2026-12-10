@@ -57,8 +57,11 @@ for the failed step's and the corrected step's second reminders. The stall then
 stays quiet for the rest of the episode. Refreshing
 the worker does not enqueue a standalone reminder. An open card covering a
 stall keeps it out of the round. Progress clears the stall and a later stall
-starts with zero prior tells. After two tells and a day with no progress, one
-human card shows when Neo was last told.
+starts with zero prior tells. After two tells and a day with no progress, the
+matter's open card is posted into the human's chat once, naming the stall, and
+no second card opens. The helper reads that post through the authenticated
+`neo.publication.read` RPC the chat uses. Once the human has answered every open
+card and the stall remains, one human card shows when Neo was last told.
 
 The upgrade fixture seeds a level-less worker note with its original receipt.
 Human intake preserves the exact human text, and an already-enqueued wake
