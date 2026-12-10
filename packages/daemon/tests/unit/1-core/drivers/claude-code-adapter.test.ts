@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -563,7 +564,8 @@ describe('Claude Code archive state', () => {
     const f = fixture();
     try {
       const old = new Date(Date.now() - 24 * 60 * 60_000);
-      utimesSync(join(f.dir, 'encoded', 'cli-open.jsonl'), old, old);
+      for (const file of readdirSync(join(f.dir, 'encoded')))
+        utimesSync(join(f.dir, 'encoded', file), old, old);
       for (const n of [1, 2, 3]) {
         mkdirSync(join(f.dir, `newer-${n}`));
         writeFileSync(
