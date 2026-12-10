@@ -34,7 +34,7 @@ describe('planRestartRecovery', () => {
       { kind: 'continue', sessionId: 's', promptUuid: 'p' },
     ],
   ] as const)('%s', (_label, evidence, deliveryActive, expected) => {
-    expect(planRestartRecovery('s', { evidence, deliveryActive })).toEqual(expected);
+    expect(planRestartRecovery('s', { closed: false, evidence, deliveryActive })).toEqual(expected);
   });
 });
 
@@ -48,6 +48,7 @@ describe('recoverRestartCutTurns', () => {
           : id === 'busy'
             ? { promptUuid: 'p2', workedAfter: true }
             : null,
+      isClosed: () => false,
       hasActiveDelivery: () => false,
       resend: async (id, uuid, enqueueDelivery) => {
         calls.push(`resend ${id} ${uuid} ${enqueueDelivery}`);
@@ -65,6 +66,26 @@ describe('recoverRestartCutTurns', () => {
       ['continue', false],
       ['skip', false],
     ]);
+  });
+});
+
+describe('recoverRestartCutTurns for a closed session', () => {
+  test.each([true, false])('sends it nothing (its turn had worked: %s)', async (workedAfter) => {
+    const sent: string[] = [];
+    const results = await recoverRestartCutTurns(['closed', 'open'], {
+      isClosed: (id) => id === 'closed',
+      readEvidence: () => ({ promptUuid: 'p', workedAfter }),
+      hasActiveDelivery: () => false,
+      resend: async (id) => sent.push(id) > 0,
+      sendNote: async (id) => sent.push(id) > 0,
+    });
+    expect(sent).toEqual(['open']);
+    expect(results[0]).toEqual({
+      kind: 'skip',
+      sessionId: 'closed',
+      reason: 'closed',
+      resumed: false,
+    });
   });
 });
 
@@ -193,6 +214,7 @@ describe('restart recovery reads', () => {
         await ready;
         return sdk.readRestartRecoveryEvidence('asked');
       },
+      isClosed: () => false,
       hasActiveDelivery: () => false,
       resend: async (_id: string, uuid: string) => {
         resent.push(uuid);
