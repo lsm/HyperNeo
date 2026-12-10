@@ -272,6 +272,7 @@ import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts'
 import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
+import { recordNeoWorkerReport } from '../repositories/neo-worker-report-write.ts';
 import { neoConversationAskPageReads } from '../repositories/neo-conversation-ask-page-db.ts';
 import { neoConversationAskReads } from '../repositories/neo-conversation-ask-repository.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
@@ -417,6 +418,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     refreshTableStatistics,
     ingestSessionEvent,
     readLatestSessionPrState,
+    recordNeoWorkerReport,
     readWorkFeedOffsetsOp,
     writeWorkFeedChunk,
     deleteWorkFeedBatch,

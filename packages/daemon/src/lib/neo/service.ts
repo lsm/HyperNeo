@@ -71,14 +71,7 @@ import {
 import { publishDroppedWork } from './dropped-work.ts';
 import { wakeStalledAsks } from './stalled-asks.ts';
 import { neoDerivedId } from './derived-id.ts';
-import {
-  closedNeoRequest,
-  NEO_REQUEST_REPLY,
-  type NeoRequestReply,
-  neoRequestAskId,
-  neoRequestTodoId,
-  recordNeoRequestTodo,
-} from './request-todo.ts';
+import { NEO_REQUEST_REPLY, type NeoRequestReply } from './request-todo.ts';
 import { decideRequestReplyOutcome } from './request-reply-outcome.ts';
 import { planRequestReplyRoute } from './request-reply-route.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
@@ -188,7 +181,9 @@ import { archiveEndedNeoChild } from './child-session.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
-import { createNeoAttention, holdNeoWorkerReport, neoAttentionDelivery } from './attention/tell.ts';
+import { holdNeoWorkerReport } from './attention/hold-report.ts';
+import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
+import { recordNeoWorkerReport } from '../../storage/repositories/neo-worker-report-write.ts';
 import {
   decidePlanCheck,
   neoAskPlanGap,
@@ -1613,12 +1608,7 @@ export class NeoService {
             : text;
         let receipt: z.infer<typeof SendMessageResultSchema> | null = null;
         let urgent = false;
-        const hold = (
-          incident: string,
-          subject: { type: string; id: string },
-          note: string,
-          ask?: string
-        ) => {
+        const hold = (incident: string, subject: { type: string; id: string }, note: string) => {
           const submit = () => {
             const held = holdNeoWorkerReport(
               jobs,
@@ -1632,9 +1622,8 @@ export class NeoService {
                 sessionId: input.sessionId,
                 origin,
                 sender,
-                ask,
                 incident,
-                keepConsumed: !!input.question,
+                keepConsumed: true,
                 media,
                 files,
               }
@@ -1670,32 +1659,28 @@ export class NeoService {
             null,
             ['todo', 'doing', 'blocked']
           );
-          const request = requestKind && !assigned;
-          const closed = request ? closedNeoRequest(this.todos, incident) : null;
-          if (closed)
+          const recorded = await this.db.gateway.run(recordNeoWorkerReport, {
+            sessionId: input.sessionId,
+            origin,
+            sender,
+            incident,
+            media,
+            files,
+            kind: input.kind!,
+            text,
+            note: prepared,
+            todoId: assigned?.id ?? null,
+            request: requestKind && !assigned,
+            retry,
+            now,
+          });
+          if ('closed' in recorded)
             return {
               kind: 'rejected',
-              reason: `request_closed: Neo already closed this request (todo ${closed}). Send a new request if something changed.`,
+              reason: `request_closed: Neo already closed this request (todo ${recorded.closed}). Send a new request if something changed.`,
             };
-          this.todos.inTransaction(() => {
-            const todoId = assigned?.id ?? (request ? neoRequestTodoId(incident) : null);
-            hold(
-              incident,
-              todoId ? { type: 'todo', id: todoId } : { type: 'worker', id: sender },
-              prepared,
-              request ? neoRequestAskId(incident) : undefined
-            );
-            const sent = receipt as z.infer<typeof SendMessageResultSchema> | null;
-            if (request && sent?.kind === 'accepted')
-              recordNeoRequestTodo(this.todos, {
-                incident,
-                neoSession: input.sessionId,
-                sender,
-                text,
-                messageId: sent.messageId,
-                now: Date.now(),
-              });
-          });
+          if (recorded.opened) this.notifyChanged();
+          ({ receipt, urgent } = recorded);
           return finish();
         }
         const todo = this.todos.getTodo(input.question.todoId);

@@ -975,15 +975,16 @@ test('a retried request whose todo failed to record records it on the retry, wak
       .getJobQueueRepo()
       .listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })
       .filter((job) => JSON.stringify(job.payload).includes('Close the merged todo'));
-  const add = vi.spyOn(service.todos, 'addTodo').mockImplementationOnce(() => {
-    throw new Error('synthetic todo write failure');
-  });
+  const sql = db.getDatabase();
+  sql.exec(`CREATE TRIGGER fail_todo BEFORE INSERT ON neo_todos
+    BEGIN SELECT RAISE(ABORT, 'synthetic todo write failure'); END`);
   try {
     expect(await send(request, 'stranger')).not.toMatchObject({
       kind: 'completed',
       value: { kind: 'accepted' },
     });
-    add.mockRestore();
+    expect(sql.prepare('SELECT key FROM message_send_receipts').all()).toEqual([]);
+    sql.exec('DROP TRIGGER fail_todo');
     expect(await send(request, 'stranger')).toMatchObject({
       kind: 'completed',
       value: { kind: 'accepted' },
@@ -993,7 +994,6 @@ test('a retried request whose todo failed to record records it on the retry, wak
     expect(service.todos.listTodos(asks[0].id)).toHaveLength(1);
     expect(wakes()).toHaveLength(1);
   } finally {
-    add.mockRestore();
     service.dispose();
     db.close();
   }
