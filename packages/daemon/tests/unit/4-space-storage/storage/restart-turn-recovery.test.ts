@@ -5,7 +5,11 @@ import {
   type RestartRecoveryDeps,
   recoverRestartCutTurns,
 } from '../../../../src/lib/agent/restart-turn-recovery';
-import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
+import {
+  restartRecoveryReads,
+  SDKMessageRepository,
+} from '../../../../src/storage/repositories/sdk-message-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -315,6 +319,33 @@ describe('restart recovery reads', () => {
       workedAfter: true,
       unreadUuids: [],
     });
+  });
+
+  test('a long chat does not slow the search for unread prompts', async () => {
+    hand('head', 1);
+    start(2, 'head');
+    hand('waiting', 3);
+    db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12000)
+      INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status,
+        sdk_uuid, has_tool_result, is_replay, is_synthetic)
+      SELECT 'old' || i, 'asked', 'user', '{}',
+        strftime('%Y-%m-%dT%H:%M:%fZ', '2026-09-01', '+' || i || ' seconds'),
+        'consumed', 'old' || i, i % 2, 0, 0 FROM n;
+      ANALYZE;
+      DELETE FROM sqlite_stat1 WHERE tbl = 'sdk_messages';
+      INSERT INTO sqlite_stat1 (tbl, idx, stat) VALUES
+        ('sdk_messages', 'idx_sdk_messages_restart_prompt', '90000 12 12 12 12 12 1 1 1'),
+        ('sdk_messages', 'idx_sdk_messages_send_status_timestamp', '1300000 330 330 1'),
+        ('sdk_messages', 'idx_sdk_messages_session_visible', '1300000 330 200 1 1 1 1 1'),
+        ('sdk_messages', 'idx_sdk_messages_session_window', '1300000 330 200 1 1 1 1 1 1 1 1');
+      ANALYZE sqlite_schema`);
+    const gateway = new DbGateway(':memory:', db);
+    const began = performance.now();
+    const found = await gateway.call(restartRecoveryReads, 'readRestartRecoveryEvidence', 'asked');
+    const spent = performance.now() - began;
+    await gateway.close();
+    expect(found?.unreadUuids).toEqual(['waiting']);
+    expect(spent).toBeLessThan(250);
   });
 
   test('a system prompt the daemon delivered is still resent', () => {
