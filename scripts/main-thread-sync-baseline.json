@@ -112,6 +112,9 @@
   "packages/daemon/src/lib/drivers/codex-setup-host.ts": {
     "io": 1
   },
+  "packages/daemon/src/lib/drivers/codex-state-source.ts": {
+    "io": 1
+  },
   "packages/daemon/src/lib/drivers/copilot-adapter.ts": {
     "io": 16
   },
@@ -366,7 +369,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 19
+    "io": 17
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 10

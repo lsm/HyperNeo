@@ -52,7 +52,10 @@ const ResultSchema = workResultSchema(WorkArchivedSchema);
 const InputSchema = WorkRefInputSchema.extend({ questionId: z.string().min(1).optional() });
 type Card = { question: NeoQuestion | null; ask: NeoAsk | null };
 type Archived = Result<WorkArchived>;
-type Deps = WorkVerbDeps & { db: Database };
+type Deps = WorkVerbDeps & {
+  db: Database;
+  freshAdapters(): Promise<readonly WorkAdapter[]>;
+};
 type ArchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['archive']> };
 
 export const NEO_TODO_RELEASE_PRINCIPAL = 'neo.todo.release';
@@ -237,7 +240,7 @@ async function archiveSession(
       async (directory, project) =>
         (await protect(directory, project)) ??
         (checkout
-          ? ((await checkOpenWorktreeSessions(directory, ref, deps.adapters(true))) ?? {
+          ? ((await checkOpenWorktreeSessions(directory, ref, await deps.freshAdapters())) ?? {
               checkout,
               recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
             })

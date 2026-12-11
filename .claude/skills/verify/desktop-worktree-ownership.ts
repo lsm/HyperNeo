@@ -198,7 +198,7 @@ try {
   };
   const verbs = createWorkVerbOperations(deps);
   const start = verbs.find(({ name }) => name === 'work.start')!;
-  const archive = createNeoSessionArchiveOperation({ ...deps, db: app.db });
+  const archive = createNeoSessionArchiveOperation({ ...deps, db: app.db, freshAdapters: async () => adapters() });
   const caller = { source: 'rpc', principal: 'local' } as const;
   const registry = createOperationRegistry([...verbs, archive]);
   const finished: WorkRef[] = [];

@@ -1,10 +1,13 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mock } from 'bun:test';
+import * as fs from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 
 const args = process.argv.slice(2);
@@ -89,7 +92,25 @@ try {
   const recovered = await find();
   assert.deepEqual(recovered.unreachable, []);
   assert.equal(recovered.places[0]?.work[0]?.ref.id, `worker-${newest}`);
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ newest, found, missingTable, missingColumn, recovered, externalStateUnchangedByFind: true }, null, 2));
+  const upgradedPath = join(run, 'home/.codex', `state_${newest + 1}.sqlite`);
+  copyFileSync(statePath, upgradedPath);
+  const next = new Database(upgradedPath);
+  next.exec(`UPDATE threads SET id = 'worker-${newest + 1}'`);
+  next.close();
+  const list = fs.readdirSync as (...args: unknown[]) => unknown;
+  const listed: string[] = [];
+  mock.module('node:fs', () => ({ ...fs, readdirSync: (...args: unknown[]) => { listed.push(String(args[0])); return list(...args); } }));
+  const codexLists = () => listed.filter((path) => path === join(run, 'home/.codex')).length;
+  codexStatePath(join(run, 'home'));
+  assert.equal(codexLists(), 1, 'the proof must see a synchronous listing');
+  listed.length = 0;
+  let upgraded = await find();
+  const ids = () => upgraded.places.flatMap((place: { work: { ref: { id: string } }[] }) => place.work.map(work => work.ref.id));
+  for (let attempt = 0; attempt < 10 && ids()[0] !== `worker-${newest + 1}`; attempt++) upgraded = await find();
+  const folderLists = codexLists();
+  assert.deepEqual(ids(), [`worker-${newest + 1}`], 'a running daemon must move to a newer state database');
+  assert.equal(folderLists, 0, 'the daemon must not list the Codex folder on its main thread');
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ newest, upgraded, folderLists, found, missingTable, missingColumn, recovered, externalStateUnchangedByFind: true }, null, 2));
   console.log('PASS: newest Codex state is discoverable, incompatible schemas report their reason, and repair recovers');
   }
 } finally {

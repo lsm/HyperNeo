@@ -62,6 +62,7 @@ describe('neo.session.archive', () => {
               archive: capable ? archive : undefined,
             },
           ],
+          freshAdapters: async () => [],
         }),
       ]),
       'neo.session.archive',

@@ -17,6 +17,7 @@ import {
   syncWorkSessions,
   workSessionRows,
 } from '../../../../src/lib/drivers/work-session-sync';
+import { EventLoopActivity } from '../../../../src/lib/event-loop-activity';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import type { JobHandler } from '../../../../src/storage/job-queue-processor';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
@@ -139,7 +140,19 @@ describe('startWorkSessionSync', () => {
     expect(jobs.map((job) => JSON.parse(job.payload).adapter).sort()).toEqual(['one', 'two']);
     for (const job of jobs) expect(job.runAt).toBeGreaterThanOrEqual(before + 1_000);
     const run = handlers.get('work.sessions.sync.adapter')!;
-    expect(await run({ payload: { adapter: 'two' } } as unknown as Job)).toEqual({ changed: 1 });
+    const activity = new EventLoopActivity();
+    const deactivate = activity.activate();
+    let phases: string[];
+    try {
+      expect(await run({ payload: { adapter: 'two' } } as unknown as Job)).toEqual({ changed: 1 });
+      phases = activity
+        .drain()
+        .entries.filter(({ name }) => name === 'scanner:adapters')
+        .map(({ kind }) => kind);
+    } finally {
+      deactivate();
+    }
+    expect(phases).toEqual(['start', 'end']);
     expect(scanned).toEqual(['two']);
     expect(db.prepare('SELECT adapter, id FROM work_sessions').all()).toEqual([
       { adapter: 'two', id: 'two-1' },

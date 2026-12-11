@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import daemonPackage from '../../../package.json' with { type: 'json' };
 import { BUILD_METADATA } from '../build-metadata.ts';
-import { codexStatePath } from '../../storage/codex-desktop-read.ts';
+import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
 import { findExecutable } from './find-executable.ts';
 import type { WorkAdapter } from './types.ts';
 import type { DriverHealth } from '@hyperneo/shared/types/settings';
@@ -96,7 +96,7 @@ export function createDriverHealthProbe(deps: {
       versions = await (deps.versions?.(id) ?? clientVersions(id, deps.home));
       const root =
         id === 'codex-desktop'
-          ? codexStatePath(deps.home)
+          ? await findCodexStatePath(deps.home)
           : id === 'claude-code'
             ? join(deps.home, '.claude', 'projects')
             : id === 'claude-desktop'
