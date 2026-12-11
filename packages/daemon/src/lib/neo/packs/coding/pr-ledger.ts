@@ -875,8 +875,19 @@ export class CodingPrLedgerRepository {
   }
 
   ownerFacts(): CodingOwnerFact[] {
-    const watched = this.ownedRows().filter((row) => this.watches(row.repo));
-    const mentions = new CodingTurnPrRepository(this.db).mentions(watched.map(codingLedgerPrUrl));
+    const rows = this.ownedRows();
+    const repos = new Set(
+      [...new Set(rows.map((row) => row.repo))].filter((repo) => this.watches(repo))
+    );
+    const watched = rows.filter((row) => repos.has(row.repo));
+    const mentions = new CodingTurnPrRepository(this.db).mentions(
+      watched.map(codingLedgerPrUrl),
+      new Map(
+        watched.flatMap((row) =>
+          row.createdAt === null ? [] : [[codingLedgerPrUrl(row), row.createdAt]]
+        )
+      )
+    );
     const byPr = codingTurnsByPr(mentions.turns);
     const named = new Map(
       (

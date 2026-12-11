@@ -156,20 +156,21 @@ export class WorkDeliveryInputRepository {
             WHERE a.status = 'open' AND t.state NOT IN ('done', 'removed')
           UNION ALL
           SELECT t.id, COALESCE(t.finished_at, t.updated_at) FROM neo_todos t
-            WHERE (t.state IN ('done', 'failed', 'removed') OR (t.state = 'blocked' AND t.blocked_by = 'failure'))
+            WHERE (+t.state IN ('done', 'failed', 'removed') OR (+t.state = 'blocked' AND t.blocked_by = 'failure'))
               AND COALESCE(t.finished_at, t.updated_at) >= ?
         ), workers(ref, finishedAt) AS (
           SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
-            FROM eligible t JOIN work_delivery_inputs d ON d.todo_id = t.id
+            FROM eligible t CROSS JOIN work_delivery_inputs d ON d.todo_id = t.id
             WHERE t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE
           UNION ALL
           SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
-            FROM work_delivery_inputs d JOIN eligible t ON t.id = json_extract(d.target, '$.noticeTodoId')
-            WHERE d.todo_id IS NULL
+            FROM eligible t CROSS JOIN work_delivery_inputs d
+              ON json_extract(d.target, '$.noticeTodoId') = +t.id
+            WHERE +d.todo_id IS NULL
               AND (t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE)
           UNION ALL
           SELECT s.ref, t.finishedAt FROM eligible t
-            JOIN neo_todo_sessions s ON s.todo_id = t.id
+            CROSS JOIN neo_todo_sessions s ON s.todo_id = t.id
             WHERE json_extract(s.target, '$.verb') = 'adopt'
           UNION ALL
           SELECT json_object('adapter', s.adapter, 'id', s.id), t.finishedAt FROM eligible t
@@ -181,7 +182,7 @@ export class WorkDeliveryInputRepository {
           UNION ALL
           SELECT json_object('adapter', json_extract(c.value, '$.worker.adapter'),
               'id', json_extract(c.value, '$.worker.id')), t.finishedAt
-            FROM eligible t JOIN pack_facts f ON f.todo_id = t.id, json_each(f.value_json, '$.compactions') c
+            FROM eligible t CROSS JOIN pack_facts f ON f.todo_id = t.id, json_each(f.value_json, '$.compactions') c
             WHERE f.pack = 'core' AND f.key = 'worker_reuse'
         ), by_ref AS (
           SELECT ref, CASE WHEN count(*) = count(finishedAt) THEN max(finishedAt) END AS finishedAt

@@ -208,3 +208,51 @@ test('a PR claimed or closed after the read is not attached', () => {
   ledger.assignOwners(facts);
   expect(todos.getTodo('owner')!.check?.params.urls).toBeUndefined();
 });
+
+test('finding a PR owner loads only the turns that were running when it opened', () => {
+  add('owner');
+  const turn = (id: string, startedAt: number, finalUrls: string[] = []) => ({
+    id,
+    startedAt,
+    endedAt: startedAt + 5,
+    ended: 'success',
+    inputs: [],
+    urls: [url],
+    finalUrls,
+    complete: true,
+    cursor: JSON.stringify({ seq: startedAt }),
+  });
+  for (const [id, turns] of [
+    ['worker', [turn('before', 90), turn('after', 120)]],
+    ['reviewer', [turn('review', 130, [url])]],
+  ] as const)
+    recordWorkTurns.run(
+      db,
+      { ref: { adapter: 'hyperneo', id }, turns: [...turns] },
+      undefined as never
+    );
+  const loaded: string[] = [];
+  const counted = Object.assign(Object.create(db), {
+    prepare: (sql: string) => {
+      const statement = db.prepare(sql);
+      if (!sql.includes('FROM work_turn_urls')) return statement;
+      return {
+        all: (...args: never[]) => {
+          const rows = statement.all(...args) as { id: string }[];
+          loaded.push(...rows.map(({ id }) => id));
+          return rows;
+        },
+      };
+    },
+  });
+  expect(new CodingPrLedgerRepository(counted).ownerFacts()).toMatchObject([
+    { url, placed: { state: 'placed', session: ref }, producer: ref },
+  ]);
+  expect(loaded).toEqual(['turn']);
+});
+
+test('a PR with no known opening time keeps an unknown owner', () => {
+  add('owner');
+  db.exec('UPDATE pack_coding_pr_ledger SET created_at = NULL');
+  expect(ledger.ownerFacts()).toMatchObject([{ placed: { state: 'unknown' }, producer: null }]);
+});
