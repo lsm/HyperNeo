@@ -57,7 +57,8 @@ New `lib/desktop/approval-snapshot.ts`:
   call, or for a point, the smallest `elements` row frame that holds it.
   The target is always an `elements` row, since only those carry a token;
   an `observations` row never is. No target is `target_unverified`; `truncated: true` or any
-  `degraded_reason` is `context_incomplete`. The value is
+  `degraded_reason` is `context_incomplete: <limit>`, and so is a reply that
+  lacks a required field (an older driver). The value is
   `{ window, target, rows }`: the window title, the target's
   `{ role, label, at, scroll_path }` with `at` its frame relative to the
   window's origin in whole points, and `rows`, the ordered context.
