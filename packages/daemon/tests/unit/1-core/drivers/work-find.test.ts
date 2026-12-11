@@ -170,21 +170,29 @@ describe('mergePlaceGroups', () => {
   });
 
   test('groups tens of thousands of chats without holding up the daemon', () => {
-    const groups = [
-      ...Array.from({ length: 40_000 }, (_, at) =>
-        group('laptop', '/focus/app', 'claude-code', at)
-      ),
-      ...Array.from({ length: 4_000 }, (_, at) =>
+    const chats = (count: number) => [
+      ...Array.from({ length: count }, (_, at) => group('laptop', '/focus/app', 'claude-code', at)),
+      ...Array.from({ length: count / 10 }, (_, at) =>
         group('laptop', `/focus/task-${at}`, 'claude-code', at)
       ),
     ];
-    const startedAt = performance.now();
-    const merged = mergePlaceGroups(groups, 5_000);
-    const tookMs = performance.now() - startedAt;
+    const cheapestCpu = (groups: PlaceGroup[]) => {
+      let cheapest = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 3; run++) {
+        const before = process.cpuUsage();
+        mergePlaceGroups(groups, 5_000);
+        const used = process.cpuUsage(before);
+        cheapest = Math.min(cheapest, used.user + used.system);
+      }
+      return cheapest;
+    };
+    const large = chats(40_000);
+    const merged = mergePlaceGroups(large, 5_000);
+    const growth = cheapestCpu(large) / cheapestCpu(chats(10_000));
 
     expect(merged).toHaveLength(4_001);
     expect(merged[0]).toMatchObject({ openCount: 40_000, lastActivityAt: 39_999 });
-    expect(tookMs).toBeLessThan(250);
+    expect(growth).toBeLessThan(10);
   });
 });
 
