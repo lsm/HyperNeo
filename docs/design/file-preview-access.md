@@ -5,17 +5,18 @@ web paths under `packages/web/src/`. The iPhone and Android apps live in their o
 
 ## In short
 
-A merge card named a picture, `screenshots/overview.png`. The file existed and was readable, but
-its preview said only "You don't have access to this file." Two things went wrong:
+When a merge sign-off card names a picture by an absolute or home-relative path, the apps offer
+its preview. If the file exists and is readable, the preview still says only "You don't have
+access to this file." Two things are wrong:
 
-- The daemon did not count that kind of card as a place a file can be named, so it refused the read.
-- Every refusal it could not explain came back as `forbidden`, and the apps showed "no access".
+- The daemon does not count that kind of card as a place a file can be named, so it refuses the read.
+- Every refusal it can't explain comes back as `forbidden`, and the apps show "no access".
 
 This design fixes the first, gives every refusal its own plain reason, and lets the apps check a
 file before they offer its preview. It then adds small thumbnails for pictures in Neo's messages
 and cards, and a gallery that swipes left and right when one message has several pictures.
 
-## Why this preview was refused
+## Why the preview is refused
 
 `file.reference.read` (`lib/artifacts/live-file-read.ts`) opens a file only if the message or
 card it was opened from names it. `readPublicFileSource`
@@ -28,8 +29,9 @@ The coding pack opens merge sign-off cards as standalone cards that hold only Ne
 (`lib/neo/packs/coding/merge-card.ts`). They have neither field, so `readPublicFileSource` returns
 `null`. `prepare` then refuses with its default reason, `forbidden`, before it looks at the path.
 
-A test daemon reproduces it with a fixture: a card that holds only a session, with no matter and
-no input message, whose text names an existing PNG. The read is refused with `forbidden`. Give
+A daemon fixture reproduces it: a card that holds only a session, with no matter and no input
+message, whose text names an existing PNG at a home-relative path, the form the apps offer.
+The fixture calls the read directly. The read is refused with `forbidden`. Give
 the same card an input message and the same read returns the image.
 
 The first wrong decision is the source rule. Neo writes a session-only card just like any other
@@ -37,8 +39,8 @@ card, so the files it names are just as trustworthy. `questionOwner` already res
 from the session. `card-handoff-source.ts` has the same rule for files attached to a card, so
 those fail the same way.
 
-The second wrong decision is reporting "this card can't be read" as `forbidden`. That told the
-human about permissions when the problem was a gap in the daemon.
+The second wrong decision is reporting "this card can't be read" as `forbidden`. That tells the
+human about permissions when the problem is a gap in the daemon.
 
 ## Every case, in plain words
 
@@ -74,8 +76,8 @@ The app knows which path it used and whether the daemon is current, from the che
 On a current daemon `owner_unavailable` from a live read only ever means another computer.
 `forbidden` keeps one neutral sentence on every daemon, because it covers more than paths.
 
-The real cause in this report is the bug above. Once step 1 lands it cannot recur. If some future
-card kind is again left out, the human sees `source_unavailable`, not "no access".
+Once step 1 lands, session-only cards are read like any other card. If some future card kind is
+left out again, the human sees `source_unavailable`, not "no access".
 
 Why some cases share a code:
 
@@ -239,8 +241,10 @@ in the iPhone app's repository, Android paths under `app/src/main/` in the Andro
    new codes in `lib/artifacts/live-file-read.ts`, and update the API surface snapshot.
    Estimate: 2 files, 35 lines, 110 test lines.
 3. **feat: check a file without reading its content.** Allow `maxBytes: 0` with `offset: 0` in
-   `lib/artifacts/live-file-read.ts` and return the metadata-only answer.
-   Estimate: 1 file, 15 lines, 60 test lines.
+   `lib/artifacts/live-file-read.ts` and return the metadata-only answer. The published input
+   minimum moves from 1 to 0, so update the API surface snapshot (`api-surface.json`, checked by
+   `check:api-surface`) in the same PR.
+   Estimate: 2 files, 17 lines, 60 test lines.
 4. **feat(web): show a file row's state before offering its preview.** Add `checkLiveFile` and
    the check store to `lib/live-file-client.ts`, a pure `lib/file-row.ts`, row states in
    `components/artifacts/FileReferenceCards.tsx`, and the English and Chinese strings.
@@ -299,7 +303,7 @@ in the iPhone app's repository, Android paths under `app/src/main/` in the Andro
     one-picture form.
     Estimate: 4 files, 90 lines, 70 test lines.
 
-Step 1 fixes the reported bug by itself. Steps 2–3 must reach a daemon before steps 4–14 show the
+Step 1 fixes session-only cards by itself. Steps 2–3 must reach a daemon before steps 4–14 show the
 new states. Until then the apps see `old_daemon` and behave as they do today.
 
 ## Out of scope
