@@ -9,7 +9,8 @@ import {
 } from './join-approve-client.ts';
 
 const OUTCOME_TEXT: Record<JoinApproveOutcome, string> = {
-  approved: 'Approved. The new browser signs in on its own.',
+  approved:
+    'Approved. A new browser signs in on its own. On a new phone, tap Open before its time runs out.',
   denied: 'Wrong code, so the request was denied. The new browser can ask again.',
   gone: 'This request is no longer waiting. Ask the new browser to request again.',
   not_paired: 'This device may not approve. Use a paired browser or phone.',
