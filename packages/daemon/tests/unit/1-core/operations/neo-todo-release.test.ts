@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
+  WORKTREE_IN_USE,
   WORKTREE_MARKED,
   cleanupOwnedWorktree,
   WORKTREE_UNSAVED,
@@ -33,6 +34,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import {
   readStartedWork,
+  recordWorkArchived,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
@@ -288,6 +290,31 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker]);
     } finally {
+      h.db.close();
+    }
+  });
+
+  test('leaves a worker open that a person reopened while its folder cleanup was pending', async () => {
+    const h = setup();
+    const now = spyOn(Date, 'now');
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive((_caller, ref) => {
+        recordWorkArchived(h.db, ref, 'todo release');
+        return {
+          ok: true,
+          value: { archived: true, worktree: { directory: '/repo', reason: WORKTREE_IN_USE } },
+        };
+      });
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+
+      now.mockReturnValue(Date.now() + 60 * 60_000);
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      now.mockRestore();
       h.db.close();
     }
   });

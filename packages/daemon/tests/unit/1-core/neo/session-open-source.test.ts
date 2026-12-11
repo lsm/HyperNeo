@@ -326,4 +326,54 @@ describe('readNeoSessionSource with checked Desktop links', () => {
       retryRef: ref,
     });
   });
+
+  function archivedWorker(restored: unknown) {
+    let archived = true;
+    const restores: unknown[] = [];
+    const read: Parameters<typeof readNeoSessionSource>[2] = async (name) => ({
+      kind: 'completed',
+      value:
+        name !== 'work.remoteControl'
+          ? { ok: true, value: { ...summary, ...(archived ? { archived } : {}) } }
+          : archived
+            ? { ok: false, reason: 'not_open', detail: 'Fix the parser is archived.' }
+            : { ok: true, value: { delivered: true, state: 'on', url: remoteLink } },
+    });
+    const restore = async (target: unknown) => {
+      restores.push(target);
+      archived = !(restored as { ok: boolean }).ok;
+      return { kind: 'completed' as const, value: restored };
+    };
+    return { read, restore, restores };
+  }
+
+  test('opening an archived worker restores it and returns its link in one call', async () => {
+    const { read, restore, restores } = archivedWorker({ ok: true, value: { unarchived: true } });
+    expect(
+      await readNeoSessionSource(ref, () => null, read, true, undefined, true, restore)
+    ).toMatchObject({ status: 'found', source: { link: remoteLink, remoteControl: 'on' } });
+    expect(restores).toEqual([ref]);
+  });
+
+  test('opening an archived worker says why it could not be restored', async () => {
+    const detail = 'Claude Desktop did not reopen it in time.';
+    const { read, restore } = archivedWorker({ ok: false, reason: 'not_delivered', detail });
+    expect(
+      await readNeoSessionSource(ref, () => null, read, true, undefined, true, restore)
+    ).toEqual({
+      status: 'unavailable',
+      source: null,
+      detail: `This session is archived and could not be restored. ${detail}`,
+    });
+  });
+
+  test('reading a link or retrying a follow leaves an archived worker archived', async () => {
+    const { read, restore, restores } = archivedWorker({ ok: true, value: { unarchived: true } });
+    await readNeoSessionSource(ref, () => null, read, false, undefined, true, restore);
+    expect(await readNeoSessionSource(ref, () => null, read, true, undefined, true)).toMatchObject({
+      status: 'unavailable',
+      detail: 'Fix the parser is archived.',
+    });
+    expect(restores).toEqual([]);
+  });
 });
