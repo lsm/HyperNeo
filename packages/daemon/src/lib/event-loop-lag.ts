@@ -12,6 +12,7 @@ export const EVENT_LOOP_LAG_WARN_MS = 1_000;
 type SlowestQuery = { durationMs: number; sql: string } | null;
 type ResourceSample = {
   cpuMs: number;
+  processCpuMs: number;
   cpuSampler: 'thread' | 'process';
   majorFaults: number;
   blockWrites: number;
@@ -26,9 +27,11 @@ function sampleProcessResources(): ResourceSample | undefined {
   try {
     const usage = process.resourceUsage();
     const thread = (process as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage?.();
-    const cpu = thread ?? process.cpuUsage();
+    const whole = process.cpuUsage();
+    const cpu = thread ?? whole;
     return {
       cpuMs: (cpu.user + cpu.system) / 1000,
+      processCpuMs: (whole.user + whole.system) / 1000,
       cpuSampler: thread ? 'thread' : 'process',
       majorFaults: usage.majorPageFault,
       blockWrites: usage.fsWrite,
@@ -46,6 +49,7 @@ function resourceDelta(before: ResourceSample, after: ResourceSample, wallMs: nu
     cpuSampler: after.cpuSampler,
     threadCpuMs,
     offCpuMs: Math.max(0, Math.round(wallMs) - threadCpuMs),
+    processCpuMs: Math.round(after.processCpuMs - before.processCpuMs),
     majorPageFaults: after.majorFaults - before.majorFaults,
     blockWrites: after.blockWrites - before.blockWrites,
     voluntaryContextSwitches: after.voluntarySwitches - before.voluntarySwitches,

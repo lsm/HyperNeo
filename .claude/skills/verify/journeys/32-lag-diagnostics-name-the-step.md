@@ -15,6 +15,10 @@ faults, block writes, voluntary context switches since the previous tick). The s
 Each record also carries `machineLoad` (the one-minute load average and the CPU count) and
 `resources.involuntaryContextSwitches`. Off-CPU time with a load well above the CPU count suggests
 the machine was too busy to run the thread; with a low load, look for a blocking wait.
+`resources.processCpuMs` is the CPU time of every thread in the daemon over the same tick. Off-CPU
+time with a high `processCpuMs` means other threads worked while the main thread waited; close to
+zero means the whole process was held up. Page faults, block writes and context switches also count
+the whole process, so they do not describe the main thread alone.
 
 Live, a feed or driver-refresh block names its open phase: `feed:<claude|codex>:<head|read|parse|save>`,
 `feed:<kind>:<purge|prune|list|changed>`, and `neo:driver:<card_topic_sweep|todo_refresh|follow_topics|session_watch>`.
