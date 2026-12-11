@@ -154,8 +154,8 @@ try {
   await Bun.sleep(1500);
   observed.stop = await control.stop(sid, context);
   observed.lastTurnComplete = events().filter((event) => event.kind === 'turn.complete').at(-1);
-  await until('queued reply in transcript', () => transcript().includes(`"text":"${keep}`));
-  observed.queueReplyInTranscript = true;
+  await until('queued input in transcript', () => transcript().includes(keep));
+  observed.queueDeliveredInTranscript = true;
   await until('queued turn to finish', () => state()?.phase === 'idle');
   await Bun.sleep(2_000);
   observed.withdrawnReplyInTranscript = transcript().includes(drop);
@@ -180,7 +180,7 @@ assert.deepEqual(observed.headlessTurn, {
   sameInstance: true,
   refusalsIn5s: 0,
 });
-assert.equal(observed.queueReplyInTranscript, true);
+assert.equal(observed.queueDeliveredInTranscript, true);
 const withdrawn = observed.withdraw as { value: { queuedSubmissionId: string } };
 assert.deepEqual(observed.withdraw, {
   ok: true,

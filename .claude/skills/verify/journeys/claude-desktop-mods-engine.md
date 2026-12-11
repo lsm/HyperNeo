@@ -34,6 +34,7 @@ It passes and prints `PASS` when `evidence/observed.json` shows:
   the transcript;
 - `stop` on the long busy turn returns `{ ok: true, value: { stopped: true } }`
   and the last `turn.complete` has `reason: aborted`;
-- the kept queued reply token appears in the session transcript.
+- the kept queued token reaches the session transcript as input. The model may
+  decline peer input, so its reply is not checked.
 
 This proves the engine's mods API, not Desktop UI rendering.

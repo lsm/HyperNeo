@@ -29,6 +29,7 @@ export function register(on: On, options: Readonly<Record<string, unknown>>) {
   let sessionId = '';
   let instanceId = '';
   let generation = 0;
+  let pid = 0;
   let sequence = 0;
   let ended = false;
   let inFlight: Promise<void> | undefined;
@@ -66,6 +67,13 @@ export function register(on: On, options: Readonly<Record<string, unknown>>) {
             throw new Error('Invalid bridge connection file');
           connection = { socketPath: config.socketPath, token: config.token };
         }
+        if (!pid) {
+          pid = Number((await $.process.hookEnv()).CLAUDE_PID);
+          if (!Number.isSafeInteger(pid) || pid < 1) {
+            pid = 0;
+            throw new Error('Unknown engine process');
+          }
+        }
         selectSession(await $.session.id(), await $.clock.now());
         const instance = instanceId;
         const sent = sequence;
@@ -76,7 +84,7 @@ export function register(on: On, options: Readonly<Record<string, unknown>>) {
             'content-type': 'application/json',
             authorization: `Bearer ${connection.token}`,
           },
-          body: JSON.stringify({ version: 1, sessionId, instanceId: instance, events }),
+          body: JSON.stringify({ version: 1, pid, sessionId, instanceId: instance, events }),
         });
         const currentSessionId = await $.session.id();
         if (!response.ok) throw new Error('Desktop bridge unavailable');

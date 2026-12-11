@@ -208,7 +208,7 @@ describe('Claude Desktop mods client', () => {
     expect(h.requests.map((request) => request.pid)).toEqual([4321, 4321]);
   });
 
-  test.each([{}, { CLAUDE_PID: '' }, { CLAUDE_PID: 'x' }])(
+  test.each<Record<string, string>>([{}, { CLAUDE_PID: '' }, { CLAUDE_PID: 'x' }])(
     'does not connect without its own process id: %j',
     async (env) => {
       const h = host();
