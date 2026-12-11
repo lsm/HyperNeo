@@ -374,18 +374,21 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   });
 
   test.each([
-    ['confirms a fresh open app record', false],
+    ['waits for the open app record', false],
     ['refuses an archived app record after the request', true],
   ] as const)('asks the helper to unarchive and %s', async (_label, stillArchived) => {
     const transcript = helperTranscript();
     write(record('t1', { isArchived: true, archiveSetAtMs: 1 }));
-    let now = 0;
+    let now = 1;
+    let asked = 0;
     const base = deps();
     const result = await runClaudeHelperUnarchive(target, {
       ...base,
       now: () => now,
       sleep: async (ms) => {
         now += ms;
+        if (asked && !stillArchived && now >= asked + 4_000)
+          write(record('t1', { isArchived: false, archiveSetAtMs: 1 }));
       },
       spawn: (args, options) => {
         const child = base.spawn(args, options);
@@ -398,7 +401,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
               content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
             }) + '\n'
           );
-          if (!stillArchived) write(record('t1', { isArchived: false, archiveSetAtMs: 1 }));
+          asked = now;
         }
         return child;
       },
