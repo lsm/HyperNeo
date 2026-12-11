@@ -1,3 +1,4 @@
+import { availableParallelism, loadavg } from 'node:os';
 import { createLagSamplingProfiler, type LagSamplingTick } from './event-loop-sampling.ts';
 import { loadRuntimeSamplingProfiler } from './runtime-sampling-profiler.ts';
 import { EventLoopActivity, observeLagGc } from './event-loop-activity.ts';
@@ -15,7 +16,11 @@ type ResourceSample = {
   majorFaults: number;
   blockWrites: number;
   voluntarySwitches: number;
+  involuntarySwitches: number;
 };
+type MachineLoad = { runnable: number; cpus: number };
+
+const sampleLoad = (): MachineLoad => ({ runnable: loadavg()[0], cpus: availableParallelism() });
 
 function sampleProcessResources(): ResourceSample | undefined {
   try {
@@ -28,6 +33,7 @@ function sampleProcessResources(): ResourceSample | undefined {
       majorFaults: usage.majorPageFault,
       blockWrites: usage.fsWrite,
       voluntarySwitches: usage.voluntaryContextSwitches,
+      involuntarySwitches: usage.involuntaryContextSwitches,
     };
   } catch {
     return undefined;
@@ -43,6 +49,7 @@ function resourceDelta(before: ResourceSample, after: ResourceSample, wallMs: nu
     majorPageFaults: after.majorFaults - before.majorFaults,
     blockWrites: after.blockWrites - before.blockWrites,
     voluntaryContextSwitches: after.voluntarySwitches - before.voluntarySwitches,
+    involuntaryContextSwitches: after.involuntarySwitches - before.involuntarySwitches,
   };
 }
 
@@ -85,6 +92,7 @@ export function startEventLoopLagLog(
     onDiagnostic?: (report: Record<string, unknown>) => void;
     sampleStacks?: LagSamplingTick;
     sampleResources?: () => ResourceSample | undefined;
+    sampleMachineLoad?: () => MachineLoad;
   } = {}
 ): () => void {
   const now = deps.now ?? (() => performance.now());
@@ -129,6 +137,7 @@ export function startEventLoopLagLog(
         lagMs,
         ...(samplingProfile ? { samplingProfile } : {}),
         ...tick,
+        machineLoad: (deps.sampleMachineLoad ?? sampleLoad)(),
         activities: recent.entries,
         droppedActivities: recent.dropped,
         gcObservation: gc.status,

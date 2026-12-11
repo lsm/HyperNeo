@@ -53,6 +53,7 @@ const blocks = records
       .filter((a) => a.kind === 'end')
       .map((a) => a.name),
     resources: r.metadata.resources,
+    machineLoad: r.metadata.machineLoad,
   }));
 const report = {
   surface:
