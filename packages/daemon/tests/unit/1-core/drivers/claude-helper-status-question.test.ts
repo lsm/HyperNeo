@@ -32,6 +32,7 @@ describe('asking the Desktop helper for the Remote Control state', () => {
   let extraProcesses: number;
   let waited: number;
   let replies: string[];
+  let sentIds: string[];
   let previous: string | undefined;
   let endTurn: boolean;
   let emit: (event: ClaudeInboxFrameEvent) => void;
@@ -89,6 +90,7 @@ describe('asking the Desktop helper for the Remote Control state', () => {
     extraProcesses = 0;
     waited = 0;
     replies = [];
+    sentIds = [];
     previous = undefined;
     endTurn = true;
     const live = [
@@ -122,6 +124,7 @@ describe('asking the Desktop helper for the Remote Control state', () => {
         return {
           path: '/tmp/fake.sock',
           write: async (_target, submission) => {
+            sentIds.push(submission.messageId);
             if (submission.text !== previous) answer(submission);
             previous = submission.text;
             return { written: true };
@@ -180,5 +183,21 @@ describe('asking the Desktop helper for the Remote Control state', () => {
     });
     await driver.close();
     expect(replies).toEqual([]);
+  });
+
+  test('keeps the reply route of an earlier message to the helper', async () => {
+    await driver.send(HELPER, 'Please archive a session', neo, 'prompting');
+    await follow(tap);
+    const [earlier, question] = sentIds;
+    for (const messageId of [question, earlier])
+      emit({ kind: 'receipt', sessionId: HELPER, messageId, status: 'held' });
+    emit({
+      kind: 'reply',
+      messageId: crypto.randomUUID(),
+      from: 'uds:/tmp/cc-socks/456.sock',
+      content: 'Archived.',
+    });
+    await driver.close();
+    expect(replies).toEqual(['session:neo', 'session:neo']);
   });
 });

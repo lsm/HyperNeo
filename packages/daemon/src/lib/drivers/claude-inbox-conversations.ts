@@ -34,10 +34,12 @@ async function claudeFrameEvent(
 export function createClaudeInboxConversations(deps: ClaudeInboxConversationDeps) {
   const inboxes = new Map<string, ReturnType<typeof openClaudeInbox>>();
   const events = new Set<Promise<void>>();
+  const noReply = new Set<string>();
   let closed = false;
   let closing: Promise<void> | undefined;
 
   async function deliver(frame: ClaudeInboxFrameEvent): Promise<void> {
+    if (frame.kind === 'receipt' && noReply.has(frame.messageId)) return;
     const event = await claudeFrameEvent(frame, deps.senderSession);
     const returnTo = event ? deps.routes.returnTo(event.sessionId) : null;
     if (event && returnTo) await deps.onEvent(returnTo, event);
@@ -82,7 +84,8 @@ export function createClaudeInboxConversations(deps: ClaudeInboxConversationDeps
         throw new Error('Claude inbox reply destination is missing.');
       const directory = dirname(target.socketPath);
       const opened = await inbox(directory);
-      await deps.routes.record(target.sessionId, returnTo ?? '', directory);
+      if (returnTo === null) noReply.add(submission.messageId);
+      else await deps.routes.record(target.sessionId, returnTo, directory);
       if (closed) throw new Error('Claude inbox conversations are closed.');
       return opened.write(target, submission);
     },
