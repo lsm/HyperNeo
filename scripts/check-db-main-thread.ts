@@ -18,6 +18,7 @@ const workers = new Set([
   'lib/neo/packs/coding/project-mirror-worker.ts',
   'lib/neo/packs/coding/pr-reminder-worker.ts',
   'lib/neo/packs/coding/pr-rows-worker.ts',
+  'lib/neo/packs/coding/unclaimed-issues-db.ts',
   'lib/neo/packs/coding/review-comment-marks-worker.ts',
   'lib/neo/packs/coding/review-after-worker.ts',
   'lib/neo/packs/coding/review-merge-hold-worker.ts',
