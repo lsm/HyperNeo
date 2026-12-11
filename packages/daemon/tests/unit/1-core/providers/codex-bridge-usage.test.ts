@@ -65,7 +65,7 @@ function serverWith(result: unknown) {
   return { server, calls };
 }
 
-function provider(server: Pick<CodexAppServer, 'call' | 'close'>, accountId = 'acct-1') {
+async function provider(server: Pick<CodexAppServer, 'call' | 'close'>, accountId = 'acct-1') {
   const bridge = new AnthropicToCodexBridgeProvider(
     {},
     undefined,
@@ -73,7 +73,7 @@ function provider(server: Pick<CodexAppServer, 'call' | 'close'>, accountId = 'a
     undefined,
     async () => server
   );
-  bridge.setCredentials({
+  await bridge.setCredentials({
     type: 'oauth',
     accessToken: 'synthetic-token',
     raw: { accountId },
@@ -84,7 +84,7 @@ function provider(server: Pick<CodexAppServer, 'call' | 'close'>, accountId = 'a
 describe('AnthropicToCodexBridgeProvider.getUsage', () => {
   test('reads account/rateLimits once and maps windows with limitName-prefixed buckets', async () => {
     const { server, calls } = serverWith(fixture('acct-1'));
-    const result = await provider(server).getUsage();
+    const result = await (await provider(server)).getUsage();
     expect(calls).toEqual([{ method: 'account/rateLimits/read', params: {} }]);
     expect(result).toEqual({
       supported: true,
@@ -114,7 +114,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
       },
     };
     const { server } = serverWith(mirrored);
-    expect(await provider(server).getUsage()).toEqual({
+    expect(await (await provider(server)).getUsage()).toEqual({
       supported: true,
       provider: 'anthropic-codex',
       windows: [
@@ -153,7 +153,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
 
   test('returns not_supported when the app-server account differs from the bridge account', async () => {
     const { server } = serverWith(fixture('cli-other-account'));
-    expect(await provider(server, 'acct-1').getUsage()).toEqual({
+    expect(await (await provider(server, 'acct-1')).getUsage()).toEqual({
       supported: false,
       provider: 'anthropic-codex',
       reason: 'not_supported',
@@ -169,7 +169,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
       undefined,
       async () => server
     );
-    bridge.setCredentials({ type: 'api_key', apiKey: 'synthetic-key' });
+    await bridge.setCredentials({ type: 'api_key', apiKey: 'synthetic-key' });
     expect(await bridge.getUsage()).toEqual({
       supported: false,
       provider: 'anthropic-codex',
@@ -185,7 +185,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
       },
       close: () => {},
     };
-    await expect(provider(server).getUsage()).rejects.toThrow(/usage request failed/);
-    await expect(provider(server).getUsage()).rejects.not.toThrow(new RegExp(secret));
+    await expect((await provider(server)).getUsage()).rejects.toThrow(/usage request failed/);
+    await expect((await provider(server)).getUsage()).rejects.not.toThrow(new RegExp(secret));
   });
 });

@@ -1,6 +1,6 @@
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type {
   NeoPack,
@@ -16,7 +16,6 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const check = (url: string) => ({ pack: 'coding', kind: 'pr_merged', params: { urls: [url] } });
 const merged: NeoTodoCheckResult = { done: true, evidence: '#1 merged' };
-const BROAD_SCAN_MS = 8;
 
 function setup(result: NeoTodoCheckResult = merged, judgement?: NeoTodoJudgement) {
   const db = new Database(':memory:');
@@ -89,18 +88,22 @@ function setup(result: NeoTodoCheckResult = merged, judgement?: NeoTodoJudgement
 }
 
 describe('a todo check revalidates the one todo it checked', () => {
-  test('a refresh over 231 checked todos stays inside the 250 ms lag budget when a broad scan is slow', async () => {
-    const { store, runner, add } = setup({ done: false, evidence: null });
-    for (let i = 0; i < 231; i++) add(`https://github.com/o/r/pull/${i}`);
-    const listCheckable = store.listCheckable.bind(store);
-    store.listCheckable = () => {
-      const until = performance.now() + BROAD_SCAN_MS;
-      while (performance.now() < until);
-      return listCheckable();
+  test('a refresh over 231 checked todos scans the checkable todos no more than a refresh over one', async () => {
+    const scans = spyOn(NeoAskTodoRepository.prototype, 'listCheckable');
+    const scansFor = async (count: number) => {
+      const { runner, add } = setup({ done: false, evidence: null });
+      for (let i = 0; i < count; i++) add(`https://github.com/o/r/pull/${i}`);
+      scans.mockClear();
+      await runner.refresh(() => {});
+      return scans.mock.calls.length;
     };
-    const started = performance.now();
-    await runner.refresh(() => {});
-    expect(performance.now() - started).toBeLessThan(250);
+    try {
+      const one = await scansFor(1);
+      const many = await scansFor(231);
+      expect(many).toBe(one);
+    } finally {
+      scans.mockRestore();
+    }
   });
 
   test.each(['todo', 'doing', 'blocked'] as const)(
