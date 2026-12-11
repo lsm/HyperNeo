@@ -27,6 +27,10 @@ unsupported-schema reason naming the missing object. It must never fall back to
 the older database or report a successful empty result. Restore the schema and
 verify discovery recovers on the same reader.
 
+Then add a newer numbered database while the daemon runs. work.find must move to
+its worker within ten calls, and the daemon must never list the Codex folder on
+its main thread while doing so (`folderLists` is 0 in observed.json).
+
 Keep receipts.json, observed.json, proof.log, run-status.json and cleanup.json.
 The helper closes its daemon; the wrapper saves evidence and removes temporary
 data. This proves discovery through RPC, not GUI rendering or a real installed

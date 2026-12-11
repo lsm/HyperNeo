@@ -8,6 +8,7 @@ import {
   type WorkSessionRow,
   workSessionWrites,
 } from '../../storage/repositories/work-session-repository.ts';
+import { runLagPhase } from '../event-loop-activity.ts';
 import { Logger } from '../logger.ts';
 import type { WorkAdapter, WorkSessionFact } from './types.ts';
 
@@ -100,16 +101,17 @@ export function startWorkSessionSync(
 ): (adapter: string) => void {
   const save = (rows: WorkSessionRow[]) =>
     gateway.call(workSessionWrites, 'saveSessions', rows, Date.now());
+  const listAdapters = () => runLagPhase('scanner:adapters', adapters);
   jobProcessor.register(WORK_SESSION_SYNC, async () => {
     try {
-      return { changed: await syncWorkSessions(adapters(), save) };
+      return { changed: await syncWorkSessions(listAdapters(), save) };
     } finally {
       await scheduleWorkSessionSync(gateway, WORK_SESSION_SYNC_INTERVAL_MS);
     }
   });
   jobProcessor.register(WORK_SESSION_SYNC_ADAPTER, async (job) => ({
     changed: await syncWorkSessions(
-      adapters().filter(({ id }) => id === job.payload.adapter),
+      listAdapters().filter(({ id }) => id === job.payload.adapter),
       save
     ),
   }));

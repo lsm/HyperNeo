@@ -88,7 +88,7 @@ import {
 } from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
-import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
+import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -655,6 +655,7 @@ function copilotAdapters(
 }
 
 function codexDesktopAdapters(
+  statePath: string | null,
   readSnapshot: (
     statePath: string,
     includeClosed: boolean,
@@ -668,16 +669,15 @@ function codexDesktopAdapters(
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
   recoverAppServer: () => Promise<boolean>,
   syncSessions: () => void,
-  startLiveRequests: () => CodexLiveRequests,
+  startLiveRequests: (statePath: string) => CodexLiveRequests,
   queuedInputs: CodexDesktopAdapterDeps['queuedInputs']
 ): WorkAdapter[] {
   const codexHome = codexWorkerHome();
-  const statePath = codexStatePath(homedir());
-  if (!existsSync(statePath)) return [];
+  if (!statePath) return [];
   return [
     createCodexDesktopAdapter({
       statePath,
-      liveRequests: startLiveRequests(),
+      liveRequests: startLiveRequests(statePath),
       readSnapshot,
       readApprovalReviews: () => readApprovalReviews(statePath),
       desktopSocketPath: join(codexHome, 'ipc', 'ipc.sock'),
@@ -711,9 +711,11 @@ function codexDesktopAdapters(
   ];
 }
 
-function startCodexLiveRequests(recoverAppServer: () => Promise<boolean>): CodexLiveRequests {
+function startCodexLiveRequests(
+  statePath: string,
+  recoverAppServer: () => Promise<boolean>
+): CodexLiveRequests {
   const socketPath = codexAppServerSocketPath(codexWorkerHome());
-  const statePath = codexStatePath(homedir());
   return createCodexLiveRequests({
     connect: (signal, onClose) =>
       connectRecoveredCodexAppServer(
@@ -827,9 +829,20 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   );
   const recoverCodexAppServer = async () => (await context.deps.codexSetup?.recover()) ?? false;
   let codexLive: CodexLiveRequests | undefined;
-  context.driverCleanup?.push(async () => codexLive?.close());
+  const codexState = createCodexStateSource(homedir(), () => {
+    const index = adapters.findIndex((adapter) => adapter.id === 'codex-desktop');
+    if (index >= 0) adapters.splice(index, 1);
+    void codexLive?.close();
+    codexLive = undefined;
+    adapters.push(...codex());
+  });
+  context.driverCleanup?.push(async () => {
+    codexState.close();
+    await codexLive?.close();
+  });
   const codex = () =>
     codexDesktopAdapters(
+      codexState.path(),
       (statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>
         context.deps.db.readCodexSnapshotAsync(
           statePath,
@@ -844,7 +857,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       context.deps.admitCodexWork,
       recoverCodexAppServer,
       () => syncSessions('codex-desktop'),
-      () => (codexLive = startCodexLiveRequests(recoverCodexAppServer)),
+      (statePath) => (codexLive = startCodexLiveRequests(statePath, recoverCodexAppServer)),
       {
         read: (id, clientMessageIds) =>
           gatewayFor(db()).run(readQueuedDeliveries, {
@@ -993,20 +1006,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       usageLimited
     ).map(gate),
   ];
-  let selectedCodex = adapters.some((adapter) => adapter.id === 'codex-desktop')
-    ? codexStatePath(homedir())
-    : null;
-  const currentAdapters = (strict?: true) => {
-    const path = codexStatePath(homedir(), strict);
-    const selected = existsSync(path) ? path : null;
-    if (selected !== selectedCodex) {
-      selectedCodex = selected;
-      const index = adapters.findIndex((adapter) => adapter.id === 'codex-desktop');
-      if (index >= 0) adapters.splice(index, 1);
-      void codexLive?.close();
-      codexLive = undefined;
-      if (selected) adapters.push(...codex());
-    }
+  const currentAdapters = () => {
+    codexState.check();
     return [
       adapters[0],
       ...(context.extensionAdapters?.({ searchChats: ownChats }) ?? []),
@@ -1419,7 +1420,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       sessions: context.deps.sessionManager,
       readBinding,
     }),
-    createNeoSessionArchiveOperation({ ...deps, db: context.deps.db }),
+    createNeoSessionArchiveOperation({
+      ...deps,
+      db: context.deps.db,
+      freshAdapters: async () => {
+        await codexState.refresh();
+        return currentAdapters();
+      },
+    }),
     createNeoSessionUnarchiveOperation({ ...deps, readBinding }),
     ...createWorkerOwnershipBackfillOperations(context.deps.db),
     createReadWorkOperation({

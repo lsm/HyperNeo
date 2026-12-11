@@ -2,8 +2,8 @@ import { Database } from './sqlite-compat.ts';
 import { runLagPhase } from '../lib/event-loop-activity.ts';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readdirSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readdirSync, type Dirent } from 'node:fs';
+import { readdir, stat } from 'node:fs/promises';
 import type {
   CodexSnapshot,
   CodexRootRow,
@@ -18,24 +18,39 @@ export const THREAD_COLUMNS = `id, COALESCE(NULLIF(substr(trim(replace(replace($
 const CLOSED_THREADS = 500;
 const BUSY_TIMEOUT_MS = 2_000;
 
-export function codexStatePath(home: string, strict = false): string {
-  const directory = join(home, '.codex');
+function newestCodexState(entries: readonly Dirent[]): string {
   let selected = 'state_5.sqlite';
   let newest = -1n;
-  try {
-    for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      const match = entry.name.match(/^state_(\d+)\.sqlite$/);
-      if (!entry.isFile() || !match) continue;
-      const version = BigInt(match[1]);
-      if (version > newest) {
-        newest = version;
-        selected = entry.name;
-      }
+  for (const entry of entries) {
+    const match = entry.name.match(/^state_(\d+)\.sqlite$/);
+    if (!entry.isFile() || !match) continue;
+    const version = BigInt(match[1]);
+    if (version > newest) {
+      newest = version;
+      selected = entry.name;
     }
-  } catch (error) {
-    if (strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  return join(directory, selected);
+  return selected;
+}
+
+export function codexStatePath(home: string): string {
+  const directory = join(home, '.codex');
+  let entries: Dirent[] = [];
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {}
+  return join(directory, newestCodexState(entries));
+}
+
+export async function findCodexStatePath(home: string, strict = false): Promise<string> {
+  const directory = join(home, '.codex');
+  const entries = await readdir(directory, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (strict && error.code !== 'ENOENT') throw error;
+      return [];
+    }
+  );
+  return join(directory, newestCodexState(entries));
 }
 
 function readCodexStateOnce<T>(

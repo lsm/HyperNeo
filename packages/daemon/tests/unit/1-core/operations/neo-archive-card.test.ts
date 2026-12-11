@@ -59,6 +59,7 @@ const registry = () =>
           archive,
         },
       ],
+      freshAdapters: async () => [],
     }),
     ...createNeoQuestionOperations(
       store,
