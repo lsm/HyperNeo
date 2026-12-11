@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { chmod, link, lstat, mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, rename, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
@@ -243,7 +243,7 @@ export async function createClaudeDesktopModsServer(deps: Deps) {
       server.listen(bindingPath, resolve);
     });
     bound = await lstat(bindingPath);
-    await link(bindingPath, socketPath);
+    await rename(bindingPath, socketPath);
     await chmod(socketPath, 0o600);
     await writeFile(connectionFile, JSON.stringify({ socketPath, token }), {
       mode: 0o600,

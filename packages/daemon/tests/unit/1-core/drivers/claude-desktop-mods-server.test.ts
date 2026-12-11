@@ -107,6 +107,11 @@ describe('Claude Desktop mods transport', () => {
     await expect(lstat(dirname(socketPath))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  test('publishes a socket with a single name, which newer Desktop engines require', async () => {
+    expect((await lstat(socketPath)).nlink).toBe(1);
+    expect((await send()).status).toBe(200);
+  });
+
   test('persists facts for the freshly verified Desktop PID before returning its ACK', async () => {
     expect(await send()).toEqual({ status: 200, text: '{"ack":1}' });
     expect(saved).toEqual([{ exchange: frame, pid: 456 }]);
