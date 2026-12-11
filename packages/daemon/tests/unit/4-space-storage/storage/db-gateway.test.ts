@@ -35,6 +35,7 @@ import {
   readCatchUpWorkers,
   recordWorkDeliveryOutcome,
 } from '../../../../src/storage/repositories/work-delivery-input-repository';
+import { neoNamedFolderReads } from '../../../../src/storage/repositories/neo-named-folder-worker';
 import { neoTodoSessionReads } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker';
 import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker';
@@ -115,6 +116,7 @@ describe('DbGateway', () => {
       gateway.call(codingTurnPrReads, 'mentions', []),
       gateway.call(codingLedgerReads, 'ownerFacts'),
       gateway.call(neoTodoSessionReads, 'finishedWorkers', 0),
+      gateway.call(neoNamedFolderReads, 'named', crypto.randomUUID(), 'neo', '/synthetic'),
     ];
     const trusted = gateway.call(workStartedSessionReads, 'trustedWorker', worker);
     const kept = gateway.call(workCleanupReads, 'protection', '/synthetic', worker);

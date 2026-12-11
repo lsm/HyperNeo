@@ -45,5 +45,6 @@ export const neoNamedFolderReads = defineRepositoryOp(
   'neo.namedFolder',
   'read',
   NeoNamedFolderReads,
+  ['named'],
   ['named']
 );
