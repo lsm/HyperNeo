@@ -217,7 +217,7 @@ describe('vectorWorkChats', () => {
     const chats = vectorWorkChats(db, tables, new Float32Array([1, 0, 0]), 'm', 5);
     expect(chats.map((chat) => [chat.sessionId, chat.hits])).toEqual([['live', 200]]);
     const plan = prepare(
-      `EXPLAIN QUERY PLAN ${statements.find((sql) => sql.includes('embedding'))}`
+      `EXPLAIN QUERY PLAN ${statements.find((sql) => sql.includes(') newest'))}`
     ).all('message', 'm', 3) as { detail: string }[];
     expect(
       plan.filter(({ detail }) => / (msc|message_search_content) USING INT/.test(detail))

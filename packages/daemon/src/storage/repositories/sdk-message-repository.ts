@@ -44,6 +44,7 @@ import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
 import { deriveSdkMessageColumns, SDK_MESSAGE_COLUMN_TYPES } from '../sdk-message-columns.ts';
 import {
+  type HeldTurnVectors,
   searchWorkChats as queryWorkChats,
   type WorkChatKind,
   type WorkChatMatch,
@@ -625,6 +626,7 @@ export class SDKMessageRepository {
 
   private tableExistsCache = new Map<string, boolean>();
   private tableColumnsCache = new Map<string, Set<string> | null>();
+  private heldTurnVectors: HeldTurnVectors = new Map();
 
   constructor(
     private db: BunDatabase,
@@ -2947,7 +2949,7 @@ export class SDKMessageRepository {
       spaceTasks: this.tableExists('space_tasks'),
     };
     const vectors = semantic && this.tableExists('message_search_vectors') ? semantic : undefined;
-    return queryWorkChats(this.db, tables, query, limit, vectors, kinds);
+    return queryWorkChats(this.db, tables, query, limit, vectors, kinds, this.heldTurnVectors);
   }
 }
 

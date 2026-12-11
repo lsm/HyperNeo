@@ -6,14 +6,15 @@ export function installWorkSearchWait(run: string, waitMs: number, thread: strin
   let first = true;
   Database.prototype.prepare = function (sql, options) {
     const statement = prepare.call(this, sql, options);
-    if (!sql.startsWith('SELECT v.content_id AS id, v.embedding')) return statement;
+    const finds = sql.startsWith('SELECT v.content_id AS id FROM');
+    if (!finds && !sql.startsWith('SELECT content_id AS id, embedding')) return statement;
     return new Proxy(statement, {
       get(target, property) {
         const value = Reflect.get(target, property, target);
         if (property !== 'all') return typeof value === 'function' ? value.bind(target) : value;
         return (...args: unknown[]) => {
-          const delay = (first || repeat) && args[0] === 'message' ? waitMs : 0;
-          first = false;
+          const delay = finds && (first || repeat) && args[0] === 'message' ? waitMs : 0;
+          if (finds) first = false;
           if (delay) {
             writeFileSync(`${run}/read-started`, thread);
             Bun.sleepSync(delay);
