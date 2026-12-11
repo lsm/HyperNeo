@@ -4,6 +4,61 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-10
+
+### Neo and its helper
+
+- A helper now takes routine chores off Neo. When worker reports or stuck steps pile up, or one has waited five minutes, the helper handles them without interrupting Neo. It can read, and continue, park or finish todos, but has no shell or web access. Neo and its helper never work on the same matter at once, and anything the helper leaves goes back to Neo (#12873, #13017, #13039, #13053, #13102, #13104, #13124, #13143).
+- Neo reviews the previous day every night and posts one short morning report in your language, with the full findings in its details. The review uses your saved model route when there is one (#12575, #12936, #13009, #13081, #13126).
+- Neo can ask you a question without opening a matter first. Proposed work stays out of the matter list until you approve it (#12932, #12947, #13046, #13068).
+- Neo receives updates together in prioritized rounds instead of one message at a time (#12734, #12756, #12770, #12772, #12778, #12780, #12782, #12786, #12789, #12822).
+- New worker briefs include saved memories that match the task (#12746, #12764).
+
+### Cards and approvals
+
+- More of Neo's cards and their answers appear in your language, in English or Chinese. This covers plan and merge sign-off, settings and rule proposals, goals, setup, and work that has not moved for a day (#12907, #12911, #12941, #12945, #12956, #12983, #12995, #13012, #13065, #13066, #13090, #13091, #13098).
+- Sign off a design and its implementation steps on one card. HyperNeo then merges the design and starts the steps. A pull request held only for your sign-off gets one Merge card, and a new push retires it (#12752, #12905, #12913).
+- Only you can pause a step, by pressing Pause or asking Neo in chat. A paused step shows a Resume button and no longer opens another card (#12902). A stuck step brings back its matter's open card instead of adding a new one (#12904).
+
+### Voice, video and web
+
+- Web voice shows live text while you speak, in both Neo and session chats. Recording resumes after a dropped connection, and a reload or crash no longer loses what you recorded (#12569, #12797, #12849, #12851, #12858, #12870).
+- Send MP4 and MOV videos of up to 100 MiB to Neo from the web, and play them back from the sent message (#12817, #12826, #12923).
+- Mermaid diagrams render in file previews (#12275). Long turns stay together with the prompt that started them (#12520, #12542).
+- Neo cards, goals, schedules and desktop controls refresh when something changes instead of waiting for a timer (#12742, #12801, #12832, #12834, #12836).
+
+### Setup and signing in
+
+- Set up the first browser with a guided flow from Desktop or `hyperneo open`. A new browser can ask to join and show a match code, which you approve on a paired device or in the terminal. This replaces typed browser pairing codes (#12603, #12605, #12608, #12609, #12623, #12625, #12644, #12655).
+- On first launch, Desktop asks whether to run HyperNeo on this computer or connect to another one. Join with a pairing link and switch servers from the tray menu (#12646, #12657). The web drawer has a QR code with the server address for phone setup (#12951).
+
+### Desktop control
+
+- Sensitive desktop actions, such as payments, sending and deleting, need an approval card or are left for you to do. The card shows the window, target and text. Approving it runs that exact action once, after checking that nothing has changed (#12793, #12820).
+- Choose which of your saved desktop models a todo uses (#12574, #12581, #12585). Desktop workers hand off to a fresh conversation before their context fills up (#12616, #12629).
+- Desktop workers confirm that a copy reached the clipboard before reporting it done, and can save clipboard data to a private file with your approval (#12531, #12540, #12554, #12560).
+
+### Workers and plan usage
+
+- Neo can compare the Claude and Codex plan usage left on each machine and rank workers by the weekly room left per day until reset. Your saved routes and rules still come first (#13014, #13033, #13049, #13078, #13116, #13118).
+- A todo stays open while its worker's folder has unsaved files, and HyperNeo refuses to archive that worker. The worker gets the list of files to clean up (#12990, #13059).
+- Claude Desktop workers start reliably, keep the model you asked for, and free their slots when finished. Remote Control stays off until you open a linked worker (#13061, #13094, #13108, #13130, #13139, #13141, #13147).
+- Neo can show the question a Codex worker is waiting on. Codex workers can schedule their own wake, and follow-ups start after a stopped turn (#12577, #12630, #12852, #12953). Read saved Cursor Desktop conversations, and archive Cursor CLI sessions in HyperNeo (#12718, #12723).
+- Each kind of pull request wait has its own time limit, which you can change in Settings. Neo hears when CI or a review never reports. A pull request with no checks merges only if its repository allows it (#12720, #12811, #12987, #13006, #13057).
+
+### Speed and reliability
+
+- The daemon stays responsive with a long history, because more database reads and writes run in the background. macOS no longer slows the background service's disk reads (#12841, #12844, #12856, #12868, #12874, #12974, #12985, #12996, #12997, #13000, #13079).
+- Restarts wait briefly for running worker turns, and workers cut off by a restart continue afterwards. A stale database lock no longer stops the daemon from starting (#12322, #12567, #12976, #13088).
+- Custom endpoint sessions keep working after you edit their settings. Model server failures are shown as failures instead of overload (#13110, #13121, #13137).
+
+### Upgrade notes and API compatibility
+
+- Update attached daemons together with this one. A daemon on an older release cannot report whether a worker's folder is clean, so todos using its workers can stay blocked (#12990).
+- OXAP moves to 0.2. If a host still has older OXAP state, HyperNeo shows the instruction for moving it and does not move it for you (#12615).
+- Thinking levels use one set of names. Saved settings are upgraded automatically, but requests that send old names such as `think8k` are refused (#12502, #12510, #12516).
+- Compared with v0.67.1, the pinned phone inventory (0.9.23) reports 4 breaking, 4 risky, and 5 safe operation changes. The full report lists 51 breaking, 45 risky, and 157 safe changes. The eight `neo.ask.*` operations are removed; use `neo.matter.*`. Older phone apps that still call `neo.ask.*` cannot open or close a matter or load its finished todos, so update the phone app first (#12597, #12754).
+
 ## [0.67.1] - 2026-12-05
 
 This release includes the changes listed in the [v0.67.0 changelog](https://github.com/lsm/HyperNeo/blob/v0.67.0/CHANGELOG.md#0670---2026-12-05).
