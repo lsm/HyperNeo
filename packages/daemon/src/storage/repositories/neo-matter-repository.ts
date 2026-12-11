@@ -587,12 +587,15 @@ export class NeoMatterRepository {
   listUnansweredInputs(): NeoUnansweredInput[] {
     const rows = this.db
       .prepare(`WITH answered(id) AS (
-          SELECT value FROM neo_publications p, json_each(p.payload_json, '$.replyTo')
-            WHERE json_extract(p.payload_json, '$.publishedBy') IS NOT 'front'
+          SELECT value FROM neo_publications p,
+            json_each(json_extract(p.payload_json, '$.replyTo'))
+            WHERE json_extract(p.payload_json, '$.replyTo') IS NOT NULL
+              AND json_extract(p.payload_json, '$.publishedBy') IS NOT 'front'
               AND json_extract(p.payload_json, '$.workOn') IS NOT 1
           UNION SELECT value FROM neo_publications p,
-            json_each(p.payload_json, '$.cardReply.sourceMessageIds')
-            WHERE json_extract(p.payload_json, '$.publishedBy') IS NOT 'front')
+            json_each(json_extract(p.payload_json, '$.cardReply.sourceMessageIds'))
+            WHERE json_extract(p.payload_json, '$.cardReply.sourceMessageIds') IS NOT NULL
+              AND json_extract(p.payload_json, '$.publishedBy') IS NOT 'front')
         SELECT a.request_id AS id, a.payload_json AS payload
         FROM neo_front_inputs f
         JOIN neo_conversation_asks a ON a.conversation_id = f.conversation_id
