@@ -7,6 +7,7 @@ import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
 import { type CodingReminderState, planCodingReminder } from './pr-reminder.ts';
 import { codingReminderStates, codingRetireReminders } from './pr-reminder-worker.ts';
 import { Logger } from '../../../logger.ts';
+import { codingCanonicalRepo } from './watched-repos.ts';
 import {
   type CodingIssueWatch,
   codingIssueWatchReads,
@@ -278,8 +279,13 @@ async function tellCodingIssueReminders(
 export const sweepCodingUnclaimedIssues = (deps: CodingIssueSweepDeps) =>
   (superpipe({ deps })('coding.unclaimed-issues') as PipelineAPI)
     .input(['repo', 'now'])
-    .pipe(refreshCodingIssueWatch, ['deps', 'repo', 'now'], 'watch')
-    .pipe(readCodingIssueReminders, ['deps', 'repo', 'watch'], 'episodes')
+    .pipe(
+      ({ db }: CodingIssueSweepDeps, repo: string) => codingCanonicalRepo(db, repo),
+      ['deps', 'repo'],
+      'canonical'
+    )
+    .pipe(refreshCodingIssueWatch, ['deps', 'canonical', 'now'], 'watch')
+    .pipe(readCodingIssueReminders, ['deps', 'canonical', 'watch'], 'episodes')
     .pipe(planCodingIssueReminders, ['episodes', 'now'], 'reminders')
-    .pipe(tellCodingIssueReminders, ['deps', 'repo', 'reminders'], 'told')
+    .pipe(tellCodingIssueReminders, ['deps', 'canonical', 'reminders'], 'told')
     .endAsync('told') as (repo: string, now: number) => Promise<number>;

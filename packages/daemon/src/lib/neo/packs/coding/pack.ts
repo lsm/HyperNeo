@@ -529,10 +529,11 @@ export function createCodingPack(deps: {
         neoSessionId: prSweepDeps.neoSessionId?.() ?? null,
         run: threadQuota,
       });
-      for (const repo of codingWatchedRepos(deps.database()) ?? deps.projectRepos())
-        await issues(repo, now).catch((error) =>
-          log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, error)
-        );
+      if (!deps.readLedgerRepo)
+        for (const repo of codingWatchedRepos(deps.database()) ?? deps.projectRepos())
+          await issues(repo, now).catch((error) =>
+            log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, error)
+          );
       await workAccounts.captureMerged();
     },
     stats: async (now) => ({
