@@ -117,7 +117,6 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
       'was interrupted by the human',
       [prompt, toolCall(), row('user', LATER, { content: '[Request interrupted by user]' })],
     ],
-    ['ran in the Desktop app', [prompt, toolCall(CUT, { entrypoint: 'claude-desktop' })]],
     [
       'started after this daemon did',
       [row('user', AFTER_START, { content: 'Build it' }), toolCall(AFTER_START)],
@@ -134,10 +133,6 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
       ],
     ],
     ['finished with another message queued', [prompt, ended, queued('enqueue', 'Go on')]],
-    [
-      'waited for a background command in the Desktop app',
-      [prompt, endedAt(CUT, { entrypoint: 'claude-desktop' }), queued('enqueue', note)],
-    ],
   ])('is not reported when the turn %s', async (_name, rows) => {
     expect(await cutAt(rows)).toBeUndefined();
   });
@@ -150,5 +145,92 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
 
   test('is not reported while the running sessions cannot be listed', async () => {
     await expect(cutAt([prompt, toolCall()], new Error('timed out'))).rejects.toThrow('timed out');
+  });
+});
+
+describe('a Claude Desktop turn cut off by an app restart', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'claude-app-cut-'));
+    mkdirSync(join(dir, 'sessions/a/s'), { recursive: true });
+    mkdirSync(join(dir, 'projects/-work'), { recursive: true });
+    writeFileSync(
+      join(dir, 'sessions/a/s/local_w.json'),
+      JSON.stringify({
+        sessionId: 'local_w',
+        cliSessionId: 'cli-w',
+        cwd: '/work',
+        title: 'Worker',
+        isArchived: false,
+        lastActivityAt: 1,
+      })
+    );
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const app = { entrypoint: 'claude-desktop' };
+  const asked = row('user', '2026-01-01T10:00:00.000Z', { content: 'Build it' }, app);
+  const appTool = toolCall(CUT, app);
+  const held = (startedAt?: string, status = 'idle'): ClaudeLiveSession[] => [
+    {
+      sessionId: 'cli-w',
+      pid: 7,
+      status,
+      ...(startedAt ? { startedAt: Date.parse(startedAt) } : {}),
+      ...(status === 'waiting' ? { prompt: { since: Date.parse(LATER) } } : {}),
+    },
+  ];
+  const cutAt = async (rows: object[], live: ClaudeLiveSession[]) => {
+    writeFileSync(
+      join(dir, 'projects/-work/cli-w.jsonl'),
+      rows.map((entry) => `${JSON.stringify(entry)}\n`).join('')
+    );
+    const status = await createClaudeDesktopAdapter({
+      sessionsDir: join(dir, 'sessions'),
+      projectsDir: join(dir, 'projects'),
+      machine: 'laptop',
+      liveSessions: async () => live,
+      spawn: () => {
+        throw new Error('nothing may be spawned');
+      },
+      folderExists: () => true,
+      makeFolder: () => {},
+      homeDir: dir,
+      helperDir: join(dir, 'claude-desktop-helper'),
+      gitCheckout: async () => null,
+      newId: () => 'unused',
+      sleep: async () => {},
+      now: Date.now,
+    }).status!(ref);
+    if (!status.ok) throw new Error(status.detail);
+    return status.value.turnCutAt;
+  };
+
+  test.each([
+    ['no process holds the session', [asked, appTool], [], CUT],
+    ['the process started after its last line', [asked, appTool], held(LATER), CUT],
+    [
+      'it waited for a background command and no process holds the session',
+      [asked, endedAt(CUT, app), queued('enqueue', note)],
+      [],
+      LATER,
+    ],
+  ])('is reported when %s', async (_name, rows, live, at) => {
+    expect(await cutAt(rows, live)).toBe(Date.parse(at));
+  });
+
+  test.each([
+    ['the process that ran it is still there', [asked, appTool], held(prompt.timestamp)],
+    ['the process start is unknown', [asked, appTool], held()],
+    ['the session is busy in a new process', [asked, appTool], held(LATER, 'busy')],
+    ['the session waits in a new process', [asked, appTool], held(LATER, 'waiting')],
+    ['it finished normally', [asked, endedAt(CUT, app)], []],
+    [
+      'the human interrupted it',
+      [asked, appTool, row('user', LATER, { content: '[Request interrupted by user]' }, app)],
+      [],
+    ],
+  ])('is not reported when %s', async (_name, rows, live) => {
+    expect(await cutAt(rows, live)).toBeUndefined();
   });
 });

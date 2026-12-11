@@ -150,6 +150,7 @@ export interface ClaudeLiveSession {
   name?: string;
   waitingFor?: string;
   prompt?: ClaudeRegisteredPrompt;
+  startedAt?: number;
 }
 
 export interface ClaudeDesktopAdapterDeps {
