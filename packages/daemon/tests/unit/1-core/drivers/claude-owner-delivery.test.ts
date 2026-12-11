@@ -132,6 +132,28 @@ function fixture(registered = false, overrides: Partial<ClaudeDesktopAdapterDeps
     live: (value: ClaudeLiveSession[]) => {
       live = value;
     },
+    modeChange: (value: string) => {
+      appendFileSync(
+        transcript,
+        JSON.stringify({ type: 'permission-mode', permissionMode: value, sessionId: id }) + '\n'
+      );
+      receiverClass = value === 'bypassPermissions' ? 'bypass' : 'prompting';
+    },
+    toolResult: () =>
+      appendFileSync(
+        transcript,
+        JSON.stringify({
+          type: 'user',
+          sessionId: id,
+          isSidechain: false,
+          uuid: crypto.randomUUID(),
+          timestamp: new Date().toISOString(),
+          message: {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: 'toolu_synthetic', content: 'ok' }],
+          },
+        }) + '\n'
+      ),
     mode: (value: string) => {
       recordInput('Earlier turn', value);
       receiverClass = value === 'bypassPermissions' ? 'bypass' : 'prompting';
@@ -160,6 +182,52 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
     });
     expect(f.held).toEqual([]);
     expect(readFileSync(f.transcript, 'utf8')).toContain('Background delivery marker');
+  });
+
+  test.each([
+    ['auto', 'prompting'],
+    ['bypassPermissions', 'bypass'],
+  ])(
+    'a worker in %s receives while its newest rows are tool results that state no mode',
+    async (mode, sender) => {
+      const f = fixture();
+      f.mode(mode === 'auto' ? 'bypassPermissions' : 'auto');
+      f.mode(mode);
+      f.toolResult();
+      f.toolResult();
+      expect(await f.code.send!(f.ref, 'Busy worker marker', context)).toMatchObject({ ok: true });
+      expect(f.held).toEqual([]);
+      expect(f.frames).toHaveLength(1);
+      expect(f.frames[0]).toContain(`from-mode=\\"${sender}\\"`);
+    }
+  );
+
+  test('a mode change recorded after the last user turn wins over that turn', async () => {
+    const f = fixture();
+    f.mode('bypassPermissions');
+    f.modeChange('default');
+    f.toolResult();
+    expect(await f.code.send!(f.ref, 'Changed mode marker', context)).toMatchObject({ ok: true });
+    expect(f.held).toEqual([]);
+    expect(f.frames[0]).toContain('from-mode=\\"prompting\\"');
+  });
+
+  test.each([
+    ['an unrecognized newer mode', 'future-mode'],
+    ['no stated mode', undefined],
+  ])('tool results after %s still refuse the message', async (_, newest) => {
+    const f = fixture();
+    if (newest) {
+      f.mode('auto');
+      f.mode(newest);
+    }
+    f.toolResult();
+    expect(await f.code.send!(f.ref, 'Never guess mode', context)).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+      detail: expect.stringMatching(/receiver.*mode.*unknown/i),
+    });
+    expect(f.frames).toEqual([]);
   });
 
   test('registered live Desktop UUID uses the existing confirmed Desktop path', async () => {

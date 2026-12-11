@@ -95,6 +95,7 @@ try {
   for (const receiverMode of modes) {
     mode = receiverMode === 'bypassPermissions' ? 'bypass' : 'prompting';
     appendFileSync(transcript, JSON.stringify({ type: 'user', sessionId: id, permissionMode: receiverMode, message: { role: 'user', content: 'Earlier turn' } }) + '\n');
+    if (!installed) appendFileSync(transcript, JSON.stringify({ type: 'user', sessionId: id, isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_synthetic', content: 'ok' }] } }) + '\n');
     for (const status of ['idle', 'busy']) {
       state.status = status; saveState();
       const marker = `ACCEPT_${receiverMode}_${status}`;
