@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -23,6 +24,7 @@ import {
   WORKTREE_UNSAVED,
   procFolderInUse,
 } from '../../../../src/lib/drivers/work-placement';
+import { exclusiveWorkerRoot } from '../../../../src/lib/drivers/exclusive-worker-workspace';
 import { workerWorkKey, workerWorkLocations } from '../../../../src/lib/work-locations';
 
 const runs: string[] = [];
@@ -272,6 +274,70 @@ describe('legacy worktree archive preserves worker files', () => {
     expect(readFileSync(join(places.evidence, 'synthetic'), 'utf8')).toBe('synthetic');
     expect(existsSync(places.scratch)).toBe(true);
     expect(existsSync(places.ghConfig)).toBe(true);
+  });
+});
+
+describe('cleanup of a worker folder HyperNeo made', () => {
+  const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  afterEach(() => {
+    process.env.HYPERNEO_DATA_DIR = priorDataDir;
+  });
+
+  function setup() {
+    const run = realpathSync(mkdtempSync(join(tmpdir(), 'worker-exclusive-')));
+    runs.push(run);
+    process.env.HYPERNEO_DATA_DIR = join(run, 'data');
+    const parent = createPushedWorkerRepo(run);
+    writeFileSync(join(parent.git('rev-parse', '--absolute-git-dir'), 'info/exclude'), 'dist/\n');
+    const root = exclusiveWorkerRoot();
+    mkdirSync(root, { recursive: true });
+    const folder = join(root, 'worker');
+    parent.git('worktree', 'add', '-b', 'session/worker', folder, 'HEAD');
+    const { dev, ino } = lstatSync(folder, { bigint: true });
+    const clean = () =>
+      cleanupOwnedWorktree(folder, [root], {
+        protection: async () => undefined,
+        exclusive: { folder, identity: `${dev}:${ino}` },
+      });
+    return { run, folder, clean };
+  }
+
+  test('a folder with build output is kept before its directories and history are read', async () => {
+    const { run, folder, clean } = setup();
+    mkdirSync(join(folder, 'dist'));
+    writeFileSync(join(folder, 'dist', 'out.js'), 'built');
+    const calls = join(run, 'git-calls');
+    const bin = join(run, 'bin');
+    const priorPath = process.env.PATH;
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh\necho "$*" >> '${calls}'\nexec '${Bun.which('git')}' "$@"\n`,
+      { mode: 0o755 }
+    );
+    process.env.PATH = `${bin}:${priorPath}`;
+    try {
+      expect(await clean()).toEqual({
+        directory: folder,
+        removed: false,
+        reason: WORKTREE_UNSAVED[0],
+      });
+    } finally {
+      process.env.PATH = priorPath;
+    }
+    const commands = readFileSync(calls, 'utf8');
+    expect(commands).toContain('status');
+    expect(commands).not.toContain('ls-files -v');
+  });
+
+  test('a clean folder is removed, and one with an empty leftover directory is kept', async () => {
+    const { folder, clean } = setup();
+    const empty = join(folder, 'notes');
+    mkdirSync(empty);
+    expect(await clean()).toMatchObject({ removed: false, reason: WORKTREE_UNSAVED[0] });
+    rmSync(empty, { recursive: true });
+    expect(await clean()).toEqual({ directory: folder, removed: true });
+    expect(existsSync(folder)).toBe(false);
   });
 });
 
