@@ -1414,17 +1414,17 @@ async function readCurrentDesktopReceiver(
 export async function readClaudeTranscriptMode(path: string | null, sessionId: string) {
   if (!path) return null;
   const tail = await readTailLines(path, TRANSCRIPT_TAIL_BYTES).catch(() => null);
-  const turn = tail?.lines
+  const stated = tail?.lines
     .map(parseClaudeEntry)
     .findLast(
       (entry) =>
-        entry?.type === 'user' &&
+        entry?.permissionMode !== undefined &&
         entry.sessionId === sessionId &&
         !entry.isSidechain &&
         !entry.isCompactSummary &&
         !entry.isMeta
     );
-  const mode = turn?.permissionMode;
+  const mode = stated?.permissionMode;
   return typeof mode === 'string' && 'value' in claudeReceiverClass(mode) ? mode : null;
 }
 
