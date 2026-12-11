@@ -44,8 +44,12 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
-  const live = (todoId: string, status: string, since = T0) =>
-    sessions.recordNudge(todoId, { since, nudges: 0, live: status });
+  const live = (todoId: string, status: string, since = T0) => {
+    sessions.recordNudge(todoId, { since, nudges: 0 });
+    db.prepare(
+      'UPDATE neo_todo_sessions SET live_status = ?, live_since = ? WHERE todo_id = ?'
+    ).run(status, since, todoId);
+  };
   const ledger = (state: string, since: number, closedAt: number | null = null) =>
     db
       .prepare(

@@ -8,7 +8,6 @@ import {
   settleNeoDriverWork,
 } from '../../../../src/lib/neo/settle-driver-work.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
-import { NEO_CARD_CONFIRM_MS } from '../../../../src/lib/neo/driver-work.ts';
 
 const work: NeoWork = Object.freeze({
   id: 'work-1',
@@ -52,24 +51,21 @@ const evidence = (extra: Partial<NeoDriverSettleEvidence> = {}): NeoDriverSettle
   startedAt: 150,
   sent,
   outcome: status({ status: 'done', lastReply: 'Shipped.', lastReplyAt: 200 }),
-  priorLiveStatus: null,
   continuing: false,
   now: 300,
   ...extra,
 });
 
 describe('planNeoDriverSettlement', () => {
-  test('settles finished work and shows it done on the card', () => {
+  test('settles finished work', () => {
     expect(planNeoDriverSettlement(work, evidence())).toMatchObject({
       landed: null,
-      cardStatus: 'done',
       settled: { status: 'reported', report: 'Agent: Shipped.' },
     });
   });
 
   test('a finished session without its dispatch receipt has no result', () => {
     expect(planNeoDriverSettlement(work, evidence({ sent: null }))).toMatchObject({
-      cardStatus: 'done',
       settled: null,
     });
   });
@@ -86,22 +82,7 @@ describe('planNeoDriverSettlement', () => {
         }),
       })
     );
-    expect(plan).toMatchObject({ landed: 8, cardStatus: 'running', settled: null });
-  });
-
-  test("a send unconfirmed a day after it was sent shows the session's own state", () => {
-    const unconfirmed = (now: number) =>
-      planNeoDriverSettlement(
-        work,
-        evidence({
-          startedAt: null,
-          sent: { inputBefore: 4, opening: 'Raise the font.' },
-          outcome: status({ status: 'running', recentInputs: [] }),
-          now,
-        })
-      ).cardStatus;
-    expect(unconfirmed(4 + NEO_CARD_CONFIRM_MS - 1)).toBe('queued');
-    expect(unconfirmed(4 + NEO_CARD_CONFIRM_MS)).toBe('running');
+    expect(plan).toMatchObject({ landed: 8, settled: null });
   });
 
   test('running work stays unsettled', () => {
@@ -120,16 +101,15 @@ describe('settleNeoDriverWork', () => {
     const deps: NeoDriverSettleDeps = {
       readStartedAt: () => 150,
       readSent: () => sent,
-      readLiveStatus: () => null,
       isContinuing: () => false,
       readStatus: async (_work, _ref, since) => {
         calls.push(`status since ${since}`);
         return outcome;
       },
-      recordProgress: (_id, progress) => {
-        if (progress.landed !== null) calls.push(`started ${progress.landed}`);
-        if (progress.live && progress.cardStatus) calls.push(`live ${progress.cardStatus}`);
-        return !!progress.live && !!progress.cardStatus;
+      recordProgress: (_id, _ref, landed) => {
+        if (landed !== null) calls.push(`started ${landed}`);
+        calls.push('recorded');
+        return true;
       },
       notifyChanged: () => calls.push('changed'),
       noteUnsettled: async () => {
@@ -172,13 +152,13 @@ describe('settleNeoDriverWork', () => {
 
   test('a failed status read is recorded as unchecked and tells the UI once it flips', async () => {
     const { deps, calls } = harness({ kind: 'failed', error: 'offline' } as never, null);
-    const checks: Array<[string, boolean]> = [];
-    deps.recordProgress = (id, progress) => {
-      checks.push([id, progress.live !== null]);
+    const checks: Array<[string, string]> = [];
+    deps.recordProgress = (id, _ref, _landed, outcome) => {
+      checks.push([id, outcome.kind]);
       return true;
     };
     expect(await settleNeoDriverWork(deps, work, ref)).toBe('unsettled');
-    expect(checks).toEqual([[work.id, false]]);
+    expect(checks).toEqual([[work.id, 'failed']]);
     expect(calls).toContain('changed');
   });
 
@@ -194,7 +174,7 @@ describe('settleNeoDriverWork', () => {
     });
     expect(calls).toEqual([
       'status since 150',
-      'live done',
+      'recorded',
       'changed',
       'forget',
       'transition reported',
@@ -206,7 +186,7 @@ describe('settleNeoDriverWork', () => {
   test('running work gets its notes and is not transitioned', async () => {
     const { deps, calls } = harness(status({ status: 'running' }), null);
     expect(await settleNeoDriverWork(deps, work, ref)).toBe('unsettled');
-    expect(calls).toEqual(['status since 150', 'live running', 'changed', 'note']);
+    expect(calls).toEqual(['status since 150', 'recorded', 'changed', 'note']);
   });
 
   test('a lost transition race reports nothing', async () => {

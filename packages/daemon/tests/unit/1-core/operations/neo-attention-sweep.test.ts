@@ -63,9 +63,14 @@ describe('the Neo attention sweep', () => {
     sessions.create(todo.id, { verb: 'send', ref });
     sessions.recordRef(todo.id, ref, T0);
     store.updateTodo(todo, { state: 'doing', startedAt: T0 }, T0);
-    sessions.recordNudge(todo.id, { since: T0, nudges: 0, live });
+    sessions.recordNudge(todo.id, { since: T0, nudges: 0 });
+    stored(todo.id, live);
     return store.getTodo(todo.id)!;
   };
+  const stored = (todoId: string, live: string | undefined) =>
+    db
+      .prepare('UPDATE neo_todo_sessions SET live_status = ?, live_since = ? WHERE todo_id = ?')
+      .run(live ?? null, T0, todoId);
   const failed = (todo: NeoTodo, at = T0) =>
     store.updateTodo(
       todo,
@@ -240,7 +245,7 @@ describe('the Neo attention sweep', () => {
     'a worker whose last status is %s is no message',
     async (live) => {
       const todo = started(add('todo-1'), 'done');
-      sessions.recordNudge(todo.id, { since: T0, nudges: 0, ...(live ? { live } : {}) });
+      stored(todo.id, live);
       await sweep(T0);
       expect(wakes()).toEqual([]);
     }

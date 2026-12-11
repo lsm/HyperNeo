@@ -65,16 +65,26 @@ export class NeoDriverSessionRows {
   readMany(ids: readonly string[]) {
     const rows = this.db
       .prepare(
-        `SELECT ${this.key} AS id, target, ref FROM ${this.table}
+        `SELECT ${this.key} AS id, target, ref, live_status AS liveStatus,
+                live_since AS liveSince, unchecked FROM ${this.table}
          WHERE ${this.key} IN (SELECT value FROM json_each(?))`
       )
-      .all(JSON.stringify(ids)) as { id: string; target: string; ref: string | null }[];
+      .all(JSON.stringify(ids)) as {
+      id: string;
+      target: string;
+      ref: string | null;
+      liveStatus: WorkStatus | null;
+      liveSince: number | null;
+      unchecked: number;
+    }[];
     return new Map(
       rows.map((row) => [
         row.id,
         {
           target: parseTarget(row.target),
           ref: row.ref ? (JSON.parse(row.ref) as WorkRef) : null,
+          live: row.unchecked ? null : row.liveStatus,
+          liveSince: row.liveSince,
         },
       ])
     );
@@ -272,6 +282,11 @@ export class NeoDriverSessionRows {
             started_at = CASE WHEN ?8 THEN started_at ELSE ?2 END,
             link = CASE WHEN ?8 THEN link ELSE ?3 END, actual_model = ?4, actual_effort = ?5,
             sent_receipt = CASE WHEN ?8 OR ref IS ?1 THEN sent_receipt ELSE NULL END,
+            live_status = CASE WHEN ?8 OR ref IS ?1 THEN live_status ELSE NULL END,
+            live_since = CASE WHEN ?8 OR ref IS ?1 THEN live_since ELSE NULL END,
+            checked_at = CASE WHEN ?8 OR ref IS ?1 THEN checked_at ELSE NULL END,
+            unchecked = CASE WHEN ?8 OR ref IS ?1 THEN unchecked ELSE 0 END,
+            needs_you_since = CASE WHEN ?8 OR ref IS ?1 THEN needs_you_since ELSE NULL END,
             target = COALESCE(?7, target)
           WHERE ${this.key} = ?6 AND (NOT ?8 OR (
             COALESCE(json_extract(ref, '$.id'), json_extract(target, '$.ref.id')) = json_extract(?1, '$.id') AND
