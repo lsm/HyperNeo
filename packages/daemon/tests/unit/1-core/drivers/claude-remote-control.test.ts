@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -143,8 +144,11 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       now: () => clock,
       spawn: (args, options) => {
         spawned.push({ args, cwd: options?.cwd });
-        if (args.includes('--desktop')) {
-          const id = args[args.indexOf('--resume') + 1];
+        const id = args[args.indexOf('--resume') + 1];
+        const imported = existsSync(
+          join(dir, 'acct/scope', `local_${id.replace(/^cli-/, '')}.json`)
+        );
+        if (args.includes('--desktop') && !imported) {
           if (id === 'new-rc')
             write({
               ...record(id),
@@ -769,20 +773,19 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     );
   });
 
-  test('a stopped helper is reopened by id instead of preparing a second helper', async () => {
-    const old = record('old', {
-      title: desktopHelperTitle('cli-old'),
-      cwd: '/Users/test',
-      permissionMode: 'bypassPermissions',
+  test('stopped helpers give way to one new helper in a single call and are archived', async () => {
+    for (const id of ['old', 'older'])
+      write(record(id, { title: desktopHelperTitle(`cli-${id}`), cwd: '/Users/test' }));
+    expect(await openCurrentDesktopHelper({ ...deps(), processCap: 6 })).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
     });
-    write(old);
-    const result = await openCurrentDesktopHelper(deps());
-    expect(result).toMatchObject({
-      value: { record: { sessionId: 'local_old', permissionMode: 'bypassPermissions' } },
-    });
-    expect(spawned.some((call) => call.args.includes('--session-id'))).toBe(false);
-    const desktopArgs = spawned.find((call) => call.args.includes('--desktop'))!.args;
-    expect(desktopArgs[desktopArgs.indexOf('--resume') + 1]).toBe('cli-old');
+    expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(1);
+    const imports = spawned.filter((call) => call.args.includes('--desktop'));
+    expect(imports.map(({ args }) => args[args.indexOf('--resume') + 1])).toEqual(['new-rc']);
+    const asked = spawned
+      .filter((call) => call.args.includes('HyperNeo relay'))
+      .map((call) => /archive the Claude Code session (\w+)/.exec(call.args.at(-1)!)?.[1]);
+    expect(asked.sort()).toEqual(['local_old', 'local_older']);
   });
 
   test('a helper prepared with the current brief is reused', async () => {
