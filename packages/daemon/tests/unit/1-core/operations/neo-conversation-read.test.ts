@@ -164,6 +164,47 @@ describe('neo.conversation.read', () => {
     expect(later).toEqual(complete.slice(1));
   });
 
+  test('stops reading each kind of entry once the page is full', async () => {
+    for (let n = 1; n <= 3; n++) {
+      ask(n);
+      publish(n);
+    }
+    const raw = db.getDatabase();
+    const prepare = raw.prepare.bind(raw);
+    const plans: string[] = [];
+    const spy = vi.spyOn(raw, 'prepare').mockImplementation((sql: string) => {
+      const statement = prepare(sql);
+      if (!sql.includes('UNION ALL') || !sql.includes('neo_session_messages')) return statement;
+      const all = statement.all.bind(statement);
+      statement.all = (...values) => {
+        plans.push(
+          (prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...values) as { detail: string }[])
+            .map((row) => row.detail)
+            .join('\n')
+        );
+        return all(...values);
+      };
+      return statement;
+    });
+    try {
+      const latest = await reader.read({ conversationId, limit: 2 });
+      await reader.read({ conversationId, limit: 2, before: latest.nextBefore! });
+      await reader.read({ conversationId, limit: 2, after: latest.nextBefore! });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(plans).toHaveLength(3);
+    for (const plan of plans)
+      for (const index of [
+        'idx_neo_conversation_asks_chronology',
+        'idx_neo_publications_chronology',
+        'idx_neo_session_messages_conversation',
+      ])
+        expect(plan).toMatch(
+          new RegExp(`CO-ROUTINE [^\\n]*\\nSEARCH \\w+ USING (COVERING )?INDEX ${index}`)
+        );
+  });
+
   test('can read historical full text and revision history outside the injected seven', async () => {
     const first = publish(1);
     db.getDatabase()

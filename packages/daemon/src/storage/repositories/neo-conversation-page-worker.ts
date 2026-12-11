@@ -27,25 +27,31 @@ class NeoConversationPageReads {
   entries(page: NeoConversationPage, humanView: boolean): NeoConversationEntry[] {
     const cursor = page.after ?? page.before;
     const direction = page.after ? 'ASC' : 'DESC';
+    const position = cursor ? [cursor.at, cursor.role, cursor.sequence] : [];
+    const beyondCursor = cursor
+      ? ` AND (at, role, sequence) ${page.after ? '>' : '<'} (?, ?, ?)`
+      : '';
+    const sources = [
+      `SELECT created_at AS at, 'human' AS role, sequence, request_id AS id
+        FROM neo_conversation_asks WHERE conversation_id = ?`,
+      `SELECT created_at AS at, 'neo' AS role, sequence, publication_id AS id
+        FROM neo_publications WHERE conversation_id = ?`,
+      `SELECT created_at AS at, 'session' AS role, sequence, message_id AS id
+        FROM neo_session_messages WHERE conversation_id = ?${humanView ? ` AND ${VISIBLE_IN_NEO}` : ''}`,
+      NEO_WAKE_SELECT,
+    ];
     const rows = this.db
-      .prepare(`SELECT * FROM (
-      SELECT created_at AS at, 'human' AS role, sequence, request_id AS id
-        FROM neo_conversation_asks WHERE conversation_id = ?
-      UNION ALL
-      SELECT created_at AS at, 'neo' AS role, sequence, publication_id AS id
-        FROM neo_publications WHERE conversation_id = ?
-      UNION ALL
-      SELECT created_at AS at, 'session' AS role, sequence, message_id AS id
-        FROM neo_session_messages WHERE conversation_id = ?${humanView ? ` AND ${VISIBLE_IN_NEO}` : ''}
-      UNION ALL ${NEO_WAKE_SELECT})
-      ${cursor ? `WHERE (at, role, sequence) ${page.after ? '>' : '<'} (?, ?, ?)` : ''}
-      ORDER BY at ${direction}, role ${direction}, sequence ${direction} LIMIT ?`)
+      .prepare(
+        `${sources
+          .map(
+            (source) => `SELECT * FROM (${source}${beyondCursor}
+              ORDER BY at ${direction}, sequence ${direction} LIMIT ?)`
+          )
+          .join(' UNION ALL ')}
+        ORDER BY at ${direction}, role ${direction}, sequence ${direction} LIMIT ?`
+      )
       .all(
-        page.conversationId,
-        page.conversationId,
-        page.conversationId,
-        page.conversationId,
-        ...(cursor ? [cursor.at, cursor.role, cursor.sequence] : []),
+        ...sources.flatMap(() => [page.conversationId, ...position, page.limit]),
         page.limit
       ) as Row[];
     if (!page.after) rows.reverse();
