@@ -31,12 +31,14 @@ A native read needs a helper turn and takes several seconds. A running Claude pr
 
 - the session is open and the person has not turned Remote Control off;
 - exactly one live process runs the session, and Claude Desktop owns it;
-- the registration names that process and session, and its start time equals the start time the OS reports for the process id. A process that has exited, or a reused id, never matches;
+- the registration names that process and session, and its start time equals, to the second, the start time the OS reports for the process id. A process that has exited never matches;
 - the registration has a valid bridge id.
 
 Anything else runs the full check below.
 
 Known limit, accepted for speed: if the bridge breaks without Remote Control being turned off, for example because another device took it over, the registration still says on and Open can lead to a dead link. The full check would report that state as off.
+
+Also accepted: start times are compared to the second, so a process id reused within the same second as the recorded start would still match. This is very unlikely.
 
 ## Reading the native result
 
