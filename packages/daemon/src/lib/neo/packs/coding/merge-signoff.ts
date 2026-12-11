@@ -61,7 +61,7 @@ export const codingMergeSignoffWaiting = (
   card: Pick<NeoQuestion, 'cause' | 'state' | 'answeredBy' | 'answer'>
 ) => card.state === 'open' || codingMergeSigned(card);
 
-const asksAbout = (card: Pick<NeoQuestion, 'retireWhen'>, url: string) => {
+export const codingAsksAbout = (card: Pick<NeoQuestion, 'retireWhen'>, url: string) => {
   const urls = card.retireWhen?.pack === 'coding' ? card.retireWhen.params.urls : undefined;
   return (
     Array.isArray(urls) &&
@@ -95,6 +95,6 @@ export const codingMergeSignoffHeldBack = (
     (card) =>
       card.state === 'open' &&
       card.cause !== CODING_MERGE_SIGNOFF &&
-      (asksAbout(card, url) ||
+      (codingAsksAbout(card, url) ||
         todos.some((todo) => card.todoId === todo.id || card.todos.includes(todo.id)))
   );

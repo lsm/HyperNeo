@@ -486,6 +486,10 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.mergeSignoffReviewed':
     '合并 {url} 吗？\n- 提交 {head} 的必需检查已通过（{checks} 项）。\n- 评审已批准，讨论都已解决。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。',
   'question.mergePress': '合并',
+  'question.prAdrift': '{url} “{title}” 没人推进。Neo 一天里已被提醒三次。',
+  'question.prAdriftFind': '让 Neo 找人接手',
+  'question.prAdriftClose': '关闭它',
+  'question.prAdriftLeave': '先放着',
   'question.goal.roundUndecided': '{title}：第 {number} 轮结束了，但没有做出决定。',
   'question.goal.roundUndelivered': '{title}：第 {number} 轮没能开始：任务说明没有送达。',
   'question.goal.roundFailed': '{title}：第 {number} 轮没能开始：{detail}',

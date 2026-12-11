@@ -16,6 +16,14 @@ import { planCodingPrEvent } from '../../../../src/lib/neo/packs/coding/pr-event
 import { CodingPrLedgerRepository } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
 import { saveNeoPackPreference } from '../../../../src/lib/neo/preferences.ts';
 import { SendWorkInputSchema } from '../../../../src/lib/drivers/work-operations.ts';
+import {
+  CODING_PR_ADRIFT,
+  codingPrAdriftCardId,
+  codingPrAdriftCards,
+} from '../../../../src/lib/neo/packs/coding/pr-adrift-card.ts';
+import type { CodingReminderState } from '../../../../src/lib/neo/packs/coding/pr-reminder.ts';
+import { codingSystemCards } from '../../../../src/lib/neo/packs/coding/system-cards.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 
 const MIN = 60_000;
 const owner = { adapter: 'claude-desktop', id: 'worker-1' };
@@ -804,5 +812,158 @@ describe('one caretaker per pull request', () => {
     );
     expect(f.reminders()).toEqual([]);
     expect(f.woken).toEqual([]);
+  });
+});
+
+describe('the adrift card', () => {
+  const URL = 'https://github.com/lsm/hyperneo/pull/7';
+  const HOUR = 60 * MIN;
+  function carded() {
+    const f = setup();
+    const store = new NeoAskTodoRepository(f.db);
+    let states: CodingReminderState[] = [];
+    class Repo extends CodingPrSweepRepository {
+      override reminderStatesLater() {
+        return Promise.resolve(states);
+      }
+    }
+    const notes: string[] = [];
+    const sweep = async (minutes: number) => {
+      f.db.prepare('UPDATE pack_coding_pr_ledger SET read_at = ?').run(minutes * MIN);
+      await sweepCodingPrs(
+        new Repo(f.db),
+        {
+          host: 'github.com',
+          tell: async () => true,
+          attend: async (event) => (notes.push(String(event.facts.text)), true),
+          neoSessionId: () => 'neo',
+          cards: codingPrAdriftCards(store),
+        },
+        minutes * MIN
+      );
+    };
+    f.insert(7, 'dirty', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+    const since = () =>
+      (f.db.prepare('SELECT adrift_since AS at FROM pack_coding_pr_ledger').get() as { at: number })
+        .at;
+    const cards = () =>
+      f.db
+        .prepare('SELECT id, state, session_id AS sessionId FROM neo_questions WHERE cause = ?')
+        .all(CODING_PR_ADRIFT) as {
+        id: string;
+        state: string;
+        sessionId: string;
+      }[];
+    const due = async () => {
+      await sweep(20);
+      states = [
+        { state: 'got', at: 0 },
+        { state: 'got', at: 2 * HOUR },
+        { state: 'got', at: 6 * HOUR },
+      ];
+      notes.length = 0;
+      await sweep(25 * 60);
+      return store.getQuestion(codingPrAdriftCardId(URL, 20 * MIN))!;
+    };
+    return { ...f, store, sweep, since, cards, notes, due };
+  }
+
+  test('a day after the third reminder the human gets one card with language codes, and Neo is not told again', async () => {
+    const f = carded();
+    const card = await f.due();
+    expect(card).toMatchObject({
+      sessionId: 'neo',
+      state: 'open',
+      options: ['Let Neo find a worker', 'Close it', 'Leave it'],
+    });
+    expect(card.text).toContain(URL);
+    expect(neoSystemCardCodes(card, [], [{ systemCards: codingSystemCards }])).toEqual({
+      textCodes: [{ code: 'question.prAdrift', params: { url: URL, title: 'Fix login' } }],
+      optionCodes: ['Find', 'Close', 'Leave'].map((name) => ({
+        code: `question.prAdrift${name}`,
+        params: {},
+      })),
+    });
+    await f.sweep(30 * 60);
+    expect(f.cards()).toHaveLength(1);
+    expect(f.notes).toEqual([]);
+  });
+
+  test('no card opens while Neo has its own open card about the pull request', async () => {
+    const f = carded();
+    f.store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Work',
+      request: 'Work',
+      createdAt: 1,
+    });
+    f.store.askQuestion(
+      'mine',
+      'ask',
+      {
+        text: 'Merge it?',
+        kind: 'choice',
+        options: ['Yes'],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: [],
+        retireWhen: {
+          pack: 'coding',
+          kind: 'pr_merged',
+          params: { urls: [URL] },
+        },
+      },
+      1
+    );
+    await f.due();
+    expect(f.cards()).toEqual([]);
+  });
+
+  test('the card retires when someone takes the pull request', async () => {
+    const f = carded();
+    await f.due();
+    f.db
+      .prepare('UPDATE pack_coding_pr_ledger SET owner = ?')
+      .run(JSON.stringify({ adapter: 'claude-desktop', id: 'worker-1' }));
+    await f.sweep(26 * 60);
+    expect(f.cards().map(({ state }) => state)).toEqual(['retired']);
+    expect(f.since()).toBeNull();
+  });
+
+  test('the card retires when the pull request closes', async () => {
+    const f = carded();
+    await f.due();
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET closed_at = 1').run();
+    await f.sweep(26 * 60);
+    expect(f.cards().map(({ state }) => state)).toEqual(['retired']);
+    expect(f.since()).toBeNull();
+    await f.sweep(27 * 60);
+    expect(f.notes).toEqual([]);
+  });
+
+  test('"Leave it" stays quiet on that head; a new head starts a new episode', async () => {
+    const f = carded();
+    const card = await f.due();
+    f.store.answerQuestion(card, ['Leave it'], 'button', 26 * HOUR);
+    await f.sweep(27 * 60);
+    await f.sweep(40 * 60);
+    expect(f.notes).toEqual([]);
+    expect(f.since()).toBe(20 * MIN);
+    f.db.prepare("UPDATE pack_coding_pr_ledger SET head = 'fff0000aaa'").run();
+    await f.sweep(41 * 60);
+    expect(f.since()).toBe(41 * HOUR);
+  });
+
+  test('after any other answer nobody having it starts a new episode at the answer time', async () => {
+    const f = carded();
+    const card = await f.due();
+    f.store.answerQuestion(card, ['Let Neo find a worker'], 'button', 26 * HOUR);
+    await f.sweep(27 * 60);
+    expect(f.since()).toBe(26 * HOUR);
   });
 });

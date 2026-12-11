@@ -14,6 +14,12 @@ import { CodingStageFactsRepository, codingCrossModelFindings } from './stage-fa
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
 import { codingPrKey } from './pr-key.ts';
 import {
+  type CodingPrAdriftCards,
+  codingPrAdriftCard,
+  codingPrAdriftCardId,
+  planCodingPrAdriftCard,
+} from './pr-adrift-card.ts';
+import {
   CODING_PR_REMINDER_GAPS,
   type CodingPrCaretaker,
   planCodingPrCaretaker,
@@ -46,6 +52,7 @@ export type CodingSweepRow = {
   owner: WorkRef | null;
   caretaker: CodingPrCaretaker;
   adriftSince: number | null;
+  closed: boolean;
   mergeBy?: 'owner' | 'daemon';
   findings?: string[];
   limits: CodingWaitLimits;
@@ -63,6 +70,7 @@ export type CodingSweepDeps = {
   ): Promise<boolean | 'gone'>;
   wake(key: string, text: string): Promise<boolean>;
   neoSessionId?(): string | null;
+  cards?: CodingPrAdriftCards;
 };
 
 export const STATE_TEXT: Partial<Record<CodingPrState, string>> = {
@@ -105,6 +113,7 @@ function admitCodingPrNudge(row: CodingSweepRow, now: number) {
 export function planCodingPrAdrift(row: CodingSweepRow, now: number): number | null {
   const wait = codingPrWait(row.state, row.mergeBy);
   const past = !!wait && now - row.stateSince >= row.limits[wait];
+  if (row.closed) return null;
   if (now - row.readAt > CODING_PR_FRESH_MS) return row.adriftSince;
   if (row.caretaker.by === 'todo') return null;
   if (row.caretaker.by === 'worker')
@@ -202,14 +211,28 @@ function codingPrAdriftText(row: CodingSweepRow, url: string, told: number): str
 
 async function remindCodingPrAdrift(
   repo: CodingPrSweepRepository,
-  deps: Pick<CodingSweepDeps, 'host' | 'neoSessionId'> & { attend: CodingAttend },
+  deps: Pick<CodingSweepDeps, 'host' | 'neoSessionId' | 'cards'> & {
+    attend: CodingAttend;
+  },
   row: CodingSweepRow,
   now: number
 ): Promise<void> {
-  const adriftSince = planCodingPrAdrift(row, now);
+  const url = codingPrUrl(deps.host, row);
+  const card =
+    row.adriftSince === null
+      ? null
+      : (deps.cards?.read(codingPrAdriftCardId(url, row.adriftSince)) ?? null);
+  const { adriftSince, quiet, retire } = planCodingPrAdriftCard(
+    card,
+    planCodingPrAdrift(row, now),
+    row.head,
+    now
+  );
+  if (retire && card) deps.cards?.retire(card, now);
   if (adriftSince !== row.adriftSince) await repo.markAdriftLater(row, adriftSince);
   const neoSessionId = deps.neoSessionId?.();
-  if (adriftSince === null || !neoSessionId || now - row.readAt > CODING_PR_FRESH_MS) return;
+  if (quiet || adriftSince === null || !neoSessionId || now - row.readAt > CODING_PR_FRESH_MS)
+    return;
   const episode = { ...row, adriftSince };
   const subject = `${row.repo}#${row.number}@${adriftSince}`;
   const states = await repo.reminderStatesLater({
@@ -218,6 +241,13 @@ async function remindCodingPrAdrift(
     neoSessionId,
   });
   const plan = planCodingReminder(states, CODING_PR_REMINDER_GAPS, now);
+  if (plan.send === 'card' && !deps.cards?.othersOpen(url))
+    deps.cards?.open(
+      codingPrAdriftCardId(url, adriftSince),
+      neoSessionId,
+      codingPrAdriftCard(url, row.title, row.head),
+      now
+    );
   if (plan.send !== 'reminder') return;
   const got = states.filter(({ state }) => state === 'got').length;
   await deps
@@ -226,7 +256,7 @@ async function remindCodingPrAdrift(
       subject: { type: 'pr', id: subject },
       since: adriftSince,
       identityText: plan.identityText,
-      facts: { text: codingPrAdriftText(episode, codingPrUrl(deps.host, row), got) },
+      facts: { text: codingPrAdriftText(episode, url, got) },
     })
     .catch(() => false);
 }
@@ -244,22 +274,24 @@ export class CodingPrSweepRepository {
       this.db
         .prepare(
           `SELECT repo, number, title, head, state, state_since AS stateSince, read_at AS readAt,
-                  nudges, owner, adrift_since AS adriftSince,
+                  nudges, owner, adrift_since AS adriftSince, closed_at IS NOT NULL AS closed,
                   EXISTS (SELECT 1 FROM work_sessions w WHERE w.archived = 1
                     AND w.adapter = owner ->> '$.adapter' AND w.id = owner ->> '$.id'
                     AND owner ->> '$.daemon' IS NULL) AS archived
              FROM pack_coding_pr_ledger
             WHERE (owner IS NOT NULL OR state = 'waiting_cross_review' OR author_is_bot = 0)
-              AND closed_at IS NULL`
+              AND (closed_at IS NULL OR adrift_since IS NOT NULL)`
         )
-        .all() as (Omit<CodingSweepRow, 'owner' | 'caretaker'> & {
+        .all() as (Omit<CodingSweepRow, 'owner' | 'caretaker' | 'closed'> & {
         owner: string | null;
+        closed: number;
         archived: number;
       })[]
     )
       .filter((row) => codingRepoWatched(this.db, row.repo))
-      .map(({ archived, ...row }) => ({
+      .map(({ archived, closed, ...row }) => ({
         ...row,
+        closed: !!closed,
         caretaker: planCodingPrCaretaker({
           todoClaim: claims.has(
             codingPrKey(codingPrUrl(process.env.GH_HOST ?? 'github.com', row)) ?? ''
@@ -335,11 +367,14 @@ export const codingPrUrl = (host: string, row: { repo: string; number: number })
 
 export async function sweepCodingPrs(
   repo: CodingPrSweepRepository,
-  deps: Pick<CodingSweepDeps, 'host' | 'tell' | 'neoSessionId'> & { attend: CodingAttend },
+  deps: Pick<CodingSweepDeps, 'host' | 'tell' | 'neoSessionId' | 'cards'> & {
+    attend: CodingAttend;
+  },
   now: number
 ): Promise<void> {
   for (const row of await repo.rowsAsync()) {
     await remindCodingPrAdrift(repo, deps, row, now);
+    if (row.closed) continue;
     if (
       row.state === 'failing' &&
       row.owner &&
