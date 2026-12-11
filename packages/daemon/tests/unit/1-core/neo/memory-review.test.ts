@@ -108,11 +108,17 @@ test('renders an empty brief and asks the child to file a report', () => {
 });
 
 test.each([
-  ['en', 'in English'],
-  ['zh-Hans', 'in Simplified Chinese'],
-] as const)('asks for short plain summaries in the human’s language (%s)', (locale, words) => {
-  const brief = buildNeoMemoryReview([], [], '', { todos: [], cards: [] }, locale);
-  expect(brief).toContain(words);
-  expect(brief).toContain('400 characters');
-  expect(brief).toContain('no refusal codes, internal step names, ids or bare numbers');
-});
+  ['en', 'in English', '"you", never "the human"'],
+  ['zh-Hans', 'in Simplified Chinese', '"你", never "人类"'],
+] as const)(
+  'asks for short plain summaries in the human’s language (%s)',
+  (locale, words, address) => {
+    const brief = buildNeoMemoryReview([], [], '', { todos: [], cards: [] }, locale);
+    expect(brief).toContain(words);
+    expect(brief).toContain(address);
+    expect(brief).toContain('400 characters');
+    expect(brief).toContain('no refusal codes, internal step names, ids or bare numbers');
+    expect(brief).toContain('no process terms such as false wait, cross-model review');
+    expect(brief).toContain('Suspicious holds only what the reader should know or act on');
+  }
+);
