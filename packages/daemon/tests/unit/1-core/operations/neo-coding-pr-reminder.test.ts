@@ -262,6 +262,16 @@ describe('coding pull request reminders through the Neo queue', () => {
     expect(await sweep(at(3))).toEqual({ send: null, at: START + 7 * HOUR });
   });
 
+  it('a new adrift episode starts with no reminders', async () => {
+    await sweep(at(0));
+    await take(await round(at(0)).then(async (uuid) => (await deliver(), uuid)));
+    expect(await states()).toEqual([{ state: 'got', at: at(0) }]);
+    for (const subject of ['acme/widgets#7@2000', 'acme/widgets#7@10000'])
+      expect(
+        await gateway.run(codingReminderStates, { kind: adrift.id, subject, neoSessionId: neo })
+      ).toEqual([]);
+  });
+
   it('a held note for a session Neo left is lost', async () => {
     await sweep(at(0));
     neo = 'neo-2';
