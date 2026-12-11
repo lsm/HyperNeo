@@ -26,6 +26,8 @@ Observe observed.json, proof.log and run-status.json for every invocation:
 - With no Desktop installation/records in the synthetic home, a busy or idle
   CLI receiver in default, auto, plan or bypassPermissions accepts the matching input
   without a held receipt. Socket-write results remain explicitly unconfirmed.
+  Each turn ends in a tool-result row that states no mode, as a running worker's
+  transcript does; the mode comes from the newest row that states one.
 - Start without Claude transcript or Desktop registration directories; create them
   after daemon startup. A Desktop UUID sent through Code must confirm live input
   in its transcript, and use one auto headless turn when stopped. Registered
