@@ -293,6 +293,47 @@ describe('restart recovery reads', () => {
     expect(unread()).toEqual([]);
   });
 
+  test.each([
+    ['a note the SDK wrote itself', { isSynthetic: true }],
+    ['a replayed command output', { isReplay: true }],
+  ])('%s is never taken for a prompt', (_label, flags) => {
+    hand('head', 1);
+    start(2, 'head');
+    row('asked', 'assistant', at(3), { type: 'assistant' });
+    row(
+      'asked',
+      'user',
+      at(4),
+      { ...prompt('injected'), ...flags },
+      {
+        uuid: 'injected',
+        status: 'consumed',
+      }
+    );
+    expect(sdk.readRestartRecoveryEvidence('asked')).toEqual({
+      promptUuid: 'head',
+      workedAfter: true,
+      unreadUuids: [],
+    });
+  });
+
+  test('a system prompt the daemon delivered is still resent', () => {
+    hand('head', 1);
+    start(2, 'head');
+    row(
+      'asked',
+      'user',
+      at(3),
+      { ...prompt('wake'), isSynthetic: true },
+      {
+        uuid: 'wake',
+        status: 'consumed',
+      }
+    );
+    db.exec("UPDATE sdk_messages SET origin = 'system' WHERE sdk_uuid = 'wake'");
+    expect(unread()).toEqual(['wake']);
+  });
+
   test('a stopped prompt is not sent again after a later turn started', () => {
     hand('stopped', 1);
     hand('next', 2);

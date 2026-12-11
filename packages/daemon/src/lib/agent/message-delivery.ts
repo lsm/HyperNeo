@@ -2,7 +2,7 @@ import { createLogger, type MessageContent } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { DeadLetterImmediatelyError } from '../../storage/job-queue-processor.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import {
   DELIVERY_ENQUEUE_REJECTION,
@@ -78,6 +78,7 @@ export function isTerminalTurnError(error: { recoverable: boolean; category?: st
 export interface DeliverMessageOptions {
   origin: MessageDeliveryOrigin;
   parentToolUseId?: string | null;
+  placeOf?: Job | null;
 }
 
 export class DeliveryEnqueueRejectedError extends Error {
@@ -93,6 +94,8 @@ export async function deliverMessage(
   messageUuid: string,
   options: DeliverMessageOptions
 ): Promise<void> {
+  const { placeOf } = options;
+  const admissionRowid = placeOf?.payload.admissionRowid;
   const receipt = gatewayFor(jobQueue.db).call(enqueueSessionDelivery, 'enqueue', {
     queue: MESSAGE_DELIVERY,
     payload: {
@@ -100,8 +103,10 @@ export async function deliverMessage(
       messageUuid,
       origin: options.origin,
       parentToolUseId: options.parentToolUseId ?? null,
+      ...(admissionRowid !== undefined ? { admissionRowid } : {}),
     },
     maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+    ...(placeOf ? { createdAt: placeOf.createdAt, priority: placeOf.priority } : {}),
   });
   try {
     await receipt;

@@ -1114,8 +1114,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             status: 'enqueued',
           })
           .catch(() => {});
-        if (enqueueDelivery)
-          await deliverMessage(db.getJobQueueRepo(), sessionId, uuid, { origin: 'recovery' });
+        if (enqueueDelivery) {
+          const jobs = db.getJobQueueRepo();
+          await deliverMessage(jobs, sessionId, uuid, {
+            origin: 'recovery',
+            placeOf: jobs.getLatestByPayload(MESSAGE_DELIVERY, { sessionId, messageUuid: uuid }),
+          });
+        }
         return true;
       },
       sendNote: async (sessionId, promptUuid) => {

@@ -88,6 +88,7 @@ import {
   resolveRenderableTextScanBudget,
   type SubagentMessageRow,
 } from './sdk-message-projections.ts';
+import { SDK_INJECTED_INPUT } from './sdk-message-input-predicates.ts';
 import {
   applyMessageStatusPlan,
   PENDING_ROW_FROM_STATUSES,
@@ -2169,6 +2170,7 @@ export class SDKMessageRepository {
           WHERE session_id = ? AND send_status = 'consumed' AND message_type = 'user'
             AND sdk_uuid IS NOT NULL AND parent_tool_use_id IS NULL
             AND COALESCE(has_tool_result, 0) = 0
+            AND COALESCE(is_replay, 0) = 0 AND NOT (${SDK_INJECTED_INPUT})
           ORDER BY timestamp DESC, id DESC LIMIT 1`
       )
       .get(sessionId) as { uuid: string; timestamp: string } | undefined;
@@ -2199,6 +2201,7 @@ export class SDKMessageRepository {
             WHERE prompt.session_id = ?1 AND prompt.send_status = 'consumed'
               AND prompt.message_type = 'user' AND prompt.sdk_uuid IS NOT NULL
               AND prompt.parent_tool_use_id IS NULL AND COALESCE(prompt.has_tool_result, 0) = 0
+              AND COALESCE(is_replay, 0) = 0 AND NOT (${SDK_INJECTED_INPUT})
               AND prompt.timestamp >= started.at
               AND prompt.sdk_uuid NOT IN (SELECT uuid FROM named)
               AND NOT EXISTS (

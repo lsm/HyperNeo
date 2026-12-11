@@ -2,7 +2,10 @@ import { SESSION_TRANSCRIPT_PAGE_SIZE, type SessionTurnSummary } from '@hyperneo
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { mapMessageRow } from '../lib/live-query/queries/messages.ts';
 import { sdkMessageBodyAt } from './repositories/sdk-message-body-read.ts';
-import { SESSION_BILLING_TERMINAL } from './repositories/sdk-message-input-predicates.ts';
+import {
+  SDK_INJECTED_INPUT,
+  SESSION_BILLING_TERMINAL,
+} from './repositories/sdk-message-input-predicates.ts';
 import type { Database } from './sqlite-compat.ts';
 
 type Position = { timestamp: string; rowid: number };
@@ -17,9 +20,8 @@ export type SessionTranscriptRead = { before?: Cursor; turnId?: string; after?: 
 const TOP_LEVEL = `session_id = ?1 AND parent_tool_use_id IS NULL
   AND COALESCE(internal_compaction_turn, 0) = 0`;
 const TOOL_RESULT_ONLY = 'COALESCE(tool_result_only, 1 - is_renderable) = 1';
-const INJECTED = 'origin IS NULL AND COALESCE(is_synthetic, 0) = 1';
 const BOUNDARY = `((${SESSION_BILLING_TERMINAL}) OR (message_type = 'user'
-  AND COALESCE(send_status, 'consumed') = 'consumed' AND NOT (${INJECTED})
+  AND COALESCE(send_status, 'consumed') = 'consumed' AND NOT (${SDK_INJECTED_INPUT})
   AND COALESCE(input_kind, '') != 'system' AND COALESCE(is_replay, 0) = 0
   AND NOT (${TOOL_RESULT_ONLY})))`;
 const POSITION = '(timestamp, seq)';
@@ -42,7 +44,7 @@ function* readRows(db: Database, sessionId: string, before?: Cursor): Iterable<P
   const rows = db
     .prepare(`SELECT id, timestamp, seq AS rowid, message_type AS kind, origin,
     send_status AS sendStatus, ${BOUNDARY} AS boundary, session_id AS sessionId,
-    (message_type = 'user' AND ${TOOL_RESULT_ONLY}) AS toolResultOnly, ${INJECTED} AS injected
+    (message_type = 'user' AND ${TOOL_RESULT_ONLY}) AS toolResultOnly, ${SDK_INJECTED_INPUT} AS injected
     FROM sdk_messages WHERE ${TOP_LEVEL} AND ((${CHAT_ROWS}) OR (${BOUNDARY}))
       ${next ? `AND ${POSITION} <= (?2, ?3)` : ''}
     ORDER BY timestamp DESC, seq DESC`)
