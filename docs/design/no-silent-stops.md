@@ -186,15 +186,14 @@ One pure function in the coding pack replaces them:
 planCodingPrCaretaker(facts):
   | { by: 'todo' }      // an open todo claims it
   | { by: 'worker' }    // its owner's session is open
-  | { by: 'neo' }       // no owner, or the owner's session is archived
-  | { by: 'unknown' }   // it may come from a turn that is still running
+  | { by: 'neo' }       // no known owner, or the owner's session is archived
 ```
 
-The facts exist already: the ledger's `owner`, `work_sessions.archived`, the open todos' claims
-and running turns (`codingPrMayBeInRunningTurn`). `readCodingUnownedClaims` mixes two facts: pull
-requests that an open todo names, and rows that have an owner. Only its todo half is kept, as
-`readCodingTodoClaims`. Otherwise an archived owner's pull request would count as claimed.
-An owner on a paired daemon counts as open; if it cannot be reached, the sweep already escalates.
+The facts exist already: the ledger's `owner`, `work_sessions.archived` and the open todos' claims.
+`readCodingUnownedClaims` mixes two facts: pull requests that an open todo names, and rows that have
+an owner. Only its todo half is kept, as `readCodingTodoClaims`. Otherwise an archived owner's pull
+request would count as claimed. An owner on a paired daemon counts as open; if it cannot be reached,
+the sweep already escalates.
 
 `sweepCodingPrs` then asks one question per row:
 
@@ -203,41 +202,37 @@ An owner on a paired daemon counts as open; if it cannot be reached, the sweep a
 | todo | as today: its worker is reminded, and the step shows as stuck after its limit |
 | worker | as today for the author's turn; a review or draft past its limit is adrift |
 | Neo | no reminders to a missing worker; once the wait passes its limit it is adrift |
-| unknown | nothing yet; the next sweep decides |
 
-**Which running worker opened it.** Turn facts are recorded only when a turn ends, and
-`codingPrMayBeInRunningTurn` only compares times, so a pull request from a turn that is still running
-cannot be told from one that has nobody. The proof is in the worker's transcript: `gh pr create`
-prints the URL. The Claude and Codex turn readers already pass over the open turn; they now also
-return the URLs its tool output showed and when each first appeared. When a running step worker's
-turn first showed the URL within 2 minutes of the time GitHub says the pull request was opened, the
-sweep stores that worker in the ledger's existing `owner`. It then counts as any other owner, for as
-long as its session is open and after a restart. A worker that only lists the pull request later
-does not match.
-
-"Unknown" covers the first 2 hours at most, while the sweep looks for that proof. After that nobody
-is known to have it, and it counts as Neo's. If a worker's transcript cannot be read, Neo's first
-reminder is the way out: Neo adds the pull request to that worker's step, which is a claim.
+**A worker that is still in the turn that opened it is not guessed at.** Its turn is recorded only
+when it ends, so until then the pull request may have no known owner. Nothing is inferred from times
+or from text in a transcript, and `codingPrMayBeInRunningTurn` goes away. If the pull request passes
+its limit, Neo gets a reminder and adds it to that worker's step, which is a claim. A missed owner
+costs one reminder, not a card.
 
 An adrift pull request gets one new ledger column, `adrift_since`: when a sweep first found it so.
 For one without a caretaker, only someone taking it clears that time; a new head or state does not,
 so a pull request that keeps changing still reaches the human. For one with an open worker, the end
-of that review or draft wait clears it. One pure function, `planCodingReminder`, decides from that
-time, the current time and the pull request's card:
+of that review or draft wait clears it.
 
-| Time since `adrift_since` | What happens |
+`adrift_since` names one episode, and is the `since` of every reminder in it. The round that tells
+Neo already writes `since`, `times` and `told_at` to `neo_turn_told`, in the same commit as the
+message. One pure function, `planCodingReminder`, decides from that row:
+
+| Reminders Neo got in this episode | What is due |
 |---|---|
-| 0, 2 hours and 6 hours | Neo is told: give it to a worker, or close it |
-| 24 hours | the daemon opens a card for the human |
-| while the card is open | nothing more; the card is the reminder |
+| none, or the row has another `since` | the first reminder, now |
+| 1 | the second, 2 hours after `told_at` |
+| 2 | the third, 4 hours after `told_at` |
+| 3 | the human's card, 18 hours after `told_at` |
 
-- **The day starts when Neo is told, not when the reminder is queued.** A round shows only what fits
-  and keeps the rest. Its commit already writes `told_at` to `neo_turn_told` with the message, for
-  kinds that repeat; a new flag on a kind asks for the same. Until that record exists, only the first
-  reminder is due and no card opens. The sweep then moves `adrift_since` to that `told_at`, once.
-- Neo is told with one kind, `coding.pr_adrift`. The event uses the latest due time as `since`, so
-  the attention key drops repeats between two due times. The text gives the start of the wait, not
-  its length, because the key includes the text.
+- **Every wait starts when Neo really got the last reminder.** One that is still queued moves
+  nothing, and a row from an earlier episode does not count. So the card comes at least 24 hours
+  after the first reminder of this episode, and no other time has to be stored.
+- Neo is told with one kind, `coding.pr_adrift`: give it to a worker, add it to the step of the
+  worker that has it, or close it. The event's existing `identityText` is the reminder's number, so
+  a sweep that repeats it before Neo got it adds nothing. The round counts only kinds with a
+  `ladder` today; a flag on the kind makes it count this one too.
+- While the card is open nothing more is sent; the card is the reminder.
 - The card comes from the daemon, not from Neo, through the existing `openDaemonCard` and the pack's
   `systemCards`. It belongs to Neo's session, as the card for an unanswered message does, so it needs
   no matter. If Neo already has an open card about the pull request, no second one opens.
@@ -270,37 +265,37 @@ this repository has about 290 open. The rule is narrow. An issue is listed when 
 
 A pure function, `planCodingUnclaimedIssues`, applies the four rules. A new pipeline,
 `coding.unclaimed-issues`, reads each watched repository every 4 hours, decides, and uses the same
-`planCodingReminder` with a slower schedule:
+`planCodingReminder` with fewer reminders. An issue's episode starts when it is first listed:
 
-| Time since Neo was first told | What happens |
+| Reminders Neo got in this episode | What is due |
 |---|---|
-| 0 and 8 hours | Neo is told: add a todo, close it or label it `later` |
-| 24 hours | it goes on a card for the human |
+| none, or the row has another `since` | the first reminder: add a todo, close it or label it `later` |
+| 1 | the second, 8 hours after `told_at` |
+| 2 | it goes on a card for the human, 16 hours after `told_at` |
 
 - Each issue is its own event, `coding.issue_unclaimed`, never one long list, which would be cut at
   the message limit. Neo's round already shows only what fits in 4 KB, says how many more wait, and
-  keeps the rest for the next round, so a burst arrives in pages and every issue gets its turn.
-- An issue's day starts as a pull request's does: at the `told_at` of the round that showed Neo its
-  first reminder. An issue still waiting for its page has no 8-hour reminder and no card yet.
+  keeps the rest for the next round, so a burst arrives in pages. An issue still waiting for its page
+  has no second reminder and no card yet.
 - The human gets one card per repository, not one per issue. It lists the oldest ten in its document
   and says how many more wait. It offers "Let Neo take them" and "Set them aside"; a written reply
   can name single issues. Neo gets the answer, and adds todos or sets the `later` label.
 - While a card is open, no second one opens for that repository. The card retires when none of its
-  issues is left. After an answer, the issues on it that still have nobody start again from the
+  issues is left. After an answer, the issues on it that still have nobody start a new episode at the
   answer time, so the others go on the next card and none is missed.
 
-The only new storage is one row per repository: the start time, the last read, and for each issue on
-the list when it was first listed and when Neo was first told. An issue that is taken leaves it.
+The only new storage is one row per repository: the start time, the last read, and when each
+issue's episode started. An issue that is taken leaves the list.
 
 ## What is deleted
 
 - `live` and `liveSince` in the nudge fact, and `noteWorkerStatus`
-- the one-time event for an unowned pull request, its query and its table
+- the one-time event for an unowned pull request, its query, its table and its running-turn guess
 
 ## Change plan
 
 Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported stop and go first.
-2 follows 1. 5 to 7 are one chain and 8 to 13 another; 14 to 16 follow 10.
+2 follows 1. 5 to 7 are one chain and 8 to 11 another; 12 to 14 follow 8.
 
 1. **Wire: Claude prompts as questions.** `claudeNativePrompt` and the status time, used by both
    Claude adapters. Estimate: 4 files, 90 lines, 180 test lines.
@@ -315,22 +310,18 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 6. **Wire: one status.** Settle, follow and the report sweep write through it; owner and queue
    facts read it. Estimate: 3 files, 90 lines, 180 test lines.
 7. **Delete: the nudge copy.** Estimate: 4 files, 60 lines, 60 test lines.
-8. **Build: `planCodingPrCaretaker`.** The function and its facts read.
-   Estimate: 3 files, 90 lines, 170 test lines.
-9. **Build: the open turn's URLs.** The Claude and Codex readers, and the match with the opening
-   time. Estimate: 6 files, 130 lines, 190 test lines.
-10. **Build: `planCodingReminder`.** The schedule, the `adrift_since` column and the flag that
-    records when Neo was told. Estimate: 6 files, 90 lines, 180 test lines.
-11. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
-    Estimate: 4 files, 100 lines, 200 test lines.
-12. **Wire: the pull request card.** Opening, answer and retirement, in the human's language.
+8. **Build: the pull request reminder.** `planCodingPrCaretaker`, `planCodingReminder`, the
+   `adrift_since` column and the flag on the kind. Estimate: 7 files, 160 lines, 280 test lines.
+9. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
+   Estimate: 4 files, 100 lines, 200 test lines.
+10. **Wire: the pull request card.** Opening, answer and retirement, in the human's language.
     Estimate: 7 files, 150 lines, 180 test lines.
-13. **Delete: the unowned path.** Estimate: 6 files, 110 lines, 80 test lines.
-14. **Build: `planCodingUnclaimedIssues`.** The rules, the issue read and its storage.
+11. **Delete: the unowned path.** Estimate: 6 files, 120 lines, 80 test lines.
+12. **Build: `planCodingUnclaimedIssues`.** The rules, the issue read and its storage.
     Estimate: 4 files, 180 lines, 240 test lines.
-15. **Wire: the reminders to Neo.** The pipeline, its kind and the worker rule.
+13. **Wire: the reminders to Neo.** The pipeline, its kind and the worker rule.
     Estimate: 4 files, 80 lines, 130 test lines.
-16. **Wire: the issue card.** Estimate: 6 files, 130 lines, 160 test lines.
+14. **Wire: the issue card.** Estimate: 6 files, 130 lines, 160 test lines.
 
 ## Acceptance
 
@@ -358,7 +349,7 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | a step waits for a merge and its worker goes idle | the wait stays; the stored status says `done` |
 | a pull request has no owner and has a conflict past its limit | Neo is told at once, after 2 hours and after 6 |
 | nobody has it after 24 hours | the human gets one card, and Neo is not told again |
-| it was past its limit for weeks before this ships | same, counted from the first sweep |
+| it was past its limit for weeks before this ships | same, counted from the first reminder |
 | its owner's session is archived while it waits for review, and no open todo names it | same |
 | its state or head changes every few hours and nobody has it | the card still comes after 24 hours |
 | a worker takes it while the card is open | the card retires |
@@ -366,13 +357,13 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | the human answers "Leave it", and the daemon restarts | still quiet |
 | a new head is pushed after that | Neo is told again, and the card comes a day later |
 | an open todo claims it | Neo is not told twice; the step shows as stuck |
-| a pull request was just opened in a turn that is still running | nothing yet |
-| the worker that opened it is still in the same turn two days later | it has that worker as its owner, also after a restart; no card says that nobody has it |
-| an unrelated worker's turn runs for days and nobody has the pull request | Neo is told once the pull request is 2 hours old and past its limit; the card comes a day later |
+| the worker that opened it is still in the same turn, and its limit passes | Neo is told and adds it to that worker's step; no card |
+| an unrelated worker runs for days, or lists the pull request | it changes nothing |
 | a worker files an issue and takes it the same day | never listed |
 | nobody takes it | Neo is told 4 and 12 hours after it was opened; the human's card comes a day after the first |
 | fifty issues become due at one read | Neo gets them over several rounds, and none is dropped |
-| the fiftieth issue reaches Neo a day after the first | its 8 and 24 hours count from then |
+| the fiftieth issue reaches Neo a day after the first | its second reminder and its card count from then |
+| a pull request is adrift again after it was taken or after an answer | the old reminders do not count; Neo gets a new first one, and the card comes a day after it |
 | Neo is busy all day and no round runs | no card yet; the day starts with the first reminder Neo gets |
 | twelve issues reach 24 hours in one repository | one card with ten; the other two are on the next |
 | an epic has a todo and five open sub-issues do not | none is listed |
