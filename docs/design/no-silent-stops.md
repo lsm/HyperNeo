@@ -199,11 +199,15 @@ An owner on a paired daemon counts as open; if it cannot be reached, the sweep a
 | Neo | no reminders to a missing worker; once the wait passes its limit it is adrift |
 | unknown | nothing yet; the next sweep decides |
 
+"Unknown" lasts at most 2 hours after the pull request was opened. `codingPrMayBeInRunningTurn` only
+compares times, so any worker in a long turn would otherwise hide every newer pull request for as
+long as that turn runs. After 2 hours a pull request that nobody claims counts as Neo's.
+
 An adrift pull request gets one new ledger column, `adrift_since`: when a sweep first found it so.
-For one without a caretaker, only someone taking it clears that time; a new head or state does not, so
-a pull request that keeps changing still reaches the human. For one with an open worker, the end of
-that review or draft wait clears it. One pure function, `planCodingReminder`, decides
-from that time, the current time and the pull request's card:
+For one without a caretaker, only someone taking it clears that time; a new head or state does not,
+so a pull request that keeps changing still reaches the human. For one with an open worker, the end
+of that review or draft wait clears it. One pure function, `planCodingReminder`, decides from that
+time, the current time and the pull request's card:
 
 | Time since `adrift_since` | What happens |
 |---|---|
@@ -217,9 +221,13 @@ from that time, the current time and the pull request's card:
 - The card comes from the daemon, not from Neo, through the existing `openDaemonCard` and the pack's
   `systemCards`. It belongs to Neo's session, as the card for an unanswered message does, so it needs
   no matter. If Neo already has an open card about the pull request, no second one opens.
+- The card's id is derived from the pull request and `adrift_since`, and its `params` hold the full
+  head it asks about. The sweep finds the card and its answer by that id, so a restart loses nothing
+  and no second copy of the answer is stored.
 - It offers "Let Neo find a worker", "Close it" and "Leave it". Neo gets the answer and acts on it.
-  After the first two, `adrift_since` becomes the answer time, so a pull request that still has
-  nobody is told again and asked again a day later. "Leave it" is quiet until a new head is pushed.
+  "Leave it" is quiet while the ledger's head is the card's head; a new head sets `adrift_since` to
+  the time the sweep sees it. After any other answer, or a discarded card, `adrift_since` becomes
+  that time. So a pull request that still has nobody is told again and asked again a day later.
 - When someone takes the pull request, or it is merged or closed, the sweep retires the card.
 - Pull requests by bots, in repositories that are not watched, or whose ledger row is stale are
   left out, as today. A pull request that waits for the human keeps its single reminder.
@@ -249,7 +257,11 @@ A pure function, `planCodingUnclaimedIssues`, applies the four rules. A new pipe
 | 0 and 8 hours | Neo is told: add a todo, close it or label it `later` |
 | 24 hours | it goes on a card for the human |
 
-- Neo gets one message per repository, with every issue due at that read.
+- Each issue is its own event, `coding.issue_unclaimed`, never one long list, which would be cut at
+  the message limit. Neo's round already shows only what fits in 4 KB, says how many more wait, and
+  keeps the rest for the next round, so a burst arrives in pages and every issue gets its turn.
+- An issue's first time is stored only once the attention channel has stored its first reminder. If
+  that fails, the next read tries again.
 - The human gets one card per repository, not one per issue. It lists the oldest ten in its document
   and says how many more wait. It offers "Let Neo take them" and "Set them aside"; a written reply
   can name single issues. Neo gets the answer, and adds todos or sets the `later` label.
@@ -329,11 +341,15 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | its state or head changes every few hours and nobody has it | the card still comes after 24 hours |
 | a worker takes it while the card is open | the card retires |
 | the human answers "Let Neo find a worker" and a day later nobody has it | a new card |
-| the human answers "Leave it" | quiet until a new head is pushed |
+| the human answers "Leave it", and the daemon restarts | still quiet |
+| a new head is pushed after that | Neo is told again, and the card comes a day later |
 | an open todo claims it | Neo is not told twice; the step shows as stuck |
 | a pull request was just opened in a turn that is still running | nothing yet |
+| an unrelated worker's turn runs for days and nobody has the pull request | Neo is told once the pull request is 2 hours old and past its limit; the card comes a day later |
 | a worker files an issue and takes it the same day | never listed |
 | nobody takes it | Neo is told 4 and 12 hours after it was opened; the human's card comes a day after the first |
+| fifty issues become due at one read | Neo gets them over several rounds, and none is dropped |
+| the channel refuses an issue's first reminder | the next read sends it; its day has not started |
 | twelve issues reach 24 hours in one repository | one card with ten; the other two are on the next |
 | an epic has a todo and five open sub-issues do not | none is listed |
 | the feature starts in a repository with hundreds of open issues | none of them is listed |
