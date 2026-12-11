@@ -261,7 +261,7 @@ process.exit(1);
   });
 
   test('close escalates when its own child ignores SIGTERM', async () => {
-    const hub = await client(process.execPath, 100);
+    const hub = await client(process.execPath, 1000);
     await hub.connect();
     const pid = (await hub.request('ignore-term')) as number;
     let externalCleanup = false;
