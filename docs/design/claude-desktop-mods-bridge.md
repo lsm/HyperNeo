@@ -173,8 +173,10 @@ it must not be reported as a successful cancellation.
 started only by the explicitly enabled runtime. Each start creates a fresh private
 instance directory and returns its `connectionFile`. The socket and connection
 file have mode 0600 and the directory has mode 0700. There is no TCP listener and
-no existing Claude credential is used. A separate private binding path keeps
-socket cleanup from unlinking a replacement published endpoint.
+no existing Claude credential is used. The socket is bound at a separate private
+path, then renamed to its published name, so socket cleanup cannot unlink a
+replacement published endpoint. It is not hard-linked: engines from 2.1.341 do
+not connect through a socket with two names.
 
 The `exchange-claude-desktop-mods` pipeline authenticates the pairing token,
 validates the v1 frame, and reuses `readClaudeInboxEndpoint` to freshly verify the
