@@ -151,6 +151,15 @@ try {
     runClaudeDesktopWake(target, 'Reply only: ready.', deps, context)
   );
   assert.equal((sent as { value?: { delivered?: boolean } }).value?.delivered, true);
+  const outsideTurn = async () =>
+    (await deps.liveSessions()).some(
+      (session) => session.sessionId === targetId && session.pid && session.owner !== 'desktop'
+    );
+  const turnDeadline = Date.now() + 180_000;
+  while (await outsideTurn()) {
+    assert(Date.now() < turnDeadline, 'The test session turn did not end within 3 minutes');
+    await Bun.sleep(2_000);
+  }
   const on = await step('remote control on', async () => {
     const value = await runClaudeRemoteControlEnsure(target, deps, new Map());
     return 'state' in value ? value.state : value;
