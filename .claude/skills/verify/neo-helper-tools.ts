@@ -115,6 +115,9 @@ try {
   const refused = [
     'neo.todo.add',
     'neo.todo.edit',
+    'neo.todo.remove',
+    'neo.question.ask',
+    'neo.matter.outcome',
     'neo.matter.settle',
     'neo.publication.publish',
     'work.send',
@@ -129,9 +132,7 @@ try {
     'neo.todo.continue',
     'neo.todo.wait',
     'neo.todo.done',
-    'neo.todo.remove',
-    'neo.question.ask',
-    'neo.matter.outcome',
+    'neo.helper.report',
   ];
   const codes: Record<string, unknown> = {};
   for (const name of refused) {

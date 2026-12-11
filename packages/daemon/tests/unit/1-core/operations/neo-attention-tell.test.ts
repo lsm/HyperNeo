@@ -140,6 +140,32 @@ describe('neo.attention.tell', () => {
     expect(wakes()).toBe(0);
   });
 
+  test('asks for a round when it stores a chore, and not for other progress', async () => {
+    const requested: string[] = [];
+    const attend = createNeoAttention({
+      kinds: () => NEO_ATTENTION_KINDS,
+      read: () => known,
+      ...neoAttentionDelivery(
+        mailbox.db,
+        () => ROOT,
+        async (kind) => {
+          requested.push(kind);
+        }
+      ),
+      dropped: () => {},
+    });
+    const chores = ['todo.worker_release', 'todo.wait_ended', 'turn.report', 'todo.stalled'];
+    for (const kind of chores) {
+      await attend(step({ kind, facts: { text: kind } }), 1_000);
+      await attend(step({ kind, facts: { text: kind } }), 1_000);
+    }
+    expect(requested).toEqual(chores.map(() => 'chore'));
+    for (const kind of ['turn.human_work', 'external.event', 'driver.health'])
+      await attend(step({ kind, facts: { text: kind } }), 1_000);
+    expect(requested).toHaveLength(chores.length);
+    expect(held()).toBe(7);
+  });
+
   test('a wake sent before the upgrade still deduplicates the same event', async () => {
     const event = step({
       kind: 'turn.report',

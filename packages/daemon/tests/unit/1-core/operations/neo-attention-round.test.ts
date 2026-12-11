@@ -231,6 +231,7 @@ describe('planNeoRound', () => {
       subject: { type: 'todo', id },
       text: `Todo "${id}" is still stalled`,
       ...(matterId && { matterId }),
+      chore: true,
       ...changes,
     });
 
@@ -259,7 +260,7 @@ describe('planNeoRound', () => {
   });
 
   test('a handed held note stays pending for the clone, and new second reminders wait', () => {
-    const changes = { kind: 'todo.blocked', repeats: true, matterId: 'launch' };
+    const changes = { kind: 'todo.blocked', repeats: true, matterId: 'launch', chore: true };
     const history = [told(scanned('todo.blocked'), 1)];
     const rows = [held('still blocked', 3, changes)];
     const handed = planNeoRound(rows, [], history, idle, since, nobody);
@@ -274,7 +275,8 @@ describe('planNeoRound', () => {
     const otherHistory = [{ ...history[0], subject: other.subject }];
     const running = { ...nobody, running: true, held: new Set(['launch']) };
     const waiting = planNeoRound([other], [], otherHistory, idle, since, running);
-    expect(waiting).toEqual({ consume: [], told: [], message: null });
+    expect(waiting).toMatchObject({ consume: [], told: [], message: null });
+    expect(waiting.clone).toBeUndefined();
     const after = planNeoRound([other], [], otherHistory, idle, since, nobody);
     expect(after.clone?.text).toContain('other blocker');
   });
@@ -323,7 +325,8 @@ describe('planNeoRound', () => {
     const row = held('row', 3, { ...earlier, repeats: true, handed: 1 });
     const later = { ...earlier, since: since + HOUR, text: 'Stalled again' };
     const now = since + 4 * HOUR;
-    const plan = planNeoRound([row], [later], [told(earlier, 1)], idle, now, nobody);
+    const taken = { ...nobody, free: () => false };
+    const plan = planNeoRound([row], [later], [told(earlier, 1)], idle, now, taken);
     expect(plan.message?.text).toMatch(/still stalled[\s\S]*Stalled again/);
     expect(plan.told).toEqual([told(later, 1, now)]);
   });
@@ -372,7 +375,7 @@ describe('planNeoRound', () => {
   test.each([
     ['Neo has the matter', stuck('Release', 'launch'), []],
     ['it belongs to no matter', stuck('Release', undefined), []],
-    ['only Neo may do it', stuck('Release', 'launch', { neoOnly: true }), []],
+    ['only Neo may do it', stuck('Release', 'launch', { chore: false }), []],
     [
       'it is not about a todo',
       stuck('Release', 'launch', { subject: { type: 'ask', id: 'launch' } }),
@@ -389,5 +392,105 @@ describe('planNeoRound', () => {
     const plan = planNeoRound(rows, [stalled], [told(stalled, 1)], idle, due, state);
     expect(plan.clone).toBeUndefined();
     expect(plan.message?.text).toMatch(/## P3[\s\S]*Release/);
+  });
+
+  const report = (id: string, matterId = id, changes: Partial<HeldNeoAttention> = {}) =>
+    held(id, 2, {
+      kind: 'worker.report',
+      subject: { type: 'todo', id },
+      matterId,
+      chore: true,
+      ...changes,
+    });
+  const reports = (count: number) =>
+    Array.from({ length: count }, (_, index) => report(`report ${index + 1}`));
+  const ids = (rows: { id: string }[] | undefined) => rows?.map(({ id }) => id);
+
+  test('five chores that waited four minutes start no helper, and the round says when the first turns five', () => {
+    const plan = planNeoRound(reports(5), [], [], busy, since + 4 * MINUTE, nobody);
+    expect(plan.clone).toBeUndefined();
+    expect(plan.message).toBeNull();
+    expect(plan.nextBacklogAt).toBe(since + 5 * MINUTE);
+    const toNeo = planNeoRound(reports(5), [], [], idle, since + 4 * MINUTE, nobody);
+    expect(toNeo.clone).toBeUndefined();
+    expect(toNeo.consume).toHaveLength(5);
+    expect(toNeo.nextBacklogAt).toBeUndefined();
+  });
+
+  test('a sixth chore starts the helper while Neo is busy, without a message for Neo', () => {
+    const plan = planNeoRound(reports(6), [], [], busy, since, nobody);
+    expect(plan.clone?.consume).toHaveLength(6);
+    expect(plan.clone?.matters).toHaveLength(6);
+    expect(plan.message).toBeNull();
+    expect(plan.consume).toEqual([]);
+  });
+
+  test('one chore that waited five minutes starts the helper', () => {
+    const at = since + 5 * MINUTE;
+    expect(planNeoRound([report('done')], [], [], busy, at - 1, nobody).clone).toBeUndefined();
+    expect(planNeoRound([report('done')], [], [], busy, at, nobody).clone?.text).toContain('done');
+    const stalled = stuck('Release', 'launch');
+    expect(planNeoRound([], [stalled], [], busy, at, nobody).clone?.store).toHaveLength(1);
+  });
+
+  test('the helper gets the five chores that are not on the matter Neo works on', () => {
+    const neos = ['a', 'b', 'c'].map((id) => report(id, 'launch'));
+    const state = { ...nobody, free: (id: string) => id !== 'launch' };
+    const plan = planNeoRound([...neos, ...reports(5)], [], [], busy, since, state);
+    expect(ids(plan.clone?.consume)).toEqual(ids(reports(5)));
+    expect(plan.message).toBeNull();
+  });
+
+  test('while a helper runs, a backlog on other matters goes to Neo as usual', () => {
+    const running = { ...nobody, running: true };
+    const rows = reports(6);
+    expect(planNeoRound(rows, [], [], idle, since, running).consume).toHaveLength(6);
+    expect(planNeoRound(rows, [], [], busy, since, running)).toMatchObject({
+      consume: [],
+      message: null,
+    });
+  });
+
+  test('a matter with something only Neo may do stays with Neo', () => {
+    const rows = [...reports(6), held('choose one', 2, { matterId: 'report 1' })];
+    const plan = planNeoRound(rows, [], [], busy, since, nobody);
+    expect(plan.clone?.matters).not.toContain('report 1');
+    expect(plan.clone?.consume).toHaveLength(5);
+  });
+
+  test("a helper's sentence for the record waits while a fresh helper has its matter", () => {
+    const sentence = held('Helper: done', 4, { kind: 'helper.report', matterId: 'report 1' });
+    const elsewhere = held('Helper: also done', 4, { kind: 'helper.report', matterId: 'docs' });
+    const question = held('answer me', 1, { matterId: 'docs' });
+    const rows = [...reports(6), sentence, elsewhere, question];
+    const plan = planNeoRound(rows, [], [], busy, since, nobody);
+    expect(plan.clone?.consume).toHaveLength(6);
+    expect(plan.message?.text).toMatch(/answer me[\s\S]*also done/);
+    expect(plan.matters).toEqual(['docs']);
+  });
+
+  test('a chore that came back from two helpers neither counts nor goes out again', () => {
+    const back = report('back', 'launch', { handed: 2 });
+    expect(planNeoRound([back], [], [], busy, since + 6 * MINUTE, nobody).clone).toBeUndefined();
+    expect(ids(planNeoRound([back], [], [], idle, since, nobody).consume)).toEqual(['back']);
+  });
+
+  test('a round for storing a chore hands out a backlog but sends Neo nothing', () => {
+    const stored = { ...idle, helperOnly: true };
+    const few = planNeoRound(reports(5), [], [], stored, since, nobody);
+    expect(few).toMatchObject({ consume: [], message: null, nextBacklogAt: since + 5 * MINUTE });
+    expect(few.clone).toBeUndefined();
+    const other = held('event', 2, { matterId: 'docs' });
+    const plan = planNeoRound([...reports(6), other], [], [], stored, since, nobody);
+    expect(plan.clone?.consume).toHaveLength(6);
+    expect(plan.message).toBeNull();
+  });
+
+  test('the helper gets a long report whole, with its files', () => {
+    const files = { type: 'text' as const, text: '{"handoffFiles":["log"]}' };
+    const text = `Start ${'long '.repeat(1500)}end`;
+    const row = report('long', 'launch', { text, workerReport: true, details: [files] });
+    const { clone } = planNeoRound([row], [], [], busy, since + HOUR, nobody);
+    expect(clone?.content).toEqual(expect.arrayContaining([{ type: 'text', text }, files]));
   });
 });

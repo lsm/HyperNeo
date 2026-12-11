@@ -54,7 +54,7 @@ export function createNeoStepSweep(
     clone: {
       state: () => ({ running: false, held: new Set(), free: () => true }),
       start: async (batch) => {
-        helped.push(batch.text);
+        const helperId = `neo:clone:test-${helped.push(batch.text)}`;
         const jobs = new JobQueueRepository(db);
         const todoIds = new Set(
           batch.consume.flatMap(({ version }) => {
@@ -65,7 +65,7 @@ export function createNeoStepSweep(
         for (const todoId of todoIds)
           await run(neoAttentionRecordHelperReport, {
             ...batch,
-            helperId: 'neo:clone:test',
+            helperId,
             neoId: sessionId,
             todoId,
             needsNeo: false,

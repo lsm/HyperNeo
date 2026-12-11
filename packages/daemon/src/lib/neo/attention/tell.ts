@@ -22,8 +22,11 @@ type Message = {
   text: string;
   latestOnly: boolean;
   repeats: boolean;
+  chore: boolean;
 };
-export type NeoAttentionOutcome = Omit<Message, 'latestOnly' | 'repeats'> | { dropped: string };
+export type NeoAttentionOutcome =
+  | Omit<Message, 'latestOnly' | 'repeats' | 'chore'>
+  | { dropped: string };
 
 export type AttendSessionAttention = (
   sessionId: string,
@@ -33,10 +36,10 @@ export type AttendSessionAttention = (
 export const neoAttentionDelivery = (
   db: Database,
   session: () => string | null,
-  requestRound?: () => Promise<void> | undefined
+  requestRound?: (kind: 'p1' | 'chore') => Promise<void> | undefined
 ) => ({
   hold: async (
-    { uuid, text, told, latestOnly, repeats }: Message,
+    { uuid, text, told, latestOnly, repeats, chore }: Message,
     event: NeoAttentionEvent
   ): Promise<boolean | 'target_gone'> => {
     const sessionId = session();
@@ -67,7 +70,7 @@ export const neoAttentionDelivery = (
         event.scheduledWake
       );
       if (result === 'target_gone') return result;
-      if (result === 'held') await requestRound?.();
+      if (result === 'held') await requestRound?.('p1');
       return true;
     }
     const inserted = await gateway.call(
@@ -79,7 +82,8 @@ export const neoAttentionDelivery = (
       { key, fingerprint },
       event.legacyDelivery?.sessionId
     );
-    if (told === 1 && inserted) await requestRound?.();
+    if (told === 1 && inserted) await requestRound?.('p1');
+    else if (chore && inserted) void requestRound?.('chore');
     return true;
   },
 });
@@ -111,7 +115,8 @@ export function createNeoAttention(deps: {
         const kind = kinds.find(({ id }) => id === event.kind);
         const latestOnly = kind?.latestOnly?.(event) ?? false;
         const repeats = decided.level === 3 && !!kind?.ladder?.length;
-        return { told: decided.level, step: decided.step, uuid, text, latestOnly, repeats };
+        const chore = !!kind?.chore;
+        return { told: decided.level, step: decided.step, uuid, text, latestOnly, repeats, chore };
       },
       ['event', 'outcome'],
       'message'

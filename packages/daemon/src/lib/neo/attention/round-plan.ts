@@ -9,7 +9,7 @@ type Condition = Pick<NeoAttentionEvent, 'kind' | 'subject' | 'since'>;
 type AttentionLine = Condition & {
   text: string;
   matterId?: string;
-  neoOnly?: boolean;
+  chore?: boolean;
   covered: boolean;
   cardWaitProgress?: boolean;
   details?: MessageContent[];
@@ -29,20 +29,24 @@ export type HeldNeoAttention = AttentionLine &
 export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['ladder'] };
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
-type Trigger = { busy: boolean; settled: boolean; p1?: boolean };
+type Trigger = { busy: boolean; settled: boolean; p1?: boolean; helperOnly?: boolean };
 export type CloneState = {
   running: boolean;
   held: ReadonlySet<string>;
   free(matterId: string): boolean;
 };
 export type NeoCloneRecord = { told: NeoRoundTold[]; consume: HeldVersion[] };
-export type NeoCloneBatch = NeoCloneRecord & { text: string; matters: string[] };
+export type NeoCloneBatch = NeoCloneRecord & {
+  text: string;
+  content?: MessageContent[];
+  matters: string[];
+};
 export type HandedScan = Condition & { text: string; heldAt: number };
 type RoundLine = Condition & {
   level: Level;
   text: string;
   matterId?: string;
-  neoOnly?: boolean;
+  chore?: boolean;
   timesBefore?: number;
   details?: MessageContent[];
   workerReport?: boolean;
@@ -61,9 +65,12 @@ type RoundPlan = {
     legacyNotes?: true;
   } | null;
   clone?: NeoCloneBatch & { uuid: string; store: HandedScan[] };
+  nextBacklogAt?: number;
 };
 
 const BUSY_GRACE = 30 * 60_000;
+const BACKLOG_SIZE = 5;
+const BACKLOG_WAIT = 5 * 60_000;
 const LEVELS = [1, 2, 3, 4] as const;
 const LEVEL_NAMES = {
   1: 'Decide now',
@@ -80,6 +87,13 @@ const conditionKey = ({ kind, subject }: Condition) =>
 const episodeKey = (item: Condition) => JSON.stringify([conditionKey(item), item.since]);
 const covered = (item: AttentionLine & { handed?: number }) =>
   !item.handed && coveredNeoAttention(item.kind, item.covered, item.cardWaitProgress);
+
+const isChore = (line: RoundLine) =>
+  (line.chore || !!line.handed) &&
+  (line.handed ?? 0) < 2 &&
+  (line.level === 2 || line.level === 3) &&
+  (line.subject.type === 'todo' || line.subject.type === 'step') &&
+  !!line.matterId;
 
 const mattersOf = (lines: readonly Pick<AttentionLine, 'matterId'>[]) => [
   ...new Set(lines.flatMap(({ matterId }) => matterId ?? [])),
@@ -218,33 +232,38 @@ function planRound(
     trigger.settled || !trigger.busy || now - readySince > BUSY_GRACE;
   const sends =
     urgent.size > 0 ||
-    included.some((row) => (row.level === 2 || row.level === 3) && mayStart(row.heldAt)) ||
-    due.some(({ dueSince }) => mayStart(dueSince));
+    (!trigger.helperOnly &&
+      (included.some((row) => (row.level === 2 || row.level === 3) && mayStart(row.heldAt)) ||
+        due.some(({ dueSince }) => mayStart(dueSince))));
 
-  const heldLines = (sends ? included : []).map((row) => {
+  const heldLines = included.map((row) => {
     const previous = history.get(conditionKey(row));
     const timesBefore = previous?.since === row.since ? previous.times : 0;
     return { row, line: { ...row, timesBefore } };
   });
 
-  const candidates = !sends
-    ? []
-    : stepOnly
-      ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
-      : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
+  const lines = stepOnly
+    ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
+    : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
+  const chores = [
+    ...heldLines.map(({ row, line }) => ({ line, since: row.heldAt })),
+    ...due.map(({ line, dueSince }) => ({ line, since: dueSince })),
+  ].filter(({ line }) => isChore(line));
+  const behind =
+    !clone?.running &&
+    (chores.length > BACKLOG_SIZE || chores.some(({ since }) => now - since >= BACKLOG_WAIT));
   const forClone = (line: RoundLine) =>
-    line.level === 3 &&
-    line.timesBefore === 1 &&
-    (line.handed ?? 0) < 2 &&
-    !line.neoOnly &&
-    (line.subject.type === 'todo' || line.subject.type === 'step') &&
-    !!line.matterId &&
-    !!clone?.free(line.matterId);
-  const toNeo = new Set(mattersOf(candidates.filter((line) => !forClone(line))));
-  const second = (line: RoundLine) => forClone(line) && !toNeo.has(line.matterId!);
-  const { text, content, shown } = renderNeoRound(candidates.filter((line) => !second(line)));
-  const helperRound = renderNeoRound(clone?.running ? [] : candidates.filter(second));
+    isChore(line) &&
+    (behind || (sends && line.level === 3 && line.timesBefore === 1)) &&
+    !!clone?.free(line.matterId!);
+  const toNeo = new Set(mattersOf(lines.filter((line) => line.level !== 4 && !forClone(line))));
+  const takes = (line: RoundLine) => forClone(line) && !toNeo.has(line.matterId!);
+  const helperRound = renderNeoRound(clone?.running ? [] : lines.filter(takes));
   const handed = [...helperRound.shown];
+  const given = new Set(mattersOf(handed));
+  const { text, content, shown } = renderNeoRound(
+    sends ? lines.filter((line) => !takes(line) && !given.has(line.matterId ?? '')) : []
+  );
   const delivered = heldLines.filter(({ line }) => shown.has(line) || handed.includes(line));
   const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
   const toClone = new Set(
@@ -273,7 +292,13 @@ function planRound(
   ];
   const bumps = tell(counted.filter(withNeo));
   const cloneTold = tell(counted.filter((item) => !withNeo(item)));
-  if (!shown.size && !handed.length) return { consume, told: [], message: null };
+  const nextBacklogAt = chores
+    .filter(
+      ({ line, since }) => !shown.has(line) && !handed.includes(line) && since + BACKLOG_WAIT > now
+    )
+    .map(({ since }) => since + BACKLOG_WAIT)
+    .sort((a, b) => a - b)[0];
+  if (!shown.size && !handed.length) return { consume, told: [], message: null, nextBacklogAt };
   const uuid = neoDerivedId(
     JSON.stringify([
       'neo-attention-round',
@@ -285,11 +310,13 @@ function planRound(
   return {
     consume,
     told: bumps,
+    nextBacklogAt,
     matters: mattersOf([...shown].filter((line) => !handed.includes(line))),
     ...(handed.length && {
       clone: {
         uuid,
         text: helperRound.text,
+        ...(helperRound.content.length && { content: helperRound.content }),
         matters: mattersOf(handed),
         told: cloneTold,
         consume: cloneConsume,

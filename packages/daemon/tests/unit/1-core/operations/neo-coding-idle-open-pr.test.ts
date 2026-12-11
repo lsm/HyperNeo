@@ -135,20 +135,20 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
     ledger('waiting_human', T0);
     await sweep(T0 + HOUR);
     expect(told('coding.idle_with_open_pr')).toEqual([]);
-    expect(told('neo.turn_list')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
+    expect(told('neo.turn_list')).toEqual([expect.stringContaining('Todo "Ship it" (todo-1):')]);
   });
 
   test('a pull request whose nudges are spent goes back to Neo', async () => {
     ledger('failing', T0);
     db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
     await sweep(T0 + HOUR);
-    expect(told('neo.turn_list')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
+    expect(told('neo.turn_list')).toEqual([expect.stringContaining('Todo "Ship it" (todo-1):')]);
   });
 
   test('a pull request the ledger does not track goes back to Neo', async () => {
     db.prepare('DELETE FROM pack_coding_pr_ledger').run();
     await sweep(T0 + HOUR);
-    expect(told('neo.turn_list')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
+    expect(told('neo.turn_list')).toEqual([expect.stringContaining('Todo "Ship it" (todo-1):')]);
   });
 
   test('a running worker is no message', async () => {

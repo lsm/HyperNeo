@@ -27,6 +27,7 @@ export interface NeoAttentionKind {
   decide(event: NeoAttentionEvent, known: NeoAttentionKnown): Verdict;
   render(event: NeoAttentionEvent): string;
   sent?(event: NeoAttentionEvent): void;
+  chore?: true;
   ladder?: readonly number[];
   latestOnly?(event: NeoAttentionEvent): boolean;
 }
@@ -49,6 +50,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   },
   {
     id: 'turn.report',
+    chore: true,
     latestOnly: ({ facts }) => typeof facts.status === 'string' && !facts.question,
     render: carried,
     decide: ({ facts }) =>
@@ -66,23 +68,29 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     render: carried,
     decide: always({ drop: 'a finished todo is told with its ask' }),
   },
-  { id: 'todo.blocked', render: carried, decide: always(3), ladder: [4 * HOUR, DAY] },
+  { id: 'todo.blocked', chore: true, render: carried, decide: always(3), ladder: [4 * HOUR, DAY] },
   {
     id: 'todo.unworked',
+    chore: true,
     render: carried,
     ladder: [DAY],
     decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 3),
   },
   { id: 'plan.check_terminal', render: carried, decide: always(1) },
-  { id: 'todo.wait_ended', render: carried, decide: always(2) },
-  { id: 'worker.report', render: carried, decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1) },
+  { id: 'todo.wait_ended', chore: true, render: carried, decide: always(2) },
+  {
+    id: 'worker.report',
+    chore: true,
+    render: carried,
+    decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1),
+  },
   { id: 'session.question', render: carried, decide: always(1) },
   { id: 'external.event', render: carried, decide: always(2) },
   { id: SCHEDULED_WAKE_ATTENTION, render: carried, decide: always(1) },
-  { id: 'todo.worker_release', render: carried, decide: always(2) },
+  { id: 'todo.worker_release', chore: true, render: carried, decide: always(2) },
   { id: 'turn.human_work', render: carried, decide: always(2) },
   { id: 'todo.line_moved', render: carried, decide: always(4) },
-  { id: 'todo.stalled', render: carried, decide: always(3), ladder: [4 * HOUR] },
+  { id: 'todo.stalled', chore: true, render: carried, decide: always(3), ladder: [4 * HOUR] },
   { id: 'ask.idle', render: carried, decide: always(3), ladder: [DAY] },
   { id: 'worker.session_error', render: carried, decide: always(1) },
   { id: 'request.reply_failed', render: carried, decide: always(1) },

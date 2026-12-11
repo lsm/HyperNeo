@@ -22,6 +22,7 @@ import { canonicalNeoTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
 import { planDesktopTodoTarget } from './todo-add-operation.ts';
+import { isNeoHelper } from './session-policy.ts';
 import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import {
@@ -59,6 +60,8 @@ interface Dependencies {
   changed(): void;
   project<T extends NeoTodo>(todos: readonly T[]): Promise<T[]>;
 }
+const HELPER_NEEDS_CHECK =
+  'helper_needs_check: only Neo may finish a todo with no check. Pass it on with neo.helper.report, outcome needs_neo.';
 const kinds = new Map<string, Input['kind']>([
   ['neo.todo.edit', 'edit'],
   ['neo.todo.remove', 'remove'],
@@ -193,14 +196,23 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       'completion'
     )
     .pipe(
-      (plan: Plan, input: Input, completion: NeoTodoCheckResult | null) => {
-        if (input.kind !== 'done' || !plan.todo.check) return { value: plan };
+      (
+        plan: Plan,
+        input: Input,
+        completion: NeoTodoCheckResult | null,
+        caller: OperationCaller
+      ) => {
+        if (input.kind !== 'done') return { value: plan };
+        if (!plan.todo.check)
+          return isNeoHelper(caller)
+            ? { reason: { ok: false as const, reason: HELPER_NEEDS_CHECK } }
+            : { value: plan };
         const checked = requireNeoTodoMayFinish(plan, completion);
         if ('reason' in checked) return checked;
         const reason = checked.value.patch.blockedReason;
         return reason ? { reason: { ok: false as const, reason } } : { value: checked.value };
       },
-      ['outcome', 'input', 'completion'],
+      ['outcome', 'input', 'completion', 'caller'],
       'result:outcome'
     )
     .pipe(

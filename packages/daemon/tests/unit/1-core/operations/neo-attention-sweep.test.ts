@@ -346,7 +346,7 @@ describe('the Neo attention sweep', () => {
   });
 
   test.each([
-    ['still Neo’s after the card closes', 'failed', 'answer', [0, 1, 1, 2]],
+    ['still Neo’s after the card closes', 'failed', 'answer', [0, 1, 2, 3]],
     ['resumed by its worker', 'running', 'answer', [0, 0, 0, 0]],
     ['still covered by another open card', 'failed', 'covered', [0, 0, 0, 0]],
     ['under a card the human holds', 'failed', 'held', [0, 0, 0, 0]],
@@ -379,7 +379,7 @@ describe('the Neo attention sweep', () => {
     const at = async (hours: number) => {
       await sweep(T0 + hours * HOUR);
       await sweep(T0 + hours * HOUR);
-      told.push(wakes().length);
+      told.push(wakes().length + sweep.helped.length);
     };
     await at(5);
     if (close === 'covered')
