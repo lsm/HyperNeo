@@ -26,7 +26,10 @@ export type HeldNeoAttention = AttentionLine &
     preserveText?: boolean;
     handed?: number;
   };
-export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['ladder'] };
+export type ScannedNeoAttention = AttentionLine & {
+  ladder?: NeoAttentionKind['ladder'];
+  waitingSince?: number;
+};
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
 type Trigger = { busy: boolean; settled: boolean; p1?: boolean; helperOnly?: boolean };
@@ -66,6 +69,7 @@ type RoundPlan = {
   } | null;
   clone?: NeoCloneBatch & { uuid: string; store: HandedScan[] };
   nextBacklogAt?: number;
+  waiting: [string, number][];
 };
 
 const BUSY_GRACE = 30 * 60_000;
@@ -84,7 +88,7 @@ const attentionSubject = ({ subject }: Condition) =>
   JSON.stringify([subject.type === 'step' ? 'todo' : subject.type, subject.id]);
 const conditionKey = ({ kind, subject }: Condition) =>
   JSON.stringify([kind, subject.type, subject.id]);
-const episodeKey = (item: Condition) => JSON.stringify([conditionKey(item), item.since]);
+export const episodeKey = (item: Condition) => JSON.stringify([conditionKey(item), item.since]);
 const covered = (item: AttentionLine & { handed?: number }) =>
   !item.handed && coveredNeoAttention(item.kind, item.covered, item.cardWaitProgress);
 
@@ -225,7 +229,7 @@ function planRound(
     if (dueSince > now) return [];
     const times = previous?.since === item.since ? previous.times : 0;
     const line: RoundLine = { ...item, level: 3, timesBefore: times };
-    return [{ dueSince, line }];
+    return [{ dueSince, waitingSince: item.waitingSince ?? now, line }];
   });
 
   const mayStart = (readySince: number) =>
@@ -247,7 +251,7 @@ function planRound(
     : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
   const chores = [
     ...heldLines.map(({ row, line }) => ({ line, since: row.heldAt })),
-    ...due.map(({ line, dueSince }) => ({ line, since: dueSince })),
+    ...due.map(({ line, waitingSince }) => ({ line, since: waitingSince })),
   ].filter(({ line }) => isChore(line));
   const behind =
     !clone?.running &&
@@ -298,7 +302,11 @@ function planRound(
     )
     .map(({ since }) => since + BACKLOG_WAIT)
     .sort((a, b) => a - b)[0];
-  if (!shown.size && !handed.length) return { consume, told: [], message: null, nextBacklogAt };
+  const waiting = due
+    .filter(({ line }) => !shown.has(line) && !handed.includes(line))
+    .map(({ line, waitingSince }): [string, number] => [episodeKey(line), waitingSince]);
+  if (!shown.size && !handed.length)
+    return { consume, told: [], message: null, nextBacklogAt, waiting };
   const uuid = neoDerivedId(
     JSON.stringify([
       'neo-attention-round',
@@ -311,6 +319,7 @@ function planRound(
     consume,
     told: bumps,
     nextBacklogAt,
+    waiting,
     matters: mattersOf([...shown].filter((line) => !handed.includes(line))),
     ...(handed.length && {
       clone: {

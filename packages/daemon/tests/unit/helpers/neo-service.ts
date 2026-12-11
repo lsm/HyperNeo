@@ -37,6 +37,7 @@ export function createNeoStepSweep(
 ) {
   let now = 0;
   const helped: string[] = [];
+  const neo = { busy: false };
   const gateway = gatewayFor(db);
   const run = gateway.run.bind(gateway);
   const round = createNeoAttentionRound({
@@ -46,7 +47,7 @@ export function createNeoStepSweep(
     turns: neoTurnEffects(store, run, chat, deps.sessions),
     messages: async () => [],
     session: () => sessionId,
-    busy: () => false,
+    busy: () => neo.busy,
     held: () => [],
     runDbOp: run,
     now: () => now,
@@ -87,6 +88,6 @@ export function createNeoStepSweep(
       now = at;
       return sweep(at);
     },
-    { helped }
+    { helped, neo }
   );
 }

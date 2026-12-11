@@ -418,7 +418,7 @@ try {
 
   const corrected = 'corrected-step';
   openMatter('corrected-matter');
-  add(corrected, { instruction: null }, clock - 60_000, 'corrected-matter');
+  add(corrected, { instruction: null }, clock - HOUR, 'corrected-matter');
   db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
     'neo.turn_list', 'step', corrected, clock, 1, clock
   );

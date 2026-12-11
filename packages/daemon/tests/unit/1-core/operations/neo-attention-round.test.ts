@@ -136,6 +136,7 @@ describe('planNeoRound', () => {
       consume: [],
       told: [],
       message: null,
+      waiting: [],
     });
   });
 
@@ -430,7 +431,13 @@ describe('planNeoRound', () => {
     expect(planNeoRound([report('done')], [], [], busy, at - 1, nobody).clone).toBeUndefined();
     expect(planNeoRound([report('done')], [], [], busy, at, nobody).clone?.text).toContain('done');
     const stalled = stuck('Release', 'launch');
-    expect(planNeoRound([], [stalled], [], busy, at, nobody).clone?.store).toHaveLength(1);
+    const first = planNeoRound([], [stalled], [], busy, at, nobody);
+    expect(first.clone).toBeUndefined();
+    expect(first.nextBacklogAt).toBe(at + 5 * MINUTE);
+    const waited = { ...stalled, waitingSince: first.waiting[0][1] };
+    const later = planNeoRound([], [waited], [], busy, at + 5 * MINUTE, nobody);
+    expect(later.clone?.store).toHaveLength(1);
+    expect(later.waiting).toEqual([]);
   });
 
   test('the helper gets the five chores that are not on the matter Neo works on', () => {

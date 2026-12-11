@@ -234,7 +234,7 @@ describe('the Neo attention round and one-day card', () => {
     expect(lists()).toHaveLength(2);
   });
 
-  test('the one-day card waits until the step was raised twice', async () => {
+  test('the one-day card waits until Neo was woken twice for the step', async () => {
     add('todo-1');
     await sweep(T0 + DAY);
     await sweep(T0 + DAY + MINUTE);
@@ -260,6 +260,24 @@ describe('the Neo attention round and one-day card', () => {
     expect(lists()).toHaveLength(1);
     expect(sweep.helped).toHaveLength(1);
     expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(5);
+  });
+
+  test('a step that has been stuck for a day goes to Neo first when Neo is idle', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    expect(lists()).toHaveLength(1);
+    expect(sweep.helped).toEqual([]);
+  });
+
+  test('a step goes to the helper once it has waited five minutes for a busy Neo', async () => {
+    add('todo-1');
+    sweep.neo.busy = true;
+    await sweep(T0 + 10 * MINUTE);
+    await sweep(T0 + 14 * MINUTE);
+    expect(sweep.helped).toEqual([]);
+    await sweep(T0 + 15 * MINUTE);
+    expect(sweep.helped).toHaveLength(1);
+    expect(lists()).toEqual([]);
   });
 
   test('six steps at once go to the helper, and Neo is not woken', async () => {

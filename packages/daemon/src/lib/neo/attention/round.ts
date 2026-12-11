@@ -13,6 +13,7 @@ import type { NeoPack } from '../pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './decide.ts';
 import {
   type CloneState,
+  episodeKey,
   type HeldNeoAttention,
   type NeoCloneBatch,
   type NeoRoundTold,
@@ -88,7 +89,8 @@ function planSteps(
   { busy, legacyOnly, helperOnly }: Target,
   settled: boolean,
   now: number,
-  clone: Clone
+  clone: Clone,
+  waiting: ReadonlyMap<string, number>
 ) {
   const matters = new Map(steps.map(({ todo }) => [todo.id, todo.askId]));
   const scanned = [
@@ -102,7 +104,7 @@ function planSteps(
         covered: false,
       })
     ),
-  ];
+  ].map((item) => ({ ...item, waitingSince: waiting.get(episodeKey(item)) }));
   const told = [...history.map((item) => ({ ...item, ...episode(item) })), ...attentionHistory];
   const live = new Set([...entries.map(({ id }) => id), ...steps.map(({ todo }) => todo.id)]);
   const inactive = history
@@ -181,6 +183,7 @@ export function createNeoAttentionRound(deps: {
     const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
     return { facts, steps: await readNeoSteps(facts, deps, now) };
   };
+  let waiting = new Map<string, number>();
   const round = (superpipe({})('neo.attention.round') as PipelineAPI)
     .input(['settled', 'now', 'target', 'snapshot'])
     .pipe(
@@ -219,7 +222,7 @@ export function createNeoAttentionRound(deps: {
     )
     .pipe(
       (facts: Facts, target: Target, settled: boolean, now: number) =>
-        planSteps(facts, target, settled, now, deps.clone),
+        planSteps(facts, target, settled, now, deps.clone, waiting),
       ['facts', 'target', 'settled', 'now'],
       'plan'
     )
@@ -242,7 +245,10 @@ export function createNeoAttentionRound(deps: {
           if (!(await deps.turns.raise(entry, cardId))) deps.turns.escalate(entry, now);
         for (const entry of stuck.open) deps.turns.escalate(entry, now);
         if (!legacyOnly) wakeForBacklog(plan.nextBacklogAt);
-        if (!plan.message && !plan.clone && !plan.consume.length && !inactive.length) return;
+        if (!plan.message && !plan.clone && !plan.consume.length && !inactive.length) {
+          if (!legacyOnly) waiting = new Map(plan.waiting);
+          return;
+        }
         const busy = deps.busy(sessionId);
         if (!legacyOnly) deps.named(plan.matters ?? [], busy);
         const committed = await deps.runDbOp(neoAttentionCommitRound, {
@@ -252,6 +258,7 @@ export function createNeoAttentionRound(deps: {
           inactiveSteps: inactive,
           deliveryMode: busy ? 'defer' : 'immediate',
         });
+        if (!legacyOnly && committed.kind !== 'stale') waiting = new Map(plan.waiting);
         if (plan.clone && committed.kind !== 'stale') {
           const { text, content, matters, told } = plan.clone;
           await deps.clone.start({

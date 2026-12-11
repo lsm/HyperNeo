@@ -867,7 +867,7 @@ test('a question from a session with no open todo appears on Neo’s recurring t
     expect(request).toMatchObject({ title: 'Close the merged todo', state: 'todo' });
     expect(request.approvedAt).not.toBeNull();
     const before = wakes().length;
-    await sweep(now + 60_000);
+    await sweep(now + 30 * 60_000);
     expect(wakes()).toHaveLength(before + 1);
     expect(wakes().at(-1)).toContain('# Neo attention round');
     expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
