@@ -11,7 +11,7 @@ Claude Desktop's session record keeps old bridge ids after Remote Control discon
 ## The rule: each Open checks first
 
 - `neo.session.link`, question sources and publications carry the session reference and, when known, the last state and its detail. For Claude Desktop their link is always null.
-- Every tap on Open on a question or publication calls `neo.session.follow`, which runs the ensure below. It returns a URL only when a read made during this call says on.
+- Every tap on Open on a question or publication calls `neo.session.follow`, which runs the ensure below. It returns a URL only when a read made by that ensure says on. A call that joins an ensure already under way shares its result, so that read can be from before the call began.
 - In a browser, the tap opens a blank tab at once, with `opener` cleared, because the read is async and a tab needs the user's gesture. It then points that tab at the URL, or closes it when there is none. The native app waits for the result and hands over the URL.
 - A state on a card can be stale. The next tap checks again.
 - Posting or reading a link never turns Remote Control on. Only `neo.session.follow`, `work.remoteControl` and the retries below do.
@@ -23,7 +23,7 @@ Claude Desktop's session record keeps old bridge ids after Remote Control discon
 
 1. **Read** the Desktop records and the live Claude processes.
 2. **Running process.** If the session's own process records a link, return it (next section).
-3. **Opt-out.** `remoteControlUserEnabled === false` always returns `off`, with no request. HyperNeo's own helper sessions return `off` too. HyperNeo never turns Remote Control off, so there is no exception.
+3. **Opt-out.** For an open record with a CLI session, `remoteControlUserEnabled === false` returns `off`, with no request. An archived record, or one without a CLI session, is rejected first. HyperNeo's own helper sessions return `off` too. HyperNeo never turns Remote Control off.
 4. **Outside turn.** If a process outside Claude Desktop runs the session, stop as `busy`.
 5. **Slot.** `planDesktopSlot` decides whether Desktop has room. If not, `freeDesktopSlots` asks the helper to archive released workers that have been idle for a while and that no person has written to. Workers the person turned Remote Control on for are never archived for this. With no slot to free, stop as `busy`.
 6. **Wake.** If Desktop does not run the session, the helper forwards one no-op message (`CLAUDE_RC_ACTIVATE`) to start it.
