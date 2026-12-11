@@ -19,5 +19,5 @@ later sends nothing. Once the message is consumed it reads as got at its consume
 time, the same after another restart. The second reminder is due two hours after
 that time, not earlier.
 
-Inspect `coding-pr-reminder-build.json`. Nothing calls these functions in the
-daemon yet; the sweep, the card and the human's answer are not covered here.
+Inspect `coding-pr-reminder-build.json`. The sweep that calls these functions is
+covered by `coding-pr-adrift-sweep.md`; the card and the human's answer are not.

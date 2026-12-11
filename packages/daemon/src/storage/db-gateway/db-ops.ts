@@ -113,7 +113,10 @@ import {
   neoTodoSessionWrites,
 } from '../repositories/neo-todo-session-repository.ts';
 import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
-import { codingReminderStates } from '../../lib/neo/packs/coding/pr-reminder-worker.ts';
+import {
+  codingMarkAdrift,
+  codingReminderStates,
+} from '../../lib/neo/packs/coding/pr-reminder-worker.ts';
 import { neoTodoReads, neoTodoWrites } from '../repositories/neo-ask-todo-repository.ts';
 import {
   neoAnswerDeliveryReads,
@@ -391,6 +394,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTodoDesktopControlWrite,
     codingTodoPrReads,
     codingReminderStates,
+    codingMarkAdrift,
     neoMatterInputReads,
     neoMatterProposalReads,
     neoMatterProposalWrites,

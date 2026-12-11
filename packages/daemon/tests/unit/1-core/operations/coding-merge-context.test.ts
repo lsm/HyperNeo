@@ -96,6 +96,7 @@ function fixture(saved = true) {
         woken.push({ key, text });
         return true;
       },
+      neoSessionId: () => 'neo',
     },
   });
   const own = () => {
@@ -208,11 +209,12 @@ test('failing CI escalation carries the saved merge facts', async () => {
   }
 });
 
-test('unowned PR notifications give Neo the repository merge facts', async () => {
+test('adrift pull request reminders give Neo the repository merge facts', async () => {
   const f = fixture();
   try {
     await f.pack.sweep!(100);
-    const notice = f.woken.find((message) => message.text.includes('without a known worker'));
+    await f.pack.sweep!(100 + 46 * 60_000);
+    const notice = f.woken.find((message) => message.key === 'coding.pr_adrift');
     expect(notice?.text).toContain(facts);
   } finally {
     f.db.close();

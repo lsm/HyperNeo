@@ -12,6 +12,15 @@ import { type CodingAttend, codingPrHeadEvent } from './attention.ts';
 import { CodingPrLedgerRepository, type CodingPrState } from './pr-ledger.ts';
 import { CodingStageFactsRepository, codingCrossModelFindings } from './stage-facts.ts';
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
+import { codingPrKey } from './pr-key.ts';
+import {
+  CODING_PR_REMINDER_GAPS,
+  type CodingPrCaretaker,
+  planCodingPrCaretaker,
+  planCodingReminder,
+} from './pr-reminder.ts';
+import { codingMarkAdrift, codingReminderStates } from './pr-reminder-worker.ts';
+import { readCodingTodoClaims } from './unowned-claims-worker.ts';
 import {
   type CodingWaitLimits,
   codingPrWait,
@@ -35,6 +44,8 @@ export type CodingSweepRow = {
   readAt: number;
   nudges: number;
   owner: WorkRef | null;
+  caretaker: CodingPrCaretaker;
+  adriftSince: number | null;
   mergeBy?: 'owner' | 'daemon';
   findings?: string[];
   limits: CodingWaitLimits;
@@ -51,6 +62,7 @@ export type CodingSweepDeps = {
     findings?: readonly string[]
   ): Promise<boolean | 'gone'>;
   wake(key: string, text: string): Promise<boolean>;
+  neoSessionId?(): string | null;
 };
 
 export const STATE_TEXT: Partial<Record<CodingPrState, string>> = {
@@ -85,9 +97,19 @@ function admitCodingPrNudge(row: CodingSweepRow, now: number) {
     wait === 'review' ||
     wait === 'draft' ||
     now - row.readAt > CODING_PR_FRESH_MS ||
-    (!row.owner && wait !== 'crossReview')
+    ((!row.owner || row.caretaker.by === 'neo') && wait !== 'crossReview')
     ? { reason: null }
     : { value: { author: wait === 'author', limit: row.limits[wait] } };
+}
+
+export function planCodingPrAdrift(row: CodingSweepRow, now: number): number | null {
+  const wait = codingPrWait(row.state, row.mergeBy);
+  const past = !!wait && now - row.stateSince >= row.limits[wait];
+  if (now - row.readAt > CODING_PR_FRESH_MS) return row.adriftSince;
+  if (row.caretaker.by === 'todo') return null;
+  if (row.caretaker.by === 'worker')
+    return past && (wait === 'review' || wait === 'draft') ? (row.adriftSince ?? now) : null;
+  return row.adriftSince ?? (past && wait !== 'human' && wait !== 'crossReview' ? now : null);
 }
 
 function dueCodingPrNudge(
@@ -169,6 +191,46 @@ function codingPrEscalationText(row: CodingSweepRow, url: string): string {
   return `${pr} has been ${STATE_TEXT[row.state] ?? row.state} since ${since} ${head}, and its owner ${owned(row.owner!)} could not be reached or has made no progress. Reassign it to a free session.${row.state === 'approved_green' ? ' If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.' : ''}`;
 }
 
+function codingPrAdriftText(row: CodingSweepRow, url: string, told: number): string {
+  const since = new Date(row.adriftSince ?? row.stateSince).toISOString();
+  const who =
+    row.caretaker.by === 'worker'
+      ? `its owner ${owned(row.owner!)} is not moving it on`
+      : 'nobody is looking after it';
+  return `PR adrift: ${url} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} on head ${row.head.slice(0, 7)}, and ${who} (adrift since ${since}; reminder ${told + 1}). Give it to a worker with neo.coding.assign, add it to the step of the worker that has it with neo.todo.edit addUrls, or close it.`;
+}
+
+async function remindCodingPrAdrift(
+  repo: CodingPrSweepRepository,
+  deps: Pick<CodingSweepDeps, 'host' | 'neoSessionId'> & { attend: CodingAttend },
+  row: CodingSweepRow,
+  now: number
+): Promise<void> {
+  const adriftSince = planCodingPrAdrift(row, now);
+  if (adriftSince !== row.adriftSince) await repo.markAdriftLater(row, adriftSince);
+  const neoSessionId = deps.neoSessionId?.();
+  if (adriftSince === null || !neoSessionId || now - row.readAt > CODING_PR_FRESH_MS) return;
+  const episode = { ...row, adriftSince };
+  const subject = `${row.repo}#${row.number}@${adriftSince}`;
+  const states = await repo.reminderStatesLater({
+    kind: 'coding.pr_adrift',
+    subject,
+    neoSessionId,
+  });
+  const plan = planCodingReminder(states, CODING_PR_REMINDER_GAPS, now);
+  if (plan.send !== 'reminder') return;
+  const got = states.filter(({ state }) => state === 'got').length;
+  await deps
+    .attend({
+      kind: 'coding.pr_adrift',
+      subject: { type: 'pr', id: subject },
+      since: adriftSince,
+      identityText: plan.identityText,
+      facts: { text: codingPrAdriftText(episode, codingPrUrl(deps.host, row), got) },
+    })
+    .catch(() => false);
+}
+
 export class CodingPrSweepRepository {
   constructor(private readonly db: Database) {}
 
@@ -177,18 +239,31 @@ export class CodingPrSweepRepository {
   }
 
   rows(): CodingSweepRow[] {
+    const claims = readCodingTodoClaims(this.db);
     return (
       this.db
         .prepare(
           `SELECT repo, number, title, head, state, state_since AS stateSince, read_at AS readAt,
-                  nudges, owner FROM pack_coding_pr_ledger
-            WHERE (owner IS NOT NULL OR state = 'waiting_cross_review') AND closed_at IS NULL`
+                  nudges, owner, adrift_since AS adriftSince,
+                  EXISTS (SELECT 1 FROM work_sessions w WHERE w.archived = 1
+                    AND w.adapter = owner ->> '$.adapter' AND w.id = owner ->> '$.id'
+                    AND owner ->> '$.daemon' IS NULL) AS archived
+             FROM pack_coding_pr_ledger
+            WHERE (owner IS NOT NULL OR state = 'waiting_cross_review' OR author_is_bot = 0)
+              AND closed_at IS NULL`
         )
-        .all() as (Omit<CodingSweepRow, 'owner'> & { owner: string | null })[]
+        .all() as (Omit<CodingSweepRow, 'owner' | 'caretaker'> & {
+        owner: string | null;
+        archived: number;
+      })[]
     )
       .filter((row) => codingRepoWatched(this.db, row.repo))
-      .map((row) => ({
+      .map(({ archived, ...row }) => ({
         ...row,
+        caretaker: planCodingPrCaretaker({
+          todoClaim: claims.has(codingPrKey(codingPrUrl('github.com', row)) ?? ''),
+          owner: row.owner ? { archived: archived === 1 } : null,
+        }),
         mergeBy: new CodingPrLedgerRepository(this.db).policy(row.repo).mergeBy,
         limits: readCodingWaitLimits(this.db, row.repo),
         owner: row.owner ? (JSON.parse(row.owner) as WorkRef) : null,
@@ -235,6 +310,14 @@ export class CodingPrSweepRepository {
       receipts.recordSubmissionReceipt(key, key, {});
   }
 
+  reminderStatesLater(episode: { kind: string; subject: string; neoSessionId: string }) {
+    return gatewayFor(this.db).run(codingReminderStates, episode);
+  }
+
+  markAdriftLater({ repo, number }: CodingSweepRow, adriftSince: number | null) {
+    return gatewayFor(this.db).run(codingMarkAdrift, { repo, number, adriftSince });
+  }
+
   mark(row: CodingSweepRow, nudges: number, now: number): void {
     this.db
       .prepare(
@@ -250,13 +333,15 @@ export const codingPrUrl = (host: string, row: { repo: string; number: number })
 
 export async function sweepCodingPrs(
   repo: CodingPrSweepRepository,
-  deps: Pick<CodingSweepDeps, 'host' | 'tell'> & { attend: CodingAttend },
+  deps: Pick<CodingSweepDeps, 'host' | 'tell' | 'neoSessionId'> & { attend: CodingAttend },
   now: number
 ): Promise<void> {
   for (const row of await repo.rowsAsync()) {
+    await remindCodingPrAdrift(repo, deps, row, now);
     if (
       row.state === 'failing' &&
       row.owner &&
+      row.caretaker.by !== 'neo' &&
       row.findings?.length &&
       now - row.readAt <= CODING_PR_FRESH_MS
     ) {

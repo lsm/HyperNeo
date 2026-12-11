@@ -53,7 +53,6 @@ import {
 } from './pr-sweep.ts';
 import { WORK_MESSAGE_MAX } from '../../../drivers/work-operations.ts';
 import { type NeoWorkPrReader } from './work-prs.ts';
-import { wakeCodingUnownedPrs } from './pr-unowned.ts';
 import { recordCodingSmoke } from './delivery-facts.ts';
 import { readCodingDaemonMergeFacts, readCodingLocalMergeFacts } from './daemon-merge-facts.ts';
 import {
@@ -125,6 +124,7 @@ export function createCodingPack(deps: {
     },
     human: async (key, text) => (await deps.prSweepDeps.human?.(key, text)) ?? false,
     wake: async (key, text) => deps.prSweepDeps.wake(key, await notificationContext(text)),
+    neoSessionId: () => deps.prSweepDeps.neoSessionId?.() ?? null,
   };
   const attend: CodingAttend = async (event) =>
     deps.attend({
@@ -517,7 +517,6 @@ export function createCodingPack(deps: {
         deps.attend,
         now
       );
-      await wakeCodingUnownedPrs(deps.prEvents, attend, now);
       await sweepCodingPrs(deps.prSweep, { ...prSweepDeps, attend }, now);
       await workAccounts.captureMerged();
     },

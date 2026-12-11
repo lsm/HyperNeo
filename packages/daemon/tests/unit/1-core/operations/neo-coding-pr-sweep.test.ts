@@ -22,6 +22,8 @@ const owner = { adapter: 'claude-desktop', id: 'worker-1' };
 
 function setup() {
   const db = new Database(':memory:');
+  runMigrations(db, () => {});
+  createTables(db);
   createNeoPackPreferencesTable(db);
   createCodingPackTables(db);
   const insert = (number: number, state: string, ownerRef: unknown = owner) =>
@@ -96,8 +98,6 @@ describe('PR sweep ladder', () => {
 
   test('an escalation told before its ledger mark was written is not told again', async () => {
     const { insert, db } = setup();
-    runMigrations(db, () => {});
-    createTables(db);
     const notes = neoAttentionNotes(
       db,
       new NeoAskTodoRepository(db),
@@ -123,8 +123,6 @@ describe('PR sweep ladder', () => {
 
   test('an unreachable owner whose escalation mark was lost is not told again on later rungs', async () => {
     const { insert, db } = setup();
-    runMigrations(db, () => {});
-    createTables(db);
     const notes = neoAttentionNotes(
       db,
       new NeoAskTodoRepository(db),
@@ -609,5 +607,141 @@ describe('CodingPrLedgerRepository.recordStage', () => {
       db.prepare('SELECT state_since AS since FROM pack_coding_pr_ledger WHERE number = 12').get()
     ).toEqual({ since: 500 });
     db.close();
+  });
+});
+
+describe('one caretaker per pull request', () => {
+  function adrift() {
+    const f = setup();
+    const notes = neoAttentionNotes(
+      f.db,
+      new NeoAskTodoRepository(f.db),
+      () => {},
+      CODING_ATTENTION_KINDS
+    );
+    const tells: unknown[] = [];
+    const sweep = async (minutes: number) => {
+      f.db.prepare('UPDATE pack_coding_pr_ledger SET read_at = ?').run(minutes * MIN);
+      await sweepCodingPrs(
+        new CodingPrSweepRepository(f.db),
+        {
+          host: 'github.com',
+          tell: async (ref) => (tells.push(ref), true),
+          attend: async (event) => 'told' in (await notes.attend(event)),
+          neoSessionId: () => 'neo',
+        },
+        minutes * MIN
+      );
+    };
+    const reminders = () => notes.progress().filter((text) => text.includes('PR adrift'));
+    const since = () =>
+      (f.db.prepare('SELECT adrift_since AS at FROM pack_coding_pr_ledger').get() as { at: number })
+        .at;
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+    return { ...f, sweep, reminders, since, tells };
+  }
+
+  test('a conflict nobody owns is adrift past its limit, and Neo gets one reminder while it waits', async () => {
+    const f = adrift();
+    f.insert(7, 'dirty', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+    await f.sweep(19);
+    expect(f.reminders()).toEqual([]);
+    await f.sweep(20);
+    await f.sweep(30);
+    expect(f.reminders()).toEqual([expect.stringContaining('nobody is looking after it')]);
+    expect(f.reminders()[0]).toContain('reminder 1');
+    expect(f.since()).toBe(20 * MIN);
+    expect(f.tells).toEqual([]);
+  });
+
+  test('a new state or head does not end the episode while nobody has it', async () => {
+    const f = adrift();
+    f.insert(7, 'dirty', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+    await f.sweep(20);
+    f.db.prepare("UPDATE pack_coding_pr_ledger SET state = 'waiting_ci', head = 'n'").run();
+    await f.sweep(21);
+    expect(f.since()).toBe(20 * MIN);
+  });
+
+  test('an archived owner waiting for review is adrift, and its session is not told', async () => {
+    const f = adrift();
+    f.insert(7, 'waiting_review');
+    f.db
+      .prepare(
+        `INSERT INTO work_sessions (adapter, id, name, status, archived, updated_at)
+         VALUES ('claude-desktop', 'worker-1', 'w', 'idle', 1, 0)`
+      )
+      .run();
+    await f.sweep(120);
+    expect(f.reminders()).toEqual([expect.stringContaining('nobody is looking after it')]);
+    expect(f.tells).toEqual([]);
+  });
+
+  test('an open owner whose review wait passes its limit is adrift until the wait ends', async () => {
+    const f = adrift();
+    f.insert(7, 'waiting_review');
+    await f.sweep(119);
+    expect(f.since()).toBeNull();
+    await f.sweep(120);
+    expect(f.reminders()).toEqual([expect.stringContaining('is not moving it on')]);
+    f.db
+      .prepare("UPDATE pack_coding_pr_ledger SET state = 'waiting_ci', state_since = ?")
+      .run(121 * MIN);
+    await f.sweep(121);
+    expect(f.since()).toBeNull();
+  });
+
+  test('a pull request an open todo names is not adrift', async () => {
+    const f = adrift();
+    f.insert(7, 'dirty', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+    const store = new NeoAskTodoRepository(f.db);
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Work',
+      request: 'Work',
+      createdAt: 1,
+    });
+    store.addTodo(
+      'todo',
+      'ask',
+      {
+        title: 'Work',
+        doneWhen: 'Merged',
+        check: {
+          pack: 'coding',
+          kind: 'pr_merged',
+          params: { url: 'https://github.com/lsm/hyperneo/pull/7' },
+        },
+        instruction: 'Go',
+        named: null,
+      },
+      1
+    );
+    await f.sweep(60);
+    expect(f.since()).toBeNull();
+    expect(f.reminders()).toEqual([]);
+  });
+
+  test('a bot pull request or a stale read is never adrift', async () => {
+    const f = adrift();
+    f.insert(7, 'dirty', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 1').run();
+    await f.sweep(60);
+    f.insert(8, 'dirty', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0 WHERE number = 8').run();
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET read_at = 0').run();
+    await sweepCodingPrs(
+      new CodingPrSweepRepository(f.db),
+      { host: 'github.com', tell: async () => true, attend: f.attend, neoSessionId: () => 'neo' },
+      60 * MIN
+    );
+    expect(f.reminders()).toEqual([]);
+    expect(f.woken).toEqual([]);
   });
 });

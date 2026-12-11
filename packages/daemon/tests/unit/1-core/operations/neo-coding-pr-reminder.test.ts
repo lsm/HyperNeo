@@ -196,6 +196,17 @@ describe('coding pull request reminders through the Neo queue', () => {
     return messages.markDeliveryConsumedByUuids(sessionId, messageUuids);
   }
   const held = () => readHeldNeoNotes(db, neo).length;
+  const restart = () => {
+    const next = new DbGateway(':memory:', db);
+    bindGateway(db, next);
+    gateway = next;
+  };
+  async function retryHeldAcrossRestart(now: number) {
+    expect(await sweep(now)).toMatchObject({ send: 'reminder' });
+    restart();
+    expect(await sweep(now)).toEqual({ send: null });
+    expect(held()).toBe(1);
+  }
 
   it('counts the clock from when Neo took the reminder, not when a busy turn held it', async () => {
     await sweep(at(0));
@@ -218,10 +229,9 @@ describe('coding pull request reminders through the Neo queue', () => {
     const first = await round(at(0));
     await deliver();
     messages.markDeliveryFailedByUuid(neo, first ?? '');
+    restart();
     expect(await states()).toEqual([{ state: 'lost' }]);
-    expect(await sweep(at(1))).toEqual({ send: 'reminder', identityText: '1' });
-    expect(await sweep(at(1))).toEqual({ send: null });
-    expect(held()).toBe(1);
+    await retryHeldAcrossRestart(at(1));
     const second = await round(at(1));
     await deliver();
     messages.markDeliveryFailedByUuid(neo, second ?? '');
@@ -239,9 +249,9 @@ describe('coding pull request reminders through the Neo queue', () => {
     await deliver();
     const row = messages.findMessageIdByUuid(neo, uuid ?? '');
     expect(messages.deletePendingUserMessage(neo, row ?? '')).not.toBeNull();
+    restart();
     expect(await states()).toEqual([{ state: 'lost' }]);
-    expect(await sweep(at(1))).toEqual({ send: 'reminder', identityText: '1' });
-    expect(held()).toBe(1);
+    await retryHeldAcrossRestart(at(1));
   });
 
   it('sends again to a new Neo session and still counts a late delivery to the old one', async () => {
@@ -249,9 +259,9 @@ describe('coding pull request reminders through the Neo queue', () => {
     const old = await round(at(0), true);
     await deliver();
     neo = 'neo-2';
+    restart();
     expect(await states()).toEqual([{ state: 'lost' }]);
-    expect(await sweep(at(1))).toEqual({ send: 'reminder', identityText: '1' });
-    expect(held()).toBe(1);
+    await retryHeldAcrossRestart(at(1));
     const late = at(2);
     await take(old, 'neo-1');
     expect(await states()).toContainEqual({ state: 'got', at: late });
@@ -279,11 +289,6 @@ describe('coding pull request reminders through the Neo queue', () => {
   });
 
   it('repeated sweeps and restarts at each point add one reminder and keep the clock', async () => {
-    const restart = () => {
-      const next = new DbGateway(':memory:', db);
-      bindGateway(db, next);
-      gateway = next;
-    };
     await sweep(at(0));
     restart();
     await sweep(at(0));

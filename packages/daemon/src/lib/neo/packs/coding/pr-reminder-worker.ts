@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineDbOp } from '../../../../storage/db-gateway/db-op.ts';
 import { JobQueueRepository } from '../../../../storage/repositories/job-queue-repository.ts';
 import { SDKMessageRepository } from '../../../../storage/repositories/sdk-message-repository.ts';
@@ -44,4 +45,26 @@ export const codingReminderStates = defineDbOp({
   name: 'coding.reminder.states',
   mode: 'read',
   run: readCodingReminders,
+});
+
+type Adrift = { repo: string; number: number; adriftSince: number | null };
+
+const markAdrift = (superpipe({})('coding.pr.mark-adrift') as PipelineAPI)
+  .input(['db', 'input'])
+  .pipe(
+    (db: Database, { repo, number, adriftSince }: Adrift) => {
+      db.prepare(
+        'UPDATE pack_coding_pr_ledger SET adrift_since = ? WHERE repo = ? AND number = ?'
+      ).run(adriftSince, repo, number);
+      return true;
+    },
+    ['db', 'input'],
+    'done'
+  )
+  .end('done') as (db: Database, input: Adrift) => boolean;
+
+export const codingMarkAdrift = defineDbOp<Adrift, boolean>({
+  name: 'coding.pr.markAdrift',
+  mode: 'write',
+  run: (db, input) => markAdrift(db, input),
 });
