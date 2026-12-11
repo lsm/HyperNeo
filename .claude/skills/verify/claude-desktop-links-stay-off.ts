@@ -25,11 +25,9 @@ assert.notEqual(app.server.port, 8399);
 
 const publication: WorkRef = { adapter: 'claude-desktop', id: 'local_linked_publication' };
 const card: WorkRef = { adapter: 'claude-desktop', id: 'local_linked_card' };
-const controls = new Map<string, 'off' | 'on' | 'refused'>([publication, card].map((ref) => [ref.id, 'off']));
-const entered = new Map([publication, card].map((ref) => [ref.id, Promise.withResolvers<void>()]));
-const release = Promise.withResolvers<void>();
+const controls = new Map<string, 'off' | 'on'>([publication, card].map((ref) => [ref.id, 'off']));
 const requests: string[] = [];
-const bridge = 'https://claude.ai/code/session_SyntheticWarmup';
+const bridge = 'https://claude.ai/code/session_SyntheticOpen';
 const observed: Record<string, unknown> = {};
 try {
   await app.spaceRuntimeService.ready();
@@ -45,12 +43,6 @@ try {
         if (state === undefined) return operation.execute(args, caller);
         if (operation.name === 'work.remoteControl') {
           requests.push(ref.id);
-          entered.get(ref.id)!.resolve();
-          await release.promise;
-          if (ref.id === card.id) {
-            controls.set(ref.id, 'refused');
-            return { ok: true, value: { delivered: false, state: 'refused' } };
-          }
           controls.set(ref.id, 'on');
           return { ok: true, value: { delivered: true, state: 'on', url: bridge } };
         }
@@ -87,48 +79,43 @@ try {
     id: 'source-ask', sessionId, projectId: null, originMessageId: null,
     title: 'Worker question', request: 'Find the linked worker', createdAt: Date.now(),
   });
-  const deadline = AbortSignal.timeout(8_000);
-  const bounded = <T>(promise: Promise<T>) => Promise.race([
-    promise,
-    new Promise<never>((_, reject) => deadline.addEventListener('abort', () => reject(deadline.reason), { once: true })),
-  ]);
   const publish = () => invoke('neo.publication.publish', {
-    requestId: 'warmup', text: 'Follow the worker', session: `${publication.adapter}:${publication.id}`,
+    requestId: 'linked-worker', text: 'Follow the worker', session: `${publication.adapter}:${publication.id}`,
   });
-  const [published, asked] = await bounded(Promise.all([
+  const [published, asked] = await Promise.all([
     publish(),
     invoke('neo.question.ask', {
       askId: 'source-ask', kind: 'reply', text: 'What should the worker do?', sourceSession: card,
       retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
     }),
-  ]));
+  ]);
   assert(published.accepted && published.created, JSON.stringify(published));
   assert(asked.ok && asked.question.sourceSession.link === null, 'A question must carry the Desktop reference without a URL.');
-  await bounded(Promise.all([...entered.values()].map(({ promise }) => promise)));
-  assert.equal(controls.get(publication.id), 'off', 'Both writes completed while activation was held');
   assert.equal((await publish()).created, false);
-  release.resolve();
-  const link = await invoke('neo.session.link', { session: publication });
-  assert.equal(link.link, null);
-  assert.equal(link.remoteControl, 'on');
-  const refused = await invoke('neo.session.link', { session: card });
-  assert.equal(refused.remoteControl, 'refused');
-  assert.equal(refused.link, null);
-  assert.deepEqual([...requests].sort(), [publication.id, card.id].sort());
+  await Bun.sleep(2_000);
+  assert.deepEqual(requests, [], 'Posting a link must not ask for Remote Control.');
+  const links = await Promise.all(
+    [publication, card].map((session) => invoke('neo.session.link', { session }))
+  );
+  for (const link of links) {
+    assert.equal(link.link, null);
+    assert.equal(link.remoteControl, 'off');
+  }
+  assert.deepEqual(requests, [], 'Reading a link must not ask for Remote Control.');
   const followed = await invoke('neo.session.follow', { session: publication });
   assert.equal(followed.link, bridge);
   assert.equal(followed.remoteControl, 'on');
-  assert.equal(requests.length, 3);
+  assert.deepEqual(requests, [publication.id]);
+  assert.equal(controls.get(card.id), 'off', 'Opening one worker must leave the other off.');
   store.questionAnswers.bind(asked.question.id, 'synthetic-todo', {
     ...asked.question.sourceSession, remoteControl: true,
     link: 'https://claude.ai/code/session_RetainedStale',
   });
   const savedCard = await invoke('neo.question.get', { questionId: asked.question.id });
   assert.equal(savedCard.answerDelivery[0].sourceSession.link, null);
-  Object.assign(observed, { published, asked, link, refused, followed, savedCard });
-  console.log('Writes completed before activation: 2. Background requests: 2. URL-free link reads: 2. Fresh follow: 1. Stale answer route URL withheld: 1.');
+  Object.assign(observed, { published, asked, links, followed, savedCard });
+  console.log('Writes: 2. Requests after writes and reads: 0. Requests after one follow: 1. Stale answer route URL withheld: 1.');
 } finally {
-  release.resolve();
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ observed, requests }, null, 2));
 }

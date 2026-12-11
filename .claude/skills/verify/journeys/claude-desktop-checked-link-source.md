@@ -26,4 +26,4 @@ retry while a paired daemon's link hold is active.
 Keep `observed.json` and a zero wrapper exit code. This journey exercises the
 source reader and retry scheduler through the real daemon operation router with
 a synthetic peer. For the existing publication and card paths, also run
-[the warmup journey](claude-desktop-link-warmup.md).
+[the links stay off journey](claude-desktop-links-stay-off.md).

@@ -288,7 +288,6 @@ export class NeoService {
   private workingKey = '';
   readonly notifyPublicationsChanged: (conversationId: string) => void;
   readonly notifySessionLinkChanged: (ref: WorkRef, state?: RemoteControlState) => void;
-  private readonly warmingSessionLinks = new Set<string>();
   private readonly sessionLinkRetry = new SessionLinkRetry(
     (ref) => this.hasLinkedClaudeSession(ref),
     async (ref) => {
@@ -819,12 +818,9 @@ export class NeoService {
     speaker: Parameters<NeoPublicationRepository['append']>[1],
     cardQuestionId?: string
   ) {
-    const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, {
+    return this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, {
       cardQuestionId,
     });
-    if (saved.accepted && (saved.created || saved.versionCreated))
-      this.warmLinkedSession(saved.publication.session);
-    return saved;
   }
 
   private appendPublication(input: NeoPublicationInput) {
@@ -1067,7 +1063,7 @@ export class NeoService {
     return (await this.resolveSessionSource(ref)).source;
   }
 
-  private async renewAttachedClaudeLinkHolds(only?: WorkRef) {
+  private async renewAttachedClaudeLinkHolds() {
     if (!remoteDaemons.list().length) return;
     const rows = await this.db.gateway.call(
       workStartedSessionReads,
@@ -1079,7 +1075,6 @@ export class NeoService {
       const ref = row.ref ?? sessionWorkerRef(row.publication, false);
       if (ref.adapter !== 'claude-desktop' || !ref.daemon || !remoteDaemons.has(ref.daemon))
         continue;
-      if (only && (only.daemon !== ref.daemon || only.id !== ref.id)) continue;
       const key = JSON.stringify([ref.daemon, ref.id]);
       if (row.until > (holds.get(key)?.until ?? 0))
         holds.set(key, { daemon: ref.daemon, id: ref.id, until: row.until });
@@ -1099,31 +1094,6 @@ export class NeoService {
           .catch((error) => this.log.warn('Could not renew an attached Desktop link hold', error))
       )
     );
-  }
-
-  warmLinkedSession(session: string | WorkRef | undefined) {
-    if (!session || (typeof session !== 'string' && session.adapter !== 'claude-desktop')) return;
-    const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
-    if (ref.adapter === 'claude-desktop' && ref.daemon)
-      void this.renewAttachedClaudeLinkHolds(ref).catch((error) =>
-        this.log.warn('Could not read attached Desktop links', error)
-      );
-    void this.resolveSessionSource(session)
-      .then(async ({ source }) => {
-        if (this.disposed || source?.adapter !== 'claude-desktop' || source.remoteControl === 'on')
-          return;
-        const { adapter, id, daemon } = source;
-        const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
-        const key = JSON.stringify(ref);
-        if (this.warmingSessionLinks.has(key)) return;
-        this.warmingSessionLinks.add(key);
-        try {
-          await this.resolveSessionSource(ref, true, this.defaultSessionId() ?? undefined);
-        } finally {
-          this.warmingSessionLinks.delete(key);
-        }
-      })
-      .catch((error) => this.log.warn('Could not warm a linked Desktop session', error));
   }
 
   presentPublications(items: NeoPublication[]) {
@@ -1150,7 +1120,6 @@ export class NeoService {
       stored,
       cause,
       answerInApp,
-      (source) => this.warmLinkedSession(source),
       turnStage,
       snapshot
     )(ref, report);
