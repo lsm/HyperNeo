@@ -322,16 +322,33 @@ describe('cleanup of a worker folder HyperNeo made', () => {
     };
   }
 
+  async function watchLists<T>(run: () => Promise<T>, listed: (path: unknown) => void): Promise<T> {
+    const list = fs.promises.readdir;
+    const spy = spyOn(fs.promises, 'readdir').mockImplementation((async (
+      ...input: Parameters<typeof list>
+    ) => {
+      const entries = await list(...input);
+      listed(input[0]);
+      return entries;
+    }) as typeof list);
+    syncBuiltinESMExports();
+    try {
+      return await run();
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+  }
+
   test('a folder with build output is kept before its directories and history are read', async () => {
     const { folder, clean, calls, wrapGit } = setup();
     mkdirSync(join(folder, 'dist'));
     writeFileSync(join(folder, 'dist', 'out.js'), 'built');
     wrapGit();
-    expect(await clean()).toEqual({
-      directory: folder,
-      removed: false,
-      reason: WORKTREE_UNSAVED[0],
-    });
+    const listed: unknown[] = [];
+    const result = await watchLists(clean, (path) => listed.push(path));
+    expect(result).toEqual({ directory: folder, removed: false, reason: WORKTREE_UNSAVED[0] });
+    expect(listed).not.toContain(folder);
     const commands = readFileSync(calls, 'utf8');
     expect(commands).toContain('status');
     expect(commands).not.toContain('ls-files -v');
@@ -339,26 +356,11 @@ describe('cleanup of a worker folder HyperNeo made', () => {
 
   test('a file written while the folder is walked one last time keeps the folder', async () => {
     const { folder, clean } = setup();
-    const list = fs.promises.readdir;
     let walks = 0;
-    const walk = spyOn(fs.promises, 'readdir').mockImplementation((async (
-      ...input: Parameters<typeof list>
-    ) => {
-      const entries = await list(...input);
-      if (input[0] === folder && ++walks === 2) writeFileSync(join(folder, 'notes.txt'), 'unsaved');
-      return entries;
-    }) as typeof list);
-    syncBuiltinESMExports();
-    try {
-      expect(await clean()).toEqual({
-        directory: folder,
-        removed: false,
-        reason: WORKTREE_UNSAVED[0],
-      });
-    } finally {
-      walk.mockRestore();
-      syncBuiltinESMExports();
-    }
+    const result = await watchLists(clean, (path) => {
+      if (path === folder && ++walks === 2) writeFileSync(join(folder, 'notes.txt'), 'unsaved');
+    });
+    expect(result).toEqual({ directory: folder, removed: false, reason: WORKTREE_UNSAVED[0] });
     expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved');
   });
 

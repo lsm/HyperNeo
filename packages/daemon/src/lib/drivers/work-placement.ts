@@ -474,7 +474,7 @@ async function readExclusiveCleanup(
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.revparse(['HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
-  const readHistory = () => readExpandedWorktreeHistory(git, canonical, own, head, true, desktop);
+  const readHistory = () => readExpandedWorktreeHistory(git, own, head, true, desktop);
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
   if (!(await readGeneratedPaths(git, canonical, status, true)) || !(await hasOnlyFiles()))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };

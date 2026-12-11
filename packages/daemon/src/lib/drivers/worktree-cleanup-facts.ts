@@ -183,7 +183,6 @@ export async function hasOnlyWorktreeFiles(
 
 export async function readExpandedWorktreeHistory(
   git: SimpleGit,
-  directory: string,
   own: string,
   head: string,
   includeRefs = false,
@@ -302,7 +301,7 @@ export async function canRemoveExpandedWorktree(
   head: string
 ) {
   if (!(await hasOnlyWorktreeFiles(directory))) return false;
-  const history = await readExpandedWorktreeHistory(git, directory, own, head);
+  const history = await readExpandedWorktreeHistory(git, own, head);
   return (
     history !== null &&
     !(
