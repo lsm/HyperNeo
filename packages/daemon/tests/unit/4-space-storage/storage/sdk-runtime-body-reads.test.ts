@@ -6,7 +6,7 @@ import {
   readHyperneoLastResult,
   readHyperneoInputs,
   readHyperneoExchange,
-} from '../../../../src/lib/drivers/hyperneo-adapter';
+} from '../../../../src/storage/repositories/hyperneo-work-detail-read';
 import { verifyPromptContent } from '../../../../src/lib/agent/message-delivery-outbox';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { ensureTaskMessageRows } from '../../../../src/storage/schema/task-message-rows';

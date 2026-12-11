@@ -8,7 +8,6 @@ import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { WorktreeManager } from '../worktree-manager.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
 import { getWorktreeBaseDir } from '../worktree-path-utils.ts';
-import { sdkMessageBodyAt } from '../../storage/repositories/sdk-message-body-read.ts';
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { basename, join, resolve, sep } from 'node:path';
@@ -46,7 +45,6 @@ import type {
   WorkDelivery,
   WorkTurnFact,
   WorkDetail,
-  WorkInput,
   WorkRef,
   WorkSessionFact,
   WorkStarted,
@@ -55,28 +53,15 @@ import type {
   WorkWithdrawal,
 } from './types.ts';
 import { readHyperneoTodoEvidence } from './hyperneo-todo-evidence.ts';
-import {
-  boundExchange,
-  exchangeEntry,
-  INPUTS_AFTER,
-  RECENT_INPUTS,
-  recentWorkInputs,
-  withExchange,
-  workEntryTime,
-  workInput,
-} from './work-messages.ts';
+import { withExchange } from './work-messages.ts';
 import { reject } from './work-operations.ts';
-import { SDKMessageRepository } from '../../storage/repositories/sdk-message-repository.ts';
+import { hyperneoWorkDetailRead } from '../../storage/repositories/hyperneo-work-detail-read.ts';
 import { readWorkerLastTurn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import { ExclusiveWorkspaceError } from './exclusive-worker-workspace.ts';
 
 const SESSIONS_PER_PLACE = 20;
 const REPLY_LIMIT = 4_000;
-const LANDED_INPUT = `message_type = 'user' AND parent_tool_use_id IS NULL
-  AND COALESCE(send_status, 'consumed') = 'consumed'
-  AND COALESCE(input_kind, '') <> 'system'
-  AND COALESCE(first_block_type, 'text') = 'text'`;
 
 export async function compactHyperneoWorker(
   session: Pick<AgentSession, 'getProcessingState' | 'messageQueue' | 'ensureQueryStarted'>,
@@ -186,12 +171,6 @@ export interface HyperneoAdapterDeps {
   folderExists: (folder: string) => boolean;
   makeFolder: (folder: string) => void;
   homeDir: string;
-}
-
-export interface HyperneoLastResult {
-  reply: string | null;
-  failed: number | null;
-  at: string | null;
 }
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -424,92 +403,6 @@ export function hyperneoSessionBusy(row: HyperneoSessionRow): boolean {
   return status === 'running' || status === 'queued';
 }
 
-export function readHyperneoLastResult(db: BunDatabase, id: string): HyperneoLastResult | null {
-  const row = db
-    .prepare(
-      `SELECT json_extract(${sdkMessageBodyAt('sdk_messages.rowid')}, '$.result') AS reply, json_extract(${sdkMessageBodyAt('sdk_messages.rowid')}, '$.is_error') AS failed,
-              timestamp AS at
-         FROM sdk_messages WHERE session_id = ? AND message_type = 'result' AND parent_tool_use_id IS NULL
-          AND COALESCE(internal_compaction_turn, 0) = 0
-        ORDER BY timestamp DESC LIMIT 1`
-    )
-    .get(id) as HyperneoLastResult | null | undefined;
-  return row ?? null;
-}
-
-export function hyperneoInputText(message: string): string {
-  const content = (JSON.parse(message) as { message?: { content?: unknown } }).message?.content;
-  if (typeof content === 'string') return content;
-  return Array.isArray(content)
-    ? content
-        .flatMap((block: { type?: string; text?: string }) =>
-          block.type === 'text' && block.text ? [block.text] : []
-        )
-        .join(' ')
-    : '';
-}
-
-export function readHyperneoInputs(db: BunDatabase, id: string, since?: number): WorkInput[] {
-  const rows = (
-    since === undefined
-      ? db
-          .prepare(
-            `SELECT sdk_uuid AS inputId, timestamp, ${sdkMessageBodyAt('sdk_messages.rowid')} AS message FROM sdk_messages
-              WHERE session_id = ? AND ${LANDED_INPUT} ORDER BY timestamp DESC LIMIT ${RECENT_INPUTS}`
-          )
-          .all(id)
-          .reverse()
-      : db
-          .prepare(
-            `SELECT sdk_uuid AS inputId, timestamp, ${sdkMessageBodyAt('sdk_messages.rowid')} AS message FROM sdk_messages
-              WHERE session_id = ? AND timestamp > ? AND ${LANDED_INPUT}
-              ORDER BY timestamp ASC LIMIT ${INPUTS_AFTER}`
-          )
-          .all(id, new Date(since).toISOString())
-  ) as { inputId: string; timestamp: string; message: string }[];
-  const inputs = rows.flatMap((row) => {
-    const input = workInput(
-      workEntryTime(row.timestamp),
-      hyperneoInputText(row.message),
-      JSON.parse(row.message).inputKind === 'human',
-      row.inputId
-    );
-    return input ? [input] : [];
-  });
-  return recentWorkInputs(inputs, since);
-}
-
-type HyperneoExchangeRow = { timestamp: string; message: string; message_type: string };
-
-function projectHyperneoExchange(rows: HyperneoExchangeRow[], since: number) {
-  const entries = rows.flatMap((row) => {
-    const user = row.message_type === 'user';
-    const raw = user
-      ? hyperneoInputText(row.message)
-      : (JSON.parse(row.message).result as string | undefined);
-    const text = raw?.trim() || (user ? '[Non-text input]' : '[No written result]');
-    const entry = exchangeEntry(workEntryTime(row.timestamp), user ? 'user' : 'agent', text, since);
-    return entry ? [entry] : [];
-  });
-  return boundExchange(entries, rows.length > 40);
-}
-
-export function readHyperneoExchange(db: BunDatabase, id: string, since: number) {
-  const rows = db
-    .prepare(
-      `SELECT timestamp, ${sdkMessageBodyAt('sdk_messages.rowid')} AS message, message_type FROM sdk_messages
-      WHERE session_id = ? AND timestamp > ? AND parent_tool_use_id IS NULL
-        AND COALESCE(internal_compaction_turn, 0) = 0
-        AND (message_type = 'result' OR (message_type = 'user'
-          AND COALESCE(send_status, 'consumed') = 'consumed'
-          AND COALESCE(first_block_type, 'text') <> 'tool_result'))
-      ORDER BY timestamp DESC, rowid DESC LIMIT 41`
-    )
-    .all(id, new Date(since).toISOString())
-    .reverse() as HyperneoExchangeRow[];
-  return projectHyperneoExchange(rows, since);
-}
-
 export function requireHyperneoSession(
   ref: WorkRef,
   deps: HyperneoAdapterDeps
@@ -545,9 +438,10 @@ export async function describeHyperneoWork(
   const provider = deps.sessions.provider?.(row.id);
   const effort = deps.sessions.effort?.(row.id);
   const turnEnds = since === undefined ? [] : await deps.readTurnEnds(row.id, since);
+  const read = await gatewayFor(deps.db()).run(hyperneoWorkDetailRead, { id: row.id, since });
   const last = row.queryFailureId
     ? { reply: row.queryFailureError, failed: 1, at: row.lastActiveAt }
-    : readHyperneoLastResult(deps.db(), row.id);
+    : read.last;
   return {
     ok: true,
     value: {
@@ -560,18 +454,13 @@ export async function describeHyperneoWork(
       ...(last?.reply
         ? { lastReply: last.reply.slice(0, REPLY_LIMIT), lastReplyAt: timestamp(last.at) }
         : {}),
-      recentInputs: readHyperneoInputs(deps.db(), row.id, since),
+      recentInputs: read.recentInputs,
       ...(since !== undefined
-        ? {
-            humanInputSince:
-              (new SDKMessageRepository(deps.db()).lastHumanPromptAt(row.id) ?? -Infinity) >= since,
-          }
+        ? { humanInputSince: (read.lastHumanPromptAt ?? -Infinity) >= since }
         : {}),
       ...(row.branch ? { branches: [row.branch] } : {}),
       ...workExecutionLocation(row.directory ?? undefined, deps.machine),
-      ...withExchange(
-        since === undefined ? undefined : readHyperneoExchange(deps.db(), row.id, since)
-      ),
+      ...withExchange(read.exchange),
     },
   };
 }

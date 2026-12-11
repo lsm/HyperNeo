@@ -148,9 +148,6 @@
   "packages/daemon/src/lib/drivers/find-executable.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/drivers/hyperneo-adapter.ts": {
-    "db": 8
-  },
   "packages/daemon/src/lib/drivers/hyperneo-todo-evidence.ts": {
     "db": 8
   },

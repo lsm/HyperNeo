@@ -1,13 +1,10 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { WorkChatMatch } from '../../../daemon/src/storage/work-chat-search.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  hyperneoWorkStatus,
-  readHyperneoInputs,
-  readHyperneoExchange,
-  readHyperneoLastResult,
-} from '../../../daemon/src/lib/drivers/hyperneo-adapter.ts';
+import { hyperneoWorkStatus } from '../../../daemon/src/lib/drivers/hyperneo-adapter.ts';
+import { hyperneoWorkDetailRead } from '../../../daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
 import { withExchange, workEntryTime } from '../../../daemon/src/lib/drivers/work-messages.ts';
 import { readSpaceInputEvidence } from '../../../daemon/src/lib/drivers/space-input-evidence.ts';
 import { withChatEvidence } from '../../../daemon/src/lib/drivers/places.ts';
@@ -656,7 +653,10 @@ export function createSpaceAdapter(deps: SpaceAdapterDeps): WorkAdapter {
       const sessionId = agent
         ? readSpaceAgents(deps.db(), true, ref.id.slice(AGENT_REF.length))[0]?.sessionId
         : readActiveNode(deps.db(), ref.id)?.agentSessionId;
-      const last = agent && sessionId ? readHyperneoLastResult(deps.db(), sessionId) : null;
+      const read = sessionId
+        ? await gatewayFor(deps.db()).run(hyperneoWorkDetailRead, { id: sessionId, since })
+        : null;
+      const last = agent ? read?.last : null;
       const turnEnds =
         sessionId && since !== undefined ? await deps.readTurnEnds(sessionId, since) : [];
       return {
@@ -670,12 +670,10 @@ export function createSpaceAdapter(deps: SpaceAdapterDeps): WorkAdapter {
           status: result.value.status === 'done' && last?.failed ? 'failed' : result.value.status,
           ...withExchange(
             agent && since !== undefined
-              ? sessionId
-                ? readHyperneoExchange(deps.db(), sessionId, since)
-                : { entries: [], cut: false }
+              ? (read?.exchange ?? { entries: [], cut: false })
               : undefined
           ),
-          recentInputs: sessionId ? readHyperneoInputs(deps.db(), sessionId, since) : [],
+          recentInputs: read?.recentInputs ?? [],
         },
       };
     },

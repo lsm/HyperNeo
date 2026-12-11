@@ -3,7 +3,7 @@ import {
   readHyperneoExchange,
   readHyperneoInputs,
   readHyperneoLastResult,
-} from '../../../../src/lib/drivers/hyperneo-adapter';
+} from '../../../../src/storage/repositories/hyperneo-work-detail-read';
 import { readSpaceStartReceipt } from '../../../../../space/src/drivers/space-adapter';
 import { readSessionInputEvidence } from '../../../../src/lib/drivers/space-input-evidence';
 import { createTables, runMigrations } from '../../../../src/storage/schema';

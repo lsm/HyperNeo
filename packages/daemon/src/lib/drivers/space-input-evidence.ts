@@ -10,7 +10,7 @@ import { sdkMessageBodyAt } from '../../storage/repositories/sdk-message-body-re
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import type { WorkDelivery, WorkDetail, WorkRef } from './types.ts';
-import { hyperneoInputText } from './hyperneo-adapter.ts';
+import { hyperneoInputText } from '../../storage/repositories/hyperneo-work-detail-read.ts';
 import { exchangeEntry, workEntryTime } from './work-messages.ts';
 
 type Receipt = NonNullable<WorkDelivery['receipt']>;
