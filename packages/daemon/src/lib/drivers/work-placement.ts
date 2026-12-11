@@ -13,6 +13,7 @@ import {
   canRemoveExpandedWorktree,
   fetchVerificationTips,
   headMatchesLandedSquash,
+  hasOnlyWorktreeFiles,
   readExpandedWorktreeHistory,
   readGeneratedPaths,
   readWorkerBranchHistory,
@@ -474,7 +475,8 @@ async function readExclusiveCleanup(
   const head = (await git.revparse(['HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
   const readHistory = () => readExpandedWorktreeHistory(git, canonical, own, head, true, desktop);
-  if (!(await readGeneratedPaths(git, canonical, status, true)))
+  const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
+  if (!(await readGeneratedPaths(git, canonical, status, true)) || !(await hasOnlyFiles()))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const history = await readHistory();
   if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
@@ -514,6 +516,15 @@ async function readExclusiveCleanup(
       remove: async () => {
         if (desktop && !(await headIsPushed(canonical, head)))
           return kept(directory, WORKTREE_UNSAVED[1]);
+        if (await inUse()) return kept(directory, WORKTREE_IN_USE);
+        const protectedReason = await protection(directory, project);
+        if (typeof protectedReason === 'string') return kept(directory, protectedReason);
+        if (
+          !(await hasOnlyFiles()) ||
+          (await git.revparse(['HEAD'])).trim() !== head ||
+          !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
+        )
+          return kept(directory, WORKTREE_UNSAVED[0]);
         const currentHistory = await readHistory();
         if (
           !currentHistory ||
@@ -521,14 +532,6 @@ async function readExclusiveCleanup(
           (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
         )
           return kept(directory, WORKTREE_UNSAVED[1]);
-        if (await inUse()) return kept(directory, WORKTREE_IN_USE);
-        const protectedReason = await protection(directory, project);
-        if (typeof protectedReason === 'string') return kept(directory, protectedReason);
-        if (
-          (await git.revparse(['HEAD'])).trim() !== head ||
-          !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
-        )
-          return kept(directory, WORKTREE_UNSAVED[0]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         if (desktop && (await locked())) return kept(directory, lockedReason);
         const repoGit = simpleGit(common);

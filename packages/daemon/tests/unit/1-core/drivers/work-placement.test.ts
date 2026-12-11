@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import {
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import fs, {
   existsSync,
   lstatSync,
   mkdirSync,
@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
@@ -279,11 +280,13 @@ describe('legacy worktree archive preserves worker files', () => {
 
 describe('cleanup of a worker folder HyperNeo made', () => {
   const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  const priorPath = process.env.PATH;
   afterEach(() => {
     process.env.HYPERNEO_DATA_DIR = priorDataDir;
+    process.env.PATH = priorPath;
   });
 
-  function setup() {
+  function setup(protection: () => string | undefined = () => undefined) {
     const run = realpathSync(mkdtempSync(join(tmpdir(), 'worker-exclusive-')));
     runs.push(run);
     process.env.HYPERNEO_DATA_DIR = join(run, 'data');
@@ -296,58 +299,56 @@ describe('cleanup of a worker folder HyperNeo made', () => {
     const { dev, ino } = lstatSync(folder, { bigint: true });
     const clean = () =>
       cleanupOwnedWorktree(folder, [root], {
-        protection: async () => undefined,
+        protection: async () => protection(),
         exclusive: { folder, identity: `${dev}:${ino}` },
       });
-    return { run, folder, clean };
+    const calls = join(run, 'git-calls');
+    const wrapGit = (script = '') => {
+      const bin = join(run, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'git'),
+        `#!/bin/sh\nPATH='${priorPath}'\necho "$*" >> '${calls}'\n${script}\nexec git "$@"\n`,
+        { mode: 0o755 }
+      );
+      process.env.PATH = `${bin}:${priorPath}`;
+    };
+    return {
+      folder,
+      clean,
+      calls,
+      wrapGit,
+      admin: join(parent.git('rev-parse', '--absolute-git-dir'), 'worktrees/worker'),
+    };
   }
 
   test('a folder with build output is kept before its directories and history are read', async () => {
-    const { run, folder, clean } = setup();
+    const { folder, clean, calls, wrapGit } = setup();
     mkdirSync(join(folder, 'dist'));
     writeFileSync(join(folder, 'dist', 'out.js'), 'built');
-    const calls = join(run, 'git-calls');
-    const bin = join(run, 'bin');
-    const priorPath = process.env.PATH;
-    mkdirSync(bin);
-    writeFileSync(
-      join(bin, 'git'),
-      `#!/bin/sh\necho "$*" >> '${calls}'\nPATH='${priorPath}' exec git "$@"\n`,
-      { mode: 0o755 }
-    );
-    process.env.PATH = `${bin}:${priorPath}`;
-    try {
-      expect(await clean()).toEqual({
-        directory: folder,
-        removed: false,
-        reason: WORKTREE_UNSAVED[0],
-      });
-    } finally {
-      process.env.PATH = priorPath;
-    }
+    wrapGit();
+    expect(await clean()).toEqual({
+      directory: folder,
+      removed: false,
+      reason: WORKTREE_UNSAVED[0],
+    });
     const commands = readFileSync(calls, 'utf8');
     expect(commands).toContain('status');
     expect(commands).not.toContain('ls-files -v');
   });
 
-  test('a file written while the folder is checked one last time keeps the folder', async () => {
-    const { run, folder, clean } = setup();
-    const walks = join(run, 'walks');
-    const bin = join(run, 'bin');
-    const priorPath = process.env.PATH;
-    mkdirSync(bin);
-    writeFileSync(
-      join(bin, 'git'),
-      `#!/bin/sh
-case "$*" in *"ls-files -v"*)
-  echo walk >> '${walks}'
-  if [ "$(grep -c walk '${walks}')" = 2 ]; then echo unsaved > '${folder}/notes.txt'; fi;;
-esac
-PATH='${priorPath}' exec git "$@"
-`,
-      { mode: 0o755 }
-    );
-    process.env.PATH = `${bin}:${priorPath}`;
+  test('a file written while the folder is walked one last time keeps the folder', async () => {
+    const { folder, clean } = setup();
+    const list = fs.promises.readdir;
+    let walks = 0;
+    const walk = spyOn(fs.promises, 'readdir').mockImplementation((async (
+      ...input: Parameters<typeof list>
+    ) => {
+      const entries = await list(...input);
+      if (input[0] === folder && ++walks === 2) writeFileSync(join(folder, 'notes.txt'), 'unsaved');
+      return entries;
+    }) as typeof list);
+    syncBuiltinESMExports();
     try {
       expect(await clean()).toEqual({
         directory: folder,
@@ -355,9 +356,42 @@ PATH='${priorPath}' exec git "$@"
         reason: WORKTREE_UNSAVED[0],
       });
     } finally {
-      process.env.PATH = priorPath;
+      walk.mockRestore();
+      syncBuiltinESMExports();
     }
-    expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved\n');
+    expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved');
+  });
+
+  test('a commit made and undone during the last checks keeps the folder', async () => {
+    const { folder, clean, calls, wrapGit } = setup();
+    wrapGit(`case "$*" in *"status --porcelain"*)
+  if [ "$(grep -c 'status --porcelain' '${calls}')" = 2 ]; then
+    cd '${folder}'
+    late=$(git -c user.name=T -c user.email=t@example.com commit-tree 'HEAD^{tree}' -p HEAD -m late)
+    git -c user.name=T -c user.email=t@example.com update-ref HEAD "$late"
+    git -c user.name=T -c user.email=t@example.com update-ref HEAD "$late~1"
+  fi;;
+esac`);
+    expect(await clean()).toEqual({
+      directory: folder,
+      removed: false,
+      reason: WORKTREE_UNSAVED[1],
+    });
+    expect(existsSync(folder)).toBe(true);
+  });
+
+  test('a folder another session takes during the last checks is busy, not unsaved', async () => {
+    let asked = 0;
+    const { folder, clean, admin, wrapGit } = setup(() =>
+      ++asked === 2 ? WORKTREE_REFERENCED : undefined
+    );
+    wrapGit(`case "$*" in *update-ref*) touch '${join(admin, 'index.lock')}';; esac`);
+    expect(await clean()).toEqual({
+      directory: folder,
+      removed: false,
+      reason: WORKTREE_REFERENCED,
+    });
+    expect(existsSync(join(admin, 'index.lock'))).toBe(true);
   });
 
   test('a clean folder is removed, and one with an empty leftover directory is kept', async () => {
