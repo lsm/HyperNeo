@@ -852,7 +852,7 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(existsSync(folder)).toBe(true);
   });
 
-  test('asks the app to archive a record whose archived flag the app never stamped', async () => {
+  test('does not ask the app again to archive a session archived without a timestamp', async () => {
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
     writeFileSync(
       path,
@@ -861,9 +861,8 @@ describe('claude-desktop adapter against the app session records', () => {
     const driver = adapter([]);
     expect(
       await driver.archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
-    ).toMatchObject({ ok: true, value: { archived: true } });
-    expect(appArchives).toEqual(['local_a1']);
-    expect(JSON.parse(readFileSync(path, 'utf8')).archiveSetAtMs).toBe(1);
+    ).toMatchObject({ ok: true, value: { archived: false } });
+    expect(appArchives).toEqual([]);
   });
 
   test('refuses to archive without the app helper instead of editing the record', async () => {

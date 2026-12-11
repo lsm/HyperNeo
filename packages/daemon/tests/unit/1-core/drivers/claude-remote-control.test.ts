@@ -582,8 +582,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(spawned).toHaveLength(0);
   });
 
-  test('times out without touching an app record that lacks an archive timestamp', async () => {
-    write(record('t1', { isArchived: true }));
+  test('times out without touching an app record that stays open', async () => {
+    write(record('t1'));
     const before = readFileSync(join(dir, 'acct/scope/local_t1.json'), 'utf8');
     let now = 0;
     const result = await awaitAppArchive({ ok: true, value: { delivered: true } }, target, {

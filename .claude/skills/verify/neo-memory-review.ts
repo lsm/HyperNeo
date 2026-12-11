@@ -32,6 +32,8 @@ const checks: string[] = [];
 const briefs: string[] = [];
 const completionResults: string[] = [];
 const refusals: string[] = [];
+const wakes: string[] = [];
+let unfinished = false;
 const modelRequests: {
   model: string;
   nightly: boolean;
@@ -76,6 +78,10 @@ const mock = Bun.serve({
         (content) => /Nightly review window:[\s\S]*?Leave empty categories out\./.exec(content)?.[0]
       )
       .find(Boolean);
+    const wake = body.messages
+      .map((message) => text(message.content))
+      .find((content) => content.includes('left unfinished items'));
+    if (!brief && body.tools?.length && wake && !wakes.includes(wake)) wakes.push(wake);
     modelRequests.push({
       model: body.model,
       nightly: !!brief,
@@ -139,7 +145,9 @@ const mock = Bun.serve({
             input: {
               summaries: populated
                 ? { done: filings ? 'Finished fixture' : 'Finished fixture '.repeat(30) }
-                : {},
+                : unfinished
+                  ? { moved: 'Synthetic moved item', stillStuck: 'Synthetic stuck item' }
+                  : {},
               details: 'Synthetic full report.',
             },
           });
@@ -265,8 +273,10 @@ const waitFor = async (label: string, condition: () => unknown) => {
     daemon.db
       .prepare(`UPDATE job_queue SET run_at = 0 WHERE status = 'pending'
       AND ((queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') LIKE 'neo:nightly:%')
-        OR (queue = 'message_delivery' AND json_extract(payload, '$.sessionId') LIKE 'neo:nightly:%'))`)
-      .run();
+        OR (queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?)
+        OR (queue = 'message_delivery' AND (json_extract(payload, '$.sessionId') LIKE 'neo:nightly:%'
+          OR json_extract(payload, '$.sessionId') = ?)))`)
+      .run(root, root);
     await daemon.app.jobProcessor.tick();
     await Bun.sleep(50);
   }
@@ -428,6 +438,7 @@ try {
   assert.equal((await reader()).length, 3);
   checks.push('Failed filing rolled back and retried the same brief to publish once');
 
+  await waitFor('Retried review did not retire', () => !activeChild());
   mode = 'hold';
   await tick(first + 3 * day);
   await waitFor('Restart fixture did not enter the native model turn', () => release);
@@ -498,6 +509,7 @@ try {
   await tick(cappedDay + day);
   await settled('2031-12-08');
   assert.match(briefs.at(-1) ?? '', /Unreviewed earlier activity[\s\S]*Missed-window completion/);
+  assert.match(briefs.at(-1) ?? '', /Earlier work that still cannot move[^\n]*summary categories/);
   assert.match(
     readFileSync(file('2031-12-08'), 'utf8'),
     /Covers 2031-12-07 03:00 to 2031-12-08 03:00 Eastern/
@@ -550,7 +562,16 @@ try {
     { model: routedTurn()?.model, thinking: routedTurn()?.thinking?.type, effort: routedTurn()?.effort },
     { model: 'claude-haiku-5-5', thinking: 'adaptive', effort: 'max' }
   );
+  const queuedWakes = () =>
+    daemon.db
+      .prepare(
+        "SELECT count(*) AS count FROM job_queue WHERE queue = 'mailbox' AND payload LIKE '%left unfinished items%'"
+      )
+      .get()?.count;
+  assert.equal(queuedWakes(), 0);
+  checks.push('Six reports with nothing unfinished never wake the main Neo');
   mode = 'file';
+  unfinished = true;
   await tick(failedLaunchDay + day + quarter);
   assert.match(
     await settled('2031-12-10'),
@@ -570,6 +591,13 @@ try {
         .prepare("SELECT 1 FROM sessions WHERE id LIKE 'neo:nightly:%' AND status <> 'archived'")
         .get()
   );
+  await waitFor('The main Neo was not woken with the unfinished item', () => wakes.length);
+  assert.equal(wakes.length, 1);
+  assert.match(wakes[0], /^- Still stuck: Synthetic stuck item$/m);
+  assert(wakes[0].includes(file('2031-12-10')));
+  assert.doesNotMatch(wakes[0], /Synthetic moved item/);
+  assert.equal(queuedWakes(), 1);
+  checks.push('An unfinished item wakes the main Neo once with the item and the report path');
   console.log(
     `PASS ${checks.length} scheduler scenarios, seven daily reports and seven full Markdown files.`
   );
@@ -593,6 +621,6 @@ try {
   await mock.stop(true);
   writeFileSync(
     join(evidence, 'scheduler-review.json'),
-    JSON.stringify({ checks, briefs, modelRequests, refusals, completionResults, sessions, jobs }, null, 2)
+    JSON.stringify({ checks, briefs, wakes, modelRequests, refusals, completionResults, sessions, jobs }, null, 2)
   );
 }

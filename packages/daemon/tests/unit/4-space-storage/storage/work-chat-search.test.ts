@@ -5,6 +5,7 @@ import {
   searchWorkChats,
   vectorWorkChats,
   groupVectorTurns,
+  matchPreview,
   rankVectorTurns,
 } from '../../../../src/storage/work-chat-search';
 import { saveTurnVector } from '../../../../src/storage/turn-vectors';
@@ -57,6 +58,25 @@ describe('searchWorkChats', () => {
       at: 500,
       text: 'moved the body text to 16px',
     });
+  });
+
+  test('runs the full-text match once, however many chats need a preview', () => {
+    for (let n = 0; n < 5; n++) insert('busy', null, `otter plan ${n}`, n);
+    insert('quiet', null, `${'filler words '.repeat(20)}otter${' more filler'.repeat(20)}`, 9);
+    const sql: string[] = [];
+    const spied = new Proxy(db, {
+      get: (target, key) =>
+        key === 'prepare'
+          ? (text: string) => {
+              sql.push(text);
+              return target.prepare(text);
+            }
+          : Reflect.get(target, key),
+    });
+    const chats = searchWorkChats(spied, tables, 'otter', 10);
+    expect(sql.filter((text) => text.includes('MATCH ?'))).toHaveLength(1);
+    const quiet = chats.find((chat) => chat.sessionId === 'quiet');
+    expect(quiet?.snippets[0].text).toMatch(/^….*otter.*…$/);
   });
 
   test('tags each chat with its kind so adapters can keep their own', () => {
@@ -275,6 +295,49 @@ describe('fuseWorkChats with meaning matches', () => {
     expect(fused.map((c) => c.sessionId)).toEqual(['both', 'keyword-only', 'meaning-only']);
     expect(fused[2].score).toBeLessThan(fused[1].score);
     expect(fused[1].score).toBeGreaterThan(100);
+  });
+});
+
+describe('matchPreview', () => {
+  const filler = 'filler words '.repeat(20);
+
+  test('returns a short text whole', () => {
+    expect(matchPreview('moved the otter', ['otter'])).toBe('moved the otter');
+  });
+
+  test('starts at the beginning when the first lines already hold the words', () => {
+    expect(matchPreview(`Otter plan ${filler}`, ['otter'])).toMatch(/^Otter plan filler.*…$/);
+  });
+
+  test('picks the place where most of the words stand together', () => {
+    const body = `otter ${filler}OTTER near walrus ${filler}walrus`;
+    const preview = matchPreview(body, ['otter', 'walrus']);
+    expect(preview).toContain('OTTER near walrus');
+    expect(preview.length).toBeLessThanOrEqual(68);
+  });
+
+  test('counts a searched word that sits inside another one', () => {
+    const body = `foo foo foo ${filler}near foobar here ${filler}`;
+    expect(matchPreview(body, ['foo', 'foobar'])).toContain('near foobar here');
+    expect(matchPreview(body, ['foobar', 'Foo', 'foo'])).toContain('near foobar here');
+  });
+
+  test('shows the start of a searched word too long for the preview', () => {
+    const long = 'otter'.repeat(20);
+    expect(matchPreview(`${filler}${long} ${filler}`, [long])).toBe(`…${long.slice(0, 66)}…`);
+  });
+
+  test('shows the beginning when only the title matched', () => {
+    expect(matchPreview(filler, ['otter'])).toBe(`${filler.slice(0, 66)}…`);
+  });
+
+  test('never cuts an emoji in half', () => {
+    for (let pad = 0; pad < 4; pad++) {
+      const body = `${'x'.repeat(pad)}${'🦦'.repeat(60)}otter${'🦦'.repeat(60)}`;
+      const preview = matchPreview(body, ['otter']);
+      expect(preview).toContain('otter');
+      expect(preview.isWellFormed()).toBe(true);
+    }
   });
 });
 

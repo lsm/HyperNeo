@@ -1,4 +1,9 @@
-import { buildFtsQuery, buildShortSearchPattern, messageSearchPolicy } from './message-search.ts';
+import {
+  buildFtsQuery,
+  buildFtsTerms,
+  buildShortSearchPattern,
+  messageSearchPolicy,
+} from './message-search.ts';
 import type { Database as BunDatabase } from './sqlite-compat.ts';
 import { cosineSimilarity } from './vector-similarity.ts';
 
@@ -9,6 +14,7 @@ const VECTOR_SCAN_TURNS = 10_000;
 const VECTOR_TOP_TURNS = 200;
 const MIN_SIMILARITY = 0.3;
 const SEMANTIC_SNIPPET_CHARS = 240;
+const PREVIEW_CHARS = 66;
 const EXACT_MATCH_BONUS = 100;
 
 export function readSearchRows(
@@ -204,6 +210,46 @@ export function groupVectorTurns(
   return [...chats.values()].slice(0, limit);
 }
 
+export function matchPreview(body: string, terms: readonly string[]): string {
+  if (body.length <= PREVIEW_CHARS) return body;
+  const found = [...new Map(terms.map((term) => [term.toLowerCase(), term])).values()]
+    .flatMap((term) =>
+      [...body.matchAll(new RegExp(term, 'giu'))].map((match) => ({
+        term,
+        start: match.index,
+        end: match.index + match[0].length,
+      }))
+    )
+    .sort((a, b) => a.start - b.start || a.end - b.end);
+  const windowFrom = (from: number, first: number) => {
+    const seen = new Set<string>();
+    const limit = from + PREVIEW_CHARS;
+    let end = from;
+    let repeats = 0;
+    for (let at = first; at < found.length && found[at].start < limit; at += 1) {
+      const fits = found[at].end - found[at].start <= PREVIEW_CHARS;
+      if (fits && found[at].end > limit) continue;
+      if (seen.has(found[at].term)) repeats += 1;
+      seen.add(found[at].term);
+      end = Math.min(limit, Math.max(end, found[at].end));
+    }
+    return { from, score: seen.size * PREVIEW_CHARS + repeats, end };
+  };
+  const best = found
+    .map((match, at) => windowFrom(match.start, at))
+    .reduce((top, next) => (next.score > top.score ? next : top), windowFrom(0, 0));
+  const spare = Math.max(0, PREVIEW_CHARS - (best.end - best.from));
+  const centred = best.from === 0 ? 0 : best.from - Math.floor(spare / 2);
+  const start = Math.max(0, Math.min(centred, body.length - PREVIEW_CHARS));
+  const from = splitsPair(body, start) ? start + 1 : start;
+  const to = start + PREVIEW_CHARS - (splitsPair(body, start + PREVIEW_CHARS) ? 1 : 0);
+  return `${from > 0 ? '…' : ''}${body.slice(from, to)}${to < body.length ? '…' : ''}`;
+}
+
+function splitsPair(text: string, at: number): boolean {
+  return /[\uD800-\uDBFF]/.test(text[at - 1] ?? '') && /[\uDC00-\uDFFF]/.test(text[at] ?? '');
+}
+
 function keywordWorkChats(
   db: BunDatabase,
   tables: { sessions: boolean; spaceTasks: boolean },
@@ -248,22 +294,16 @@ function keywordWorkChats(
     )
     .all(short || ftsQuery, limit * SNIPPETS_PER_CHAT) as WorkChatHitRow[];
   if (rows.length === 0) return [];
+  const terms = buildFtsTerms(query);
   const texts = new Map(
     (
-      db
-        .prepare(
-          short
-            ? `SELECT id, substr(title, 1, 240) AS text FROM message_search_content
-                WHERE id IN (${rows.map(() => '?').join(', ')}) AND title LIKE ? ESCAPE '\\'`
-            : `SELECT rowid AS id, snippet(message_search_fts, 1, '', '', '…', 64) AS text
-             FROM message_search_fts
-            WHERE rowid IN (${rows.map(() => '?').join(', ')}) AND message_search_fts MATCH ?`
-        )
-        .all(...rows.map((row) => row.id), short || ftsQuery) as Array<{
-        id: number;
-        text: string | null;
-      }>
-    ).map((row) => [row.id, row.text ?? ''])
+      readSearchRows(
+        db,
+        `SELECT id, ${short ? 'substr(title, 1, 240)' : 'body'} AS text FROM message_search_content
+          WHERE id IN (${rows.map(() => '?').join(', ')})`,
+        rows.map((row) => row.id)
+      ) as Array<{ id: number; text: string | null }>
+    ).map(({ id, text }) => [id, short ? (text ?? '') : matchPreview(text ?? '', terms)])
   );
   const chats = new Map<string, ChatCandidate>();
   for (const row of rows) {

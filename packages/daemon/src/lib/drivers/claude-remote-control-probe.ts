@@ -42,6 +42,11 @@ export type ClaudeRemoteControlSwitch =
   | 'permission_denied'
   | 'unavailable';
 type Receipt = WorkDelivery['receipt'];
+const HELPER_QUESTION: WorkCallContext = {
+  from: 'system',
+  caller: { source: 'internal' },
+  noReply: true,
+};
 type Helper = ClaudeDesktopRecord & { cliSessionId: string };
 
 function nativeResult(
@@ -150,24 +155,44 @@ export async function awaitClaudeRemoteControlSwitch(
 export const probeClaudeRemoteControl = (
   superpipe({})('claude-remote-control-native-read') as PipelineAPI
 )
-  .input(['helper', 'liveSessions', 'targetId', 'deps', 'context'])
+  .input(['helper', 'liveSessions', 'targetId', 'deps'])
   .pipe(
     (targetId: string) =>
       fillPrompt(CLAUDE_RC_READ_REQUEST, {
         input: JSON.stringify({ session_id: targetId }),
+        requestId: crypto.randomUUID(),
       }),
     'targetId',
     'message'
   )
-  .pipe(sendClaudeMessage, ['helper', 'liveSessions', 'message', 'deps', 'context'], 'sent')
   .pipe(
-    (sent: Result<WorkDelivery>, helper: Helper, deps: ClaudeDesktopAdapterDeps) =>
+    (
+      helper: Helper,
+      live: readonly ClaudeLiveSession[],
+      message: string,
+      deps: ClaudeDesktopAdapterDeps
+    ) => sendClaudeMessage(helper, live, message, deps, HELPER_QUESTION),
+    ['helper', 'liveSessions', 'message', 'deps'],
+    'sent'
+  )
+  .pipe(
+    (
+      sent: Result<WorkDelivery>,
+      helper: Helper,
+      targetId: string,
+      deps: ClaudeDesktopAdapterDeps
+    ) =>
       !sent.ok
         ? sent
         : sent.value.delivered
-          ? awaitClaudeReceiptTurn(helper, sent.value.receipt, deps)
+          ? awaitClaudeReceiptTurn(
+              helper,
+              sent.value.receipt,
+              deps,
+              (rows) => nativeRead(rows, targetId) === 'on'
+            )
           : [],
-    ['sent', 'helper', 'deps'],
+    ['sent', 'helper', 'targetId', 'deps'],
     'rows'
   )
   .pipe(
@@ -180,6 +205,5 @@ export const probeClaudeRemoteControl = (
   helper: Helper,
   liveSessions: readonly ClaudeLiveSession[],
   targetId: string,
-  deps: ClaudeDesktopAdapterDeps,
-  context?: WorkCallContext
+  deps: ClaudeDesktopAdapterDeps
 ) => Promise<ClaudeRemoteControlRead | Rejected>;

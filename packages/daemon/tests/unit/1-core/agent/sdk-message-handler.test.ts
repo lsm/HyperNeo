@@ -5859,7 +5859,7 @@ describe('SDKMessageHandler', () => {
         expect(opened).toBe(true);
       });
 
-      it('does not treat the ordinary turn result as a dead compaction after a mid-turn enqueue', async () => {
+      it('leaves compaction to the end of a running turn so later input is not held', async () => {
         hasQueuedMessagesSpy.mockImplementation(() => true);
         getStateSpy.mockImplementation(() => ({ status: 'processing', phase: 'streaming' }));
         const { h } = budgetCase();
@@ -5872,24 +5872,15 @@ describe('SDKMessageHandler', () => {
           } as unknown as SDKMessage);
         }
         await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(enqueueMessageSpy).not.toHaveBeenCalled();
+
+        await h.handleMessage(turnEndResult());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(enqueueMessageSpy).toHaveBeenCalledTimes(1);
         expect(enqueueMessageSpy).toHaveBeenCalledWith(COMPACT_SUMMARY_COMMAND, true, {
           durable: true,
           prepend: true,
         });
-
-        hasQueuedMessagesSpy.mockImplementation(() => false);
-        hasOutstandingInternalCompactionSpy.mockImplementation(() => true);
-        hasCompactionsAwaitingBoundarySpy.mockImplementation(() => true);
-
-        await h.handleMessage(turnEndResult());
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(acknowledgeCompactionsAwaitingBoundarySpy).not.toHaveBeenCalled();
-        expect(clearCompactionCooldownSpy).not.toHaveBeenCalled();
-
-        await h.handleMessage(turnEndResult());
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(acknowledgeCompactionsAwaitingBoundarySpy).toHaveBeenCalledTimes(1);
-        expect(clearCompactionCooldownSpy).toHaveBeenCalledTimes(1);
       });
 
       it('awaits the context publication on non-enforcement exits', async () => {

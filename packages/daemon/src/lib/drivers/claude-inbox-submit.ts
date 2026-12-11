@@ -18,7 +18,7 @@ interface ClaudeInboxSubmitDeps {
   hasRemoteDaemon(daemonId: string): boolean;
   write(
     target: ClaudeInboxTarget,
-    returnTo: string,
+    returnTo: string | null,
     submission: ClaudeInboxSubmission
   ): Promise<{ written: true }>;
 }
@@ -51,6 +51,13 @@ export function requireClaudeInboxReplyDestination(
     : { reason: reject('unreachable', 'The Claude inbox reply daemon is not attached.') };
 }
 
+function submissionReplyDestination(
+  context: Pick<WorkCallContext, 'from' | 'noReply'>,
+  deps: Pick<ClaudeInboxSubmitDeps, 'hasSession' | 'hasRemoteDaemon'>
+): { value: string | null } | { reason: Rejected } {
+  return context.noReply ? { value: null } : requireClaudeInboxReplyDestination(context, deps);
+}
+
 async function requireSubmissionEndpoint(
   sessionId: string,
   deps: ClaudeInboxSubmitDeps
@@ -65,7 +72,7 @@ async function requireSubmissionEndpoint(
 
 async function writeSubmission(
   target: ClaudeCliInboxEndpoint,
-  returnTo: string,
+  returnTo: string | null,
   submission: ClaudeInboxSubmission,
   deps: ClaudeInboxSubmitDeps
 ): Promise<Result<WorkDelivery>> {
@@ -86,7 +93,7 @@ export const submitClaudeInboxMessage = (
   .input(['sessionId', 'submission', 'context', 'deps'])
   .pipe(requireSubmissionEndpoint, ['sessionId', 'deps'], 'result:outcome')
   .pipe((target: ClaudeCliInboxEndpoint) => target, 'outcome', 'target')
-  .pipe(requireClaudeInboxReplyDestination, ['context', 'deps'], 'result:outcome')
+  .pipe(submissionReplyDestination, ['context', 'deps'], 'result:outcome')
   .pipe(writeSubmission, ['target', 'outcome', 'submission', 'deps'], 'outcome')
   .endAsync('outcome') as (
   sessionId: string,

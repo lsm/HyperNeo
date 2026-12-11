@@ -215,8 +215,6 @@ export class SDKMessageHandler {
 
   private trailingIdleOwner: IdleOwnerScope | undefined = undefined;
 
-  private compactionEnqueuedMidTurnGeneration: number | null | undefined = undefined;
-
   private currentThinkingTokensEstimate: number | null = null;
   private lastStampedThinkingTokensEstimate: number = 0;
 
@@ -245,7 +243,6 @@ export class SDKMessageHandler {
 
     ctx.messageQueue.onInternalCompactionsAborted = () => {
       this.ctx.contextTracker.clearCompactionCooldown();
-      this.compactionEnqueuedMidTurnGeneration = undefined;
     };
 
     this.repeatedToolErrorGuardrail = new RepeatedToolErrorGuardrail({
@@ -2053,22 +2050,7 @@ export class SDKMessageHandler {
           (!this.ctx.messageQueue.hasBufferedInternalCompaction() ||
             (this.ctx.messageQueue.canRecoverBufferedCompaction?.() ?? false)) &&
           !this.ctx.stateManager.getIsCompacting();
-        if (this.compactionEnqueuedMidTurnGeneration !== undefined) {
-          const deferralOwnsThisTurn =
-            this.compactionEnqueuedMidTurnGeneration === (invocationGeneration ?? null);
-          this.compactionEnqueuedMidTurnGeneration = undefined;
-          if (deferralOwnsThisTurn) {
-            clearedDeadCompaction = false;
-          } else if (deadDeliveredCompaction) {
-            this.ctx.messageQueue.acknowledgeCompactionsAwaitingBoundary();
-            contextTracker.clearCompactionCooldown();
-            this.logger.info(
-              `clearing stale compaction cooldown for session ${session.id} after a ` +
-                `delivered /compact ended without a compact boundary`
-            );
-            clearedDeadCompaction = true;
-          }
-        } else if (deadDeliveredCompaction) {
+        if (deadDeliveredCompaction) {
           this.ctx.messageQueue.acknowledgeCompactionsAwaitingBoundary();
           contextTracker.clearCompactionCooldown();
           this.logger.info(
@@ -2114,9 +2096,6 @@ export class SDKMessageHandler {
             messageQueue: this.ctx.messageQueue,
             stateManager: this.ctx.stateManager,
             logger: this.logger,
-            onCompactionAbandoned: () => {
-              this.compactionEnqueuedMidTurnGeneration = undefined;
-            },
           });
           if (
             (reason === 'turn-end' || reason === 'compact-boundary') &&
@@ -2129,13 +2108,6 @@ export class SDKMessageHandler {
                 `sdkThreshold=${contextInfo.sdkAutoCompactThreshold ?? 'unreported'} ` +
                 `action=${outcome.decision?.action ?? 'skipped'} reason=${outcome.decision?.reason ?? 'guarded'}`
             );
-          }
-          if (
-            outcome.compactionEnqueued &&
-            reason === 'event-tick' &&
-            this.ctx.stateManager.getState().status === 'processing'
-          ) {
-            this.compactionEnqueuedMidTurnGeneration = invocationGeneration ?? null;
           }
         }
         await boundedDeliveryGate(

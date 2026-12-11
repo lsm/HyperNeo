@@ -110,6 +110,8 @@ const BOOTSTRAP_TIMEOUT_MS = 120_000;
 const RELAY_TIMEOUT_MS = 120_000;
 const DELIVERY_POLL_MS = 2_000;
 const DELIVERY_POLLS = 15;
+const TRANSCRIPT_POLL_MS = 250;
+const TRANSCRIPT_POLLS = (DELIVERY_POLLS * DELIVERY_POLL_MS) / TRANSCRIPT_POLL_MS;
 const OPEN_WAIT_MS = 60_000;
 const OPEN_POLL_MS = 2_000;
 
@@ -1029,7 +1031,8 @@ export function claudeTurnEnded(entry: ClaudeTranscriptEntry): boolean {
 export function claudeReceiptTurn(
   lines: readonly string[],
   receipt: ClaudeReceipt | undefined,
-  cliSessionId: string
+  cliSessionId: string,
+  answered?: (rows: readonly ClaudeTranscriptEntry[]) => boolean
 ): ClaudeTranscriptEntry[] | undefined {
   if (!receipt || receipt.executionId !== cliSessionId) return [];
   const start = lines.findIndex((line) => {
@@ -1066,7 +1069,7 @@ export function claudeReceiptTurn(
     )
       continue;
     rows.push(entry);
-    if (entry.type === 'assistant' && claudeTurnEnded(entry)) return rows;
+    if ((entry.type === 'assistant' && claudeTurnEnded(entry)) || answered?.(rows)) return rows;
   }
   return undefined;
 }
@@ -1234,22 +1237,23 @@ async function awaitClaudeInput<T>(
 ): Promise<T | undefined> {
   for (let poll = 1; ; poll++) {
     const found = match(await read().catch(() => []));
-    if (found !== undefined || poll >= DELIVERY_POLLS) return found;
-    await deps.sleep(DELIVERY_POLL_MS);
+    if (found !== undefined || poll >= TRANSCRIPT_POLLS) return found;
+    await deps.sleep(TRANSCRIPT_POLL_MS);
   }
 }
 
 export async function awaitClaudeReceiptTurn(
   record: ClaudeTranscriptLocation & { cliSessionId: string },
   receipt: ClaudeReceipt | undefined,
-  deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir' | 'sleep'>
+  deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir' | 'sleep'>,
+  answered?: (rows: readonly ClaudeTranscriptEntry[]) => boolean
 ): Promise<ClaudeTranscriptEntry[]> {
   if (!receipt || receipt.executionId !== record.cliSessionId) return [];
   const path = await locateClaudeTranscript(deps.projectsDir, record);
   if (!path) return [];
   const rows = await awaitClaudeInput(
     async () => (await readTailLines(path, TRANSCRIPT_TAIL_BYTES)).lines,
-    (lines) => claudeReceiptTurn(lines, receipt, record.cliSessionId),
+    (lines) => claudeReceiptTurn(lines, receipt, record.cliSessionId, answered),
     deps
   );
   return rows ?? [];
@@ -2269,7 +2273,7 @@ async function archiveClaudeSession(
           { protection }
         )
       : Promise.resolve(undefined);
-  if (record.isArchived && record.archiveSetAtMs) {
+  if (record.isArchived) {
     const worktree = await cleanup();
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
