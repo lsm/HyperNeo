@@ -581,10 +581,10 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   exchange?: WorkExchange;
   question?: WorkTurnQuestion;
   limit?: DriverLimitText;
-  turn?: ClaudeHeadlessTurn;
+  turn?: ClaudeLastTurn;
 }
 
-type ClaudeHeadlessTurn = { startedAt: number; unfinishedAt?: number };
+type ClaudeLastTurn = { startedAt: number; unfinishedAt?: number; app?: true };
 
 export interface ClaudeTranscriptEntry {
   uuid?: unknown;
@@ -653,11 +653,11 @@ function claudeHumanInput(entry: ClaudeTranscriptEntry): boolean {
 
 export const CLAUDE_INTERRUPTED = '[Request interrupted by user';
 
-function claudeHeadlessTurn(
-  turn: ClaudeHeadlessTurn | undefined,
+function claudeLastTurn(
+  turn: ClaudeLastTurn | undefined,
   entry: ClaudeTranscriptEntry,
   at: number | undefined
-): ClaudeHeadlessTurn | undefined {
+): ClaudeLastTurn | undefined {
   if (entry.isSidechain === true || entry.isCompactSummary === true) return turn;
   if (entry.type === 'queue-operation')
     return turn &&
@@ -672,10 +672,12 @@ function claudeHeadlessTurn(
     if (text?.startsWith(CLAUDE_INTERRUPTED)) return undefined;
     if (text && /^<(local-)?command-/.test(text)) return turn;
   }
-  if (entry.entrypoint !== 'sdk-cli' || at === undefined) return undefined;
+  const app = entry.entrypoint === 'claude-desktop';
+  if ((!app && entry.entrypoint !== 'sdk-cli') || at === undefined) return undefined;
   return {
     startedAt: text === null ? (turn?.startedAt ?? at) : at,
     unfinishedAt: claudeTurnEnded(entry) ? undefined : at,
+    ...(app ? { app: true as const } : {}),
   };
 }
 
@@ -696,7 +698,7 @@ export function claudeTranscriptState(
   let startedAt: number | undefined;
   let identity: ClaudeRuntimeIdentity = {};
   let limit: DriverLimitText | undefined;
-  let headlessTurn: ClaudeHeadlessTurn | undefined;
+  let lastTurn: ClaudeLastTurn | undefined;
   for (const line of lines) {
     let entry: ClaudeTranscriptEntry | null;
     try {
@@ -709,7 +711,7 @@ export function claudeTranscriptState(
     identity = observeClaudeIdentity(entry, at) ?? identity;
     if (at !== undefined) lastAt = Math.max(lastAt, at);
     earliest ??= at;
-    headlessTurn = claudeHeadlessTurn(headlessTurn, entry, at);
+    lastTurn = claudeLastTurn(lastTurn, entry, at);
     if (entry.type === 'user' && entry.isSidechain !== true && ended) startedAt = at;
     const said = assistantText(line);
     if (said && entry.isSidechain !== true) {
@@ -774,7 +776,7 @@ export function claudeTranscriptState(
     ...(turnEnds.length ? { turnEnds } : {}),
     ...(question ? { question } : {}),
     ...(limit ? { limit } : {}),
-    ...(headlessTurn ? { turn: headlessTurn } : {}),
+    ...(lastTurn ? { turn: lastTurn } : {}),
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
@@ -931,15 +933,30 @@ export async function recordTranscriptLimit(
   return true;
 }
 
+export function claudeTurnCut(
+  turn: ClaudeLastTurn | undefined,
+  session: ClaudeLiveSession | undefined,
+  daemonStartedAt: number
+): number | undefined {
+  const at = turn?.unfinishedAt;
+  if (!turn || !at) return undefined;
+  const restarted = turn.app
+    ? !session || (session.startedAt ?? 0) > at
+    : turn.startedAt < daemonStartedAt;
+  return restarted ? at : undefined;
+}
+
 export function withClaudeTurnCut(
   outcome: Result<WorkDetail>,
   transcript: ClaudeTranscriptState | null,
+  record: ClaudeDesktopRecord,
+  liveSessions: readonly ClaudeLiveSession[],
   daemonStartedAt = performance.timeOrigin
 ): Result<WorkDetail> {
-  const { startedAt = 0, unfinishedAt: at } = transcript?.turn ?? {};
-  if (!outcome.ok || outcome.value.status !== 'done' || !at || startedAt >= daemonStartedAt)
-    return outcome;
-  return { ok: true, value: { ...outcome.value, turnCutAt: at } };
+  if (!outcome.ok || outcome.value.status !== 'done') return outcome;
+  const session = liveSessions.findLast((live) => live.sessionId === record.cliSessionId);
+  const at = claudeTurnCut(transcript?.turn, session, daemonStartedAt);
+  return at ? { ok: true, value: { ...outcome.value, turnCutAt: at } } : outcome;
 }
 
 const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as PipelineAPI)
@@ -955,7 +972,7 @@ const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as P
   .pipe(readClaudeInputEvidence, ['record', 'deps', 'receipt'], 'evidence')
   .pipe(describeClaudeSession, ['record', 'liveSessions', 'transcript', 'deps'], 'outcome')
   .pipe(withClaudeInputEvidence, ['outcome', 'evidence'], 'outcome')
-  .pipe(withClaudeTurnCut, ['outcome', 'transcript'], 'outcome')
+  .pipe(withClaudeTurnCut, ['outcome', 'transcript', 'record', 'liveSessions'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   deps: ClaudeDesktopAdapterDeps,

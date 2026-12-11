@@ -323,7 +323,7 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
     .nullable()
     .optional()
     .describe(
-      'When the last turn was cut off by a restart of the daemon that ran it. Null while that cannot be told from a running turn.'
+      'When the last turn was cut off by a restart of the daemon or app that ran it. Null while that cannot be told from a running turn.'
     ),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
   exchangeCut: z.boolean().optional(),

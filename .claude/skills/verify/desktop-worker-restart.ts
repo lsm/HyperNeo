@@ -112,7 +112,7 @@ const continued = () =>
   Object.fromEntries(
     workers.map((name) => [
       name,
-      received(name).filter((text) => text.includes('cut off by a daemon restart')).length,
+      received(name).filter((text) => text.includes('cut off by a restart')).length,
     ])
   );
 const withDb = <T>(use: (db: Database) => T): T => {

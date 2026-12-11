@@ -136,6 +136,11 @@ describe('Claude session ownership discovery', () => {
     expect(await readClaudeSessionOwner({ ...live, pid: 789 }, dir)).toEqual({ owner: 'unknown' });
   });
 
+  test('reads when the process holding the session started', async () => {
+    writeFileSync(join(dir, '123.json'), JSON.stringify({ ...registration, startedAt: 5000 }));
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'cli', startedAt: 5000 });
+  });
+
   test('fails closed on malformed or unreadable records', async () => {
     writeFileSync(join(dir, '123.json'), '{broken');
     expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'unknown' });
