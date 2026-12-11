@@ -217,7 +217,7 @@ describe('Claude session ownership discovery', () => {
           ...changes,
         })
       );
-    const opened = { sessionId: 'opened', status: 'idle', owner: 'desktop', spare: true };
+    const opened = { sessionId: 'opened', status: 'idle', owner: 'desktop', spare: true } as const;
     const listing = (sessions: object[], commands: string[] = []): SpawnFn => {
       return (args, options) => {
         commands.push(args[0]);
