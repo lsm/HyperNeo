@@ -7,7 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
-import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { recordWorkArchived, recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -39,6 +39,11 @@ try {
   sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: ids.worker }), todo.id);
   todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+  if (process.argv.includes('archived-first')) {
+    while (Date.now() <= todos.getTodo(todo.id)!.finishedAt!) await new Promise((done) => setTimeout(done, 1));
+    app.db.updateSession(ids.worker, { status: 'archived' });
+    recordWorkArchived(raw, { adapter: 'hyperneo', id: ids.worker }, 'todo release');
+  }
   const workerRef = (id: string) => ({ adapter: 'hyperneo', id });
   const oldFinish = Date.now() - 8 * 24 * 60 * 60_000;
   const original = todos.addTodo('todo-replaced', ask.id, { title: 'Finished with a replacement', doneWhen: 'Done', instruction: null, named: null, check: null }, oldFinish - 60_000);

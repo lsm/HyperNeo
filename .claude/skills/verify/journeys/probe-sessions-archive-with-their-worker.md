@@ -24,3 +24,7 @@ End state in `todo-release-probe-sessions.json`: the worker and the probe are
 `work_started_sessions` row has `claimedBy` set to the todo and archive reason
 `todo release`. On code without the probe step the probe stays `active`. No
 model, provider or real data is used.
+
+Run it again with `archived-first` in place of `verify`. The worker is then
+already archived after its todo finished, as it is while its folder cleanup is
+pending. Expect the same end state: the open probe is still archived.

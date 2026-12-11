@@ -252,7 +252,8 @@ async function readWorkerReleaseStatus(
     return refused.reason === 'human_input'
       ? { reason: { kept: 'human_input' } }
       : { reason: { code: 'input_unverified', pending: refused.detail } };
-  if (status?.ok && !status.value.archived && (row.archivedAt ?? 0) > row.finishedAt)
+  const archivedSinceDone = ref === row.ref && (row.archivedAt ?? 0) > row.finishedAt;
+  if (archivedSinceDone && status?.ok && !status.value.archived)
     return { reason: { kept: 'reopened' } };
   const directory = status?.ok ? status.value.execution?.directory : undefined;
   return {
