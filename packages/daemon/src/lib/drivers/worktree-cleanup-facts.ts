@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import type { SimpleGit } from 'simple-git';
@@ -190,11 +190,11 @@ export async function readExpandedWorktreeHistory(
   const device = lstatSync(directory).dev;
   for (const pending = [directory]; pending.length; ) {
     const parent = pending.pop()!;
-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
+    for (const entry of await readdir(parent, { withFileTypes: true })) {
       const path = join(parent, entry.name);
       if (entry.name.toLowerCase() === '.git' && parent !== directory) return null;
       if (entry.isDirectory()) {
-        if (lstatSync(path).dev !== device || (includeRefs && !readdirSync(path).length))
+        if ((await lstat(path)).dev !== device || (includeRefs && !(await readdir(path)).length))
           return null;
         pending.push(path);
       } else if (!entry.isFile() && !entry.isSymbolicLink()) return null;

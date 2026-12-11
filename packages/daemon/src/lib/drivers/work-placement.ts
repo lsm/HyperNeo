@@ -474,9 +474,10 @@ async function readExclusiveCleanup(
   const head = (await git.revparse(['HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
   const readHistory = () => readExpandedWorktreeHistory(git, canonical, own, head, true, desktop);
-  const history = await readHistory();
-  if (!history || !(await readGeneratedPaths(git, canonical, status, true)))
+  if (!(await readGeneratedPaths(git, canonical, status, true)))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
+  const history = await readHistory();
+  if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const branchRef = `refs/heads/session/${basename(canonical)}`;
   const branch = desktop
     ? undefined
