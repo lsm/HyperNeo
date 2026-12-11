@@ -1,4 +1,4 @@
-import type { Session } from '@hyperneo/shared';
+import type { MessageContent, Session } from '@hyperneo/shared';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { renderAddress } from '../mailbox/address.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
@@ -35,7 +35,7 @@ export async function sendNeoChildBrief(
   jobQueue: JobQueueRepository,
   to: string,
   messageUuid: string,
-  content: string,
+  content: string | MessageContent[],
   once?: boolean
 ) {
   const outcome = await handoffPromptToMailbox({

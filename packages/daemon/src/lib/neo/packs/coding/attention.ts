@@ -22,6 +22,7 @@ export const CODING_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'coding.review_after_approval', ...told, decide: () => 2 },
   {
     id: 'coding.idle_with_open_pr',
+    chore: true,
     decide: () => 3,
     render: told.render,
     ladder: [4 * 3_600_000],

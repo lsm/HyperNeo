@@ -486,13 +486,15 @@ try {
   assert.equal(newStall.length, 1);
   assert.match(newStall[0]!, /told 0 times before this round/);
   const restartedAt = clock;
+  for (const todo of todos.listTodos('ask').filter(({ id }) => id !== stalled))
+    todos.updateTodo(todo, { state: 'removed', reason: 'Synthetic' }, clock);
+  const helpersBefore = clones().length;
   await stallLines(restartedAt + 4 * HOUR);
+  assert.equal(clones().length, helpersBefore + 1, 'the new stall gets its own helper');
   await handedToClone(stalled);
   const stallCards = () => todos.listQuestions('ask')
     .filter(({ cause, subject }) =>
       cause === 'neo_turn_overdue' && subject && 'params' in subject && subject.params.id === stalled);
-  for (const todo of todos.listTodos('ask').filter(({ id }) => id !== stalled))
-    todos.updateTodo(todo, { state: 'removed', reason: 'Synthetic' }, clock);
   todos.askQuestion(
     'matter-card', 'ask',
     { text: 'Which region?', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null, todos: [] },

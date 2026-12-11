@@ -37,6 +37,7 @@ export function createNeoStepSweep(
 ) {
   let now = 0;
   const helped: string[] = [];
+  const neo = { busy: false };
   const gateway = gatewayFor(db);
   const run = gateway.run.bind(gateway);
   const round = createNeoAttentionRound({
@@ -46,7 +47,7 @@ export function createNeoStepSweep(
     turns: neoTurnEffects(store, run, chat, deps.sessions),
     messages: async () => [],
     session: () => sessionId,
-    busy: () => false,
+    busy: () => neo.busy,
     held: () => [],
     runDbOp: run,
     now: () => now,
@@ -54,7 +55,7 @@ export function createNeoStepSweep(
     clone: {
       state: () => ({ running: false, held: new Set(), free: () => true }),
       start: async (batch) => {
-        helped.push(batch.text);
+        const helperId = `neo:clone:test-${helped.push(batch.text)}`;
         const jobs = new JobQueueRepository(db);
         const todoIds = new Set(
           batch.consume.flatMap(({ version }) => {
@@ -65,7 +66,7 @@ export function createNeoStepSweep(
         for (const todoId of todoIds)
           await run(neoAttentionRecordHelperReport, {
             ...batch,
-            helperId: 'neo:clone:test',
+            helperId,
             neoId: sessionId,
             todoId,
             needsNeo: false,
@@ -87,6 +88,6 @@ export function createNeoStepSweep(
       now = at;
       return sweep(at);
     },
-    { helped }
+    { helped, neo }
   );
 }

@@ -33,7 +33,12 @@ describe('Writer-backed todo operation activation', () => {
   let identity: AdapterIdentity | undefined;
   let advance: () => Promise<unknown>;
   let askedDoers: string[];
-  let call: (name: string, input: object, role?: 'neo' | 'direct_task_worker') => Promise<Receipt>;
+  let call: (
+    name: string,
+    input: object,
+    role?: 'neo' | 'direct_task_worker',
+    cloneSessionId?: string
+  ) => Promise<Receipt>;
   let registry: ReturnType<typeof createOperationRegistry>;
   beforeEach(() => {
     db = new Database(':memory:');
@@ -138,11 +143,12 @@ describe('Writer-backed todo operation activation', () => {
         },
       })
     );
-    call = async (name, input, role = 'neo') => {
+    call = async (name, input, role = 'neo', cloneSessionId) => {
       const result = await invokeOperation(registry, name, input, {
         source: 'mcp',
         sessionId: 'neo',
         role,
+        cloneSessionId,
       });
       if (result.kind !== 'completed') throw new Error(result.message);
       expect(result.kind).toBe('completed');
@@ -532,6 +538,21 @@ describe('Writer-backed todo operation activation', () => {
     expect(
       await call('neo.todo.done', { todoId: todo.id, reason: 'The session reported its result' })
     ).toMatchObject({ ok: true, todo: { state: 'done' } });
+  });
+
+  test("Neo's helper cannot finish a todo with no check, and its session keeps running", async () => {
+    const todo = store.updateTodo(
+      store.getTodo('first')!,
+      { check: null, state: 'doing', startedAt: 2 },
+      2
+    );
+    const input = { todoId: todo.id, reason: 'It looks finished' };
+    expect(await call('neo.todo.done', input, 'neo', 'neo:clone:helper')).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/^helper_needs_check:/),
+    });
+    expect(store.getTodo('first')).toEqual(todo);
+    expect(order).toEqual([]);
   });
 
   test('done refuses an unmet check and leaves the todo and successor unchanged', async () => {

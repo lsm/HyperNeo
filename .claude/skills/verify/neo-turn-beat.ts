@@ -99,7 +99,20 @@ try {
         )
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
-  const lists = () => messages().filter((text) => text.startsWith('# Neo attention round'));
+  const lists = () =>
+    (
+      db
+        .prepare(
+          `SELECT json_extract(payload, '$.message.message.content') AS text
+             FROM job_queue WHERE queue = 'mailbox'
+              AND (json_extract(payload, '$.to.sessionId') = ?
+                OR json_extract(payload, '$.to.sessionId') LIKE 'neo:clone:%')
+              ORDER BY created_at, rowid`
+        )
+        .all(root) as { text: string }[]
+    )
+      .map(({ text }) => String(text))
+      .filter((text) => /^- (Todo|Ask) /m.test(text));
   const cards = () =>
     todos.listQuestions('ask').map(({ text, todos: covered, state, subject }) => ({
       step: subject && 'params' in subject ? subject.params.id : undefined,
@@ -135,6 +148,8 @@ try {
   assert.doesNotMatch(prompt, /Steps waiting on your next move/, 'the prompt omits the list');
   let seen = await sweep('two sweeps at the start, after a prompt', 0);
   assert.equal(seen.lists.length, 1, 'the prompt leaves the wake to the round');
+  assert.match(seen.lists[0]!, /^You are a clone of Neo/, 'ten at once go to the helper');
+  assert.equal(messages().length, 0, 'Neo is not woken for them');
   assert.equal(seen.lists[0]!.match(/^- Todo /gm)?.length, 10, 'the list names all ten steps');
   assert.equal((await sweep('two sweeps ten minutes later', 10)).lists.length, 1);
 
@@ -147,6 +162,7 @@ try {
   seen = await sweep('a failed step wakes Neo on the next beat', 14);
   assert.equal(seen.lists.length, 2, 'a step joining the list wakes Neo at once');
   assert.match(seen.lists[1]!, /\(failed-step\): it failed \(told 0 times/);
+  assert.match(seen.lists[1]!, /^# Neo attention round/, 'one new step goes to Neo');
   assert.equal((await sweep('two sweeps at 30 minutes', 30)).lists.length, 3);
   todos.updateTodo(todos.getTodo('failed-step')!, { state: 'removed', reason: 'Synthetic' }, clock);
 

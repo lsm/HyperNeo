@@ -132,7 +132,7 @@ describe('neo.helper.report', () => {
     const scanned = [
       { kind: 'todo.stalled', subject: { type: 'todo', id: 'stall' } },
       { kind: 'neo.turn_list', subject: { type: 'step', id: 'step' } },
-    ].map((item) => ({ ...item, since: 1, ladder: [2], covered: false }));
+    ].map((item) => ({ ...item, since: 1, ladder: [2], covered: false, chore: true }));
     const now = 10 * 3_600_000;
     const plan = planNeoRound(
       [],

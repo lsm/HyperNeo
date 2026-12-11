@@ -13,6 +13,7 @@ import type { NeoPack } from '../pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './decide.ts';
 import {
   type CloneState,
+  episodeKey,
   type HeldNeoAttention,
   type NeoCloneBatch,
   type NeoRoundTold,
@@ -39,16 +40,17 @@ type Facts = {
   held: HeldNeoAttention[];
   attentionHistory: NeoRoundTold[];
 };
-type Target = { sessionId: string; busy: boolean; legacyOnly: boolean };
+type Target = { sessionId: string; busy: boolean; legacyOnly: boolean; helperOnly: boolean };
 type Clone = {
   state(): CloneState;
   start(batch: NeoCloneBatch): Promise<void>;
 };
-type Kind = 'sweep' | 'settled' | 'p1';
+type Kind = 'sweep' | 'settled' | 'p1' | 'chore';
+type Pending = { settled: boolean; sweep: boolean; helperOnly: boolean };
 
 const INACTIVE_HISTORY_RETENTION = 48 * 60 * 60_000;
 const STALL_KIND = 'todo.stalled';
-const stallLadder = NEO_ATTENTION_KINDS.find(({ id }) => id === STALL_KIND)?.ladder;
+const stallKind = NEO_ATTENTION_KINDS.find(({ id }) => id === STALL_KIND);
 
 const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
   kind: 'neo.turn_list',
@@ -75,7 +77,8 @@ const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
           text,
           matterId,
           covered: facts.covered,
-          ladder: stallLadder,
+          ladder: stallKind?.ladder,
+          chore: stallKind?.chore,
         },
       },
     ];
@@ -83,10 +86,11 @@ const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
 
 function planSteps(
   { entries, stalls, steps, history, held, attentionHistory }: Facts,
-  { busy, legacyOnly }: Target,
+  { busy, legacyOnly, helperOnly }: Target,
   settled: boolean,
   now: number,
-  clone: Clone
+  clone: Clone,
+  waiting: ReadonlyMap<string, number>
 ) {
   const matters = new Map(steps.map(({ todo }) => [todo.id, todo.askId]));
   const scanned = [
@@ -96,17 +100,17 @@ function planSteps(
         ...episode(entry),
         text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
         matterId: 'askId' in entry ? entry.askId : matters.get(entry.id),
-        neoOnly: onlyNeoCanResolve(entry),
+        chore: !onlyNeoCanResolve(entry),
         covered: false,
       })
     ),
-  ];
+  ].map((item) => ({ ...item, waitingSince: waiting.get(episodeKey(item)) }));
   const told = [...history.map((item) => ({ ...item, ...episode(item) })), ...attentionHistory];
   const live = new Set([...entries.map(({ id }) => id), ...steps.map(({ todo }) => todo.id)]);
   const inactive = history
     .filter(({ id, toldAt }) => !live.has(id) && toldAt <= now - INACTIVE_HISTORY_RETENTION)
     .map(({ id }) => id);
-  const trigger = { busy, settled };
+  const trigger = { busy, settled, helperOnly };
   const cloneState = legacyOnly ? undefined : clone.state();
   const plan = held.length
     ? planNeoRound(held, scanned, told, trigger, now, cloneState)
@@ -179,6 +183,7 @@ export function createNeoAttentionRound(deps: {
     const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
     return { facts, steps: await readNeoSteps(facts, deps, now) };
   };
+  let waiting = new Map<string, number>();
   const round = (superpipe({})('neo.attention.round') as PipelineAPI)
     .input(['settled', 'now', 'target', 'snapshot'])
     .pipe(
@@ -217,7 +222,7 @@ export function createNeoAttentionRound(deps: {
     )
     .pipe(
       (facts: Facts, target: Target, settled: boolean, now: number) =>
-        planSteps(facts, target, settled, now, deps.clone),
+        planSteps(facts, target, settled, now, deps.clone, waiting),
       ['facts', 'target', 'settled', 'now'],
       'plan'
     )
@@ -239,7 +244,11 @@ export function createNeoAttentionRound(deps: {
         for (const { entry, cardId } of stuck.raise)
           if (!(await deps.turns.raise(entry, cardId))) deps.turns.escalate(entry, now);
         for (const entry of stuck.open) deps.turns.escalate(entry, now);
-        if (!plan.message && !plan.clone && !plan.consume.length && !inactive.length) return;
+        if (!legacyOnly) wakeForBacklog(plan.nextBacklogAt);
+        if (!plan.message && !plan.clone && !plan.consume.length && !inactive.length) {
+          if (!legacyOnly) waiting = new Map(plan.waiting);
+          return;
+        }
         const busy = deps.busy(sessionId);
         if (!legacyOnly) deps.named(plan.matters ?? [], busy);
         const committed = await deps.runDbOp(neoAttentionCommitRound, {
@@ -249,9 +258,16 @@ export function createNeoAttentionRound(deps: {
           inactiveSteps: inactive,
           deliveryMode: busy ? 'defer' : 'immediate',
         });
+        if (!legacyOnly && committed.kind !== 'stale') waiting = new Map(plan.waiting);
         if (plan.clone && committed.kind !== 'stale') {
-          const { text, matters, told } = plan.clone;
-          await deps.clone.start({ text, matters, told, consume: committed.handed ?? [] });
+          const { text, content, matters, told } = plan.clone;
+          await deps.clone.start({
+            text,
+            content,
+            matters,
+            told,
+            consume: committed.handed ?? [],
+          });
         }
         return committed;
       },
@@ -265,18 +281,25 @@ export function createNeoAttentionRound(deps: {
     snapshot?: NeoStepSnapshot
   ) => Promise<ReturnType<typeof neoAttentionCommitRound.run> | undefined>;
 
-  let pending: { settled: boolean; sweep: boolean } | undefined;
+  let pending: Pending | undefined;
   let running: Promise<void> | undefined;
-  function queueRound(settled: boolean, sweep: boolean) {
-    pending ??= { settled: false, sweep: false };
+  let backlogTimer: ReturnType<typeof setTimeout> | undefined;
+  function queueRound({ settled, sweep, helperOnly }: Pending) {
+    pending ??= { settled: false, sweep: false, helperOnly: true };
     pending.settled ||= settled;
     pending.sweep ||= sweep;
+    pending.helperOnly &&= helperOnly;
+  }
+  function wakeForBacklog(at: number | undefined) {
+    clearTimeout(backlogTimer);
+    if (at !== undefined)
+      backlogTimer = setTimeout(() => void trigger('chore'), Math.max(0, at - deps.now()));
   }
 
   async function drain(sweep?: NeoStepSnapshot) {
     try {
       while (pending) {
-        const { settled, sweep: scanLegacy } = pending;
+        const { settled, sweep: scanLegacy, helperOnly } = pending;
         pending = undefined;
         const snapshot = settled ? undefined : sweep;
         sweep = undefined;
@@ -297,22 +320,35 @@ export function createNeoAttentionRound(deps: {
           const result = await round(
             targetSettled,
             deps.now(),
-            { sessionId: targetId, busy: deps.busy(targetId), legacyOnly },
+            { sessionId: targetId, busy: deps.busy(targetId), legacyOnly, helperOnly },
             legacyOnly ? undefined : snapshot
           ).catch(deps.failed);
-          if (result?.kind === 'stale') queueRound(targetSettled, !targetSettled);
+          if (result?.kind === 'stale')
+            queueRound({
+              settled: targetSettled,
+              sweep: !targetSettled && !helperOnly,
+              helperOnly,
+            });
         }
       }
     } finally {
       running = undefined;
     }
   }
+  function trigger(kind: Kind, snapshot?: NeoStepSnapshot) {
+    queueRound({
+      settled: kind === 'settled',
+      sweep: kind === 'sweep',
+      helperOnly: kind === 'chore',
+    });
+    running ??= Promise.resolve().then(() => drain(snapshot));
+    return running;
+  }
   return {
-    trigger: (trigger: Kind, snapshot?: NeoStepSnapshot) => {
-      queueRound(trigger === 'settled', trigger === 'sweep');
-      running ??= Promise.resolve().then(() => drain(snapshot));
-      return running;
+    trigger,
+    async dispose() {
+      await running;
+      clearTimeout(backlogTimer);
     },
-    drain: () => running,
   };
 }

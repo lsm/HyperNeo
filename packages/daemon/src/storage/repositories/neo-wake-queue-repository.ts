@@ -236,7 +236,11 @@ export class NeoWakeQueueRepository {
           | HeldAttention
           | undefined;
         if (latest && latest.since > attention.since) return true;
-        superseded = jobs.listActiveByPayload(LANE, match, ['pending']).map(({ id }) => id);
+        superseded = jobs
+          .listActiveByPayload(LANE, match, ['pending'])
+          .flatMap(({ id, payload }) =>
+            (payload.neoAttention as HeldAttention).handed ? [] : [id]
+          );
       }
       inserted = this.hold(entry, receipt, attention, producer);
       if (inserted) {

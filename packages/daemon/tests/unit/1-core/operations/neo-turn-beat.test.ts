@@ -8,7 +8,12 @@ import {
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { neoTurnEffects, planNeoStuckCards } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoStatusLine } from '../../../../src/lib/neo/status-codes.ts';
+import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import {
+  NeoWakeQueueRepository,
+  readHeldNeoNotes,
+} from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
@@ -101,6 +106,64 @@ describe('the Neo attention round and one-day card', () => {
   const fail = (id: string, at: number) =>
     store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
 
+  test('a chore that turns five minutes old goes to the helper by itself, without a sweep', async () => {
+    const started = Promise.withResolvers<string>();
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    const heldAt = Date.now() - 5 * MINUTE + 200;
+    const entry = createMailboxEntry({
+      to: { kind: 'session', sessionId: ROOT },
+      origin: 'neo.attention',
+      messageUuid: 'done-report',
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { role: 'user', content: 'The worker finished' },
+      },
+    });
+    const attention = {
+      kind: 'worker.report',
+      subject: { type: 'todo', id: 'todo-1' },
+      since: heldAt,
+      level: 2 as const,
+      latestOnly: false,
+    };
+    new NeoWakeQueueRepository(db).holdOnce(entry, 'worker.report:todo-1', attention);
+    const round = createNeoAttentionRound({
+      sessions,
+      packs: () => [],
+      limits: () => ({ running: 6, perGroup: 3 }),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }, sessions),
+      messages: async () => [],
+      session: () => ROOT,
+      busy: () => true,
+      held: () =>
+        readHeldNeoNotes(db, ROOT).map((row) => ({
+          ...row,
+          heldAt,
+          covered: false,
+          matterId: 'ask-1',
+          chore: true,
+        })),
+      now: () => Date.now(),
+      named: () => {},
+      clone: {
+        state: () => ({ running: false, held: new Set(), free: () => true }),
+        start: async ({ text }) => started.resolve(text),
+      },
+      runDbOp: run,
+      failed: (error) => started.reject(error),
+    });
+    let early = true;
+    void started.promise.then(() => {
+      expect(early).toBe(false);
+    });
+    await round.trigger('chore');
+    early = false;
+    expect(await started.promise).toContain('The worker finished');
+    expect(lists()).toEqual([]);
+    await round.dispose();
+  });
+
   test('a sweep arriving during a round keeps the pending settled trigger', async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -182,8 +245,8 @@ describe('the Neo attention round and one-day card', () => {
     expect(cards()).toHaveLength(1);
   });
 
-  test('ten steps waiting on Neo are one list message, and their second reminder goes to the helper', async () => {
-    for (let index = 0; index < 10; index++) add(`todo-${index}`, `Step ${index}`);
+  test('five steps waiting on Neo are one list message, and their second reminder goes to the helper', async () => {
+    for (let index = 0; index < 5; index++) add(`todo-${index}`, `Step ${index}`);
     await sweep(T0);
     await sweep(T0 + 10 * MINUTE);
     expect(lists()).toHaveLength(1);
@@ -191,12 +254,38 @@ describe('the Neo attention round and one-day card', () => {
       lists()[0]
         .split('\n')
         .filter((line) => line.startsWith('- Todo '))
-    ).toHaveLength(10);
+    ).toHaveLength(5);
     expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): it has no instruction');
     await sweep(T0 + 30 * MINUTE);
     expect(lists()).toHaveLength(1);
     expect(sweep.helped).toHaveLength(1);
-    expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(10);
+    expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(5);
+  });
+
+  test('a step that has been stuck for a day goes to Neo first when Neo is idle', async () => {
+    add('todo-1');
+    await sweep(T0 + DAY);
+    expect(lists()).toHaveLength(1);
+    expect(sweep.helped).toEqual([]);
+  });
+
+  test('a step goes to the helper once it has waited five minutes for a busy Neo', async () => {
+    add('todo-1');
+    sweep.neo.busy = true;
+    await sweep(T0 + 10 * MINUTE);
+    await sweep(T0 + 14 * MINUTE);
+    expect(sweep.helped).toEqual([]);
+    await sweep(T0 + 15 * MINUTE);
+    expect(sweep.helped).toHaveLength(1);
+    expect(lists()).toEqual([]);
+  });
+
+  test('six steps at once go to the helper, and Neo is not woken', async () => {
+    for (let index = 0; index < 6; index++) add(`todo-${index}`, `Step ${index}`);
+    await sweep(T0);
+    expect(lists()).toEqual([]);
+    expect(sweep.helped).toHaveLength(1);
+    expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(6);
   });
 
   test('an empty list sends nothing', async () => {

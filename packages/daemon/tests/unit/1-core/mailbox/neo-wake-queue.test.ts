@@ -86,6 +86,31 @@ describe('Neo queued worker reports', () => {
     ).toHaveLength(1);
   });
 
+  test('a newer report replaces the waiting one, but not one a helper was given', () => {
+    const hold = (text: string, since: number, handed?: number) =>
+      queue.holdOnce(entry(text), 'turn.report:release', {
+        kind: 'turn.report',
+        subject: { type: 'todo', id: 'release' },
+        since,
+        level: 2,
+        latestOnly: true,
+        handed,
+      });
+    const waiting = () =>
+      mailbox.jobQueue
+        .listActiveByPayload('neo_notes', { 'to.sessionId': root }, ['pending'])
+        .map(({ payload }) => payload.messageUuid)
+        .sort();
+    hold('first', 1);
+    hold('second', 2);
+    expect(waiting()).toEqual(['second']);
+    hold('third, given to a helper', 3, 1);
+    hold('fourth', 4);
+    expect(waiting()).toEqual(['fourth', 'third, given to a helper']);
+    hold('fifth', 5);
+    expect(waiting()).toEqual(['fifth', 'third, given to a helper']);
+  });
+
   test('session cancellation includes parked notes', () => {
     queue.hold(entry('cancelled report'));
     const cancelled = mailbox.jobQueue.cancelMailboxForSession(root);

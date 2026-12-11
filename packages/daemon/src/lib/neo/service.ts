@@ -518,6 +518,10 @@ export class NeoService {
       if (type === 'todo' || type === 'step' || type === 'request_reply')
         return this.todos.getTodo(id)?.askId;
     };
+    const attentionKinds = () => [
+      ...NEO_ATTENTION_KINDS,
+      ...this.installedPacks().flatMap((pack) => pack.attention?.kinds ?? []),
+    ];
     const busy = (id: string) =>
       parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle';
     this.attentionClone = createNeoAttentionClone({
@@ -596,6 +600,7 @@ export class NeoService {
           ...row,
           covered: covered(row.subject),
           matterId: matterOf(row.subject),
+          chore: attentionKinds().find(({ id }) => id === row.kind)?.chore,
         })),
       named: this.matterHolds.name,
       runDbOp: this.runDbOp,
@@ -620,10 +625,7 @@ export class NeoService {
         ).flat(),
       ],
       tell: (this.attention = createNeoAttention({
-        kinds: () => [
-          ...NEO_ATTENTION_KINDS,
-          ...this.installedPacks().flatMap((pack) => pack.attention?.kinds ?? []),
-        ],
+        kinds: attentionKinds,
         read: ({ subject, facts }) => ({
           covered: covered(subject),
           latestReportAt: typeof facts.latestAt === 'number' ? facts.latestAt : null,
@@ -631,7 +633,7 @@ export class NeoService {
         ...neoAttentionDelivery(
           attentionDb,
           () => this.defaultSessionId() ?? null,
-          () => (this.disposed ? undefined : this.attentionRound.trigger('p1'))
+          (kind) => (this.disposed ? undefined : this.attentionRound.trigger(kind))
         ),
         dropped: (event, reason) =>
           this.log.info(`Attention ${event.kind} ${event.subject.id} dropped: ${reason}`),
@@ -1002,7 +1004,7 @@ export class NeoService {
     this.triggerTimer = undefined;
     this.triggerDeliveryRetryAt.clear();
     if (this.watching) await this.watching;
-    await this.attentionRound.drain();
+    await this.attentionRound.dispose();
     await this.attentionClone.dispose();
     await this.sessionWatcher.flushSessionNoticeGroup();
     await this.speech.dispose();
@@ -1626,7 +1628,9 @@ export class NeoService {
             : submit();
         };
         const finish = async () => {
-          if (urgent && !this.disposed) await this.attentionRound.trigger('p1');
+          if (this.disposed) return receipt;
+          if (urgent) await this.attentionRound.trigger('p1');
+          else void this.attentionRound.trigger('chore');
           return receipt;
         };
         if (!input.question) {

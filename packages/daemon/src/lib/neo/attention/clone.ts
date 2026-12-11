@@ -90,7 +90,12 @@ export function createNeoAttentionClone(deps: {
           deps.jobQueue(),
           sessionId,
           `neo-clone-brief:${sessionId}`,
-          fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text })
+          batch.content
+            ? [
+                { type: 'text', text: fillPrompt(NEO_ATTENTION_CLONE, { round: '' }) },
+                ...batch.content,
+              ]
+            : fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text })
         );
         return null;
       },

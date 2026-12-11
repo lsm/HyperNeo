@@ -11,12 +11,13 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 
 The helper seeds ten steps with no instruction or worker on a synthetic Neo
 session and runs the real sweep (`NeoService.sweepPacks`) twice at each time,
-with a controlled clock. Second reminders go to a clone of Neo; the helper ends
-each clone after the sweep. Observe `neo-turn-beat.json` and the mailbox queue:
+with a controlled clock. More than five steps at once, steps waiting five
+minutes and second reminders go to a clone of Neo; the helper ends each clone
+after the sweep. A list below is a round sent to Neo or to its clone. Observe `neo-turn-beat.json` and the mailbox queue:
 
 - the prompt context (the path the `UserPromptSubmit` hook uses) omits the
-  turn list. The sweep right after sends one "Neo attention round" message
-  with all ten steps;
+  turn list. The sweep right after starts one clone with all ten steps, and Neo is
+  not woken;
 - ten minutes later nothing new;
 - a step that fails at 12 minutes is woken at 14 minutes with a new list that
   records zero previous tells;

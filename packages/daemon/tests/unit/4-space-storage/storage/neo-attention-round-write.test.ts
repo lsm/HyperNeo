@@ -220,7 +220,7 @@ describe('neo.attention.commitRound', () => {
     const item = { ...stalled, matterId: 'launch' };
     const history = [{ kind: item.kind, subject, since: item.since, times: 1, toldAt: 20 }];
     const helper = { running: false, held: new Set<string>(), free: () => true };
-    const scan = { ...item, ladder: [5] };
+    const scan = { ...item, ladder: [5], chore: true };
     const rows = () =>
       readHeldNeoNotes(db, sessionId).map((row) => ({
         ...row,
