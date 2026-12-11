@@ -197,11 +197,20 @@ describe('findMainCheckout', () => {
       const module = join(dir, 'module');
       mkdirSync(module);
       writeFileSync(join(module, '.git'), 'gitdir: ../parent/.git/modules/module');
+      const hidden = join(dir, 'hidden');
+      git(dir, 'clone', '--bare', bare, join(hidden, '.git'));
+      git(join(hidden, '.git'), 'symbolic-ref', 'HEAD', 'refs/heads/unborn');
+      git(join(hidden, '.git'), 'worktree', 'add', join(hidden, 'tree'), 'main');
+      const read = createCodeIdentityReader();
+      expect((await read(join(hidden, 'tree'))).codeIdentity).toBe(
+        (await read(join(dir, 'seed'))).codeIdentity
+      );
       for (const folder of [
         dir,
         bare,
         join(dir, 'seed'),
         join(dir, 'tree'),
+        join(hidden, 'tree'),
         module,
         join(dir, 'seed/gone'),
       ])

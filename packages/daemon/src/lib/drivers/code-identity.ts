@@ -65,7 +65,9 @@ export async function findMainCheckout(folder: string): Promise<string> {
       const admin = pointer && resolve(at, pointer.trim());
       const common = admin && (await readFile(join(admin, 'commondir'), 'utf8').catch(() => null));
       const shared = common && resolve(admin, common.trim());
-      return shared && basename(shared) === '.git' ? dirname(shared) : at;
+      if (!shared || basename(shared) !== '.git') return at;
+      const config = await readFile(join(shared, 'config'), 'utf8').catch(() => '');
+      return /^\s*bare\s*=\s*true\b/im.test(config) ? at : dirname(shared);
     }
     if (at === dirname(at)) return folder;
   }
