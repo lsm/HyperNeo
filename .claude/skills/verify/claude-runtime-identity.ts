@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 
 const run = resolve(process.argv[2]);
@@ -22,7 +23,7 @@ writeFileSync(join(desktop, 'local_fixture.json'), JSON.stringify({ sessionId: '
 writeFileSync(join(run, 'bin/claude'), '#!/bin/sh\n[ "$1" = agents ] && [ "$2" = --json ] || exit 2\nprintf \'%s\\n\' \'' + JSON.stringify(ids.map((sessionId, index) => ({ sessionId, pid: 41001 + index, name: 'fixture', status: 'busy' }))) + '\'\n', { mode: 0o700 });
 for (const name of ['gh', 'open', 'ps']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
-const ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+const ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
 const evidence: unknown[] = [];
 async function status(adapter: string, id: string) {
   const requestId = crypto.randomUUID();

@@ -11,6 +11,7 @@ import { desktopHelperTitle } from '../../../packages/daemon/src/lib/drivers/cla
 import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { Result, WorkDelivery, WorkDetail, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 
 const [portText, runText] = process.argv.slice(2);
@@ -49,7 +50,7 @@ const scope = join(run, 'home/Library/Application Support/Claude/claude-code-ses
 const app = await createDaemonApp({ config: getConfig({ port, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
 let ws: WebSocket | undefined;
 try {
-  ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  ws = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('connection failed')); });
   const rpc = <T>(name: string, input: unknown) => new Promise<T>((done, fail) => {
     const id = crypto.randomUUID();
@@ -184,14 +185,17 @@ try {
     }
     const cold = events().filter(e => e.kind === 'headless-turn');
     assert.equal(cold.length, 2); assert(cold.every(e => e.mode === 'auto'));
-    assert(!events().some(e => e.kind === 'prepare' && e.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF));
+    assert.deepEqual(events().filter(e => e.kind === 'prepare' && e.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF).map(e => e.id), [rcId], 'Only the setup helper may be prepared');
     assert.equal(events().filter(e => e.kind === 'import').length, 2, 'Only RC fixture and original worker import; never warm or replace a helper');
-    for (let n = 0; n < 30 && !events().some(e => e.kind === 'rc-request'); n++) await new Promise(resolve => setTimeout(resolve, 100));
-    assert(events().some(e => e.kind === 'rc-request' && e.mode === 'auto'));
+    assert(!events().some(e => e.kind === 'rc-request'), 'Delivery must leave Remote Control as it is');
+    writeFileSync(join(run, 'evidence/fault'), 'wake-recovery');
+    const remote = await rpc<Result<{ state?: string }>>('work.remoteControl', { ref });
+    assert(remote.ok && remote.value.state === 'on', JSON.stringify(remote));
+    assert.deepEqual(events().filter(e => e.kind === 'rc-request').map(e => [e.target, e.mode]), [[target.id, 'auto']]);
     assert.equal(JSON.parse(readFileSync(recordPath, 'utf8')).remoteControlUserEnabled, true);
     assert.equal(digest(settings), originalSettings);
-    evidence.push({ freshModes: ['auto', 'default', 'acceptEdits', 'bypassPermissions'], direct, failed, headlessTurns: cold, autoRemoteControl: true, events: events() });
-    console.log(`PASS: direct delivery, fresh-mode retry, double refusal, stopped auto turns and RC auto. ${run}/evidence/observed.json`);
+    evidence.push({ freshModes: ['auto', 'default', 'acceptEdits', 'bypassPermissions'], direct, failed, headlessTurns: cold, remote, events: events() });
+    console.log(`PASS: direct delivery, fresh-mode retry, double refusal, stopped auto turns and requested Remote Control. ${run}/evidence/observed.json`);
   } finally {
     await new Promise<void>(resolve => peer.close(() => resolve()));
   }
