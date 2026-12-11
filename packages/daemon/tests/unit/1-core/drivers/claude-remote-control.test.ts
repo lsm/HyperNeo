@@ -127,6 +127,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
 
   function deps(): ClaudeDesktopAdapterDeps {
     let clock = 0;
+    let made = 0;
     return {
       sessionsDir: dir,
       projectsDir: join(dir, 'projects'),
@@ -137,7 +138,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       homeDir: '/Users/test',
       helperDir: join(dir, 'helper'),
       gitCheckout: async () => null,
-      newId: () => 'new-rc',
+      newId: () => (made++ ? `new-rc-${made}` : 'new-rc'),
       sleep: async (ms) => {
         clock += ms;
       },
@@ -149,7 +150,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
           join(dir, 'acct/scope', `local_${id.replace(/^cli-/, '')}.json`)
         );
         if (args.includes('--desktop') && !imported) {
-          if (id === 'new-rc')
+          if (id.startsWith('new-rc'))
             write({
               ...record(id),
               cliSessionId: id,
@@ -301,20 +302,13 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(spawned).toEqual([]);
   });
 
-  test('reports a failed auto relay after opening the helper in Desktop', async () => {
-    write(record('rc', { title: desktopHelperTitle('cli-rc'), cwd: '/Users/test' }));
-    write(record('t1'));
-    live = [{ sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const }];
-    const outcome = await runClaudeRemoteControlRequest(target, deps(), new Map());
-    expect(outcome).toMatchObject({ ok: false, reason: 'not_delivered' });
-    expect(spawned[0].args[spawned[0].args.indexOf('--resume') + 1]).toBe('cli-rc');
-    expect(relayed()).toContain('Please turn on Remote Control');
-  });
-
   test('creates and opens the helper with its current brief when none exists', async () => {
     write(record('t1'));
     live = [{ sessionId: 'cli-t1', status: 'idle', pid: 9, owner: 'desktop' as const }];
-    await runClaudeRemoteControlRequest(target, deps(), new Map());
+    expect(await runClaudeRemoteControlRequest(target, deps(), new Map())).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+    });
     const prepare = spawned.find((call) => call.args.includes('--session-id'))!.args;
     expect(prepare[prepare.indexOf('-n') + 1]).toBe(desktopHelperTitle('new-rc'));
     expect(prepare.at(-1)).toBe(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF);
@@ -744,9 +738,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     shared.processCap = 2;
     await shared.sleep(10 * 60_000);
     await runClaudeHelperArchive(target, shared);
-    expect(asked()).toContain(desktopHelperTitle('new-rc'));
+    expect(asked()).toContain(desktopHelperTitle('new-rc-2'));
     expect(asked()).not.toContain(title);
-    expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(1);
   });
 
   test('a helper stopped on a prompt is reported with the tool it waits on', async () => {
@@ -820,6 +813,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     writeFileSync(transcript, `${JSON.stringify({ type: 'user', pad: 'x'.repeat(4000) })}\n`);
     const shared = deps();
     const context = { from: 'session:neo', caller: { source: 'internal' as const } };
+    live = [{ sessionId: 'cli-old', status: 'idle', name: 'old', pid: 1, owner: 'desktop' }];
     expect(await openCurrentDesktopHelper(shared, undefined, context)).toMatchObject({
       value: { record: { sessionId: 'local_old' } },
     });
@@ -829,92 +823,38 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(result).toMatchObject({ value: { record: { sessionId: 'local_new-rc' } } });
   });
 
-  test('a dead helper is reused without leaking replacement records', async () => {
-    const title = desktopHelperTitle('cli-old');
-    write(record('old', { title, cwd: '/Users/test' }));
-    let now = 0;
+  test.each([
+    ['imported but did not start gives way to a new one', true],
+    ['never imported is imported again', false],
+  ])('after ten minutes a helper Desktop %s', async (_label, registers) => {
+    let failing = true;
     const base = deps();
-    const result = await openCurrentDesktopHelper({
-      ...base,
-      now: () => now,
-      sleep: async (ms) => {
-        now += ms;
-      },
-      spawn: (args, options) => {
-        const child = base.spawn(args, options);
-        live = [];
-        return child;
-      },
-    });
-    expect(result).toMatchObject({
-      reason: {
-        ok: false,
-        reason: 'not_delivered',
-        detail: expect.stringContaining(`Claude Code Desktop did not open ${title}.`),
-      },
-    });
-    expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(0);
-    expect(spawned.filter((call) => call.args.includes('--desktop'))).toHaveLength(1);
-  });
-
-  test('a helper Desktop cannot open is created once and retried only after ten minutes', async () => {
-    let now = 0;
-    const base = deps();
-    const openDeps = {
-      ...base,
-      now: () => now,
-      sleep: async (ms: number) => {
-        now += ms;
-      },
-      spawn: ((args, options) => {
-        const child = base.spawn(args, options);
-        live = [];
-        return child;
-      }) as ClaudeDesktopAdapterDeps['spawn'],
-    };
-    const created = () => spawned.filter((call) => call.args.includes('--session-id'));
-    const imports = () => spawned.filter((call) => call.args.includes('--desktop'));
-    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
-      reason: { reason: 'not_delivered', detail: expect.stringContaining('did not open') },
-    });
-    expect(created()).toHaveLength(1);
-    expect(imports()).toHaveLength(1);
-    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
-      reason: { reason: 'not_delivered', detail: expect.stringContaining('after ten minutes') },
-    });
-    expect(imports()).toHaveLength(1);
-    now += 10 * 60_000;
-    await openCurrentDesktopHelper(openDeps);
-    expect(created()).toHaveLength(1);
-    expect(imports()).toHaveLength(2);
-    const id = created()[0].args[created()[0].args.indexOf('--session-id') + 1];
-    expect(imports()[1].args[imports()[1].args.indexOf('--resume') + 1]).toBe(id);
-  });
-
-  test('a helper Desktop will not open while it has a free slot is replaced after ten minutes', async () => {
-    write(record('old', { title: desktopHelperTitle('cli-old'), cwd: '/Users/test' }));
-    let now = 0;
-    const base = deps();
-    const openDeps: ClaudeDesktopAdapterDeps = {
+    const shared: ClaudeDesktopAdapterDeps = {
       ...base,
       processCap: 6,
-      now: () => now,
-      sleep: async (ms) => {
-        now += ms;
-      },
       spawn: (args, options) => {
+        if (failing && !registers && args.includes('--desktop'))
+          return { ...base.spawn(['true']), exited: Promise.resolve(1), exitCode: 1 };
         const child = base.spawn(args, options);
-        live = live.filter((session) => session.sessionId !== 'cli-old');
+        if (failing) live = [];
         return child;
       },
     };
-    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
+    const created = () => spawned.filter((call) => call.args.includes('--session-id')).length;
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
       reason: { reason: 'not_delivered' },
     });
-    now += 10 * 60_000;
-    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
-      value: { record: { sessionId: 'local_new-rc' } },
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      reason: { reason: 'not_delivered', detail: expect.stringContaining('after ten minutes') },
     });
+    expect(created()).toBe(1);
+    failing = false;
+    await shared.sleep(10 * 60_000);
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: registers ? 'local_new-rc-2' : 'local_new-rc' } },
+    });
+    expect(created()).toBe(registers ? 2 : 1);
+    if (registers) expect(relayed()).toContain('archive the Claude Code session local_new-rc ');
   });
 
   test.each(['auto', 'default', 'acceptEdits', 'bypassPermissions'])(
@@ -1199,7 +1139,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       ).toHaveLength(2);
     });
 
-    test('reopens the helper for the second ask when it exited during the wait', async () => {
+    test('uses a new helper for the second ask when the first exited during the wait', async () => {
       helpers();
       const sent: Array<[string, string]> = [];
       const send = inbox(sent, false);
@@ -1217,15 +1157,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         new Map(),
         context
       );
-      const reopened = spawned.filter(
-        (call) =>
-          call.args.includes('--desktop') &&
-          call.args[call.args.indexOf('--resume') + 1] === 'cli-rc'
-      );
-      expect(reopened).toHaveLength(1);
-      expect(
-        sent.filter(([id, message]) => id === 'cli-rc' && message.startsWith('Please turn on'))
-      ).toHaveLength(2);
+      const asks = sent.filter(([, message]) => message.startsWith('Please turn on'));
+      expect(asks.map(([id]) => id)).toEqual(['cli-rc', 'new-rc']);
     });
 
     test('does not wake the target again once it runs a turn outside Desktop', async () => {
