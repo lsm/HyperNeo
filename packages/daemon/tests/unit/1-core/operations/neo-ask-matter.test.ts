@@ -28,6 +28,7 @@ function setup() {
       store,
       new NeoTodoSessionRepository(db),
       {
+        readWorkerStatus: async () => null,
         resolveTarget: existingTodoTarget,
         advance: async () => {},
         recompute: async (todo) => todo,

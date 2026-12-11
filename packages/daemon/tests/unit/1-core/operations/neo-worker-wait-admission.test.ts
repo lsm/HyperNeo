@@ -31,7 +31,7 @@ describe('admitNeoTodoWait', () => {
     ['a review time', { reason: 'Later', reviewAt: now + 1 }, { wait: 'Later', reviewAt: now + 1 }],
     ['releasing a wait', { reason: null }, { wait: null }],
   ])('admits %s', (_name, input, value) => {
-    expect(admitNeoTodoWait({ todoId, ...input }, now)).toEqual({
+    expect(admitNeoTodoWait({ todoId, prompt: null, ...input }, now)).toEqual({
       value: { todoId, ...value },
     });
   });
@@ -48,7 +48,7 @@ describe('admitNeoTodoWait', () => {
       'invalid_review_at',
     ],
   ])('rejects %s', (_name, input, reason) => {
-    expect(admitNeoTodoWait({ todoId, ...input }, now)).toEqual({
+    expect(admitNeoTodoWait({ todoId, prompt: null, ...input }, now)).toEqual({
       reason: { ok: false, reason: expect.stringContaining(`${reason}:`) },
     });
   });
@@ -61,7 +61,9 @@ describe('readNeoTodoWait', () => {
     ['a refused condition', todoId, { ...until, params: {} }],
     ['a refused todo', 'other', until],
   ])('records %s as unsupported', (_name, id, condition) => {
-    expect(readNeoTodoWait({ todoId: id, reason: url, until: condition }, packs).until).toBeNull();
+    expect(
+      readNeoTodoWait({ todoId: id, reason: url, until: condition }, packs, null).until
+    ).toBeNull();
   });
 });
 

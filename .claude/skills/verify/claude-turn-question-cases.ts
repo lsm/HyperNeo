@@ -887,6 +887,51 @@ try {
     return { card: retired.state, todo: after?.state, blockedBy: after?.blockedBy };
   });
 
+  await check('16 a new wait is refused while the worker is at a prompt', async () => {
+    const item = await worker('case-16', 'claude-code');
+    const todoId = await onTodo(item, 'Case 16');
+    const wait = () =>
+      op<{ ok: boolean; reason?: string }>('neo.todo.wait', {
+        todoId,
+        reason: 'Look again in an hour',
+        reviewAt: Date.now() + 3_600_000,
+      });
+    item.status = 'waiting';
+    item.waitingFor = 'case 16 Bash permission';
+    saveState();
+    register(item, { status: 'waiting', waitingFor: item.waitingFor });
+    assert.equal((await status(item)).turnQuestion, undefined, 'no status time, no question');
+    await refresh();
+    const claimed = sessions.readNeedsYouSince(todoId);
+    assert.notEqual(claimed, null, 'the one-time notice is claimed');
+    assert.equal(sessions.readLiveStatus(todoId), 'needs_you');
+    const bare = await wait();
+    assert.equal(bare.ok, false);
+    assert.match(String(bare.reason), /^worker_at_prompt:.*"I answered in the app"/);
+
+    const before = store.getTodo(todoId);
+    const notes = told().length;
+    register(item, { status: 'busy', statusUpdatedAt: Date.now() });
+    const unread = await wait();
+    assert.equal(unread.ok, false);
+    assert.match(String(unread.reason), /^worker_status_unavailable:/);
+    assert.deepEqual(store.getTodo(todoId), before, 'the step is unchanged');
+    assert.equal(sessions.readNeedsYouSince(todoId), claimed, 'nothing new is claimed');
+    assert.equal(told().length, notes, 'Neo is not told');
+
+    saveState();
+    const relay = await wait();
+    assert.equal(relay.ok, false);
+    assert.match(String(relay.reason), /^worker_at_prompt:.*kind: "relay"/);
+    const stop = await op<{ ok: boolean; reason?: string }>('neo.todo.wait', {
+      todoId,
+      reason: null,
+    });
+    assert.doesNotMatch(String(stop.reason), /worker_at_prompt/);
+    assert.equal(store.getTodo(todoId)?.blockedBy, before?.blockedBy);
+    return { bare: bare.reason, unread: unread.reason, relay: relay.reason, stop: stop.reason };
+  });
+
   writeFileSync(
     join(evidence, 'observed.json'),
     JSON.stringify({ results, told: told().map((note) => note.id) }, null, 2)

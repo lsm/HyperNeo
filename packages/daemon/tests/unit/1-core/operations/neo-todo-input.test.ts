@@ -40,6 +40,7 @@ function fixture() {
     store,
     new NeoTodoSessionRepository(db),
     {
+      readWorkerStatus: async () => null,
       resolveTarget: existingTodoTarget,
       recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),
       advance: async () => {},

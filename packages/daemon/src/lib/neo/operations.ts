@@ -1018,6 +1018,7 @@ export function createNeoOperations(
     proceed: (todoId, message) => service.todoRunner.proceed(todoId, message),
     retry: (todoId, message) => service.todoRunner.retry(todoId, message),
     stop: (todo) => service.todoRunner.stop(todo),
+    readWorkerStatus: (todoId) => service.todoRunner.readWorkerStatus(todoId),
   };
   return [
     createRestartReservationOperation(() => {

@@ -48,6 +48,7 @@ function setup(packs: NeoPack[] = []) {
       repo,
       new NeoTodoSessionRepository(db),
       {
+        readWorkerStatus: async () => null,
         resolveTarget: existingTodoTarget,
         recompute: async (todo, patch) => repo.updateTodo(todo, patch, Date.now()),
         advance: async () => {

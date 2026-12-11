@@ -154,6 +154,7 @@ describe('neo.todo.add repo', () => {
       store,
       new NeoTodoSessionRepository(db),
       {
+        readWorkerStatus: async () => null,
         resolveTarget: existingTodoTarget,
         recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),
         advance: async () => {},
@@ -208,6 +209,7 @@ describe('neo.matter.propose repo', () => {
         store,
         new NeoTodoSessionRepository(db),
         {
+          readWorkerStatus: async () => null,
           resolveTarget: async (ref) => ({
             value: ref,
             workerRemotes: ['git@github.com:example/repo.git'],
@@ -268,6 +270,7 @@ describe('neo.matter.propose repo', () => {
       store,
       new NeoTodoSessionRepository(db),
       {
+        readWorkerStatus: async () => null,
         resolveTarget: existingTodoTarget,
         recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),
         advance: async () => {},
@@ -338,6 +341,7 @@ describe('repository steps on one card', () => {
         store,
         sessions,
         {
+          readWorkerStatus: async () => null,
           ...controls,
           resolveTarget: existingTodoTarget,
           recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),
@@ -361,6 +365,7 @@ describe('repository steps on one card', () => {
         store,
         sessions,
         {
+          readWorkerStatus: async () => null,
           ...controls,
           resolveTarget: existingTodoTarget,
           recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),

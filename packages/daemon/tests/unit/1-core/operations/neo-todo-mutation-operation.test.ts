@@ -111,6 +111,7 @@ describe('Writer-backed todo operation activation', () => {
           stop,
           proceed: async () => ({ ok: false as const, reason: 'unused' }),
           retry: async () => ({ ok: false as const, reason: 'unused' }),
+          readWorkerStatus: async () => null,
         },
         () => packs,
         () => null,

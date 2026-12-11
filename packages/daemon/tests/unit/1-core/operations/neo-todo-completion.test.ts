@@ -96,6 +96,7 @@ function setup(
     changed: () => {},
   });
   const controls = {
+    readWorkerStatus: async () => null,
     resolveTarget: existingTodoTarget,
     recompute: runner.recompute,
     advance: async () => {},
