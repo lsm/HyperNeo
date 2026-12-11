@@ -216,7 +216,8 @@ export async function openClaudeInbox(
   path: string;
   write: (
     target: ClaudeInboxTarget,
-    submission: ClaudeInboxSubmission
+    submission: ClaudeInboxSubmission,
+    tracked?: boolean
   ) => Promise<{ written: true }>;
   close: () => Promise<void>;
 }> {
@@ -284,7 +285,7 @@ export async function openClaudeInbox(
   }
   return {
     path,
-    async write(target, submission) {
+    async write(target, submission, tracked = true) {
       if (closed) return Promise.reject(new Error('Claude reply inbox is closed.'));
       requireClaudeInboxTarget(target, directory);
       const frame = claudeInboxFrame(target, path, submission);
@@ -295,7 +296,7 @@ export async function openClaudeInbox(
       const result = requirePrivatePath(target.socketPath, 'socket')
         .then(() => {
           if (closed) throw new Error('Claude reply inbox is closed.');
-          sent.set(submission.messageId, target);
+          if (tracked) sent.set(submission.messageId, target);
           return writeClaudeFrame(target.socketPath, frame, connections);
         })
         .then(() => ({ written: true as const }))
@@ -305,6 +306,9 @@ export async function openClaudeInbox(
             sent.delete(submission.messageId);
           }
           throw error;
+        })
+        .finally(() => {
+          if (!tracked) writes.delete(submission.messageId);
         });
       writes.set(submission.messageId, { frame, result });
       return result;
