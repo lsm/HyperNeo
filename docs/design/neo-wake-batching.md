@@ -5,13 +5,17 @@ Status: proposal, 2026-12-11. Design only. Paths without a prefix are under
 
 ## Why
 
-In one month of real use, worker messages woke the main Neo session about 45,000 times.
-About 20,000 of those turns did nothing, and they were about 21% of total spend. Each wake
-re-reads Neo's whole conversation, so a wake that only says "still working" costs as much
-as one that needs a decision.
+A worker update can start a turn that reads a long conversation. Count the input,
+the turn and each model call separately. Several updates can share a turn, and a turn
+can issue tools before its final call returns "No response requested." That reply
+alone tells us neither how many turns did nothing nor what batching would save.
 
-The cause is in the attention round (`neo/attention/round-plan.ts`, `mayStart`). A P2 or P3
-line may start a round when Neo's turn has just settled or Neo is idle. So every turn end
+To estimate avoidable work, start with inputs followed by a single silent call and
+no tools. Attribution by the most recent input is approximate. Measure actual savings
+across complete turns, including delayed work, cache misses and summary costs.
+
+In `neo/attention/round-plan.ts`, `mayStart` lets a P2 or P3 line start a round
+when Neo's turn has just settled or Neo is idle. So every turn end
 pulls in whatever progress has arrived since, and that delivery is itself a turn whose end
 pulls in the next. Progress reports keep Neo turning even when none of them needs it.
 
@@ -63,27 +67,37 @@ idle state from `session.updated`, which every driver publishes. Nothing is driv
 
 ## 2. Compact when the cache is warm
 
-Inside a todo, and for Neo, one rule for Claude and Codex alike:
+Resolve two independent token counts in core for Neo and for workers inside a todo.
+Start both roles at `turnEndTokens = 150000` and `hardLimitTokens = 300000`. Pass the
+resolved policy to both decisions. Changing either value must leave the other alone.
+Validate positive integers with the soft threshold below the hard limit. Recompute
+the effective limits on model changes and fallback. Respect a smaller native limit
+and skip soft compaction if the model has no safe interval between the two limits.
 
-- **At a natural turn end above 150k tokens, compact.** The size is the turn's peak
-  context (`WorkTurnFact.usage.context.peak`, `drivers/types.ts`). The cache is warm, so the
-  summary reads cheaply. A turn whose usage is incomplete (`usageComplete` false) or
-  unknown is not compacted: the next complete turn decides. A turn the daemon started to
-  compact is not a natural turn end, so a compaction never triggers another.
-- **Mid-turn, only above 300k.** For Claude sessions the daemon sets
-  `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (`agent/query-options-builder.ts`) to the share of the
-  model's window that 300k is. For Codex threads it adds `model_auto_compact_token_limit:
-300000` to the `config` it already passes to `thread/start`
-  (`drivers/codex-desktop-adapter.ts`). A model whose window is below 300k keeps its own
-  limit.
-- **Never otherwise.** Inside a todo and for Neo, no compaction below 150k and none
-  mid-turn below 300k.
+- **Soft threshold.** Crossing it during work does nothing. If the turn continues
+  from 150k to 190k, compact once at the natural turn end if the session is idle
+  and current context exceeds the soft threshold. Exactly 150k does not qualify.
+  Use current context after the latest compaction. For Codex, add an optional
+  `usage.context.last` to `WorkTurnFact` from the final distinct response's input
+  tokens. Invalidate it on a later compaction until a new measurement arrives.
+  A 310k peak followed by compaction and a 60k final context needs no further
+  summary. Skip missing, stale or incomplete readings, interrupted turns and
+  compaction turns. Never substitute the peak or sum the calls.
+- **Hard limit.** Only this value controls forced mid-turn compaction. Translate it
+  to the supported Claude window or percentage in `agent/query-options-builder.ts`
+  and to Codex's `model_auto_compact_token_limit` when starting a thread. Apply the
+  limit once. An existing percentage must not independently cap a 1M window at
+  100k or scale an already reduced window again. Ordinary chats keep their
+  `autoCompactPercent` behavior.
 
-For Claude sessions the daemon already compacts between turns
-(`agent/context-budget-enforcement.ts`, reason `turn-end`), at a share of the window set by
-`autoCompactPercent`. For Neo and workers that threshold becomes 150k tokens, so a 10% share
-of a 1M window no longer compacts at 100k; ordinary chat sessions keep the percentage.
-Codex threads compact through the adapter's `compact` at the turn end.
+The first release supplies defaults through a pure policy resolver, with no settings
+UI or automatic tuning. Later, resolve each field separately from a user's explicit
+choice, then a recommendation for that user's role and model, then its default.
+Never tune a pinned value. Reject invalid manual pairs. Discard recommendations
+that conflict with a pin. With sparse data, keep defaults for unpinned values.
+Evaluate recommendations on recent completed turns using
+cache reads and writes, summary and re-read cost, delay to human input and forced
+compactions. Compare against the current policy before applying a change.
 
 Human input comes first. A compaction is a turn on the session, so input that arrives
 during it would queue behind it. When the waiting input is human, the daemon stops the
@@ -98,7 +112,7 @@ Between todos the existing rule stays: a reused worker is compacted before a new
 (`worker-token-cost.md`). Sessions whose adapter has no `compact` (Claude Desktop) are
 skipped; their own limit applies.
 
-Simulated on 30 days of real calls (optimistic: summary 15k, re-read 20k; conservative:
+Illustrative replay of 30 days of Claude calls (optimistic: summary 15k, re-read 20k; conservative:
 25k and 40k):
 
 | Rule                         | Workers             | Neo                  |
@@ -107,8 +121,9 @@ Simulated on 30 days of real calls (optimistic: summary 15k, re-read 20k; conser
 | Turn end above 100k          | -2.6% to 17.2%      | 17.4% to 44.4%       |
 | Hard mid-turn limit at 150k  | -37.8% to 5.8%      | -16.1% to 30.8%      |
 
-150k at turn end is the only rule that saves in both cases for both. A hard limit at 150k
-compacts in the middle of work on a cold cache and can cost more than it saves.
+The replay approximates a turn end by a call without tools. It does not establish
+an optimum or predict Codex savings. Of these options, only 150k at turn end saves
+in both scenarios for both groups. A forced mid-turn summary can cost more than it saves.
 
 ## 3. No fresh session after an hour idle
 
@@ -122,8 +137,8 @@ adapter's cache window has passed (`planKeptWorker`, `neo/todo-release.ts`, usin
 `WorkAdapter.cacheUntil`: 5 minutes for Claude without the one-hour cache, an hour
 otherwise), so a cold worker is not compacted for reuse.
 
-Turn-end compaction keeps a cold re-read near 150k only on a best-effort basis. It stays
-larger when a turn's usage is incomplete, the adapter cannot compact (Claude Desktop), a
+The turn-end threshold is a best-effort target for the next cold read. Context can
+stay larger when a turn's usage is incomplete, the adapter cannot compact (Claude Desktop), a
 compaction is stopped, fails or times out, or the summary itself is large.
 
 ## Not changed
@@ -144,12 +159,20 @@ and `system-map impact` over the files each step names.
    every round, an overdue line still sends in the first round after its deadline; a
    reported and a discovered stall each send at once and then follow the ladder; a merge
    sends at once. Estimate: 3 files, 80 lines, 240 test lines.
-2. **Turn-end compaction.** `context-budget-enforcement.ts` and its decision: 150k for Neo
-   and workers; Codex workers at their turn end (`neo/turn-report.ts`); stop on human
-   input. Tests: compacts at 151k, not at 149k; a 1M window at 10% does not compact at
-   100k; not with incomplete usage; not after a compaction turn; a human input during
-   compaction stops it and runs on the old context; a failed compaction leaves the context
-   and retries only at the next turn end. Estimate: 4 files, 90 lines, 220 test lines.
-3. **Hard limit at 300k.** `query-options-builder.ts` and `codex-desktop-adapter.ts`.
-   Tests: the env value for a 1M and a 200k window; the Codex `thread/start` config.
-   Estimate: 2 files, 30 lines, 80 test lines.
+2. **Compaction policy.** Resolve both defaults in `neo/session-policy.ts`. Test
+   independent overrides, invalid pairs and small windows. Carry optional final
+   context through `drivers/codex-turn-reader.ts` and `drivers/types.ts`. Test
+   older records, duplicates and a compaction after the last call.
+   Estimate: 3 files, 65 lines, 140 test lines.
+3. **Natural turn end.** Apply the soft threshold in `agent/context-budget-enforcement.ts`.
+   For Codex use the latest newly completed turn in `neo/turn-recording.ts` with
+   dependencies from `neo/service.ts`. Historical catch-up cannot trigger compaction.
+   Check the turn is still current and idle before calling the adapter once. Test
+   exactly 150k, 150k to 190k, 310k to 60k, incomplete usage, duplicate observations, human
+   interruption and retry at the next natural end only.
+   Estimate: 3 files, 110 lines, 230 test lines.
+4. **Hard limit.** Wire the hard limit in `agent/query-options-builder.ts`,
+   `agent/model-switch-handler.ts` and `drivers/codex-desktop-adapter.ts`. Test
+   1M and 200k windows, a prior 10% setting, a model switch, Codex thread
+   configuration and ordinary chats.
+   Estimate: 3 files, 60 lines, 110 test lines.
