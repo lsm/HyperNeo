@@ -115,8 +115,10 @@ export function buildNeoMemoryReview(
     '',
     'Call memory.review.done with summaries and full details to file this review.',
     `- The human reads the summaries first. Write them and the details ${locale === 'zh-Hans' ? 'in Simplified Chinese' : 'in English'}. The daemon adds the title, headings and model line, so do not repeat them.`,
+    `- Address the reader directly as ${locale === 'zh-Hans' ? '"你", never "人类"' : '"you", never "the human"'}.`,
     `- Give each category one or two plain sentences, ${NEO_REPLY_CHAR_LIMIT} characters for all summaries together. A longer report is refused.`,
-    '- Say what happened to which piece of work, in words someone who never saw the work would follow: no refusal codes, internal step names, ids or bare numbers such as a pull request number. Put those, with the evidence, in details.',
+    '- Say what happened to which piece of work, in everyday words someone who never saw the work would follow: no refusal codes, internal step names, ids or bare numbers such as a pull request number, and no process terms such as false wait, cross-model review, sign-off card or message numbering. Put those, with the evidence, in details.',
+    "- Suspicious holds only what the reader should know or act on. Put items already fixed and limits of the review's own data in details.",
     '- Leave empty categories out.',
   ].join('\n');
 }
