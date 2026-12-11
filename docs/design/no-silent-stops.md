@@ -216,14 +216,21 @@ of that review or draft wait clears it.
 
 `adrift_since` names one episode, and is part of the event's subject:
 `<repo>#<number>@<adrift_since>`. So a reminder from an earlier episode never counts.
-When Neo got a reminder is already stored. `neoNoteBatches` gives the round message that carried each
-reminder of a subject, and `getUserDeliveryReceipt` gives that message's status and, once it is
-`consumed`, the time Neo took it. One pure function, `planCodingReminder`, decides from those:
+What happened to each reminder is already stored. Its receipt names the round message that carried
+it, and the mailbox and that message's row say the rest. So each one is in one of three states:
+
+| State | When |
+|---|---|
+| got | the round message is `consumed`; its `timestamp` is when Neo took it |
+| waiting | its row, its round's mailbox entry or the round message is still queued for Neo's session |
+| lost | anything else: the message failed, was cancelled, or was queued for a session Neo has left |
+
+One pure function, `planCodingReminder`, decides from those:
 
 | Reminders in this episode | What is due |
 |---|---|
 | none | the first reminder, now |
-| one that Neo has not got yet | nothing |
+| one is waiting | nothing |
 | Neo got 1 | the second, 2 hours after Neo got it |
 | Neo got 2 | the third, 4 hours after Neo got the second |
 | Neo got 3 | the human's card, 18 hours after Neo got the third |
@@ -231,10 +238,15 @@ reminder of a subject, and `getUserDeliveryReceipt` gives that message's status 
 - **Only delivery counts.** A round is written while Neo is busy and delivered when the turn ends, so
   neither a queued reminder nor the round itself moves the clock. There is never a second reminder
   while one waits. The card comes at least 24 hours after Neo got the first reminder of this episode.
-- **A reminder that failed to arrive does not count.** It is raised again as a new one.
+- **A lost reminder does not count, and the next sweep sends it again.** The event's existing
+  `identityText` is the number of reminders in this episode that Neo got or that were lost. It stays
+  the same while one waits, so a repeated sweep or a restart adds nothing. It changes when one is
+  lost, so the retry is a new event and is not dropped as a duplicate.
+- **Status and time are one write.** `updateMessageStatus` sets `consumed` and `timestamp` in one
+  transaction today, on every path. Step 8 pins that with a test.
 - Neo is told with one kind, `coding.pr_adrift`: give it to a worker, add it to the step of the
-  worker that has it, or close it. The event's existing `identityText` is the reminder's number, so
-  a sweep that repeats it before the round adds nothing.
+  worker that has it, or close it. It has no ask, so no helper takes it and no card covers it. It is
+  told at level 2, since the count that level 3 prints is not kept for it; its text gives the number.
 - While the card is open nothing more is sent; the card is the reminder.
 - The card comes from the daemon, not from Neo, through the existing `openDaemonCard` and the pack's
   `systemCards`. It belongs to Neo's session, as the card for an unanswered message does, so it needs
@@ -274,7 +286,7 @@ first listed, and its event's subject names the episode in the same way:
 | Reminders in this episode | What is due |
 |---|---|
 | none | the first reminder: add a todo, close it or label it `later` |
-| one that Neo has not got yet | nothing |
+| one is waiting | nothing |
 | Neo got 1 | the second, 8 hours after Neo got it |
 | Neo got 2 | it goes on a card for the human, 16 hours after Neo got the second |
 
@@ -316,8 +328,9 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
    facts read it. Estimate: 3 files, 90 lines, 180 test lines.
 7. **Delete: the nudge copy.** Estimate: 4 files, 60 lines, 60 test lines.
 8. **Build: the pull request reminder.** `planCodingPrCaretaker`, `planCodingReminder` with its read
-   of delivered reminders, and the `adrift_since` column.
-   Estimate: 6 files, 160 lines, 300 test lines.
+   of the three states, and the `adrift_since` column. Tests drive the real queue through a busy
+   turn, a failed round, a cancelled one, a new Neo session and a restart at each point.
+   Estimate: 6 files, 170 lines, 360 test lines.
 9. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
    Estimate: 4 files, 100 lines, 200 test lines.
 10. **Wire: the pull request card.** Opening, answer and retirement, in the human's language.
@@ -371,6 +384,9 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | the fiftieth issue reaches Neo a day after the first | its second reminder and its card count from then |
 | a pull request is adrift again after it was taken or after an answer | the old reminders do not count; Neo gets a new first one, and the card comes a day after it |
 | Neo is in one turn from before the first reminder until after the whole schedule | one reminder waits; no second one and no card; the clock starts when Neo gets it |
+| a round that carries a reminder fails, twice | the next sweep sends it again each time; only the one Neo gets counts |
+| Neo moves to a new session while a reminder waits for the old one | it is sent again to the new session |
+| the daemon restarts while a reminder is held, in a round, or just taken | one reminder, and the same clock |
 | twelve issues reach 24 hours in one repository | one card with ten; the other two are on the next |
 | an epic has a todo and five open sub-issues do not | none is listed |
 | the feature starts in a repository with hundreds of open issues | none of them is listed |
