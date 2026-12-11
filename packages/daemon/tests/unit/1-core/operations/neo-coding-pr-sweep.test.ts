@@ -728,6 +728,67 @@ describe('one caretaker per pull request', () => {
     expect(f.reminders()).toEqual([]);
   });
 
+  test('a human wait still gets its single reminder when the owner is archived or missing', async () => {
+    const f = adrift();
+    f.insert(7, 'waiting_human');
+    f.insert(8, 'waiting_human', null);
+    f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+    f.db
+      .prepare(
+        `INSERT INTO work_sessions (adapter, id, name, status, archived, updated_at)
+         VALUES ('claude-desktop', 'worker-1', 'w', 'idle', 1, 0)`
+      )
+      .run();
+    await f.sweep(24 * 60);
+    await f.sweep(25 * 60);
+    expect(f.tells).toEqual([]);
+    expect(f.reminders()).toEqual([]);
+    expect(
+      f.db.prepare("SELECT count(*) AS n FROM job_queue WHERE queue = 'neo_notes'").get()
+    ).toEqual({ n: 2 });
+  });
+
+  test('a todo naming the pull request on the configured GitHub host claims it', async () => {
+    const host = process.env.GH_HOST;
+    process.env.GH_HOST = 'github.example.com';
+    try {
+      const f = adrift();
+      f.insert(7, 'dirty', null);
+      f.db.prepare('UPDATE pack_coding_pr_ledger SET author_is_bot = 0').run();
+      const store = new NeoAskTodoRepository(f.db);
+      store.openMatter({
+        id: 'ask',
+        projectId: null,
+        sessionId: 'neo',
+        originMessageId: null,
+        title: 'Work',
+        request: 'Work',
+        createdAt: 1,
+      });
+      store.addTodo(
+        'todo',
+        'ask',
+        {
+          title: 'Work',
+          doneWhen: 'Merged',
+          check: {
+            pack: 'coding',
+            kind: 'pr_merged',
+            params: { url: 'https://github.example.com/lsm/hyperneo/pull/7' },
+          },
+          instruction: 'Go',
+          named: null,
+        },
+        1
+      );
+      await f.sweep(60);
+      expect(f.since()).toBeNull();
+    } finally {
+      if (host === undefined) delete process.env.GH_HOST;
+      else process.env.GH_HOST = host;
+    }
+  });
+
   test('a bot pull request or a stale read is never adrift', async () => {
     const f = adrift();
     f.insert(7, 'dirty', null);
