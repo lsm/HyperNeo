@@ -58,6 +58,46 @@ function setup() {
   return { db, store, publications, ask, ops, rows: () => publications.list(conversationId)! };
 }
 
+describe('cardReplyQuestion', () => {
+  test('reads only card replies, however long the chat is, and only in its own chat', async () => {
+    const f = setup();
+    try {
+      for (let index = 0; index < 50; index++)
+        f.publications.append({
+          conversationId,
+          publicationId: crypto.randomUUID(),
+          shortText: `Post ${index}`,
+          fullText: `Post ${index}`,
+          links: [],
+        });
+      const mutationId = crypto.randomUUID();
+      const context = { conversationId, sourceMessageIds: [human1], language: 'en' as const };
+      const written = f.store.writeCardReply(context, mutationId, () =>
+        f.store.askQuestion(
+          'card',
+          { sessionId: owner.sessionId! },
+          { text: 'Check first?', kind: 'yesno', options: null, multiple: false },
+          1
+        )
+      );
+      expect(written?.id).toBe('card');
+      const prepare = spyOn(f.db, 'prepare');
+      const found = f.store.cardReplyQuestion(conversationId, mutationId);
+      const sql = prepare.mock.calls.map(([text]) => text).find((text) => /cardReply/.test(text))!;
+      prepare.mockRestore();
+      expect(found?.id).toBe('card');
+      const plan = f.db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(conversationId, mutationId, mutationId) as { detail: string }[];
+      expect(plan[0].detail).toContain('idx_neo_publications_card_replies');
+      expect(f.store.cardReplyQuestion(crypto.randomUUID(), mutationId)).toBeNull();
+      expect(f.store.cardReplyQuestion(conversationId, crypto.randomUUID())).toBeNull();
+    } finally {
+      f.db.close();
+    }
+  });
+});
+
 describe('card reply notices', () => {
   test('only a standalone card can publish without an ask, and replacements retain the row', async () => {
     const f = setup();
