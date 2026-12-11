@@ -45,11 +45,16 @@ lines first, then lines past their 10 minutes, oldest first, then the rest. If t
 budget leaves an overdue line out, the round queues another round at once, so a stream of
 P1 rounds cannot hold progress back.
 
-What wakes Neo at once: human messages and card answers (they never enter the round);
-worker questions, blocked and failed reports (`worker.report`); failed or needs-you turn
-reports; a new blocked or stalled step; session errors; held, failing and confirmed merges;
-scheduled wakes Neo set for itself. Everything else, such as `worker.report` with kind
-`done`, other `turn.report` lines and PR notices, waits.
+Every kind that is P1 today keeps waking Neo at once, for example worker questions, blocked
+and failed reports (`worker.report`), failed or needs-you turn reports, session errors, held
+and failing merges, `plan.check_terminal`, `coding.github_budget` and scheduled wakes Neo set
+for itself. Rules 2 and 3 add new stuck steps and confirmed merges. Human messages and card
+answers never enter the round. Everything else, such as `worker.report` with kind `done`,
+other `turn.report` lines and PR notices, waits.
+
+The cost is that a finished todo reaches Neo 10 to 15 minutes later. Planned next steps do
+not wait for it: the daemon starts a step once the steps it depends on are done
+(`neo/todo-dependencies.ts`). Only a next step Neo has not planned yet waits.
 
 Codex threads take the same path. A Codex worker reports with the same `message.send` as any
 other worker (`neo.workerQuestionReport` in `neo/service.ts`), and the round reads Neo's
@@ -94,15 +99,12 @@ Simulated on 30 days of real calls (optimistic: summary 15k, re-read 20k; conser
 150k at turn end is the only rule that saves in both cases for both. A hard limit at 150k
 compacts in the middle of work on a cold cache and can cost more than it saves.
 
-## 3. A fresh worker after an hour idle
+## 3. No idle reset
 
-After an hour idle the prompt cache has expired, so compacting a worker for reuse re-reads
-its whole conversation at full price. A worker idle for an hour therefore takes no new
-todo; a new worker does. `planCleanWorker` (`drivers/worker-compaction.ts`) gets an `idle`
-reason, checked after the "same todo" rule and before compaction, so both callers
-(`dispatch` in `neo/todo-runner.ts`, `reuseIdleWorker` in `drivers/work-operations.ts`) skip
-the cold compaction. A later round of the same todo still goes to its own worker. A new
-todo carries its own brief, so nothing is lost.
+Idle workers already need nothing new. After a todo, a kept worker is released once its
+adapter's cache window has passed (`planKeptWorker`, `neo/todo-release.ts`, using
+`WorkAdapter.cacheUntil`: 5 minutes for Claude without the one-hour cache, an hour
+otherwise), so a cold worker is not compacted for reuse.
 
 Neo does not reset after an idle hour. A fresh Neo context (`startFreshContext`) would drop
 the discussion a follow-up such as "do the second option" refers to, and Neo has no durable
@@ -117,8 +119,7 @@ handoff of it. Turn-end compaction already keeps the cold re-read below 150k.
 ## Build steps
 
 Each is one PR from `dev` with its tests. Estimates come from the named files' current size
-and the impact of `round-plan.ts`, `coding/attention.ts`, `worker-compaction.ts`,
-`query-options-builder.ts` and `neo/service.ts`.
+and the impact of `round-plan.ts`, `coding/attention.ts`, `query-options-builder.ts` and `neo/service.ts`.
 
 1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
    overdue-first render and rerun on overflow; `coding/attention.ts`: merge to P1. Tests:
@@ -133,6 +134,3 @@ and the impact of `round-plan.ts`, `coding/attention.ts`, `worker-compaction.ts`
 3. **Hard limit at 300k.** `query-options-builder.ts` and `codex-desktop-adapter.ts`.
    Tests: the env value for a 1M and a 200k window; the Codex `thread/start` config.
    Estimate: 2 files, 30 lines, 80 test lines.
-4. **Fresh worker after idle.** `worker-compaction.ts`. Tests: a worker idle 59 minutes is
-   compacted and reused, one idle 61 minutes is replaced; a same-todo round after 61
-   minutes still goes to its worker. Estimate: 1 file, 15 lines, 60 test lines.
