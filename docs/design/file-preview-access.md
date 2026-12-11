@@ -95,7 +95,8 @@ Why some cases share a code:
    // any other open failure                             -> 'forbidden'
    ```
 
-   A non-local caller stays `forbidden`. Both new codes go into the result enum.
+   A non-local caller stays `forbidden`. All three new codes, `unknown_folder`, `unreadable` and
+   `source_unavailable`, go into the result enum, or result validation would turn them into errors.
 3. **Check without content.** `maxBytes` accepts `0`. The read runs every gate and opens the
    file, as it does today, then returns `kind`, `mediaType`, `width`, `height`, `byteLength` and
    `version` with empty `data`. Pictures are read whole today. A check reads them too, to get the
@@ -111,15 +112,17 @@ All three apps follow one rule: a file row shows its state before anyone taps it
 - When a row appears, the app sends the check read. At most four checks run at once.
 - While the check runs, the row shows the file's name and "Checking…" / 正在检查….
 - If the file is ready, the row shows "Open preview". A picture also shows a thumbnail.
-- If the check is refused, the row shows that reason's sentence and can't be tapped.
-- On a tap the app does the full read. If the file changed after the check, the preview shows the
-  new reason.
+- If the check is refused, the row shows that reason's sentence. Tapping it checks again: if the
+  file is ready now, the preview opens; if not, the row shows the current reason. A file a worker
+  makes after the row appeared opens on the next tap.
+- On a tap of a ready row the app does the full read. If the file changed after the check, the
+  preview shows the new reason.
 
 A pure function turns a check result into what the row shows:
 
 ```ts
 fileRow(check: CheckResult | 'pending' | 'unsupported_daemon', platform) ->
-  { label: string; openable: boolean; thumbnail: boolean }
+  { label: string; tap: 'open' | 'check_again' | 'none'; thumbnail: boolean }
 ```
 
 The check runs when the row is shown, not when Neo sends the card. A worker may make the file a
@@ -133,8 +136,9 @@ minute later. Checking when the card is shown gives the answer that is true at t
 - A bigger picture shows its name and pixel size, and loads only when opened. 4 MiB covers
   typical screenshots without pulling dozens of megabytes over a phone connection.
 - Thumbnails sit in a row under the message text, each 72 pt high, at most 4 per line.
-- The bytes are kept in memory for each reference and `version`, so opening a thumbnail never
-  reads the file again.
+- The bytes are kept in memory for each reference and `version`. Opening a thumbnail sends the
+  check first, which also checks that the card still names the file. If the check returns the same
+  `version`, the app shows the kept bytes; otherwise it does the full read or shows the reason.
 - The daemon makes no thumbnails, so no image library is added to it.
 
 ### Gallery
@@ -143,6 +147,8 @@ minute later. Checking when the card is shown gives the answer that is true at t
   opens a gallery at that picture.
 - Swipe left for the next picture and right for the previous one. The web also takes the ← and →
   keys and has two buttons. A counter shows "2 / 5".
+- Each named file the gallery moves to is opened like a thumbnail: check first, kept bytes only on
+  the same `version`.
 - The gallery stops at the ends instead of wrapping around.
 - On phones, a swipe moves to the next picture only when the picture is zoomed to fit. When
   zoomed in, a drag pans the picture. The viewer's pinch zoom and controls stay as they are.
