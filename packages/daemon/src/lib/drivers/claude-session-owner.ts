@@ -30,6 +30,7 @@ const RegistrationSchema = z.object({
     .optional()
     .catch(undefined),
   statusUpdatedAt: z.number().positive().optional().catch(undefined),
+  startedAt: z.number().positive().optional().catch(undefined),
 });
 
 function matchedRegistration(live: ClaudeSessionIdentity, registration: unknown) {
@@ -55,6 +56,7 @@ export async function readClaudeSessionOwner(
   spare?: true;
   prompt?: ClaudeRegisteredPrompt;
   waitingFor?: string;
+  startedAt?: number;
 }> {
   if (!live.pid || !Number.isSafeInteger(live.pid) || live.pid <= 0) return { owner: 'unknown' };
   try {
@@ -67,6 +69,7 @@ export async function readClaudeSessionOwner(
     return {
       owner,
       ...(spare ? { spare } : {}),
+      ...(record?.startedAt ? { startedAt: record.startedAt } : {}),
       ...(record?.status === 'waiting'
         ? {
             prompt: { since: record.statusUpdatedAt },

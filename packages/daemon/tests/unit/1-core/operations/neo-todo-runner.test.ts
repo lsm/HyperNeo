@@ -4013,7 +4013,7 @@ describe('blocked todos', () => {
   });
 });
 
-describe('a worker turn cut off by a daemon restart', () => {
+describe('a worker turn cut off by a restart', () => {
   const desktop = { adapter: 'claude-desktop', id: 'local_w' };
   const cut = (turnCutAt: number | null | undefined) => ({
     ok: true,
@@ -4063,7 +4063,7 @@ describe('a worker turn cut off by a daemon restart', () => {
     await h.runner.refresh(() => {});
     await h.restart().refresh(() => {});
     await h.restart().refresh(() => {});
-    expect(h.messages()).toEqual([expect.stringContaining('cut off by a daemon restart')]);
+    expect(h.messages()).toEqual([expect.stringContaining('cut off by a restart')]);
     expect(h.messages()[0]).toContain('worktree');
     h.setStatus(cut(Date.now() + 60_000));
     await h.restart().refresh(() => {});
