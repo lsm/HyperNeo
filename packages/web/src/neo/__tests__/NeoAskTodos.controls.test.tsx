@@ -169,6 +169,65 @@ describe('NeoAskTodos step controls', () => {
     );
   });
 
+  it('dims a finished row but not its open menu', () => {
+    const worker = { adapter: 'claude-desktop', id: 'local_w', name: 'Worker', label: 'Worker' };
+    const app = render(
+      <NeoAskTodos
+        entry={entry({
+          todos: [
+            todo('fin', { state: 'done', status: 'Done', worker, link: '/session/w' }),
+            todo('next', { state: 'done', status: 'Done', worker, link: '/session/n' }),
+          ],
+        })}
+        onAnswer={vi.fn()}
+        onControl={vi.fn(async () => {})}
+      />
+    );
+    fireEvent.click(app.getByRole('button', { name: /All · 2/ }));
+    step(app, 'Todo fin');
+    const menu = app.getByRole('menu');
+    expect(menu.closest('[data-ask-todo]')?.getAttribute('data-ask-todo')).toBe('fin');
+    expect(menu.closest('[class*="opacity-"]')).toBeNull();
+    const row = menu.closest('[data-ask-todo]')!;
+    expect(row.querySelector('[data-todo-mark]')?.closest('[class*="opacity-60"]')).toBeTruthy();
+    expect(row.querySelector('[data-todo-status]')?.closest('[class*="opacity-60"]')).toBeTruthy();
+  });
+
+  it('shows a live todo refusal in the UI language', async () => {
+    locale.value = 'zh-Hans';
+    try {
+      const worker = { adapter: 'claude-desktop', id: 'local_l', name: 'Worker', label: 'Worker' };
+      const app = render(
+        <NeoAskTodos
+          entry={entry({
+            todos: [
+              todo('live', { state: 'done', status: 'Done', worker, link: '/session/l' }),
+              todo('plain', { state: 'done', status: 'Done' }),
+            ],
+          })}
+          onAnswer={vi.fn()}
+          onControl={vi.fn(async () => {})}
+        />
+      );
+      fireEvent.click(app.getByRole('button', { name: /全部 · 2/ }));
+      request.mockResolvedValueOnce({
+        ok: false,
+        reason: 'live_todo',
+        detail: 'Todo "Other" is still working in this session; finish or drop it first.',
+      });
+      fireEvent.click(app.getByRole('button', { name: '步骤操作：Todo live' }));
+      fireEvent.click(app.getByRole('menuitem', { name: '归档对话' }));
+      fireEvent.click(app.getByRole('button', { name: '归档对话' }));
+      await waitFor(() =>
+        expect(toastsSignal.value.map((toast) => toast.message)).toContain(
+          '这个对话里还有步骤在进行。请先完成或放弃那个步骤，再归档。'
+        )
+      );
+    } finally {
+      locale.value = 'en';
+    }
+  });
+
   it('tells the human to turn Remote Control off when a paired daemon keeps the chat', async () => {
     const worker = {
       adapter: 'claude-desktop',

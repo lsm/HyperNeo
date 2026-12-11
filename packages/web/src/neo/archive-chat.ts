@@ -33,7 +33,9 @@ const presentArchive = (result: Archived, ref: SessionRef): Outcome =>
         text:
           result.reason === 'remote_control_on' && ref.daemon
             ? t('chat.archiveRemoteControlOn', { daemon: ref.daemon })
-            : (result.detail ?? t('chat.archiveFailed')),
+            : result.reason === 'live_todo'
+              ? t('chat.archiveLiveTodo')
+              : (result.detail ?? t('chat.archiveFailed')),
       };
 
 const run = (superpipe({})('neo.chat.archive') as PipelineAPI)
