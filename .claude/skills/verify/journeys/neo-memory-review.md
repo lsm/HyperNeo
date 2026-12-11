@@ -9,7 +9,8 @@ The proof drives the production scheduler before and after 03:00 Eastern and
 observes native SDK turns. It reads the date-keyed morning reports over the
 public WebSocket operation and retains their full Markdown files. It covers a
 normal day, an over-long report that is refused and then shortened in the same
-turn, an empty day in Chinese, details kept behind the short message, a failed filing that rolls back before retry, a daemon
+turn, an unfinished item that wakes the main Neo once with the saved report path,
+no wake from reports with nothing unfinished, an empty day in Chinese, details kept behind the short message, a failed filing that rolls back before retry, a daemon
 restart during a turn, structured refusal when root Neo tries to file for a
 child, refusal of a second publication, and a retry
 limit after two turns end without filing. A saved `model-routing` route for the

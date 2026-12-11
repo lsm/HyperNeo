@@ -1,9 +1,12 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
+import type { MailboxEntry } from '../../lib/mailbox/entry.ts';
 import type { buildNightlyReport } from '../../lib/neo/nightly-review-builders.ts';
 import { defineDbOp, type ChangeRecorder } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { JobQueueRepository } from './job-queue-repository.ts';
 import { readNeoReviewActivity } from './neo-answered-card-read.ts';
 import { decodeNeoConversationAsk } from './neo-conversation-ask-repository.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
@@ -46,11 +49,12 @@ type Filing = {
   attempt: { runId: string; window: { date: string } };
   directory: string;
   report: ReturnType<typeof buildNightlyReport>;
+  wake: MailboxEntry | null;
 };
 
 function persistReport(
   db: Database,
-  { scheduleId, previousNote, attempt, directory, report }: Filing,
+  { scheduleId, previousNote, attempt, directory, report, wake }: Filing,
   changes: ChangeRecorder
 ) {
   const schedules = new SessionScheduleRepository(db, changes);
@@ -67,6 +71,10 @@ function persistReport(
       return false;
     const receipt = publications.append(report.publication);
     if (!receipt.accepted) throw new Error(`Nightly report refused: ${receipt.reason}`);
+    if (wake) {
+      const queued = enqueueMailboxEntry(new JobQueueRepository(db), wake);
+      if (queued.kind === 'rejected') throw new Error(queued.reason);
+    }
     mkdirSync(directory, { recursive: true });
     const file = join(directory, report.filename);
     const staging = `${file}.${attempt.runId}.tmp`;
