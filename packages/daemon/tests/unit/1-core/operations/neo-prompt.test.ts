@@ -333,7 +333,9 @@ describe('coding worker rules', () => {
     - Then \`Verified:\` in one or two lines: what you ran and what you saw.
     - Nothing else: no file-by-file audits, test counts, lists of what you didn't touch, or merge instructions. Your full report (rule 9) goes to Neo, not into the PR.
     - In a public repo: no local paths, machine names, session ids or private repo names.
-    An issue states the problem and what done looks like, in a few sentences.`);
+    An issue states the problem and what done looks like, in a few sentences.
+    In every pull request and every issue you file, include
+    \`Agent: <exact model id> (effort: <effort>) via <harness>\`, for example`);
   });
 
   test('tells Neo when to save, update and delete memories', () => {

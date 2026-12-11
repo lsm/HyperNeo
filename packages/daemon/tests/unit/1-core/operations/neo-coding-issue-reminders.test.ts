@@ -1,0 +1,196 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMailboxDeliveryHandler } from '../../../../src/lib/mailbox/delivery.ts';
+import { planNeoRound } from '../../../../src/lib/neo/attention/round-plan.ts';
+import {
+  createNeoAttention,
+  neoAttentionDelivery,
+} from '../../../../src/lib/neo/attention/tell.ts';
+import { CODING_ATTENTION_KINDS } from '../../../../src/lib/neo/packs/coding/attention.ts';
+import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
+import {
+  sweepCodingUnclaimedIssues,
+  type CodingIssueFacts,
+} from '../../../../src/lib/neo/packs/coding/unclaimed-issues.ts';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { neoAttentionCommitRound } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import {
+  NeoWakeQueueRepository,
+  readHeldNeoNotes,
+} from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const HOUR = 3_600_000;
+const START = Date.UTC(2026, 11, 1);
+const REPO = 'acme/widgets';
+const NEO = 'neo-1';
+const issue = (number: number, extra: Partial<CodingIssueFacts> = {}): CodingIssueFacts => ({
+  number,
+  title: `Issue ${number}`,
+  body: 'It breaks.\n\nAgent: claude-opus-5-5 (effort: high) via Claude',
+  createdAt: START + HOUR,
+  labels: [],
+  parent: null,
+  open: true,
+  assigned: false,
+  prOpen: false,
+  ...extra,
+});
+
+describe('coding.unclaimed-issues', () => {
+  let db: Database;
+  let gateway: DbGateway;
+  let dir: string;
+  let issues: CodingIssueFacts[];
+  let reads: number[];
+  let neoSessionId: string | null;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    dir = mkdtempSync(join(tmpdir(), 'coding-issues-'));
+    db = new Database(join(dir, 'daemon.db'));
+    createTables(db);
+    runMigrations(db, () => {});
+    createCodingPackTables(db);
+    gateway = new DbGateway(':memory:', db);
+    bindGateway(db, gateway);
+    db.prepare(
+      `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
+       VALUES (?, 'Neo', '2026-12-01', '2026-12-01', 'active', '{}', '{}')`
+    ).run(NEO);
+    issues = [];
+    reads = [];
+    neoSessionId = NEO;
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    await gateway.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const at = (hours: number) => {
+    vi.setSystemTime(START + hours * HOUR);
+    return START + hours * HOUR;
+  };
+  const sweep = (hours: number) => {
+    const now = at(hours);
+    return sweepCodingUnclaimedIssues({
+      db,
+      host: 'github.com',
+      neoSessionId,
+      read: async (_repo, since) => {
+        reads.push(since);
+        return { ok: true, issues };
+      },
+      attend: async (event) =>
+        'told' in
+        (await createNeoAttention({
+          kinds: () => CODING_ATTENTION_KINDS,
+          read: () => ({ covered: false, latestReportAt: null }),
+          hold: neoAttentionDelivery(db, () => NEO).hold,
+          dropped: () => {},
+        })(event, now)),
+    })(REPO, now);
+  };
+  const notes = () =>
+    (
+      db
+        .prepare(
+          `SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
+            WHERE queue = 'neo_notes' ORDER BY id`
+        )
+        .all() as { text: string }[]
+    ).map(({ text }) => text);
+  async function neoTakes(hours: number) {
+    const now = at(hours);
+    const held = readHeldNeoNotes(db, NEO).map((row) => ({ ...row, covered: false }));
+    const plan = planNeoRound(held, [], [], { busy: false, settled: true }, now);
+    await gateway.run(neoAttentionCommitRound, {
+      sessionId: NEO,
+      now,
+      deliveryMode: 'immediate',
+      plan,
+    });
+    const jobs = new JobQueueRepository(db);
+    const messages = new SDKMessageRepository(db);
+    const handler = createMailboxDeliveryHandler({
+      jobQueue: jobs,
+      db,
+      sdkMessageRepo: messages,
+      getSession: async () => ({}),
+      isSessionArchived: () => false,
+      prepareEntry: async (entry) =>
+        new NeoWakeQueueRepository(db).prepare(entry, !!entry.message.neoWakeEvent),
+    });
+    for (const job of jobs.dequeue('mailbox', 10))
+      jobs.complete(job.id, (await handler(job)) ?? undefined);
+    messages.markDeliveryConsumedByUuids(NEO, [plan.message?.uuid ?? '']);
+  }
+
+  it('lists nothing that was open before the feature started', async () => {
+    issues = [issue(1, { createdAt: START - HOUR })];
+    expect(await sweep(0)).toBe(0);
+    expect(reads).toEqual([START]);
+    expect(await sweep(8)).toBe(0);
+    expect(notes()).toEqual([]);
+  });
+
+  it('tells Neo 4 hours after an agent filed it, then 8 hours after Neo got that', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    expect(await sweep(5)).toBe(1);
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toContain('https://github.com/acme/widgets/issues/7');
+    expect(notes()[0]).toContain('reminder 1');
+    expect(await sweep(6)).toBe(0);
+    await neoTakes(6);
+    expect(await sweep(13)).toBe(0);
+    expect(await sweep(14)).toBe(1);
+    expect(notes().filter((text) => text.includes('reminder 2'))).toHaveLength(1);
+    expect(await sweep(15)).toBe(0);
+  });
+
+  it('reads GitHub at most every 4 hours', async () => {
+    await sweep(0);
+    await sweep(3);
+    await sweep(4);
+    expect(reads).toHaveLength(2);
+  });
+
+  it('sends nothing after Neo got two; the card is due instead', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    await sweep(5);
+    await neoTakes(5);
+    await sweep(13);
+    await neoTakes(13);
+    expect(await sweep(40)).toBe(0);
+    expect(notes()).toHaveLength(2);
+  });
+
+  it('stops once someone takes the issue', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    await sweep(5);
+    await neoTakes(5);
+    issues = [issue(7, { assigned: true })];
+    expect(await sweep(13)).toBe(0);
+    expect(notes()).toHaveLength(1);
+  });
+
+  it('tells nobody while Neo has no session, and tells it once it has one', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    neoSessionId = null;
+    expect(await sweep(5)).toBe(0);
+    neoSessionId = NEO;
+    expect(await sweep(6)).toBe(1);
+  });
+});
