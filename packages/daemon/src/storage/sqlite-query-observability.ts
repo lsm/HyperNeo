@@ -34,6 +34,7 @@ export interface SQLiteQueryExecution {
   transaction?: Record<string, unknown>;
   executionStartedAt?: number;
   executionFinishedAt?: number;
+  cpuStartedMs?: number;
 }
 
 export interface SQLiteQuerySummaryEntry {
@@ -100,6 +101,11 @@ function emptyOperationCounts(): Record<SQLiteQueryOperation, number> {
 
 function roundMs(value: number): number {
   return Math.round(value * 1000) / 1000;
+}
+
+function threadCpuMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
 }
 
 let slowestQuery: { durationMs: number; sql: string } | null = null;
@@ -342,6 +348,9 @@ export class SQLiteQueryObserver {
       normalizedSqlTruncated: execution.descriptor.normalizedSqlTruncated,
       operation: execution.operation,
       durationMs: roundMs(durationMs),
+      ...(execution.cpuStartedMs === undefined
+        ? {}
+        : { cpuMs: roundMs(threadCpuMs() - execution.cpuStartedMs) }),
       thresholdMs: this.options.slowThresholdMs,
       outcome: execution.outcome,
       ...(execution.busy === undefined ? {} : { busy: execution.busy }),
@@ -377,6 +386,7 @@ export function observeStatementExecution<T>(
   operation: 'get' | 'all' | 'run',
   invoke: () => T
 ): T {
+  const cpuStartedMs = threadCpuMs();
   const start = performance.now();
   try {
     const result = invoke();
@@ -384,6 +394,7 @@ export function observeStatementExecution<T>(
       descriptor,
       operation,
       durationMs: performance.now() - start,
+      cpuStartedMs,
       outcome: 'ok',
       ...(operation === 'get'
         ? { rowsReturned: result === null || result === undefined ? 0 : 1 }
@@ -404,6 +415,7 @@ export function observeStatementExecution<T>(
       descriptor,
       operation,
       durationMs: performance.now() - start,
+      cpuStartedMs,
       outcome: 'error',
       busy: isSqliteBusyError(error),
     });
@@ -540,6 +552,7 @@ export function observeExecExecution<T>(
   operation: 'exec' | 'transaction' = 'exec'
 ): T {
   const descriptor = createSQLiteQueryDescriptor(sql);
+  const cpuStartedMs = threadCpuMs();
   const start = performance.now();
   try {
     const result = invoke();
@@ -547,6 +560,7 @@ export function observeExecExecution<T>(
       descriptor,
       operation,
       durationMs: performance.now() - start,
+      cpuStartedMs,
       outcome: 'ok',
     });
     return result;
@@ -557,6 +571,7 @@ export function observeExecExecution<T>(
       descriptor,
       operation,
       durationMs: performance.now() - start,
+      cpuStartedMs,
       outcome: 'error',
       busy: isSqliteBusyError(error),
     });
@@ -607,7 +622,8 @@ export function createObservedTransaction<A extends unknown[], R>(
     }
   });
   return (...args) => {
-    const started = performance.now(),
+    const cpuStartedMs = threadCpuMs(),
+      started = performance.now(),
       executionStartedAt = Date.now();
     const span: Span = {
       phase: 'begin',
@@ -647,6 +663,7 @@ export function createObservedTransaction<A extends unknown[], R>(
         descriptor: createSQLiteQueryDescriptor('transaction'),
         operation: 'transaction',
         durationMs: performance.now() - started,
+        cpuStartedMs,
         outcome,
         transaction,
         executionStartedAt,
