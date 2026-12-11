@@ -30,6 +30,10 @@ Observe observed.json, proof.log and run-status.json for every invocation:
   after daemon startup. A Desktop UUID sent through Code must confirm live input
   in its transcript, and use one auto headless turn when stopped. Registered
   sdk-cli owners must still use the shared receiver-mode matcher.
+- A Desktop session whose registration says `spare: true` is open but not started:
+  it queues input without running it. The send must fail with `not_delivered` and
+  `notSent`, write no frame and leave the transcript unchanged. The next send after
+  the mark clears must be delivered.
 - Unknown modes, unknown ownership, duplicate live candidates and a wrong local_
   ID or native discovery failing since daemon start writes no input (a later
   failed refresh reuses the last good listing). A stopped CLI target is not resumed. Explicit

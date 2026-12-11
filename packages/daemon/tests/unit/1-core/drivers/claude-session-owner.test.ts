@@ -131,17 +131,17 @@ describe('Claude session ownership discovery', () => {
   test('reads only the registration named by the live PID', async () => {
     writeFileSync(join(dir, '123.json'), JSON.stringify(registration));
     writeFileSync(join(dir, '456.json'), JSON.stringify({ ...registration, pid: 456 }));
-    expect(await readClaudeSessionOwner(live, dir)).toBe('cli');
-    expect(await readClaudeSessionOwner({ ...live, pid: 789 }, dir)).toBe('unknown');
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'cli' });
+    expect(await readClaudeSessionOwner({ ...live, pid: 789 }, dir)).toEqual({ owner: 'unknown' });
   });
 
   test('fails closed on malformed or unreadable records', async () => {
     writeFileSync(join(dir, '123.json'), '{broken');
-    expect(await readClaudeSessionOwner(live, dir)).toBe('unknown');
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'unknown' });
     rmSync(join(dir, '123.json'));
     mkdirSync(join(dir, '123.json'));
-    expect(await readClaudeSessionOwner(live, dir)).toBe('unknown');
-    expect(await readClaudeSessionOwner({ ...live, pid: -1 }, dir)).toBe('unknown');
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'unknown' });
+    expect(await readClaudeSessionOwner({ ...live, pid: -1 }, dir)).toEqual({ owner: 'unknown' });
   });
 
   test('live discovery joins ownership per session instead of per app', async () => {
