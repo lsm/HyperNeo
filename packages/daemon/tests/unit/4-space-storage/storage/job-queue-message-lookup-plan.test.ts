@@ -71,6 +71,29 @@ describe('job lookups by message', () => {
     expectMessageIndex();
   });
 
+  test('finds the latest note about a subject without reading the whole queue', () => {
+    const note = (id: string, latestOnly: boolean) => ({
+      to: { kind: 'session', sessionId: 'neo' },
+      neoAttention: { kind: 'worker.report', subject: { type: 'worker', id }, latestOnly },
+    });
+    const about = (id: string) => ({
+      'to.sessionId': 'neo',
+      'neoAttention.kind': 'worker.report',
+      'neoAttention.subject.type': 'worker',
+      'neoAttention.subject.id': id,
+      'neoAttention.latestOnly': true,
+    });
+    jobs.enqueue({ queue: QUEUE, payload: note('a', true), createdAt: 100 });
+    const latest = jobs.enqueue({ queue: QUEUE, payload: note('a', true), createdAt: 101 });
+    jobs.enqueue({ queue: QUEUE, payload: note('a', false), createdAt: 102 });
+    jobs.enqueue({ queue: QUEUE, payload: note('b', true), createdAt: 103 });
+    expect(jobs.getLatestByPayload(QUEUE, about('a'))?.id).toBe(latest.id);
+    expect(jobs.getLatestByPayload(QUEUE, about('missing'))).toBeNull();
+    const search = plans.filter((detail) => detail.includes('job_queue'));
+    expect(search).toHaveLength(2);
+    for (const detail of search) expect(detail).toContain('idx_job_queue_note_subject_lookup');
+  });
+
   test('a null message id matches only jobs that hold null', () => {
     jobs.enqueue({ queue: QUEUE, payload: { messageUuid: null }, createdAt: 100 });
     expect(jobs.listActiveByPayload(QUEUE, { messageUuid: null })).toHaveLength(1);
