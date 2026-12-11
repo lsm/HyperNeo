@@ -122,7 +122,7 @@ try {
           name,
           input: name === 'neo.open' ? {} : name === 'neo.session.follow' || name === 'neo.session.link'
             ? { session: work }
-            : { ref: work },
+            : { ref: work, ...(name === 'work.send' ? { message: 'Continue' } : {}) },
         },
       }));
     });
@@ -211,6 +211,24 @@ try {
       event.text?.startsWith(`Please unarchive the Claude Code session local_${lifecycle}`)));
   assert.deepEqual(actions.map((event) => event.helper), [replacementId, replacementId]);
   console.log('Retired helpers: 4. Worker archived and reopened at the estimated cap using the same replacement.');
+
+  const archiveOnDisk = () => writeFileSync(
+    join(scope, `local_${lifecycle}.json`),
+    JSON.stringify({ ...record(lifecycle), isArchived: true, archiveSetAtMs: Date.now() })
+  );
+  archiveOnDisk();
+  const sentArchived = await rpc<Result<unknown>>('work.send', archiveRef);
+  assert(!sentArchived.ok && sentArchived.detail.endsWith('is archived.'), JSON.stringify(sentArchived));
+  assert.equal(record(lifecycle).isArchived, true, 'A send must not restore the session');
+  writeFileSync(join(evidence, 'fault'), 'wake-recovery');
+  const beforeOpen = readEvents().length;
+  const openedArchived = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow', archiveRef);
+  assert.equal(openedArchived.remoteControl, 'on');
+  assert.match(openedArchived.link ?? '', /^https:\/\/claude\.ai\/code\/session_/);
+  assert.equal(record(lifecycle).isArchived, false);
+  assert.equal(readEvents().slice(beforeOpen).filter(({ kind, text }) =>
+    kind === 'relay' && text?.startsWith('Please unarchive')).length, 1);
+  console.log('Open on an archived worker: 1 restore, Remote Control on, link returned. Send: refused.');
 
   setSession(target, { remoteActive: false });
   const eventsBeforeQuitRequest = readEvents().length;
@@ -312,6 +330,10 @@ try {
   const followBlocked = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', pendingRef);
   assert.equal(followBlocked.ok, false);
   assert.match(followBlocked.detail, /archive_session approval/);
+  archiveOnDisk();
+  const unrestored = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', archiveRef);
+  assert.equal(unrestored.ok, false);
+  assert.match(unrestored.detail, /^This session is archived and could not be restored\. .*archive_session approval/);
   const retiredBlocked = await rpc<Result<unknown>>('work.remoteControl', retiredRef);
   assert(!retiredBlocked.ok && retiredBlocked.detail.includes('archive_session approval'));
   const busyBlocked = await rpc<Result<unknown>>('work.remoteControl', busyRef);

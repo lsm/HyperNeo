@@ -146,6 +146,7 @@ import { parseRemoteAddress, renderAddress } from '../mailbox/address.ts';
 import type { MailboxMessageContent } from '../mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { invokeOperation } from '../operations/invoke.ts';
+import type { OperationCaller } from '../operations/registry.ts';
 import { onHumanDevicesReset } from '../pairing/human-device-reset.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
@@ -1016,18 +1017,25 @@ export class NeoService {
     return workerIdentity(ref, await this.db.gateway.call(neoTodoSessionReads, 'workerName', ref));
   }
 
-  async resolveSessionSource(session: string | WorkRef, follow = false, sessionId?: string) {
+  async resolveSessionSource(
+    session: string | WorkRef,
+    follow = false,
+    sessionId?: string,
+    openedBy?: OperationCaller
+  ) {
     const result = await readNeoSessionSource(
       session,
       (id) => this.db.getSession(id),
       (name, input) =>
         invokeOperation(this.sessions.getOperationRegistry(), name, input, {
-          source: 'internal',
-          sessionId,
+          ...(name === 'neo.session.unarchive' && openedBy
+            ? openedBy
+            : { source: 'internal', sessionId }),
         }),
       follow,
       undefined,
-      true
+      true,
+      !!openedBy
     );
     const source = result.source;
     if (follow && !this.disposed && 'retryRef' in result && result.retryRef)

@@ -63,7 +63,8 @@ type Kept = {
     | 'sent_to_existing'
     | 'not_started_by_us'
     | 'kept_for_reuse'
-    | 'human_input';
+    | 'human_input'
+    | 'reopened';
 };
 type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
 type Pending = {
@@ -251,6 +252,8 @@ async function readWorkerReleaseStatus(
     return refused.reason === 'human_input'
       ? { reason: { kept: 'human_input' } }
       : { reason: { code: 'input_unverified', pending: refused.detail } };
+  if (status?.ok && !status.value.archived && (row.archivedAt ?? 0) > row.finishedAt)
+    return { reason: { kept: 'reopened' } };
   const directory = status?.ok ? status.value.execution?.directory : undefined;
   return {
     value: {
