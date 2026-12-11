@@ -28,10 +28,10 @@ from progress (P2) and stuck state (P3). Three changes in the round plan
 1. **Progress waits for its own 10 minutes.** A round with no eligible P1 line sends only
    when its oldest pending P2 or due P3 line has waited at least 10 minutes (from when it
    was held or became due). That clock belongs to the line, so other rounds, P1 included,
-   do not reset it. When the round sends, it sends every pending line, so the next line
-   starts a new 10 minutes. The `settled`, idle and 30-minute busy-grace arms of `mayStart`
-   go away. The existing 5-minute sweep starts the round, so progress arrives 10 to 15
-   minutes after its first line. That is acceptable for progress and needs no new timer.
+   do not reset it. The `settled`, idle and 30-minute busy-grace arms of `mayStart` go
+   away. A round that holds lines back schedules one wake at the oldest held line's
+   deadline, replacing any earlier one, so progress arrives at 10 minutes. The 5-minute
+   sweep stays as the fallback after a restart.
 2. **A new stuck step is a decision.** The first tell of a `todo.blocked` or `todo.stalled`
    episode (told 0 times before) sends at once, as P1 does, whether a worker reported it or
    the round found it. Its later rungs keep their ladder (`todo.blocked` 4 h and 24 h,
@@ -40,10 +40,11 @@ from progress (P2) and stuck state (P3). Three changes in the round plan
 3. **PR merges are decisions.** `coding.merge_confirmed` moves from P2 to P1
    (`neo/packs/coding/attention.ts`): a merge usually unblocks the next step.
 
-A P1 round carries every pending line with it. The render (`renderNeoRound`) orders P1
-lines first, then lines past their 10 minutes, oldest first, then the rest. If the size
-budget leaves an overdue line out, the round queues another round at once, so a stream of
-P1 rounds cannot hold progress back.
+A round that sends carries every pending line that fits the size budget. Room is reserved
+first for the oldest line past its 10 minutes, then the render (`renderNeoRound`) adds P1
+lines, then other overdue lines oldest first, then the rest. So an overdue line waits at
+most one round after its deadline, even when P1 lines would fill every round. Lines left
+out stay pending, and the round queues another round at once.
 
 Every kind that is P1 today keeps waking Neo at once, for example worker questions, blocked
 and failed reports (`worker.report`), failed or needs-you turn reports, session errors, held
@@ -52,7 +53,7 @@ for itself. Rules 2 and 3 add new stuck steps and confirmed merges. Human messag
 answers never enter the round. Everything else, such as `worker.report` with kind `done`,
 other `turn.report` lines and PR notices, waits.
 
-The cost is that a finished todo reaches Neo 10 to 15 minutes later. Planned next steps do
+The cost is that a finished todo reaches Neo up to 10 minutes later. Planned next steps do
 not wait for it: the daemon starts a step once the steps it depends on are done
 (`neo/todo-dependencies.ts`). Only a next step Neo has not planned yet waits.
 
@@ -75,12 +76,22 @@ Inside a todo, and for Neo, one rule for Claude and Codex alike:
 300000` to the `config` it already passes to `thread/start`
   (`drivers/codex-desktop-adapter.ts`). A model whose window is below 300k keeps its own
   limit.
-- **Never otherwise.** No compaction below 150k, and none mid-turn below 300k.
+- **Never otherwise.** Inside a todo and for Neo, no compaction below 150k and none
+  mid-turn below 300k.
 
-A compaction is a turn on the session, so input that arrives meanwhile queues behind it, as
-any input does behind a turn. The wait is bounded by the existing 180-second compaction
-timeout (`WORKER_COMPACTION_TIMEOUT_MS`). Neo skips the turn-end compaction when an input is
-already queued; its next turn end decides again.
+For Claude sessions the daemon already compacts between turns
+(`agent/context-budget-enforcement.ts`, reason `turn-end`), at a share of the window set by
+`autoCompactPercent`. For Neo and workers that threshold becomes 150k tokens, so a 10% share
+of a 1M window no longer compacts at 100k; ordinary chat sessions keep the percentage.
+Codex threads compact through the adapter's `compact` at the turn end.
+
+Human input comes first. A compaction is a turn on the session, so input that arrives
+during it would queue behind it. When the waiting input is human, the daemon stops the
+compaction (the adapter's `stop`, as the stop button does) and runs the input on the
+uncompacted context. Input from Neo or the daemon waits, at most the existing 180-second
+compaction timeout (`WORKER_COMPACTION_TIMEOUT_MS`). A stopped, failed or timed-out
+compaction is logged and leaves the context as it was; the next natural turn end decides
+again, and there is no other retry.
 
 Between todos the existing rule stays: a reused worker is compacted before a new todo
 (`compactBeforeReuse`), whatever its size, because a new todo is a new job
@@ -99,38 +110,46 @@ Simulated on 30 days of real calls (optimistic: summary 15k, re-read 20k; conser
 150k at turn end is the only rule that saves in both cases for both. A hard limit at 150k
 compacts in the middle of work on a cold cache and can cost more than it saves.
 
-## 3. No idle reset
+## 3. No fresh session after an hour idle
 
-Idle workers already need nothing new. After a todo, a kept worker is released once its
+**Scope change from #13245, for the human to accept at sign-off.** The issue asks for a
+fresh session after an hour idle. This design drops it for Neo and for a worker resuming
+its own todo. A fresh context (`startFreshContext`) would drop the discussion a follow-up
+such as "do the second option" refers to, and neither has a durable handoff of it.
+
+Idle workers between todos need nothing new. A kept worker is already released once its
 adapter's cache window has passed (`planKeptWorker`, `neo/todo-release.ts`, using
 `WorkAdapter.cacheUntil`: 5 minutes for Claude without the one-hour cache, an hour
 otherwise), so a cold worker is not compacted for reuse.
 
-Neo does not reset after an idle hour. A fresh Neo context (`startFreshContext`) would drop
-the discussion a follow-up such as "do the second option" refers to, and Neo has no durable
-handoff of it. Turn-end compaction already keeps the cold re-read below 150k.
+Turn-end compaction keeps a cold re-read near 150k only on a best-effort basis. It stays
+larger when a turn's usage is incomplete, the adapter cannot compact (Claude Desktop), a
+compaction is stopped, fails or times out, or the summary itself is large.
 
 ## Not changed
 
 - The P1 path, coverage by open cards, ladders and escalation cards.
-- Human input: it never waits.
+- Human input: it never waits for the round, and it stops a daemon compaction.
 - How workers report; only when Neo hears about progress.
 
 ## Build steps
 
 Each is one PR from `dev` with its tests. Estimates come from the named files' current size
-and the impact of `round-plan.ts`, `coding/attention.ts`, `query-options-builder.ts` and `neo/service.ts`.
+and `system-map impact` over the files each step names.
 
 1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
-   overdue-first render and rerun on overflow; `coding/attention.ts`: merge to P1. Tests:
-   a `done` report does not send on settle and sends at 10 minutes; a recurring P1 stream
-   with an overflowing round still delivers an overdue line; a reported and a discovered
-   stall each send at once and then follow the ladder; a merge sends at once. Estimate:
-   2 files, 60 lines, 200 test lines.
-2. **Turn-end compaction.** Workers at their turn end (`neo/turn-report.ts`), Neo at its
-   own (`observeNeoTurn` in `neo/service.ts`). Tests: compacts at 151k, not at 149k, not
-   with incomplete usage, not after a compaction turn, not for Neo with a queued input.
-   Estimate: 3 files, 70 lines, 160 test lines.
+   reserved room for the oldest overdue line; `round.ts`: the deadline wake and the rerun
+   on overflow; `coding/attention.ts`: merge to P1. Tests: a `done` report does not send
+   on settle and sends at its 10-minute deadline without a sweep; with P1 lines filling
+   every round, an overdue line still sends in the first round after its deadline; a
+   reported and a discovered stall each send at once and then follow the ladder; a merge
+   sends at once. Estimate: 3 files, 80 lines, 240 test lines.
+2. **Turn-end compaction.** `context-budget-enforcement.ts` and its decision: 150k for Neo
+   and workers; Codex workers at their turn end (`neo/turn-report.ts`); stop on human
+   input. Tests: compacts at 151k, not at 149k; a 1M window at 10% does not compact at
+   100k; not with incomplete usage; not after a compaction turn; a human input during
+   compaction stops it and runs on the old context; a failed compaction leaves the context
+   and retries only at the next turn end. Estimate: 4 files, 90 lines, 220 test lines.
 3. **Hard limit at 300k.** `query-options-builder.ts` and `codex-desktop-adapter.ts`.
    Tests: the env value for a 1M and a 200k window; the Codex `thread/start` config.
    Estimate: 2 files, 30 lines, 80 test lines.
