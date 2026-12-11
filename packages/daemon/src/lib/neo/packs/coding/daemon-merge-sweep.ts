@@ -1,3 +1,4 @@
+import type { CodingMergeConsent } from './todo-prs.ts';
 import { CodingAssignmentsRepository } from './assignments.ts';
 import { type CodingAttend, codingPrHeadEvent } from './attention.ts';
 import { codingReviewCoversMergeHold } from './review-merge-hold.ts';
@@ -92,7 +93,7 @@ export function createCodingDaemonMergeSweep(
     ) => boolean;
   },
   spawn: SpawnFn = spawnProcess,
-  planConsent?: (url: string, head: string) => boolean | 'withdrawn' | undefined
+  planConsent?: (url: string, head: string) => Promise<CodingMergeConsent>
 ) {
   const actor = 'daemon:coding-sweep';
   let holdRevision = 0;
@@ -208,9 +209,9 @@ export function createCodingDaemonMergeSweep(
       await record({ ...receipt, kind: 'void', at: receipt.startedAt });
     }
   };
-  const withConsent = (observed: Observed): Observed => {
+  const withConsent = async (observed: Observed): Promise<Observed> => {
     if (!observed.facts.ok || !planConsent) return observed;
-    const consent = planConsent(observed.url, observed.facts.head);
+    const consent = await planConsent(observed.url, observed.facts.head);
     return {
       ...observed,
       facts: { ...observed.facts, planConsent: consent === 'withdrawn' ? false : consent },
@@ -219,7 +220,7 @@ export function createCodingDaemonMergeSweep(
   const merge = (superpipe({})('coding.sweep-daemon-merge') as PipelineAPI)
     .input(['observed', 'now'])
     .pipe(
-      (observed: Observed) => admitCodingDaemonMerge(withConsent(observed)),
+      async (observed: Observed) => admitCodingDaemonMerge(await withConsent(observed)),
       'observed',
       'result:result'
     )
@@ -252,7 +253,7 @@ export function createCodingDaemonMergeSweep(
           observed = { ...observed, facts: await read(receipt.url) };
           remember(receipt.url, observed.readKey, observed.facts, now, revision);
           const fresh = admitCodingDaemonMerge(
-            withConsent({
+            await withConsent({
               ...observed,
               policy: ledger.policy(`${owner}/${repo}`),
             })
@@ -311,7 +312,7 @@ export function createCodingDaemonMergeSweep(
         const { repo, number, head, state, stateSince } = row;
         const { policy, health } = await ledger.pollContextCurrent(repo);
         const url = prUrl(row);
-        if (planConsent?.(url, head) === 'withdrawn')
+        if ((await planConsent?.(url, head)) === 'withdrawn')
           await attend(
             'coding.plan_consent_unavailable',
             { url, head },
@@ -436,7 +437,7 @@ export function createCodingDaemonMergeSweep(
       }
       if (!facts.get(candidate.url)!.ok) continue;
       const current = facts.get(candidate.url)!;
-      const consent = planConsent?.(candidate.url, candidate.head);
+      const consent = await planConsent?.(candidate.url, candidate.head);
       if (
         (consent === undefined || consent === true) &&
         decideCodingHumanHandoff(current, candidate.policy, candidate.head) === true
@@ -480,7 +481,7 @@ export function createCodingDaemonMergeSweep(
           candidate.reviewHolds
         )
       ) {
-        const consented = withConsent({ ...candidate, facts: current }).facts;
+        const { facts: consented } = await withConsent({ ...candidate, facts: current });
         if (
           consented.ok &&
           codingMergeNeedsOnlySignoff(consented, candidate.policy) &&

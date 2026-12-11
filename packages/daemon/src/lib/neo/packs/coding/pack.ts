@@ -9,7 +9,6 @@ import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { openDaemonCard } from '../../daemon-card-write.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import {
-  codingMergeSigned,
   codingMergeSignoffCard,
   codingMergeSignoffId,
   codingMergeSignoffHeldBack,
@@ -166,22 +165,7 @@ export function createCodingPack(deps: {
     deps.prEvents,
     { ...prSweepDeps, attend, signoff: signMerge },
     undefined,
-    (url, revision) => {
-      const plans = deps.todoPrs.plansForPr(codingPrKey(url) ?? url);
-      const store = new NeoMatterRepository(deps.database());
-      if (!plans.length)
-        return codingMergeSigned(
-          store.getQuestion(codingMergeSignoffId(codingPrKey(url) ?? url, revision))
-        )
-          ? true
-          : undefined;
-      const active = plans.filter(
-        (todo) => todo.blockedBy !== 'failure' && store.getCheckable(todo.id)
-      );
-      return active.length
-        ? active.every((todo) => store.planConsent(todo, revision))
-        : 'withdrawn';
-    }
+    (url, revision) => deps.todoPrs.readMergeConsent(url, revision)
   );
   const refreshThreads = createCodingReviewThreadReader(deps.database);
   const threadQuota = createCodingQuotaReader(runCodingGh);
