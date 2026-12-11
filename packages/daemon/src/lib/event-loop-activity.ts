@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { PerformanceObserver } from 'node:perf_hooks';
 
 interface Activity {
@@ -109,4 +110,31 @@ export function runLagPhase<T>(name: string, run: () => T): T {
     end();
     throw error;
   }
+}
+
+type ProcessStart = (command: unknown, ...rest: unknown[]) => unknown;
+export type ProcessStarts = { spawn: ProcessStart; spawnSync: ProcessStart };
+
+function programName(command: unknown): string {
+  const args = Array.isArray(command) ? command : (command as { cmd?: unknown[] } | undefined)?.cmd;
+  return basename(String(args?.[0] ?? 'unknown'));
+}
+
+export function nameProcessStarts(
+  runtime = (globalThis as { Bun?: ProcessStarts }).Bun
+): () => void {
+  if (!runtime) return noop;
+  const { spawn, spawnSync } = runtime;
+  const named =
+    (step: 'start' | 'run', start: ProcessStart): ProcessStart =>
+    (command, ...rest) => {
+      const end = beginLagPhase(`process:${step}:${programName(command)}`);
+      try {
+        return start(command, ...rest);
+      } finally {
+        end();
+      }
+    };
+  Object.assign(runtime, { spawn: named('start', spawn), spawnSync: named('run', spawnSync) });
+  return () => void Object.assign(runtime, { spawn, spawnSync });
 }

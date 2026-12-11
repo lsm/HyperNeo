@@ -1,3 +1,4 @@
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,6 +39,9 @@ try {
     db.prepare('INSERT INTO kv (k, v) VALUES (?, ?)').run('a', 'one');
     spin(1300);
   })();
+  await pause(600);
+  execFile('/usr/bin/true', () => {});
+  execFileSync('/bin/sleep', ['1.3']);
   await pause(600);
 } finally {
   stop();

@@ -1,7 +1,7 @@
 import { availableParallelism, loadavg } from 'node:os';
 import { createLagSamplingProfiler, type LagSamplingTick } from './event-loop-sampling.ts';
 import { loadRuntimeSamplingProfiler } from './runtime-sampling-profiler.ts';
-import { EventLoopActivity, observeLagGc } from './event-loop-activity.ts';
+import { EventLoopActivity, nameProcessStarts, observeLagGc } from './event-loop-activity.ts';
 import { emitStructuredLogEvent, subscribeToStructuredLogs } from './logger.ts';
 import type { MessageHub } from '@hyperneo/shared';
 import { collectSlowQueryTicks, takeSlowestQuery } from '../storage/sqlite-query-observability.ts';
@@ -207,6 +207,7 @@ export function startDaemonLagDiagnostics(
         `${module}:${typeof event.metadata.event === 'string' ? event.metadata.event : 'log'}`
       );
   });
+  const offStarts = nameProcessStarts();
   let stopped = false;
   let sampleStacks: LagSamplingTick | undefined;
   if (process.env.HYPERNEO_LAG_PROFILE === '1') {
@@ -231,6 +232,7 @@ export function startDaemonLagDiagnostics(
     stopped = true;
     offRpc();
     offLogs();
+    offStarts();
     stop();
   };
 }

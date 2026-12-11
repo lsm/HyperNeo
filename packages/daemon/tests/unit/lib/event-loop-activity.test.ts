@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   EventLoopActivity,
   beginLagPhase,
+  nameProcessStarts,
   runLagPhase,
 } from '../../../src/lib/event-loop-activity';
 
@@ -76,5 +77,42 @@ describe('EventLoopActivity GC records', () => {
     expect(activity.drain(1500).entries).toEqual([
       { name: 'gc', kind: 'gc', atMs: 1000, durationMs: 1500, gcKind: 4 },
     ]);
+  });
+});
+
+describe('nameProcessStarts', () => {
+  test('times the start of each program by name, passes calls through and restores them', () => {
+    let now = 0;
+    const calls: unknown[][] = [];
+    const start = (...args: unknown[]) => {
+      calls.push(args);
+      now += 3_000;
+      if (args[0] === undefined) throw new TypeError('no command');
+      return { pid: calls.length };
+    };
+    const runtime = { spawn: start, spawnSync: start };
+    const activity = new EventLoopActivity(() => now);
+    const deactivate = activity.activate();
+    const restore = nameProcessStarts(runtime);
+    const options = { stdout: 'pipe' };
+    expect(runtime.spawn(['/usr/bin/git', 'log', '--secret'], options)).toEqual({ pid: 1 });
+    expect(runtime.spawnSync({ cmd: ['ps', '-p', '1'] })).toEqual({ pid: 2 });
+    expect(() => runtime.spawn(undefined)).toThrow('no command');
+    expect(calls).toEqual([
+      [['/usr/bin/git', 'log', '--secret'], options],
+      [{ cmd: ['ps', '-p', '1'] }],
+      [undefined],
+    ]);
+    expect(activity.drain().entries).toEqual([
+      { name: 'process:start:git', kind: 'start', atMs: 0 },
+      { name: 'process:start:git', kind: 'end', atMs: 3_000, durationMs: 3_000 },
+      { name: 'process:run:ps', kind: 'start', atMs: 3_000 },
+      { name: 'process:run:ps', kind: 'end', atMs: 6_000, durationMs: 3_000 },
+      { name: 'process:start:unknown', kind: 'start', atMs: 6_000 },
+      { name: 'process:start:unknown', kind: 'end', atMs: 9_000, durationMs: 3_000 },
+    ]);
+    restore();
+    expect(runtime).toEqual({ spawn: start, spawnSync: start });
+    deactivate();
   });
 });
