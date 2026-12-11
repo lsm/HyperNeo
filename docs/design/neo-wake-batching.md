@@ -26,16 +26,21 @@ nothing at all.
 ## 1. Wake at once only for decisions
 
 The levels in `neo/attention/decide.ts` and the packs already separate "decide now" (P1)
-from progress (P2) and stuck state (P3). Three changes in the round plan
-(`neo/attention/round-plan.ts`):
+from progress (P2) and stuck state (P3). Apply these rules at insertion and round planning:
 
 1. **Progress waits for its own 10 minutes.** A round with no eligible P1 line sends only
    when its oldest pending P2 or due P3 line has waited at least 10 minutes (from when it
    was held or became due). That clock belongs to the line, so other rounds, P1 included,
    do not reset it. The `settled`, idle and 30-minute busy-grace arms of `mayStart` go
-   away. A round that holds lines back schedules one wake at the oldest held line's
-   deadline, replacing any earlier one, so progress arrives at 10 minutes. The 5-minute
-   sweep stays as the fallback after a restart.
+   away. Gate both root delivery and helper handoffs on the same decision. Five minutes
+   of waiting or more than five chores may influence routing within an eligible batch,
+   but neither can start a helper early, even in a helper-only round.
+
+   On every newly held P2 or P3, `neoAttentionDelivery` in `neo/attention/tell.ts`
+   requests planning immediately, including for non-chore events. Planning arms one
+   timer for the earliest pending deadline, measured from insertion for held lines
+   and from the due time for scanned lines. Later arrivals cannot postpone it.
+   At expiry run a full round. The five-minute sweep restores timers after restart.
 2. **A new stuck step is a decision.** The first tell of a `todo.blocked` or `todo.stalled`
    episode (told 0 times before) sends at once, as P1 does, whether a worker reported it or
    the round found it. Its later rungs keep their ladder (`todo.blocked` 4 h and 24 h,
@@ -132,10 +137,11 @@ fresh session after an hour idle. This design drops it for Neo and for a worker 
 its own todo. A fresh context (`startFreshContext`) would drop the discussion a follow-up
 such as "do the second option" refers to, and neither has a durable handoff of it.
 
-Idle workers between todos need nothing new. A kept worker is already released once its
-adapter's cache window has passed (`planKeptWorker`, `neo/todo-release.ts`, using
-`WorkAdapter.cacheUntil`: 5 minutes for Claude without the one-hour cache, an hour
-otherwise), so a cold worker is not compacted for reuse.
+Between todos, `planKeptWorker` in `neo/todo-release.ts` normally releases an otherwise
+reusable worker once its adapter's cache window expires. One session per matter
+(`per_ask`) sets `keepsCold`: a compactable worker eligible for reuse stays available
+past `cacheUntil`. A later todo in that matter can therefore run `compactBeforeReuse`
+on a cold cache. Preserving that matter's session can cost a cold compaction.
 
 The turn-end threshold is a best-effort target for the next cold read. Context can
 stay larger when a turn's usage is incomplete, the adapter cannot compact (Claude Desktop), a
@@ -153,7 +159,8 @@ Each is one PR from `dev` with its tests. Estimates come from the named files' c
 and `system-map impact` over the files each step names.
 
 1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
-   reserved room for the oldest overdue line; `round.ts`: the deadline wake and the rerun
+   a shared gate for helper handoffs and root delivery, and room for the oldest overdue line;
+   `tell.ts`: trigger planning on insertion; `round.ts`: the deadline wake and the rerun
    on overflow; `coding/attention.ts`: merge to P1. Tests: a `done` report does not send
    on settle. With a free helper, neither one five-minute-old chore nor six new chores
    start a model turn. Insert a lone non-chore P2 (`external.event` or
@@ -161,7 +168,7 @@ and `system-map impact` over the files each step names.
    delivery at ten minutes from insertion; with P1 lines filling
    every round, an overdue line still sends in the first round after its deadline; a
    reported and a discovered stall each send at once and then follow the ladder; a merge
-   sends at once. Estimate: 3 files, 80 lines, 240 test lines.
+   sends at once. Estimate: 4 files, 100 lines, 280 test lines.
 2. **Compaction policy.** Resolve both defaults in `neo/session-policy.ts`. Test
    independent overrides, invalid pairs and small windows. Carry optional final
    context through `drivers/codex-turn-reader.ts` and `drivers/types.ts`. Test
