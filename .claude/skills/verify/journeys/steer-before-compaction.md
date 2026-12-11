@@ -15,6 +15,13 @@ model request is held open. Two human messages sent now must be consumed while
 that request is still open, and the request after the next tool call must carry
 both in order. The session must end with one `auto` boundary and no `manual` one.
 
+`duringFollowUpTurn`: a human message arrives while the last answer of a turn is
+being written, and that answer reports usage over the limit. The model starts a
+follow-up turn for the message, so the daemon must not compact yet. A second
+human message sent during the follow-up turn must be consumed while its model
+request is still open and be in the request after the next tool call. The session
+must end with one `auto` boundary and no `manual` one.
+
 `atTurnEnd`: the turn ends over the limit, so the daemon compacts. Two human
 messages sent while the summary is being written must wait for it, then reach the
 model once each and in order. The session must end with one `manual` boundary.
@@ -23,6 +30,6 @@ Evidence is `steer-before-compaction.json`: the model requests with the human
 markers each one carried, the boundaries and the message rows. Browser rendering
 and real provider traffic are not exercised.
 
-Not covered: a message that arrives while the last answer is being written starts
-a follow-up turn, and the compaction queued at the first turn's end still holds
-later input until that follow-up turn ends.
+Not covered: a message handed to the model in the few milliseconds between its
+last answer and the daemon reading that the turn ended. The model has not
+reported it yet, so the daemon can still compact behind its follow-up turn.

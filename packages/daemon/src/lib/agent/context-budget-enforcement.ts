@@ -33,6 +33,7 @@ export interface ContextBudgetEnforcementCtx {
   handoffPending?: boolean;
   clearedDeadCompaction: boolean;
   limitRecoveryPending: boolean;
+  modelInputWaiting?: boolean;
   contextTracker: ContextTracker;
   messageQueue: MessageQueue;
   stateManager: ProcessingStateManager;
@@ -143,6 +144,7 @@ const runEnforceContextBudget = (
       ctx.messageQueue.hasOutstandingInternalCompaction(),
     turnStillRunning: (ctx: ContextBudgetEnforcementCtx) =>
       ctx.reason === 'event-tick' && ctx.stateManager.getState().status === 'processing',
+    followUpTurnStarting: (ctx: ContextBudgetEnforcementCtx) => ctx.modelInputWaiting === true,
     budgetRequiresNoCompaction: (ctx: ContextBudgetEnforcementCtx) =>
       ctx.decision?.action !== 'compact',
   })('enforce-context-budget') as PipelineAPI
@@ -158,6 +160,7 @@ const runEnforceContextBudget = (
   .pipe(runContextBudgetDecision, 'ctx', 'ctx')
   .pipe(applyDesktopBudgetDecision, 'ctx', 'ctx')
   .pipe('!turnStillRunning', 'ctx')
+  .pipe('!followUpTurnStarting', 'ctx')
   .pipe('!budgetRequiresNoCompaction', 'ctx')
   .pipe(enqueueBudgetCompaction, 'ctx', 'ctx')
   .end('ctx') as (ctx: ContextBudgetEnforcementCtx) => ContextBudgetEnforcementCtx;

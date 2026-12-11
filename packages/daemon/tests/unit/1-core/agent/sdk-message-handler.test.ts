@@ -5883,6 +5883,46 @@ describe('SDKMessageHandler', () => {
         });
       });
 
+      const inputLifecycle = (uuid: string, state: string): SDKMessage =>
+        ({
+          type: 'command_lifecycle',
+          command_uuid: uuid,
+          state,
+          uuid: `${uuid}-${state}`,
+          session_id: 'sdk-session-123',
+        }) as unknown as SDKMessage;
+
+      it('leaves compaction to the end of the follow-up turn when the model has input waiting', async () => {
+        const { h } = budgetCase();
+        await h.handleMessage(inputLifecycle('first', 'queued'));
+        await h.handleMessage(inputLifecycle('first', 'started'));
+        await h.handleMessage(inputLifecycle('second', 'queued'));
+
+        await h.handleMessage(turnEndResult());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(enqueueMessageSpy).not.toHaveBeenCalled();
+
+        await h.handleMessage(inputLifecycle('first', 'completed'));
+        await h.handleMessage(inputLifecycle('second', 'started'));
+        await h.handleMessage(turnEndResult());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(enqueueMessageSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('compacts at turn end when the waiting input belonged to a replaced query', async () => {
+        let current = 5;
+        (mockContext as { getQueryGeneration?: () => number }).getQueryGeneration = mock(
+          () => current
+        );
+        const { h } = budgetCase();
+        await h.handleMessage(inputLifecycle('lost', 'queued'), 5);
+
+        current = 7;
+        await h.handleMessage(turnEndResult(), 7);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(enqueueMessageSpy).toHaveBeenCalledTimes(1);
+      });
+
       it('awaits the context publication on non-enforcement exits', async () => {
         let resolvePublish: (() => void) | undefined;
         mockInternalEventBus.publish = mock((event: string) => {

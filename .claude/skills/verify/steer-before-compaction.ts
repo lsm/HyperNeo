@@ -140,6 +140,18 @@ const idle = async (sessionId: string) => {
   assert.equal(pending.length, 0, 'the model was asked again after the session went idle');
 };
 
+async function settle(sessionId: string) {
+  const session = await app.sessionManager.getSessionForControl(sessionId);
+  await until(() => pending.length > 0 || session!.getProcessingState().status === 'idle', 'turn never ended');
+  await new Promise((done) => setTimeout(done, 2_000));
+  while (pending.length > 0 || session!.getProcessingState().status !== 'idle') {
+    const extra = pending.shift();
+    if (extra?.kind === 'summary') summarise(extra);
+    else if (extra) stream(extra.res, say('Late answer.'), UNDER_LIMIT);
+    await new Promise((done) => setTimeout(done, 1_000));
+  }
+}
+
 async function duringTurn() {
   const sessionId = await open('Input during a turn over the limit');
   await send(sessionId, 'HUMAN_START_INPUT');
@@ -159,20 +171,41 @@ async function duringTurn() {
   proof.inNextRequest = following.markers;
   proof.inOrder = following.body.indexOf('HUMAN_FIRST_INPUT') < following.body.indexOf('HUMAN_SECOND_INPUT');
   stream(following.res, say('Both received.'), UNDER_LIMIT);
-  const session = await app.sessionManager.getSessionForControl(sessionId);
-  await until(() => pending.length > 0 || session!.getProcessingState().status === 'idle', 'turn never ended');
-  await new Promise((done) => setTimeout(done, 2_000));
-  while (pending.length > 0 || session!.getProcessingState().status !== 'idle') {
-    const extra = pending.shift();
-    if (extra?.kind === 'summary') summarise(extra);
-    else if (extra) stream(extra.res, say('Late answer.'), UNDER_LIMIT);
-    await new Promise((done) => setTimeout(done, 1_000));
-  }
+  await settle(sessionId);
   proof.boundaries = await boundaries(sessionId);
   assert.deepEqual(proof.reachedRunningTurn, [true, true], 'human messages were held until the running turn ended');
   assert(following.markers.includes('HUMAN_FIRST_INPUT') && following.markers.includes('HUMAN_SECOND_INPUT'));
   assert.equal(proof.inOrder, true, 'human messages changed order');
   assert.deepEqual(proof.boundaries, ['auto'], 'the conversation was compacted twice');
+}
+
+async function duringFollowUpTurn() {
+  const sessionId = await open('Input during a follow-up turn');
+  const proof: Record<string, unknown> = { sessionId, log };
+  evidence.duringFollowUpTurn = proof;
+  await send(sessionId, 'HUMAN_START_INPUT');
+  const lastAnswer = await next('turn', 'first request');
+  await send(sessionId, 'HUMAN_FIRST_INPUT');
+  await until(() => consumed(sessionId, 'HUMAN_FIRST_INPUT'), 'the first message never reached the running turn');
+  await new Promise((done) => setTimeout(done, 1_000));
+  stream(lastAnswer.res, say('Done.'), OVER_LIMIT);
+  const working = await next('turn', 'the follow-up turn');
+  assert(working.markers.includes('HUMAN_FIRST_INPUT'));
+  await send(sessionId, 'HUMAN_SECOND_INPUT');
+  await until(() => consumed(sessionId, 'HUMAN_SECOND_INPUT'), '', 10_000).catch(() => {});
+  proof.reachedFollowUpTurn = consumed(sessionId, 'HUMAN_SECOND_INPUT');
+  stream(working.res, read(1), OVER_LIMIT);
+  summarise(await next('summary', 'automatic compaction inside the follow-up turn'));
+  const following = await next('turn', 'the request after the next tool call');
+  proof.inNextRequest = following.markers;
+  stream(following.res, say('Both received.'), UNDER_LIMIT);
+  await settle(sessionId);
+  proof.boundaries = await boundaries(sessionId);
+  proof.rows = ['HUMAN_FIRST_INPUT', 'HUMAN_SECOND_INPUT'].map((marker) => rowsOf(sessionId, marker).map((row) => row.send_status));
+  assert.equal(proof.reachedFollowUpTurn, true, 'a human message was held until the follow-up turn ended');
+  assert(following.markers.includes('HUMAN_SECOND_INPUT'));
+  assert.deepEqual(proof.boundaries, ['auto'], 'the conversation was compacted twice');
+  assert.deepEqual(proof.rows, [['consumed'], ['consumed']]);
 }
 
 async function atTurnEnd() {
@@ -211,7 +244,7 @@ try {
     params: { providerId: 'anthropic', displayName: 'Isolated mock', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
     credentials: { apiKey: 'sk-devproxy-test-key' },
   });
-  for (const scenario of [duringTurn, atTurnEnd]) {
+  for (const scenario of [duringTurn, duringFollowUpTurn, atTurnEnd]) {
     try {
       await scenario();
       console.log(`PASS: ${scenario.name}`);
