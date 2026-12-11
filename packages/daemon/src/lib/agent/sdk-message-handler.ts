@@ -215,6 +215,9 @@ export class SDKMessageHandler {
 
   private trailingIdleOwner: IdleOwnerScope | undefined = undefined;
 
+  private waitingModelInputs: Set<string> = new Set();
+  private waitingModelInputsGeneration: number | null = null;
+
   private currentThinkingTokensEstimate: number | null = null;
   private lastStampedThinkingTokensEstimate: number = 0;
 
@@ -825,6 +828,25 @@ export class SDKMessageHandler {
     );
   }
 
+  private noteModelInputLifecycle(message: SDKMessage, invocationGeneration: number | null): void {
+    if (this.isInvocationStale(invocationGeneration)) return;
+    const { command_uuid: uuid, state } = message as { command_uuid?: string; state?: string };
+    if (!uuid) return;
+    if (this.waitingModelInputsGeneration !== invocationGeneration) {
+      this.waitingModelInputs.clear();
+      this.waitingModelInputsGeneration = invocationGeneration;
+    }
+    if (state === 'queued') this.waitingModelInputs.add(uuid);
+    else this.waitingModelInputs.delete(uuid);
+    if (state === 'started') this.releaseTrailingIdleDeliveryGate();
+  }
+
+  private hasWaitingModelInput(invocationGeneration: number | null): boolean {
+    return (
+      this.waitingModelInputsGeneration === invocationGeneration && this.waitingModelInputs.size > 0
+    );
+  }
+
   async handleMessage(message: SDKMessage, runnerGeneration?: number): Promise<void> {
     const { session, db, messageHub, stateManager } = this.ctx;
     const invocationGeneration = runnerGeneration ?? this.ctx.getQueryGeneration?.() ?? null;
@@ -835,6 +857,7 @@ export class SDKMessageHandler {
     }
 
     if (isSDKCommandLifecycleMessage(message)) {
+      this.noteModelInputLifecycle(message, invocationGeneration);
       this.logFilteredSDKMessage('command_lifecycle', message);
       return;
     }
@@ -1616,6 +1639,7 @@ export class SDKMessageHandler {
     if (message.state !== 'idle') {
       return;
     }
+    this.waitingModelInputs.clear();
     try {
       if (turnEndPlan.resetThinkingTokens) {
         this.resetThinkingTokenTracking();
@@ -2092,6 +2116,7 @@ export class SDKMessageHandler {
             fallbackContextWindow: modelInfo?.contextWindow,
             clearedDeadCompaction,
             limitRecoveryPending: this.ctx.isLimitRecoveryPending?.() ?? false,
+            modelInputWaiting: this.hasWaitingModelInput(invocationGeneration ?? null),
             contextTracker,
             messageQueue: this.ctx.messageQueue,
             stateManager: this.ctx.stateManager,
