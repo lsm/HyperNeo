@@ -121,6 +121,12 @@ function setup() {
   };
 }
 
+test('a pack with a stubbed ledger reader reads no issues from GitHub', async () => {
+  const f = setup();
+  await f.sweepOnly([]);
+  expect(f.db.prepare('SELECT count(*) AS n FROM pack_coding_issue_watch').get()).toEqual({ n: 0 });
+});
+
 test('the pack sweep no longer sends the one-time unowned notice', async () => {
   const f = setup();
   await f.sweepOnly([pr(1)]);

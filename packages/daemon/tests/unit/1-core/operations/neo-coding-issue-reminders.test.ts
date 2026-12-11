@@ -53,6 +53,7 @@ describe('coding.unclaimed-issues', () => {
   let dir: string;
   let issues: CodingIssueFacts[];
   let reads: number[];
+  let queries: string[];
   let neoSessionId: string | null;
   let answer: 'page' | 'error' | 'limited';
   let github: LedgerQuotaRun;
@@ -73,6 +74,7 @@ describe('coding.unclaimed-issues', () => {
     ).run(NEO);
     issues = [];
     reads = [];
+    queries = [];
     neoSessionId = NEO;
     answer = 'page';
     github = gh;
@@ -83,6 +85,7 @@ describe('coding.unclaimed-issues', () => {
     if (args.includes('user'))
       return { ok: true, data: { id: 1, url: 'https://api.github.com/users/neo' } };
     const q = args.find((arg) => arg.startsWith('q=')) ?? '';
+    queries.push(q);
     reads.push(Date.parse(/created:>=(\S+)/.exec(q)?.[1] ?? ''));
     if (answer === 'error') return { ok: false, error: 'HTTP 401: Bad credentials' };
     if (answer === 'limited')
@@ -134,7 +137,7 @@ describe('coding.unclaimed-issues', () => {
     vi.setSystemTime(START + hours * HOUR);
     return START + hours * HOUR;
   };
-  const sweep = (hours: number) => {
+  const sweep = (hours: number, repo = REPO) => {
     const now = at(hours);
     return sweepCodingUnclaimedIssues({
       db,
@@ -149,7 +152,7 @@ describe('coding.unclaimed-issues', () => {
           hold: neoAttentionDelivery(db, () => NEO).hold,
           dropped: () => {},
         })(event, now)),
-    })(REPO, now);
+    })(repo, now);
   };
   const notes = () =>
     (
@@ -279,6 +282,21 @@ describe('coding.unclaimed-issues', () => {
     expect(reads).toHaveLength(2);
     await sweep(7.5);
     expect(reads).toHaveLength(3);
+  });
+
+  it('reads a renamed repository under its current name, once for both names', async () => {
+    db.prepare('INSERT INTO pack_coding_repo_aliases (alias, canonical) VALUES (?, ?)').run(
+      'acme/old-widgets',
+      REPO
+    );
+    await sweep(0, 'acme/old-widgets');
+    issues = [issue(7)];
+    await sweep(5, 'acme/old-widgets');
+    await sweep(5, REPO);
+    expect(reads).toHaveLength(2);
+    expect(queries.every((q) => q.includes(`repo:${REPO} `))).toBe(true);
+    expect(db.prepare('SELECT repo FROM pack_coding_issue_watch').all()).toEqual([{ repo: REPO }]);
+    expect(notes()).toHaveLength(1);
   });
 
   it('tells nobody while Neo has no session, and tells it once it has one', async () => {
