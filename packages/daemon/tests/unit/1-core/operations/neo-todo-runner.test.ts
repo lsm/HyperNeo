@@ -5625,7 +5625,7 @@ describe('a todo for a busy worker', () => {
         await sweep(60);
         expect(stalls()).toEqual([expect.stringContaining('working on "Holder"')]);
 
-        h.setStatus({ ok: true, value: { status, lastActivityAt: 2 } });
+        h.setStatus({ ok: true, value: { status, lastActivityAt: 2, lastReplyAt: 2 } });
         await sweep(61);
         expect(h.store.getTodo(candidate.id)?.reason).toContain(
           `idle but kept by "Holder" while ${pr} is open`

@@ -336,7 +336,7 @@ test('an external answer claimed before a crash leaves the idle step with Neo', 
     const key = neoDerivedId(JSON.stringify([route.id, adapter, id, daemon]));
     expect(f.store.questionAnswers.claim(route.id, key)).toBe(true);
     const sessions = new NeoTodoSessionRepository(f.db);
-    sessions.noteWorkerStatus('todo', f.peer, 'done', 5);
+    sessions.recordLive('todo', 'done', undefined);
     f.store.updateTodo(f.store.getTodo('todo')!, { instruction: 'Publish the report.' }, 5);
     const calls: string[] = [];
     await externalDelivery(f, async (_caller, name) => {

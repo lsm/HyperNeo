@@ -142,7 +142,7 @@ describe('a pull request its todo waits on', () => {
     sessions.create(todo.id, { verb: 'send', ref });
     sessions.recordRef(todo.id, ref, T0);
     store.updateTodo(todo, { state: 'doing', startedAt: T0 }, T0);
-    sessions.recordNudge(todo.id, { since: T0, nudges: 0, live: 'done' });
+    sessions.recordLive(todo.id, 'done', undefined);
     prs.record(todo.id, [{ url: URL, state: 'OPEN', checks: 'passing' } as never], T0);
     ledger('waiting_review', T0);
     const packs = [
@@ -311,7 +311,7 @@ describe('a pull request its todo waits on', () => {
     await at(T0 + HOUR);
     expect(rounds()).toEqual([]);
     waitsForMerge();
-    sessions.recordNudge('todo-1', { since: T0, nudges: 0, live: 'running' });
+    sessions.recordLive('todo-1', 'running', undefined);
     await at(T0 + 2 * HOUR);
     expect(rounds()).toEqual([]);
   });

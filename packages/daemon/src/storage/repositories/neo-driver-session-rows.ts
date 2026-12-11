@@ -65,16 +65,26 @@ export class NeoDriverSessionRows {
   readMany(ids: readonly string[]) {
     const rows = this.db
       .prepare(
-        `SELECT ${this.key} AS id, target, ref FROM ${this.table}
+        `SELECT ${this.key} AS id, target, ref, live_status AS liveStatus,
+                live_since AS liveSince, unchecked FROM ${this.table}
          WHERE ${this.key} IN (SELECT value FROM json_each(?))`
       )
-      .all(JSON.stringify(ids)) as { id: string; target: string; ref: string | null }[];
+      .all(JSON.stringify(ids)) as {
+      id: string;
+      target: string;
+      ref: string | null;
+      liveStatus: WorkStatus | null;
+      liveSince: number | null;
+      unchecked: number;
+    }[];
     return new Map(
       rows.map((row) => [
         row.id,
         {
           target: parseTarget(row.target),
           ref: row.ref ? (JSON.parse(row.ref) as WorkRef) : null,
+          live: row.unchecked ? null : row.liveStatus,
+          liveSince: row.liveSince,
         },
       ])
     );

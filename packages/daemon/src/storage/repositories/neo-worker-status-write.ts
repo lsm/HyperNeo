@@ -1,6 +1,10 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { WorkRef, WorkStatus } from '../../lib/drivers/types.ts';
-import { decideCardLiveStatus, readDriverLive } from '../../lib/neo/driver-work.ts';
+import {
+  decideCardLiveStatus,
+  isNeoCardUnconfirmed,
+  readDriverLive,
+} from '../../lib/neo/driver-work.ts';
 import type { OperationOutcome } from '../../lib/operations/invoke.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -15,17 +19,25 @@ type WorkerStatusPlan = {
   remoteLink: string | null;
 } | null;
 
+type WorkerSentAt = { createdAt: number; inputBefore: number | null } | null;
+
 export function planWorkerStatus(
   card: NeoDriverTargetCard | null,
+  sent: WorkerSentAt,
   ref: WorkRef,
-  outcome: OperationOutcome
+  outcome: OperationOutcome,
+  now: number
 ): WorkerStatusPlan {
   if (!card?.ref || neoWorkerKey(card.ref) !== neoWorkerKey(ref)) return null;
   const live = readDriverLive(outcome);
+  const unconfirmed =
+    card.startedAt === null &&
+    !!sent &&
+    isNeoCardUnconfirmed(sent, { inputBefore: sent.inputBefore ?? 0 }, now);
   return {
     ref: card.ref,
     prior: card.liveStatus,
-    status: live && decideCardLiveStatus(live, card.startedAt, card.liveStatus),
+    status: live && (unconfirmed ? live.status : decideCardLiveStatus(live, card.startedAt)),
     link: live?.link ?? null,
     remoteLink: live?.remoteLink ?? null,
   };
@@ -47,14 +59,26 @@ function writeWorkerStatus(db: Database, todoId: string, plan: WorkerStatusPlan,
   return plan.status !== null && plan.status !== plan.prior;
 }
 
-const recordWorkerStatus = (superpipe({})('neo.worker-status.record') as PipelineAPI)
+function readWorkerSentAt(db: Database, todoId: string): WorkerSentAt {
+  return (
+    (db
+      .prepare(
+        `SELECT t.created_at AS createdAt, s.input_before AS inputBefore
+           FROM neo_todos t JOIN neo_todo_sessions s ON s.todo_id = t.id WHERE t.id = ?`
+      )
+      .get(todoId) as WorkerSentAt | undefined) ?? null
+  );
+}
+
+export const recordWorkerStatus = (superpipe({})('neo.worker-status.record') as PipelineAPI)
   .input(['db', 'todoId', 'ref', 'outcome', 'now'])
   .pipe(
     (db: Database, todoId: string) => new NeoTodoSessionRepository(db).readCard(todoId),
     ['db', 'todoId'],
     'card'
   )
-  .pipe(planWorkerStatus, ['card', 'ref', 'outcome'], 'plan')
+  .pipe(readWorkerSentAt, ['db', 'todoId'], 'sent')
+  .pipe(planWorkerStatus, ['card', 'sent', 'ref', 'outcome', 'now'], 'plan')
   .pipe(writeWorkerStatus, ['db', 'todoId', 'plan', 'now'], 'changed')
   .end('changed') as (
   db: Database,

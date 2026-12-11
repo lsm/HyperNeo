@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
+import { NEO_CARD_CONFIRM_MS } from '../../../../src/lib/neo/driver-work.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -81,6 +82,21 @@ describe('recordWorkerStatus', () => {
   test('a worker that has not replied since the step started is still running', async () => {
     await record(worker, status({ status: 'done', lastActivityAt: 5, lastReplyAt: 5 }), 100);
     expect(stored()).toMatchObject({ status: 'running', since: 100 });
+  });
+
+  test('a worker that runs again after its reply is running again', async () => {
+    await record(worker, status({ status: 'done', lastActivityAt: 20, lastReplyAt: 20 }), 100);
+    await record(worker, status({ status: 'running', lastActivityAt: 30, lastReplyAt: 20 }), 200);
+    expect(stored()).toMatchObject({ status: 'running', since: 200 });
+  });
+
+  test("a send unconfirmed a day after it was sent shows the session's own state", async () => {
+    db.prepare('UPDATE neo_todo_sessions SET started_at = NULL, input_before = 4').run();
+    const running = status({ status: 'running', lastActivityAt: 30 });
+    await record(worker, running, 4 + NEO_CARD_CONFIRM_MS - 1);
+    expect(stored()).toMatchObject({ status: 'queued' });
+    await record(worker, running, 4 + NEO_CARD_CONFIRM_MS);
+    expect(stored()).toMatchObject({ status: 'running' });
   });
 
   test('a failed read keeps the status and marks the check unknown', async () => {

@@ -1,11 +1,9 @@
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { WorkRef, WorkStatus } from '../drivers/types.ts';
+import type { WorkRef } from '../drivers/types.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import {
-  decideCardLiveStatus,
   type DriverSent,
-  isNeoCardUnconfirmed,
   messageOpening,
   readDriverLanded,
   readDriverLive,
@@ -19,7 +17,6 @@ export interface NeoDriverSettleEvidence {
   startedAt: number | null;
   sent: DriverSent | null;
   outcome: OperationOutcome;
-  priorLiveStatus: WorkStatus | null;
   continuing: boolean;
   now: number;
 }
@@ -27,16 +24,12 @@ export interface NeoDriverSettleEvidence {
 interface NeoDriverSettlePlan {
   landed: number | null;
   live: DriverLive | null;
-  cardStatus: WorkStatus | null;
   settled: DriverSettled | null;
 }
-
-export type NeoDriverProgress = Pick<NeoDriverSettlePlan, 'landed' | 'live' | 'cardStatus'>;
 
 export interface NeoDriverSettleDeps {
   readStartedAt(workId: string): number | null;
   readSent(workId: string): DriverSent | null;
-  readLiveStatus(workId: string): WorkStatus | null;
   isContinuing(workId: string): boolean;
   readStatus(
     work: NeoWork,
@@ -46,7 +39,9 @@ export interface NeoDriverSettleDeps {
   ): Promise<OperationOutcome>;
   recordProgress(
     workId: string,
-    progress: NeoDriverProgress,
+    ref: WorkRef,
+    landed: number | null,
+    outcome: OperationOutcome,
     now: number
   ): boolean | Promise<boolean>;
   notifyChanged(): void;
@@ -63,16 +58,9 @@ export function planNeoDriverSettlement(
 ): NeoDriverSettlePlan {
   const { startedAt, sent, outcome } = evidence;
   const landed = startedAt === null ? readDriverLanded(outcome, sent) : null;
-  const live = readDriverLive(outcome);
-  const anchored = startedAt ?? landed;
   return {
     landed,
-    live,
-    cardStatus: !live
-      ? null
-      : anchored === null && isNeoCardUnconfirmed(work, sent, evidence.now)
-        ? live.status
-        : decideCardLiveStatus(live, anchored, evidence.priorLiveStatus),
+    live: readDriverLive(outcome),
     settled:
       landed === null
         ? readDriverSettlement(
@@ -106,7 +94,6 @@ async function readNeoDriverSettleEvidence(
     startedAt,
     sent,
     outcome,
-    priorLiveStatus: deps.readLiveStatus(work.id),
     continuing: deps.isContinuing(work.id),
     now: Date.now(),
   };
@@ -115,12 +102,15 @@ async function readNeoDriverSettleEvidence(
 async function recordNeoDriverProgress(
   deps: NeoDriverSettleDeps,
   work: NeoWork,
+  ref: WorkRef,
   evidence: NeoDriverSettleEvidence,
   plan: NeoDriverSettlePlan
 ): Promise<void> {
   const changed = await deps.recordProgress(
     work.id,
-    { landed: plan.landed, live: plan.live, cardStatus: plan.cardStatus },
+    ref,
+    plan.landed,
+    evidence.outcome,
     evidence.now
   );
   if (changed) deps.notifyChanged();
@@ -159,7 +149,7 @@ export const settleNeoDriverWork = (superpipe({})('neo.driver-work.settle') as P
   .input(['deps', 'work', 'ref'])
   .pipe(readNeoDriverSettleEvidence, ['deps', 'work', 'ref'], 'evidence')
   .pipe(planNeoDriverSettlement, ['work', 'evidence'], 'plan')
-  .pipe(recordNeoDriverProgress, ['deps', 'work', 'evidence', 'plan'])
+  .pipe(recordNeoDriverProgress, ['deps', 'work', 'ref', 'evidence', 'plan'])
   .pipe(noteUnsettledNeoDriverWork, ['deps', 'work', 'ref', 'evidence', 'plan'])
   .pipe(requireNeoDriverSettled, 'plan', 'result:settled')
   .pipe(transitionSettledNeoDriverWork, ['deps', 'work', 'settled'], 'done')

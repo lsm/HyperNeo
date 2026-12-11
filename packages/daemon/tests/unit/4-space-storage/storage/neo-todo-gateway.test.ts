@@ -79,7 +79,9 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       await sessions.write(
         'recordProgress',
         't0',
-        { landed: 7, live: { status: 'running', lastActivityAt: 7 }, cardStatus: 'running' },
+        ref,
+        7,
+        { kind: 'completed', value: { ok: true, value: { status: 'running', lastActivityAt: 7 } } },
         8
       )
     ).toBe(true);
@@ -90,7 +92,9 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       await sessions.write(
         'recordProgress',
         't0',
-        { landed: null, live: null, cardStatus: null },
+        ref,
+        null,
+        { kind: 'failed', code: 'execution_failed', message: 'offline' },
         9
       )
     ).toBe(false);

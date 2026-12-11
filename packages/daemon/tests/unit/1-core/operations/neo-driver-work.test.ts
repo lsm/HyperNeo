@@ -441,8 +441,8 @@ describe('decideCardLiveStatus with a turn-ended question', () => {
     turnQuestion: { id: 't', at: 1, text: 'Ship it?', actions: [] },
   };
   test('a question from before the send is stale, one after it needs an answer', () => {
-    expect(decideCardLiveStatus(asked, 10, null)).toBe('running');
-    expect(decideCardLiveStatus(asked, 1, null)).toBe('needs_you');
+    expect(decideCardLiveStatus(asked, 10)).toBe('running');
+    expect(decideCardLiveStatus(asked, 1)).toBe('needs_you');
   });
 });
 
@@ -605,22 +605,19 @@ describe('Neo work with a drivers target', () => {
     ...overrides,
   });
 
-  test("card status follows the session only after Neo's message landed and stays done after a reply", () => {
+  test("card status follows the session only after Neo's message landed, and runs again after a reply", () => {
     const running = { status: 'running' as const, lastActivityAt: 30 };
-    expect(decideCardLiveStatus(running, null, null)).toBe('queued');
-    expect(decideCardLiveStatus({ status: 'stopped', lastActivityAt: 30 }, null, null)).toBe(
-      'stopped'
+    expect(decideCardLiveStatus(running, null)).toBe('queued');
+    expect(decideCardLiveStatus({ status: 'stopped', lastActivityAt: 30 }, null)).toBe('stopped');
+    expect(decideCardLiveStatus(running, 10)).toBe('running');
+    expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 30 }, 10)).toBe('running');
+    expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 30, lastReplyAt: 20 }, 10)).toBe(
+      'done'
     );
-    expect(decideCardLiveStatus(running, 10, null)).toBe('running');
-    expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 30 }, 10, null)).toBe('running');
+    expect(decideCardLiveStatus({ ...running, lastReplyAt: 20 }, 10)).toBe('running');
+    expect(decideCardLiveStatus({ ...running, lastReplyAt: 5 }, 10)).toBe('running');
     expect(
-      decideCardLiveStatus({ status: 'done', lastActivityAt: 30, lastReplyAt: 20 }, 10, null)
-    ).toBe('done');
-    expect(decideCardLiveStatus({ ...running, lastReplyAt: 20 }, 10, 'done')).toBe('done');
-    expect(decideCardLiveStatus({ ...running, lastReplyAt: 20 }, 10, 'running')).toBe('running');
-    expect(decideCardLiveStatus({ ...running, lastReplyAt: 5 }, 10, 'done')).toBe('running');
-    expect(
-      decideCardLiveStatus({ status: 'needs_you', lastActivityAt: 30, lastReplyAt: 20 }, 10, null)
+      decideCardLiveStatus({ status: 'needs_you', lastActivityAt: 30, lastReplyAt: 20 }, 10)
     ).toBe('needs_you');
   });
 });

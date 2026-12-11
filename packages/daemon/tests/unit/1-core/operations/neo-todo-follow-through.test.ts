@@ -205,11 +205,13 @@ describe('blocked worker attention on refresh', () => {
   ] as const)('refreshes worker attention for a %s block', async (blockedBy, status, owner) => {
     const w = (current = world());
     const todo = w.adopt('Continue the work.');
-    w.workers.get('adopted-session')!.status = 'done';
+    Object.assign(w.workers.get('adopted-session')!, {
+      status: 'done',
+      lastActivityAt: Date.now() + 1,
+    });
     const since = Date.now();
     const blocked = w.store.updateTodo(w.todo(todo.id), { state: 'blocked', blockedBy }, since);
-    const running = { since, nudges: 0, live: 'running', liveSince: since };
-    w.sessions.recordNudge(todo.id, running);
+    w.sessions.recordLive(todo.id, 'running', undefined);
     const step = () => {
       const row = w.sessions.neoStepFacts().steps.find((row) => row.todo.id === todo.id)!;
       return nextStepOwner({ ...row.facts, todo: row.todo, now: Date.now() });
@@ -218,10 +220,9 @@ describe('blocked worker attention on refresh', () => {
 
     await w.at(120);
 
-    expect(w.sessions.readNudge(todo.id)?.live).toBe(status);
+    expect(w.sessions.readCard(todo.id)?.liveStatus).toBe(status);
     expect(w.todo(todo.id)).toEqual(blocked);
     expect(step()).toMatchObject(owner === 'neo' ? { owner, reason: blockedBy } : { owner });
-    if (blockedBy === 'held') expect(w.sessions.readNudge(todo.id)).toMatchObject(running);
   });
 });
 
@@ -423,11 +424,7 @@ describe('a doing todo never sits idle without someone on it', () => {
     Object.assign(w.workers.get('adopted-session')!, { status: 'running' });
     await w.at(65);
     expect(w.todo(todo.id).state).toBe('doing');
-    w.sessions.recordProgress(
-      todo.id,
-      { landed: null, live: { status: 'done', lastActivityAt: Date.now() }, cardStatus: 'done' },
-      Date.now()
-    );
+    w.sessions.recordLive(todo.id, 'done', undefined);
     expect(w.store.updateTodo(w.todo(todo.id), {}, Date.now()).state).toBe('doing');
   });
 
@@ -738,7 +735,9 @@ describe('idle-worker reminders for failing CI are timed from when the worker we
       )
       .run(Date.now(), Date.now());
     const status = (value: string) => {
-      w.workers.get('adopted-session')!.status = value;
+      const worker = w.workers.get('adopted-session')!;
+      worker.status = value;
+      worker.lastActivityAt = Date.now() + 1;
     };
     const minute = async (minutes: number) => {
       await w.at(minutes);

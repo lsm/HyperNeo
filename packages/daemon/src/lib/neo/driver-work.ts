@@ -436,8 +436,7 @@ export function decideCardLiveStatus(
     lastReplyAt?: number;
     turnQuestion?: WorkTurnQuestion;
   },
-  anchoredAt: number | null,
-  prior: WorkStatus | null
+  anchoredAt: number | null
 ): WorkStatus {
   if (session.status === 'failed' || session.status === 'stopped') return session.status;
   if (session.status === 'needs_you' && session.turnQuestion?.answerInApp) return 'needs_you';
@@ -445,7 +444,7 @@ export function decideCardLiveStatus(
   const replied = session.lastReplyAt !== undefined && session.lastReplyAt > anchoredAt;
   if (!replied)
     return session.status === 'done' || session.turnQuestion ? 'running' : session.status;
-  if (session.status === 'running') return prior === 'done' ? 'done' : 'running';
+  if (session.status === 'running') return 'running';
   return session.status === 'needs_you' ? 'needs_you' : 'done';
 }
 
