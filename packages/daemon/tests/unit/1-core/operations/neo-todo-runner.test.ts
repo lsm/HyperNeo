@@ -5764,6 +5764,25 @@ describe('a todo for a busy worker', () => {
       h.db.close();
     }
   });
+
+  test('a failed status read is read again without new worker activity', async () => {
+    const h = setup();
+    try {
+      const step = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.sessions.recordRef(step.id, ref, 1);
+      h.store.updateTodo(step, { state: 'doing', startedAt: 1, title: 'Step' }, 1);
+      synced(h, 'done');
+      h.setStatus({ ok: false, reason: 'busy', detail: 'Status is being reconciled.' });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readCardCheck(step.id)?.unchecked).toBe(true);
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 2 } });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readCardCheck(step.id)?.unchecked).toBe(false);
+      expect(h.sessions.readLiveStatus(step.id)).toBe('running');
+    } finally {
+      h.db.close();
+    }
+  });
 });
 
 describe('worker progress under a card wait', () => {

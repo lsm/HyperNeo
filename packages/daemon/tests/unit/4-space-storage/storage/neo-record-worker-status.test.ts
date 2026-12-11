@@ -99,6 +99,24 @@ describe('recordWorkerStatus', () => {
     expect(stored()).toMatchObject({ status: 'running' });
   });
 
+  test('a status recorded before its time was kept gets the time of the next read', async () => {
+    sessions.recordLive('step', 'running', undefined);
+    expect(await record(worker, status({ status: 'running', lastActivityAt: 20 }), 100)).toBe(
+      false
+    );
+    expect(stored()).toMatchObject({ status: 'running', since: 100 });
+  });
+
+  test('a new link with the same status is a change', async () => {
+    await record(worker, status({ status: 'running', lastActivityAt: 20 }), 100);
+    expect(
+      await record(worker, status({ status: 'running', lastActivityAt: 30, link: '/w' }), 200)
+    ).toBe(true);
+    expect(
+      await record(worker, status({ status: 'running', lastActivityAt: 40, link: '/w' }), 300)
+    ).toBe(false);
+  });
+
   test('a failed read keeps the status and marks the check unknown', async () => {
     await record(worker, status({ status: 'running', lastActivityAt: 20 }), 100);
     expect(await record(worker, failed, 200)).toBe(false);

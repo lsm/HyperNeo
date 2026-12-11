@@ -2722,7 +2722,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           statusSeen.delete(key);
           await read();
         } else if (neoWorkerStatusDue(fact, statusSeen.get(key))) {
-          if ((await read()) !== false && fact) statusSeen.set(key, fact);
+          const known = (await read()) !== false;
+          const unknown = staged.some((id) => sessions.readCardCheck(id)?.unchecked);
+          if (known && fact && !unknown) statusSeen.set(key, fact);
         }
       };
       for (const { todoId, ref } of await sessions.read('awaitingReports')) {

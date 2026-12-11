@@ -17,9 +17,15 @@ type WorkerStatusPlan = {
   status: WorkStatus | null;
   link: string | null;
   remoteLink: string | null;
+  changed: boolean;
 } | null;
 
-type WorkerSentAt = { createdAt: number; inputBefore: number | null } | null;
+type WorkerSentAt = {
+  createdAt: number;
+  inputBefore: number | null;
+  link: string | null;
+  remoteLink: string | null;
+} | null;
 
 export function planWorkerStatus(
   card: NeoDriverTargetCard | null,
@@ -34,12 +40,20 @@ export function planWorkerStatus(
     card.startedAt === null &&
     !!sent &&
     isNeoCardUnconfirmed(sent, { inputBefore: sent.inputBefore ?? 0 }, now);
+  const status = live && (unconfirmed ? live.status : decideCardLiveStatus(live, card.startedAt));
+  const link = live?.link ?? null;
+  const remoteLink = live?.remoteLink ?? null;
   return {
     ref: card.ref,
     prior: card.liveStatus,
-    status: live && (unconfirmed ? live.status : decideCardLiveStatus(live, card.startedAt)),
-    link: live?.link ?? null,
-    remoteLink: live?.remoteLink ?? null,
+    status,
+    link,
+    remoteLink,
+    changed:
+      status !== null &&
+      (status !== card.liveStatus ||
+        (link !== null && link !== sent?.link) ||
+        remoteLink !== (sent?.remoteLink ?? null)),
   };
 }
 
@@ -48,7 +62,8 @@ function writeWorkerStatus(db: Database, todoId: string, plan: WorkerStatusPlan,
   db.prepare(
     `UPDATE neo_todo_sessions
         SET checked_at = ?1, unchecked = ?2 IS NULL,
-            live_since = CASE WHEN ?2 IS NULL OR live_status IS ?2 THEN live_since ELSE ?1 END,
+            live_since = CASE WHEN ?2 IS NULL THEN live_since
+              WHEN live_status IS ?2 THEN COALESCE(live_since, ?1) ELSE ?1 END,
             live_status = COALESCE(?2, live_status),
             needs_you_since = CASE WHEN ?2 IS NULL OR ?2 = 'needs_you'
               THEN needs_you_since ELSE NULL END,
@@ -56,14 +71,15 @@ function writeWorkerStatus(db: Database, todoId: string, plan: WorkerStatusPlan,
             remote_link = CASE WHEN ?2 IS NULL THEN remote_link ELSE ?4 END
       WHERE todo_id = ?5 AND ref IS ?6`
   ).run(now, plan.status, plan.link, plan.remoteLink, todoId, JSON.stringify(plan.ref));
-  return plan.status !== null && plan.status !== plan.prior;
+  return plan.changed;
 }
 
 function readWorkerSentAt(db: Database, todoId: string): WorkerSentAt {
   return (
     (db
       .prepare(
-        `SELECT t.created_at AS createdAt, s.input_before AS inputBefore
+        `SELECT t.created_at AS createdAt, s.input_before AS inputBefore, s.link,
+                s.remote_link AS remoteLink
            FROM neo_todos t JOIN neo_todo_sessions s ON s.todo_id = t.id WHERE t.id = ?`
       )
       .get(todoId) as WorkerSentAt | undefined) ?? null
