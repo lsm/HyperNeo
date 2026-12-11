@@ -9,6 +9,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { sdkMessageBodyAt } from '../../../packages/daemon/src/storage/repositories/sdk-message-body-read.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { workerInputWrites } from '../../../packages/daemon/src/storage/repositories/worker-input-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -50,9 +51,14 @@ try {
   };
   const open = await follow('refused-open-todo', 'doing');
   const done = await follow('refused-done-todo', 'done');
+  const archived = { adapter: 'hyperneo', id: crypto.randomUUID() };
+  const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  evidence.noticeQueued = await neo.sendToRef(archived, 'synthetic-pr-notice', 'synthetic/repo#1 "Old change" was merged on head abc1234.');
+  const notice = (db().prepare(`SELECT id FROM work_delivery_inputs WHERE json_extract(target, '$.ref.id') = ?`).get(archived.id) as { id: string }).id;
   const outcome = (inputId: string) => (db().prepare('SELECT outcome FROM work_delivery_inputs WHERE id = ?').get(inputId) as { outcome: string | null }).outcome;
-  await until(() => !!outcome(open.inputId) && !!outcome(done.inputId), 'both follow-ups are refused');
-  await until(() => app.jobQueue.listJobs({ queue: 'worker_input' }).every((job) => job.status === 'completed'), 'both refusals settle');
+  await until(() => !!outcome(open.inputId) && !!outcome(done.inputId) && !!outcome(notice), 'all inputs are refused');
+  await until(() => app.jobQueue.listJobs({ queue: 'worker_input' }).every((job) => job.status === 'completed'), 'all refusals settle');
+  evidence.noticeRefusal = JSON.parse(outcome(notice)!).failure;
   const refusal = JSON.parse(outcome(open.inputId)!).failure as string;
   evidence.refusal = refusal;
   await until(() => messages().some((text) => text.startsWith('# Neo attention round')), 'the attention round reaches Neo');
@@ -61,6 +67,7 @@ try {
   assert.match(round, new RegExp(`## P2 · Progress[\\s\\S]*### todo ${open.id}\\n- Input for worker hyperneo ${open.ref.id} \\("Your check passed \\(${open.id}\\)"\\): `));
   assert(round.includes(refusal));
   assert(!messages().some((text) => text.includes(done.id) || text.includes(done.ref.id)), 'the finished todo refusal is dropped');
+  assert(!messages().some((text) => text.includes(archived.id) || text.includes('Old change')), 'the daemon notice refusal never reaches Neo');
   assert(!messages().some((text) => !text.startsWith('# Neo attention round') && text.includes(refusal)), 'the refusal never arrives as a bare turn');
   evidence.messages = messages();
   evidence.passed = true;

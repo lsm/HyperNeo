@@ -28,6 +28,7 @@ export interface OperationCaller {
   readonly profile?: SessionToolProfile;
   readonly workerTemplate?: string;
   readonly waitProbe?: WaitProbeOccurrence;
+  readonly quietRefusal?: true;
   readonly agentId?: string;
   readonly agentName?: string;
   readonly hookReplay?: {

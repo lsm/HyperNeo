@@ -153,7 +153,7 @@ export function createWorkerInputDelivery(
     if (!live || isBusyWork(live.status))
       return {
         action: 'wait',
-        ...(!live ? { report: true as const } : {}),
+        ...(!live && !facts.payload.caller.quietRefusal ? { report: true as const } : {}),
         ...(live && facts.ref.adapter === 'hyperneo' ? { busyHyperneoId: facts.ref.id } : {}),
         detail: live
           ? 'Waiting for the current worker turn to end.'
@@ -177,12 +177,13 @@ export function createWorkerInputDelivery(
     if (!(await gateway.call(workerInputWrites, 'recordFailure', job, outcome)))
       return { fenced: true };
     try {
-      await report(
-        reportId(facts, outcome.failure),
-        outcome.failure,
-        facts.payload.from,
-        workerInputNotice(facts, outcome.failure)
-      );
+      if (!facts.payload.caller.quietRefusal)
+        await report(
+          reportId(facts, outcome.failure),
+          outcome.failure,
+          facts.payload.from,
+          workerInputNotice(facts, outcome.failure)
+        );
     } catch (error) {
       const detail = `Worker failure notification is pending: ${String(error)}`;
       await gateway.call(workerInputWrites, 'wait', job, detail);

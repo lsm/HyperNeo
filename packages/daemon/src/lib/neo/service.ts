@@ -2342,7 +2342,10 @@ export class NeoService {
       this.sessions.getOperationRegistry(),
       'work.send',
       { ref, message: text, idempotencyKey: key, ...(todoId ? { todoId } : { notice: true }) },
-      driverWorkCaller({ originSessionId: root })
+      {
+        ...driverWorkCaller({ originSessionId: root }),
+        ...(todoId ? {} : { quietRefusal: true as const }),
+      }
     );
     if (sent.kind !== 'completed') return false;
     const value = sent.value as { ok?: unknown; reason?: unknown } | null;

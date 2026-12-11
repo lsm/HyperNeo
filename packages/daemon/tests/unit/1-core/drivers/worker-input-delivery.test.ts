@@ -16,7 +16,10 @@ import {
 } from '../../../../src/lib/drivers/worker-input-delivery.ts';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
-import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { WorkTurnRepository } from '../../../../src/storage/repositories/work-turn-repository.ts';
@@ -1132,5 +1135,35 @@ describe('a refused daemon follow-up reaches Neo through attention', () => {
     const line = renderNeoAttention(notice, NEO_ATTENTION_KINDS);
     expect(line).toContain('codex-desktop synthetic-worker');
     expect(line).toContain(refusal);
+  });
+});
+
+describe('a refused input the daemon queued without a todo', () => {
+  const refusal = {
+    ok: false,
+    reason: 'not_open',
+    detail: 'not_open: Session synthetic is archived.',
+  } as const;
+  const refused = async (input: Record<string, unknown>, sender: OperationCaller = caller) => {
+    const h = fixture('codex-desktop', { status: async () => refusal });
+    await invokeOperation(h.registry, 'work.send', { ref: h.ref, notice: true, ...input }, sender);
+    await h.tick();
+    expect(h.sent).toEqual([]);
+    return h.reports;
+  };
+
+  test('as a pull request notice never reaches Neo', async () => {
+    expect(
+      await refused(
+        { message: 'synthetic/repo#1 "Old" was merged on head abc1234.', idempotencyKey: 'pr-1' },
+        { ...caller, quietRefusal: true as const }
+      )
+    ).toEqual([]);
+  });
+
+  test('as a request reply still reaches Neo', async () => {
+    expect(
+      await refused({ message: 'Your awaited answer', idempotencyKey: 'neo-request-reply:t1' })
+    ).toEqual([refusal.detail]);
   });
 });
