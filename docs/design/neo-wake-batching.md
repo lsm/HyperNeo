@@ -41,6 +41,13 @@ from progress (P2) and stuck state (P3). Apply these rules at insertion and roun
    timer for the earliest pending deadline, measured from insertion for held lines
    and from the due time for scanned lines. Later arrivals cannot postpone it.
    At expiry run a full round. The five-minute sweep restores timers after restart.
+
+   A newer report replaces the older one but keeps its clock. For a `latestOnly` kind
+   such as `turn.report`, `holdOnce` (`packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts`)
+   deletes the pending report it supersedes. The new row then carries the oldest
+   superseded row's held time, and planning reads that instead of the job's `createdAt`.
+   Reports every nine minutes still reach Neo 10 minutes after the first.
+
 2. **A new stuck step is a decision.** The first tell of a `todo.blocked` or `todo.stalled`
    episode (told 0 times before) sends at once, as P1 does, whether a worker reported it or
    the round found it. Its later rungs keep their ladder (`todo.blocked` 4 h and 24 h,
@@ -161,14 +168,16 @@ and `system-map impact` over the files each step names.
 1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
    a shared gate for helper handoffs and root delivery, and room for the oldest overdue line;
    `tell.ts`: trigger planning on insertion; `round.ts`: the deadline wake and the rerun
-   on overflow; `coding/attention.ts`: merge to P1. Tests: a `done` report does not send
+   on overflow; `neo-wake-queue-repository.ts`: a replacement keeps the oldest held time;
+   `coding/attention.ts`: merge to P1. Tests: a `turn.report` replaced every nine
+   minutes still sends 10 minutes after the first; a `done` report does not send
    on settle. With a free helper, neither one five-minute-old chore nor six new chores
    start a model turn. Insert a lone non-chore P2 (`external.event` or
    `coding.pr_unowned`) just after a sweep. With subsequent sweeps disabled, observe
    delivery at ten minutes from insertion; with P1 lines filling
    every round, an overdue line still sends in the first round after its deadline; a
    reported and a discovered stall each send at once and then follow the ladder; a merge
-   sends at once. Estimate: 4 files, 100 lines, 280 test lines.
+   sends at once. Estimate: 5 files, 110 lines, 310 test lines.
 2. **Compaction policy.** Resolve both defaults in `neo/session-policy.ts`. Test
    independent overrides, invalid pairs and small windows. Carry optional final
    context through `drivers/codex-turn-reader.ts` and `drivers/types.ts`. Test
