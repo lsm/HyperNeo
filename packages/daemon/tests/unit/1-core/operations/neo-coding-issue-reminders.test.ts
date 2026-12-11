@@ -8,6 +8,11 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { Logger } from '../../../../src/lib/logger.ts';
+import {
+  createCodingQuotaReader,
+  type LedgerQuotaRun,
+} from '../../../../src/lib/neo/packs/coding/ledger-quota.ts';
 import { CODING_ATTENTION_KINDS } from '../../../../src/lib/neo/packs/coding/attention.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
@@ -49,6 +54,9 @@ describe('coding.unclaimed-issues', () => {
   let issues: CodingIssueFacts[];
   let reads: number[];
   let neoSessionId: string | null;
+  let answer: 'page' | 'error' | 'limited';
+  let github: LedgerQuotaRun;
+  let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -66,7 +74,54 @@ describe('coding.unclaimed-issues', () => {
     issues = [];
     reads = [];
     neoSessionId = NEO;
+    answer = 'page';
+    github = gh;
+    warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
   });
+
+  const gh: LedgerQuotaRun = async (args) => {
+    if (args.includes('user'))
+      return { ok: true, data: { id: 1, url: 'https://api.github.com/users/neo' } };
+    const q = args.find((arg) => arg.startsWith('q=')) ?? '';
+    reads.push(Date.parse(/created:>=(\S+)/.exec(q)?.[1] ?? ''));
+    if (answer === 'error') return { ok: false, error: 'HTTP 401: Bad credentials' };
+    if (answer === 'limited')
+      return {
+        ok: false,
+        error: 'API rate limit exceeded',
+        quota: {
+          status: 403,
+          resource: 'graphql',
+          remaining: 0,
+          resetAt: null,
+          requestId: null,
+          retryAfterMs: 2 * HOUR,
+        },
+      };
+    const nodes = issues.map((item) => ({
+      number: item.number,
+      title: item.title,
+      body: item.body,
+      createdAt: new Date(item.createdAt).toISOString(),
+      state: item.open ? 'OPEN' : 'CLOSED',
+      assignees: { totalCount: item.assigned ? 1 : 0 },
+      labels: { nodes: item.labels.map((name) => ({ name })) },
+      closedByPullRequestsReferences: { nodes: item.prOpen ? [{ state: 'OPEN' }] : [] },
+      parent: null,
+    }));
+    return {
+      ok: true,
+      data: {
+        data: {
+          search: {
+            issueCount: nodes.length,
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes,
+          },
+        },
+      },
+    };
+  };
 
   afterEach(async () => {
     vi.useRealTimers();
@@ -85,10 +140,7 @@ describe('coding.unclaimed-issues', () => {
       db,
       host: 'github.com',
       neoSessionId,
-      read: async (_repo, since) => {
-        reads.push(since);
-        return { ok: true, issues };
-      },
+      run: github,
       attend: async (event) =>
         'told' in
         (await createNeoAttention({
@@ -183,6 +235,50 @@ describe('coding.unclaimed-issues', () => {
     issues = [issue(7, { assigned: true })];
     expect(await sweep(13)).toBe(0);
     expect(notes()).toHaveLength(1);
+  });
+
+  it('logs a failed read, keeps the watch, and still reminds from it', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    await sweep(5);
+    await neoTakes(5);
+    answer = 'error';
+    expect(await sweep(13)).toBe(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('acme/widgets'),
+      'HTTP 401: Bad credentials'
+    );
+    const row = db
+      .prepare('SELECT read_at AS readAt, episodes_json AS episodes FROM pack_coding_issue_watch')
+      .get() as { readAt: number; episodes: string };
+    expect(row).toEqual({
+      readAt: START + 5 * HOUR,
+      episodes: JSON.stringify({ 7: START + 5 * HOUR }),
+    });
+  });
+
+  it('retires a held reminder once a read finds the issue taken', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    await sweep(5);
+    expect(readHeldNeoNotes(db, NEO)).toHaveLength(1);
+    issues = [issue(7, { assigned: true })];
+    await sweep(9);
+    expect(readHeldNeoNotes(db, NEO)).toHaveLength(0);
+  });
+
+  it('keeps the rate-limit cooldown of the shared reader across sweeps', async () => {
+    github = createCodingQuotaReader(gh);
+    await sweep(0);
+    answer = 'limited';
+    await sweep(5);
+    expect(reads).toHaveLength(2);
+    answer = 'page';
+    await sweep(5.5);
+    await sweep(6.5);
+    expect(reads).toHaveLength(2);
+    await sweep(7.5);
+    expect(reads).toHaveLength(3);
   });
 
   it('tells nobody while Neo has no session, and tells it once it has one', async () => {
