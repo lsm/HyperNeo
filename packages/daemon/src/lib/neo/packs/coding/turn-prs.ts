@@ -135,8 +135,8 @@ export class CodingTurnPrRepository {
     });
   }
 
-  mentions(urls: readonly string[]): CodingTurnMentions {
-    const found = this.turns.mentioning(urls);
+  mentions(urls: readonly string[], runningAt?: ReadonlyMap<string, number>): CodingTurnMentions {
+    const found = this.turns.mentioning(urls, runningAt);
     const refs = new Map(found.map((turn) => [JSON.stringify(turn.ref), turn.ref]));
     const binds = new Map([...refs].map(([key, ref]) => [key, this.bindsOf(ref)]));
     const compactions = readWorkerCompactions(this.db);
