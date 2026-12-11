@@ -1,4 +1,3 @@
-import { initializeCodingWatches } from '../../../../src/lib/neo/packs/coding/watched-repos.ts';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';

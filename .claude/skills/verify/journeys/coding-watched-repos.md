@@ -24,7 +24,7 @@ and todo-PR rows, with no watch-list preference). Upgrade must leave the watch
 list empty and make no GitHub calls while retaining the history. A second
 project alias and restart must still leave it empty. The helper stops all its
 resources in `finally`. Aliases and
-suppression of retained terminal/unowned notices are pinned by
+suppression of retained terminal notices are pinned by
 `coding-watched-repos.test.ts`. The settings UI and owned-session automatic
 addition are follow-up slices; this journey does not claim either surface.
 
