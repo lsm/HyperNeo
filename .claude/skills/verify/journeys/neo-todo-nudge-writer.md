@@ -15,7 +15,8 @@ The real scheduled refresh sees an adopted worker after 61 idle minutes.
 Refusing the claim write with a trigger must keep the public WebSocket snapshot
 doing. After removing the trigger, the snapshot must show the todo stalled.
 Repeated refreshes must leave the incident alone. Main instrumentation must see
-zero queries from the claim, its facts read or the worker status write.
+zero queries from the claim or its facts read. The nudge no longer writes the
+worker's status; settle stores it once.
 The separate neo-todo-waiting-reader journey covers the coding pack waiting
 hook. This count does not cover its SQL or the rest of the refresh.
 Two writer claims with the same observed facts must reserve one reminder only. Late completion

@@ -167,7 +167,7 @@ describe('the attention sweep with model-routing on', () => {
     sessions.create(todo.id, { verb: 'send', ref });
     sessions.recordRef(todo.id, ref, NOW);
     store.updateTodo(todo, { state: 'doing', startedAt: NOW }, NOW);
-    sessions.recordNudge(todo.id, { since: NOW, nudges: 0, live: 'running' });
+    sessions.recordNudge(todo.id, { since: NOW, nudges: 0 });
     db.prepare(
       `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata, processing_state)
        VALUES (?, 't', '/w', '2026-11-16', '2026-11-16', ?, ?, '{}', ?)`

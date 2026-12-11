@@ -151,7 +151,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       lastDeliveryAt: null,
     });
     const now = 20 * 60_000;
-    const reminder = { since: 0, nudges: 1, at: now, live: 'stopped' };
+    const reminder = { since: 0, nudges: 1, at: now };
     expect(
       await sessions.write(
         'claimNudge',
@@ -170,7 +170,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     expect(reminders.filter(Boolean)).toHaveLength(1);
     expect(sessions.readNudge('t0')).toEqual(reminder);
     await sessions.write('finishNudge', 't0', 0, 1, 0);
-    expect(sessions.readNudge('t0')).toEqual({ since: 0, nudges: 0, at: now, live: 'stopped' });
+    expect(sessions.readNudge('t0')).toEqual({ since: 0, nudges: 0, at: now });
     expect(
       await sessions.write('claimNudge', (await sessions.read('nudgeFacts', 't0'))!, reminder)
     ).toBe(true);

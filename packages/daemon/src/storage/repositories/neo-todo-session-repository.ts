@@ -176,7 +176,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       since: now,
       nudges: 0,
       ...(prior?.redispatched ? { redispatched: true } : {}),
-      ...(prior?.live ? { live: prior.live } : {}),
     });
     if (isNeoCardWait(todo))
       for (const card of store.listQuestions(todo.askId))
@@ -522,17 +521,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const current = this.readNudge(todoId);
     if (current?.since === since && current.nudges === expectedNudges)
       this.recordNudge(todoId, { ...current, nudges });
-  }
-
-  noteWorkerStatus(todoId: string, ref: WorkRef, status: string, now: number): void {
-    if (neoWorkerKey(this.readRef(todoId)) !== neoWorkerKey(ref)) return;
-    const prior = this.readNudge(todoId);
-    if (prior?.live !== status)
-      this.recordNudge(todoId, {
-        ...(prior ?? { since: 0, nudges: 0 }),
-        live: status,
-        liveSince: now,
-      });
   }
 
   markWorkerUnusable(ref: WorkRef): void {
@@ -1126,7 +1114,6 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'endTurnQuestion',
     'claimNudge',
     'finishNudge',
-    'noteWorkerStatus',
     'markWorkerUnusable',
     'queueOn',
     'fenceRelease',
