@@ -99,7 +99,10 @@ describe('HTTP pairing redemption writer', () => {
     for (let i = 0; i < 6; i++) {
       const response = await pair(code.code);
       expect(response.status).toBe(403);
-      expect(await response.json()).toEqual({ error: 'awaiting_approval' });
+      expect(await response.json()).toEqual({
+        error: 'awaiting_approval',
+        expiresAt: code.expiresAt,
+      });
     }
     expect(row(code.id)).toEqual({ used_at: null, approved_at: null });
     expect(mainSql).toBe(0);
