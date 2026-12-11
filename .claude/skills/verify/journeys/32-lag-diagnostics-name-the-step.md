@@ -5,13 +5,15 @@ bun .claude/skills/verify/lag-diagnostics-check.ts "$(mktemp -d /private/tmp/hn-
 ```
 
 The helper runs the daemon's own `startDaemonLagDiagnostics` and the Bun SQLite wrapper with
-query observability on a throwaway file, then blocks the event loop three ways: a 1.3 s CPU spin,
-a 1.3 s `Atomics.wait` (off-CPU, like a lock or I/O wait) and a transaction that spins 1.3 s.
-End state in `lag-diagnostics.json`: three `[Daemon] Event loop blocked` lines; each
+query observability on a throwaway file, then blocks the event loop four ways: a 1.3 s CPU spin,
+a 1.3 s `Atomics.wait` (off-CPU, like a lock or I/O wait), a transaction that spins 1.3 s and
+a 1.3 s `sleep` run to its end.
+End state in `lag-diagnostics.json`: four `[Daemon] Event loop blocked` lines; each
 `event_loop.lag_activity` record carries `resources` (main-thread CPU ms, off-CPU ms, major page
 faults, block writes, voluntary context switches since the previous tick). The spin reads as
 ~1,300 ms CPU, the wait as ~1,400 ms off-CPU, and the third line ends
-`slowest SQL …ms: transaction`. On macOS a blocking wait may not count voluntary switches.
+`slowest SQL …ms: transaction`. The fourth names
+`process:run:sleep`. On macOS a blocking wait may not count voluntary switches.
 Each record also carries `machineLoad` (the one-minute load average and the CPU count) and
 `resources.involuntaryContextSwitches`. Off-CPU time with a load well above the CPU count suggests
 the machine was too busy to run the thread; with a low load, look for a blocking wait.
@@ -22,6 +24,8 @@ the whole process, so they do not describe the main thread alone.
 
 Live, a feed or driver-refresh block names its open phase: `feed:<claude|codex>:<head|read|parse|save>`,
 `feed:<kind>:<purge|prune|list|changed>`, and `neo:driver:<card_topic_sweep|todo_refresh|follow_topics|session_watch>`.
+Starting a program is `process:start:<program>`; running one to its end on the main thread is
+`process:run:<program>`. The `end` entry carries how long the call held the thread. Arguments are never recorded.
 A block with high `majorPageFaults` and off-CPU time is paging, not our work.
 
 To load the Claude feed on a synthetic transcript in an isolated daemon:
