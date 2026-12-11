@@ -664,7 +664,7 @@ export class NeoService {
     };
     const publicationRuntime: Parameters<typeof createNeoPublicationOperation>[0] = {
       receivedHumanInputs: (sessionId, ids) =>
-        this.db.gateway.call(neoHumanInputReads, 'receivedAll', sessionId, ids),
+        this.db.gateway.call(neoHumanInputReads, 'repliable', sessionId, ids),
       sourceSession: (sessionId) => {
         const conversation = this.repo.conversationId();
         if (!conversation) return undefined;

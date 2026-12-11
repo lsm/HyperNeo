@@ -57,13 +57,14 @@ test('human input checks run in the database worker and keep each session to its
     expect(found.map((ask) => ask?.requestId ?? null)).toEqual([received, null, null]);
     expect(await gateway.call(neoHumanInputReads, 'received', 'other', [received])).toEqual([null]);
 
-    const all = (sessionId: string, messageIds: string[]) =>
-      gateway.call(neoHumanInputReads, 'receivedAll', sessionId, messageIds);
-    expect(await all(root, [received])).toBe(true);
-    expect(await all(root, [received, waiting])).toBe(false);
-    expect(await all(front, [waiting])).toBe(true);
-    expect(await all(front, [waiting, received])).toBe(false);
-    expect(await all('other', [received])).toBe(false);
+    const repliable = (sessionId: string, messageIds: string[]) =>
+      gateway.call(neoHumanInputReads, 'repliable', sessionId, messageIds);
+    expect(await repliable(root, [received])).toBe(true);
+    expect(await repliable(root, [received, waiting])).toBe(true);
+    expect(await repliable(root, [received, unknown])).toBe(false);
+    expect(await repliable(front, [waiting])).toBe(true);
+    expect(await repliable(front, [waiting, received])).toBe(false);
+    expect(await repliable('other', [received])).toBe(false);
     expect(onMain).not.toHaveBeenCalled();
   } finally {
     worker.close();
