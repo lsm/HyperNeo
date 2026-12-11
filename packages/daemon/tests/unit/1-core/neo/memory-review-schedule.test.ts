@@ -35,6 +35,19 @@ afterEach(() => {
   db.close();
 });
 
+function wakes() {
+  return db
+    .getJobQueueRepo()
+    .listActiveByPayload('mailbox', { 'to.sessionId': neo })
+    .map(({ payload }) => {
+      const { message } = payload as {
+        message: { neoWakeEvent?: boolean; message: { content: string } };
+      };
+      expect(message.neoWakeEvent).toBe(true);
+      return message.message.content;
+    });
+}
+
 function setup() {
   const raw = db.getDatabase();
   const scheduler = new SessionScheduler(raw, db.getJobQueueRepo());
@@ -133,10 +146,16 @@ test('only the dispatched child can file the morning report, once', async () => 
     expect(await finish(child)).toMatchObject({ kind: 'failed', code: 'execution_failed' });
     expect(scheduler.repo.get(schedule.id)?.note).toBe(pending);
     expect(reports.list(conversation)).toEqual([]);
+    expect(wakes()).toEqual([]);
 
     await rmdir(file);
     expect(await finish(child)).toEqual({ kind: 'completed', value: { accepted: true } });
     expect(await finish(child)).toEqual(denied);
+    const [wake, ...extra] = wakes();
+    expect(extra).toEqual([]);
+    expect(wake).toContain('- Still stuck: 还差一步。');
+    expect(wake).toContain(file);
+    expect(wake).not.toContain('做完了回顾。');
     expect(reports.list(conversation)).toMatchObject([
       {
         shortText: expect.stringContaining('- 做完了：做完了回顾。'),
@@ -144,6 +163,35 @@ test('only the dispatched child can file the morning report, once', async () => 
       },
     ]);
     expect(await readFile(file, 'utf8')).toContain('Full review evidence');
+  } finally {
+    await rm(reportFolder, { recursive: true, force: true });
+  }
+});
+
+test('a review with nothing unfinished files without waking Neo', async () => {
+  const { deps, scheduler } = setup();
+  const reportFolder = await mkdtemp(join(tmpdir(), 'nightly-filing-'));
+  try {
+    const attempt = {
+      runId: crypto.randomUUID(),
+      window: nightlyReviewWindow(new Date(now)),
+      selection: { model: 'sonnet', provider: 'anthropic', reason: 'same_model' },
+    };
+    const schedule = scheduler.repo.getBySource('memory_review', neo)!;
+    scheduler.repo.replaceNote(schedule.id, schedule.note, JSON.stringify({ attempt }));
+    const filed = await invokeOperation(
+      createOperationRegistry([createMemoryReviewDoneOperation({ ...deps, reportFolder })]),
+      'memory.review.done',
+      { summaries: { done: 'Shipped.', moved: 'Restarted.', stillStuck: '  ' }, details: '' },
+      {
+        role: 'neo',
+        source: 'mcp',
+        sessionId: neo,
+        cloneSessionId: nightlyChildId(neo, attempt.runId),
+      }
+    );
+    expect(filed).toEqual({ kind: 'completed', value: { accepted: true } });
+    expect(wakes()).toEqual([]);
   } finally {
     await rm(reportFolder, { recursive: true, force: true });
   }
