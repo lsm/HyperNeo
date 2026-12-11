@@ -514,6 +514,13 @@ async function readExclusiveCleanup(
       remove: async () => {
         if (desktop && !(await headIsPushed(canonical, head)))
           return kept(directory, WORKTREE_UNSAVED[1]);
+        const currentHistory = await readHistory();
+        if (
+          !currentHistory ||
+          hasNewHistory(currentHistory) ||
+          (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
+        )
+          return kept(directory, WORKTREE_UNSAVED[1]);
         if (await inUse()) return kept(directory, WORKTREE_IN_USE);
         const protectedReason = await protection(directory, project);
         if (typeof protectedReason === 'string') return kept(directory, protectedReason);
@@ -522,13 +529,6 @@ async function readExclusiveCleanup(
           !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
         )
           return kept(directory, WORKTREE_UNSAVED[0]);
-        const currentHistory = await readHistory();
-        if (
-          !currentHistory ||
-          hasNewHistory(currentHistory) ||
-          (branch && !sameBranch(await readWorkerBranchHistory(git, common, branchRef, canonical)))
-        )
-          return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         if (desktop && (await locked())) return kept(directory, lockedReason);
         const repoGit = simpleGit(common);

@@ -330,6 +330,36 @@ describe('cleanup of a worker folder HyperNeo made', () => {
     expect(commands).not.toContain('ls-files -v');
   });
 
+  test('a file written while the folder is checked one last time keeps the folder', async () => {
+    const { run, folder, clean } = setup();
+    const walks = join(run, 'walks');
+    const bin = join(run, 'bin');
+    const priorPath = process.env.PATH;
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh
+case "$*" in *"ls-files -v"*)
+  echo walk >> '${walks}'
+  if [ "$(grep -c walk '${walks}')" = 2 ]; then echo unsaved > '${folder}/notes.txt'; fi;;
+esac
+PATH='${priorPath}' exec git "$@"
+`,
+      { mode: 0o755 }
+    );
+    process.env.PATH = `${bin}:${priorPath}`;
+    try {
+      expect(await clean()).toEqual({
+        directory: folder,
+        removed: false,
+        reason: WORKTREE_UNSAVED[0],
+      });
+    } finally {
+      process.env.PATH = priorPath;
+    }
+    expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved\n');
+  });
+
   test('a clean folder is removed, and one with an empty leftover directory is kept', async () => {
     const { folder, clean } = setup();
     const empty = join(folder, 'notes');
