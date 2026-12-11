@@ -442,10 +442,7 @@ export function decideCardLiveStatus(
   if (session.status === 'needs_you' && session.turnQuestion?.answerInApp) return 'needs_you';
   if (anchoredAt === null) return 'queued';
   const replied = session.lastReplyAt !== undefined && session.lastReplyAt > anchoredAt;
-  if (!replied)
-    return session.status === 'done' || session.turnQuestion ? 'running' : session.status;
-  if (session.status === 'running') return 'running';
-  return session.status === 'needs_you' ? 'needs_you' : 'done';
+  return !replied && session.turnQuestion ? 'running' : session.status;
 }
 
 export const NEO_CARD_CONFIRM_MS = 24 * 60 * 60_000;

@@ -79,9 +79,18 @@ describe('recordWorkerStatus', () => {
     expect(stored()).toMatchObject({ status: 'done', since: 300 });
   });
 
-  test('a worker that has not replied since the step started is still running', async () => {
+  test('a worker idle since before the step started, or that never reports a reply, is done', async () => {
     await record(worker, status({ status: 'done', lastActivityAt: 5, lastReplyAt: 5 }), 100);
-    expect(stored()).toMatchObject({ status: 'running', since: 100 });
+    expect(stored()).toMatchObject({ status: 'done', since: 100 });
+    await record(worker, status({ status: 'running', lastActivityAt: 30 }), 200);
+    await record(worker, status({ status: 'done', lastActivityAt: 40 }), 300);
+    expect(stored()).toMatchObject({ status: 'done', since: 300 });
+  });
+
+  test('a new worker on the step starts without the old worker status', async () => {
+    await record(worker, status({ status: 'done', lastActivityAt: 20, lastReplyAt: 20 }), 100);
+    sessions.recordRef('step', { ...worker, id: 'w2' }, 150);
+    expect(stored()).toEqual({ status: null, since: null, check: null });
   });
 
   test('a worker that runs again after its reply is running again', async () => {

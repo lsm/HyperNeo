@@ -605,12 +605,15 @@ describe('Neo work with a drivers target', () => {
     ...overrides,
   });
 
-  test("card status follows the session only after Neo's message landed, and runs again after a reply", () => {
+  test("card status follows the session once Neo's message landed", () => {
     const running = { status: 'running' as const, lastActivityAt: 30 };
     expect(decideCardLiveStatus(running, null)).toBe('queued');
     expect(decideCardLiveStatus({ status: 'stopped', lastActivityAt: 30 }, null)).toBe('stopped');
     expect(decideCardLiveStatus(running, 10)).toBe('running');
-    expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 30 }, 10)).toBe('running');
+    expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 30 }, 10)).toBe('done');
+    expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 5, lastReplyAt: 5 }, 10)).toBe(
+      'done'
+    );
     expect(decideCardLiveStatus({ status: 'done', lastActivityAt: 30, lastReplyAt: 20 }, 10)).toBe(
       'done'
     );

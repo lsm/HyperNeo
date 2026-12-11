@@ -282,6 +282,11 @@ export class NeoDriverSessionRows {
             started_at = CASE WHEN ?8 THEN started_at ELSE ?2 END,
             link = CASE WHEN ?8 THEN link ELSE ?3 END, actual_model = ?4, actual_effort = ?5,
             sent_receipt = CASE WHEN ?8 OR ref IS ?1 THEN sent_receipt ELSE NULL END,
+            live_status = CASE WHEN ?8 OR ref IS ?1 THEN live_status ELSE NULL END,
+            live_since = CASE WHEN ?8 OR ref IS ?1 THEN live_since ELSE NULL END,
+            checked_at = CASE WHEN ?8 OR ref IS ?1 THEN checked_at ELSE NULL END,
+            unchecked = CASE WHEN ?8 OR ref IS ?1 THEN unchecked ELSE 0 END,
+            needs_you_since = CASE WHEN ?8 OR ref IS ?1 THEN needs_you_since ELSE NULL END,
             target = COALESCE(?7, target)
           WHERE ${this.key} = ?6 AND (NOT ?8 OR (
             COALESCE(json_extract(ref, '$.id'), json_extract(target, '$.ref.id')) = json_extract(?1, '$.id') AND
