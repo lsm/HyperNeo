@@ -557,6 +557,7 @@ function claudeDesktopAdapters(
     machine: hostname(),
     liveSessions: whileRunning(live.fresh),
     liveSessionsListed: whileRunning(live.listed),
+    liveSessionsCurrent: whileRunning(live.current),
     runningLink: whileRunning((session) =>
       readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnProcess)
     ),

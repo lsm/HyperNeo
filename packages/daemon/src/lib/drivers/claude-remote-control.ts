@@ -1093,14 +1093,22 @@ async function ensureNativeRemoteControl(
   }
 }
 
+async function probeRunningSessions(deps: ClaudeDesktopAdapterDeps) {
+  const [live, current] = await Promise.all([
+    probeLiveClaudeSessions(deps),
+    deps.liveSessionsCurrent?.().catch((): readonly ClaudeLiveSession[] => []),
+  ]);
+  return { live, current: current ?? [] };
+}
+
 function runningDesktopSession(
   target: RemoteControlTarget,
   records: readonly ClaudeDesktopRecord[],
-  live: Awaited<ReturnType<typeof probeLiveClaudeSessions>>
+  current: readonly ClaudeLiveSession[]
 ): ClaudeSessionIdentity | undefined {
   const found = remoteControlRecord(target, records);
-  if (!('value' in found) || !('value' in live)) return undefined;
-  const running = requireClaudePeerOwner(found.value.cliSessionId, live.value);
+  if (!('value' in found)) return undefined;
+  const running = requireClaudePeerOwner(found.value.cliSessionId, current);
   return 'value' in running && running.value.owner === 'desktop' ? running.value : undefined;
 }
 
@@ -1115,8 +1123,8 @@ async function answerRunningLink(
 export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure') as PipelineAPI)
   .input(['target', 'deps', 'cache', 'context'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
-  .pipe(probeLiveClaudeSessions, 'deps', 'live')
-  .pipe(runningDesktopSession, ['target', 'records', 'live'], 'running')
+  .pipe(probeRunningSessions, 'deps', ['live', 'current'])
+  .pipe(runningDesktopSession, ['target', 'records', 'current'], 'running')
   .pipe(answerRunningLink, ['running', 'deps'], 'result:outcome')
   .pipe(
     async (

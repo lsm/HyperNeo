@@ -4,9 +4,10 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type {
-  ClaudeDesktopAdapterDeps,
-  ClaudeLiveSession,
+import {
+  reuseLiveSessions,
+  type ClaudeDesktopAdapterDeps,
+  type ClaudeLiveSession,
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import { runClaudeRemoteControlEnsure } from '../../../../src/lib/drivers/claude-remote-control';
 import {
@@ -50,6 +51,8 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
   let child: ChildProcess;
   let live: ClaudeLiveSession[];
   let helperAsked: boolean;
+  let listFails: boolean;
+  let readers: ReturnType<typeof reuseLiveSessions>;
 
   const register = (fields: Record<string, unknown> = {}) => {
     const procStart = execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(child.pid)], {
@@ -78,7 +81,8 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
       projectsDir: join(dir, 'projects'),
       homeDir: dir,
       helperDir: join(dir, 'helper'),
-      liveSessions: async () => live,
+      liveSessions: readers.fresh,
+      liveSessionsCurrent: readers.current,
       runningLink: (running) =>
         readClaudeRunningLink(running, join(dir, 'registrations'), spawnProcess),
       newId: () => 'new-helper',
@@ -99,6 +103,14 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     child = spawn('sleep', ['60'], { stdio: 'ignore' });
     live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'desktop', status: 'idle' }];
     helperAsked = false;
+    listFails = false;
+    readers = reuseLiveSessions(
+      async () => {
+        if (listFails) throw new Error('claude agents --json exited with 1.');
+        return live;
+      },
+      () => 0
+    );
     record();
   });
 
@@ -137,6 +149,15 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     register();
     live.push({ ...live[0], pid: 1, owner: 'cli' });
     expect(await follow()).toMatchObject({ ok: false });
+  });
+
+  test('runs the full check when the live sessions could not be listed again', async () => {
+    register();
+    await readers.fresh();
+    listFails = true;
+    expect(await readers.fresh()).toEqual(live);
+    expect(await follow()).toMatchObject({ ok: false });
+    expect(helperAsked).toBe(true);
   });
 
   test('stays off when the person turned Remote Control off', async () => {

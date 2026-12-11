@@ -164,6 +164,7 @@ export interface ClaudeDesktopAdapterDeps {
   machine: string;
   liveSessions: () => Promise<readonly ClaudeLiveSession[]>;
   liveSessionsListed?: () => Promise<readonly ClaudeLiveSession[]>;
+  liveSessionsCurrent?: () => Promise<readonly ClaudeLiveSession[]>;
   runningLink?: (session: ClaudeSessionIdentity) => Promise<string | undefined>;
   startSession?: (
     cliSessionId: string
@@ -470,6 +471,7 @@ export function reuseLiveSessions(
 ): {
   listed: () => Promise<readonly ClaudeLiveSession[]>;
   fresh: () => Promise<readonly ClaudeLiveSession[]>;
+  current: () => Promise<readonly ClaudeLiveSession[]>;
 } {
   let good: { at: number; sessions: readonly ClaudeLiveSession[] } | null = null;
   let pending: Promise<readonly ClaudeLiveSession[]> | null = null;
@@ -503,6 +505,7 @@ export function reuseLiveSessions(
         throw error;
       }
     },
+    current: () => (pending ??= refresh()),
   };
 }
 

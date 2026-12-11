@@ -452,12 +452,14 @@ const registration = {
   bridgeSessionId: 'session_ProbeRunning',
 };
 let helperRequests = 0;
+const runningSessions: ClaudeDesktopAdapterDeps['liveSessions'] = async () => [
+  ...live,
+  { sessionId: record.cliSessionId, owner: 'desktop', status: 'idle', pid: worker.pid },
+];
 const runningDeps: ClaudeDesktopAdapterDeps = {
   ...ensureDeps,
-  liveSessions: async () => [
-    ...live,
-    { sessionId: record.cliSessionId, owner: 'desktop', status: 'idle', pid: worker.pid },
-  ],
+  liveSessions: runningSessions,
+  liveSessionsCurrent: runningSessions,
   runningLink: (session) => readClaudeRunningLink(session, registrationsDir, spawnProcess),
   sendInbox: async () => {
     helperRequests++;
