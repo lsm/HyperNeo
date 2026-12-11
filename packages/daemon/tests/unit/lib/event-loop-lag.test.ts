@@ -118,6 +118,7 @@ describe('Event-loop lag resource breakdown', () => {
         available
           ? {
               cpuMs: time / 100,
+              processCpuMs: time,
               cpuSampler: 'thread',
               majorFaults: 0,
               blockWrites: 0,
@@ -173,6 +174,7 @@ describe('Event-loop lag resource breakdown', () => {
       tickMs: 10,
       sampleResources: () => ({
         cpuMs: samples++ === 0 ? 10 : 50,
+        processCpuMs: 0,
         cpuSampler: 'thread',
         majorFaults: 0,
         blockWrites: 3,
@@ -229,6 +231,7 @@ describe('Event-loop lag resource breakdown', () => {
     const samples = [
       {
         cpuMs: 0,
+        processCpuMs: 0,
         cpuSampler: 'thread' as const,
         majorFaults: 0,
         blockWrites: 0,
@@ -237,6 +240,7 @@ describe('Event-loop lag resource breakdown', () => {
       },
       {
         cpuMs: 4,
+        processCpuMs: 100,
         cpuSampler: 'thread' as const,
         majorFaults: 1,
         blockWrites: 0,
@@ -245,6 +249,7 @@ describe('Event-loop lag resource breakdown', () => {
       },
       {
         cpuMs: 44,
+        processCpuMs: 2600,
         cpuSampler: 'thread' as const,
         majorFaults: 901,
         blockWrites: 3,
@@ -259,6 +264,7 @@ describe('Event-loop lag resource breakdown', () => {
       sampleResources: () =>
         samples.shift() ?? {
           cpuMs: 44,
+          processCpuMs: 2600,
           cpuSampler: 'thread' as const,
           majorFaults: 901,
           blockWrites: 3,
@@ -277,6 +283,7 @@ describe('Event-loop lag resource breakdown', () => {
         cpuSampler: 'thread',
         threadCpuMs: 40,
         offCpuMs: 1460,
+        processCpuMs: 2500,
         majorPageFaults: 900,
         blockWrites: 3,
         voluntaryContextSwitches: 2,
