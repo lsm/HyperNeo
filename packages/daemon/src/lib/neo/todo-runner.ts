@@ -1772,7 +1772,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       since: now,
       nudges: 0,
       ...(prior?.redispatched ? { redispatched: true } : {}),
-      ...(prior?.live ? { live: prior.live } : {}),
     });
   };
   const follow = (superpipe({})('neo-todo-follow') as PipelineAPI)
@@ -2039,21 +2038,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'snapshot',
       'result:admission'
     )
-    .pipe(
-      async (context: NudgeContext, now: number) => {
-        const live = await workerLive(context.ask, context.ref);
-        await sessions.write(
-          'noteWorkerStatus',
-          context.todo.id,
-          context.ref,
-          live?.status ?? 'unknown',
-          now
-        );
-        return live;
-      },
-      ['admission', 'now'],
-      'live'
-    )
+    .pipe((context: NudgeContext) => workerLive(context.ask, context.ref), 'admission', 'live')
     .pipe(
       async (context: NudgeContext) =>
         (await neoPackWaiting(deps.packs(), [context.todo], 'parked')).has(context.todo.id)
@@ -2475,7 +2460,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { adapter, daemon } = worker;
     const drivers = await health(ask, daemon);
     if (!drivers) return;
-    const idle = ['done', 'stopped', 'failed'].includes(sessions.readNudge(todoId)?.live ?? '');
+    const live = sessions.readMany([todoId]).get(todoId)?.live;
+    const idle = ['done', 'stopped', 'failed'].includes(live ?? '');
     const step = planLimitedTodo(todo, drivers.get(adapter), Date.now(), idle);
     const resume = todo.wait?.driverLimit ?? 'continue';
     if (step.kind === 'wait') await waitForLimit(todo.id, step.until, step.reason, resume);

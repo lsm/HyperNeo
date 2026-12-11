@@ -59,13 +59,13 @@ try {
   prepare("UPDATE neo_todos SET state='doing', started_at=? WHERE id=?").run(since, id);
   sessions.create(id, { verb: 'adopt', ref: { adapter: 'hyperneo', id: worker } });
   sessions.recordRef(id, { adapter: 'hyperneo', id: worker }, since);
-  const prior = { since, nudges: 0, live: 'done' };
+  const prior = { since, nudges: 0 };
   sessions.recordNudge(id, prior);
   const mainQueries: string[] = [];
   db.prepare = ((sql: string) => {
     if (recording && /pack_facts/i.test(sql)) {
       const stack = new Error().stack ?? '';
-      if (/nudgeFacts|claimNudge|noteWorkerStatus/.test(stack)) mainQueries.push(sql);
+      if (/nudgeFacts|claimNudge/.test(stack)) mainQueries.push(sql);
     }
     return prepare(sql);
   }) as typeof db.prepare;

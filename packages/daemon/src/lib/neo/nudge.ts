@@ -86,7 +86,7 @@ export function decideNeoTodoNudge(facts: NudgeFacts, live: NudgeLive, now: numb
   };
   const { incident, plan, next } = advanceFollowThrough(
     prior,
-    { since, live: live.status, idle: ['done', 'stopped'].includes(live.status) },
+    { since, idle: ['done', 'stopped'].includes(live.status) },
     now,
     follow
   );

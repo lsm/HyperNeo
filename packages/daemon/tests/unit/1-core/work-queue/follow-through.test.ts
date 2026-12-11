@@ -64,12 +64,7 @@ describe('advanceFollowThrough', () => {
       since: 0,
       nudges: 0,
     };
-    const fresh = advanceFollowThrough(
-      prior,
-      { since: MIN, idle: false },
-      MIN,
-      follow
-    );
+    const fresh = advanceFollowThrough(prior, { since: MIN, idle: false }, MIN, follow);
     expect(fresh.next).toMatchObject(stage);
     const moving = advanceFollowThrough(fresh.next, idle(MIN), 61 * MIN, follow);
     expect(moving.plan?.kind).toBe('redispatch');

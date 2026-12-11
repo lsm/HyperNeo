@@ -34,8 +34,6 @@ export type FollowThroughIncident = {
   nudges: number;
   at?: number;
   redispatched?: boolean;
-  live?: string;
-  liveSince?: number;
 };
 
 export type TurnQuestionStage = {
@@ -65,13 +63,7 @@ export function preserveFollowThroughStatus(
   prior: FollowThroughIncident | null
 ): FollowThroughIncident {
   const blockerReport = incident.blockerReport ?? prior?.blockerReport;
-  const liveSince =
-    incident.liveSince ?? (prior?.live === incident.live ? prior?.liveSince : undefined);
-  return {
-    ...incident,
-    ...(blockerReport ? { blockerReport } : {}),
-    ...(liveSince !== undefined ? { liveSince } : {}),
-  };
+  return { ...incident, ...(blockerReport ? { blockerReport } : {}) };
 }
 
 function continuesIncident(prior: FollowThroughIncident, since: number) {
@@ -103,7 +95,7 @@ function planFollowThrough(
 
 export function advanceFollowThrough(
   prior: FollowThroughIncident | null,
-  worker: { since: number; live: string; idle: boolean },
+  worker: { since: number; idle: boolean },
   now: number,
   follow: { remind: boolean; redispatch: boolean; move: boolean }
 ) {
@@ -123,7 +115,6 @@ export function advanceFollowThrough(
       ? { ...stage, since: now, nudges: 0, redispatched: true }
       : {
           ...incident,
-          live: worker.live,
           nudges: plan?.nudges ?? incident.nudges,
           ...(plan ? { at: now } : {}),
         };

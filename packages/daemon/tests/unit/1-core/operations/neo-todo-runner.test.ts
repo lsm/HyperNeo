@@ -5675,7 +5675,7 @@ describe('a todo for a busy worker', () => {
         h.setStatus(status ? { ok: true, value: { status, lastActivityAt: 2 } } : null);
         if (bound) await h.runner.refresh(() => {});
         else {
-          h.sessions.recordNudge(holder.id, { since: 1, nudges: 0, live: 'done' });
+          h.sessions.recordNudge(holder.id, { since: 1, nudges: 0 });
           await h.runner.fill();
         }
         expect(h.store.getTodo(holder.id)?.state).toBe('doing');
