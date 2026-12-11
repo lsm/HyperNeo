@@ -97,7 +97,7 @@ function admitCodingPrNudge(row: CodingSweepRow, now: number) {
     wait === 'review' ||
     wait === 'draft' ||
     now - row.readAt > CODING_PR_FRESH_MS ||
-    ((!row.owner || row.caretaker.by === 'neo') && wait !== 'crossReview')
+    ((!row.owner || row.caretaker.by === 'neo') && wait !== 'crossReview' && wait !== 'human')
     ? { reason: null }
     : { value: { author: wait === 'author', limit: row.limits[wait] } };
 }
@@ -261,7 +261,9 @@ export class CodingPrSweepRepository {
       .map(({ archived, ...row }) => ({
         ...row,
         caretaker: planCodingPrCaretaker({
-          todoClaim: claims.has(codingPrKey(codingPrUrl('github.com', row)) ?? ''),
+          todoClaim: claims.has(
+            codingPrKey(codingPrUrl(process.env.GH_HOST ?? 'github.com', row)) ?? ''
+          ),
           owner: row.owner ? { archived: archived === 1 } : null,
         }),
         mergeBy: new CodingPrLedgerRepository(this.db).policy(row.repo).mergeBy,
