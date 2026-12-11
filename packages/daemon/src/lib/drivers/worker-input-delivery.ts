@@ -1,5 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
+import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import { neoDerivedId } from '../neo/derived-id.ts';
 import { waitProbeExpired } from '../neo/wait-probe.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
@@ -31,10 +32,39 @@ import {
 
 const log = new Logger('worker-input-delivery');
 
+type NoticeFacts = {
+  todoId: string | null;
+  todo: { state: string } | null;
+  closed: boolean;
+  ref: { adapter: string; id: string } | null;
+  message: string;
+  acceptedAt: number;
+};
+
+function workerInputNotice(facts: NoticeFacts, detail: string): NeoAttentionEvent | null {
+  if (!facts.todoId) return null;
+  const worker = facts.ref ? `worker ${facts.ref.adapter} ${facts.ref.id}` : 'its worker';
+  const input = facts.message.split('\n')[0].slice(0, 80);
+  return {
+    kind: 'todo.input_failed',
+    subject: { type: 'todo', id: facts.todoId },
+    since: facts.acceptedAt,
+    facts: {
+      open: !facts.closed && facts.todo?.state !== 'done',
+      text: `Input for ${worker} ("${input}"): ${detail}`,
+    },
+  };
+}
+
 export function createWorkerInputDelivery(
   db: Database,
   deps: WorkVerbDeps,
-  report: (id: string, detail: string, from: string) => Promise<void>
+  report: (
+    id: string,
+    detail: string,
+    from: string,
+    notice: NeoAttentionEvent | null
+  ) => Promise<void>
 ) {
   const gateway = gatewayFor(db);
   const read = async (job: Job) => {
@@ -147,7 +177,12 @@ export function createWorkerInputDelivery(
     if (!(await gateway.call(workerInputWrites, 'recordFailure', job, outcome)))
       return { fenced: true };
     try {
-      await report(reportId(facts, outcome.failure), outcome.failure, facts.payload.from);
+      await report(
+        reportId(facts, outcome.failure),
+        outcome.failure,
+        facts.payload.from,
+        workerInputNotice(facts, outcome.failure)
+      );
     } catch (error) {
       const detail = `Worker failure notification is pending: ${String(error)}`;
       await gateway.call(workerInputWrites, 'wait', job, detail);
@@ -172,7 +207,8 @@ export function createWorkerInputDelivery(
           await report(
             `${reportId(facts, plan.detail, 'waiting')}:waiting`,
             plan.detail,
-            facts.payload.from
+            facts.payload.from,
+            workerInputNotice(facts, plan.detail)
           );
           reported = true;
         } catch {

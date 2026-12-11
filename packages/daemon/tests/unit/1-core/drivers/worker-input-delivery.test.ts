@@ -21,6 +21,12 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { WorkTurnRepository } from '../../../../src/storage/repositories/work-turn-repository.ts';
 import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
+import {
+  decideNeoAttention,
+  NEO_ATTENTION_KINDS,
+  renderNeoAttention,
+  type NeoAttentionEvent,
+} from '../../../../src/lib/neo/attention/decide.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -44,6 +50,7 @@ function fixture(
   let question: boolean | string = false;
   const sent: string[] = [];
   const reports: string[] = [];
+  const notices: unknown[] = [];
   const reportIds = new Map<string, string>();
   let reportUnavailable = false;
   let reportReplyLost = false;
@@ -100,7 +107,8 @@ function fixture(
     acceptedTodo: () => true,
     noticeReply: () => true,
   };
-  const delivery = createWorkerInputDelivery(db, deps, async (id, detail) => {
+  const delivery = createWorkerInputDelivery(db, deps, async (id, detail, ...rest: unknown[]) => {
+    notices.push(rest[1]);
     if (reportUnavailable) throw new Error('Synthetic report receiver is unavailable');
     if (reportIds.has(id) && reportIds.get(id) !== detail) throw new Error('idempotency_conflict');
     if (!reportIds.has(id)) reports.push(detail);
@@ -148,6 +156,7 @@ function fixture(
     db,
     sent,
     reports,
+    notices,
     loseNextReportReply: () => {
       reportReplyLost = true;
     },
@@ -1088,4 +1097,40 @@ describe('durable worker follow-ups', () => {
       );
     }
   );
+});
+
+describe('a refused daemon follow-up reaches Neo through attention', () => {
+  const refusal =
+    'unsupported: Claude receiver permission mode is unknown; no inbox message was sent.';
+  test.each([
+    ['doing', { value: { level: 2, step: 0 } }],
+    ['done', { reason: 'its todo is finished' }],
+  ] as const)('on a %s todo it names the todo and worker', async (state, expected) => {
+    const h = fixture('codex-desktop', {
+      status: async () => ({ ok: false, reason: 'unsupported', detail: refusal }),
+    });
+    const { todo, sessions, store } = h.seedTodo();
+    sessions.recordRef(todo.id, h.ref, 1);
+    store.updateTodo(todo, { state }, Date.now());
+    await h.delivery.accept(
+      { todoId: todo.id, ref: h.ref, message: 'Your check passed', continuation: true },
+      'session:synthetic-neo',
+      caller
+    );
+    await h.tick();
+    expect(h.sent).toEqual([]);
+    const notice = h.notices[0] as NeoAttentionEvent;
+    expect(notice.subject).toEqual({ type: 'todo', id: todo.id });
+    expect(
+      decideNeoAttention(
+        notice,
+        { covered: false, latestReportAt: null },
+        Date.now(),
+        NEO_ATTENTION_KINDS
+      )
+    ).toEqual(expected);
+    const line = renderNeoAttention(notice, NEO_ATTENTION_KINDS);
+    expect(line).toContain('codex-desktop synthetic-worker');
+    expect(line).toContain(refusal);
+  });
 });
