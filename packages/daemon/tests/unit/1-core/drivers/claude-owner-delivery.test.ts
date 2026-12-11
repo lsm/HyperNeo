@@ -168,6 +168,28 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
     expect(f.spawns).toEqual([]);
   });
 
+  test.each([true, false])(
+    'a Desktop session that has not started yet gets nothing and says so (reply context: %s)',
+    async (replies) => {
+      const f = fixture(true);
+      f.live([{ sessionId: f.id, owner: 'desktop', pid: 1234, status: 'idle', spare: true }]);
+      const sent = await f.desktop.send!(
+        { adapter: 'claude-desktop', id: `local_${f.id}` },
+        'Unstarted Desktop marker',
+        replies ? context : (undefined as never)
+      );
+      expect(sent).toMatchObject({
+        ok: false,
+        reason: 'not_delivered',
+        notSent: true,
+        detail: expect.stringContaining('has not started it'),
+      });
+      expect(f.frames).toEqual([]);
+      expect(f.spawns).toEqual([]);
+      expect(readFileSync(f.transcript, 'utf8')).toBe('');
+    }
+  );
+
   test('registered stopped Desktop UUID reuses its existing headless send', async () => {
     const f = fixture(true);
     f.live([]);

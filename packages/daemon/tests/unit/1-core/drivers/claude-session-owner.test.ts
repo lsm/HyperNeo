@@ -173,4 +173,25 @@ describe('Claude session ownership discovery', () => {
       { ...sessions[2], owner: 'unknown' },
     ]);
   });
+
+  test.each([
+    ['claude-desktop', true, { owner: 'desktop', spare: true }],
+    ['claude-desktop', false, { owner: 'desktop' }],
+    ['claude-desktop', undefined, { owner: 'desktop' }],
+    ['sdk-cli', true, { owner: 'cli' }],
+  ])(
+    'live discovery reads an unstarted %s session (spare: %s)',
+    async (entrypoint, spare, seen) => {
+      writeFileSync(join(dir, '123.json'), JSON.stringify({ ...registration, entrypoint, spare }));
+      const session = { ...live, status: 'idle' };
+      const spawn: SpawnFn = () => ({
+        stdout: new Response(JSON.stringify([session])).body,
+        stderr: null,
+        exited: Promise.resolve(0),
+        exitCode: 0,
+        kill: () => {},
+      });
+      expect(await readLiveClaudeSessions(spawn, dir)).toEqual([{ ...session, ...seen }]);
+    }
+  );
 });

@@ -140,6 +140,7 @@ export interface ClaudeLiveSession {
   sessionId: string;
   pid?: number;
   owner?: ClaudeSessionOwner;
+  spare?: true;
   status: string;
   name?: string;
   waitingFor?: string;
