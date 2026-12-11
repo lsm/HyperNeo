@@ -41,6 +41,8 @@ import { messageTime } from './NeoMessage.tsx';
 import { NeoMessageMenu, neoMessageMenuActions, useNeoMessageMenu } from './NeoMessageMenu.tsx';
 import { NeoPreviewReference } from './NeoPreviewReference.tsx';
 import { NeoPublicationSession } from './NeoPublicationSession.tsx';
+import { archiveChat } from './archive-chat.ts';
+import { ConfirmModal } from '../components/ui/ConfirmModal.tsx';
 import { NeoPublicationHistory } from './NeoPublicationHistory.tsx';
 import { NeoQuoteBar } from './NeoQuoteBar.tsx';
 import {
@@ -665,6 +667,7 @@ function PublicEntry({
   const bubbleText = useRef<HTMLDivElement>(null);
   const article = useRef<HTMLElement>(null);
   const menu = useNeoMessageMenu();
+  const [confirmArchive, setConfirmArchive] = useState(false);
   const [showReason, setShowReason] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [restored, setRestored] = useState(
@@ -988,6 +991,7 @@ function PublicEntry({
           actions={neoMessageMenuActions({
             hasText: !!copyText.trim(),
             canReply: !!onQuote && !!copyText.trim(),
+            canArchive: !!publication?.session && !!onOpenSession,
           })}
           onClose={menu.close}
           returnFocus={() => article.current}
@@ -1003,8 +1007,23 @@ function PublicEntry({
                 }),
               reply: () =>
                 onQuote?.({ author: ask ? 'You' : 'Neo', text: quoteText, anchor, replyTo }),
+              archive: () => setConfirmArchive(true),
             })[action]()
           }
+        />
+      )}
+      {confirmArchive && publication?.session && (
+        <ConfirmModal
+          isOpen
+          onClose={() => setConfirmArchive(false)}
+          onConfirm={() => {
+            setConfirmArchive(false);
+            void archiveChat(publication.session!);
+          }}
+          title={t('chat.archiveConfirmTitle')}
+          message={t('chat.archiveConfirmBody')}
+          confirmText={t('chat.archive')}
+          cancelText={t('artifact.cancel')}
         />
       )}
     </article>

@@ -243,7 +243,8 @@ async function archiveSession(
             })
           : undefined),
       isRelease(caller) && started ? admitRelated : undefined,
-      checkInput
+      checkInput,
+      isArchiveHuman(caller)
     );
     if (result.ok) {
       try {

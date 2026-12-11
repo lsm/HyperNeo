@@ -2205,8 +2205,8 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         ? { ok: true, value: { turns: await readClaudeTurnFacts(path, cursor, limit) } }
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
-    archive: (ref, admit, protection, _admitRelated, checkInput) =>
-      archiveClaudeSession(ref, admit, deps, protection, checkInput),
+    archive: (ref, admit, protection, _admitRelated, checkInput, byHuman) =>
+      archiveClaudeSession(ref, admit, deps, protection, checkInput, byHuman),
     unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
 }
@@ -2235,7 +2235,8 @@ async function archiveClaudeSession(
   admit: ArchiveAdmission,
   deps: ClaudeDesktopAdapterDeps,
   protection?: WorktreeProtection,
-  checkInput?: ArchiveInputCheck
+  checkInput?: ArchiveInputCheck,
+  byHuman = false
 ): Promise<Result<WorkArchived>> {
   const records: ClaudeRecordCache = new Map();
   await readClaudeDesktopRecords(deps.sessionsDir, records);
@@ -2275,6 +2276,7 @@ async function archiveClaudeSession(
   if (!deps.archiveInApp)
     return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
   if (
+    !byHuman &&
     remoteControlKeptOn(record) &&
     live.some(({ sessionId, owner }) => sessionId === record.cliSessionId && owner === 'desktop')
   )
