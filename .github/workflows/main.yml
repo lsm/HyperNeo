@@ -1,7 +1,7 @@
 # CI - Build, test, and quality checks
 #
 # A full automatic run schedules 9 unit legs (shared + 8 balanced daemon),
-# 11 online legs and 1 web leg, plus quality checks, path filtering. The balance report follows the tests. This can exceed the
+# 3 online legs and 1 web leg, plus quality checks, path filtering. The balance report follows the tests. This can exceed the
 # account's 20 shared concurrent runners; jobs may queue, especially when PRs
 # overlap, so a PR's new head cancels its old run and the path filter skips
 # legs a PR cannot affect. Smaller unit buckets shorten the longest leg, not
@@ -18,7 +18,7 @@
 #
 # | Trigger                               | Tests Run                                       |
 # |---------------------------------------|-------------------------------------------------|
-# | PR to dev (mixed code changes)        | check + 9 unit shards + 11 online shards + web  |
+# | PR to dev (mixed code changes)        | check + 9 unit shards + 3 online shards + web   |
 # | PR to dev (daemon-only, per changes)  | check + unit + online (web skipped)             |
 # | PR to dev (prompts/daemon unit tests) | check + unit (online + web skipped)             |
 # | PR to dev (web-only, per changes)     | check + web (unit + online skipped)             |
@@ -361,10 +361,9 @@ jobs:
   # DAEMON ONLINE TESTS (Mocked credentials only)
   # Run on: PR to dev (daemon paths), push to dev, workflow_dispatch
   # Real-key shards are manual-only in real-api-tests.yml.
-  # 11 legs (task #1399 rebalance): rpc is split 4-way and space 2-way
-  # (duration-weighted) by scripts/test-online.sh; every other directory is
-  # duration-merged into combined modules (agent-sdk, convo-lifecycle,
-  # features-misc, git-websocket, rewind). All modules run mocked through the
+  # 3 legs: files run in parallel inside each leg, so scripts/test-online.sh
+  # merges the directories into rpc-a, convo-space and features-rewind, each
+  # under the slowest daemon unit shard. All modules run mocked through the
   # Dev Proxy.
   # ============================================
 
@@ -379,25 +378,16 @@ jobs:
       fail-fast: false
       matrix:
         module:
-          - agent-sdk
-          - convo-lifecycle
-          - features-misc
+          - convo-space
+          - features-rewind
           # Codex bridge tests disabled — requires OPENAI_API_KEY (real API, not mocked)
           # - providers-anthropic-to-codex-bridge
           # Copilot bridge tests disabled — COPILOT_GITHUB_TOKEN credential issue causing hard-fail
           # - providers-anthropic-copilot
           # GLM online tests disabled due to flakiness
           # - glm
-          - git-websocket
-          - rewind
-          # rpc/ is split 4-way (duration-weighted) by scripts/test-online.sh (rpc-a…rpc-d).
+          # rpc/ is one leg (rpc-a) resolved by scripts/test-online.sh.
           - rpc-a
-          - rpc-b
-          - rpc-c
-          - rpc-d
-          # space/ is split 2-way (duration-weighted) by scripts/test-online.sh (space-a…space-b).
-          - space-a
-          - space-b
         # NO module carries a hand-listed test_path: every module's files are
         # resolved at run time by scripts/test-online.sh (directory globs;
         # oversized directories split via scripts/lib/shard-split.sh), so a new

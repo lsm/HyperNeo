@@ -56,28 +56,25 @@ source "$REPO_ROOT/scripts/lib/shard-split.sh"
 # scripts/generate-shard-weights.ts --suite daemon-online; measured junit
 # times from the 2026-08-24 task #1399 rebalance run; each job adds ~35s
 # fixed setup, so splits keep every leg under ~2min of test time):
-#   rpc     19 files  ~450s → 4-way (packed ~112s per bucket)
-#   space    4 files  ~168s → 2-way (packed ~84s per bucket)
-# The small directories are duration-merged into combined modules (measured
-# test time): rewind 125s, convo-lifecycle 118s, features-misc 111s,
-# agent-sdk 103s, git-websocket 63s — 11 legs total. Weights pack by measured
+#   rpc     19 files → one leg (rpc-a)
+# Online files run in parallel inside each leg (vitest.online.config.ts), so
+# legs are sized to stay under the slowest daemon unit shard, not ~2min.
+# Parallel-file CI run 48696719408 (job seconds incl. setup): rpc 4 legs
+# 72-125s, space 2 legs 101-119s, convo-lifecycle 177s, rewind 141s,
+# features-misc 107s, agent-sdk 92s, git-websocket 86s — 3 legs total. Weights pack by measured
 # duration, so a bucket holding one heavy file (e.g. rpc's
 # rpc-config-handlers at 90s CI) is a file-granularity floor, not a packing
 # failure — splitting that FILE is the only fix. Re-check with the next CI
 # balance report + manifest regen.
 ONLINE_HASH_SPLIT_SPECS=(
-	"space|2|space/*.test.ts|scripts/shard-weights.tsv"
-	"rpc|4|rpc/*.test.ts|scripts/shard-weights.tsv"
+	"rpc|1|rpc/*.test.ts|scripts/shard-weights.tsv"
 )
 
 ONLINE_MODULES=(
 	# Split modules (resolved via ONLINE_HASH_SPLIT_SPECS — do not list
-	# here): rpc-a…rpc-d, space-a…space-b.
-	"agent-sdk|agent/*.test.ts;sdk/*.test.ts"
-	"convo-lifecycle|convo/*.test.ts;lifecycle/*.test.ts"
-	"features-misc|components/*.test.ts;coordinator/*.test.ts;features/*.test.ts;mcp/*.test.ts"
-	"git-websocket|git/*.test.ts;websocket/*.test.ts"
-	"rewind|rewind/*.test.ts"
+	# here): rpc-a.
+	"convo-space|convo/*.test.ts;lifecycle/*.test.ts;space/*.test.ts"
+	"features-rewind|agent/*.test.ts;sdk/*.test.ts;components/*.test.ts;coordinator/*.test.ts;features/*.test.ts;mcp/*.test.ts;git/*.test.ts;websocket/*.test.ts;rewind/*.test.ts"
 )
 
 # Online test directories intentionally NOT run by the mocked-online matrix.
