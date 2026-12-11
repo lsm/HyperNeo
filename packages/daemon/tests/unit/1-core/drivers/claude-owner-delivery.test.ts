@@ -190,6 +190,54 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
     }
   );
 
+  test('a Desktop session that has not started yet is started first and then gets the message once', async () => {
+    const unstarted = { sessionId: '', owner: 'desktop', pid: 1234, status: 'idle' } as const;
+    const started: string[] = [];
+    const f = fixture(true, {
+      startSession: async (id) => {
+        started.push(id);
+        const live: ClaudeLiveSession[] = [{ ...unstarted, sessionId: id }];
+        f.live(live);
+        return { value: live };
+      },
+    });
+    f.live([{ ...unstarted, sessionId: f.id, spare: true }]);
+    expect(
+      await f.desktop.send!(
+        { adapter: 'claude-desktop', id: `local_${f.id}` },
+        'Started Desktop marker',
+        context
+      )
+    ).toMatchObject({ ok: true, value: { delivered: true } });
+    expect(started).toEqual([f.id]);
+    expect(f.frames).toHaveLength(1);
+    expect(f.spawns).toEqual([]);
+    expect(readFileSync(f.transcript, 'utf8').match(/Started Desktop marker/g)).toHaveLength(1);
+  });
+
+  test('a Desktop session that could not be started gets nothing and says why', async () => {
+    const f = fixture(true, {
+      startSession: async () => ({
+        reason: { ok: false, reason: 'not_delivered', detail: 'Synthetic start failure.' },
+      }),
+    });
+    f.live([{ sessionId: f.id, owner: 'desktop', pid: 1234, status: 'idle', spare: true }]);
+    expect(
+      await f.desktop.send!(
+        { adapter: 'claude-desktop', id: `local_${f.id}` },
+        'Unstarted Desktop marker',
+        context
+      )
+    ).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+      notSent: true,
+      detail: expect.stringContaining('Synthetic start failure.'),
+    });
+    expect(f.frames).toEqual([]);
+    expect(f.spawns).toEqual([]);
+  });
+
   test('registered stopped Desktop UUID reuses its existing headless send', async () => {
     const f = fixture(true);
     f.live([]);

@@ -132,6 +132,7 @@ import {
   runClaudeHelperUnarchive,
   withCheckedClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
+import { createClaudeSessionStarter } from '../../drivers/claude-session-starter.ts';
 import { createClaudeDesktopLinkHoldOperation } from '../../drivers/claude-desktop-link-hold.ts';
 import {
   connectCodexAppServer,
@@ -585,6 +586,7 @@ function claudeDesktopAdapters(
     remoteControlChanged: (id, state) =>
       context.neoSessionLinkChanged?.({ adapter: 'claude-desktop', id }, state),
   };
+  deps.startSession = createClaudeSessionStarter(deps);
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target, checkInput) => runClaudeHelperArchive(target, deps, checkInput),

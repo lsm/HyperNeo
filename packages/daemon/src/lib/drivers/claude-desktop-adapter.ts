@@ -163,6 +163,9 @@ export interface ClaudeDesktopAdapterDeps {
   machine: string;
   liveSessions: () => Promise<readonly ClaudeLiveSession[]>;
   liveSessionsListed?: () => Promise<readonly ClaudeLiveSession[]>;
+  startSession?: (
+    cliSessionId: string
+  ) => Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }>;
   listProcesses?: ProcessLister;
   spawn: SpawnFn;
   folderExists: (folder: string) => boolean;
@@ -1654,19 +1657,22 @@ export async function resumeIdleClaudeSession(
   };
 }
 
-function requireStartedInDesktop(
+async function startInDesktop(
   record: ClaudeDesktopRecord & { cliSessionId: string },
-  liveSessions: readonly ClaudeLiveSession[]
-): Gate<readonly ClaudeLiveSession[]> {
-  return liveSessions.some((session) => session.sessionId === record.cliSessionId && session.spare)
-    ? {
-        reason: reject(
-          'not_delivered',
-          `Claude Desktop has ${record.title} open but has not started it, and a message sent now would wait there without running. Nothing was sent. Send again once the session is started or closed in Claude Desktop.`,
-          true
-        ),
-      }
-    : { value: liveSessions };
+  liveSessions: readonly ClaudeLiveSession[],
+  deps: ClaudeDesktopAdapterDeps
+): Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }> {
+  if (!liveSessions.some((session) => session.sessionId === record.cliSessionId && session.spare))
+    return { value: liveSessions };
+  const started = await deps.startSession?.(record.cliSessionId);
+  if (started && 'value' in started) return started;
+  return {
+    reason: reject(
+      'not_delivered',
+      `Claude Desktop has ${record.title} open but has not started it, and a message sent now would wait there without running. Nothing was sent. ${started ? `${started.reason.detail} ` : ''}Send again once the session is started or closed in Claude Desktop.`,
+      true
+    ),
+  };
 }
 
 const runClaudeOwnerSend = (superpipe({})('claude-owner-send') as PipelineAPI)
@@ -1679,7 +1685,8 @@ const runClaudeOwnerSend = (superpipe({})('claude-owner-send') as PipelineAPI)
   .pipe(resumeIdleClaudeSession, ['record', 'liveSessions', 'message', 'deps'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
   .pipe(requireClaudePeerOwner, ['cliSessionId', 'running'], 'result:outcome')
-  .pipe(requireStartedInDesktop, ['record', 'running'], 'result:outcome')
+  .pipe(startInDesktop, ['record', 'running', 'deps'], 'result:outcome')
+  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
   .pipe(sendOwnedClaudeMessage, ['record', 'running', 'message', 'deps', 'context'], 'outcome')
   .endAsync('outcome') as typeof sendClaudeMessage;
 

@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   claudeTranscriptPath,
   type ClaudeDesktopAdapterDeps,
   importClaudeDesktopSession,
-  readClaudeDesktopRecords,
   runToExit,
   sharedLiveSessions,
 } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
 import { HELPER_TOOLS } from '../../../packages/daemon/src/lib/drivers/claude-helper-permissions.ts';
+import { claudeInboxName } from '../../../packages/daemon/src/lib/drivers/claude-inbox.ts';
+import { createClaudeInboxDriver } from '../../../packages/daemon/src/lib/drivers/claude-inbox-driver.ts';
 import { probeClaudeRemoteControl } from '../../../packages/daemon/src/lib/drivers/claude-remote-control-probe.ts';
 import {
-  desktopHelperTitle,
   openCurrentDesktopHelper,
+  runClaudeDesktopWake,
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
   runClaudeRemoteControlEnsure,
 } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
+import { createClaudeSessionStarter } from '../../../packages/daemon/src/lib/drivers/claude-session-starter.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 
 const run = process.argv[2];
@@ -28,23 +30,31 @@ const home = homedir();
 const sessionsDir = join(home, 'Library/Application Support/Claude/claude-code-sessions');
 const projectsDir = join(home, '.claude/projects');
 const testTitle = (id: string) => `HyperNeo helper rule test ${id}`;
-const helpers = new Set<string>();
+const titles = new Map<string, string>();
 const own = new Set<string>();
 const prompts: string[] = [];
 const live = sharedLiveSessions(spawnProcess);
 
+const ownRecords = join(run, 'records');
+const ownScope = join(ownRecords, 'account', 'scope');
+mkdirSync(ownScope, { recursive: true });
+function ownRecordsDir(): string {
+  for (const name of readdirSync(sessionsDir, { recursive: true, encoding: 'utf8' })) {
+    const id = basename(name).match(/^local_(.+)\.json$/)?.[1];
+    if (!id || !own.has(id)) continue;
+    const record = JSON.parse(readFileSync(join(sessionsDir, name), 'utf8'));
+    record.title = titles.get(id) ?? record.title;
+    writeFileSync(join(ownScope, basename(name)), JSON.stringify(record));
+  }
+  return ownRecords;
+}
+
 const deps: ClaudeDesktopAdapterDeps = {
-  sessionsDir,
+  get sessionsDir() {
+    return ownRecordsDir();
+  },
   projectsDir,
   machine: 'test',
-  readRecords: async () =>
-    (await readClaudeDesktopRecords(sessionsDir, new Map()))
-      .filter((record) => own.has(record.cliSessionId ?? ''))
-      .map((record) =>
-        helpers.has(record.cliSessionId!)
-          ? { ...record, title: desktopHelperTitle(record.cliSessionId!) }
-          : record
-      ),
   liveSessions: async () => {
     const sessions = (await live.fresh()).filter((session) => own.has(session.sessionId));
     for (const session of sessions)
@@ -56,7 +66,7 @@ const deps: ClaudeDesktopAdapterDeps = {
     if (args.includes('--session-id') && named > 0) {
       const id = args[args.indexOf('--session-id') + 1];
       own.add(id);
-      if (args[named + 1] === desktopHelperTitle(id)) helpers.add(id);
+      titles.set(id, args[named + 1]);
       args = args.with(named + 1, testTitle(id));
     }
     return spawnProcess(args, options);
@@ -70,6 +80,30 @@ const deps: ClaudeDesktopAdapterDeps = {
   sleep: (ms) => Bun.sleep(ms),
   now: Date.now,
   helperBlocked: async (_id, detail) => void prompts.push(detail),
+};
+
+deps.startSession = createClaudeSessionStarter(deps);
+const routes = new Map<string, { returnTo: string; inboxDir: string }>();
+const inbox = createClaudeInboxDriver({
+  name: claudeInboxName(run),
+  routes: {
+    record: async (id, returnTo, inboxDir) => void routes.set(id, { returnTo, inboxDir }),
+    returnTo: (id) => routes.get(id)?.returnTo ?? null,
+    inboxDirs: () => [...new Set([...routes.values()].map((route) => route.inboxDir))],
+  },
+  registrationsDir: join(home, '.claude', 'sessions'),
+  liveSessions: deps.liveSessions,
+  hasSession: () => true,
+  hasRemoteDaemon: () => false,
+  handoff: async () => ({ kind: 'rejected', reason: 'The live test keeps no replies.' }),
+  forwardRemote: () => Promise.reject(new Error('The live test has no other daemon.')),
+  onError: () => {},
+});
+deps.sendInbox = inbox.send;
+deps.admitInbox = inbox.admit;
+const context = {
+  from: `session:${crypto.randomUUID()}`,
+  caller: { source: 'internal' as const },
 };
 
 const targetId = crypto.randomUUID();
@@ -93,6 +127,15 @@ try {
     assert.deepEqual(prompts, [], `${name} stopped on a prompt`);
     return value;
   };
+  const unstarted = (await deps.liveSessions()).some(
+    (session) => session.sessionId === targetId && session.spare
+  );
+  console.log('Desktop opened the session without starting it:', unstarted);
+  const marker = `LIVE-${targetId.slice(0, 8)}`;
+  const sent = await step('message', () =>
+    runClaudeDesktopWake(target, `Reply only: GOT-${marker}`, deps, context)
+  );
+  assert.equal((sent as { value?: { delivered?: boolean } }).value?.delivered, true);
   const opened = await openCurrentDesktopHelper(deps);
   assert('value' in opened, JSON.stringify(opened));
   const helper = opened.value.record;
@@ -116,10 +159,18 @@ try {
     probeClaudeRemoteControl(helper, await deps.liveSessions(), target.sessionId, deps);
   assert.equal(await step('read', read), 'on');
 
-  const rows = readFileSync(claudeTranscriptPath(projectsDir, helper)!, 'utf8')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => JSON.parse(line));
+  const readRows = (record: Parameters<typeof claudeTranscriptPath>[1]) =>
+    readFileSync(claudeTranscriptPath(projectsDir, record)!, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  const turns = readRows({ cliSessionId: targetId, cwd: targetDir }).filter(
+    (row) => JSON.stringify(row.message?.content ?? '').includes(`GOT-${marker}`)
+  );
+  const count = (type: string) => turns.filter((row) => row.type === type).length;
+  console.log('message turns', JSON.stringify({ user: count('user'), reply: count('assistant') }));
+  assert.deepEqual([count('user'), count('assistant')], [1, 1], 'The message ran once');
+  const rows = readRows(helper);
   const parts = rows.flatMap((row) => (Array.isArray(row.message?.content) ? row.message.content : []));
   const calls = parts.filter((part) => part.type === 'tool_use' && part.name.startsWith('mcp__'));
   const errors = parts.filter((part) => part.type === 'tool_result' && part.is_error);

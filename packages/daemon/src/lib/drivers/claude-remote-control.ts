@@ -225,11 +225,14 @@ export function findRcToggle(
   return candidates[0] ?? null;
 }
 
-async function createHelper(
-  deps: ClaudeDesktopAdapterDeps
+export async function createHelper(
+  deps: ClaudeDesktopAdapterDeps,
+  titleOf: (cliSessionId: string) => string = desktopHelperTitle,
+  folder = deps.helperDir,
+  brief: string = CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
 ): Promise<{ value: RcToggle['record'] } | { reason: Rejected }> {
   const cliSessionId = deps.newId();
-  const name = desktopHelperTitle(cliSessionId);
+  const name = titleOf(cliSessionId);
   const opened = await runToExit(
     deps,
     [
@@ -251,9 +254,9 @@ async function createHelper(
       '--mcp-config',
       '{"mcpServers":{}}',
       '--',
-      CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
+      brief,
     ],
-    deps.helperDir
+    folder
   ).catch((error: unknown) => ({
     code: -1,
     stdout: '',
@@ -268,7 +271,7 @@ async function createHelper(
     value: {
       sessionId: `local_${cliSessionId}`,
       cliSessionId,
-      cwd: deps.helperDir,
+      cwd: folder,
       title: name,
       isArchived: false,
       lastActivityAt: deps.now(),
@@ -1312,12 +1315,11 @@ export async function awaitAppUnarchive(
   deps: ClaudeDesktopAdapterDeps
 ): Promise<Result<{ unarchived: true }>> {
   if (!sent.ok) return sent;
-  const records = await loadClaudeDesktopRecords(deps, new Map());
-  if (records.some((record) => record.sessionId === target.sessionId && !record.isArchived))
+  if (await awaitRecord(target.sessionId, (record) => !record.isArchived, deps))
     return { ok: true, value: { unarchived: true } };
   return reject(
     'not_delivered',
-    `${HELPER_NAME} was asked to unarchive ${target.title}; Claude Desktop has not reopened it yet.`
+    `${HELPER_NAME} was asked to unarchive ${target.title}; Claude Desktop did not reopen it in time.`
   );
 }
 
