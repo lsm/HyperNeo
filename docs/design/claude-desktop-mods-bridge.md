@@ -117,7 +117,7 @@ its TypeScript directly. It uses only the documented mods API:
 Public references: [mods reference](https://code.claude.com/docs/en/plugins/mods/reference)
 and [plugin configuration](https://code.claude.com/docs/en/plugins/manifest-reference#user-configuration).
 Manifest validation and engine probes used Desktop's bundled Claude Code 2.1.299;
-queue and stop were later proven on bundled engine 2.1.331. The bridge accepts
+queue and stop were later proven on bundled engines 2.1.331 and 2.1.341. The bridge accepts
 only those proven engine versions.
 CLI-engine verification does not substitute for installed Desktop/UI verification.
 
