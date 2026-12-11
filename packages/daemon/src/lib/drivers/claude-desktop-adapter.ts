@@ -1028,14 +1028,8 @@ export function claudeTurnEnded(entry: ClaudeTranscriptEntry): boolean {
   return typeof stop === 'string' && stop !== 'tool_use';
 }
 
-export function claudeReceiptTurn(
-  lines: readonly string[],
-  receipt: ClaudeReceipt | undefined,
-  cliSessionId: string,
-  answered?: (rows: readonly ClaudeTranscriptEntry[]) => boolean
-): ClaudeTranscriptEntry[] | undefined {
-  if (!receipt || receipt.executionId !== cliSessionId) return [];
-  const start = lines.findIndex((line) => {
+function claudeReceiptStart(lines: readonly string[], receipt: ClaudeReceipt): number {
+  return lines.findIndex((line) => {
     const entry = parseClaudeEntry(line);
     const origin = (
       entry?.type === 'attachment'
@@ -1050,6 +1044,16 @@ export function claudeReceiptTurn(
         origin.msg_id === receipt.inputId)
     );
   });
+}
+
+export function claudeReceiptTurn(
+  lines: readonly string[],
+  receipt: ClaudeReceipt | undefined,
+  cliSessionId: string,
+  answered?: (rows: readonly ClaudeTranscriptEntry[]) => boolean
+): ClaudeTranscriptEntry[] | undefined {
+  if (!receipt || receipt.executionId !== cliSessionId) return [];
+  const start = claudeReceiptStart(lines, receipt);
   if (start < 0) return undefined;
   const input = parseClaudeEntry(lines[start]);
   if (!input || input.isSidechain || claudeInputText(input) === null) return [];
@@ -1081,7 +1085,7 @@ export function claudeInputEvidence(
 ): ClaudeInputEvidence {
   const unavailable: ClaudeInputEvidence = { receipt, state: 'unavailable' };
   if (receipt.executionId !== cliSessionId) return unavailable;
-  const start = lines.findIndex((line) => parseClaudeEntry(line)?.uuid === receipt.inputId);
+  const start = claudeReceiptStart(lines, receipt);
   const input = start < 0 ? null : parseClaudeEntry(lines[start]);
   const text = input ? claudeInputText(input) : null;
   const first =
