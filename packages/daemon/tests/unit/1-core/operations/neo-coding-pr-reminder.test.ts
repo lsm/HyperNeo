@@ -87,6 +87,12 @@ describe('planCodingReminder', () => {
     });
   });
 
+  it('opens the card no sooner than a day after Neo got the first reminder', () => {
+    const early = [got(2 * HOUR), got(3 * HOUR), got(7 * HOUR)];
+    expect(planCodingReminder(early, pr, 25 * HOUR)).toEqual({ send: null, at: 26 * HOUR });
+    expect(planCodingReminder(early, pr, 26 * HOUR)).toEqual({ send: 'card' });
+  });
+
   it('runs the shorter issue schedule with the same rules', () => {
     const issue = [8 * HOUR, 16 * HOUR];
     expect(planCodingReminder([got(0)], issue, 8 * HOUR)).toMatchObject({ send: 'reminder' });
