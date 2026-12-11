@@ -1032,8 +1032,7 @@ async function ensureNativeRemoteControl(
   if ('reason' in ready) return ready.reason;
 
   const { record, liveSessions } = ready.value;
-  const read = () =>
-    probeClaudeRemoteControl(record, liveSessions, target.sessionId, deps, context);
+  const read = () => probeClaudeRemoteControl(record, liveSessions, target.sessionId, deps);
   let native = await read();
   let switched: ClaudeRemoteControlSwitch | undefined;
   let delivered = false;

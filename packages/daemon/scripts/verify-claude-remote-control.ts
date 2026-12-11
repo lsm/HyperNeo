@@ -59,6 +59,7 @@ mkdirSync(dirname(transcript), { recursive: true });
 const writeRows = (rows: readonly unknown[], flag = 'w') =>
   writeFileSync(transcript, rows.map((row) => JSON.stringify(row)).join('\n') + '\n', { flag });
 let reads = 0;
+const questions = new Set<string>();
 let finishRead: (() => void) | undefined;
 const deps: ClaudeDesktopAdapterDeps = {
   homeDir: home,
@@ -84,10 +85,13 @@ const deps: ClaudeDesktopAdapterDeps = {
   newId: () => 'unused',
   sendInbox: async (id, message) => {
     assert.equal(id, helper.cliSessionId);
-    assert.equal(
-      message,
-      'Call only the native Desktop tool mcp__ccd_session_mgmt__get_session with this input: {"session_id":"local_probe"}'
+    assert(
+      message.startsWith(
+        'Call only the native Desktop tool mcp__ccd_session_mgmt__get_session with this input: {"session_id":"local_probe"}\n'
+      )
     );
+    assert(!questions.has(message), 'Claude drops a message that repeats the previous one');
+    questions.add(message);
     const [input, call, , end] = turns.off.rows;
     const late = [input, call, turns.on.rows[2], end];
     const evidence = reads++ === 0 ? turns.on : turns.off;
@@ -102,9 +106,9 @@ const deps: ClaudeDesktopAdapterDeps = {
 };
 const context = { from: 'session:probe', caller: { source: 'internal' as const } };
 
-const on = await probeClaudeRemoteControl(helper, live, target.sessionId, deps, context);
+const on = await probeClaudeRemoteControl(helper, live, target.sessionId, deps);
 assert.equal(on, 'on');
-const late = await probeClaudeRemoteControl(helper, live, target.sessionId, deps, context);
+const late = await probeClaudeRemoteControl(helper, live, target.sessionId, deps);
 assert.equal(late, 'unavailable');
 assert.equal(reads, 2);
 

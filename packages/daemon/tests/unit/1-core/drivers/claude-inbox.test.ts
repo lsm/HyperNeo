@@ -275,6 +275,19 @@ describe('openClaudeInbox', () => {
     }
   );
 
+  test('ignores receipts for a message sent without tracking', async () => {
+    inbox = await openClaudeInbox(dir, 'abc123', (event) => events.push(event));
+    const [untracked, tracked] = [submission(), { ...submission(), messageId: randomUUID() }];
+    await inbox.write(session, untracked, false);
+    await inbox.write(session, tracked);
+    expect(frames).toHaveLength(2);
+    for (const { messageId } of [untracked, tracked])
+      await incoming(
+        `${JSON.stringify({ type: 'control', action: 'peer_message_status', from: `uds:${session.socketPath}`, orig_msg_id: messageId, status: 'held' })}\n`
+      );
+    expect(events).toMatchObject([{ kind: 'receipt', messageId: tracked.messageId }]);
+  });
+
   test('a restarted inbox takes over the same address left by a dead one', async () => {
     const first = await openClaudeInbox(dir, 'abc123', () => {});
     const address = first.path;
