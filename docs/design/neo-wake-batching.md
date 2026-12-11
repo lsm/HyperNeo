@@ -155,7 +155,10 @@ and `system-map impact` over the files each step names.
 1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
    reserved room for the oldest overdue line; `round.ts`: the deadline wake and the rerun
    on overflow; `coding/attention.ts`: merge to P1. Tests: a `done` report does not send
-   on settle and sends at its 10-minute deadline without a sweep; with P1 lines filling
+   on settle. With a free helper, neither one five-minute-old chore nor six new chores
+   start a model turn. Insert a lone non-chore P2 (`external.event` or
+   `coding.pr_unowned`) just after a sweep. With subsequent sweeps disabled, observe
+   delivery at ten minutes from insertion; with P1 lines filling
    every round, an overdue line still sends in the first round after its deadline; a
    reported and a discovered stall each send at once and then follow the ladder; a merge
    sends at once. Estimate: 3 files, 80 lines, 240 test lines.
