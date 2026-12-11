@@ -849,6 +849,44 @@ try {
       return { prompt: prompt.id, unclear, card: retired.state, todo: store.getTodo(todoId)?.state };
     });
 
+  await check('15 a prompt during a timer wait gets one card; the wait goes on', async () => {
+    const item = await worker('case-15');
+    const todoId = await onTodo(item, 'Case 15');
+    const waited = await op<{ ok: boolean }>('neo.todo.wait', {
+      todoId,
+      reason: 'Look again in an hour',
+      reviewAt: Date.now() + 3_600_000,
+    });
+    assert(waited.ok, JSON.stringify(waited));
+    const wait = store.getTodo(todoId)?.wait;
+    assert.equal(store.getTodo(todoId)?.blockedBy, 'waiting');
+    const text = 'Claude Code is waiting for you in the app: case 15 Bash permission.';
+    item.status = 'waiting';
+    item.waitingFor = 'case 15 Bash permission';
+    saveState();
+    await refresh();
+    await refresh();
+    assert.equal(heard(text).length, 1, 'Neo is told once');
+    const relayed = await op<{ ok: boolean; question: { id: string } }>('neo.question.ask', {
+      kind: 'relay',
+      todoId,
+      text,
+      options: [],
+    });
+    assert(relayed.ok, JSON.stringify(relayed));
+    assert.deepEqual(store.getTodo(todoId)?.wait, wait, 'the card leaves the wait');
+    item.status = 'busy';
+    delete item.waitingFor;
+    saveState();
+    await refresh();
+    const retired = await card(relayed.question.id);
+    assert.equal(retired.state, 'retired');
+    const after = store.getTodo(todoId);
+    assert.equal(after?.blockedBy, 'waiting');
+    assert.deepEqual(after?.wait, wait, 'the wait goes on');
+    return { card: retired.state, todo: after?.state, blockedBy: after?.blockedBy };
+  });
+
   writeFileSync(
     join(evidence, 'observed.json'),
     JSON.stringify({ results, told: told().map((note) => note.id) }, null, 2)

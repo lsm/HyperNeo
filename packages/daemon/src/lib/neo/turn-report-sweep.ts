@@ -1,23 +1,29 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { isNeoCardWait, type NeoAsk, type NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../drivers/types.ts';
 
-type Worker = { todo: NeoTodo; ask: NeoAsk; ref: WorkRef };
+type Step = { todo: NeoTodo; ask: NeoAsk; ref: WorkRef };
+type Worker = Step & { steps: NeoTodo[]; waiting: NeoTodo[] };
 type Plan = { selected: Worker[]; next: number };
+
+const waitsOnItsOwn = (todo: NeoTodo) => todo.blockedBy === 'waiting' && !isNeoCardWait(todo);
 
 export const planNeoTurnReportSweep = (superpipe({})('neo.turn-report-sweep') as PipelineAPI)
   .input(['candidates', 'cursor'])
   .pipe(
-    (candidates: readonly Worker[]) => {
+    (candidates: readonly Step[]) => {
       const workers = new Map<string, Worker>();
-      for (const worker of candidates) {
+      for (const step of candidates) {
         const key = JSON.stringify([
-          worker.ask.sessionId,
-          worker.ref.adapter,
-          worker.ref.id,
-          worker.ref.daemon ?? null,
+          step.ask.sessionId,
+          step.ref.adapter,
+          step.ref.id,
+          step.ref.daemon ?? null,
         ]);
-        if (!workers.has(key)) workers.set(key, worker);
+        const worker = workers.get(key) ?? { ...step, steps: [], waiting: [] };
+        worker.steps.push(step.todo);
+        if (waitsOnItsOwn(step.todo)) worker.waiting.push(step.todo);
+        workers.set(key, worker);
       }
       return [...workers.values()];
     },
@@ -34,4 +40,4 @@ export const planNeoTurnReportSweep = (superpipe({})('neo.turn-report-sweep') as
     ['workers', 'cursor'],
     'plan'
   )
-  .end('plan') as (candidates: readonly Worker[], cursor: number) => Plan;
+  .end('plan') as (candidates: readonly Step[], cursor: number) => Plan;

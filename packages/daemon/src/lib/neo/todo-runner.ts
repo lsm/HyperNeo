@@ -19,7 +19,11 @@ import {
   withWorkerProvenance,
 } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
-import { liveTurnQuestionStage, turnQuestionStage } from '../work-queue/follow-through.ts';
+import {
+  liveTurnQuestionStage,
+  turnQuestionStage,
+  type TurnQuestionStage,
+} from '../work-queue/follow-through.ts';
 import {
   isNeoCardWait,
   isNeoTodoWorking,
@@ -1316,7 +1320,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ): { value: TurnQuestionNote } | { reason: undefined } => {
         const todo = store.getTodo(todoId);
         if (!todo) return { reason: undefined };
-        const followed = isNeoTodoWorking(todo) || todo.blockedBy === 'worker';
+        const followed =
+          isNeoTodoWorking(todo) || ['worker', 'waiting'].includes(todo.blockedBy ?? '');
         const incident = sessions.readNudge(todoId);
         if (
           (followed || todo.blockedBy === 'stalled') &&
@@ -1410,14 +1415,42 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const outcome = await read();
     const live = outcome && readDriverLive(outcome);
     const stopped = !!live && ['done', 'failed', 'stopped'].includes(live.status);
+    const ended = await endGoneQuestion(todoId, ref, stage, live, confirmingStop ? stopped : null);
+    return { outcome, live, stopped, ended };
+  };
+  const endGoneQuestion = async (
+    todoId: string,
+    ref: WorkRef,
+    stage: TurnQuestionStage | null,
+    live: ReturnType<typeof readDriverLive>,
+    stopped: boolean | null = null
+  ) => {
     const ended =
       stage &&
       live &&
-      (confirmingStop ? stopped : live.status !== 'needs_you' || live.turnQuestion?.id !== stage.id)
+      (stopped ?? (live.status !== 'needs_you' || live.turnQuestion?.id !== stage.id))
         ? await sessions.write('endTurnQuestion', todoId, ref, stage, Date.now())
         : null;
     if (ended === 'retired') deps.changed();
-    return { outcome, live, stopped, ended };
+    return ended;
+  };
+  const notePromptDuringWait = async (
+    todoId: string,
+    ref: WorkRef,
+    stage: TurnQuestionStage | null,
+    outcome: OperationOutcome
+  ) => {
+    const live = readDriverLive(outcome);
+    if (!live) return;
+    const ended = await endGoneQuestion(todoId, ref, stage, live);
+    if (ended === 'stale' || ended === 'retired') return;
+    await sessions.write(
+      'recordProgress',
+      todoId,
+      { landed: null, live, cardStatus: live.status },
+      Date.now()
+    );
+    await noteNeedsYou(todoId, outcome, ref);
   };
 
   const continuingCuts = new Set<string>();
@@ -2682,11 +2715,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         kind: string,
         todoId: string,
         ref: WorkRef,
-        read: () => Promise<unknown>
+        read: () => Promise<unknown>,
+        staged: readonly string[] = [todoId]
       ) => {
         const key = `${kind}:${todoId}`;
         const fact = synced.get(neoWorkerKey(ref) ?? '');
-        if (kind !== 'report' && sessions.readNudge(todoId)?.turnQuestionWake) {
+        if (staged.some((id) => sessions.readNudge(id)?.turnQuestionWake)) {
           statusSeen.delete(key);
           await read();
         } else if (neoWorkerStatusDue(fact, statusSeen.get(key))) {
@@ -2705,12 +2739,21 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       }
       const plan = planNeoTurnReportSweep(candidates, reportCursor);
       reportCursor = plan.next;
-      for (const { todo, ref, ask } of plan.selected) {
+      for (const { todo, ref, ask, steps, waiting } of plan.selected) {
         const since = sessions.readFollowAnchor(todo.id) ?? todo.startedAt ?? todo.createdAt;
-        await whenChanged('report', todo.id, ref, () =>
-          deps
-            .invoke(caller(ask), 'work.status', { ref, since })
-            .then((outcome) => observe(todo.id, outcome, ref))
+        const waitingIds = waiting.map(({ id }) => id);
+        await whenChanged(
+          'report',
+          steps.map(({ id }) => id).join(','),
+          ref,
+          async () => {
+            const stages = waitingIds.map((id) => turnQuestionStage(sessions.readNudge(id)));
+            const outcome = await deps.invoke(caller(ask), 'work.status', { ref, since });
+            await observe(todo.id, outcome, ref);
+            for (const [index, id] of waitingIds.entries())
+              await notePromptDuringWait(id, ref, stages[index], outcome);
+          },
+          waitingIds
         ).catch((error) => warn('Worker human turn report pending', error));
       }
       const healthByDaemon = new Map<string, ReturnType<typeof readDriverHealth>>();
