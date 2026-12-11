@@ -47,6 +47,7 @@ const codexHome = join(run, 'codex');
 mkdirSync(codexHome);
 const codexState = join(codexHome, 'state_5.sqlite');
 const codexDb = new Database(codexState);
+let codexOpen = true;
 codexDb.exec('PRAGMA journal_mode = WAL');
 codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
   CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
@@ -308,6 +309,7 @@ try {
     if (adapter === codex) renameSync(sessionsDir, hiddenSessions);
     if (adapter === claude) {
       codexDb.close();
+      codexOpen = false;
       const checkpoint = new Database(codexState);
       checkpoint.exec('PRAGMA wal_checkpoint(TRUNCATE)');
       checkpoint.close();
@@ -382,6 +384,6 @@ try {
     join(run, 'evidence/desktop-reopened-worker.json'),
     JSON.stringify(sweepEvidence, null, 2)
   );
-  codexDb.close();
+  if (codexOpen) codexDb.close();
   await app.cleanup();
 }
