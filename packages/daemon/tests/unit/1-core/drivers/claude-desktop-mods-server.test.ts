@@ -24,6 +24,7 @@ const registration = {
 };
 const frame: Exchange = {
   version: 1,
+  pid: 456,
   sessionId,
   instanceId,
   events: [{ sequence: 1, kind: 'session.start' }],
@@ -158,6 +159,7 @@ describe('Claude Desktop mods transport', () => {
     'null',
     '{}',
     JSON.stringify({ ...frame, version: 2 }),
+    JSON.stringify({ ...frame, pid: undefined }),
     JSON.stringify({ ...frame, instanceId: 'other-session:1' }),
     JSON.stringify({ ...frame, events: [{ sequence: 1, kind: 'turn.start' }] }),
     JSON.stringify({ ...frame, events: [{ sequence: 1, kind: 'command.resolved' }] }),
@@ -170,6 +172,12 @@ describe('Claude Desktop mods transport', () => {
     }),
   ])('rejects malformed lifecycle input %s before persistence', async (body) => {
     expect((await send(body)).status).toBe(400);
+    expect(saved).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('refuses another process that resumes the Desktop session, so it cannot retire Desktop', async () => {
+    expect((await send({ ...frame, pid: 789 })).status).toBe(409);
     expect(saved).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -280,6 +288,7 @@ describe('Claude Desktop mods transport', () => {
     const api: Parameters<Hook>[0] = {
       fs: { read: (path) => readFile(path, 'utf8') },
       session: { id: async () => sessionId },
+      process: { hookEnv: async () => ({ CLAUDE_PID: '456' }) },
       clock: { now: async () => 1234, every: () => ({ cancel: () => {} }) },
       http: {
         fetch: async (_url, init) => {

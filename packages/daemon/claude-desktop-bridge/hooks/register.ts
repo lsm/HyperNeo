@@ -4,6 +4,7 @@ type On = (event: string, hook: Hook) => unknown;
 interface ModsAPI {
   fs: { read(path: string): Promise<string> };
   session: { id(): Promise<string> };
+  process: { hookEnv(): Promise<Record<string, string>> };
   clock: { now(): Promise<number>; every(ms: number, fn: () => void): { cancel(): void } };
   http: {
     fetch(
