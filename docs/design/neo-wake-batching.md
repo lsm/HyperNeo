@@ -22,22 +22,34 @@ nothing at all.
 ## 1. Wake at once only for decisions
 
 The levels in `neo/attention/decide.ts` and the packs already separate "decide now" (P1)
-from progress (P2) and stuck state (P3). Two changes:
+from progress (P2) and stuck state (P3). Three changes in the round plan
+(`neo/attention/round-plan.ts`):
 
-1. **One timing rule for P2 and P3.** A round with no eligible P1 line sends only when at
-   least 10 minutes have passed since the last round message to this Neo session (the newest
-   round entry in its mailbox). The `settled`, idle and 30-minute busy-grace arms of `mayStart`
-   go away. A round with an eligible P1 line sends at once, as today, and carries every
-   pending P2 and due P3 line with it. The existing 5-minute sweep picks up anything held
-   back, so no new timer is needed.
-2. **PR merges are decisions.** `coding.merge_confirmed` moves from P2 to P1
+1. **Progress waits for its own 10 minutes.** A round with no eligible P1 line sends only
+   when its oldest pending P2 or due P3 line has waited at least 10 minutes (from when it
+   was held or became due). That clock belongs to the line, so other rounds, P1 included,
+   do not reset it. When the round sends, it sends every pending line, so the next line
+   starts a new 10 minutes. The `settled`, idle and 30-minute busy-grace arms of `mayStart`
+   go away. The existing 5-minute sweep starts the round, so progress arrives 10 to 15
+   minutes after its first line. That is acceptable for progress and needs no new timer.
+2. **A new stuck step is a decision.** The first tell of a `todo.blocked` or `todo.stalled`
+   episode (told 0 times before) sends at once, as P1 does, whether a worker reported it or
+   the round found it. Its later rungs keep their ladder (`todo.blocked` 4 h and 24 h,
+   `todo.stalled` 4 h) and the 10-minute rule. An open card on the subject still covers
+   it, as today.
+3. **PR merges are decisions.** `coding.merge_confirmed` moves from P2 to P1
    (`neo/packs/coding/attention.ts`): a merge usually unblocks the next step.
 
-What wakes Neo at once, unchanged or by rule 2: human messages and card answers (they never
-enter the round); worker questions, blocked and failed reports (`worker.report`); failed or
-needs-you turn reports; session errors; held or failing merges; merges; scheduled wakes Neo
-set for itself. Everything else at P2 or P3, such as `worker.report` with kind `done`, other
-`turn.report` lines and PR notices, waits for the next 10-minute window.
+A P1 round carries every pending line with it. The render (`renderNeoRound`) orders P1
+lines first, then lines past their 10 minutes, oldest first, then the rest. If the size
+budget leaves an overdue line out, the round queues another round at once, so a stream of
+P1 rounds cannot hold progress back.
+
+What wakes Neo at once: human messages and card answers (they never enter the round);
+worker questions, blocked and failed reports (`worker.report`); failed or needs-you turn
+reports; a new blocked or stalled step; session errors; held, failing and confirmed merges;
+scheduled wakes Neo set for itself. Everything else, such as `worker.report` with kind
+`done`, other `turn.report` lines and PR notices, waits.
 
 Codex threads take the same path. A Codex worker reports with the same `message.send` as any
 other worker (`neo.workerQuestionReport` in `neo/service.ts`), and the round reads Neo's
@@ -45,21 +57,30 @@ idle state from `session.updated`, which every driver publishes. Nothing is driv
 
 ## 2. Compact when the cache is warm
 
-One rule for workers and Neo, Claude and Codex alike:
+Inside a todo, and for Neo, one rule for Claude and Codex alike:
 
-- **At a natural turn end above 150k tokens, compact.** The turn's peak context comes from
-  its turn fact (`WorkTurnFact.usage.context.peak`, `drivers/types.ts`). The cache is warm, so
-  the summary reads cheaply. This replaces the current rule that nothing inside one todo is
-  compacted by the daemon (`worker-token-cost.md`); `compactBeforeReuse` stays for reuse.
-- **Mid-turn, only above 300k.** The hard limit is set to 300k tokens: for Claude sessions
-  through the existing `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (`agent/query-options-builder.ts`),
-  as the share of the model's window that 300k is; for Codex threads the daemon starts,
-  through `model_auto_compact_token_limit`. A model whose window is smaller than 300k keeps
-  its own limit.
+- **At a natural turn end above 150k tokens, compact.** The size is the turn's peak
+  context (`WorkTurnFact.usage.context.peak`, `drivers/types.ts`). The cache is warm, so the
+  summary reads cheaply. A turn whose usage is incomplete (`usageComplete` false) or
+  unknown is not compacted: the next complete turn decides. A turn the daemon started to
+  compact is not a natural turn end, so a compaction never triggers another.
+- **Mid-turn, only above 300k.** For Claude sessions the daemon sets
+  `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` (`agent/query-options-builder.ts`) to the share of the
+  model's window that 300k is. For Codex threads it adds `model_auto_compact_token_limit:
+300000` to the `config` it already passes to `thread/start`
+  (`drivers/codex-desktop-adapter.ts`). A model whose window is below 300k keeps its own
+  limit.
 - **Never otherwise.** No compaction below 150k, and none mid-turn below 300k.
 
-Sessions whose adapter has no `compact` (Claude Desktop) are skipped; their own limit
-applies.
+A compaction is a turn on the session, so input that arrives meanwhile queues behind it, as
+any input does behind a turn. The wait is bounded by the existing 180-second compaction
+timeout (`WORKER_COMPACTION_TIMEOUT_MS`). Neo skips the turn-end compaction when an input is
+already queued; its next turn end decides again.
+
+Between todos the existing rule stays: a reused worker is compacted before a new todo
+(`compactBeforeReuse`), whatever its size, because a new todo is a new job
+(`worker-token-cost.md`). Sessions whose adapter has no `compact` (Claude Desktop) are
+skipped; their own limit applies.
 
 Simulated on 30 days of real calls (optimistic: summary 15k, re-read 20k; conservative:
 25k and 40k):
@@ -73,14 +94,19 @@ Simulated on 30 days of real calls (optimistic: summary 15k, re-read 20k; conser
 150k at turn end is the only rule that saves in both cases for both. A hard limit at 150k
 compacts in the middle of work on a cold cache and can cost more than it saves.
 
-## 3. Start fresh after an hour idle
+## 3. A fresh worker after an hour idle
 
-After one hour idle the prompt cache has expired, so the next turn re-reads everything at
-full price and compacting first would too. Neo's next input after an idle hour goes to a
-fresh context (`NeoService.restart`, `startFreshContext`); plan and memory context are
-injected as on any start. A worker idle for an hour takes no new todo; a new worker does
-(a new `idle` reason in `planCleanWorker`, `drivers/worker-compaction.ts`). A later round of
-the same todo still goes to its own worker, as the role rules require.
+After an hour idle the prompt cache has expired, so compacting a worker for reuse re-reads
+its whole conversation at full price. A worker idle for an hour therefore takes no new
+todo; a new worker does. `planCleanWorker` (`drivers/worker-compaction.ts`) gets an `idle`
+reason, checked after the "same todo" rule and before compaction, so both callers
+(`dispatch` in `neo/todo-runner.ts`, `reuseIdleWorker` in `drivers/work-operations.ts`) skip
+the cold compaction. A later round of the same todo still goes to its own worker. A new
+todo carries its own brief, so nothing is lost.
+
+Neo does not reset after an idle hour. A fresh Neo context (`startFreshContext`) would drop
+the discussion a follow-up such as "do the second option" refers to, and Neo has no durable
+handoff of it. Turn-end compaction already keeps the cold re-read below 150k.
 
 ## Not changed
 
@@ -90,18 +116,23 @@ the same todo still goes to its own worker, as the role rules require.
 
 ## Build steps
 
-Each is one PR from `dev` with its tests.
+Each is one PR from `dev` with its tests. Estimates come from the named files' current size
+and the impact of `round-plan.ts`, `coding/attention.ts`, `worker-compaction.ts`,
+`query-options-builder.ts` and `neo/service.ts`.
 
-1. **Wake rule.** Replace `mayStart` with the 10-minute rule; move
-   `coding.merge_confirmed` to P1. Tests: a `done` report held 2 minutes after a round does
-   not send on settle; it sends with the next P1 or after 10 minutes; a merge sends at once.
-   Estimate: 3 files, 40 lines, 120 test lines.
-2. **Turn-end compaction.** At a turn end whose peak context is above 150k, call the
-   adapter's `compact` for workers and Neo. Tests: compacts at 151k, not at 149k, not
-   without `compact`. Estimate: 3 files, 60 lines, 120 test lines.
-3. **Hard limit at 300k.** Set the Claude percentage and the Codex token limit from 300k.
-   Tests: the env and config values for a 1M and a 200k window. Estimate: 3 files, 40 lines,
-   80 test lines.
-4. **Fresh after idle.** Neo restarts on the first input after an idle hour; an idle worker
-   gets the `idle` reason. Tests: 59 minutes reuses, 61 minutes starts fresh. Estimate: 3
-   files, 50 lines, 100 test lines.
+1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
+   overdue-first render and rerun on overflow; `coding/attention.ts`: merge to P1. Tests:
+   a `done` report does not send on settle and sends at 10 minutes; a recurring P1 stream
+   with an overflowing round still delivers an overdue line; a reported and a discovered
+   stall each send at once and then follow the ladder; a merge sends at once. Estimate:
+   2 files, 60 lines, 200 test lines.
+2. **Turn-end compaction.** Workers at their turn end (`neo/turn-report.ts`), Neo at its
+   own (`observeNeoTurn` in `neo/service.ts`). Tests: compacts at 151k, not at 149k, not
+   with incomplete usage, not after a compaction turn, not for Neo with a queued input.
+   Estimate: 3 files, 70 lines, 160 test lines.
+3. **Hard limit at 300k.** `query-options-builder.ts` and `codex-desktop-adapter.ts`.
+   Tests: the env value for a 1M and a 200k window; the Codex `thread/start` config.
+   Estimate: 2 files, 30 lines, 80 test lines.
+4. **Fresh worker after idle.** `worker-compaction.ts`. Tests: a worker idle 59 minutes is
+   compacted and reused, one idle 61 minutes is replaced; a same-todo round after 61
+   minutes still goes to its worker. Estimate: 1 file, 15 lines, 60 test lines.
