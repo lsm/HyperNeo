@@ -174,7 +174,7 @@ describe('Claude session ownership discovery', () => {
     ]);
   });
 
-  test.each([
+  test.each<[string, boolean | undefined, object]>([
     ['claude-desktop', true, { owner: 'desktop', spare: true }],
     ['claude-desktop', false, { owner: 'desktop' }],
     ['claude-desktop', undefined, { owner: 'desktop' }],
