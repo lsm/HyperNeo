@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import {
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import fs, {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
@@ -23,6 +25,7 @@ import {
   WORKTREE_UNSAVED,
   procFolderInUse,
 } from '../../../../src/lib/drivers/work-placement';
+import { exclusiveWorkerRoot } from '../../../../src/lib/drivers/exclusive-worker-workspace';
 import { workerWorkKey, workerWorkLocations } from '../../../../src/lib/work-locations';
 
 const runs: string[] = [];
@@ -272,6 +275,135 @@ describe('legacy worktree archive preserves worker files', () => {
     expect(readFileSync(join(places.evidence, 'synthetic'), 'utf8')).toBe('synthetic');
     expect(existsSync(places.scratch)).toBe(true);
     expect(existsSync(places.ghConfig)).toBe(true);
+  });
+});
+
+describe('cleanup of a worker folder HyperNeo made', () => {
+  const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  const priorPath = process.env.PATH;
+  afterEach(() => {
+    process.env.HYPERNEO_DATA_DIR = priorDataDir;
+    process.env.PATH = priorPath;
+  });
+
+  function setup(protection: () => string | undefined = () => undefined) {
+    const run = realpathSync(mkdtempSync(join(tmpdir(), 'worker-exclusive-')));
+    runs.push(run);
+    process.env.HYPERNEO_DATA_DIR = join(run, 'data');
+    const parent = createPushedWorkerRepo(run);
+    writeFileSync(join(parent.git('rev-parse', '--absolute-git-dir'), 'info/exclude'), 'dist/\n');
+    const root = exclusiveWorkerRoot();
+    mkdirSync(root, { recursive: true });
+    const folder = join(root, 'worker');
+    parent.git('worktree', 'add', '-b', 'session/worker', folder, 'HEAD');
+    const { dev, ino } = lstatSync(folder, { bigint: true });
+    const clean = () =>
+      cleanupOwnedWorktree(folder, [root], {
+        protection: async () => protection(),
+        exclusive: { folder, identity: `${dev}:${ino}` },
+      });
+    const calls = join(run, 'git-calls');
+    const wrapGit = (script = '') => {
+      const bin = join(run, 'bin');
+      mkdirSync(bin);
+      writeFileSync(
+        join(bin, 'git'),
+        `#!/bin/sh\nPATH='${priorPath}'\necho "$*" >> '${calls}'\n${script}\nexec git "$@"\n`,
+        { mode: 0o755 }
+      );
+      process.env.PATH = `${bin}:${priorPath}`;
+    };
+    return {
+      folder,
+      clean,
+      calls,
+      wrapGit,
+      admin: join(parent.git('rev-parse', '--absolute-git-dir'), 'worktrees/worker'),
+    };
+  }
+
+  async function watchLists<T>(run: () => Promise<T>, listed: (path: unknown) => void): Promise<T> {
+    const list = fs.promises.readdir;
+    const spy = spyOn(fs.promises, 'readdir').mockImplementation((async (
+      ...input: Parameters<typeof list>
+    ) => {
+      const entries = await list(...input);
+      listed(input[0]);
+      return entries;
+    }) as typeof list);
+    syncBuiltinESMExports();
+    try {
+      return await run();
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+  }
+
+  test('a folder with build output is kept before its directories and history are read', async () => {
+    const { folder, clean, calls, wrapGit } = setup();
+    mkdirSync(join(folder, 'dist'));
+    writeFileSync(join(folder, 'dist', 'out.js'), 'built');
+    wrapGit();
+    const listed: unknown[] = [];
+    const result = await watchLists(clean, (path) => listed.push(path));
+    expect(result).toEqual({ directory: folder, removed: false, reason: WORKTREE_UNSAVED[0] });
+    expect(listed).not.toContain(folder);
+    const commands = readFileSync(calls, 'utf8');
+    expect(commands).toContain('status');
+    expect(commands).not.toContain('ls-files -v');
+  });
+
+  test('a file written while the folder is walked one last time keeps the folder', async () => {
+    const { folder, clean } = setup();
+    let walks = 0;
+    const result = await watchLists(clean, (path) => {
+      if (path === folder && ++walks === 2) writeFileSync(join(folder, 'notes.txt'), 'unsaved');
+    });
+    expect(result).toEqual({ directory: folder, removed: false, reason: WORKTREE_UNSAVED[0] });
+    expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('unsaved');
+  });
+
+  test('a commit made and undone during the last checks keeps the folder', async () => {
+    const { folder, clean, calls, wrapGit } = setup();
+    wrapGit(`case "$*" in *"status --porcelain"*)
+  if [ "$(grep -c 'status --porcelain' '${calls}')" = 2 ]; then
+    cd '${folder}'
+    late=$(git -c user.name=T -c user.email=t@example.com commit-tree 'HEAD^{tree}' -p HEAD -m late)
+    git -c user.name=T -c user.email=t@example.com update-ref HEAD "$late"
+    git -c user.name=T -c user.email=t@example.com update-ref HEAD "$late~1"
+  fi;;
+esac`);
+    expect(await clean()).toEqual({
+      directory: folder,
+      removed: false,
+      reason: WORKTREE_UNSAVED[1],
+    });
+    expect(existsSync(folder)).toBe(true);
+  });
+
+  test('a folder another session takes during the last checks is busy, not unsaved', async () => {
+    let asked = 0;
+    const { folder, clean, admin, wrapGit } = setup(() =>
+      ++asked === 2 ? WORKTREE_REFERENCED : undefined
+    );
+    wrapGit(`case "$*" in *update-ref*) touch '${join(admin, 'index.lock')}';; esac`);
+    expect(await clean()).toEqual({
+      directory: folder,
+      removed: false,
+      reason: WORKTREE_REFERENCED,
+    });
+    expect(existsSync(join(admin, 'index.lock'))).toBe(true);
+  });
+
+  test('a clean folder is removed, and one with an empty leftover directory is kept', async () => {
+    const { folder, clean } = setup();
+    const empty = join(folder, 'notes');
+    mkdirSync(empty);
+    expect(await clean()).toMatchObject({ removed: false, reason: WORKTREE_UNSAVED[0] });
+    rmSync(empty, { recursive: true });
+    expect(await clean()).toEqual({ directory: folder, removed: true });
+    expect(existsSync(folder)).toBe(false);
   });
 });
 

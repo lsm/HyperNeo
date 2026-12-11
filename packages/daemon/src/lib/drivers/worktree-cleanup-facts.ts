@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import type { SimpleGit } from 'simple-git';
@@ -158,9 +158,31 @@ export async function readGeneratedPaths(
   return paths;
 }
 
+export async function hasOnlyWorktreeFiles(
+  directory: string,
+  keepEmptyDirectories = false
+): Promise<boolean> {
+  const device = lstatSync(directory).dev;
+  for (const pending = [directory]; pending.length; ) {
+    const parent = pending.pop()!;
+    for (const entry of await readdir(parent, { withFileTypes: true })) {
+      const path = join(parent, entry.name);
+      if (entry.name.toLowerCase() === '.git' && parent !== directory) return false;
+      if (entry.isDirectory()) {
+        if (
+          (await lstat(path)).dev !== device ||
+          (keepEmptyDirectories && !(await readdir(path)).length)
+        )
+          return false;
+        pending.push(path);
+      } else if (!entry.isFile() && !entry.isSymbolicLink()) return false;
+    }
+  }
+  return true;
+}
+
 export async function readExpandedWorktreeHistory(
   git: SimpleGit,
-  directory: string,
   own: string,
   head: string,
   includeRefs = false,
@@ -186,19 +208,6 @@ export async function readExpandedWorktreeHistory(
       !readFileSync(editMessage).equals(Buffer.from(commit.slice(messageAt + 2)))
     )
       return null;
-  }
-  const device = lstatSync(directory).dev;
-  for (const pending = [directory]; pending.length; ) {
-    const parent = pending.pop()!;
-    for (const entry of readdirSync(parent, { withFileTypes: true })) {
-      const path = join(parent, entry.name);
-      if (entry.name.toLowerCase() === '.git' && parent !== directory) return null;
-      if (entry.isDirectory()) {
-        if (lstatSync(path).dev !== device || (includeRefs && !readdirSync(path).length))
-          return null;
-        pending.push(path);
-      } else if (!entry.isFile() && !entry.isSymbolicLink()) return null;
-    }
   }
   const paths = await git.raw(['ls-files', '-v', '-z']);
   if (paths.split('\0').some((entry) => entry && !entry.startsWith('H '))) return null;
@@ -291,7 +300,8 @@ export async function canRemoveExpandedWorktree(
   own: string,
   head: string
 ) {
-  const history = await readExpandedWorktreeHistory(git, directory, own, head);
+  if (!(await hasOnlyWorktreeFiles(directory))) return false;
+  const history = await readExpandedWorktreeHistory(git, own, head);
   return (
     history !== null &&
     !(

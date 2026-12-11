@@ -13,6 +13,7 @@ import {
   canRemoveExpandedWorktree,
   fetchVerificationTips,
   headMatchesLandedSquash,
+  hasOnlyWorktreeFiles,
   readExpandedWorktreeHistory,
   readGeneratedPaths,
   readWorkerBranchHistory,
@@ -473,10 +474,12 @@ async function readExclusiveCleanup(
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
   const head = (await git.revparse(['HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
-  const readHistory = () => readExpandedWorktreeHistory(git, canonical, own, head, true, desktop);
-  const history = await readHistory();
-  if (!history || !(await readGeneratedPaths(git, canonical, status, true)))
+  const readHistory = () => readExpandedWorktreeHistory(git, own, head, true, desktop);
+  const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
+  if (!(await readGeneratedPaths(git, canonical, status, true)) || !(await hasOnlyFiles()))
     return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
+  const history = await readHistory();
+  if (!history) return { reason: kept(directory, WORKTREE_UNSAVED[0]) };
   const branchRef = `refs/heads/session/${basename(canonical)}`;
   const branch = desktop
     ? undefined
@@ -517,6 +520,7 @@ async function readExclusiveCleanup(
         const protectedReason = await protection(directory, project);
         if (typeof protectedReason === 'string') return kept(directory, protectedReason);
         if (
+          !(await hasOnlyFiles()) ||
           (await git.revparse(['HEAD'])).trim() !== head ||
           !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
         )

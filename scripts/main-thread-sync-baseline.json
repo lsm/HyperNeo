@@ -170,7 +170,7 @@
     "io": 2
   },
   "packages/daemon/src/lib/drivers/worktree-cleanup-facts.ts": {
-    "io": 20
+    "io": 17
   },
   "packages/daemon/src/lib/event-loop-stall-marker.ts": {
     "io": 2
