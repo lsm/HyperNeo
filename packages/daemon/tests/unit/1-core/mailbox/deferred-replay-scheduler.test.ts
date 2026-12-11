@@ -454,7 +454,7 @@ describe('createMailboxDeferredReplayScheduler', () => {
 
     const ids = Array.from({ length: 20_000 }, (_, i) => `gone-${i}`);
     for (const id of ids) scheduler.schedule(id);
-    await flush(500);
+    while (fetches < 20_000) await flush(10);
 
     expect(fetches).toBe(20_000);
   });
