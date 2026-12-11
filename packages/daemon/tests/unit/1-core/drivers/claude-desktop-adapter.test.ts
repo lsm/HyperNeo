@@ -171,6 +171,7 @@ describe('claude-desktop adapter against the app session records', () => {
         owner: 'cli',
         pid: 1,
         waitingFor: 'permission prompt',
+        prompt: {},
       },
     ],
     exitCode = 0,
@@ -1102,7 +1103,7 @@ describe('claude-desktop adapter against the app session records', () => {
         pid: 1,
         owner: 'desktop',
         status: pending ? 'waiting' : 'idle',
-        ...(pending ? { waitingFor: 'permission prompt' } : {}),
+        ...(pending ? { waitingFor: 'permission prompt', prompt: {} } : {}),
       },
     ]);
     const ref = { adapter: 'claude-desktop', id: 'local_a1' };

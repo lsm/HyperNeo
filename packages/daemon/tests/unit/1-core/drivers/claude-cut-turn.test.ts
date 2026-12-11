@@ -148,8 +148,7 @@ describe('a Claude Desktop turn cut off by a daemon restart', () => {
     ).toBeUndefined();
   });
 
-  test('stays unknown while the running sessions cannot be listed', async () => {
-    expect(await cutAt([prompt, toolCall()], new Error('timed out'))).toBeNull();
-    expect(await cutAt([prompt, ended], new Error('timed out'))).toBeUndefined();
+  test('is not reported while the running sessions cannot be listed', async () => {
+    await expect(cutAt([prompt, toolCall()], new Error('timed out'))).rejects.toThrow('timed out');
   });
 });

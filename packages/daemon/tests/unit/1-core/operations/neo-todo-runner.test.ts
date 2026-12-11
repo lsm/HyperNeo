@@ -11,6 +11,11 @@ import { withCodingWorkerStartBrief } from '../../../../src/lib/neo/packs/coding
 import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 import { createDelegationPack } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { createPackPreferenceOperations } from '../../../../src/lib/neo/preference-operations.ts';
+import {
+  describeClaudeSession,
+  readLiveClaudeSessions,
+  requireClaudeLiveStatus,
+} from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
 import { NEO_PACK_CODING_WORKER_RULES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
@@ -21,7 +26,7 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { planNudge } from '../../../../src/lib/neo/nudge.ts';
 import { withCodingWorkerProvenance } from '../../../../src/lib/neo/packs/coding/worker-provenance.ts';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
@@ -3243,6 +3248,101 @@ describe('a todo session waiting on the human', () => {
       await h.runner.refresh(warn);
       expect(h.events.filter(({ kind }) => kind === 'turn.report')).toEqual([event]);
       expect(h.reports.urgent()).toEqual([event.facts.text]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a Claude prompt keeps its one card through unclear reads until it really ends', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      const since = Date.now();
+      const record = {
+        sessionId: 'local_w',
+        cliSessionId: 'cli-w',
+        title: 'Worker',
+        isArchived: false,
+        lastActivityAt: 2_000,
+      };
+      const round = async (status: string, registration?: object) => {
+        const spawn = () => ({
+          stdout: new Response(JSON.stringify([{ pid: 41, sessionId: 'cli-w', status }])).body,
+          stderr: null,
+          exited: Promise.resolve(0),
+          exitCode: 0,
+          kill: () => {},
+        });
+        const dir = mkdtempSync(join(tmpdir(), 'claude-card-'));
+        if (registration)
+          writeFileSync(
+            join(dir, '41.json'),
+            JSON.stringify({
+              pid: 41,
+              sessionId: 'cli-w',
+              procStart: 1,
+              entrypoint: 'claude-desktop',
+              version: '2.1.345',
+              ...registration,
+            })
+          );
+        const live = await readLiveClaudeSessions(spawn, dir);
+        rmSync(dir, { recursive: true });
+        const gate = requireClaudeLiveStatus(record, { value: live });
+        h.setStatus(
+          'reason' in gate
+            ? gate.reason
+            : describeClaudeSession(record, live, null, { machine: 'm' })
+        );
+        await h.runner.refresh(warn);
+      };
+      const open = { status: 'waiting', statusUpdatedAt: since };
+      const asked = () => h.events.filter(({ kind }) => kind === 'turn.report');
+
+      await round('waiting', open);
+      expect(asked()).toHaveLength(1);
+      expect(asked()[0].facts.wakeKey).toBe(`claude-wait:${since}:${since}`);
+
+      const card = h.store.askQuestion(
+        crypto.randomUUID(),
+        todo.askId,
+        {
+          text: 'Claude Code is waiting for you in the app.',
+          kind: 'reply',
+          options: null,
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          todoId: todo.id,
+          sourceSession: {
+            ...ref,
+            name: 'Worker',
+            label: 'Worker',
+            provider: 'Claude',
+            link: null,
+          },
+        },
+        since
+      );
+      expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+      h.sessions.recordNudge(todo.id, {
+        ...h.sessions.readNudge(todo.id)!,
+        workerQuestion: undefined,
+        turnQuestionCard: { questionId: `claude-wait:${since}`, cardId: card.id },
+      });
+      const state = () => h.store.getQuestion(card.id)?.state;
+
+      await round('waiting', { status: 'busy', statusUpdatedAt: since + 1 });
+      expect(state()).toBe('open');
+      await round('waiting');
+      expect(state()).toBe('open');
+      await round('waiting', open);
+      expect(state()).toBe('open');
+      expect(asked()).toHaveLength(1);
+
+      await round('busy', { status: 'busy', statusUpdatedAt: since + 2 });
+      expect(state()).toBe('retired');
     } finally {
       h.db.close();
     }

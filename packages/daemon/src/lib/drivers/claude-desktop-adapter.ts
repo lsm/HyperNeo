@@ -89,7 +89,11 @@ import {
   readTailLines,
   transcriptHumanInputSince,
 } from './transcript-tail.ts';
-import { claudeTurnQuestion } from './claude-turn-question.ts';
+import {
+  claudeNativePrompt,
+  claudePromptUnconfirmed,
+  claudeTurnQuestion,
+} from './claude-turn-question.ts';
 import { claudeInboxText, type ClaudeInboxSubmission } from './claude-inbox.ts';
 import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
 import { usageLimitReset, type DriverLimitRecorder, type DriverLimitText } from './driver-limit.ts';
@@ -97,6 +101,7 @@ import {
   readClaudeSessionOwner,
   readDesktopSpares,
   requireClaudePeerOwner,
+  type ClaudeRegisteredPrompt,
   type ClaudeSessionIdentity,
   type ClaudeSessionOwner,
 } from './claude-session-owner.ts';
@@ -144,6 +149,7 @@ export interface ClaudeLiveSession {
   status: string;
   name?: string;
   waitingFor?: string;
+  prompt?: ClaudeRegisteredPrompt;
 }
 
 export interface ClaudeDesktopAdapterDeps {
@@ -827,6 +833,19 @@ export async function readClaudeTranscript(
   }
 }
 
+export function requireClaudeLiveStatus(
+  record: ClaudeDesktopRecord,
+  probe: Gate<readonly ClaudeLiveSession[]>
+): Gate<readonly ClaudeLiveSession[]> {
+  if ('reason' in probe) return record.isArchived ? { value: [] } : probe;
+  const unconfirmed =
+    !record.isArchived &&
+    claudePromptUnconfirmed(
+      probe.value.findLast((session) => session.sessionId === record.cliSessionId)
+    );
+  return unconfirmed ? { reason: unconfirmed } : probe;
+}
+
 export function describeClaudeSession(
   record: ClaudeDesktopRecord,
   liveSessions: readonly ClaudeLiveSession[],
@@ -834,13 +853,15 @@ export function describeClaudeSession(
   deps: Pick<ClaudeDesktopAdapterDeps, 'machine'>
 ): Result<WorkDetail> {
   const live = new Map(liveSessions.map((session) => [session.sessionId, session.status]));
-  const waitingFor = liveSessions.find(
-    (session) => session.sessionId === record.cliSessionId && session.status === 'waiting'
-  )?.waitingFor;
+  const session = liveSessions.findLast((row) => row.sessionId === record.cliSessionId);
+  const waitingFor = session?.status === 'waiting' ? session.waitingFor : undefined;
+  const summary = toClaudeWork(record, live, deps.machine);
+  const prompt = summary.status === 'needs_you' && session ? claudeNativePrompt(session) : null;
   const work = {
-    ...toClaudeWork(record, live, deps.machine),
+    ...summary,
     ...workExecutionLocation(record.cwd, deps.machine),
     ...(waitingFor ? { waitingFor } : {}),
+    ...(prompt ? { turnQuestion: prompt } : {}),
   };
   if (!transcript) return { ok: true, value: { ...work, ...claudeSessionLinks(record) } };
   const question = work.status === 'done' && transcript.question;
@@ -912,13 +933,12 @@ export async function recordTranscriptLimit(
 export function withClaudeTurnCut(
   outcome: Result<WorkDetail>,
   transcript: ClaudeTranscriptState | null,
-  probe: Gate<readonly ClaudeLiveSession[]>,
   daemonStartedAt = performance.timeOrigin
 ): Result<WorkDetail> {
   const { startedAt = 0, unfinishedAt: at } = transcript?.turn ?? {};
   if (!outcome.ok || outcome.value.status !== 'done' || !at || startedAt >= daemonStartedAt)
     return outcome;
-  return { ok: true, value: { ...outcome.value, turnCutAt: 'value' in probe ? at : null } };
+  return { ok: true, value: { ...outcome.value, turnCutAt: at } };
 }
 
 const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as PipelineAPI)
@@ -927,17 +947,14 @@ const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as P
   .pipe(requireClaudeRecord, ['ref', 'records'], 'result:outcome')
   .pipe((record: ClaudeDesktopRecord) => record, 'outcome', 'record')
   .pipe(probeLiveClaudeSessions, 'deps', 'probe')
-  .pipe(
-    (probe: Gate<readonly ClaudeLiveSession[]>) => ('value' in probe ? probe.value : []),
-    'probe',
-    'liveSessions'
-  )
+  .pipe(requireClaudeLiveStatus, ['record', 'probe'], 'result:outcome')
+  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
   .pipe(readClaudeTranscript, ['record', 'deps', 'since'], 'transcript')
   .pipe(recordTranscriptLimit, ['transcript', 'deps'], 'limitRecorded')
   .pipe(readClaudeInputEvidence, ['record', 'deps', 'receipt'], 'evidence')
   .pipe(describeClaudeSession, ['record', 'liveSessions', 'transcript', 'deps'], 'outcome')
   .pipe(withClaudeInputEvidence, ['outcome', 'evidence'], 'outcome')
-  .pipe(withClaudeTurnCut, ['outcome', 'transcript', 'probe'], 'outcome')
+  .pipe(withClaudeTurnCut, ['outcome', 'transcript'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   deps: ClaudeDesktopAdapterDeps,

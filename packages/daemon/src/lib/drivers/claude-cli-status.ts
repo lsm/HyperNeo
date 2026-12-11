@@ -9,6 +9,7 @@ import {
 } from './claude-desktop-adapter.ts';
 import { withClaudeIdentity } from './claude-runtime-identity.ts';
 import { requireClaudeCliOwner } from './claude-session-owner.ts';
+import { claudeNativePrompt, claudePromptUnconfirmed } from './claude-turn-question.ts';
 import type { Rejected, Result, WorkDelivery, WorkDetail, WorkRef, WorkStatus } from './types.ts';
 import { reject } from './work-operations.ts';
 import { withExchange } from './work-messages.ts';
@@ -39,6 +40,10 @@ export function requireClaudeCliStatus(
   ref: WorkRef,
   live: readonly ClaudeLiveSession[]
 ): { value: LiveWork } | { reason: Rejected } {
+  const unconfirmed = claudePromptUnconfirmed(
+    live.find((candidate) => candidate.sessionId === ref.id)
+  );
+  if (unconfirmed) return { reason: unconfirmed };
   const owner = requireClaudeCliOwner(ref.id, live);
   if ('reason' in owner) return owner;
   const session = live.find((candidate) => candidate.sessionId === ref.id)!;
@@ -70,9 +75,10 @@ function describeCliWork(
   deps: ClaudeCliStatusDeps
 ): Result<WorkDetail> {
   const { transcript, evidence, folder } = source;
-  const question = live.status === 'done' ? transcript?.question : undefined;
-  const waitingFor = question
-    ? question.text.slice(0, 200)
+  const asked = live.status === 'done' ? transcript?.question : undefined;
+  const question = asked ?? claudeNativePrompt(live.session);
+  const waitingFor = asked
+    ? asked.text.slice(0, 200)
     : live.status === 'needs_you'
       ? live.session.waitingFor
       : undefined;

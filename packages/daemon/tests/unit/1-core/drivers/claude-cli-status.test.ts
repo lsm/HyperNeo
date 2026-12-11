@@ -21,7 +21,7 @@ describe('requireClaudeCliStatus', () => {
     ['done', 'done'],
     ['completed', 'done'],
   ])('maps the known native status %s to %s', (status, expected) => {
-    expect(requireClaudeCliStatus(ref, [{ ...live, status }])).toMatchObject({
+    expect(requireClaudeCliStatus(ref, [{ ...live, status, prompt: {} }])).toMatchObject({
       value: { status: expected },
     });
   });

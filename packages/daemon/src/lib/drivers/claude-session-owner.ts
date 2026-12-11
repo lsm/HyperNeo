@@ -12,6 +12,10 @@ export interface ClaudeSessionIdentity {
   pid?: number;
 }
 
+export interface ClaudeRegisteredPrompt {
+  since?: number;
+}
+
 const RegistrationSchema = z.object({
   pid: z.number().int().positive(),
   sessionId: z.string().min(1),
@@ -19,16 +23,26 @@ const RegistrationSchema = z.object({
   entrypoint: z.string(),
   version: z.string(),
   spare: z.boolean().optional(),
+  status: z.string().optional().catch(undefined),
+  waitingFor: z
+    .string()
+    .transform((text) => text.slice(0, 200) || undefined)
+    .optional()
+    .catch(undefined),
+  statusUpdatedAt: z.number().positive().optional().catch(undefined),
 });
+
+function matchedRegistration(live: ClaudeSessionIdentity, registration: unknown) {
+  const { data } = RegistrationSchema.safeParse(registration);
+  return data && live.pid === data.pid && live.sessionId === data.sessionId ? data : null;
+}
 
 export function claudeSessionOwner(
   live: ClaudeSessionIdentity,
   registration: unknown
 ): ClaudeSessionOwner {
-  const parsed = RegistrationSchema.safeParse(registration);
-  if (!parsed.success) return 'unknown';
-  const record = parsed.data;
-  if (live.pid !== record.pid || live.sessionId !== record.sessionId) return 'unknown';
+  const record = matchedRegistration(live, registration);
+  if (!record) return 'unknown';
   if (record.entrypoint === 'claude-desktop') return 'desktop';
   return ['cli', 'sdk-cli', 'sdk-ts'].includes(record.entrypoint) ? 'cli' : 'unknown';
 }
@@ -36,15 +50,30 @@ export function claudeSessionOwner(
 export async function readClaudeSessionOwner(
   live: ClaudeSessionIdentity,
   sessionsDir: string
-): Promise<{ owner: ClaudeSessionOwner; spare?: true }> {
+): Promise<{
+  owner: ClaudeSessionOwner;
+  spare?: true;
+  prompt?: ClaudeRegisteredPrompt;
+  waitingFor?: string;
+}> {
   if (!live.pid || !Number.isSafeInteger(live.pid) || live.pid <= 0) return { owner: 'unknown' };
   try {
     const registration: unknown = JSON.parse(
       await readFile(join(sessionsDir, `${live.pid}.json`), 'utf8')
     );
     const owner = claudeSessionOwner(live, registration);
-    const spare = owner === 'desktop' && RegistrationSchema.parse(registration).spare === true;
-    return { owner, ...(spare ? { spare } : {}) };
+    const record = matchedRegistration(live, registration);
+    const spare = owner === 'desktop' && record?.spare === true;
+    return {
+      owner,
+      ...(spare ? { spare } : {}),
+      ...(record?.status === 'waiting'
+        ? {
+            prompt: { since: record.statusUpdatedAt },
+            ...(record.waitingFor ? { waitingFor: record.waitingFor } : {}),
+          }
+        : {}),
+    };
   } catch {
     return { owner: 'unknown' };
   }
