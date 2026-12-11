@@ -18,7 +18,6 @@ import {
   type ClaudeDesktopAdapterDeps,
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import { claudeInboxFrame } from '../../../../src/lib/drivers/claude-inbox';
-import { readClaudeReceiverMode } from '../../../../src/lib/drivers/claude-receiver-mode';
 
 const context = { from: 'session:synthetic-origin', caller: { source: 'rpc' as const } };
 let dir: string;
@@ -50,18 +49,18 @@ function fixture(registered = false, overrides: Partial<ClaudeDesktopAdapterDeps
   let live: ClaudeLiveSession[] = [
     { sessionId: id, owner: registered ? 'desktop' : 'cli', pid: 1234, status: 'busy' },
   ];
-  let command = `claude --resume ${id} --permission-mode auto`,
-    receiverClass = 'prompting';
+  let receiverClass = 'prompting';
   const frames: string[] = [],
     held: string[] = [],
     spawns: string[][] = [];
-  const listProcesses = async () => [{ pid: 1234, ppid: 1, elapsedSeconds: 2, command }];
-  const recordInput = (text: string) =>
+  const recordInput = (text: string, permissionMode?: string) =>
     appendFileSync(
       transcript,
       JSON.stringify({
         type: 'user',
-        uuid: inputId,
+        sessionId: id,
+        ...(permissionMode ? { permissionMode } : {}),
+        uuid: permissionMode ? crypto.randomUUID() : inputId,
         timestamp: new Date().toISOString(),
         message: { role: 'user', content: text },
       }) + '\n'
@@ -92,7 +91,6 @@ function fixture(registered = false, overrides: Partial<ClaudeDesktopAdapterDeps
     homeDir: dir,
     helperDir: join(dir, 'claude-desktop-helper'),
     liveSessions: async () => live,
-    listProcesses,
     sendInbox,
     folderExists: () => true,
     makeFolder: () => {},
@@ -134,12 +132,9 @@ function fixture(registered = false, overrides: Partial<ClaudeDesktopAdapterDeps
     live: (value: ClaudeLiveSession[]) => {
       live = value;
     },
-    mode: (value: string, receiver = value === 'bypassPermissions' ? 'bypass' : 'prompting') => {
-      command = `claude --resume ${id} --permission-mode ${value}`;
-      receiverClass = receiver;
-    },
-    emptyCommand: () => {
-      command = 'claude';
+    mode: (value: string) => {
+      recordInput('Earlier turn', value);
+      receiverClass = value === 'bypassPermissions' ? 'bypass' : 'prompting';
     },
   };
 }
@@ -156,6 +151,16 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
       expect(f.spawns).toEqual([]);
     }
   );
+
+  test('a background worker whose process line names no mode receives in the mode it runs in', async () => {
+    const f = fixture();
+    f.mode('auto');
+    expect(await f.code.send!(f.ref, 'Background delivery marker', context)).toMatchObject({
+      ok: true,
+    });
+    expect(f.held).toEqual([]);
+    expect(readFileSync(f.transcript, 'utf8')).toContain('Background delivery marker');
+  });
 
   test('registered live Desktop UUID uses the existing confirmed Desktop path', async () => {
     const f = fixture(true);
@@ -275,6 +280,7 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
   test('registered Desktop record with a CLI owner still matches the receiver class', async () => {
     const f = fixture(true);
     f.live([{ sessionId: f.id, owner: 'cli', pid: 1234, status: 'busy' }]);
+    f.mode('auto');
     expect(
       await f.desktop.send!(
         { adapter: 'claude-desktop', id: `local_${f.id}` },
@@ -291,7 +297,6 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
     async (registered) => {
       const f = fixture(registered);
       if (registered) f.live([{ sessionId: f.id, owner: 'cli', pid: 1234, status: 'busy' }]);
-      f.emptyCommand();
       expect(await f.code.send!(f.ref, 'Never guess mode', context)).toMatchObject({
         ok: false,
         reason: 'unsupported',
@@ -321,24 +326,6 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
       });
       expect(f.frames).toEqual([]);
       expect(f.spawns).toEqual([]);
-    }
-  );
-});
-
-describe('readClaudeReceiverMode', () => {
-  test.each(['cli', 'desktop'] as const)(
-    'reads the verified %s receiver process',
-    async (owner) => {
-      const live = [{ sessionId: 'target', pid: 42, owner, status: 'busy' }];
-      expect(
-        await readClaudeReceiverMode(
-          'target',
-          async () => live,
-          async () => [
-            { pid: 42, ppid: 1, elapsedSeconds: 1, command: 'claude --permission-mode=auto' },
-          ]
-        )
-      ).toBe('auto');
     }
   );
 });

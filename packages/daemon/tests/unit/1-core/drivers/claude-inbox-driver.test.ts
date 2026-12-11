@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClaudeCodeAdapter } from '../../../../src/lib/drivers/claude-code-adapter';
@@ -135,17 +135,20 @@ describe('Claude inbox driver runtime', () => {
   test.each(['send', 'steer'] as const)(
     'standalone CLI %s uses the owned reply transport without a fallback',
     async (verb) => {
+      await mkdir(join(dir, 'projects', 'folder'), { recursive: true });
+      await writeFile(
+        join(dir, 'projects', 'folder', `${sessionId}.jsonl`),
+        JSON.stringify({ type: 'user', sessionId, permissionMode: 'auto' }) + '\n'
+      );
       const adapter = createClaudeCodeAdapter({
         machine: 'laptop',
         searchChats: async () => [],
         desktopSessions: async () => new Set(),
         sendInbox: driver.send,
         liveSessions: deps.liveSessions,
-        listProcesses: async () => [
-          { pid: 456, ppid: 1, elapsedSeconds: 1, command: 'claude --permission-mode auto' },
-        ],
+        projectsDir: join(dir, 'projects'),
       });
-      expect(adapter.capabilities).toEqual(['find', 'status', 'send', 'steer']);
+      expect(adapter.capabilities).toEqual(['find', 'status', 'turns', 'send', 'steer']);
       expect(adapter.queue).toBeUndefined();
       expect(adapter.withdraw).toBeUndefined();
       expect(adapter.stop).toBeUndefined();

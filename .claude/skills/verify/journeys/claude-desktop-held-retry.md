@@ -15,11 +15,11 @@ Allow about one minute for the production transcript confirmation windows.
 
 Observe `observed.json` and `native-events.jsonl`:
 
-- Desktop metadata stays auto while the verified receiver PID's synthetic launch
-  command says bypassPermissions. The initial prompting-side frame is held and
+- Desktop metadata and the receiver's launch command stay auto while its latest
+  transcript turn says bypassPermissions. The initial prompting-side frame is held and
   emits a real protocol held receipt plus a synthetic transcript notice.
 - With no accepted input in the bounded confirmation window, the daemon reads
-  the live receiver mode and launches exactly one bypass-side relay. Its receipt
+  the receiver mode from its transcript and launches exactly one bypass-side relay. Its receipt
   identifies the single accepted marker; a held transport fact is not delivery.
 - The remote-origin case invokes the same RPC the receiver sees from a forwarded
   send. The sender has no reverse attachment. Both the Desktop record and the
@@ -31,7 +31,7 @@ Observe `observed.json` and `native-events.jsonl`:
 - The metadata remains byte-identical. All resources close in finally; retain
   the evidence outside the run directory before removing the run.
 
-This proves the daemon's RPC/transport and retry decisions with synthetic live
-process args, not the installed Desktop's GUI or live governor behavior. The
+This proves the daemon's RPC/transport and retry decisions with a synthetic
+transcript, not the installed Desktop's GUI or live governor behavior. The
 existing [delivery journey](claude-desktop-b1.md) covers unchanged direct routes,
 metadata fallback when launch args are unavailable, and stopped-session sends.

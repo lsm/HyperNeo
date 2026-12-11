@@ -131,15 +131,6 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       projectsDir: join(dir, 'projects'),
       machine: 'laptop',
       liveSessions: async () => live,
-      listProcesses: async () =>
-        live
-          .filter((session) => session.owner === 'cli')
-          .map((session) => ({
-            pid: session.pid!,
-            ppid: 1,
-            elapsedSeconds: 1,
-            command: 'claude --permission-mode auto',
-          })),
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: '/Users/test',
@@ -250,6 +241,11 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   test('a CLI owner accepts direct inbox input without requiring Desktop ownership', async () => {
     write(record('t1'));
     live = [{ sessionId: 'cli-t1', status: 'idle', pid: 1, owner: 'cli' }];
+    mkdirSync(join(dir, 'projects/-Users-test'), { recursive: true });
+    writeFileSync(
+      join(dir, 'projects/-Users-test/cli-t1.jsonl'),
+      JSON.stringify({ type: 'user', sessionId: 'cli-t1', permissionMode: 'auto' }) + '\n'
+    );
     const context = {
       from: 'session:neo',
       caller: { source: 'internal' as const, role: 'neo' as const },

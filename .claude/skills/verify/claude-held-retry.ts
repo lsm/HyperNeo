@@ -32,20 +32,18 @@ writeFileSync(join(evidence, 'live-mode'), 'bypassPermissions');
 const transcript = join(projects, `${id}.jsonl`);
 writeFileSync(
   transcript,
-  remote
-    ? [
-        JSON.stringify({ type: 'user', sessionId: id, permissionMode: 'bypassPermissions', message: { role: 'user', content: 'Latest interactive turn' } }),
-        JSON.stringify({ type: 'user', sessionId: id, permissionMode: 'auto', isSidechain: true, message: { role: 'user', content: 'Side conversation' } }),
-        '',
-      ].join('\n')
-    : ''
+  [
+    JSON.stringify({ type: 'user', sessionId: id, permissionMode: 'bypassPermissions', message: { role: 'user', content: 'Latest interactive turn' } }),
+    ...(remote ? [JSON.stringify({ type: 'user', sessionId: id, permissionMode: 'auto', isSidechain: true, message: { role: 'user', content: 'Side conversation' } })] : []),
+    '',
+  ].join('\n')
 );
 const socketPath = join(registrations, `${pid}.sock`);
 writeFileSync(join(registrations, `${pid}.json`), JSON.stringify({ sessionId: id, pid, procStart: 1, entrypoint: 'claude-desktop', version: '2.1.302', peerProtocol: 1, peerFeatures: ['notify_idle'], messagingSocketPath: socketPath }));
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
 writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
-writeFileSync(join(run, 'bin/ps'), `#!/bin/sh\nprintf '%s\\n' '${pid} 1 ${pid} 00:20 claude --resume ${id} --permission-mode=${remote ? 'auto' : 'bypassPermissions'}'\n`, { mode: 0o700 });
+writeFileSync(join(run, 'bin/ps'), `#!/bin/sh\nprintf '%s\\n' '${pid} 1 ${pid} 00:20 claude --resume ${id} --permission-mode=auto'\n`, { mode: 0o700 });
 const observed: unknown[] = [];
 const frames: unknown[] = [];
 const peer = createServer(socket => {
@@ -101,7 +99,7 @@ try {
   assert.equal(readFileSync(recordPath, 'utf8'), original, 'Never rewrite Desktop metadata');
   const counts = { directAttempts: frames.length, relays: 2, received: 1 };
   observed.push({ result: 'pass', remote, liveMode: 'bypassPermissions', storedMode: 'auto', ...counts });
-  console.log(`PASS: ${remote ? 'transcript mode after remote inbox refusal' : 'launch mode after direct hold'}, ${JSON.stringify(counts)}`);
+  console.log(`PASS: ${remote ? 'transcript mode after remote inbox refusal' : 'transcript mode after direct hold'}, ${JSON.stringify(counts)}`);
 } finally {
   ws?.close();
   await app?.cleanup();

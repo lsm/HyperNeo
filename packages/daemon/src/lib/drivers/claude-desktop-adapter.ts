@@ -13,12 +13,8 @@ import {
   prepareClaudeWorkEnvironment,
   readClaudeWorkerSandbox,
 } from './claude-native-writes.ts';
-import { collectDescendantPids, listProcesses, type ProcessLister } from '../process-watchdog.ts';
-import {
-  readClaudeReceiverMode,
-  readClaudeSenderMode,
-  claudeReceiverClass,
-} from './claude-receiver-mode.ts';
+import { collectDescendantPids, listProcesses } from '../process-watchdog.ts';
+import { readClaudeSenderMode, claudeReceiverClass } from './claude-receiver-mode.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
 import type { createClaudeDesktopModsDriver } from './claude-desktop-mods-driver.ts';
@@ -166,7 +162,6 @@ export interface ClaudeDesktopAdapterDeps {
   startSession?: (
     cliSessionId: string
   ) => Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }>;
-  listProcesses?: ProcessLister;
   spawn: SpawnFn;
   folderExists: (folder: string) => boolean;
   makeFolder: (folder: string) => void;
@@ -1398,7 +1393,7 @@ async function readCurrentDesktopReceiver(
   );
 }
 
-async function readClaudeTranscriptMode(path: string | null, sessionId: string) {
+export async function readClaudeTranscriptMode(path: string | null, sessionId: string) {
   if (!path) return null;
   const tail = await readTailLines(path, TRANSCRIPT_TAIL_BYTES).catch(() => null);
   const turn = tail?.lines
@@ -1437,10 +1432,8 @@ async function sendOwnedClaudeMessage(
     ? 'value' in desktopMode
       ? desktopMode.value
       : desktopMode.reason
-    : await readClaudeSenderMode(
-        record.cliSessionId,
-        liveSessions,
-        deps.listProcesses ?? listProcesses
+    : await readClaudeSenderMode(record.cliSessionId, liveSessions, () =>
+        readClaudeTranscriptMode(path, record.cliSessionId)
       );
   if (typeof fromMode !== 'string') return fromMode;
   const direct =
@@ -1473,14 +1466,7 @@ async function sendOwnedClaudeMessage(
       `${record.title}: receiver mode unknown; current Desktop metadata is unavailable, so no relay was sent.`
     );
   const receiverMode =
-    (desktop
-      ? ((await readClaudeTranscriptMode(path, record.cliSessionId)) ??
-        (await readClaudeReceiverMode(
-          record.cliSessionId,
-          deps.liveSessions,
-          deps.listProcesses ?? listProcesses
-        )))
-      : null) ??
+    (desktop ? await readClaudeTranscriptMode(path, record.cliSessionId) : null) ??
     current.permissionMode ??
     'default';
   const relayRecord = desktop

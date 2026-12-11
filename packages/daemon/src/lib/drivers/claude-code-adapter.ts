@@ -1,4 +1,3 @@
-import { listProcesses, type ProcessLister } from '../process-watchdog.ts';
 import { readClaudeSenderMode } from './claude-receiver-mode.ts';
 import { requireClaudeCliOwner } from './claude-session-owner.ts';
 import { reject } from './work-operations.ts';
@@ -9,7 +8,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { basename } from 'node:path';
 import type { SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
-import { locateClaudeTranscript } from './claude-desktop-adapter.ts';
+import { locateClaudeTranscript, readClaudeTranscriptMode } from './claude-desktop-adapter.ts';
 import { claudeTranscriptCwd, isTempCwd } from './claude-feed.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
 import { claudeBackgroundVerbs } from './claude-code-background.ts';
@@ -49,7 +48,6 @@ export interface ClaudeCodeAdapterDeps {
   desktopRecords?: () => Promise<readonly ClaudeDesktopRecord[]>;
   desktopSend?: WorkAdapter['send'];
   desktopStatus?: WorkAdapter['status'];
-  listProcesses?: ProcessLister;
   liveSessions?: () => Promise<readonly ClaudeLiveSession[]>;
   liveSessionsListed?: () => Promise<readonly ClaudeLiveSession[]>;
   machine: string;
@@ -363,7 +361,14 @@ const sendClaudeCliMessage = (superpipe({})('send-claude-cli-message') as Pipeli
   )
   .pipe(
     (ref: WorkRef, live: readonly ClaudeLiveSession[], deps: ClaudeCodeAdapterDeps) =>
-      readClaudeSenderMode(ref.id, live, deps.listProcesses ?? listProcesses),
+      readClaudeSenderMode(ref.id, live, async () =>
+        deps.projectsDir
+          ? readClaudeTranscriptMode(
+              await locateClaudeTranscript(deps.projectsDir, { cliSessionId: ref.id }),
+              ref.id
+            )
+          : null
+      ),
     ['ref', 'live', 'deps'],
     'mode'
   )
