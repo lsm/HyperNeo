@@ -28,7 +28,11 @@ export function planCodingReminder(
   const got = reminders.flatMap((item) => (item.state === 'got' ? [item.at] : []));
   const identityText = String(reminders.length);
   if (!got.length) return { send: 'reminder', identityText };
-  const at = Math.max(...got) + gaps[Math.min(got.length, gaps.length) - 1];
+  const card = got.length >= gaps.length;
+  const at = Math.max(
+    Math.max(...got) + gaps[Math.min(got.length, gaps.length) - 1],
+    card ? Math.min(...got) + gaps.reduce((sum, gap) => sum + gap, 0) : 0
+  );
   if (at > now) return { send: null, at };
-  return got.length < gaps.length ? { send: 'reminder', identityText } : { send: 'card' };
+  return card ? { send: 'card' } : { send: 'reminder', identityText };
 }
