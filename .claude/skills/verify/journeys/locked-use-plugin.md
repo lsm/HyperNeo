@@ -255,7 +255,7 @@ they never reach the guardian. The diagnostics contain no UI values or input.
 ## Planned Desktop replacement fixture
 
 On a macOS build host, run `bash packages/desktop/tests/check-planned-restart.sh`.
-Its disposable app records the first process finishing before the second starts.
+Its disposable app takes 31 seconds to quit and records the first process finishing before the second starts.
 Build the driver host as in [Locked Use turn stop](locked-use-turn-stop.md), then
 run `worker-drivers.py <fixture> -k test_sigterm` and
 `worker-drivers.py <fixture> -k test_forced_exit`. Confirm a clean SIGTERM logs

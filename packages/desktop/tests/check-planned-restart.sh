@@ -39,7 +39,7 @@ static void record(const char *event) {
 @implementation Fixture
 - (void)applicationDidFinishLaunching:(NSNotification *)note { record("started"); }
 - (void)applicationWillTerminate:(NSNotification *)note {
-    usleep(400000);
+    sleep(31);
     record("finished");
 }
 @end

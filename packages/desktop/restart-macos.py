@@ -27,7 +27,7 @@ function run([pid, path]) {
 }"""
     subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', '-', str(args.pid), str(bundle)],
                    input=quit_app, text=True, check=True)
-    if not queue.control(None, 1, 30):
-        raise SystemExit('Desktop did not exit before the restart deadline')
+    if not queue.control(None, 1):
+        raise SystemExit('Desktop exit was not confirmed')
 
 subprocess.run(['/usr/bin/open', '-a', str(bundle)], check=True)
