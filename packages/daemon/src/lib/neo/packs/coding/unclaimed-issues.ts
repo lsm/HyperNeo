@@ -5,7 +5,7 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import type { CodingAttend } from './attention.ts';
 import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
 import { type CodingReminderState, planCodingReminder } from './pr-reminder.ts';
-import { codingReminderStates, codingRetireReminders } from './pr-reminder-worker.ts';
+import { codingReminderStates } from './pr-reminder-worker.ts';
 import { Logger } from '../../../logger.ts';
 import { codingCanonicalRepo } from './watched-repos.ts';
 import {
@@ -188,17 +188,19 @@ async function refreshCodingIssueWatch(
 ): Promise<CodingIssueWatch> {
   const gateway = gatewayFor(deps.db);
   const watch = (await gateway.call(codingIssueWatchReads, 'get', repo)) ?? {
+    repo,
     startedAt: now,
     readAt: null,
     episodes: {},
   };
-  if (watch.readAt !== null && now - watch.readAt < CODING_ISSUE_READ_MS) return watch;
+  const renamed = watch.repo !== repo.toLowerCase();
+  if (!renamed && watch.readAt !== null && now - watch.readAt < CODING_ISSUE_READ_MS) return watch;
   const read = await readCodingNewIssues(repo, watch.startedAt, deps.run);
   if (!read.ok)
     log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, read.error);
   const next = read.ok
     ? {
-        ...watch,
+        startedAt: watch.startedAt,
         readAt: now,
         episodes: planCodingUnclaimedIssues({
           repo,
@@ -209,14 +211,11 @@ async function refreshCodingIssueWatch(
           now,
         }).episodes,
       }
-    : watch;
-  await gateway.call(codingIssueWatchWrites, 'save', repo, next);
-  const gone = Object.entries(watch.episodes).filter(([number]) => !(number in next.episodes));
-  if (gone.length)
-    await gateway.run(codingRetireReminders, {
-      kind: 'coding.issue_unclaimed',
-      subjects: gone.map(([number, since]) => codingIssueSubject(repo, Number(number), since)),
-    });
+    : { startedAt: watch.startedAt, readAt: watch.readAt, episodes: watch.episodes };
+  const retired = Object.entries(watch.episodes)
+    .filter(([number]) => renamed || !(number in next.episodes))
+    .map(([number, since]) => codingIssueSubject(watch.repo, Number(number), since));
+  await gateway.call(codingIssueWatchWrites, 'save', repo, next, retired);
   return next;
 }
 

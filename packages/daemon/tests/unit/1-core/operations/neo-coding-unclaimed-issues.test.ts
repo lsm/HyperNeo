@@ -280,6 +280,7 @@ describe('coding issue watch storage', () => {
     await save({ startedAt: START, readAt: null, episodes: {} });
     await save({ startedAt: START, readAt: NOW, episodes: { 7: NOW } });
     expect(await get('ACME/widgets')).toEqual({
+      repo: 'acme/widgets',
       startedAt: START,
       readAt: NOW,
       episodes: { 7: NOW },
