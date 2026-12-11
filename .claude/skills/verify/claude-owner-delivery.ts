@@ -109,8 +109,12 @@ try {
     const beforeSpare = frames.length;
     const transcriptBefore = readFileSync(transcript, 'utf8');
     state.status = 'idle'; saveState(); saveRegistration({ ...registration, spare: true });
+    const userSettings = join(run, 'home', '.claude', 'settings.json');
+    const settingsBefore = existsSync(userSettings) ? readFileSync(userSettings, 'utf8') : '{}';
+    writeFileSync(userSettings, JSON.stringify({ ...JSON.parse(settingsBefore), permissions: { deny: ['mcp__ccd_session_mgmt__send_message'] } }));
     const spare = await send('UNSTARTED_DESKTOP_SESSION');
-    assert(!spare.ok && spare.reason === 'not_delivered' && spare.notSent, JSON.stringify(spare));
+    writeFileSync(userSettings, settingsBefore);
+    assert(!spare.ok && spare.reason === 'not_delivered' && spare.notSent && spare.detail.includes('deny rule'), JSON.stringify(spare));
     assert.equal(frames.length, beforeSpare, 'An unstarted session gets no queued copy');
     assert.equal(readFileSync(transcript, 'utf8'), transcriptBefore);
     saveRegistration({ ...registration, spare: false });

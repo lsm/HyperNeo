@@ -3,8 +3,11 @@ import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { writeAtomic } from './claude-native-writes.ts';
+import type { Rejected } from './types.ts';
+import { reject } from './work-operations.ts';
 
-const SERVER = 'mcp__ccd_session_mgmt';
+export const DESKTOP_SESSION_SERVER = 'ccd_session_mgmt';
+const SERVER = `mcp__${DESKTOP_SESSION_SERVER}`;
 export const HELPER_TOOLS = [
   'archive_session',
   'get_session',
@@ -68,6 +71,26 @@ async function readSettings(path: string): Promise<Settings> {
     throw error;
   });
   return Settings.parse(JSON.parse(text));
+}
+
+export async function requireDesktopSendAllowed(
+  homeDir: string
+): Promise<{ value: true } | { reason: Rejected }> {
+  const user = await readSettings(join(homeDir, '.claude', 'settings.json')).catch(() => null);
+  const tool = `${SERVER}__send_message`;
+  const held = (['deny', 'ask'] as const).find((key) =>
+    user?.permissions?.[key]?.some((rule) => covers(rule, tool))
+  );
+  return user && !held
+    ? { value: true }
+    : {
+        reason: reject(
+          'not_delivered',
+          user
+            ? `Your Claude settings have a ${held} rule for ${tool}, and HyperNeo does not override it.`
+            : `HyperNeo could not read ~/.claude/settings.json to check for a rule on ${tool}.`
+        ),
+      };
 }
 
 const helperSettingsPath = (folder: string) => join(folder, '.claude', 'settings.local.json');

@@ -190,6 +190,9 @@ import mddriversClaudeRcToggleRequest from './drivers/claude-rc-toggle-request.m
   type: 'text',
 };
 import mddriversClaudeRcActivate from './drivers/claude-rc-activate.md' with { type: 'text' };
+import mddriversClaudeDesktopStartSession from './drivers/claude-desktop-start-session.md' with {
+  type: 'text',
+};
 import mddriversClaudeDesktopHelperArchiveRequest from './drivers/claude-desktop-helper-archive-request.md' with {
   type: 'text',
 };
@@ -502,6 +505,7 @@ const registry: Record<string, string> = {
   'drivers/claude-rc-read-request.md': mddriversClaudeRcReadRequest,
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
   'drivers/claude-rc-activate.md': mddriversClaudeRcActivate,
+  'drivers/claude-desktop-start-session.md': mddriversClaudeDesktopStartSession,
   'drivers/claude-desktop-helper-archive-request.md': mddriversClaudeDesktopHelperArchiveRequest,
   'drivers/claude-desktop-helper-unarchive-request.md':
     mddriversClaudeDesktopHelperUnarchiveRequest,
@@ -653,6 +657,7 @@ export const {
   CLAUDE_RC_READ_REQUEST,
   CLAUDE_RC_TOGGLE_REQUEST,
   CLAUDE_RC_ACTIVATE,
+  CLAUDE_DESKTOP_START_SESSION,
   CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   MAILBOX_DELIVERY_FAILED,
