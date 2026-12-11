@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:net';
-import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -68,7 +76,27 @@ type Worker = {
   ref: { adapter: string; id: string };
 };
 const workers: Worker[] = [];
+const statusSince = new Map<string, { status: string; since: number }>();
+const registrationPath = (worker: Worker) => join(registrations, `${worker.pid}.json`);
+const register = (worker: Worker, changes: object | null) => {
+  if (!changes) return rmSync(registrationPath(worker), { force: true });
+  const { status: _, waitingFor: __, statusUpdatedAt: ___, ...base } = JSON.parse(
+    readFileSync(registrationPath(worker), 'utf8')
+  );
+  writeFileSync(registrationPath(worker), JSON.stringify({ ...base, ...changes }));
+};
 const saveState = () => {
+  for (const item of workers) {
+    if (!existsSync(registrationPath(item))) continue;
+    const prior = statusSince.get(item.id);
+    const since = prior?.status === item.status ? prior.since : Date.now();
+    statusSince.set(item.id, { status: item.status, since });
+    register(item, {
+      status: item.status,
+      ...(item.waitingFor ? { waitingFor: item.waitingFor } : {}),
+      statusUpdatedAt: since,
+    });
+  }
   const sessions = workers.map(({ id, name, pid, status, waitingFor }) => ({
     id,
     title: name,
@@ -195,7 +223,6 @@ async function worker(name: string, adapter = 'claude-desktop'): Promise<Worker>
   await new Promise<void>((done) => server.listen(socketPath, done));
   chmodSync(socketPath, 0o600);
   workers.push(item);
-  saveState();
   writeFileSync(
     join(registrations, `${pid}.json`),
     JSON.stringify({
@@ -209,6 +236,7 @@ async function worker(name: string, adapter = 'claude-desktop'): Promise<Worker>
       messagingSocketPath: socketPath,
     })
   );
+  saveState();
   writeFileSync(
     join(run, 'bin/ps'),
     `#!/bin/sh\n${workers.map((w) => `printf '%s\\n' '${w.pid} 1 ${w.pid} 00:20 claude --resume ${w.id} --permission-mode auto'`).join('\n')}\n`,
@@ -641,7 +669,10 @@ try {
     touch(item);
     const current = await status(item);
     assert.equal(current.status, 'needs_you');
-    assert.equal(current.turnQuestion, undefined);
+    assert.equal(
+      (current.turnQuestion as { text: string; answerInApp: boolean }).text,
+      'Claude Code is waiting for you in the app: permission prompt.'
+    );
     const before = item.frames.length;
     const reply = await op<{ ok: boolean; reason?: string }>('neo.todo.continue', {
       todoId,
@@ -737,7 +768,10 @@ try {
     const waiting = await status(item);
     assert.equal(waiting.status, 'needs_you');
     assert.equal(waiting.waitingFor, item.waitingFor);
-    assert.equal(waiting.turnQuestion, undefined);
+    assert.equal(
+      (waiting.turnQuestion as { text: string }).text,
+      'Claude Code is waiting for you in the app: CLI permission prompt.'
+    );
 
     const reply = await op<{ ok: boolean; reason?: string }>('neo.todo.continue', {
       todoId,
@@ -755,6 +789,65 @@ try {
     assert.equal(resumed.turnQuestion, undefined);
     return { status: waiting.status, waitingFor: waiting.waitingFor, resumed: resumed.status };
   });
+
+  for (const adapter of ['claude-desktop', 'claude-code'])
+    await check(`14 ${adapter} prompt keeps one card until it really ends`, async () => {
+      const item = await worker(`case-14-${adapter}`, adapter);
+      const todoId = await onTodo(item, `Case 14 ${adapter}`);
+      const text = `Claude Code is waiting for you in the app: ${adapter} Bash permission.`;
+      item.status = 'waiting';
+      item.waitingFor = `${adapter} Bash permission`;
+      saveState();
+      const asked = await status(item);
+      const prompt = asked.turnQuestion as { id: string; answerInApp: boolean };
+      assert.equal(asked.status, 'needs_you');
+      assert.equal(prompt.answerInApp, true);
+      await refresh();
+      assert.equal(heard(text).length, 1, 'Neo is told once');
+      const relayed = await op<{ ok: boolean; question: { id: string } }>('neo.question.ask', {
+        kind: 'relay',
+        todoId,
+        text,
+        options: [],
+      });
+      assert(relayed.ok, JSON.stringify(relayed));
+      assert.equal(store.getTodo(todoId)?.blockedBy, 'waiting');
+      const unclear: Record<string, unknown> = {};
+      for (const [label, registration] of [
+        ['registration says busy', { status: 'busy', statusUpdatedAt: Date.now() }],
+        ['registration missing', null],
+      ] as const) {
+        register(item, registration);
+        const read = await op<{ ok: boolean; reason?: string }>('work.status', { ref: item.ref });
+        assert.equal(read.ok, false, label);
+        await refresh();
+        assert.equal((await card(relayed.question.id)).state, 'open', label);
+        unclear[label] = read.reason;
+      }
+      writeFileSync(
+        registrationPath(item),
+        JSON.stringify({
+          sessionId: item.id,
+          pid: item.pid,
+          procStart: 1,
+          entrypoint: adapter === 'claude-desktop' ? 'claude-desktop' : 'cli',
+          version: '2.1.345',
+        })
+      );
+      saveState();
+      assert.equal(((await status(item)).turnQuestion as { id: string }).id, prompt.id);
+      await refresh();
+      assert.equal((await card(relayed.question.id)).state, 'open', 'a good read keeps it');
+      assert.equal(heard(text).length, 1, 'no second notice');
+      item.status = 'busy';
+      delete item.waitingFor;
+      saveState();
+      await refresh();
+      const retired = await card(relayed.question.id);
+      assert.equal(retired.state, 'retired');
+      assert.notEqual(store.getTodo(todoId)?.blockedBy, 'waiting');
+      return { prompt: prompt.id, unclear, card: retired.state, todo: store.getTodo(todoId)?.state };
+    });
 
   writeFileSync(
     join(evidence, 'observed.json'),

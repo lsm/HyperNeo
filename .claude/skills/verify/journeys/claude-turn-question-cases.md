@@ -36,3 +36,11 @@ check the structured question through work.status, Neo's wake, the source-linked
 card and todo wait, and retirement after an answer in the CLI transcript. A
 separate live permission wait surfaces its reason, refuses a normal continuation,
 and clears the reason when the native status changes to busy.
+
+Each synthetic worker's registration file carries its status, `waitingFor` and a
+`statusUpdatedAt` that moves only when the status changes, as Claude Code writes
+them. A native permission wait is then a question to answer in the app. Case 14
+runs it for a Desktop and a CLI worker: Neo is told once and relays one card.
+While the listing says waiting but the registration says busy or is missing,
+`work.status` returns `busy` and the card stays open. A good read keeps the same
+question, and the card retires only when the session runs again.

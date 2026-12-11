@@ -14,6 +14,7 @@ import { createPackPreferenceOperations } from '../../../../src/lib/neo/preferen
 import {
   describeClaudeSession,
   readLiveClaudeSessions,
+  requireClaudeLiveStatus,
 } from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
@@ -3288,7 +3289,12 @@ describe('a todo session waiting on the human', () => {
           );
         const live = await readLiveClaudeSessions(spawn, dir);
         rmSync(dir, { recursive: true });
-        h.setStatus(describeClaudeSession(record, live, null, { machine: 'm' }));
+        const gate = requireClaudeLiveStatus(record, { value: live });
+        h.setStatus(
+          'reason' in gate
+            ? gate.reason
+            : describeClaudeSession(record, live, null, { machine: 'm' })
+        );
         await h.runner.refresh(warn);
       };
       const open = { status: 'waiting', statusUpdatedAt: since };
@@ -3309,7 +3315,13 @@ describe('a todo session waiting on the human', () => {
           noLabel: null,
           yesLabel: null,
           todoId: todo.id,
-          sourceSession: ref,
+          sourceSession: {
+            ...ref,
+            name: 'Worker',
+            label: 'Worker',
+            provider: 'Claude',
+            link: null,
+          },
         },
         since
       );

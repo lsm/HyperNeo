@@ -1,9 +1,11 @@
 import {
   claudeInputText,
   claudeTurnEnded,
+  type ClaudeLiveSession,
   type ClaudeTranscriptEntry,
 } from './claude-desktop-adapter.ts';
-import type { WorkTurnQuestion } from './types.ts';
+import type { Rejected, WorkTurnQuestion } from './types.ts';
+import { reject } from './work-operations.ts';
 
 const WRAP_UP_TOOL = 'mcp__ccd_turn__wrap_up';
 
@@ -51,6 +53,25 @@ const queuedReply = (entry: ClaudeTranscriptEntry & { operation?: unknown; conte
   (entry.operation === undefined || entry.operation === 'enqueue') &&
   typeof entry.content === 'string' &&
   entry.content.trim().length > 0;
+
+export function claudeNativePrompt(session: ClaudeLiveSession): WorkTurnQuestion | null {
+  const since = session.prompt?.since;
+  if (session.status !== 'waiting' || since === undefined) return null;
+  return {
+    id: `claude-wait:${since}`,
+    at: since,
+    wait: since,
+    text: `Claude Code is waiting for you in the app${session.waitingFor ? `: ${session.waitingFor}` : ''}.`,
+    actions: [],
+    answerInApp: true,
+  };
+}
+
+export function claudePromptUnconfirmed(session: ClaudeLiveSession | undefined): Rejected | null {
+  return session?.status === 'waiting' && !session.prompt
+    ? reject('busy', 'The Claude Code session state is changing; read it again.')
+    : null;
+}
 
 export function claudeTurnQuestion(lines: readonly string[]): WorkTurnQuestion | null {
   let endedBy: unknown;

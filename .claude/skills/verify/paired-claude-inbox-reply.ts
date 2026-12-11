@@ -272,6 +272,8 @@ if (process.argv.includes('--daemon')) {
         procStart: 1,
         entrypoint: 'claude-desktop',
         version: '2.1.302',
+        status: 'waiting',
+        statusUpdatedAt: Date.now(),
         peerProtocol: 1,
         peerFeatures: ['notify_idle'],
         messagingSocketPath: socketPath,
