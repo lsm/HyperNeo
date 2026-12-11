@@ -4,6 +4,7 @@ import { CLAUDE_DESKTOP_START_SESSION } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   type ClaudeDesktopAdapterDeps,
+  type ClaudeDesktopRecord,
   type ClaudeLiveSession,
   importClaudeDesktopSession,
   loadClaudeDesktopRecords,
@@ -38,33 +39,60 @@ async function writeStartHook(folder: string, cliSessionId?: string) {
 }
 
 const starterTitle = (cliSessionId: string) => `desktop-starter-${cliSessionId}`;
-const createdStarters = new WeakMap<ClaudeDesktopAdapterDeps, string>();
+type OpenedStarter = { folder: string; live: boolean; tried?: string };
+const unopenedStarters = new WeakMap<
+  ClaudeDesktopAdapterDeps,
+  { id: string; replacement: boolean }
+>();
 
-async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<string>> {
-  const folder = join(dirname(deps.helperDir), 'claude-desktop-starter');
-  const live = new Set((await deps.liveSessions()).map((session) => session.sessionId));
-  const known = (await loadClaudeDesktopRecords(deps, new Map())).flatMap((record) =>
-    record.cliSessionId &&
-    !record.isArchived &&
-    record.cwd === folder &&
-    record.title === starterTitle(record.cliSessionId)
-      ? [record.cliSessionId]
-      : []
-  );
-  if (known.some((id) => live.has(id))) return { value: folder };
-  await writeStartHook(folder);
-  let id = known[0] ?? createdStarters.get(deps);
-  if (!id) {
-    const made = await createHelper(deps, starterTitle, folder, CLAUDE_DESKTOP_START_SESSION);
-    if ('reason' in made) return made;
-    id = made.value.cliSessionId;
-    createdStarters.set(deps, id);
-  }
+const knownStarters = (records: readonly ClaudeDesktopRecord[], folder: string) =>
+  records
+    .filter((record) => !record.isArchived && record.cwd === folder)
+    .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    .flatMap(({ cliSessionId, title }) =>
+      cliSessionId && title === starterTitle(cliSessionId) ? [cliSessionId] : []
+    );
+
+async function bringStarterLive(
+  id: string,
+  folder: string,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Gate<OpenedStarter>> {
   const imported = await importClaudeDesktopSession(id, folder, deps);
   if (!imported.ok) return { reason: imported };
-  return (await waitUntilLive(id, deps))
-    ? { value: folder }
-    : { reason: reject('not_delivered', 'Claude Desktop did not open the HyperNeo starter.') };
+  const live = (await waitUntilLive(id, deps)) !== null;
+  if (live) unopenedStarters.delete(deps);
+  return { value: { folder, live, tried: id } };
+}
+
+async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<OpenedStarter>> {
+  const folder = join(dirname(deps.helperDir), 'claude-desktop-starter');
+  const live = new Set((await deps.liveSessions()).map((session) => session.sessionId));
+  const known = knownStarters(await loadClaudeDesktopRecords(deps, new Map()), folder);
+  if (known.some((id) => live.has(id))) {
+    unopenedStarters.delete(deps);
+    return { value: { folder, live: true } };
+  }
+  await writeStartHook(folder);
+  const id = unopenedStarters.get(deps)?.id ?? known[0];
+  return id ? bringStarterLive(id, folder, deps) : { value: { folder, live: false } };
+}
+
+async function replaceUnopenedStarter(
+  { folder, live, tried }: OpenedStarter,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Gate<string>> {
+  if (live) return { value: folder };
+  if (!unopenedStarters.get(deps)?.replacement) {
+    const made = await createHelper(deps, starterTitle, folder, CLAUDE_DESKTOP_START_SESSION);
+    if ('reason' in made) return made;
+    const id = made.value.cliSessionId;
+    unopenedStarters.set(deps, { id, replacement: tried !== undefined });
+    const opened = await bringStarterLive(id, folder, deps);
+    if ('reason' in opened) return opened;
+    if (opened.value.live) return { value: folder };
+  }
+  return { reason: reject('not_delivered', 'Claude Desktop did not open the HyperNeo starter.') };
 }
 
 const startedSession = (live: Live, cliSessionId: string) =>
@@ -99,6 +127,7 @@ const runStart = (superpipe({})('claude-desktop-start-session') as PipelineAPI)
   .pipe((deps: ClaudeDesktopAdapterDeps) => deps.homeDir, 'deps', 'homeDir')
   .pipe(requireDesktopSendAllowed, 'homeDir', 'result:outcome')
   .pipe(openStarter, 'deps', 'result:outcome')
+  .pipe(replaceUnopenedStarter, ['outcome', 'deps'], 'result:outcome')
   .pipe(triggerStart, ['cliSessionId', 'outcome', 'deps'], 'result:outcome')
   .pipe((value: Live) => ({ value }), 'outcome', 'outcome')
   .endAsync('outcome') as (

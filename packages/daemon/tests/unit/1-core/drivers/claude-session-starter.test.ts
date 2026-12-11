@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function fixture({ desktopStarts = true } = {}) {
+function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
   const folder = join(dir, 'claude-desktop-starter');
   const settings = join(folder, '.claude', 'settings.local.json');
   const trigger = join(folder, 'start-request');
@@ -22,6 +22,8 @@ function fixture({ desktopStarts = true } = {}) {
   for (const path of [scope, join(dir, '.claude')]) mkdirSync(path, { recursive: true });
   const live = new Map<string, ClaudeLiveSession>();
   const opened: string[] = [];
+  const made: string[] = [];
+  const dead = new Set<string>();
   const started: string[] = [];
   let now = 0;
   let fired = '';
@@ -45,6 +47,21 @@ function fixture({ desktopStarts = true } = {}) {
       name: id,
       spare: true,
     });
+  const register = (id: string, lastActivityAt = now) =>
+    writeFileSync(
+      join(scope, `local_${id}.json`),
+      JSON.stringify({
+        sessionId: `local_${id}`,
+        cliSessionId: id,
+        title: `desktop-starter-${id}`,
+        cwd: folder,
+        lastActivityAt,
+      })
+    );
+  const addDeadStarter = (id: string, lastActivityAt?: number) => {
+    register(id, lastActivityAt);
+    dead.add(id);
+  };
   const deps: ClaudeDesktopAdapterDeps = {
     sessionsDir: join(dir, 'desktop'),
     projectsDir: join(dir, 'projects'),
@@ -61,20 +78,13 @@ function fixture({ desktopStarts = true } = {}) {
       now += ms;
       fire();
     },
-    spawn: (args, options) => {
-      const id = args[args.indexOf('--resume') + 1]!;
+    spawn: (args) => {
+      if (args.includes('--session-id')) made.push(args[args.indexOf('--session-id') + 1]!);
       if (args.includes('--desktop')) {
+        const id = args[args.indexOf('--resume') + 1]!;
         opened.push(id);
-        writeFileSync(
-          join(scope, `local_${id}.json`),
-          JSON.stringify({
-            sessionId: `local_${id}`,
-            cliSessionId: id,
-            title: `desktop-starter-${id}`,
-            cwd: options?.cwd,
-          })
-        );
-        addSpare(id);
+        register(id);
+        if (desktopOpens && !dead.has(id)) addSpare(id);
       }
       return {
         stdout: new Response('').body,
@@ -85,7 +95,7 @@ function fixture({ desktopStarts = true } = {}) {
       };
     },
   };
-  return { deps, addSpare, opened, started, hook };
+  return { deps, addSpare, addDeadStarter, dead, live, opened, made, started, hook };
 }
 
 describe('createClaudeSessionStarter', () => {
@@ -103,6 +113,67 @@ describe('createClaudeSessionStarter', () => {
     expect(f.opened).toHaveLength(1);
     expect(f.hook().type).toBe('command');
   });
+
+  test('replaces a starter Desktop no longer opens and keeps the new one', async () => {
+    const f = fixture();
+    f.addDeadStarter('dead');
+    f.addSpare('first');
+    f.addSpare('second');
+    const start = createClaudeSessionStarter(f.deps);
+    expect(await start('first')).toHaveProperty('value');
+    expect(await start('second')).toHaveProperty('value');
+    expect(f.started).toHaveLength(2);
+    expect(f.made).toHaveLength(1);
+    expect(f.opened).toEqual(['dead', f.made[0]!]);
+  });
+
+  test('reopens the newest starter after a restart', async () => {
+    const f = fixture();
+    f.addDeadStarter('dead', 1);
+    f.addSpare('first');
+    f.addSpare('second');
+    expect(await createClaudeSessionStarter(f.deps)('first')).toHaveProperty('value');
+    f.live.delete(f.made[0]!);
+    expect(await createClaudeSessionStarter({ ...f.deps })('second')).toHaveProperty('value');
+    expect(f.made).toHaveLength(1);
+    expect(f.opened).toEqual(['dead', f.made[0]!, f.made[0]!]);
+  });
+
+  test('replaces a later dead starter again once the last one worked', async () => {
+    const f = fixture();
+    f.addDeadStarter('dead');
+    f.addSpare('first');
+    f.addSpare('second');
+    const start = createClaudeSessionStarter(f.deps);
+    expect(await start('first')).toHaveProperty('value');
+    f.live.delete(f.made[0]!);
+    f.dead.add(f.made[0]!);
+    expect(await start('second')).toHaveProperty('value');
+    expect(f.made).toHaveLength(2);
+  });
+
+  test.each([['a starter Desktop knows'], ['no starter yet']])(
+    'stops at one replacement while Desktop opens none, with %s',
+    async (label) => {
+      const f = fixture({ desktopOpens: false });
+      const known = label === 'a starter Desktop knows';
+      if (known) f.addDeadStarter('dead');
+      f.addSpare('first');
+      const start = createClaudeSessionStarter(f.deps);
+      for (let attempt = 0; attempt < 4; attempt++) {
+        expect(await start('first')).toMatchObject({
+          reason: {
+            ok: false,
+            reason: 'not_delivered',
+            detail: 'Claude Desktop did not open the HyperNeo starter.',
+          },
+        });
+      }
+      expect(f.made).toHaveLength(known ? 1 : 2);
+      expect(f.started).toEqual([]);
+      expect(f.hook().type).toBe('command');
+    }
+  );
 
   test('says so and leaves its hook off when Desktop does not start the session', async () => {
     const f = fixture({ desktopStarts: false });

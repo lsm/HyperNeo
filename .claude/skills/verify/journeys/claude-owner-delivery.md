@@ -34,8 +34,11 @@ Observe observed.json, proof.log and run-status.json for every invocation:
   it queues input without running it, so HyperNeo starts it first. Here a user deny
   rule stops the start: the send must name that rule, fail with `not_delivered` and
   `notSent`, write no frame and leave the transcript unchanged. The next send after
-  the mark clears must be delivered. `claude-desktop-helper-rules-live.md` proves the
-  start itself.
+  the mark clears must be delivered.
+- A starter that Desktop has on record but never opens is replaced once. The send
+  waits a minute for it, opens one new starter and is delivered once; the next send
+  reuses that starter. The script plays Desktop's side of the hook, so
+  `claude-desktop-helper-rules-live.md` proves the start itself.
 - Unknown modes, unknown ownership, duplicate live candidates and a wrong local_
   ID or native discovery failing since daemon start writes no input (a later
   failed refresh reuses the last good listing). A stopped CLI target is not resumed. Explicit

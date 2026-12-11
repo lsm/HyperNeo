@@ -31,6 +31,7 @@ saveRegistration();
 const transcript = join(projects, `${id}.jsonl`);
 const fixture = join(repo, 'packages/daemon/tests/fixtures/claude-b1-cli.ts');
 writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['gh', 'open']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 writeFileSync(join(evidence, 'process-mode'), 'auto');
 writeFileSync(join(run, 'bin/ps'), `#!/bin/sh\nprintf '%s\\n' '${pid} 1 ${pid} 00:20 claude --resume ${id} --permission-mode '$(cat '${join(evidence, 'process-mode')}')\n`, { mode: 0o700 });
@@ -76,9 +77,9 @@ try {
   await app.db.createSession({ id: 'synthetic-origin', title: 'Synthetic origin', workspacePath: cwd, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('RPC connection failed')); });
-  const send = (label: string, adapter = 'claude-code', target = id) => new Promise<import('../../../packages/daemon/src/lib/drivers/types.ts').Result<import('../../../packages/daemon/src/lib/drivers/types.ts').WorkDelivery>>((done, fail) => {
+  const send = (label: string, adapter = 'claude-code', target = id, timeoutMs = 45_000) => new Promise<import('../../../packages/daemon/src/lib/drivers/types.ts').Result<import('../../../packages/daemon/src/lib/drivers/types.ts').WorkDelivery>>((done, fail) => {
     const requestId = crypto.randomUUID();
-    const timer = setTimeout(() => fail(new Error('RPC timeout')), 45000);
+    const timer = setTimeout(() => fail(new Error('RPC timeout')), timeoutMs);
     const receive = (event: MessageEvent) => {
       const reply = JSON.parse(String(event.data)); if (reply.id !== requestId && reply.requestId !== requestId) return;
       clearTimeout(timer); ws!.removeEventListener('message', receive); observed.push({ label, reply });
@@ -117,6 +118,38 @@ try {
     assert(!spare.ok && spare.reason === 'not_delivered' && spare.notSent && spare.detail.includes('deny rule'), JSON.stringify(spare));
     assert.equal(frames.length, beforeSpare, 'An unstarted session gets no queued copy');
     assert.equal(readFileSync(transcript, 'utf8'), transcriptBefore);
+    const starterFolder = join(run, 'data/claude-desktop-starter');
+    const deadStarter = { ...state, id: crypto.randomUUID(), cwd: starterFolder, pid: 0 };
+    deadStarter.title = `desktop-starter-${deadStarter.id}`;
+    mkdirSync(starterFolder, { recursive: true });
+    writeFileSync(join(records, `local_${deadStarter.id}.json`), JSON.stringify({ sessionId: `local_${deadStarter.id}`, cliSessionId: deadStarter.id, cwd: starterFolder, title: deadStarter.title, permissionMode: 'auto', lastActivityAt: 1 }));
+    writeFileSync(join(evidence, 'blocked-imports.json'), JSON.stringify([deadStarter.id]));
+    saveState([state, deadStarter]);
+    const trigger = join(starterFolder, 'start-request');
+    let fired = '';
+    const desktopHook = setInterval(() => {
+      const request = existsSync(trigger) ? readFileSync(trigger, 'utf8') : '';
+      if (request === fired) return;
+      fired = request;
+      const hook = JSON.parse(readFileSync(join(starterFolder, '.claude/settings.local.json'), 'utf8')).hooks.FileChanged[0].hooks[0];
+      observed.push({ desktopHook: hook });
+      if (hook.type === 'mcp_tool' && hook.input.session_id === `local_${id}`) saveRegistration({ ...registration, spare: false });
+    }, 100);
+    try {
+      for (const label of ['DEAD_STARTER_REPLACED', 'REPLACEMENT_REUSED']) {
+        saveRegistration({ ...registration, spare: true });
+        const replaced = await send(label, 'claude-code', id, 150_000);
+        assert(replaced.ok && replaced.value.delivered, JSON.stringify(replaced));
+        assert.equal(readFileSync(transcript, 'utf8').split(label).length, 2, 'Delivered exactly once');
+      }
+    } finally {
+      clearInterval(desktopHook);
+    }
+    const starterEvents = readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const madeStarters = starterEvents.filter(e => e.kind === 'prepare').map(e => e.id);
+    assert.equal(madeStarters.length, 1, 'One new starter serves both sends');
+    assert.deepEqual(starterEvents.filter(e => e.kind === 'import').map(e => e.id), [deadStarter.id, ...madeStarters]);
+    saveState();
     saveRegistration({ ...registration, spare: false });
     const claimed = await send('STARTED_DESKTOP_SESSION');
     assert(claimed.ok && claimed.value.delivered, JSON.stringify(claimed));
@@ -166,7 +199,7 @@ try {
   const raw = app.db.getDatabase();
   const receiptJobs = raw.query("SELECT queue, status, payload FROM job_queue WHERE payload LIKE '%Claude inbox transport fact%'").all();
   observed.push({ result: 'pass', installed, syntheticPeer: true, expiryMs: 250, port: app.server.port, receiptJobs });
-  console.log(`PASS: isolated daemon ${installed ? 'registered Desktop live/unstarted/stopped/CLI-owned' : 'Desktop absent; CLI default/auto/plan/bypass; unknown mode; hold/refuse without resend'}; owner uniqueness and wrong-id refusal.`);
+  console.log(`PASS: isolated daemon ${installed ? 'registered Desktop live/unstarted/dead starter replaced/stopped/CLI-owned' : 'Desktop absent; CLI default/auto/plan/bypass; unknown mode; hold/refuse without resend'}; owner uniqueness and wrong-id refusal.`);
 } finally {
   for (const timer of timers) clearTimeout(timer);
   ws?.close(); await app?.cleanup(); await new Promise<void>(done => peer.close(() => done()));
