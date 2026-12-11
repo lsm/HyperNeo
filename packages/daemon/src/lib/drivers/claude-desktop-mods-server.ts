@@ -106,7 +106,7 @@ function parseExchange(request: RequestData): Gate<Exchange> {
   } catch {}
   return { reason: new Response(null, { status: 400 }) };
 }
-export const CLAUDE_DESKTOP_MODS_ENGINES = new Set(['2.1.299', '2.1.331']);
+export const CLAUDE_DESKTOP_MODS_ENGINES = new Set(['2.1.299', '2.1.331', '2.1.341']);
 async function requireDesktop(exchange: Exchange, deps: Deps) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const live = await Promise.race([
