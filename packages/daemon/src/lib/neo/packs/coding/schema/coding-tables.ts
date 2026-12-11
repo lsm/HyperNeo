@@ -201,6 +201,7 @@ export function createCodingPackTables(db: Database, activatedAt = Date.now()): 
     ['created_at', 'INTEGER'],
     ['author_is_bot', 'INTEGER NOT NULL DEFAULT 1'],
     ['updated_at', 'TEXT'],
+    ['adrift_since', 'INTEGER'],
   ])
     if (!ledger.some((item) => item.name === column))
       db.exec(`ALTER TABLE pack_coding_pr_ledger ADD COLUMN ${column} ${definition}`);
