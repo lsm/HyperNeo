@@ -2198,23 +2198,26 @@ export class SDKMessageRepository {
                WHERE session_id = ?1 AND message_type = 'assistant' AND parent_tool_use_id IS NULL),
              '') AS at
          ),
+         lastTool AS MATERIALIZED (
+           SELECT MAX(tool.timestamp) AS at
+             FROM sdk_messages tool INDEXED BY idx_sdk_messages_session_timestamp_id
+            WHERE tool.session_id = ?1 AND tool.timestamp > (SELECT at FROM started)
+              AND tool.message_type = 'user' AND tool.parent_tool_use_id IS NULL
+              AND tool.has_tool_result = 1
+         ),
          unread AS (
-           SELECT prompt.sdk_uuid AS uuid FROM sdk_messages prompt, started
+           SELECT prompt.sdk_uuid AS uuid
+             FROM sdk_messages prompt INDEXED BY idx_sdk_messages_session_timestamp_id
             WHERE prompt.session_id = ?1 AND prompt.send_status = 'consumed'
               AND prompt.message_type = 'user' AND prompt.sdk_uuid IS NOT NULL
               AND prompt.parent_tool_use_id IS NULL AND COALESCE(prompt.has_tool_result, 0) = 0
               AND COALESCE(is_replay, 0) = 0 AND NOT (${SDK_INJECTED_INPUT})
-              AND prompt.timestamp >= started.at
+              AND prompt.timestamp >= (SELECT COALESCE(lastTool.at, started.at) FROM started, lastTool)
               AND prompt.sdk_uuid NOT IN (SELECT uuid FROM named)
-              AND NOT EXISTS (
-                SELECT 1 FROM sdk_messages tool
-                 WHERE tool.session_id = ?1 AND tool.message_type = 'user'
-                   AND tool.parent_tool_use_id IS NULL AND tool.has_tool_result = 1
-                   AND tool.timestamp > prompt.timestamp)
             ORDER BY prompt.timestamp ASC, prompt.id ASC
          )
          SELECT EXISTS (
-             SELECT 1 FROM sdk_messages
+             SELECT 1 FROM sdk_messages INDEXED BY idx_sdk_messages_session_timestamp_id
               WHERE session_id = ?1 AND message_type = 'assistant' AND timestamp > ?2
            ) AS worked,
            (SELECT json_group_array(uuid) FROM unread) AS unread`
@@ -3006,4 +3009,12 @@ export const messageSearchIndexWrites = defineRepositoryOp(
   'write',
   SDKMessageRepository,
   ['flushMessageSearchIndex']
+);
+
+export const restartRecoveryReads = defineRepositoryOp(
+  'session.restartRecovery',
+  'read',
+  SDKMessageRepository,
+  ['readRestartRecoveryEvidence'],
+  ['readRestartRecoveryEvidence']
 );

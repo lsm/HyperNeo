@@ -24,6 +24,7 @@ import {
 } from './lib/external-events/github/github-watch-inventory.ts';
 import { CodingPrLedgerRepository } from './lib/neo/packs/coding/pr-ledger.ts';
 import { desktopContextHandoffReads } from './storage/repositories/desktop-context-handoff-worker.ts';
+import { restartRecoveryReads } from './storage/repositories/sdk-message-repository.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
@@ -1100,7 +1101,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       readEvidence: async (sessionId) => {
         if (desktopHandoffs.has(sessionId) || usesOxap(sessionId)) return null;
         await db.waitForSdkMessageColumns(sessionId);
-        return db.getSDKMessageRepo().readRestartRecoveryEvidence(sessionId);
+        return db.gateway.call(restartRecoveryReads, 'readRestartRecoveryEvidence', sessionId);
       },
       hasActiveDelivery: (sessionId, uuid) =>
         db.getJobQueueRepo().activeDeliveryMessageUuids(sessionId).has(uuid),
