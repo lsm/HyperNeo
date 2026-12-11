@@ -9,7 +9,7 @@ VERIFY_MOCK_PORT=19337 VERIFY_KEEP_RUN=1 bash .claude/skills/verify/with-run.sh 
 ```
 
 The helper launches an isolated daemon, creates a synthetic two-way pairing
-code through the owner RPC door, records the phone through POST /pair, then
+code through the owner RPC door, checks that the first POST /pair returns 403 awaiting_approval with the same expiresAt as the issued code, then
 shortens only that fixture's expiry in its isolated database. The held second
 POST must return 401 code_expired, without issuing a credential. It saves
 `evidence/pairing-expiry.txt` and stops both owned processes.

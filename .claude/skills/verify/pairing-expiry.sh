@@ -19,12 +19,13 @@ def pair():
     except urllib.error.HTTPError as error:
         response = error
     return response.status, json.load(response)
-assert pair() == (403, {'error':'awaiting_approval'})
+status, body = pair()
+assert (status, body) == (403, {'error':'awaiting_approval', 'expiresAt':reply['expiresAt']}), (status, body.get('error'), body.get('expiresAt'))
 with sqlite3.connect(run / 'data/daemon.db') as db:
     db.execute('UPDATE pairing_codes SET expires_at = ? WHERE id = ?', (int(time.time() * 1000) + 100, reply['codeId']))
 status, body = pair()
 assert (status, body) == (401, {'error':'code_expired'}), (status, body)
-evidence = 'PASS: held POST /pair returned 401 code_expired at expiry; no credential issued.\n'
+evidence = 'PASS: first POST /pair returned 403 awaiting_approval with the issued expiresAt; held POST /pair returned 401 code_expired at expiry; no credential issued.\n'
 (run / 'evidence/pairing-expiry.txt').write_text(evidence)
 print(evidence, end='')
 PY

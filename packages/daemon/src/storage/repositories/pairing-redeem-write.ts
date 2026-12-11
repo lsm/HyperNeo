@@ -13,7 +13,7 @@ import {
 type Redeemed = ReturnType<DevicePairingRepository['redeem']>;
 type Outcome = {
   paired: Redeemed;
-  awaitingApproval: boolean;
+  pendingExpiresAt?: number;
   usedElsewhere?: true;
   refusal?: 'code_denied' | 'code_expired';
   browserCodeKind?: PairRequestRecord['kind'];
@@ -26,18 +26,18 @@ type Facts = {
   now: number;
 };
 
-const refused: Outcome = { paired: null, awaitingApproval: false };
-const awaiting: Outcome = { paired: null, awaitingApproval: true };
+const refused: Outcome = { paired: null };
 
 const applyStep: Record<PairRequestStep, (facts: Facts) => Outcome> = {
   refuse: () => refused,
-  wait: ({ record, request }) =>
-    request.requestId
-      ? { ...awaiting, hold: { codeId: record.id, expiresAt: record.expiresAt } }
-      : awaiting,
+  wait: ({ record, request }) => ({
+    paired: null,
+    pendingExpiresAt: record.expiresAt,
+    hold: request.requestId ? { codeId: record.id, expiresAt: record.expiresAt } : undefined,
+  }),
   record: ({ repo, record, request }) => {
     repo.recordRequester(record.id, request.name, requesterOf(request));
-    return awaiting;
+    return { paired: null, pendingExpiresAt: record.expiresAt };
   },
   void: ({ repo, record, now }) => {
     repo.voidCode(record.id, now);
@@ -49,7 +49,6 @@ const applyStep: Record<PairRequestStep, (facts: Facts) => Outcome> = {
   non_human_code_in_browser: ({ record }) => ({ ...refused, browserCodeKind: record.kind }),
   redeem: ({ repo, request, now }) => ({
     paired: repo.redeem(request.code, request.name, now),
-    awaitingApproval: false,
   }),
 };
 

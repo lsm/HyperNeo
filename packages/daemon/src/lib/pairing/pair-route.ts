@@ -124,9 +124,10 @@ export function createPairRoute({ repo, limiter, now, waits, daemonId }: PairRou
       at = now();
       outcome = await repo.redeemAsync(request, at);
     }
-    const { paired, awaitingApproval, usedElsewhere, refusal, browserCodeKind } = outcome;
+    const { paired, pendingExpiresAt, usedElsewhere, refusal, browserCodeKind } = outcome;
     if (paired) return answerPaired(req, paired, daemonId);
-    if (awaitingApproval) return answer(403, { error: 'awaiting_approval' });
+    if (pendingExpiresAt !== undefined)
+      return answer(403, { error: 'awaiting_approval', expiresAt: pendingExpiresAt });
     limiter.fail(at);
     if (browserCodeKind)
       return answer(400, { error: 'non_human_code_in_browser', kind: browserCodeKind });
