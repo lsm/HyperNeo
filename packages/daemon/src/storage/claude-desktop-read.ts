@@ -10,7 +10,6 @@ export const ClaudeDesktopRecordSchema = z.object({
   title: z.string().default(''),
   titleSource: z.string().optional().catch(undefined),
   isArchived: z.boolean().default(false),
-  archiveSetAtMs: z.number().nullable().optional().catch(undefined),
   lastActivityAt: z.number().default(0),
   lastFocusedAt: z.number().optional().catch(undefined),
   permissionMode: z.string().optional(),
