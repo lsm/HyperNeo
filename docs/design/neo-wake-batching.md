@@ -174,8 +174,10 @@ and `system-map impact` over the files each step names.
    on settle. With a free helper, neither one five-minute-old chore nor six new chores
    start a model turn. Insert a lone non-chore P2 (`external.event` or
    `coding.pr_unowned`) just after a sweep. With subsequent sweeps disabled, observe
-   delivery at ten minutes from insertion; with P1 lines filling
-   every round, an overdue line still sends in the first round after its deadline; a
+   delivery at ten minutes from insertion. Queue several overdue `external.event` lines
+   larger than 4,096 bytes each, then insert a P1 worker question. The first round
+   must show the question and the oldest event within 4,096 UTF-8 bytes. With P1 lines
+   filling every round, an overdue line still sends in the first round after its deadline; a
    reported and a discovered stall each send at once and then follow the ladder; a merge
    sends at once. Estimate: 5 files, 110 lines, 310 test lines.
 2. **Compaction policy.** Resolve both defaults in `neo/session-policy.ts`. Test
