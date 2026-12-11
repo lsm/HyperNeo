@@ -51,6 +51,7 @@ describe('approvalSnapshot', () => {
     [{ truncated: true, truncation_reason: 'node_budget' }, 'node_budget'],
     [{ truncated: true, truncation_reason: 'timeout' }, 'timeout'],
     [{ truncated: true }, 'truncated'],
+    [{ truncated: true, truncation_reason: '' }, ''],
     [{ depth_truncated: true }, 'depth_truncated'],
     [{ observations_truncated: true }, 'observations_truncated'],
     [

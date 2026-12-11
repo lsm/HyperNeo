@@ -23,8 +23,10 @@ position and inserts a transcript row between staging and approval. The
 effect uses the new token, revision and read session, and the audit entry
 names the card. Neo receives one wake after the effect has an outcome.
 A changed recipient or draft, a changed or ambiguous target,
-a truncated read, another app, withdrawn consent and a stalled host each
-spend the card without an effect. The stalled host delays its read reply by
+a truncated read, a read from an older driver without `walk_order`, another
+app, withdrawn consent and a stalled host each spend the card without an
+effect. An incomplete read names its limit: `context_incomplete: node_budget`
+or `context_incomplete: unreadable walk_order`. The stalled host delays its read reply by
 eight seconds. The approval returns before that reply on a shared
 five-second budget for the read and the effect. Restoring the
 original conditions and running the delivery sweep leaves the effects count

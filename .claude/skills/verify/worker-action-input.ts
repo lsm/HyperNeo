@@ -64,11 +64,13 @@ let currentDraft = draft;
 let currentBundle = chrome;
 let duplicateTarget = false;
 let truncated = false;
+let olderDriver = false;
 let windowReplyDelay = 0;
 let beforeReadReply: (() => void) | undefined;
 let beforeEffectReply: (() => void) | undefined;
 function snapshotReply(locate: boolean) {
-  const targetRow = { ...row, label: currentTarget, value: currentDraft, walk_order: locate ? 2 : 3, element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
+  const order = (index: number) => olderDriver ? {} : { walk_order: index };
+  const targetRow = { ...row, label: currentTarget, value: currentDraft, ...order(locate ? 2 : 3), element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
   return {
     ...windowIdentity,
     window_title: windowTitle,
@@ -77,6 +79,7 @@ function snapshotReply(locate: boolean) {
     ui_tree_revision: 6,
     located: locate ? 2 : undefined,
     truncated,
+    truncation_reason: truncated ? 'node_budget' : undefined,
     elements: [targetRow, ...(duplicateTarget ? [{ ...targetRow, walk_order: 4, element_token: 's00000006:4' }] : [])],
     observations: [
       { role: 'AXStaticText', walk_order: 0, label: currentRecipient },
@@ -348,7 +351,8 @@ try {
       ['draft', 'context_changed', () => { currentDraft = 'Different message'; }],
       ['control', 'target_changed', () => { currentTarget = 'Different control'; }],
       ['ambiguous', 'target_changed', () => { duplicateTarget = true; }],
-      ['partial', 'context_incomplete', () => { truncated = true; }],
+      ['partial', 'context_incomplete: node_budget', () => { truncated = true; }],
+      ['older-driver', 'context_incomplete: unreadable walk_order', () => { olderDriver = true; }],
       ['bundle', 'app_not_in_todo_scope', () => { currentBundle = helper; }],
       ['consent', 'desktop_consent_outdated', withdrawConsent],
       ['consent-during-read', 'desktop_consent_outdated', () => { beforeReadReply = withdrawConsent; }],
@@ -376,6 +380,7 @@ try {
       currentBundle = chrome;
       duplicateTarget = false;
       truncated = false;
+      olderDriver = false;
       windowReplyDelay = 0;
       beforeReadReply = undefined;
       db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);

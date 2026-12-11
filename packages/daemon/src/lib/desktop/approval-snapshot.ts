@@ -18,6 +18,13 @@ export const DesktopApprovalSnapshot = z.strictObject({
   }),
   rows: z.array(Row.pick({ role: true, label: true, value: true })),
 });
+const Limits = z.object({
+  truncated: z.boolean().optional(),
+  truncation_reason: z.string().optional(),
+  depth_truncated: z.boolean().optional(),
+  observations_truncated: z.boolean().optional(),
+  degraded_reason: z.string().optional(),
+});
 const Window = z.object({
   pid: z.number(),
   window_id: z.number(),
@@ -28,10 +35,6 @@ const Window = z.object({
   located: z.number().int().optional(),
   elements: z.array(Row.extend({ frame: Frame.optional(), element_token: z.string().optional() })),
   observations: z.array(Row),
-  truncated: z.boolean().optional(),
-  depth_truncated: z.boolean().optional(),
-  observations_truncated: z.boolean().optional(),
-  degraded_reason: z.string().optional(),
 });
 type Window = z.infer<typeof Window>;
 type Element = Window['elements'][number] & { frame: z.infer<typeof Frame>; element_token: string };
@@ -75,18 +78,25 @@ function matchTarget(stored: Snapshot['target'], window: Window, elements: Eleme
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function hitLimit(structured: unknown) {
+  const { data: read, error } = Limits.safeParse(structured);
+  if (!read) return unreadable(error);
+  if (read.degraded_reason) return read.degraded_reason.split(':', 1)[0];
+  if (read.truncated) return read.truncation_reason ?? 'truncated';
+  if (read.depth_truncated) return 'depth_truncated';
+  return read.observations_truncated ? 'observations_truncated' : undefined;
+}
+
+const unreadable = ({ issues }: z.ZodError) =>
+  `unreadable ${issues[0].path.findLast((part) => typeof part === 'string') ?? 'window'}`;
+
 const FIELDS = new Set(['AXTextField', 'AXTextArea', 'AXComboBox']);
 
 export function approvalSnapshot(structured: unknown, call: Call, stored?: Snapshot) {
-  const { data: window } = Window.safeParse(structured);
-  if (
-    !window ||
-    window.truncated ||
-    window.depth_truncated ||
-    window.observations_truncated ||
-    window.degraded_reason
-  )
-    return { reason: 'context_incomplete' };
+  const limit = hitLimit(structured);
+  if (limit !== undefined) return { reason: `context_incomplete: ${limit}` };
+  const { data: window, error } = Window.safeParse(structured);
+  if (!window) return { reason: `context_incomplete: ${unreadable(error)}` };
   if (window.pid !== call.args.pid || window.window_id !== call.args.window_id)
     return { reason: stored ? 'target_changed' : 'target_unverified' };
   const elements = window.elements.filter(
