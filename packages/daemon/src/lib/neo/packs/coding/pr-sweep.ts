@@ -197,7 +197,7 @@ function codingPrAdriftText(row: CodingSweepRow, url: string, told: number): str
     row.caretaker.by === 'worker'
       ? `its owner ${owned(row.owner!)} is not moving it on`
       : 'nobody is looking after it';
-  return `PR adrift: ${url} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} on head ${row.head.slice(0, 7)}, and ${who} (adrift since ${since}; reminder ${told + 1}). Give it to a worker with neo.coding.assign, add it to the step of the worker that has it with neo.todo.edit addUrls, or close it.`;
+  return `PR adrift: ${url} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} on head ${row.head.slice(0, 7)}, and ${who} (adrift since ${since}; reminder ${told + 1}). Give it to a worker with neo.todo.add, add it to the step of the worker that has it with neo.todo.edit addUrls, or close it.`;
 }
 
 async function remindCodingPrAdrift(
