@@ -36,7 +36,8 @@ import {
   type NeoDriverTarget,
   type readDriverOutcome,
 } from '../../lib/neo/driver-work.ts';
-import type { NeoDriverProgress } from '../../lib/neo/settle-driver-work.ts';
+import type { OperationOutcome } from '../../lib/operations/invoke.ts';
+import { recordWorkerStatus } from './neo-worker-status-write.ts';
 import type { NeoWorkDriverReceipt } from '@hyperneo/shared/types/neo-snapshot';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
@@ -175,7 +176,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       since: now,
       nudges: 0,
       ...(prior?.redispatched ? { redispatched: true } : {}),
-      ...(prior?.live ? { live: prior.live } : {}),
     });
     if (isNeoCardWait(todo))
       for (const card of store.listQuestions(todo.askId))
@@ -184,21 +184,15 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     store.updateTodo(todo, { state: 'doing', report: null, evidence: null, finishedAt: null }, now);
   }
 
-  recordProgress(todoId: string, progress: NeoDriverProgress, now: number): boolean {
-    if (progress.landed !== null) this.recordStartedAt(todoId, progress.landed);
-    let changed = false;
-    if (progress.live && progress.cardStatus) {
-      if (progress.cardStatus !== 'needs_you' && this.readNeedsYouSince(todoId) !== null)
-        this.recordNeedsYouSince(todoId, null);
-      changed = this.recordLive(
-        todoId,
-        progress.cardStatus,
-        progress.live.link,
-        progress.live.remoteLink
-      );
-    }
-    this.recordCardCheck(todoId, { checkedAt: now, unchecked: progress.live === null });
-    return changed;
+  recordProgress(
+    todoId: string,
+    ref: WorkRef,
+    landed: number | null,
+    outcome: OperationOutcome,
+    now: number
+  ): boolean {
+    if (landed !== null) this.recordStartedAt(todoId, landed);
+    return recordWorkerStatus(this.db, todoId, ref, outcome, now);
   }
 
   claimNeedsYou(todoId: string, now: number) {
@@ -339,8 +333,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       target: (id: string) => sessions.get(id)?.target ?? null,
       ref: (id: string) => sessions.get(id)?.ref ?? null,
       nudge,
+      live: (id: string) => sessions.get(id)?.live ?? null,
+      liveSince: (id: string) => sessions.get(id)?.liveSince ?? null,
       idle: (id: string) =>
-        ['done', 'stopped', 'failed', 'needs_you'].includes(nudge(id)?.live ?? ''),
+        ['done', 'stopped', 'failed', 'needs_you'].includes(sessions.get(id)?.live ?? ''),
     };
   }
 
@@ -350,7 +346,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       if (todo.state !== 'doing' && !(todo.startedAt !== null && isNeoCardWait(todo))) return [];
       const target = open.target(todo.id);
       const ref = open.ref(todo.id);
-      const live = open.nudge(todo.id)?.live;
+      const live = open.live(todo.id);
       return [
         {
           reservation: ref && (live === 'done' || live === 'stopped') ? todo.id : null,
@@ -430,6 +426,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     }));
     const step = (todo: NeoTodo, family: NeoTodo[], cards: NeoQuestion[]): NeoStepRead => {
       const nudge = open.nudge(todo.id);
+      const live = open.live(todo.id);
       return {
         todo,
         facts: {
@@ -454,8 +451,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           worker: open.ref(todo.id)
             ? {
                 status:
-                  nudge?.live === 'running' || nudge?.live === 'queued'
-                    ? nudge.live
+                  live === 'running' || live === 'queued'
+                    ? live
                     : queuedInputs.has(todo.id)
                       ? 'queued'
                       : open.idle(todo.id)
@@ -463,7 +460,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                         : 'unknown',
                 since: Math.max(
                   nudge?.since ?? 0,
-                  nudge?.liveSince ?? 0,
+                  open.liveSince(todo.id) ?? 0,
                   todo.startedAt ?? todo.createdAt
                 ),
               }
@@ -524,17 +521,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const current = this.readNudge(todoId);
     if (current?.since === since && current.nudges === expectedNudges)
       this.recordNudge(todoId, { ...current, nudges });
-  }
-
-  noteWorkerStatus(todoId: string, ref: WorkRef, status: string, now: number): void {
-    if (neoWorkerKey(this.readRef(todoId)) !== neoWorkerKey(ref)) return;
-    const prior = this.readNudge(todoId);
-    if (prior?.live !== status)
-      this.recordNudge(todoId, {
-        ...(prior ?? { since: 0, nudges: 0 }),
-        live: status,
-        liveSince: now,
-      });
   }
 
   markWorkerUnusable(ref: WorkRef): void {
@@ -1128,7 +1114,6 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'endTurnQuestion',
     'claimNudge',
     'finishNudge',
-    'noteWorkerStatus',
     'markWorkerUnusable',
     'queueOn',
     'fenceRelease',

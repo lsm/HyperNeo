@@ -1440,16 +1440,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     stage: TurnQuestionStage | null,
     outcome: OperationOutcome
   ) => {
+    if (await sessions.write('recordProgress', todoId, ref, null, outcome, Date.now()))
+      deps.changed();
     const live = readDriverLive(outcome);
     if (!live) return;
     const ended = await endGoneQuestion(todoId, ref, stage, live);
     if (ended === 'stale' || ended === 'retired') return;
-    await sessions.write(
-      'recordProgress',
-      todoId,
-      { landed: null, live, cardStatus: live.status },
-      Date.now()
-    );
     await noteNeedsYou(todoId, outcome, ref);
   };
 
@@ -1486,7 +1482,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       const todo = store.getTodo(id);
       return neoCardSent(sessions.readSent(id), todo ? neoTodoCard(todo, ask) : null);
     },
-    readLiveStatus: (id) => sessions.readLiveStatus(id),
     isContinuing: (id) =>
       sessions.get(id)?.verb === 'send' || sessions.readFollowAnchor(id) !== null,
     readStatus: async (card, ref, since, receipt) => {
@@ -1503,8 +1498,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       if (cutAt) await continueCutTurn(card.id, ref, cutAt);
       return outcome;
     },
-    recordProgress: (id, progress, now) =>
-      refused() ? Promise.resolve(false) : sessions.write('recordProgress', id, progress, now),
+    recordProgress: (id, ref, landed, outcome, now) =>
+      refused()
+        ? Promise.resolve(false)
+        : sessions.write('recordProgress', id, ref, landed, outcome, now),
     notifyChanged: () => deps.changed(),
     noteUnsettled: async (card, ref, outcome) => {
       if (!refused()) await noteNeedsYou(card.id, outcome, ref);
@@ -1775,7 +1772,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       since: now,
       nudges: 0,
       ...(prior?.redispatched ? { redispatched: true } : {}),
-      ...(prior?.live ? { live: prior.live } : {}),
     });
   };
   const follow = (superpipe({})('neo-todo-follow') as PipelineAPI)
@@ -1810,8 +1806,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (ended === 'stale') return;
         await observe(todo.id, outcome, target.ref);
         if (ended === 'retired') return;
-        if (live && todo.state === 'blocked')
-          await sessions.write('noteWorkerStatus', todo.id, target.ref, live.status, now);
+        if (await sessions.write('recordProgress', todo.id, target.ref, null, outcome, now))
+          deps.changed();
         const incident = sessions.readNudge(todo.id);
         const relay = incident?.turnQuestionCard;
         const card = relay && isNeoCardWait(todo) ? store.getQuestion(relay.cardId) : null;
@@ -1830,12 +1826,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         }
         if (!isNeoTodoWorking(todo) && !['worker', 'stalled'].includes(todo.blockedBy ?? ''))
           return;
-        await sessions.write(
-          'recordProgress',
-          todo.id,
-          { landed: null, live, cardStatus: live?.status ?? null },
-          now
-        );
         await noteNeedsYou(todo.id, outcome, target.ref);
         if (
           todo.state === 'blocked' &&
@@ -2048,21 +2038,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'snapshot',
       'result:admission'
     )
-    .pipe(
-      async (context: NudgeContext, now: number) => {
-        const live = await workerLive(context.ask, context.ref);
-        await sessions.write(
-          'noteWorkerStatus',
-          context.todo.id,
-          context.ref,
-          live?.status ?? 'unknown',
-          now
-        );
-        return live;
-      },
-      ['admission', 'now'],
-      'live'
-    )
+    .pipe((context: NudgeContext) => workerLive(context.ask, context.ref), 'admission', 'live')
     .pipe(
       async (context: NudgeContext) =>
         (await neoPackWaiting(deps.packs(), [context.todo], 'parked')).has(context.todo.id)
@@ -2484,7 +2460,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { adapter, daemon } = worker;
     const drivers = await health(ask, daemon);
     if (!drivers) return;
-    const idle = ['done', 'stopped', 'failed'].includes(sessions.readNudge(todoId)?.live ?? '');
+    const live = sessions.readMany([todoId]).get(todoId)?.live;
+    const idle = ['done', 'stopped', 'failed'].includes(live ?? '');
     const step = planLimitedTodo(todo, drivers.get(adapter), Date.now(), idle);
     const resume = todo.wait?.driverLimit ?? 'continue';
     if (step.kind === 'wait') await waitForLimit(todo.id, step.until, step.reason, resume);
@@ -2731,7 +2708,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           statusSeen.delete(key);
           await read();
         } else if (neoWorkerStatusDue(fact, statusSeen.get(key))) {
-          if ((await read()) !== false && fact) statusSeen.set(key, fact);
+          const known = (await read()) !== false;
+          const unknown = staged.some((id) => sessions.readCardCheck(id)?.unchecked);
+          if (known && fact && !unknown) statusSeen.set(key, fact);
         }
       };
       for (const { todoId, ref } of await sessions.read('awaitingReports')) {

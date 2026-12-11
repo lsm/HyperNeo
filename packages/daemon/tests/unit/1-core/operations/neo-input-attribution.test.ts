@@ -262,7 +262,6 @@ describe('settleNeoDriverWork', () => {
     const deps: NeoDriverSettleDeps = {
       readStartedAt: () => 140,
       readSent: () => ({ inputBefore: 149, opening, receipt }),
-      readLiveStatus: () => null,
       isContinuing: () => true,
       readStatus,
       recordProgress: () => false,

@@ -48,7 +48,8 @@ try {
   evidence.startupBodyCopyComplete = true;
   gateway = new DbGateway(path, null);
   const askId = 'bun-progress-ask',
-    todoId = 'bun-progress-todo';
+    todoId = 'bun-progress-todo',
+    ref = { adapter: 'hyperneo', id: 'bun-progress-worker' };
   db.prepare(
     'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
   ).run(askId, 'bun-root', 'Synthetic progress', 'Observe');
@@ -56,12 +57,11 @@ try {
     'INSERT INTO neo_todos(id,matter_id,position,title,done_when,created_at,updated_at) VALUES(?,?,0,?,?,1,1)'
   ).run(todoId, askId, 'Synthetic step', 'Observed');
   db.prepare(
-    'INSERT INTO neo_todo_sessions(todo_id,target,live_status,needs_you_since,started_at) VALUES(?,?,?,?,?)'
-  ).run(todoId, '{}', 'needs_you', 900, 1);
-  const progress = {
-    landed: 42,
-    live: { status: 'running', lastActivityAt: 42 },
-    cardStatus: 'running',
+    'INSERT INTO neo_todo_sessions(todo_id,target,ref,live_status,needs_you_since,started_at) VALUES(?,?,?,?,?,?)'
+  ).run(todoId, '{}', JSON.stringify(ref), 'needs_you', 900, 1);
+  const outcome = {
+    kind: 'completed',
+    value: { ok: true, value: { status: 'running', lastActivityAt: 42 } },
   } as const;
   const readIncident = () =>
     db
@@ -69,7 +69,7 @@ try {
         'SELECT started_at AS startedAt,checked_at AS checkedAt,live_status AS live,needs_you_since AS needs,unchecked FROM neo_todo_sessions WHERE todo_id=?'
       )
       .get(todoId);
-  assert(await gateway.call(neoTodoSessionWrites, 'recordProgress', todoId, progress, 43));
+  assert(await gateway.call(neoTodoSessionWrites, 'recordProgress', todoId, ref, 42, outcome, 43));
   assert.deepEqual(readIncident(), {
     startedAt: 42,
     checkedAt: 43,
@@ -87,13 +87,7 @@ try {
   );
   try {
     await assert.rejects(
-      gateway.call(
-        neoTodoSessionWrites,
-        'recordProgress',
-        todoId,
-        { ...progress, landed: 99 },
-        100
-      ),
+      gateway.call(neoTodoSessionWrites, 'recordProgress', todoId, ref, 99, outcome, 100),
       /synthetic progress refusal/
     );
   } finally {

@@ -497,6 +497,11 @@ export const en = {
   'question.mergeSignoffReviewed':
     'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.',
   'question.mergePress': 'Merge',
+  'question.prAdrift':
+    'Nobody is moving {url} "{title}" on. Neo was reminded three times over a day.',
+  'question.prAdriftFind': 'Let Neo find a worker',
+  'question.prAdriftClose': 'Close it',
+  'question.prAdriftLeave': 'Leave it',
   'question.goal.roundUndecided': '{title}: Round {number} ended without a decision.',
   'question.goal.roundUndelivered':
     '{title}: Round {number} could not start: its prompt was not delivered',

@@ -120,7 +120,7 @@ try {
   lock = spawn('/usr/bin/python3', ['-c', "import sqlite3,sys,time\ndb=sqlite3.connect(sys.argv[1]); db.execute('BEGIN IMMEDIATE'); print('locked',flush=True); time.sleep(1.2); db.rollback(); db.close()", join(run, 'data/daemon.db')], { stdio: ['ignore', 'pipe', 'pipe'] });
   const released = new Promise<void>((done, fail) => { lock!.once('error', fail); lock!.once('exit', (code) => code === 0 ? done() : fail(new Error('synthetic lock holder failed'))); });
   await new Promise<void>((done) => lock!.stdout!.once('data', (data) => { assert(String(data).includes('locked')); done(); }));
-  const progress = { landed: 7, live: { status: 'running' as const, lastActivityAt: 7 }, cardStatus: 'running' as const };
+  const progress = { landed: 7, outcome: { kind: 'completed' as const, value: { ok: true, value: { status: 'running', lastActivityAt: 7 } } } };
   const start = performance.now();
   recording = true;
   const write = mode === 'before' ? Promise.resolve().then(async () => {
@@ -128,7 +128,7 @@ try {
     if (sessions.readNeedsYouSince('progress-todo') !== null) sessions.recordNeedsYouSince('progress-todo', null);
     await sessions.write('recordLive', 'progress-todo', 'running', undefined);
     sessions.recordCardCheck('progress-todo', { checkedAt: 8, unchecked: false });
-  }) : sessions.write('recordProgress', 'progress-todo', progress, 8);
+  }) : sessions.write('recordProgress', 'progress-todo', { adapter: 'hyperneo', id: worker }, progress.landed, progress.outcome, 8);
   const healthStart = performance.now();
   await rpc('system.health', {});
   const healthMs = performance.now() - healthStart;

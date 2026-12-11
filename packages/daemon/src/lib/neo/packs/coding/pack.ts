@@ -1,6 +1,7 @@
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
+import { codingPrAdriftCards } from './pr-adrift-card.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
@@ -521,7 +522,15 @@ export function createCodingPack(deps: {
         deps.attend,
         now
       );
-      await sweepCodingPrs(deps.prSweep, { ...prSweepDeps, attend }, now);
+      await sweepCodingPrs(
+        deps.prSweep,
+        {
+          ...prSweepDeps,
+          attend,
+          cards: codingPrAdriftCards(new NeoMatterRepository(deps.database())),
+        },
+        now
+      );
       const issues = sweepCodingUnclaimedIssues({
         db: deps.database(),
         host: prSweepDeps.host,

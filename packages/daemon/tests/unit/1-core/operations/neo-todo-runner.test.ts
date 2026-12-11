@@ -5625,7 +5625,7 @@ describe('a todo for a busy worker', () => {
         await sweep(60);
         expect(stalls()).toEqual([expect.stringContaining('working on "Holder"')]);
 
-        h.setStatus({ ok: true, value: { status, lastActivityAt: 2 } });
+        h.setStatus({ ok: true, value: { status, lastActivityAt: 2, lastReplyAt: 2 } });
         await sweep(61);
         expect(h.store.getTodo(candidate.id)?.reason).toContain(
           `idle but kept by "Holder" while ${pr} is open`
@@ -5675,7 +5675,7 @@ describe('a todo for a busy worker', () => {
         h.setStatus(status ? { ok: true, value: { status, lastActivityAt: 2 } } : null);
         if (bound) await h.runner.refresh(() => {});
         else {
-          h.sessions.recordNudge(holder.id, { since: 1, nudges: 0, live: 'done' });
+          h.sessions.recordNudge(holder.id, { since: 1, nudges: 0 });
           await h.runner.fill();
         }
         expect(h.store.getTodo(holder.id)?.state).toBe('doing');
@@ -5760,6 +5760,25 @@ describe('a todo for a busy worker', () => {
       h.setStatus({ ok: false, reason: 'not_found', detail: 'No such worker.' });
       await h.runner.refresh(() => {});
       expect(sends(h)).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a failed status read is read again without new worker activity', async () => {
+    const h = setup();
+    try {
+      const step = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.sessions.recordRef(step.id, ref, 1);
+      h.store.updateTodo(step, { state: 'doing', startedAt: 1, title: 'Step' }, 1);
+      synced(h, 'done');
+      h.setStatus({ ok: false, reason: 'busy', detail: 'Status is being reconciled.' });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readCardCheck(step.id)?.unchecked).toBe(true);
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 2 } });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readCardCheck(step.id)?.unchecked).toBe(false);
+      expect(h.sessions.readLiveStatus(step.id)).toBe('running');
     } finally {
       h.db.close();
     }

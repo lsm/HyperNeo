@@ -66,13 +66,13 @@ function world(
       }
       if (unreadable.has(String((input.ref as { id?: string } | undefined)?.id)))
         return completed({ ok: false, reason: 'unreachable', detail: 'synthetic status failure' });
+      const done = idle.has(String((input.ref as { id?: string } | undefined)?.id));
       return completed({
         ok: true,
         value: {
-          status: idle.has(String((input.ref as { id?: string } | undefined)?.id))
-            ? 'done'
-            : 'running',
+          status: done ? 'done' : 'running',
           lastActivityAt: Date.now(),
+          ...(done ? { lastReplyAt: Date.now() + 1 } : {}),
         },
       });
     },

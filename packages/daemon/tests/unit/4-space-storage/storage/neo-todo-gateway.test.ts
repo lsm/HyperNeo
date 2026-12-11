@@ -79,7 +79,9 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       await sessions.write(
         'recordProgress',
         't0',
-        { landed: 7, live: { status: 'running', lastActivityAt: 7 }, cardStatus: 'running' },
+        ref,
+        7,
+        { kind: 'completed', value: { ok: true, value: { status: 'running', lastActivityAt: 7 } } },
         8
       )
     ).toBe(true);
@@ -90,7 +92,9 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       await sessions.write(
         'recordProgress',
         't0',
-        { landed: null, live: null, cardStatus: null },
+        ref,
+        null,
+        { kind: 'failed', code: 'execution_failed', message: 'offline' },
         9
       )
     ).toBe(false);
@@ -147,7 +151,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       lastDeliveryAt: null,
     });
     const now = 20 * 60_000;
-    const reminder = { since: 0, nudges: 1, at: now, live: 'stopped' };
+    const reminder = { since: 0, nudges: 1, at: now };
     expect(
       await sessions.write(
         'claimNudge',
@@ -166,7 +170,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     expect(reminders.filter(Boolean)).toHaveLength(1);
     expect(sessions.readNudge('t0')).toEqual(reminder);
     await sessions.write('finishNudge', 't0', 0, 1, 0);
-    expect(sessions.readNudge('t0')).toEqual({ since: 0, nudges: 0, at: now, live: 'stopped' });
+    expect(sessions.readNudge('t0')).toEqual({ since: 0, nudges: 0, at: now });
     expect(
       await sessions.write('claimNudge', (await sessions.read('nudgeFacts', 't0'))!, reminder)
     ).toBe(true);
