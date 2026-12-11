@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activatePrompts } from '../../../../src/lib/agent/message-delivery-outbox.ts';
 import { createMailboxDeliveryHandler } from '../../../../src/lib/mailbox/delivery.ts';
@@ -108,22 +111,33 @@ describe('coding pull request reminders through the Neo queue', () => {
   let jobs: JobQueueRepository;
   let messages: SDKMessageRepository;
   let neo: string;
+  let dir: string;
+
+  function open() {
+    db = new Database(join(dir, 'daemon.db'));
+    createTables(db);
+    runMigrations(db, () => {});
+    gateway = new DbGateway(':memory:', db);
+    bindGateway(db, gateway);
+    jobs = new JobQueueRepository(db);
+    messages = new SDKMessageRepository(db);
+  }
+  async function restart() {
+    await gateway.close();
+    db.close();
+    open();
+  }
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(START);
-    db = new Database(':memory:');
-    createTables(db);
-    runMigrations(db, () => {});
+    dir = mkdtempSync(join(tmpdir(), 'coding-reminder-'));
+    open();
     for (const id of ['neo-1', 'neo-2'])
       db.prepare(
         `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
          VALUES (?, 'Neo', '2026-12-01', '2026-12-01', 'active', '{}', '{}')`
       ).run(id);
-    gateway = new DbGateway(':memory:', db);
-    bindGateway(db, gateway);
-    jobs = new JobQueueRepository(db);
-    messages = new SDKMessageRepository(db);
     neo = 'neo-1';
   });
 
@@ -131,6 +145,7 @@ describe('coding pull request reminders through the Neo queue', () => {
     vi.useRealTimers();
     await gateway.close();
     db.close();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   const at = (hours: number) => {
@@ -219,16 +234,25 @@ describe('coding pull request reminders through the Neo queue', () => {
     await deliver();
     messages.markDeliveryFailedByUuid(neo, first ?? '');
     expect(await states()).toEqual([{ state: 'lost' }]);
+    await restart();
+    expect(await states()).toEqual([{ state: 'lost' }]);
     expect(await sweep(at(1))).toEqual({ send: 'reminder', identityText: '1' });
+    await restart();
     expect(await sweep(at(1))).toEqual({ send: null });
     expect(held()).toBe(1);
     const second = await round(at(1));
+    await restart();
+    expect(await sweep(at(1))).toEqual({ send: null });
     await deliver();
     messages.markDeliveryFailedByUuid(neo, second ?? '');
+    await restart();
     expect(await sweep(at(2))).toEqual({ send: 'reminder', identityText: '2' });
+    await restart();
+    expect(await sweep(at(2))).toEqual({ send: null });
     const third = await round(at(2));
     await deliver();
     await take(third);
+    await restart();
     const now = at(3);
     expect(await sweep(now)).toEqual({ send: null, at: now - HOUR + 2 * HOUR });
   });
@@ -239,9 +263,18 @@ describe('coding pull request reminders through the Neo queue', () => {
     await deliver();
     const row = messages.findMessageIdByUuid(neo, uuid ?? '');
     expect(messages.deletePendingUserMessage(neo, row ?? '')).not.toBeNull();
+    await restart();
     expect(await states()).toEqual([{ state: 'lost' }]);
     expect(await sweep(at(1))).toEqual({ send: 'reminder', identityText: '1' });
+    await restart();
+    expect(await sweep(at(1))).toEqual({ send: null });
     expect(held()).toBe(1);
+    const retry = await round(at(1));
+    await restart();
+    await deliver();
+    await take(retry);
+    await restart();
+    expect(await sweep(at(2))).toEqual({ send: null, at: START + 3 * HOUR });
   });
 
   it('sends again to a new Neo session and still counts a late delivery to the old one', async () => {
@@ -249,16 +282,22 @@ describe('coding pull request reminders through the Neo queue', () => {
     const old = await round(at(0), true);
     await deliver();
     neo = 'neo-2';
+    await restart();
     expect(await states()).toEqual([{ state: 'lost' }]);
     expect(await sweep(at(1))).toEqual({ send: 'reminder', identityText: '1' });
+    await restart();
+    expect(await sweep(at(1))).toEqual({ send: null });
     expect(held()).toBe(1);
     const late = at(2);
     await take(old, 'neo-1');
+    await restart();
     expect(await states()).toContainEqual({ state: 'got', at: late });
     expect(await sweep(at(2))).toEqual({ send: null });
     const fresh = await round(at(3));
+    await restart();
     await deliver();
     await take(fresh);
+    await restart();
     expect(await sweep(at(3))).toEqual({ send: null, at: START + 7 * HOUR });
   });
 
@@ -279,25 +318,20 @@ describe('coding pull request reminders through the Neo queue', () => {
   });
 
   it('repeated sweeps and restarts at each point add one reminder and keep the clock', async () => {
-    const restart = () => {
-      const next = new DbGateway(':memory:', db);
-      bindGateway(db, next);
-      gateway = next;
-    };
     await sweep(at(0));
-    restart();
+    await restart();
     await sweep(at(0));
     expect(held()).toBe(1);
     const uuid = await round(at(1), true);
-    restart();
+    await restart();
     await sweep(at(1));
     await deliver();
-    restart();
+    await restart();
     await sweep(at(2));
     expect(held()).toBe(0);
     expect(messages.findMessageIdByUuid(neo, uuid ?? '')).not.toBeNull();
     await take(uuid);
-    restart();
+    await restart();
     expect(await sweep(at(3))).toEqual({ send: null, at: START + 4 * HOUR });
     expect(await sweep(at(3))).toEqual({ send: null, at: START + 4 * HOUR });
     expect(held()).toBe(0);
