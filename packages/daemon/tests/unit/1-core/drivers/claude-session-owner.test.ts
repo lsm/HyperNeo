@@ -131,17 +131,17 @@ describe('Claude session ownership discovery', () => {
   test('reads only the registration named by the live PID', async () => {
     writeFileSync(join(dir, '123.json'), JSON.stringify(registration));
     writeFileSync(join(dir, '456.json'), JSON.stringify({ ...registration, pid: 456 }));
-    expect(await readClaudeSessionOwner(live, dir)).toBe('cli');
-    expect(await readClaudeSessionOwner({ ...live, pid: 789 }, dir)).toBe('unknown');
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'cli' });
+    expect(await readClaudeSessionOwner({ ...live, pid: 789 }, dir)).toEqual({ owner: 'unknown' });
   });
 
   test('fails closed on malformed or unreadable records', async () => {
     writeFileSync(join(dir, '123.json'), '{broken');
-    expect(await readClaudeSessionOwner(live, dir)).toBe('unknown');
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'unknown' });
     rmSync(join(dir, '123.json'));
     mkdirSync(join(dir, '123.json'));
-    expect(await readClaudeSessionOwner(live, dir)).toBe('unknown');
-    expect(await readClaudeSessionOwner({ ...live, pid: -1 }, dir)).toBe('unknown');
+    expect(await readClaudeSessionOwner(live, dir)).toEqual({ owner: 'unknown' });
+    expect(await readClaudeSessionOwner({ ...live, pid: -1 }, dir)).toEqual({ owner: 'unknown' });
   });
 
   test('live discovery joins ownership per session instead of per app', async () => {
@@ -173,4 +173,25 @@ describe('Claude session ownership discovery', () => {
       { ...sessions[2], owner: 'unknown' },
     ]);
   });
+
+  test.each<[string, boolean | undefined, object]>([
+    ['claude-desktop', true, { owner: 'desktop', spare: true }],
+    ['claude-desktop', false, { owner: 'desktop' }],
+    ['claude-desktop', undefined, { owner: 'desktop' }],
+    ['sdk-cli', true, { owner: 'cli' }],
+  ])(
+    'live discovery reads an unstarted %s session (spare: %s)',
+    async (entrypoint, spare, seen) => {
+      writeFileSync(join(dir, '123.json'), JSON.stringify({ ...registration, entrypoint, spare }));
+      const session = { ...live, status: 'idle' };
+      const spawn: SpawnFn = () => ({
+        stdout: new Response(JSON.stringify([session])).body,
+        stderr: null,
+        exited: Promise.resolve(0),
+        exitCode: 0,
+        kill: () => {},
+      });
+      expect(await readLiveClaudeSessions(spawn, dir)).toEqual([{ ...session, ...seen }]);
+    }
+  );
 });

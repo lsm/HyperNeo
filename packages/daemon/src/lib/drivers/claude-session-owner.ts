@@ -17,6 +17,7 @@ const RegistrationSchema = z.object({
   procStart: z.union([z.number().positive(), z.string().min(1)]),
   entrypoint: z.string(),
   version: z.string(),
+  spare: z.boolean().optional(),
 });
 
 export function claudeSessionOwner(
@@ -34,15 +35,17 @@ export function claudeSessionOwner(
 export async function readClaudeSessionOwner(
   live: ClaudeSessionIdentity,
   sessionsDir: string
-): Promise<ClaudeSessionOwner> {
-  if (!live.pid || !Number.isSafeInteger(live.pid) || live.pid <= 0) return 'unknown';
+): Promise<{ owner: ClaudeSessionOwner; spare?: true }> {
+  if (!live.pid || !Number.isSafeInteger(live.pid) || live.pid <= 0) return { owner: 'unknown' };
   try {
     const registration: unknown = JSON.parse(
       await readFile(join(sessionsDir, `${live.pid}.json`), 'utf8')
     );
-    return claudeSessionOwner(live, registration);
+    const owner = claudeSessionOwner(live, registration);
+    const spare = owner === 'desktop' && RegistrationSchema.parse(registration).spare === true;
+    return { owner, ...(spare ? { spare } : {}) };
   } catch {
-    return 'unknown';
+    return { owner: 'unknown' };
   }
 }
 
