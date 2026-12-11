@@ -12,6 +12,9 @@ End state in `lag-diagnostics.json`: three `[Daemon] Event loop blocked` lines; 
 faults, block writes, voluntary context switches since the previous tick). The spin reads as
 ~1,300 ms CPU, the wait as ~1,400 ms off-CPU, and the third line ends
 `slowest SQL …ms: transaction`. On macOS a blocking wait may not count voluntary switches.
+Each record also carries `machineLoad` (the one-minute load average and the CPU count) and
+`resources.involuntaryContextSwitches`. Off-CPU time with a load well above the CPU count suggests
+the machine was too busy to run the thread; with a low load, look for a blocking wait.
 
 Live, a feed or driver-refresh block names its open phase: `feed:<claude|codex>:<head|read|parse|save>`,
 `feed:<kind>:<purge|prune|list|changed>`, and `neo:driver:<card_topic_sweep|todo_refresh|follow_topics|session_watch>`.
