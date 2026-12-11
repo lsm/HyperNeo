@@ -79,10 +79,11 @@ claudeNativePrompt(session): WorkTurnQuestion | null   // null unless it is `wai
 - **Several prompts in a row.** A new status time means a new card. If the status never leaves
   `waiting` between two prompts, the same card covers both.
 - **A failed read is not an answer.** When `claude agents` says `waiting` but the registration is
-  missing or says otherwise, the session is changing, and `work.status` answers `busy`, as Codex
-  does. When the live sessions cannot be read at all, Desktop status says `done` today, which would
-  retire the card. It will return the failure, as the CLI status does. Neither retires anything or
-  counts as seen, so the next round reads again.
+  missing or says otherwise, the session is changing. `work.status` then fails with
+  `{ok: false, reason: 'busy'}`, as Codex does; it does not report `running`. When the live sessions
+  cannot be read at all, Desktop status says `done` today, which would retire the card. It will
+  return the failure, as the CLI status does. `readDriverLive` gives null for a failure, so neither
+  retires a card or counts as seen, and the next round reads again.
 
 ### A prompt during a wait
 
