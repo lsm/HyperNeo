@@ -22,3 +22,7 @@ model once each and in order. The session must end with one `manual` boundary.
 Evidence is `steer-before-compaction.json`: the model requests with the human
 markers each one carried, the boundaries and the message rows. Browser rendering
 and real provider traffic are not exercised.
+
+Not covered: a message that arrives while the last answer is being written starts
+a follow-up turn, and the compaction queued at the first turn's end still holds
+later input until that follow-up turn ends.
