@@ -11,6 +11,8 @@ const MATCH_CAP = 2_000;
 const SNIPPETS_PER_CHAT = 2;
 const FUSION_K = 60;
 const VECTOR_SCAN_TURNS = 10_000;
+const VECTOR_REREAD_TURNS = 100;
+const VECTOR_READ_BATCH = 500;
 const VECTOR_TOP_TURNS = 200;
 const MIN_SIMILARITY = 0.3;
 const SEMANTIC_SNIPPET_CHARS = 240;
@@ -101,23 +103,68 @@ export function fuseWorkChats(
     .sort((a, b) => b.score - a.score || b.lastHitAt - a.lastHitAt);
 }
 
+type HeldVector = { id: number; embedding: Uint8Array; savedAt: number };
+export type HeldTurnVectors = Map<WorkChatKind, { space: string; turns: Map<number, HeldVector> }>;
+
+function readNewestVectors(
+  db: BunDatabase,
+  kind: WorkChatKind,
+  model: string,
+  dimensions: number,
+  held: HeldTurnVectors
+): HeldVector[] {
+  const ids = (
+    readSearchRows(
+      db,
+      `SELECT v.content_id AS id FROM (
+           SELECT id FROM message_search_content WHERE kind = ? ORDER BY id DESC LIMIT ${VECTOR_SCAN_TURNS}
+         ) newest CROSS JOIN message_search_vectors v ON v.content_id = newest.id
+         WHERE v.model = ? AND v.dimensions = ? ORDER BY newest.id DESC`,
+      [kind, model, dimensions]
+    ) as Array<{ id: number }>
+  ).map(({ id }) => id);
+  const space = `${model}:${dimensions}`;
+  const before = held.get(kind);
+  const known = before?.space === space ? before.turns : new Map<number, HeldVector>();
+  const turns = new Map(readVectors(db, ids.slice(0, VECTOR_REREAD_TURNS)));
+  const noIdReused = [...turns].some(([id, { savedAt }]) => known.get(id)?.savedAt === savedAt);
+  const missing: number[] = [];
+  for (const id of ids.slice(VECTOR_REREAD_TURNS)) {
+    const vector = noIdReused ? known.get(id) : undefined;
+    if (vector) turns.set(id, vector);
+    else missing.push(id);
+  }
+  for (let at = 0; at < missing.length; at += VECTOR_READ_BATCH) {
+    for (const [id, vector] of readVectors(db, missing.slice(at, at + VECTOR_READ_BATCH)))
+      turns.set(id, vector);
+  }
+  held.set(kind, { space, turns });
+  return ids.flatMap((id) => turns.get(id) ?? []);
+}
+
+function readVectors(db: BunDatabase, ids: readonly number[]): Array<[number, HeldVector]> {
+  return (
+    readSearchRows(
+      db,
+      `SELECT content_id AS id, embedding, embedded_at AS savedAt FROM message_search_vectors
+          WHERE content_id IN (${ids.map(() => '?').join(', ')})`,
+      ids
+    ) as HeldVector[]
+  ).map((vector) => [vector.id, vector]);
+}
+
 export function vectorWorkChats(
   db: BunDatabase,
   tables: { sessions: boolean; spaceTasks: boolean },
   vector: Float32Array,
   model: string,
   limit: number,
-  kinds: readonly WorkChatKind[] = WORK_CHAT_KINDS
+  kinds: readonly WorkChatKind[] = WORK_CHAT_KINDS,
+  held: HeldTurnVectors = new Map()
 ): ChatCandidate[] {
-  const scan = db.prepare(
-    `SELECT v.content_id AS id, v.embedding FROM (
-       SELECT id FROM message_search_content WHERE kind = ? ORDER BY id DESC LIMIT ${VECTOR_SCAN_TURNS}
-     ) newest JOIN message_search_vectors v ON v.content_id = newest.id
-     WHERE v.model = ? AND v.dimensions = ?`
-  );
   const ranked = rankVectorTurns(
     vector,
-    kinds.flatMap((kind) => scan.all(kind, model, vector.length) as ScannedVectorTurn[])
+    kinds.flatMap((kind) => readNewestVectors(db, kind, model, vector.length, held))
   );
   const rows = new Map<number, VectorTurnRow>();
   for (let at = 0; at < ranked.length && rows.size < VECTOR_TOP_TURNS; at += VECTOR_TOP_TURNS) {
@@ -132,7 +179,7 @@ export function vectorWorkChats(
   return groupVectorTurns(top, top, limit);
 }
 
-type ScannedVectorTurn = { id: number; embedding: Uint8Array };
+type ScannedVectorTurn = Pick<HeldVector, 'id' | 'embedding'>;
 type VectorTurnRow = Omit<WorkChatHitRow, 'hits' | 'lastHitAt'> & { body: string | null };
 
 export function rankVectorTurns(
@@ -334,11 +381,12 @@ export function searchWorkChats(
   query: string,
   limit: number,
   semantic?: { vector: Float32Array; model: string },
-  kinds: readonly WorkChatKind[] = WORK_CHAT_KINDS
+  kinds: readonly WorkChatKind[] = WORK_CHAT_KINDS,
+  held?: HeldTurnVectors
 ): WorkChatMatch[] {
   const keyword = keywordWorkChats(db, tables, query, limit, kinds);
   const similar = semantic
-    ? vectorWorkChats(db, tables, semantic.vector, semantic.model, limit, kinds)
+    ? vectorWorkChats(db, tables, semantic.vector, semantic.model, limit, kinds, held)
     : [];
   return fuseWorkChats(keyword, similar).slice(0, limit);
 }
