@@ -13,7 +13,7 @@ import { holdSdkBodyAdmission } from './sdk-bun-worker-bridge.ts';
 
 export async function verifySpentAdmission(
   kind: 'ordinary' | 'neo',
-  scenario: 'interrupted' | 'idle' | 'history' = 'interrupted'
+  scenario: 'interrupted' | 'idle' | 'history' | 'handed-over' = 'interrupted'
 ): Promise<void> {
   const run = await mkdtemp(join(tmpdir(), 'spent-admission-'));
   const removeRun = () => rmSync(run, { recursive: true, force: true });
@@ -349,6 +349,7 @@ export async function verifySpentAdmission(
       evidence.historyRows = 30000;
     }
     const queuedAt = Date.now() + 1500;
+    if (scenario === 'handed-over') holdNext = true;
     for (const marker of markers) {
       const uuid = randomUUID();
       ids.push(uuid);
@@ -379,10 +380,20 @@ export async function verifySpentAdmission(
       if (scenario === 'interrupted' && marker === markers[0])
         seed.prepare('UPDATE job_queue SET retry_count = max_retries WHERE id = ?').run(queued.id);
     }
+    if (scenario === 'handed-over') {
+      const pending = () =>
+        ids.filter((id) => messages.getDeliveryContent(sessionId, id)?.sendStatus !== 'consumed');
+      const handedOver = Date.now() + 20000;
+      while ((pending().length > 0 || !held) && Date.now() < handedOver)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.deepEqual(pending(), [], 'the old daemon must hand every input to the SDK');
+      assert(held, 'the model must not answer before the restart');
+    }
     seed.close();
     await transport!.close();
     await daemon!.cleanup();
     daemon = undefined;
+    release!();
     evidence.restartCount = 1;
     restarted = true;
     const prepare = Database.prototype.prepare;

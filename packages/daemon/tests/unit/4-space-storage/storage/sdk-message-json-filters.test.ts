@@ -128,7 +128,11 @@ describe('SDKMessageRepository.readRestartRecoveryEvidence', () => {
       uuid: 't',
     });
     insert({ id: 'w', type: 'assistant', body: {}, at: 7 });
-    expect(repo.readRestartRecoveryEvidence('s1')).toEqual({ promptUuid: 'q', workedAfter: true });
+    expect(repo.readRestartRecoveryEvidence('s1')).toEqual({
+      promptUuid: 'q',
+      workedAfter: true,
+      unreadUuids: [],
+    });
   });
 });
 

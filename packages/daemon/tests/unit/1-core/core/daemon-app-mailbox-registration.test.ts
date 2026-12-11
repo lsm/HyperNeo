@@ -337,6 +337,38 @@ describe('Daemon app mailbox registration', () => {
     ).not.toBeNull();
   });
 
+  test('a resent prompt keeps its place ahead of a later one still waiting', async () => {
+    const id = await recipient(false);
+    const { jobQueue, db } = app!;
+    const deliver = (uuid: string, createdAt: number, admissionRowid: number) =>
+      jobQueue.enqueue({
+        queue: 'message_delivery',
+        payload: { sessionId: id, messageUuid: uuid, origin: 'chat', admissionRowid },
+        createdAt,
+      });
+    const next = () => {
+      const [job] = jobQueue.dequeueSessionFifo('message_delivery');
+      jobQueue.complete(job.id);
+      return job.payload.messageUuid;
+    };
+    await db.saveUserMessage(
+      id,
+      {
+        type: 'user',
+        uuid: 'read-by-nobody',
+        session_id: id,
+        parent_tool_use_id: null,
+        message: { role: 'user', content: 'first' },
+      } as never,
+      'consumed'
+    );
+    deliver('read-by-nobody', 1_000, 1);
+    expect(next()).toBe('read-by-nobody');
+    deliver('still-waiting', 1_000, 2);
+    expect(await recoveryDeps.resend(id, 'read-by-nobody', true)).toBe(true);
+    expect([next(), next()]).toEqual(['read-by-nobody', 'still-waiting']);
+  });
+
   test('publishes delivery, deferred and failure status using the current event bus', async () => {
     const publish = spyOn(app!.internalEventBus, 'publish').mockRejectedValue(new Error('offline'));
     deliveryDeps.publishStatusChanged!('session', 'enqueued-row', 'enqueued');

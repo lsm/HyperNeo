@@ -8,6 +8,7 @@ export const RESTART_RECOVERY_NOTE =
 export interface RestartRecoveryEvidence {
   promptUuid: string;
   workedAfter: boolean;
+  unreadUuids: string[];
 }
 
 export interface RestartRecoveryDeps {
@@ -21,25 +22,29 @@ export interface RestartRecoveryDeps {
 }
 
 export type RestartRecoveryPlan =
-  | { kind: 'resend'; sessionId: string; uuid: string; enqueueDelivery: boolean }
+  | {
+      kind: 'resend';
+      sessionId: string;
+      prompts: Array<{ uuid: string; enqueueDelivery: boolean }>;
+    }
   | { kind: 'continue'; sessionId: string; promptUuid: string }
   | { kind: 'skip'; sessionId: string; reason: 'no_prompt' | 'closed' };
 
 export function planRestartRecovery(
   sessionId: string,
-  found: { closed: boolean; evidence: RestartRecoveryEvidence | null; deliveryActive: boolean }
+  found: { closed: boolean; evidence: RestartRecoveryEvidence | null; activeUuids: string[] }
 ): RestartRecoveryPlan {
-  const { closed, evidence, deliveryActive } = found;
+  const { closed, evidence, activeUuids } = found;
   if (closed) return { kind: 'skip', sessionId, reason: 'closed' };
   if (!evidence) return { kind: 'skip', sessionId, reason: 'no_prompt' };
-  return evidence.workedAfter
-    ? { kind: 'continue', sessionId, promptUuid: evidence.promptUuid }
-    : {
-        kind: 'resend',
-        sessionId,
-        uuid: evidence.promptUuid,
-        enqueueDelivery: !deliveryActive,
-      };
+  const { promptUuid, workedAfter, unreadUuids } = evidence;
+  if (unreadUuids.length === 0 && workedAfter) return { kind: 'continue', sessionId, promptUuid };
+  const uuids = unreadUuids.length > 0 ? unreadUuids : [promptUuid];
+  return {
+    kind: 'resend',
+    sessionId,
+    prompts: uuids.map((uuid) => ({ uuid, enqueueDelivery: !activeUuids.includes(uuid) })),
+  };
 }
 
 async function readRecoveryEvidence(sessionId: string, deps: RestartRecoveryDeps) {
@@ -47,7 +52,11 @@ async function readRecoveryEvidence(sessionId: string, deps: RestartRecoveryDeps
   return {
     closed: deps.isClosed(sessionId),
     evidence,
-    deliveryActive: evidence ? deps.hasActiveDelivery(sessionId, evidence.promptUuid) : false,
+    activeUuids: evidence
+      ? [evidence.promptUuid, ...evidence.unreadUuids].filter((uuid) =>
+          deps.hasActiveDelivery(sessionId, uuid)
+        )
+      : [],
   };
 }
 
@@ -57,8 +66,12 @@ async function applyRecoveryPlan(
   plan: RestartRecoveryPlan,
   deps: RestartRecoveryDeps
 ): Promise<RestartRecoveryResult> {
-  if (plan.kind === 'resend')
-    return { ...plan, resumed: await deps.resend(plan.sessionId, plan.uuid, plan.enqueueDelivery) };
+  if (plan.kind === 'resend') {
+    let resumed = false;
+    for (const { uuid, enqueueDelivery } of plan.prompts)
+      resumed = (await deps.resend(plan.sessionId, uuid, enqueueDelivery)) || resumed;
+    return { ...plan, resumed };
+  }
   if (plan.kind === 'continue')
     return { ...plan, resumed: await deps.sendNote(plan.sessionId, plan.promptUuid) };
   return { ...plan, resumed: false };
