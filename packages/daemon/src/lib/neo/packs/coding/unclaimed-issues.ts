@@ -131,7 +131,7 @@ export async function readCodingNewIssues(
   let seen = 0;
   let last = since;
   for (let after: string | null = null; ; ) {
-    const q = `repo:${repo} is:issue is:open sort:created-asc created:>=${new Date(from).toISOString()}`;
+    const q = `repo:${repo} is:issue is:open no:assignee -label:later sort:created-asc created:>=${new Date(from).toISOString()}`;
     const args = ['gh', 'api', 'graphql', '-f', `query=${QUERY}`, '-f', `q=${q}`];
     const result = await run(after ? [...args, '-f', `after=${after}`] : args, 'graphql');
     if (!result.ok) return { ok: false, error: result.error };

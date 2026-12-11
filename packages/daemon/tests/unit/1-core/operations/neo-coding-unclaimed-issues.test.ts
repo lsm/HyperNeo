@@ -172,7 +172,7 @@ describe('readCodingNewIssues', () => {
       return pages[calls.length - 1];
     });
     expect(calls[0]).toContain(
-      `q=repo:${REPO} is:issue is:open sort:created-asc created:>=2026-12-01T00:00:00.000Z`
+      `q=repo:${REPO} is:issue is:open no:assignee -label:later sort:created-asc created:>=2026-12-01T00:00:00.000Z`
     );
     expect(calls[0].some((arg) => arg.startsWith('after='))).toBe(false);
     expect(calls[1]).toContain('after=c1');
@@ -226,8 +226,8 @@ describe('readCodingNewIssues', () => {
         : page([node(2, { createdAt: at(2) }), node(3, { createdAt: at(3) })], null);
     });
     expect(queries).toEqual([
-      `q=repo:${REPO} is:issue is:open sort:created-asc created:>=2026-12-01T00:00:00.000Z`,
-      `q=repo:${REPO} is:issue is:open sort:created-asc created:>=2026-12-01T02:00:00.000Z`,
+      `q=repo:${REPO} is:issue is:open no:assignee -label:later sort:created-asc created:>=2026-12-01T00:00:00.000Z`,
+      `q=repo:${REPO} is:issue is:open no:assignee -label:later sort:created-asc created:>=2026-12-01T02:00:00.000Z`,
     ]);
     expect(result.ok && result.issues.map(({ number }) => number)).toEqual([1, 2, 3]);
   });
