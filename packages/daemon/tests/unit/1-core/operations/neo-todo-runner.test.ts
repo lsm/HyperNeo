@@ -5891,3 +5891,170 @@ describe('refresh worker status gate', () => {
     }
   });
 });
+
+describe('a prompt during a wait', () => {
+  const warn = () => {};
+  const prompt = (at: number) => ({
+    id: `claude-wait:${at}`,
+    at,
+    wait: at,
+    text: 'Claude Code is waiting for you in the app: permission prompt.',
+    actions: [],
+    answerInApp: true as const,
+  });
+  const atPrompt = (at: number) => ({
+    ok: true,
+    value: {
+      status: 'needs_you',
+      lastActivityAt: at,
+      waitingFor: 'permission prompt',
+      turnQuestion: prompt(at),
+    },
+  });
+  const unnamed = {
+    ok: true,
+    value: { status: 'needs_you', lastActivityAt: 2_000, waitingFor: 'permission prompt' },
+  };
+  const waitOn = (h: ReturnType<typeof setup>, id: string) => {
+    const wait = { since: Date.now(), reviewAt: Date.now() + 3_600_000 };
+    h.store.updateTodo(
+      h.store.getTodo(id)!,
+      { state: 'blocked', blockedBy: 'waiting', wait },
+      Date.now()
+    );
+    return wait;
+  };
+  const asked = (h: ReturnType<typeof setup>, id: string) =>
+    h.events.filter(
+      (event) => event.kind === 'turn.report' && event.subject.id === id && event.facts.question
+    );
+  const noticed = (h: ReturnType<typeof setup>) =>
+    h.told.filter((note) => note.includes('waiting on the human'));
+
+  test('a waiting step gets one card for its worker prompt, and the wait goes on after it', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      const wait = waitOn(h, todo.id);
+      const at = Date.now();
+      h.setStatus(atPrompt(at));
+      await h.runner.refresh(warn);
+      await h.runner.refresh(warn);
+      expect(asked(h, todo.id)).toHaveLength(1);
+      expect(h.sessions.readNudge(todo.id)?.workerQuestion).toMatchObject({
+        title: prompt(at).text,
+        answerInApp: true,
+      });
+      const card = h.store.askQuestion(
+        crypto.randomUUID(),
+        todo.askId,
+        {
+          text: prompt(at).text,
+          kind: 'reply',
+          options: null,
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          todoId: todo.id,
+          sourceSession: { ...ref, name: 'W', label: 'W', provider: 'Claude', link: null },
+        },
+        at
+      );
+      h.sessions.recordNudge(todo.id, {
+        ...h.sessions.readNudge(todo.id)!,
+        workerQuestion: undefined,
+        turnQuestionCard: { questionId: prompt(at).id, cardId: card.id },
+      });
+      expect(h.store.getTodo(todo.id)).toMatchObject({ blockedBy: 'waiting', wait });
+
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: at + 1 } });
+      await h.runner.refresh(warn);
+      expect(h.store.getQuestion(card.id)?.state).toBe('retired');
+      expect(h.store.getTodo(todo.id)).toMatchObject({ blockedBy: 'waiting', wait });
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('every waiting step of a shared worker is told; a held step that comes first is not', async () => {
+    const h = setup();
+    try {
+      const [held, first, second] = [h.add(), h.add(), h.add()];
+      for (const todo of [held, first, second]) await h.runner.start(todo.id);
+      h.store.updateTodo(
+        h.store.getTodo(held.id)!,
+        { state: 'blocked', blockedBy: 'held' },
+        Date.now()
+      );
+      waitOn(h, first.id);
+      waitOn(h, second.id);
+      h.setStatus(atPrompt(Date.now()));
+      await h.runner.refresh(warn);
+      expect(asked(h, held.id)).toHaveLength(0);
+      expect(asked(h, first.id)).toHaveLength(1);
+      expect(asked(h, second.id)).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a prompt the adapter cannot name gives one notice and leaves the wait', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      const wait = waitOn(h, todo.id);
+      h.setStatus(unnamed);
+      await h.runner.refresh(warn);
+      await h.runner.refresh(warn);
+      expect(noticed(h)).toHaveLength(1);
+      expect(h.store.getTodo(todo.id)).toMatchObject({ blockedBy: 'waiting', wait });
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 3_000 } });
+      await h.runner.refresh(warn);
+      h.setStatus(unnamed);
+      await h.runner.refresh(warn);
+      expect(noticed(h)).toHaveLength(2);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test.each([false, true])(
+    'a failed read with a stored needs-you changes nothing; later reads tell Neo (notice claimed %s)',
+    async (claimed) => {
+      const h = setup();
+      try {
+        const todo = h.add();
+        await h.runner.start(todo.id);
+        h.sessions.recordLive(todo.id, 'needs_you', undefined);
+        if (claimed) expect(h.sessions.claimNeedsYou(todo.id, Date.now())).not.toBeNull();
+        const wait = waitOn(h, todo.id);
+        const since = h.sessions.readNeedsYouSince(todo.id);
+        const nudge = h.sessions.readNudge(todo.id);
+
+        h.setStatus({ ok: false, reason: 'busy' });
+        await h.runner.refresh(warn);
+        expect(h.events).toHaveLength(0);
+        expect(h.told).toHaveLength(0);
+        expect(h.sessions.readNeedsYouSince(todo.id)).toBe(since);
+        expect(h.sessions.readNudge(todo.id)).toEqual(nudge);
+        expect(h.store.getTodo(todo.id)).toMatchObject({ blockedBy: 'waiting', wait });
+
+        h.setStatus(unnamed);
+        await h.runner.refresh(warn);
+        expect(noticed(h)).toHaveLength(claimed ? 0 : 1);
+
+        const at = Date.now();
+        h.setStatus(atPrompt(at));
+        await h.runner.refresh(warn);
+        expect(asked(h, todo.id)).toHaveLength(1);
+        expect(h.sessions.readNudge(todo.id)?.turnQuestion).toBe(prompt(at).id);
+        expect(h.store.getTodo(todo.id)).toMatchObject({ blockedBy: 'waiting', wait });
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+});

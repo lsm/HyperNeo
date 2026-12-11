@@ -44,3 +44,8 @@ runs it for a Desktop and a CLI worker: Neo is told once and relays one card.
 While the listing says waiting but the registration says busy or is missing,
 `work.status` returns `busy` and the card stays open. A good read keeps the same
 question, and the card retires only when the session runs again.
+
+Case 15 starts a timer wait with `neo.todo.wait` and then stops its Desktop worker
+at a permission prompt. The report sweep tells Neo once, the relayed card leaves
+the wait as it is, and when the session runs again the card retires and the step
+still waits on its own timer.

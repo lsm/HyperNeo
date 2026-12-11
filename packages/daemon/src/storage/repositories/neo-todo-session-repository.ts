@@ -204,7 +204,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   claimNeedsYou(todoId: string, now: number) {
     const since = this.readNeedsYouSince(todoId);
     const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
-    const followed = todo && (isNeoTodoWorking(todo) || todo.blockedBy === 'worker');
+    const followed =
+      todo && (isNeoTodoWorking(todo) || ['worker', 'waiting'].includes(todo.blockedBy ?? ''));
     if (since !== null || !todo || !followed) return null;
     this.recordNeedsYouSince(todoId, now);
     return todo;
