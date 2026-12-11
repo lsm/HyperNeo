@@ -2,6 +2,7 @@ import { Database } from './sqlite-compat.ts';
 import { runLagPhase } from '../lib/event-loop-activity.ts';
 import { join } from 'node:path';
 import { readdirSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type {
   CodexSnapshot,
   CodexRootRow,
@@ -132,4 +133,29 @@ export function readCodexSnapshot(
           .all(includeClosed ? 1 : 0, idPrefix, JSON.stringify(indexedOpenIds)) as CodexThreadRow[]
     ),
   }));
+}
+
+async function walMayHaveContent(statePath: string): Promise<boolean> {
+  try {
+    return (await stat(`${statePath}-wal`)).size > 0;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ENOENT';
+  }
+}
+
+export async function readCompleteCodexSnapshot(
+  statePath: string,
+  includeClosed: boolean,
+  idPrefix = '',
+  fullTitles = false
+): Promise<CodexSnapshot> {
+  const read = (path: string) =>
+    readCodexSnapshot(path, includeClosed, idPrefix, fullTitles, [], true);
+  try {
+    return read(statePath);
+  } catch (error) {
+    if (!/unable to open database file/.test(String(error)) || (await walMayHaveContent(statePath)))
+      throw error;
+    return read(`file:${encodeURI(statePath)}?immutable=1`);
+  }
 }

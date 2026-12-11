@@ -19,7 +19,9 @@ is removed. Each receipt records the checkout and its observed presence.
 
 The sweep reports the checkout as live after a Codex worker is archived and
 then reopened. Archive keeps the Claude
-checkout if its start record lacks the path or Codex state cannot be read.
+checkout if its start record lacks the path or Codex state cannot be read. The
+final Claude archive runs after Codex is closed: its WAL database has no `-wal`
+or `-shm` file in a read-only folder, and the checkout is still removed.
 Archive keeps the Codex checkout while another Claude chat uses it and when
 Claude's session records cannot be read. An absent Claude sessions directory
 allows the eligible Codex checkout to be removed. The archive cases also
