@@ -267,7 +267,7 @@
     "db": 8
   },
   "packages/daemon/src/lib/neo/packs/coding/pr-events.ts": {
-    "db": 6
+    "db": 4
   },
   "packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts": {
     "db": 53
@@ -288,7 +288,7 @@
     "db": 6
   },
   "packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts": {
-    "db": 17
+    "db": 16
   },
   "packages/daemon/src/lib/neo/packs/coding/stage-facts.ts": {
     "db": 16
@@ -303,7 +303,7 @@
     "db": 2
   },
   "packages/daemon/src/lib/neo/packs/coding/turn-prs.ts": {
-    "db": 14
+    "db": 12
   },
   "packages/daemon/src/lib/neo/packs/coding/watched-repos.ts": {
     "db": 8
@@ -814,7 +814,7 @@
     "db": 8
   },
   "packages/daemon/src/storage/repositories/work-turn-repository.ts": {
-    "db": 14
+    "db": 12
   },
   "packages/daemon/src/storage/repositories/workflow-hook-state-repository.ts": {
     "db": 12

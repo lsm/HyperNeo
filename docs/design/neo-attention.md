@@ -65,7 +65,7 @@ The kind's decision now returns a level instead of `wake` or `digest`. `drop` st
 | Level | Sends | Kinds |
 |---|---|---|
 | P1 decide now | starts a round at once | worker question, blocked or failed report; `turn.report` failed or needs_you; `worker.session_error`; `request.reply_failed`; `work.disk` at its floor; `coding.merge_held`, `coding.merge_failing`; `coding.github_budget` (hold GitHub-heavy work until the reset); scheduled wakes Neo set for itself |
-| P2 progress | when Neo's turn settles | worker done reports, other `turn.report`; PR events (`coding.merge_confirmed`, external events, new PRs, `coding.pr_unowned`); `coding.review_after_approval` (add the review todo); finished-todo worker release; `todo.wait_ended`; `voice.key.saved` (it asks Neo to run the voice tests) |
+| P2 progress | when Neo's turn settles | worker done reports, other `turn.report`; PR events (`coding.merge_confirmed`, external events, new PRs); `coding.review_after_approval` (add the review todo); finished-todo worker release; `todo.wait_ended`; `voice.key.saved` (it asks Neo to run the voice tests) |
 | P3 stuck, nobody moved | when Neo's turn settles, then again while unchanged | Neo-owned steps (the former turn list, `neo.turn_list`), `todo.stalled`, `todo.blocked`, `todo.unworked` not approved, `ask.idle`, `coding.idle_with_open_pr`, `model-routing.line_held`, `driver.health`, `coding.github_health`, `coding.pr_sweep` (the PR sweep's escalation: after its own owner reminders when the author must act, at the wait's own limit for CI, cross-model and human review) |
 | P4 for the record | only inside a message another level sends | `todo.line_moved`, `work.cleanup`, preference changes, retired questions, `work.disk` at its warn line (above the floor) |
 
@@ -313,7 +313,7 @@ The superpipe:
 | `coding.pr_event` (later; from Neo's PR topic subscriptions): a merge or close outside a todo | digest, to the candidate asks | the event; asks with a todo PR in that repo; owner's *active* todo | none | retires as soon as it is told |
 | `coding.idle_with_open_pr` (new) | digest | todo live status, PR ledger state and `state_since` | 4 h | worker running, PR state changes, merged |
 | `neo.turn_list` | one wake listing waiting steps, finished asks that need settlement, and finished todos that need follow-up | recorded step owners, finished asks, and follow-up gaps | 30 min; one human card after a day | the step moves, the ask settles or gets a new todo, or a dependent follow-up is added |
-| `coding.pr_unowned`, `coding.pr_sweep` escalation | wake | ledger | existing | owner assigned / PR closed |
+| `coding.pr_sweep` escalation | wake | ledger | existing | owner assigned / PR closed |
 
 Linking a PR outside a todo to an ask (for `coding.pr_event`) uses, in order:
 1. A todo PR link. This exists today.

@@ -15,7 +15,7 @@ are disabled.
 
 It runs the real coding pack sweep from the daemon's Neo service. Each row gets
 `adrift_since` and one `coding.pr_adrift` note held for Neo that says nobody is
-looking after it. The old one-time unowned notice is not sent. A second sweep while
+looking after it. A second sweep while
 the notes wait adds nothing, and the archived owner gets no message.
 
 Inspect `coding-pr-adrift-sweep.json`. The human's card after three reminders is

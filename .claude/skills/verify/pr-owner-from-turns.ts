@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { CodingPrEventRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-events.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { initializeCodingWatches } from '../../../packages/daemon/src/lib/neo/packs/coding/watched-repos.ts';
 import { WorkTurnRepository } from '../../../packages/daemon/src/storage/repositories/work-turn-repository.ts';
@@ -24,7 +23,6 @@ try {
   db.prepare("DELETE FROM neo_pack_preferences WHERE pack = 'coding' AND key = 'watchedRepos'").run();
   initializeCodingWatches(db, ['synthetic/proof']);
   const ledger = new CodingPrLedgerRepository(db);
-  const events = new CodingPrEventRepository(db);
   const turns = new WorkTurnRepository(db);
   const at = Date.now();
   const worker = { adapter: 'claude-desktop', id: 'worker' };
@@ -45,11 +43,9 @@ try {
   assert.equal(owner(1), JSON.stringify(worker));
   assert.equal(owner(2), null);
   assert.equal(owner(3), null);
-  db.prepare('UPDATE pack_coding_pr_unowned_state SET activated_at = 0').run();
-  const unowned = events.unowned(at).map((row) => `${row.repo}#${row.number}`);
-  evidence.unowned = unowned;
-  assert.deepEqual(unowned, ['synthetic/proof#3']);
-  console.log('PASS: on a real daemon DB the producing turn owns #1, an unread turn holds #2, and only #3 is announced as unowned.');
+  evidence.unownedTables = db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'pack_coding_pr_unowned%'").all();
+  assert.deepEqual(evidence.unownedTables, []);
+  console.log('PASS: on a real daemon DB the producing turn owns #1, while an unread turn (#2) and no turn (#3) leave the owner unknown; no unowned-notice table remains.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

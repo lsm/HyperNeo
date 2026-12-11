@@ -138,7 +138,7 @@ describe('Coding watched repositories', () => {
     });
     expect(f.setting()).toEqual([]);
   });
-  test('unwatching retains history but stops stale terminal, unowned and idle-owner notices', async () => {
+  test('unwatching retains history but stops stale terminal and idle-owner notices', async () => {
     const f = setup();
     await f.save(['chosen/repo']);
     const events = new CodingPrEventRepository(f.db);
@@ -155,7 +155,6 @@ describe('Coding watched repositories', () => {
     };
     const now = Date.now() + 2;
     f.ledger.replace(row.repo, [row], now);
-    expect(events.unowned(now).map((pr) => `${pr.repo}#${pr.number}`)).toEqual(['chosen/repo#1']);
     f.db
       .prepare('UPDATE pack_coding_pr_ledger SET owner = ?')
       .run(JSON.stringify({ adapter: 'codex-desktop', id: 'foreign-thread' }));
@@ -175,69 +174,11 @@ describe('Coding watched repositories', () => {
       { repo: row.repo },
     ]);
   });
-  test('an unclaimed PR of an unwatched repository is no longer announced', async () => {
-    const f = setup();
-    await f.save(['chosen/repo']);
-    const now = Date.now() + 10;
-    f.ledger.replace(
-      'chosen/repo',
-      [
-        {
-          repo: 'chosen/repo',
-          number: 1,
-          title: 'Unclaimed',
-          branch: 'work',
-          head: 'head',
-          state: 'unreviewed',
-          closedAt: null,
-          createdAt: now - 1,
-          authorIsBot: false,
-        },
-      ],
-      now
-    );
-    const events = new CodingPrEventRepository(f.db);
-    expect(events.unowned(now)).toHaveLength(1);
-    await f.save([]);
-    await f.pack.sweep!(now + 1);
-    expect(f.notices).toEqual([]);
-    expect(events.unowned(now)).toEqual([]);
-  });
   test('a watched alias follows its canonical repo without admitting unrelated repos', async () => {
     const f = setup();
     await f.save(['Chosen/Old']);
     f.ledger.recordAlias('chosen/old', 'chosen/new');
     await f.pack.sweep!(100);
     expect(f.reads).toEqual(['chosen/old']);
-  });
-  test('unowned PRs are announced only for still-watched repositories', async () => {
-    const f = setup();
-    await f.save(['chosen/repo', 'other/repo']);
-    const now = Date.now() + 10;
-    for (const repo of ['chosen/repo', 'other/repo'])
-      f.ledger.replace(
-        repo,
-        [
-          {
-            repo,
-            number: 1,
-            title: 'Synthetic',
-            branch: 'work',
-            head: 'one',
-            state: 'unreviewed',
-            closedAt: null,
-            createdAt: now - 1,
-            authorIsBot: false,
-          },
-        ],
-        now
-      );
-    const events = new CodingPrEventRepository(f.db);
-    const repos = () => events.unowned(now).map((pr) => pr.repo);
-    expect(repos()).toEqual(['chosen/repo', 'other/repo']);
-    initializeCodingWatches(f.db, []);
-    expect(repos()).toEqual(['chosen/repo', 'other/repo']);
-    await f.save(['chosen/repo']);
-    expect(repos()).toEqual(['chosen/repo']);
   });
 });
