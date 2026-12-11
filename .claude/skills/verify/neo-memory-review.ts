@@ -509,6 +509,7 @@ try {
   await tick(cappedDay + day);
   await settled('2031-12-08');
   assert.match(briefs.at(-1) ?? '', /Unreviewed earlier activity[\s\S]*Missed-window completion/);
+  assert.match(briefs.at(-1) ?? '', /Earlier work that still cannot move[^\n]*summary categories/);
   assert.match(
     readFileSync(file('2031-12-08'), 'utf8'),
     /Covers 2031-12-07 03:00 to 2031-12-08 03:00 Eastern/

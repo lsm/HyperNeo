@@ -208,7 +208,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
           ...(earlier
             ? [
                 `Unreviewed earlier activity: ${new Date(coveredThrough).toISOString()} through ${new Date(window.from).toISOString()} (exclusive).`,
-                'Use this evidence for the backstop and memory. Record earlier findings in the full details and keep the morning summary categories scoped to the nightly review window.',
+                'Use this evidence for the backstop and memory. Earlier work that still cannot move, is still stuck or still looks suspicious belongs in those summary categories like work from the nightly review window, because only the summaries reach Neo for action. Record every other earlier finding in the full details.',
                 renderReviewActivity(earlier.asks, earlier.activity, 'from missed windows'),
                 `Recorded earlier operation refusals: ${JSON.stringify(earlier.activity.refusals)}`,
               ]
