@@ -4,7 +4,8 @@ PORT=${1:?usage: sdk-runtime-filters-door.sh <port> <run-dir>}
 RUN=${2:?usage: sdk-runtime-filters-door.sh <port> <run-dir>}
 [ "$PORT" != 8399 ] || { echo 'refusing live daemon port'; exit 1; }
 cd "$(dirname "$0")/../../.."
-env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin" NODE_ENV=test VERIFY_PORT="$PORT" \
+env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin" NODE_ENV=test \
+  HYPERNEO_DATA_DIR="$RUN/data" VERIFY_PORT="$PORT" \
   bun .claude/skills/verify/rpc.ts work.status \
   '{"ref":{"adapter":"hyperneo","id":"synthetic-runtime"},"since":59999000,"receipt":{"executionId":"synthetic-runtime","inputId":"last-human"}}' > "$RUN/evidence/rpc-status.json"
 bun - "$RUN" <<'TS' > "$RUN/evidence/rpc-status-comparison.json"

@@ -1,5 +1,5 @@
 import { verifyPromptContent } from '../../../packages/daemon/src/lib/agent/message-delivery-outbox.ts';
-import { readHyperneoLastResult, readHyperneoInputs, readHyperneoExchange } from '../../../packages/daemon/src/lib/drivers/hyperneo-adapter.ts';
+import { readHyperneoLastResult, readHyperneoInputs, readHyperneoExchange } from '../../../packages/daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
 import { runScopedQuery } from '../../../packages/daemon/src/lib/db-query/scoped-query.ts';
 import { strict as assert } from 'node:assert';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
