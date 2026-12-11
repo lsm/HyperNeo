@@ -15,6 +15,7 @@ import {
 } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
@@ -224,8 +225,19 @@ try {
   assert.deepEqual(record(target).bridgeSessionIds, ['session_SyntheticNativeB1', 'session_SyntheticNativeB2']);
   console.log('Same-process disconnect: 2 fresh reads, 1 switch, old bridge retained, new bridge returned.');
 
+  const asNeo = async (work: typeof ref) => {
+    const { sessionId } = await rpc<{ sessionId: string }>('neo.open');
+    app.db.getDatabase().prepare(
+      `INSERT OR IGNORE INTO work_started_sessions (adapter, id, started_at, kind)
+       VALUES ('claude-desktop', ?, 1, 'worker')`
+    ).run(work.id);
+    const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(),
+      'neo.session.archive', { ref: work }, { source: 'mcp', role: 'neo', sessionId });
+    console.log('neo.session.archive as Neo', JSON.stringify(outcome));
+    return (outcome.kind === 'completed' ? outcome.value : outcome) as Result<unknown>;
+  };
   const beforeArchiveRefusal = readEvents().length;
-  const archiveRefusal = await rpc<Result<{ archived: boolean }>>('neo.session.archive');
+  const archiveRefusal = await asNeo(ref);
   assert(!archiveRefusal.ok && archiveRefusal.reason === 'remote_control_on');
   const archiveEvents = readEvents().slice(beforeArchiveRefusal);
   console.log(`Archive of a session with Remote Control on: ${archiveEvents.length} helper events.`);
@@ -245,7 +257,7 @@ try {
     bridgeSessionIds: ['session_SyntheticReleased'],
   }));
   setSession(released, { remoteActive: true });
-  const keptOn = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
+  const keptOn = await asNeo(releasedRef);
   assert.equal(record(released).remoteControlUserEnabled, true);
   setSession(released, { remoteActive: false });
   writeFileSync(releasedPath, JSON.stringify({ ...record(released), remoteControlUserEnabled: false }));

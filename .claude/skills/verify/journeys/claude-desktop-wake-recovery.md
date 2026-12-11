@@ -23,8 +23,8 @@ process and old bridge ID. Expect `work.status` to report the last `on` state
 without a URL. Follow again and expect two native reads, one switch and only
 the newly appended bridge URL.
 
-Try to archive a worker whose Remote Control is on. Expect a
-`remote_control_on` RPC result, zero helper requests, and the existing link
+As the bound Neo session, try to archive a worker whose Remote Control is on.
+Expect a `remote_control_on` result, zero helper requests, and the existing link
 still on. Do the same for a released worker and expect the same result. Then
 turn its Remote Control off as a person would and archive it again. Expect one
 archive, an archived result from RPC, and no off request.
