@@ -654,9 +654,13 @@ export function createSpaceAdapter(deps: SpaceAdapterDeps): WorkAdapter {
         ? readSpaceAgents(deps.db(), true, ref.id.slice(AGENT_REF.length))[0]?.sessionId
         : readActiveNode(deps.db(), ref.id)?.agentSessionId;
       const read = sessionId
-        ? await gatewayFor(deps.db()).run(hyperneoWorkDetailRead, { id: sessionId, since })
+        ? await gatewayFor(deps.db()).run(hyperneoWorkDetailRead, {
+            id: sessionId,
+            since,
+            inputsOnly: !agent,
+          })
         : null;
-      const last = agent ? read?.last : null;
+      const last = read?.last;
       const turnEnds =
         sessionId && since !== undefined ? await deps.readTurnEnds(sessionId, since) : [];
       return {

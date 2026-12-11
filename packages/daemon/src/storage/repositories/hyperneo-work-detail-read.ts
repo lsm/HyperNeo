@@ -110,14 +110,21 @@ export function readHyperneoExchange(db: BunDatabase, id: string, since: number)
   return projectHyperneoExchange(rows, since);
 }
 
+type DetailRequest = { id: string; since?: number; inputsOnly?: boolean };
+
 export const hyperneoWorkDetailRead = defineDbOp({
   name: 'hyperneo.workDetail',
   mode: 'read',
-  run: (db: BunDatabase, { id, since }: { id: string; since?: number }) => ({
-    last: readHyperneoLastResult(db, id),
-    recentInputs: readHyperneoInputs(db, id, since),
-    lastHumanPromptAt:
-      since === undefined ? null : new SDKMessageRepository(db).lastHumanPromptAt(id),
-    exchange: since === undefined ? undefined : readHyperneoExchange(db, id, since),
-  }),
+  run: (db: BunDatabase, { id, since, inputsOnly = false }: DetailRequest) => {
+    const recentInputs = readHyperneoInputs(db, id, since);
+    if (inputsOnly) return { recentInputs };
+    const last = readHyperneoLastResult(db, id);
+    if (since === undefined) return { recentInputs, last };
+    return {
+      recentInputs,
+      last,
+      lastHumanPromptAt: new SDKMessageRepository(db).lastHumanPromptAt(id),
+      exchange: readHyperneoExchange(db, id, since),
+    };
+  },
 });
