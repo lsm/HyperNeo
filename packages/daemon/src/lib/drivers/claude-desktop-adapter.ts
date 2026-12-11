@@ -2269,7 +2269,7 @@ async function archiveClaudeSession(
           { protection }
         )
       : Promise.resolve(undefined);
-  if (record.isArchived && record.archiveSetAtMs) {
+  if (record.isArchived) {
     const worktree = await cleanup();
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }

@@ -1296,11 +1296,7 @@ export async function awaitAppArchive(
   if (!sent.ok) return sent;
   const requests = archiveRequests.get(deps) ?? new Map<string, number>();
   archiveRequests.set(deps, requests.set(target.sessionId, deps.now()));
-  const archived = await awaitRecord(
-    target.sessionId,
-    (record) => !!record.isArchived && !!record.archiveSetAtMs,
-    deps
-  );
+  const archived = await awaitRecord(target.sessionId, (record) => !!record.isArchived, deps);
   if (archived) return { ok: true, value: { archived: true } };
   return reject(
     'not_delivered',
