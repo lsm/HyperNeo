@@ -2,8 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{Duration, Instant};
 
@@ -80,10 +78,10 @@ impl Call {
 #[derive(Clone)]
 pub(crate) struct Gatekeeper {
     messages: mpsc::UnboundedSender<Message>,
-    unlock_required: Arc<AtomicBool>,
 }
 
 enum Message {
+    Shutdown(oneshot::Sender<bool>),
     Gate {
         worker: String,
         locked: bool,
@@ -194,18 +192,16 @@ impl Gatekeeper {
     ) -> (Self, impl std::future::Future<Output = ()> + Send) {
         let (messages, inbox) = mpsc::unbounded_channel();
         let own = messages.downgrade();
-        let unlock_required = Arc::new(AtomicBool::new(previous_unclean));
         (
-            Self {
-                messages,
-                unlock_required: unlock_required.clone(),
-            },
-            run(inbox, own, guardian, enabled, probes, unlock_required),
+            Self { messages },
+            run(inbox, own, guardian, enabled, probes, previous_unclean),
         )
     }
 
-    pub(super) fn manual_unlock_required(&self) -> bool {
-        self.unlock_required.load(Ordering::Acquire)
+    pub(super) async fn shutdown(&self) -> bool {
+        let (reply, answer) = oneshot::channel();
+        self.messages.send(Message::Shutdown(reply)).is_ok()
+            && matches!(tokio::time::timeout(RELEASE, answer).await, Ok(Ok(true)))
     }
 
     pub(super) async fn gate(
@@ -349,7 +345,7 @@ fn observe_lock(
     state: State,
     locked: Option<bool>,
     idle: Option<IdleClock>,
-    unlock_required: &AtomicBool,
+    unlock_required: &mut bool,
 ) -> State {
     match (state, locked) {
         (
@@ -374,7 +370,7 @@ fn observe_lock(
             },
             Some(false),
         ) => {
-            unlock_required.store(false, Ordering::Release);
+            *unlock_required = false;
             log::info!("Locked Use suppression cleared after unlock");
             State::Idle
         }
@@ -388,19 +384,15 @@ async fn run(
     path: PathBuf,
     enabled: impl Fn(&str) -> bool,
     probes: Option<(LockState, IdleClock)>,
-    unlock_required: Arc<AtomicBool>,
+    mut unlock_required: bool,
 ) {
     let lock_state = probes.map(|(lock_state, _)| lock_state);
     let idle = probes.map(|(_, idle)| idle);
     let mut state = lock_state.map_or(State::Idle, |read| {
-        startup_state(
-            read(),
-            unlock_required.load(Ordering::Acquire),
-            Instant::now(),
-        )
+        startup_state(read(), unlock_required, Instant::now())
     });
-    if matches!(state, State::Suppressed { .. }) {
-        log::info!("Locked Use suppressed");
+    if matches!(state, State::Suppressed { .. }) && !unlock_required {
+        log::info!("Locked Use suppressed at startup: waiting for quiet period and confirmed lock state");
     }
     let mut owner_input = false;
     let mut blocked = BTreeSet::new();
@@ -413,7 +405,7 @@ async fn run(
             State::Suppressed { .. } => tokio::select! {
                 message = inbox.recv() => (message, None),
                 _ = tokio::time::sleep(LOCK_CHECK), if lock_state.is_some() => {
-                    state = observe_lock(state, lock_state.and_then(|read| read()), idle, &unlock_required);
+                    state = observe_lock(state, lock_state.and_then(|read| read()), idle, &mut unlock_required);
                     continue;
                 }
             },
@@ -502,12 +494,12 @@ async fn run(
                     let crashed = !matches!(event, Some(GuardianEvent::Exited { crashed: false }));
                     drop(release(state));
                     let state = if crashed {
-                        unlock_required.store(true, Ordering::Release);
+                        unlock_required = true;
                         observe_lock(
                             suppressed(true, None),
                             lock_state.and_then(|read| read()),
                             idle,
-                            &unlock_required,
+                            &mut unlock_required,
                         )
                     } else if owner_input {
                         suppressed(false, Some(Instant::now()))
@@ -527,6 +519,24 @@ async fn run(
             return;
         };
         state = match message {
+            Message::Shutdown(reply) => {
+                inbox.close();
+                let mut confirmed = !unlock_required;
+                if let State::Releasing { mut lines, .. } = release(state) {
+                    loop {
+                        match lines.recv().await {
+                            Some(GuardianEvent::Line(_)) => continue,
+                            Some(GuardianEvent::Exited { crashed: false }) => break,
+                            _ => {
+                                confirmed = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+                let _ = reply.send(confirmed);
+                return;
+            }
             Message::Gate {
                 worker,
                 locked,
@@ -537,7 +547,7 @@ async fn run(
                     state,
                     lock_state.map_or(Some(locked), |read| read()),
                     idle,
-                    &unlock_required,
+                    &mut unlock_required,
                 )
             } else {
                 state
@@ -884,6 +894,22 @@ mod tests {
         tokio::time::resume();
         assert_eq!(gate.gate("first", true, None).await, Ok(()));
         assert!(gate.retired("first").await);
+    }
+
+    #[tokio::test]
+    async fn shutdown_confirms_guardian_exit_even_before_a_driver_exists() {
+        for (status, confirmed) in [(0, true), (1, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let guardian = guardian_script(
+                dir.path(),
+                &format!("echo 'covered 1'\necho unlocked\nwhile read line; do :; done\necho 'ended stopped'\nexit {status}"),
+            );
+            let (gate, task) = Gatekeeper::new(guardian, |_| true, None, false);
+            tokio::spawn(task);
+            assert_eq!(gate.gate("worker", true, None).await, Ok(()));
+            assert_eq!(gate.shutdown().await, confirmed);
+            assert_eq!(gate.gate("worker", true, None).await, Err(SCREEN_LOCKED));
+        }
     }
 
     #[tokio::test]

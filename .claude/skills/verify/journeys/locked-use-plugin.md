@@ -251,3 +251,15 @@ they never reach the guardian. The diagnostics contain no UI values or input.
    On the test instance, repeat after terminating Desktop without shutdown.
    After both intervals, confirm the same action still returns `screen_locked`.
    Unlock with the password, lock again, and confirm the Calculator action works.
+
+## Planned Desktop replacement fixture
+
+On a macOS build host, run `bash packages/desktop/tests/check-planned-restart.sh`.
+Its disposable app records the first process finishing before the second starts.
+Build the driver host as in [Locked Use turn stop](locked-use-turn-stop.md), then
+run `worker-drivers.py <fixture> -k test_sigterm` and
+`worker-drivers.py <fixture> -k test_forced_exit`. Confirm a clean SIGTERM logs
+the quiet period on relaunch, a failed guardian release logs the unclean marker,
+and a hard kill logs both the marker and the leftover socket. Run the guardian
+unit cases with `cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml locked_use::tests`
+to check recovery after the simulated quiet interval and after manual unlock.

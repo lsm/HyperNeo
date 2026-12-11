@@ -303,16 +303,24 @@ impl Control {
             return Err(error.into());
         }
         // A nonempty control lock records a crash or an instance whose exit is still unknown.
-        let mut previous_unclean = lock.metadata()?.len() != 0;
+        let unclean_marker = lock.metadata()?.len() != 0;
         lock.set_len(1)?;
         lock.sync_data()?;
         let socket = directory.join("control.sock");
-        if let Ok(metadata) = socket.symlink_metadata() {
-            if !metadata.file_type().is_socket() {
-                return Err("Invalid Desktop control endpoint".into());
+        let leftover_socket = match socket.symlink_metadata() {
+            Ok(metadata) => {
+                if !metadata.file_type().is_socket() {
+                    return Err("Invalid Desktop control endpoint".into());
+                }
+                std::fs::remove_file(&socket)?;
+                true
             }
-            previous_unclean = true;
-            std::fs::remove_file(&socket)?;
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error.into()),
+        };
+        let previous_unclean = unclean_marker || leftover_socket;
+        if previous_unclean {
+            log::info!("Locked Use suppressed at startup: unclean_marker={unclean_marker} leftover_socket={leftover_socket}");
         }
         record::retire_leftovers(&directory).await?;
         let listener = UnixListener::bind(&socket)?;
@@ -323,7 +331,9 @@ impl Control {
             delivery::seconds_since_input as fn() -> f64,
         ));
         #[cfg(test)]
-        let probes = None;
+        let probes = std::env::var_os("FIXTURE_LOCKED_LAUNCH").map(|_| {
+            ((|| Some(true)) as fn() -> Option<bool>, (|| 10_000.0) as fn() -> f64)
+        });
         let (locked, gatekeeper) = locked_use::Gatekeeper::new(
             locked_use_guardian(&binary),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
@@ -470,11 +480,12 @@ impl Control {
                 clean = false;
             }
         }
+        let guardian_released = self.drivers.locked.shutdown().await;
         let socket_removed = match std::fs::remove_file(&self.socket) {
             Ok(()) => true,
             Err(error) => error.kind() == std::io::ErrorKind::NotFound,
         };
-        if clean && socket_removed && !self.drivers.locked.manual_unlock_required() {
+        if clean && socket_removed && guardian_released {
             if let Err(error) = self.lock.set_len(0).and_then(|()| self.lock.sync_data()) {
                 log::error!("Could not record clean Desktop shutdown: {error}");
             }
