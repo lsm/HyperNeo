@@ -119,20 +119,23 @@ is cleared when the worker moves on. When a question appears later, the card pat
 `admitNeoTodoWait` (`lib/neo/todo-operations.ts`) is already the pure gate for `neo.todo.wait`.
 It gains one fact, whether the worker is at a native prompt, and one refusal, `worker_at_prompt`.
 A relay is accepted only once the daemon has stored the question, so the text depends on whether the
-status carries one:
+status just read carries one:
 
 | Status | What the refusal tells Neo |
 |---|---|
 | with a question | No wait is needed. The daemon stores the question on its next pass and wakes you. Then call `neo.question.ask {kind: "relay", todoId, text, options}`, with `options: []` if it lists none; the card is the wait. |
 | without one | It cannot be relayed. Call `neo.question.ask {kind: "choice", askId, todoId, text, options: ["I answered in the app"]}`, plus `retireWhen` if the step has no check. The step stays blocked by its worker, as section 1 says. |
 
-If the live read failed, the refusal gives the first text.
+If the live read failed and the stored status is `needs_you`, neither text applies, since that does
+not say whether there is a question. The wait is refused with the existing
+`worker_status_unavailable`, which tells Neo to retry. Nothing is stored or claimed and the step
+stays as it is. The daemon's next round reads again, and so does Neo's retry.
 
 - It refuses every new wait: timer, condition and probe. The worker is in the middle of the step, so
   the step waits for the human, not for a time. A prompt that comes later is covered above.
   Ending a wait (`reason: null`) is always accepted.
 - The facts stage reads `work.status` now and tests it with the existing `isWaitingOnPrompt`. If
-  the read fails, it uses the stored status. A step with no worker has no prompt.
+  the read fails, only a stored `needs_you` refuses the wait. A step with no worker has no prompt.
 - A human who wants to leave it for later still can: they hold the card or the step.
 
 `packages/prompts/src/neo/tools/neo.todo.wait.md` states the rule, but the gate enforces it.
@@ -360,6 +363,7 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | the registration cannot be read while a prompt is open | the card stays; the next round reads again |
 | the daemon restarts while a prompt is open | the same card stays; no second one |
 | Neo sets a timer, condition or probe while the worker is at a prompt | refused with `worker_at_prompt` |
+| the same, but the live read fails and the stored status is `needs_you`, also when the one-time notice was already sent | refused with `worker_status_unavailable`; nothing stored or claimed; once a read succeeds, Neo's retry gets the text for that status |
 | Neo ends a wait while the worker is at a prompt | accepted |
 | a step already waits and its worker is at a prompt | Neo relays one card; the wait is unchanged |
 | two waiting steps share that worker, and a finished or held step comes first | both waiting steps are told; the other is not |
