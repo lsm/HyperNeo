@@ -671,7 +671,9 @@ export class NeoMatterRepository {
   cardReplyQuestion(conversationId: string, mutationId: string): NeoQuestion | null {
     const row = this.db
       .prepare(`SELECT json_extract(payload_json, '$.cardReply.questionId') AS id
-      FROM neo_publications WHERE conversation_id = ? AND
+      FROM neo_publications INDEXED BY idx_neo_publications_card_replies
+      WHERE json_extract(payload_json, '$.cardReply.sourceMessageIds') IS NOT NULL
+      AND conversation_id = ? AND
       (json_extract(payload_json, '$.cardReply.mutationId') = ? OR EXISTS
         (SELECT 1 FROM json_each(payload_json, '$.revisions') r WHERE json_extract(r.value, '$.revisionId') = ?)) LIMIT 1`)
       .get(conversationId, mutationId, mutationId) as { id: string } | null;

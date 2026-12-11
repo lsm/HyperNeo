@@ -76,7 +76,14 @@ describe('cardReplyQuestion', () => {
         f.store.askQuestion(
           'card',
           { sessionId: owner.sessionId! },
-          { text: 'Check first?', kind: 'yesno', options: null, multiple: false },
+          {
+            text: 'Check first?',
+            kind: 'yesno',
+            options: null,
+            multiple: false,
+            yesLabel: null,
+            noLabel: null,
+          },
           1
         )
       );
