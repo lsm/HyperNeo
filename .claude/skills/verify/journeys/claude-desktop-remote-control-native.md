@@ -44,7 +44,8 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence-directory packages/daemon/scripts/verify-claude-remote-control.ts
 ```
 
-Expect two read requests, an on result for a matching tool call, unavailable
+Expect two read requests with different text, because Claude drops a message that
+repeats the sender's previous one, an on result for a matching tool call, unavailable
 for the mismatched late result, and accepted and refused switch results.
 The owner-side ensure shares a concurrent request, then checks the same
 Desktop process again on the next request. Its inbox replay includes a queued

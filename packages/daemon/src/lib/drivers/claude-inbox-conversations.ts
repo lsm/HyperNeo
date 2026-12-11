@@ -72,12 +72,17 @@ export function createClaudeInboxConversations(deps: ClaudeInboxConversationDeps
     async listen(): Promise<void> {
       if (!closed) await Promise.all(deps.routes.inboxDirs().map(inbox));
     },
-    async write(target: ClaudeInboxTarget, returnTo: string, submission: ClaudeInboxSubmission) {
+    async write(
+      target: ClaudeInboxTarget,
+      returnTo: string | null,
+      submission: ClaudeInboxSubmission
+    ) {
       if (closed) throw new Error('Claude inbox conversations are closed.');
-      if (!returnTo.trim()) throw new Error('Claude inbox reply destination is missing.');
+      if (returnTo !== null && !returnTo.trim())
+        throw new Error('Claude inbox reply destination is missing.');
       const directory = dirname(target.socketPath);
       const opened = await inbox(directory);
-      await deps.routes.record(target.sessionId, returnTo, directory);
+      await deps.routes.record(target.sessionId, returnTo ?? '', directory);
       if (closed) throw new Error('Claude inbox conversations are closed.');
       return opened.write(target, submission);
     },

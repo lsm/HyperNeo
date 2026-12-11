@@ -420,6 +420,7 @@ export interface WorkCallContext {
   from: string;
   caller: OperationCaller;
   idempotencyKey?: string;
+  noReply?: true;
 }
 
 export type WorkRenamed = { renamed: true; title: string };
