@@ -177,6 +177,7 @@ describe('Claude Desktop mods transport', () => {
   test.each([
     ['2.1.299', 200],
     ['2.1.331', 200],
+    ['2.1.341', 200],
     ['2.1.330', 409],
     ['2.1.332', 409],
   ])('Desktop engine %s exchange answers %d', async (version, status) => {

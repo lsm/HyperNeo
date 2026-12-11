@@ -314,6 +314,7 @@ describe('Claude Desktop mods control', () => {
   test.each([
     ['2.1.299', true],
     ['2.1.331', true],
+    ['2.1.341', true],
     ['2.1.330', false],
     ['2.1.332', false],
   ])('Desktop engine %s queues through the plugin: %p', async (version, accepted) => {
