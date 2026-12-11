@@ -316,6 +316,12 @@ describe('matchPreview', () => {
     expect(preview.length).toBeLessThanOrEqual(68);
   });
 
+  test('counts a searched word that sits inside another one', () => {
+    const body = `foo foo foo ${filler}near foobar here ${filler}`;
+    expect(matchPreview(body, ['foo', 'foobar'])).toContain('near foobar here');
+    expect(matchPreview(body, ['foobar', 'Foo', 'foo'])).toContain('near foobar here');
+  });
+
   test('shows the beginning when only the title matched', () => {
     expect(matchPreview(filler, ['otter'])).toBe(`${filler.slice(0, 66)}…`);
   });

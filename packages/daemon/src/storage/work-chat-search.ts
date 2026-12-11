@@ -212,23 +212,24 @@ export function groupVectorTurns(
 
 export function matchPreview(body: string, terms: readonly string[]): string {
   if (body.length <= PREVIEW_CHARS) return body;
-  const matcher = new RegExp(
-    [...terms].sort((a, b) => b.length - a.length).join('|') || '(?!)',
-    'giu'
-  );
-  const found = [...body.matchAll(matcher)].map((match) => ({
-    term: match[0].toLowerCase(),
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
+  const found = [...new Map(terms.map((term) => [term.toLowerCase(), term])).values()]
+    .flatMap((term) =>
+      [...body.matchAll(new RegExp(term, 'giu'))].map((match) => ({
+        term,
+        start: match.index,
+        end: match.index + match[0].length,
+      }))
+    )
+    .sort((a, b) => a.start - b.start || a.end - b.end);
   const windowFrom = (from: number, first: number) => {
     const seen = new Set<string>();
     let end = from;
     let repeats = 0;
-    for (let at = first; at < found.length && found[at].end <= from + PREVIEW_CHARS; at += 1) {
+    for (let at = first; at < found.length && found[at].start < from + PREVIEW_CHARS; at += 1) {
+      if (found[at].end > from + PREVIEW_CHARS) continue;
       if (seen.has(found[at].term)) repeats += 1;
       seen.add(found[at].term);
-      end = found[at].end;
+      end = Math.max(end, found[at].end);
     }
     return { from, score: seen.size * PREVIEW_CHARS + repeats, end };
   };
