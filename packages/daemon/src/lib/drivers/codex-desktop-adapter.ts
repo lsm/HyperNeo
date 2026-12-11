@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   OWN_THREADS,
   readCodexSnapshot,
+  readCompleteCodexSnapshot,
   THREAD_COLUMNS,
   withCodexState,
 } from '../../storage/codex-desktop-read.ts';
@@ -361,22 +362,17 @@ export async function loadCodexSnapshot(
   reconcileIndexed = false
 ): Promise<CodexSnapshot> {
   return runLagPhase('scanner:codex_desktop', () =>
-    deps.readSnapshot && !query.strict
-      ? deps.readSnapshot(
-          deps.statePath,
-          query.includeClosed,
-          query.idPrefix,
-          fullTitles,
-          reconcileIndexed
-        )
-      : readCodexSnapshot(
-          deps.statePath,
-          query.includeClosed,
-          query.idPrefix,
-          fullTitles,
-          [],
-          query.strict
-        )
+    query.strict
+      ? readCompleteCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
+      : deps.readSnapshot
+        ? deps.readSnapshot(
+            deps.statePath,
+            query.includeClosed,
+            query.idPrefix,
+            fullTitles,
+            reconcileIndexed
+          )
+        : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
   );
 }
 

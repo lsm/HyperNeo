@@ -1,13 +1,18 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
+  loadCodexSnapshot,
   readCodexThread,
   withCodexState,
   withCodexAppServer,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
+
+vi.mock('node:fs/promises', { spy: true });
 
 describe('withCodexState', () => {
   let dir: string;
@@ -43,6 +48,88 @@ describe('withCodexState', () => {
     expect(withCodexState(statePath, (state) => state.prepare('SELECT 1 AS one').get())).toEqual({
       one: 1,
     });
+  });
+});
+
+describe('loadCodexSnapshot for the archive open-session check', () => {
+  let dir: string;
+  const query = { all: true, strict: true, includeClosed: false, limit: 1 } as const;
+
+  afterEach(() => {
+    vi.mocked(stat).mockRestore();
+    chmodSync(dir, 0o755);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function closedState(wal?: { mode?: number; link?: boolean }, prefix = 'codex-strict-') {
+    dir = mkdtempSync(join(tmpdir(), prefix));
+    const statePath = join(dir, 'state_5.sqlite');
+    const db = new Database(statePath);
+    db.exec('PRAGMA journal_mode = WAL');
+    db.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, updated_at_ms INTEGER)`);
+    db.exec(`CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT)`);
+    db.exec(`CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+      cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER)`);
+    db.exec(`INSERT INTO threads VALUES ('t1', 'open', '', '', '/work/a', 'vscode', 0, 5)`);
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    db.close();
+    rmSync(`${statePath}-wal`, { force: true });
+    rmSync(`${statePath}-shm`, { force: true });
+    if (wal?.link) symlinkSync(`${statePath}-wal`, `${statePath}-wal`);
+    else if (wal) writeFileSync(`${statePath}-wal`, 'uncheckpointed frames', { mode: wal.mode });
+    chmodSync(dir, 0o555);
+    return statePath;
+  }
+
+  test('reads the open threads of a closed WAL database with no write-ahead log', async () => {
+    const statePath = closedState();
+    const snapshot = await loadCodexSnapshot(query, { statePath } as never);
+    expect(snapshot.threads.map(({ id, folder }) => ({ id, folder }))).toEqual([
+      { id: 't1', folder: '/work/a' },
+    ]);
+  });
+
+  test('reads a closed database in a folder whose name holds URI delimiters', async () => {
+    const statePath = closedState(undefined, 'codex-strict-?#-');
+    const snapshot = await loadCodexSnapshot(query, { statePath } as never);
+    expect(snapshot.threads.map(({ id }) => id)).toEqual(['t1']);
+  });
+
+  test('fails when Codex creates a write-ahead log while the closed database is read', async () => {
+    const statePath = closedState();
+    const actual = (await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises'))
+      .stat;
+    let mainChecks = 0;
+    vi.mocked(stat).mockImplementation((async (...args: Parameters<typeof stat>) => {
+      const result = await actual(...args);
+      if (args[0] === statePath && ++mainChecks === 1) {
+        chmodSync(dir, 0o755);
+        writeFileSync(`${statePath}-wal`, '');
+        chmodSync(dir, 0o555);
+      }
+      return result;
+    }) as typeof stat);
+    await expect(loadCodexSnapshot(query, { statePath } as never)).rejects.toThrow(
+      /unable to open database file|readonly database/
+    );
+    expect(mainChecks).toBe(1);
+  });
+
+  test('still fails when the write-ahead log cannot be checked', async () => {
+    const statePath = closedState({ link: true });
+    await expect(loadCodexSnapshot(query, { statePath } as never)).rejects.toThrow(
+      /unable to open database file/
+    );
+  });
+
+  test.each([
+    ['present', 0o644],
+    ['present and unreadable', 0o000],
+  ])('still fails when a write-ahead log with content is %s', async (_, mode) => {
+    const statePath = closedState({ mode });
+    await expect(loadCodexSnapshot(query, { statePath } as never)).rejects.toThrow(
+      /unable to open database file/
+    );
   });
 });
 

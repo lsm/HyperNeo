@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -43,8 +43,12 @@ git(source, 'commit', '-qm', 'published');
 git(source, 'remote', 'add', 'origin', origin);
 git(source, 'push', '-qu', 'origin', 'dev');
 
-const codexState = join(run, 'codex.sqlite');
+const codexHome = join(run, 'codex');
+mkdirSync(codexHome);
+const codexState = join(codexHome, 'state_5.sqlite');
 const codexDb = new Database(codexState);
+let codexOpen = true;
+codexDb.exec('PRAGMA journal_mode = WAL');
 codexDb.exec(`CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
   CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
   CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
@@ -303,8 +307,23 @@ try {
     storedFolder.run(legacyPlace, started.ref.adapter, started.ref.id);
     const hiddenSessions = `${sessionsDir}.backup`;
     if (adapter === codex) renameSync(sessionsDir, hiddenSessions);
+    if (adapter === claude) {
+      codexDb.close();
+      codexOpen = false;
+      const checkpoint = new Database(codexState);
+      checkpoint.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      checkpoint.close();
+      rmSync(`${codexState}-wal`, { force: true });
+      rmSync(`${codexState}-shm`, { force: true });
+      chmodSync(codexHome, 0o555);
+      sweepEvidence['closed Codex state'] = {
+        wal: existsSync(`${codexState}-wal`),
+        shm: existsSync(`${codexState}-shm`),
+      };
+    }
     const archived = await archive.execute({ ref: started.ref }, caller).finally(() => {
       if (adapter === codex) renameSync(hiddenSessions, sessionsDir);
+      chmodSync(codexHome, 0o755);
     });
     if (history.length && !existsSync(directory)) assert.deepEqual(pins(), [...history].sort());
     evidence.push({
@@ -365,6 +384,6 @@ try {
     join(run, 'evidence/desktop-reopened-worker.json'),
     JSON.stringify(sweepEvidence, null, 2)
   );
-  codexDb.close();
+  if (codexOpen) codexDb.close();
   await app.cleanup();
 }

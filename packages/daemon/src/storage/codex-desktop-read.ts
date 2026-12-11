@@ -1,7 +1,9 @@
 import { Database } from './sqlite-compat.ts';
 import { runLagPhase } from '../lib/event-loop-activity.ts';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { readdirSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type {
   CodexSnapshot,
   CodexRootRow,
@@ -132,4 +134,38 @@ export function readCodexSnapshot(
           .all(includeClosed ? 1 : 0, idPrefix, JSON.stringify(indexedOpenIds)) as CodexThreadRow[]
     ),
   }));
+}
+
+async function walSize(statePath: string): Promise<number> {
+  try {
+    return (await stat(`${statePath}-wal`)).size;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? -1 : Number.POSITIVE_INFINITY;
+  }
+}
+
+async function mainFile(statePath: string): Promise<string> {
+  const file = await stat(statePath, { bigint: true });
+  return `${file.dev}:${file.ino}:${file.size}:${file.mtimeNs}`;
+}
+
+export async function readCompleteCodexSnapshot(
+  statePath: string,
+  includeClosed: boolean,
+  idPrefix = '',
+  fullTitles = false
+): Promise<CodexSnapshot> {
+  const read = (path: string) =>
+    readCodexSnapshot(path, includeClosed, idPrefix, fullTitles, [], true);
+  try {
+    return read(statePath);
+  } catch (error) {
+    if (!/unable to open database file|readonly database/.test(String(error))) throw error;
+    const wal = await walSize(statePath);
+    if (wal > 0) throw error;
+    const main = await mainFile(statePath);
+    const snapshot = read(`${pathToFileURL(statePath).href}?immutable=1`);
+    if ((await walSize(statePath)) !== wal || (await mainFile(statePath)) !== main) throw error;
+    return snapshot;
+  }
 }
