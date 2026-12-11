@@ -312,6 +312,7 @@ function TodoRow({
     !todo.worker?.daemon &&
     ['todo', 'doing', 'blocked'].includes(todo.state);
   const desktopOn = desktopEditable && todo.named?.desktopControl !== false;
+  const dim = todo.state === 'done' ? 'opacity-60 ' : '';
   const setDesktop = (on: boolean) => onDesktopControl?.(todo.id, on);
   const desktopTitle = t('todo.desktopOnTitle', {
     apps: withBrowserHelpers(todo.desktopApps ?? [])
@@ -424,12 +425,12 @@ function TodoRow({
       id={`${anchorPrefix}neo-ref-todo-${todo.id}`}
       data-ask-todo={todo.id}
       data-todo-state={todo.state}
-      class={`${todo.state === 'done' ? 'opacity-60 ' : ''}grid min-w-0 grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-2.5 text-sm ${number === undefined ? 'py-2.5' : 'py-1'}`}
+      class={`grid min-w-0 grid-cols-[1rem_minmax(0,1fr)_auto] items-start gap-x-2.5 text-sm ${number === undefined ? 'py-2.5' : 'py-1'}`}
     >
       <span
         aria-hidden="true"
         data-todo-mark
-        class={`flex w-4 shrink-0 items-center justify-center font-semibold ${number === undefined ? 'h-6 text-xs' : 'h-5'} ${color}`}
+        class={`${dim}flex w-4 shrink-0 items-center justify-center font-semibold ${number === undefined ? 'h-6 text-xs' : 'h-5'} ${color}`}
       >
         {number ??
           (mark === '●' ? (
@@ -440,7 +441,7 @@ function TodoRow({
             mark
           ))}
       </span>
-      <div class="min-w-0 flex-1">
+      <div class={`${dim}min-w-0 flex-1`}>
         {onToggle ? (
           <div class="relative min-w-0">
             <button
