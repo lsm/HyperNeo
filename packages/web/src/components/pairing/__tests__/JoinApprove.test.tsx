@@ -81,7 +81,9 @@ describe('JoinApprovePage', () => {
 
     await wait();
 
-    page.getByText('Approved. The new browser signs in on its own.');
+    page.getByText(
+      'Approved. A new browser signs in on its own. On a new phone, tap Open before its time runs out.'
+    );
     expect(approveCalls(fetchMock)).toEqual([{ requestId: 'req-linked', code: 'KQXM' }]);
   });
 
@@ -192,7 +194,9 @@ describe('JoinRequestsCard', () => {
     });
     fireEvent.click(card.getAllByRole('button', { name: 'Approve' })[1]);
     await wait();
-    card.getByText('Approved. The new browser signs in on its own.');
+    card.getByText(
+      'Approved. A new browser signs in on its own. On a new phone, tap Open before its time runs out.'
+    );
     expect(approveCalls(fetchMock)).toEqual([{ requestId: 'req-b', code: 'WXYZ' }]);
 
     await wait(5000);

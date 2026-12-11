@@ -55,7 +55,7 @@ try {
 
   await card.getByLabel('Code shown on the new browser').nth(1).fill(second.matchCode);
   await card.getByRole('button', { name: 'Approve' }).nth(1).click();
-  await card.getByText('Approved. The new browser signs in on its own.').waitFor();
+  await card.getByText('Approved. A new browser signs in on its own. On a new phone, tap Open before its time runs out.').waitFor();
   check('card approval reaches the requesting browser', 'approved', await second.poll());
   await shot(desk, 'card-approved');
   await desk.waitForTimeout(6000);
@@ -82,7 +82,7 @@ try {
   await shot(phone, 'approve-link');
   await phone.getByLabel('Code shown on the new browser').fill(third.matchCode.toLowerCase());
   await phone.getByRole('button', { name: 'Approve' }).click();
-  await phone.getByText('Approved. The new browser signs in on its own.').waitFor();
+  await phone.getByText('Approved. A new browser signs in on its own. On a new phone, tap Open before its time runs out.').waitFor();
   const done = await third.complete(randomBytes(32).toString('base64url'));
   check('the approved browser completes and gets a cookie', [200, true], [done.status, !!done.cookie]);
   await shot(phone, 'approve-link-approved');
