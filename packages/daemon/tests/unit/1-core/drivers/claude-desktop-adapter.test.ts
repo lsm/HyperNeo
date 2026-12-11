@@ -2102,6 +2102,57 @@ describe('claudeInputEvidence', () => {
     });
   });
 
+  const at = '2026-10-14T10:00:00.000Z';
+  const followUp = (msg_id: string, kind = 'peer') => ({ kind, msg_id, body: 'go' });
+  const asTurn = (origin: object) =>
+    JSON.stringify({
+      type: 'user',
+      uuid: 'row-1',
+      timestamp: at,
+      isMeta: true,
+      origin,
+      message: { content: 'go' },
+    });
+  const midTurn = (origin: object) =>
+    JSON.stringify({
+      type: 'attachment',
+      uuid: 'row-1',
+      timestamp: at,
+      attachment: { type: 'queued_command', origin },
+    });
+
+  test.each([
+    ['as a new turn', asTurn],
+    ['in the middle of a turn', midTurn],
+  ])('finds a follow-up recorded %s under another row id by its message id', (_, row) => {
+    expect(claudeInputEvidence([row(followUp('u1'))], receipt, 'cli-a1')).toEqual({
+      receipt,
+      state: 'pending',
+      transcriptState: 'accepted',
+    });
+    expect(claudeInputEvidence([row(followUp('u1')), reply(0)], receipt, 'cli-a1')).toMatchObject({
+      receipt,
+      state: 'observed',
+      transcriptState: 'completed',
+      exchange: [
+        { role: 'user', text: 'go' },
+        { role: 'agent', text: 'step 0' },
+      ],
+    });
+  });
+
+  test.each([
+    ['another message id', followUp('u2')],
+    ['no message id', { kind: 'peer', body: 'go' }],
+    ['the id from a sender that is not a peer', followUp('u1', 'human')],
+  ])('is unavailable when the same text was answered with %s', (_, origin) => {
+    for (const row of [asTurn, midTurn])
+      expect(claudeInputEvidence([row(origin), reply(0)], receipt, 'cli-a1')).toEqual({
+        receipt,
+        state: 'unavailable',
+      });
+  });
+
   test('is unavailable when a line in its window is malformed', () => {
     expect(claudeInputEvidence([input, '{broken', reply(1)], receipt, 'cli-a1')).toEqual({
       receipt,
