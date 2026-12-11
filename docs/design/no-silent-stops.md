@@ -1,0 +1,261 @@
+# Work that can go on never stops silently
+
+Status: proposal. Design only; no code in this PR. Builds on
+[One way for a step to wait](one-way-to-wait.md),
+[One card per waiting Codex turn](codex-live-card-lifecycle.md) and
+[Todo state from facts](todo-state-from-facts.md). Paths are under `packages/daemon/src/`.
+
+## In short
+
+Work that could go on sometimes stops and nobody is told. Most of the machinery to prevent
+this exists; some cases never reach it. This design sends them through the existing pipelines
+and deletes the side paths they used.
+
+| Case | Today | After |
+|---|---|---|
+| Claude Code pauses on a permission prompt | one chat note | one linked card, retired when the prompt goes away |
+| Neo sets a timer on a step whose worker is at a prompt | accepted; the step sleeps until the timer ends | refused; Neo relays the prompt as a card |
+| Claude Desktop restarts in the middle of a turn | the worker stays idle | the worker is told to carry on, once |
+| Neo's copy of a worker's status | two copies that can disagree | one copy, one writer |
+| A pull request nobody looks after | told once, or never | told until someone looks after it |
+| An issue a worker filed and nobody took | never looked at | one daily list until each is taken, closed or set aside |
+
+Every decision is a pure function of facts handed in. Reads and writes are stages of the
+pipeline that already owns the path. Four pure functions and one pipeline are new.
+
+## Why this happens
+
+A step moves from paused to running only if something notices that its reason to pause is gone.
+Three readers each cover part of that:
+
+- `neo-todo-follow` (`lib/neo/todo-runner.ts`) reads a blocked step's worker, but skips a step
+  that waits on a time or a condition. That is right: such a wait says what it waits for.
+- `neo.todo.continue-cut-turn` continues a cut turn, but only for a `doing` step.
+- The report sweep reads a waiting step's worker, but only looks for finished turns. A turn cut
+  in the middle never finishes.
+
+So a step on a bare timer, whose worker is at a prompt, is invisible to all three. The first
+wrong decision is not in those readers. It is that the prompt never became a card, so Neo had to
+invent a timer for it.
+
+Making `neo-todo-follow` watch every waiting step is the wrong fix. `neo.todo.wait` itself stops
+a running worker, so "the worker changed state" would end ordinary waits for a merge.
+
+## 1. Claude prompts become questions
+
+Codex, Copilot and ACP report a native prompt as a `turnQuestion`. Codex and Copilot also set
+`answerInApp`. Neo then relays it as a card, the card makes the step wait, and `endTurnQuestion`
+retires the card in one transaction once the prompt is gone. Claude Desktop and Claude CLI return
+only `waitingFor` text, so none of that runs.
+
+A pure function next to `claudeTurnQuestion` (`lib/drivers/claude-turn-question.ts`) reads the
+prompt from the transcript lines the adapter has already loaded:
+
+```ts
+claudeNativePrompt(lines): WorkTurnQuestion | null
+// id:   `claude-wait:${toolUseId}`
+// at:   time of that tool call
+// wait: same as at
+// text: 'Claude Code is waiting for you in the app: <tool name>.'
+// actions: [], answerInApp: true
+```
+
+It finds the earliest tool call on the main chain, since the last turn end, that has no result.
+`describeClaudeSession` and `describeCliWork` use it only when the live status is `waiting`, so a
+tool that is just running is never reported as a prompt.
+
+- **Why `wait` is set.** It opts in to the stored stage that Codex uses: the question is saved
+  before Neo is woken, a lost wake is retried, and a prompt older than the step's start still
+  counts. Both values come from the transcript, so nothing is lost in a daemon restart.
+- **Parallel tool calls.** If an earlier call is still running while a later one asks, the card
+  carries the earlier id. When that call ends the id changes, the card is retired and the prompt is
+  raised once more. This costs one extra card and never hides a prompt.
+- **No tool call found** (a cut or unreadable transcript). The session stays `needs_you` with its
+  `waitingFor` text and no question. The step becomes `blocked` by `worker`, which already puts it
+  on Neo's turn list with repeats.
+
+That last rule covers every adapter, so the separate chat note for a prompt without a question is
+deleted: `claimNeedsYou`, `neoTodoNeedsYouNote` and `needs_you_since`.
+
+## 2. No timer on top of a prompt
+
+`admitNeoTodoWait` (`lib/neo/todo-operations.ts`) is already the pure gate for `neo.todo.wait`.
+It gains one fact, whether the worker is at a native prompt, and one refusal:
+
+> `worker_at_prompt: its session is paused on a prompt only the human can answer. Relay it with
+> neo.question.ask {kind: relay, todoId}; the card is the wait.`
+
+- It refuses every new wait: timer, condition and probe. A condition would hide the prompt too.
+  Ending a wait (`reason: null`) is always accepted.
+- The facts stage reads `work.status` now and tests it with the existing `isWaitingOnPrompt`. If
+  the read fails, it uses the stored status. A step with no worker has no prompt.
+- A human who wants to leave it for later still can: they hold the card or the step.
+
+`packages/prompts/src/neo/tools/neo.todo.wait.md` states the rule, but the gate enforces it.
+
+## 3. A turn cut by a Claude Desktop restart
+
+`withClaudeTurnCut` sets `turnCutAt`, and `neo.todo.continue-cut-turn` then continues the worker
+at most once. Today it only sees turns the daemon itself ran, and only when the daemon restarted.
+
+The decision becomes one pure function, `claudeTurnCut`, over the transcript's last turn, the
+live sessions and the daemon's start time:
+
+| Who ran the turn | Cut when the turn has no end, the session is not busy or waiting, and |
+|---|---|
+| the daemon | it started before this daemon process (unchanged) |
+| Claude Desktop | no live process holds the session, or that process started after the turn's last line |
+
+The live process's start time comes from its registration file, which the adapter already reads
+for the owner. A turn the human interrupted is not cut; the transcript marks it. If the live
+sessions cannot be read, the answer is "unknown" and nothing is sent, as today.
+
+This also completes section 1. When the app restarts under a prompt, the next status read retires
+the card, the step returns to `doing`, and the same read reports the cut, so the worker goes on.
+A delivery made after the cut stops a second one, as today. The message changes from "a daemon
+restart" to "a restart".
+
+## 4. One copy of a worker's status
+
+Neo stores a worker's status in `neo_todo_sessions.live_status` and again as `live` in the
+`nudge` fact. Different code writes each. `decideTodoState` reads the first and `nextStepOwner`
+the second, so the two can disagree about the same worker.
+
+Keep `live_status` and delete the nudge copy.
+
+- **Why this one.** It is the judged status (`decideCardLiveStatus`), and it also covers workers
+  on paired daemons. `work_sessions` stays: it is the app's own session list, not Neo's judgement,
+  and it has no rows for paired daemons.
+- **One writer.** `recordWorkerStatus(todoId, ref, outcome, now)` applies `decideCardLiveStatus`
+  and writes the status and a new `live_since`, which changes only when the status does. It writes
+  nothing if the step has moved to another worker.
+- **Every `work.status` read of a step's worker uses it**: settle, follow, and the report sweep for
+  waiting steps. The sweep already reads these workers and throws the status away.
+- **The nudge stops writing status.** It keeps its cheap read of `work_sessions` to decide whether
+  to nudge; settle has refreshed the stored status earlier in the same round.
+- **"Unknown" is not a status.** It is the existing `unchecked` flag on the last read.
+
+## 5. Who looks after a pull request
+
+Today three rules decide this in different places. The sweep query drops rows without an owner,
+unless they wait for a cross-model review. `coding.pr_unowned` is told once per pull request. A
+pull request that waits for the review bot, or is a draft, is skipped even when its owner's
+session is archived.
+
+One pure function in the coding pack replaces them:
+
+```ts
+planCodingPrCaretaker(facts):
+  | { by: 'todo' }      // an open todo claims it
+  | { by: 'worker' }    // its owner's session is open
+  | { by: 'neo' }       // no owner, or the owner's session is archived
+  | { by: 'unknown' }   // it may come from a turn that is still running
+```
+
+The facts exist already: the ledger's `owner`, `work_sessions.archived`, the open todos' claims
+(`readCodingUnownedClaims`) and running turns (`codingPrMayBeInRunningTurn`). An owner on a paired
+daemon counts as open; if it cannot be reached, the sweep already escalates.
+
+`sweepCodingPrs` then asks one question per row:
+
+| Caretaker | What happens |
+|---|---|
+| todo | as today: its worker is reminded, and the step shows as stuck after its limit |
+| worker | as today for the author's turn; a review or draft past its limit goes to Neo |
+| Neo | no reminders to a missing worker; Neo is told when the wait passes its limit |
+| unknown | nothing yet; the next sweep decides |
+
+- Neo is told with one kind, `coding.pr_adrift`, raised on every sweep while it is true. The
+  attention ladder removes repeats: at the limit, then after 1, 3 and 7 days. A new head or state
+  starts a new episode.
+- The text names the choices: give it to a worker, close it, or ask the human. It gives the start of
+  the wait, not its length, because the attention key includes the text.
+- Pull requests by bots, in repositories that are not watched, or whose ledger row is stale are
+  left out, as today. A pull request that waits for the human keeps its single reminder.
+- `wakeCodingUnownedPrs`, its query, `coding.pr_unowned` and `pack_coding_pr_unowned_state` are
+  deleted. Old pull requests are then covered too, not only those opened after a start date.
+
+## 6. Issues a worker filed and nobody took
+
+Nothing reads open issues that have no todo. Telling Neo about all of them would flood it, since
+this repository has about 290 open. The rule is narrow. An issue is listed when all of these hold:
+
+1. **An agent filed it.** Its body has an `Agent:` line or the Claude Code attribution. The GitHub
+   author cannot tell, because agents file under the human's account. Worker rules will ask for
+   the `Agent:` line on issues, as they do on pull requests.
+2. **It is new.** It was opened after this feature started, and at least a day ago, so the worker
+   that filed it has time to take it. Older issues are never listed.
+3. **Nobody has it.** No open todo names it, no open pull request closes it, and it has no
+   assignee. A sub-issue counts as taken when its epic is; if not, only the epic is listed.
+4. **It is not set aside.** It has no `later` label.
+
+A pure function, `planCodingUnclaimedIssues`, applies the four rules. A new pipeline,
+`coding.unclaimed-issues`, reads each watched repository once a day, decides, and tells Neo one
+list per repository, oldest first, at most ten. For each, Neo adds a todo, closes it or labels it
+`later`. An issue leaves the list only because one of those facts changed.
+
+The only new storage is one row per repository with the start time and the last read.
+
+## What is deleted
+
+- the chat note for a prompt without a question, and `needs_you_since`
+- `live` and `liveSince` in the nudge fact, and `noteWorkerStatus`
+- the one-time event for an unowned pull request, its query and its table
+
+## Change plan
+
+Each step is one PR from `dev` and works alone. Steps 1 to 3 fix the reported stop and go first.
+4 follows 1; 5 to 7, 8 to 10, and 11 to 12 are three independent chains.
+
+1. **Wire: Claude prompts as questions.** `claudeNativePrompt`, used by both Claude adapters.
+   Estimate: 3 files, 80 lines, 170 test lines.
+2. **Wire: the wait gate.** The status fact, the refusal and the tool text.
+   Estimate: 4 files, 50 lines, 100 test lines.
+3. **Wire: turns cut by a Desktop restart.** `claudeTurnCut`, the process start time and the
+   message. Estimate: 3 files, 80 lines, 180 test lines.
+4. **Delete: the old prompt note.** Also drops the `needs_you_since` column.
+   Estimate: 5 files, 70 lines, 40 test lines.
+5. **Build: `recordWorkerStatus`.** The `live_since` column and the writer.
+   Estimate: 4 files, 70 lines, 120 test lines.
+6. **Wire: one status.** Settle, follow and the report sweep write through it; owner and queue
+   facts read it. Estimate: 3 files, 90 lines, 180 test lines.
+7. **Delete: the nudge copy.** Estimate: 4 files, 60 lines, 60 test lines.
+8. **Build: `planCodingPrCaretaker`.** The function and its facts read.
+   Estimate: 3 files, 90 lines, 170 test lines.
+9. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
+   Estimate: 4 files, 100 lines, 200 test lines.
+10. **Delete: the unowned path.** Estimate: 6 files, 110 lines, 80 test lines.
+11. **Build: `planCodingUnclaimedIssues`.** The rules, the issue read and its storage.
+    Estimate: 4 files, 160 lines, 220 test lines.
+12. **Wire: the daily list.** The pipeline, its kind and the worker rule.
+    Estimate: 4 files, 70 lines, 120 test lines.
+
+## Acceptance
+
+| Case | Expected |
+|---|---|
+| a Claude worker asks for permission | Neo relays one card that opens the app; the step waits on it |
+| the human allows it in the app | the card retires and the step is `doing`, with no message to the worker |
+| a tool is running and nothing asks | no question |
+| two calls wait and the first is allowed | the first card retires and a second one opens |
+| the daemon restarts while a prompt is open | the same card stays; no second one |
+| Neo sets a timer, condition or probe while the worker is at a prompt | refused with `worker_at_prompt` |
+| Neo ends a wait while the worker is at a prompt | accepted |
+| Claude Desktop restarts while a prompt is open | the card retires and the worker is told to go on, once |
+| Claude Desktop restarts in the middle of a tool call | the worker is told to go on, once |
+| the human interrupts the turn | nothing is sent |
+| the step is held, done or waits for a merge when the app restarts | nothing is sent |
+| a step waits for a merge and its worker goes idle | the wait stays; the stored status says `done` |
+| a pull request has no owner and has a conflict past its limit | Neo is told, then again after 1, 3 and 7 days until it changes |
+| its owner's session is archived while it waits for review | same |
+| an open todo claims it | Neo is not told twice; the step shows as stuck |
+| a pull request was just opened in a turn that is still running | nothing yet |
+| a worker files an issue and takes it the same day | never listed |
+| nobody takes it | in the next day's list, until it has a todo, is closed or is labelled `later` |
+| an epic has a todo and five open sub-issues do not | none is listed |
+| the feature starts in a repository with hundreds of open issues | none of them is listed |
+
+## Not in this design
+
+Answering a Claude prompt from the card, turning every timer into a condition, and sorting the
+issues that were open before this starts.
