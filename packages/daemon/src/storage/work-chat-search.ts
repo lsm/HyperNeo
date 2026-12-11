@@ -223,13 +223,15 @@ export function matchPreview(body: string, terms: readonly string[]): string {
     .sort((a, b) => a.start - b.start || a.end - b.end);
   const windowFrom = (from: number, first: number) => {
     const seen = new Set<string>();
+    const limit = from + PREVIEW_CHARS;
     let end = from;
     let repeats = 0;
-    for (let at = first; at < found.length && found[at].start < from + PREVIEW_CHARS; at += 1) {
-      if (found[at].end > from + PREVIEW_CHARS) continue;
+    for (let at = first; at < found.length && found[at].start < limit; at += 1) {
+      const fits = found[at].end - found[at].start <= PREVIEW_CHARS;
+      if (fits && found[at].end > limit) continue;
       if (seen.has(found[at].term)) repeats += 1;
       seen.add(found[at].term);
-      end = Math.max(end, found[at].end);
+      end = Math.min(limit, Math.max(end, found[at].end));
     }
     return { from, score: seen.size * PREVIEW_CHARS + repeats, end };
   };

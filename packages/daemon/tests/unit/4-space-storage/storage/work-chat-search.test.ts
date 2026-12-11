@@ -322,6 +322,11 @@ describe('matchPreview', () => {
     expect(matchPreview(body, ['foobar', 'Foo', 'foo'])).toContain('near foobar here');
   });
 
+  test('shows the start of a searched word too long for the preview', () => {
+    const long = 'otter'.repeat(20);
+    expect(matchPreview(`${filler}${long} ${filler}`, [long])).toBe(`…${long.slice(0, 66)}…`);
+  });
+
   test('shows the beginning when only the title matched', () => {
     expect(matchPreview(filler, ['otter'])).toBe(`${filler.slice(0, 66)}…`);
   });
