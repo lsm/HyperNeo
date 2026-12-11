@@ -1,5 +1,16 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
+import type { Database } from '../../../../storage/sqlite-compat.ts';
+import type { CodingAttend } from './attention.ts';
 import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
+import { type CodingReminderState, planCodingReminder } from './pr-reminder.ts';
+import { codingReminderStates } from './pr-reminder-worker.ts';
+import {
+  type CodingIssueWatch,
+  codingIssueWatchReads,
+  codingIssueWatchWrites,
+} from './unclaimed-issues-db.ts';
 
 export type CodingIssueClaimFacts = { open: boolean; assigned: boolean; prOpen: boolean };
 export type CodingIssueFacts = CodingIssueClaimFacts & {
@@ -150,3 +161,115 @@ export async function readCodingNewIssues(
     seen = 0;
   }
 }
+
+export const CODING_ISSUE_READ_MS = 4 * HOUR;
+export const CODING_ISSUE_REMINDER_GAPS = [8 * HOUR, 16 * HOUR] as const;
+
+type CodingIssueSweepDeps = {
+  db: Database;
+  host: string;
+  attend: CodingAttend;
+  neoSessionId: string | null;
+  read: (repo: string, since: number) => ReturnType<typeof readCodingNewIssues>;
+};
+type CodingIssueReminder = { number: number; subject: string; since: number; got: number };
+type CodingIssueEpisode = { number: number; subject: string; since: number };
+
+const codingIssueSubject = (repo: string, number: number, since: number) =>
+  `${repo}#${number}@${since}`;
+
+async function refreshCodingIssueWatch(
+  deps: CodingIssueSweepDeps,
+  repo: string,
+  now: number
+): Promise<CodingIssueWatch> {
+  const gateway = gatewayFor(deps.db);
+  const watch = (await gateway.call(codingIssueWatchReads, 'get', repo)) ?? {
+    startedAt: now,
+    readAt: null,
+    episodes: {},
+  };
+  if (watch.readAt !== null && now - watch.readAt < CODING_ISSUE_READ_MS) return watch;
+  const read = await deps.read(repo, watch.startedAt);
+  const next = read.ok
+    ? {
+        ...watch,
+        readAt: now,
+        episodes: planCodingUnclaimedIssues({
+          repo,
+          issues: read.issues,
+          todos: await gateway.call(codingIssueWatchReads, 'openTodos'),
+          startedAt: watch.startedAt,
+          episodes: watch.episodes,
+          now,
+        }).episodes,
+      }
+    : watch;
+  await gateway.call(codingIssueWatchWrites, 'save', repo, next);
+  return next;
+}
+
+async function readCodingIssueReminders(
+  deps: CodingIssueSweepDeps,
+  repo: string,
+  watch: CodingIssueWatch
+) {
+  const { neoSessionId } = deps;
+  if (!neoSessionId) return [];
+  return Promise.all(
+    Object.entries(watch.episodes).map(async ([number, since]) => {
+      const subject = codingIssueSubject(repo, Number(number), since);
+      const states = await gatewayFor(deps.db).run(codingReminderStates, {
+        kind: 'coding.issue_unclaimed',
+        subject,
+        neoSessionId,
+      });
+      return { episode: { number: Number(number), subject, since }, states };
+    })
+  );
+}
+
+export function planCodingIssueReminders(
+  episodes: readonly { episode: CodingIssueEpisode; states: readonly CodingReminderState[] }[],
+  now: number
+): (CodingIssueReminder & { identityText: string })[] {
+  return episodes.flatMap(({ episode, states }) => {
+    const plan = planCodingReminder(states, CODING_ISSUE_REMINDER_GAPS, now);
+    if (plan.send !== 'reminder') return [];
+    const got = states.filter(({ state }) => state === 'got').length;
+    return [{ ...episode, got, identityText: plan.identityText }];
+  });
+}
+
+async function tellCodingIssueReminders(
+  deps: CodingIssueSweepDeps,
+  repo: string,
+  reminders: readonly (CodingIssueReminder & { identityText: string })[]
+): Promise<number> {
+  let told = 0;
+  for (const { number, subject, since, got, identityText } of reminders)
+    if (
+      await deps
+        .attend({
+          kind: 'coding.issue_unclaimed',
+          subject: { type: 'issue', id: subject },
+          since,
+          identityText,
+          facts: {
+            text: `Issue unclaimed: https://${deps.host}/${repo}/issues/${number} was filed by an agent, and no todo, pull request or assignee has it (listed since ${new Date(since).toISOString()}; reminder ${got + 1}). Add a todo for it, close it, or label it later.`,
+          },
+        })
+        .catch(() => false)
+    )
+      told += 1;
+  return told;
+}
+
+export const sweepCodingUnclaimedIssues = (deps: CodingIssueSweepDeps) =>
+  (superpipe({ deps })('coding.unclaimed-issues') as PipelineAPI)
+    .input(['repo', 'now'])
+    .pipe(refreshCodingIssueWatch, ['deps', 'repo', 'now'], 'watch')
+    .pipe(readCodingIssueReminders, ['deps', 'repo', 'watch'], 'episodes')
+    .pipe(planCodingIssueReminders, ['episodes', 'now'], 'reminders')
+    .pipe(tellCodingIssueReminders, ['deps', 'repo', 'reminders'], 'told')
+    .endAsync('told') as (repo: string, now: number) => Promise<number>;

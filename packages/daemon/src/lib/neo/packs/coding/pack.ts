@@ -72,8 +72,12 @@ import { createCodingPlanFacts } from './plan-facts.ts';
 import { codingMergeCardPolicy } from './merge-card.ts';
 import { codingApprovedHead } from './work-account-worker.ts';
 import { codingPrRowReads } from './pr-rows-worker.ts';
+import { readCodingNewIssues, sweepCodingUnclaimedIssues } from './unclaimed-issues.ts';
+import { Logger } from '../../../logger.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { createCodingWorkAccounts } from './work-account.ts';
+
+const log = new Logger('NeoCodingPack');
 
 export const CODING_PACK_BRIEF: NeoPackBrief = {
   id: 'coding',
@@ -518,6 +522,17 @@ export function createCodingPack(deps: {
         now
       );
       await sweepCodingPrs(deps.prSweep, { ...prSweepDeps, attend }, now);
+      const issues = sweepCodingUnclaimedIssues({
+        db: deps.database(),
+        host: prSweepDeps.host,
+        attend,
+        neoSessionId: prSweepDeps.neoSessionId?.() ?? null,
+        read: (repo, since) => readCodingNewIssues(repo, since),
+      });
+      for (const repo of codingWatchedRepos(deps.database()) ?? deps.projectRepos())
+        await issues(repo, now).catch((error) =>
+          log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, error)
+        );
       await workAccounts.captureMerged();
     },
     stats: async (now) => ({
