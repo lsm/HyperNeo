@@ -1199,6 +1199,8 @@ export class JobQueueRepository {
   }
 }
 
+const INDEXED_PAYLOAD_KEYS = new Set(['messageUuid', 'neoAttention.subject.id']);
+
 function payloadMatch(matchPayload: Record<string, unknown>) {
   const params: (string | number | null)[] = [];
   const predicates = Object.entries(matchPayload).map(([key, value]) => {
@@ -1206,9 +1208,9 @@ function payloadMatch(matchPayload: Record<string, unknown>) {
       params.push(`$.${key}`);
       return `json_type(payload, ?) = 'null'`;
     }
-    if (key === 'messageUuid') {
+    if (INDEXED_PAYLOAD_KEYS.has(key)) {
       params.push(sqliteJsonScalar(value));
-      return `json_extract(payload, '$.messageUuid') = ?`;
+      return `json_extract(payload, '$.${key}') = ?`;
     }
     params.push(`$.${key}`, sqliteJsonScalar(value));
     return `json_extract(payload, ?) = ?`;
