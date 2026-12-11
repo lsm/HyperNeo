@@ -65,13 +65,14 @@ describe('planCodingUnclaimedIssues', () => {
     expect(numbers(result)).toEqual([2, 3]);
   });
 
-  it('leaves out an issue with an assignee, an open closing pull request or the later label', () => {
+  it('leaves out a closed issue and one with an assignee, an open closing pull request or the later label', () => {
     const result = planCodingUnclaimedIssues(
       facts([
         issue(1, { assigned: true }),
         issue(2, { prOpen: true }),
         issue(3, { labels: ['Later'] }),
         issue(4, { labels: ['bug'] }),
+        issue(5, { open: false }),
       ])
     );
     expect(numbers(result)).toEqual([4]);
@@ -86,10 +87,12 @@ describe('planCodingUnclaimedIssues', () => {
           { repo: 'github.com/acme/widgets', text: 'Build #13' },
           { repo: 'github.com/acme/other', text: 'Build #14' },
           { repo: 'github.com/acme/widgets', text: 'Build #150 and acme/widgets#160' },
+          { repo: null, text: 'Fix my-acme/widgets#15 and github.com/acme/widgets/issues/16' },
+          { repo: null, text: 'See https://notgithub.com/acme/widgets/issues/14' },
         ],
       })
     );
-    expect(numbers(result)).toEqual([14, 15, 16]);
+    expect(numbers(result)).toEqual([14, 15]);
   });
 
   it('lists only the epic when its sub-issues have nobody, and nothing once the epic is taken', () => {
@@ -191,6 +194,22 @@ describe('readCodingNewIssues', () => {
           parent: { number: 1, open: false, assigned: false, prOpen: false },
         }),
       ],
+    });
+  });
+
+  it('asks only for open closing pull requests and skips null search entries and connections', async () => {
+    const calls: string[][] = [];
+    const result = await readCodingNewIssues(REPO, START, async (args) => {
+      calls.push(args);
+      return page(
+        [null, node(1, { labels: null, closedByPullRequestsReferences: { nodes: [null] } })],
+        null
+      );
+    });
+    expect(calls[0].join(' ')).not.toContain('includeClosedPrs');
+    expect(result).toEqual({
+      ok: true,
+      issues: [expect.objectContaining({ number: 1, labels: [], prOpen: false })],
     });
   });
 
