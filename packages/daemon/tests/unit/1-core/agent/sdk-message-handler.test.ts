@@ -5909,6 +5909,31 @@ describe('SDKMessageHandler', () => {
         expect(enqueueMessageSpy).toHaveBeenCalledTimes(1);
       });
 
+      it('lets messages through as soon as the follow-up turn starts', async () => {
+        const { h } = budgetCase({ totalUsed: 50_000 });
+        await h.handleMessage({
+          type: 'system',
+          subtype: 'session_state_changed',
+          state: 'running',
+          uuid: 'state-running',
+          session_id: 'sdk-session-123',
+        } as unknown as SDKMessage);
+        await h.handleMessage(inputLifecycle('second', 'queued'));
+        await h.handleMessage(turnEndResult());
+
+        let opened = false;
+        const gates = setDeliveryGateSpy.mock.calls.map(([gate]) => gate as Promise<void>);
+        void Promise.all(gates).then(() => {
+          opened = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(opened).toBe(false);
+
+        await h.handleMessage(inputLifecycle('second', 'started'));
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(opened).toBe(true);
+      });
+
       it('compacts at turn end when the waiting input belonged to a replaced query', async () => {
         let current = 5;
         (mockContext as { getQueryGeneration?: () => number }).getQueryGeneration = mock(

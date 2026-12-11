@@ -192,7 +192,7 @@ async function duringFollowUpTurn() {
   const working = await next('turn', 'the follow-up turn');
   assert(working.markers.includes('HUMAN_FIRST_INPUT'));
   await send(sessionId, 'HUMAN_SECOND_INPUT');
-  await until(() => consumed(sessionId, 'HUMAN_SECOND_INPUT'), '', 10_000).catch(() => {});
+  await until(() => consumed(sessionId, 'HUMAN_SECOND_INPUT'), '', 2_000).catch(() => {});
   proof.reachedFollowUpTurn = consumed(sessionId, 'HUMAN_SECOND_INPUT');
   stream(working.res, read(1), OVER_LIMIT);
   summarise(await next('summary', 'automatic compaction inside the follow-up turn'));
@@ -202,7 +202,7 @@ async function duringFollowUpTurn() {
   await settle(sessionId);
   proof.boundaries = await boundaries(sessionId);
   proof.rows = ['HUMAN_FIRST_INPUT', 'HUMAN_SECOND_INPUT'].map((marker) => rowsOf(sessionId, marker).map((row) => row.send_status));
-  assert.equal(proof.reachedFollowUpTurn, true, 'a human message was held until the follow-up turn ended');
+  assert.equal(proof.reachedFollowUpTurn, true, 'a human message was held back from the follow-up turn');
   assert(following.markers.includes('HUMAN_SECOND_INPUT'));
   assert.deepEqual(proof.boundaries, ['auto'], 'the conversation was compacted twice');
   assert.deepEqual(proof.rows, [['consumed'], ['consumed']]);
