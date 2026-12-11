@@ -1,4 +1,5 @@
-import { basename, dirname } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { simpleGit } from 'simple-git';
 import type { Place, PlaceGroup } from './types.ts';
 
@@ -51,13 +52,35 @@ export async function readCodeIdentity(folder: string): Promise<CodeIdentity> {
   }
 }
 
+export async function findMainCheckout(folder: string): Promise<string> {
+  if (!(await stat(folder).catch(() => null))) return folder;
+  for (let at = folder; ; at = dirname(at)) {
+    const link = join(at, '.git');
+    const found = await stat(link).catch(() => null);
+    if (found?.isDirectory()) return at;
+    if (found) {
+      const pointer = (await readFile(link, 'utf8').catch(() => '')).match(
+        /^gitdir:\s*(.+)$/m
+      )?.[1];
+      const admin = pointer && resolve(at, pointer.trim());
+      const common = admin && (await readFile(join(admin, 'commondir'), 'utf8').catch(() => null));
+      const shared = common && resolve(admin, common.trim());
+      if (!shared || basename(shared) !== '.git') return at;
+      const config = await readFile(join(shared, 'config'), 'utf8').catch(() => '');
+      return /^\s*bare\s*=\s*true\b/im.test(config) ? at : dirname(shared);
+    }
+    if (at === dirname(at)) return folder;
+  }
+}
+
 export function createCodeIdentityReader(read = readCodeIdentity, now = Date.now) {
   const cache = new Map<string, { until: number; value: Promise<CodeIdentity> }>();
-  return (folder: string, refresh = false) => {
-    const known = cache.get(folder);
+  return async (folder: string, refresh = false) => {
+    const checkout = await findMainCheckout(folder);
+    const known = cache.get(checkout);
     if (!refresh && known && known.until > now()) return known.value;
-    const value = read(folder);
-    cache.set(folder, { until: now() + 60_000, value });
+    const value = read(checkout);
+    cache.set(checkout, { until: now() + 60_000, value });
     if (cache.size > 1024) cache.delete(cache.keys().next().value!);
     return value;
   };

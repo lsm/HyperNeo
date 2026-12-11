@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createCodeIdentityReader,
+  findMainCheckout,
   identifyWorkspaces,
   readCodeIdentity,
 } from '../../../../src/lib/drivers/code-identity';
@@ -56,7 +57,7 @@ describe('git history workspace discovery', () => {
   let dir: string;
   let repo: string;
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), 'code-identity-'));
+    dir = realpathSync(mkdtempSync(join(tmpdir(), 'code-identity-')));
     repo = join(dir, 'original');
     mkdirSync(repo);
     git(repo, 'init');
@@ -116,6 +117,23 @@ describe('git history workspace discovery', () => {
     expect((await readCodeIdentity(tree)).repoName).toBe('neokai');
   });
 
+  test('asks git once for a repository however many of its worktrees are read', async () => {
+    const trees = ['one', 'two', 'three'].map((name) => {
+      git(repo, 'worktree', 'add', '-b', name, join(dir, name));
+      return join(dir, name);
+    });
+    mkdirSync(join(trees[0], 'nested'));
+    const asked: string[] = [];
+    const read = createCodeIdentityReader((folder) => {
+      asked.push(folder);
+      return readCodeIdentity(folder);
+    });
+    const folders = [repo, ...trees, join(trees[0], 'nested')];
+    const found = await Promise.all(folders.map((folder) => read(folder)));
+    expect(asked).toEqual([repo]);
+    for (const identity of found) expect(identity).toEqual(await readCodeIdentity(repo));
+  });
+
   test('the same remote does not make unrelated histories the same project', async () => {
     const other = join(dir, 'other');
     mkdirSync(other);
@@ -163,6 +181,43 @@ describe('git history workspace discovery', () => {
     expect(places[0].work.find((work) => work.ref.adapter === 'codex-desktop')?.ref.daemon).toBe(
       'cloud-daemon'
     );
+  });
+});
+
+describe('findMainCheckout', () => {
+  test('keeps folders that share no main checkout as they are', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'main-checkout-')));
+    try {
+      const bare = join(dir, 'store.git');
+      git(dir, 'init', '--bare', bare);
+      git(dir, 'clone', bare, join(dir, 'seed'));
+      git(join(dir, 'seed'), 'commit', '--allow-empty', '-m', 'first');
+      git(join(dir, 'seed'), 'push', 'origin', 'HEAD:refs/heads/main');
+      git(bare, 'worktree', 'add', join(dir, 'tree'), 'main');
+      const module = join(dir, 'module');
+      mkdirSync(module);
+      writeFileSync(join(module, '.git'), 'gitdir: ../parent/.git/modules/module');
+      const hidden = join(dir, 'hidden');
+      git(dir, 'clone', '--bare', bare, join(hidden, '.git'));
+      git(join(hidden, '.git'), 'symbolic-ref', 'HEAD', 'refs/heads/unborn');
+      git(join(hidden, '.git'), 'worktree', 'add', join(hidden, 'tree'), 'main');
+      const read = createCodeIdentityReader();
+      expect((await read(join(hidden, 'tree'))).codeIdentity).toBe(
+        (await read(join(dir, 'seed'))).codeIdentity
+      );
+      for (const folder of [
+        dir,
+        bare,
+        join(dir, 'seed'),
+        join(dir, 'tree'),
+        join(hidden, 'tree'),
+        module,
+        join(dir, 'seed/gone'),
+      ])
+        expect(await findMainCheckout(folder)).toBe(folder);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
