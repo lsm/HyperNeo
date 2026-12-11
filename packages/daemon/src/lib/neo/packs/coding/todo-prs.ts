@@ -3,7 +3,11 @@ import {
   NEO_PLAN_SIGNOFF_ROLLOUT,
 } from '../../../../storage/schema/migration-marker-time.ts';
 import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
-import { codingMergeSignoffId, codingMergeSignoffWaiting } from './merge-signoff.ts';
+import {
+  codingMergeSigned,
+  codingMergeSignoffId,
+  codingMergeSignoffWaiting,
+} from './merge-signoff.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
@@ -42,6 +46,7 @@ import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import type { NeoTodoRepositoryDraft, NeoTodoPolicyScope } from '../../pack-contract.ts';
 import type { NeoWorkPrReader } from './work-prs.ts';
 
+export type CodingMergeConsent = boolean | 'withdrawn' | undefined;
 type CodingStuckTodo = { id: string; waitsFor?: string[] };
 const todosOfPr = (match = '') => `SELECT todo_id AS todoId FROM pack_coding_todo_prs
   WHERE instr(lower(prs_json), ?1) > 0
@@ -411,6 +416,24 @@ export class CodingTodoPrRepository {
       .filter(
         (todo) => this.planConsentNeeded(todo) && codingPrKey(this.planUrls(todo)[0]) === url
       );
+  }
+
+  mergeConsent(url: string, revision: string): CodingMergeConsent {
+    const key = codingPrKey(url) ?? url;
+    const plans = this.plansForPr(key);
+    const store = new NeoAskTodoRepository(this.db);
+    if (!plans.length)
+      return codingMergeSigned(store.getQuestion(codingMergeSignoffId(key, revision)))
+        ? true
+        : undefined;
+    const active = plans.filter(
+      (todo) => todo.blockedBy !== 'failure' && store.getCheckable(todo.id)
+    );
+    return active.length ? active.every((todo) => store.planConsent(todo, revision)) : 'withdrawn';
+  }
+
+  readMergeConsent(url: string, revision: string): Promise<CodingMergeConsent> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'mergeConsent', url, revision);
   }
 
   planPrMerged(url: string, todoId?: string | null): boolean {
@@ -999,5 +1022,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'openPr',
     'prStatusLines',
     'planFacts',
-  ]
+    'mergeConsent',
+  ],
+  ['mergeConsent']
 );

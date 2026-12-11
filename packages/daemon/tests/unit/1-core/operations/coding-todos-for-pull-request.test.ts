@@ -7,6 +7,12 @@ import {
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { codingMergeSignoffId } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
+import {
+  CODING_MERGE_PRESS,
+  CODING_MERGE_SIGNOFF,
+} from '../../../../src/lib/neo/packs/coding/merge-signoff-text.ts';
 
 const head = 'a'.repeat(40);
 const url = (number: number) => `https://github.com/acme/app/pull/${number}`;
@@ -139,5 +145,70 @@ describe('finding the todos of one pull request', () => {
       false
     );
     db.close();
+  });
+});
+
+describe('readMergeConsent', () => {
+  function remote() {
+    const stored = setup();
+    const main = new Database(':memory:');
+    const gateway = new DbGateway(':memory:', stored.db);
+    bindGateway(main, gateway);
+    const repo = new CodingTodoPrRepository(main);
+    return {
+      ...stored,
+      consent: (number: number) => repo.readMergeConsent(url(number), head),
+      close: async () => {
+        await gateway.close();
+        main.close();
+      },
+    };
+  }
+
+  test('answers from the database reader, never on the calling connection', async () => {
+    const f = remote();
+    f.todo('plain', 'open', [pr(6)]);
+    f.todo('unsigned', 'open', [pr(7)], true, url(7));
+    f.todo('failed', 'open', [pr(8)], true, url(8));
+    f.db
+      .prepare("UPDATE neo_todos SET state = 'blocked', blocked_by = 'failure' WHERE id = 'failed'")
+      .run();
+    try {
+      expect(await f.consent(6)).toBeUndefined();
+      expect(await f.consent(7)).toBe(false);
+      expect(await f.consent(8)).toBe('withdrawn');
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('a signed merge card lets a pull request without a plan through, for its head only', async () => {
+    const f = remote();
+    f.todo('plain', 'open', [pr(6)]);
+    const store = new NeoAskTodoRepository(f.db);
+    const card = codingMergeSignoffId(url(6), head);
+    store.askQuestion(
+      card,
+      'open',
+      {
+        text: 'Merge?',
+        kind: 'choice',
+        options: ['Merge'],
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+      },
+      1
+    );
+    f.db.exec(
+      `UPDATE neo_questions SET cause = '${CODING_MERGE_SIGNOFF}', state = 'answered',
+        answered_by = 'button', answer = '${JSON.stringify(CODING_MERGE_PRESS)}'`
+    );
+    try {
+      expect(await f.consent(6)).toBe(true);
+      expect(new CodingTodoPrRepository(f.db).mergeConsent(url(6), 'b'.repeat(40))).toBeUndefined();
+    } finally {
+      await f.close();
+    }
   });
 });
