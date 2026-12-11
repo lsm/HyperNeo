@@ -313,10 +313,29 @@ describe('sqlite query observability through the bun compat layer', () => {
     }
   });
 
+  test('leaves the working time out where the runtime cannot measure one thread', () => {
+    const own = Object.getOwnPropertyDescriptor(process, 'threadCpuUsage');
+    Object.defineProperty(process, 'threadCpuUsage', { value: undefined, configurable: true });
+    try {
+      const events = captureEvents(() => {
+        const db = new Database(':memory:', { queryObservability: OBSERVED_ALL_SLOW });
+        db.prepare('SELECT 1').all();
+        db.close();
+      });
+      const slow = metadataList(events).filter((event) => event.event === 'slow');
+      expect(slow.length).toBeGreaterThan(0);
+      for (const event of slow) expect(event).not.toHaveProperty('cpuMs');
+    } finally {
+      if (own) Object.defineProperty(process, 'threadCpuUsage', own);
+      else delete (process as { threadCpuUsage?: unknown }).threadCpuUsage;
+    }
+  });
+
   test('logs how long the thread really worked, so waiting and working look different', () => {
     const events = captureEvents(() => {
       const db = new Database(':memory:', { queryObservability: OBSERVED_ALL_SLOW });
-      db.transaction(() => Bun.sleepSync(80))();
+      const still = new Int32Array(new SharedArrayBuffer(4));
+      db.transaction(() => void Atomics.wait(still, 0, 0, 80))();
       db.transaction(() => {
         const before = process.threadCpuUsage();
         while (process.threadCpuUsage(before).user < 40_000);

@@ -103,9 +103,9 @@ function roundMs(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
 
-function threadCpuMs(): number {
-  const { user, system } = process.threadCpuUsage();
-  return (user + system) / 1000;
+function threadCpuMs(): number | undefined {
+  const usage = (process as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage?.();
+  return usage && (usage.user + usage.system) / 1000;
 }
 
 let slowestQuery: { durationMs: number; sql: string } | null = null;
@@ -340,6 +340,7 @@ export class SQLiteQueryObserver {
   }
 
   private emitSlowQueryEvent(execution: SQLiteQueryExecution, durationMs: number): void {
+    const cpuFinishedMs = threadCpuMs();
     const metadata: Record<string, unknown> = {
       schemaVersion: 1,
       event: 'slow',
@@ -348,9 +349,9 @@ export class SQLiteQueryObserver {
       normalizedSqlTruncated: execution.descriptor.normalizedSqlTruncated,
       operation: execution.operation,
       durationMs: roundMs(durationMs),
-      ...(execution.cpuStartedMs === undefined
+      ...(execution.cpuStartedMs === undefined || cpuFinishedMs === undefined
         ? {}
-        : { cpuMs: roundMs(threadCpuMs() - execution.cpuStartedMs) }),
+        : { cpuMs: roundMs(cpuFinishedMs - execution.cpuStartedMs) }),
       thresholdMs: this.options.slowThresholdMs,
       outcome: execution.outcome,
       ...(execution.busy === undefined ? {} : { busy: execution.busy }),
