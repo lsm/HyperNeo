@@ -84,6 +84,11 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     render: carried,
     decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1),
   },
+  {
+    id: 'todo.input_failed',
+    render: carried,
+    decide: ({ facts }) => (facts.open ? 2 : { drop: 'its todo is finished' }),
+  },
   { id: 'session.question', render: carried, decide: always(1) },
   { id: 'external.event', render: carried, decide: always(2) },
   { id: SCHEDULED_WAKE_ATTENTION, render: carried, decide: always(1) },

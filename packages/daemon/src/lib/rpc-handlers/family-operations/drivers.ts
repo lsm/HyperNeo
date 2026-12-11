@@ -1357,7 +1357,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         context.deps.messageHub.event('neo.changed', {});
     },
   };
-  const workerInputs = createWorkerInputDelivery(db(), deps, async (id, detail, from) => {
+  const workerInputs = createWorkerInputDelivery(db(), deps, async (id, detail, from, notice) => {
+    if (notice) {
+      const told = await context.neoAttention?.(notice);
+      if (!told || ('dropped' in told && ['no_session', 'target_gone'].includes(told.dropped)))
+        throw new Error('No Neo session for the worker input report.');
+      return;
+    }
     const to = sessionSender(from) ?? new NeoRepository(db()).defaultBinding()?.sessionId;
     if (!to) throw new Error('No originating Neo for the worker input report.');
     const result = await invokeOperation(
