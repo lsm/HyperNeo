@@ -105,17 +105,24 @@ export class WorkTurnRepository {
     return rows.map(readTurnRow);
   }
 
-  mentioning(prefixes: readonly string[]): WorkTurnMention[] {
+  mentioning(
+    prefixes: readonly string[],
+    runningAt: ReadonlyMap<string, number> = new Map()
+  ): WorkTurnMention[] {
     const find = this.db.prepare(`SELECT DISTINCT work_turns.ref AS ref, ${TURN_COLUMNS}
       FROM work_turn_urls JOIN work_turns
         ON work_turns.ref = work_turn_urls.ref AND work_turns.id = turn_id
       WHERE url >= ?1 AND url <= ?2
-        AND substr(url, length(?1) + 1, 1) NOT BETWEEN '0' AND '9'`);
+        AND substr(url, length(?1) + 1, 1) NOT BETWEEN '0' AND '9'
+        AND (?3 IS NULL OR (started_at <= ?3 AND ended_at >= ?3))`);
     const before = this.db.prepare(`SELECT ${TURN_COLUMNS} FROM work_turns
       WHERE ref = ? AND ended_at < ? ORDER BY ended_at DESC LIMIT 1`);
-    const found = prefixes
-      .map(urlKey)
-      .flatMap((prefix) => find.all(prefix, `${prefix}\uffff`) as (TurnRow & { ref: string })[]);
+    const found = prefixes.flatMap((url) => {
+      const prefix = urlKey(url);
+      return find.all(prefix, `${prefix}\uffff`, runningAt.get(url) ?? null) as (TurnRow & {
+        ref: string;
+      })[];
+    });
     const unique = new Map(found.map((row) => [`${row.ref}\n${row.id}`, row]));
     return [...unique.values()].map(({ ref, ...row }) => {
       const fact = readTurnRow(row);
