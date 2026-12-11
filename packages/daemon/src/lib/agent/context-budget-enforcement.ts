@@ -37,7 +37,6 @@ export interface ContextBudgetEnforcementCtx {
   messageQueue: MessageQueue;
   stateManager: ProcessingStateManager;
   logger: Logger;
-  onCompactionAbandoned?: () => void;
   budgetKey: number;
   decision: ContextBudgetDecision | null;
   compactionEnqueued: boolean;
@@ -102,7 +101,6 @@ export function enqueueBudgetCompaction(
       }
       ctx.logger.warn(`compaction enqueue failed for session ${ctx.sessionId}:`, error);
       ctx.contextTracker.clearCompactionCooldown();
-      ctx.onCompactionAbandoned?.();
     });
   return { ...ctx, compactionEnqueued: true };
 }
@@ -143,6 +141,8 @@ const runEnforceContextBudget = (
       !ctx.messageQueue.isRunning() && ctx.reason !== 'model-switch',
     compactionOutstanding: (ctx: ContextBudgetEnforcementCtx) =>
       ctx.messageQueue.hasOutstandingInternalCompaction(),
+    turnStillRunning: (ctx: ContextBudgetEnforcementCtx) =>
+      ctx.reason === 'event-tick' && ctx.stateManager.getState().status === 'processing',
     budgetRequiresNoCompaction: (ctx: ContextBudgetEnforcementCtx) =>
       ctx.decision?.action !== 'compact',
   })('enforce-context-budget') as PipelineAPI
@@ -157,6 +157,7 @@ const runEnforceContextBudget = (
   .pipe('!compactionOutstanding', 'ctx')
   .pipe(runContextBudgetDecision, 'ctx', 'ctx')
   .pipe(applyDesktopBudgetDecision, 'ctx', 'ctx')
+  .pipe('!turnStillRunning', 'ctx')
   .pipe('!budgetRequiresNoCompaction', 'ctx')
   .pipe(enqueueBudgetCompaction, 'ctx', 'ctx')
   .end('ctx') as (ctx: ContextBudgetEnforcementCtx) => ContextBudgetEnforcementCtx;
