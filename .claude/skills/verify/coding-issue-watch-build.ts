@@ -94,7 +94,13 @@ try {
     return {
       ok: true,
       data: {
-        data: { search: { pageInfo: { hasNextPage: more, endCursor: more ? 'next' : null }, nodes } },
+        data: {
+          search: {
+            issueCount: 5,
+            pageInfo: { hasNextPage: more, endCursor: more ? 'next' : null },
+            nodes,
+          },
+        },
       },
     };
   });

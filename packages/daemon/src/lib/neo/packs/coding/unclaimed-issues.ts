@@ -77,6 +77,7 @@ const Claim = {
 const Page = z.object({
   data: z.object({
     search: z.object({
+      issueCount: z.number().int(),
       pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
       nodes: z.array(
         z
@@ -99,7 +100,7 @@ const Page = z.object({
 const CLAIM = `state assignees{totalCount}
   closedByPullRequestsReferences(first:20){nodes{state}}`;
 const QUERY = `query($q:String!,$after:String){search(type:ISSUE,query:$q,first:100,after:$after){
-  pageInfo{hasNextPage endCursor}
+  issueCount pageInfo{hasNextPage endCursor}
   nodes{... on Issue{number title body createdAt labels(first:50){nodes{name}} ${CLAIM}
     parent{number ${CLAIM}}}}}}`;
 
@@ -114,27 +115,38 @@ export async function readCodingNewIssues(
   since: number,
   run: LedgerQuotaRun = runCodingGh
 ): Promise<{ ok: true; issues: CodingIssueFacts[] } | { ok: false; error: string }> {
-  const issues: CodingIssueFacts[] = [];
-  const q = `repo:${repo} is:issue is:open created:>=${new Date(since).toISOString()}`;
+  const issues = new Map<number, CodingIssueFacts>();
+  let from = since;
+  let seen = 0;
+  let last = since;
   for (let after: string | null = null; ; ) {
+    const q = `repo:${repo} is:issue is:open sort:created-asc created:>=${new Date(from).toISOString()}`;
     const args = ['gh', 'api', 'graphql', '-f', `query=${QUERY}`, '-f', `q=${q}`];
     const result = await run(after ? [...args, '-f', `after=${after}`] : args, 'graphql');
     if (!result.ok) return { ok: false, error: result.error };
     const page = Page.safeParse(result.data);
     if (!page.success) return { ok: false, error: 'unexpected response' };
-    for (const issue of page.data.data.search.nodes)
-      if (issue)
-        issues.push({
-          number: issue.number,
-          title: issue.title,
-          body: issue.body,
-          createdAt: Date.parse(issue.createdAt),
-          labels: (issue.labels?.nodes ?? []).flatMap((label) => (label ? [label.name] : [])),
-          parent: issue.parent ? { number: issue.parent.number, ...claim(issue.parent) } : null,
-          ...claim(issue),
-        });
-    const { hasNextPage, endCursor } = page.data.data.search.pageInfo;
-    if (!hasNextPage || !endCursor) return { ok: true, issues };
-    after = endCursor;
+    const { issueCount, nodes, pageInfo } = page.data.data.search;
+    seen += nodes.length;
+    for (const issue of nodes) {
+      if (!issue) continue;
+      const createdAt = Date.parse(issue.createdAt);
+      last = Math.max(last, createdAt);
+      issues.set(issue.number, {
+        number: issue.number,
+        title: issue.title,
+        body: issue.body,
+        createdAt,
+        labels: (issue.labels?.nodes ?? []).flatMap((label) => (label ? [label.name] : [])),
+        parent: issue.parent ? { number: issue.parent.number, ...claim(issue.parent) } : null,
+        ...claim(issue),
+      });
+    }
+    after = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+    if (after) continue;
+    if (seen >= issueCount) return { ok: true, issues: [...issues.values()] };
+    if (last <= from) return { ok: false, error: 'incomplete search' };
+    from = last;
+    seen = 0;
   }
 }
