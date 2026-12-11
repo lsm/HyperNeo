@@ -108,9 +108,24 @@ function setup() {
     cycle: async (rows: unknown[], now = ship + 120_000) => {
       nodes = rows;
       await pack.sweep!(now);
+      await wakeCodingUnownedPrs(
+        new CodingPrEventRepository(db),
+        async (event) => accepted && attend(event),
+        now
+      );
+    },
+    sweepOnly: async (rows: unknown[], now = ship + 120_000) => {
+      nodes = rows;
+      await pack.sweep!(now);
     },
   };
 }
+
+test('the pack sweep no longer sends the one-time unowned notice', async () => {
+  const f = setup();
+  await f.sweepOnly([pr(1)]);
+  expect(f.told()).toEqual([]);
+});
 
 describe('coding pack newly unowned PR notifications', () => {
   const turn = (url: string, complete: boolean) => ({

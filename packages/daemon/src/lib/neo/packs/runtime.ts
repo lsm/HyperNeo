@@ -147,6 +147,7 @@ export function createNeoService(...args: NeoServiceArgs) {
             ),
           tell: (ref, key, text, todoId) => configured.sendToRef(ref, key, text, todoId),
           wake: (key, text) => configured.wakeNeo(key, text),
+          neoSessionId: () => configured.defaultSessionId() ?? null,
         },
         attend: async (event) =>
           !!configured.defaultSessionId() && 'told' in (await configured.attend(event)),
