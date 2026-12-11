@@ -26,7 +26,10 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function codingTodoNamesIssue(todo: CodingIssueTodo, repo: string, number: number) {
   const key = escape(repoKey(repo));
-  const full = new RegExp(`(?:${key}#|github\\.com/${key}/issues/)${number}(?!\\d)`, 'i');
+  const full = new RegExp(
+    `(?:(?<![\\w./-])${key}#|(?<![\\w.-])github\\.com/${key}/issues/)${number}(?!\\d)`,
+    'i'
+  );
   if (full.test(todo.text)) return true;
   return (
     repoKey(todo.repo) === repoKey(repo) &&
@@ -55,7 +58,7 @@ export function planCodingUnclaimedIssues(facts: {
     .filter(
       (issue) => issue.createdAt >= startedAt && issue.createdAt <= now - CODING_ISSUE_SETTLE_MS
     )
-    .filter((issue) => !(issue.parent?.open ?? false) && !taken(issue))
+    .filter((issue) => issue.open && !(issue.parent?.open ?? false) && !taken(issue))
     .filter((issue) => !issue.labels.some((label) => label.toLowerCase() === 'later'))
     .map(({ number, title }) => ({ number, title, since: facts.episodes[number] ?? now }));
   return {
@@ -67,28 +70,34 @@ export function planCodingUnclaimedIssues(facts: {
 const Claim = {
   state: z.string(),
   assignees: z.object({ totalCount: z.number() }),
-  closedByPullRequestsReferences: z.object({ nodes: z.array(z.object({ state: z.string() })) }),
+  closedByPullRequestsReferences: z
+    .object({ nodes: z.array(z.object({ state: z.string() }).nullable()) })
+    .nullish(),
 };
 const Page = z.object({
   data: z.object({
     search: z.object({
       pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
       nodes: z.array(
-        z.object({
-          number: z.number().int(),
-          title: z.string(),
-          body: z.string(),
-          createdAt: z.string(),
-          labels: z.object({ nodes: z.array(z.object({ name: z.string() })) }),
-          parent: z.object({ number: z.number().int(), ...Claim }).nullable(),
-          ...Claim,
-        })
+        z
+          .object({
+            number: z.number().int(),
+            title: z.string(),
+            body: z.string(),
+            createdAt: z.string(),
+            labels: z
+              .object({ nodes: z.array(z.object({ name: z.string() }).nullable()) })
+              .nullish(),
+            parent: z.object({ number: z.number().int(), ...Claim }).nullable(),
+            ...Claim,
+          })
+          .nullable()
       ),
     }),
   }),
 });
 const CLAIM = `state assignees{totalCount}
-  closedByPullRequestsReferences(first:20,includeClosedPrs:true){nodes{state}}`;
+  closedByPullRequestsReferences(first:20){nodes{state}}`;
 const QUERY = `query($q:String!,$after:String){search(type:ISSUE,query:$q,first:100,after:$after){
   pageInfo{hasNextPage endCursor}
   nodes{... on Issue{number title body createdAt labels(first:50){nodes{name}} ${CLAIM}
@@ -97,7 +106,7 @@ const QUERY = `query($q:String!,$after:String){search(type:ISSUE,query:$q,first:
 const claim = (issue: z.infer<z.ZodObject<typeof Claim>>): CodingIssueClaimFacts => ({
   open: issue.state === 'OPEN',
   assigned: issue.assignees.totalCount > 0,
-  prOpen: issue.closedByPullRequestsReferences.nodes.some(({ state }) => state === 'OPEN'),
+  prOpen: (issue.closedByPullRequestsReferences?.nodes ?? []).some((pr) => pr?.state === 'OPEN'),
 });
 
 export async function readCodingNewIssues(
@@ -114,15 +123,16 @@ export async function readCodingNewIssues(
     const page = Page.safeParse(result.data);
     if (!page.success) return { ok: false, error: 'unexpected response' };
     for (const issue of page.data.data.search.nodes)
-      issues.push({
-        number: issue.number,
-        title: issue.title,
-        body: issue.body,
-        createdAt: Date.parse(issue.createdAt),
-        labels: issue.labels.nodes.map(({ name }) => name),
-        parent: issue.parent ? { number: issue.parent.number, ...claim(issue.parent) } : null,
-        ...claim(issue),
-      });
+      if (issue)
+        issues.push({
+          number: issue.number,
+          title: issue.title,
+          body: issue.body,
+          createdAt: Date.parse(issue.createdAt),
+          labels: (issue.labels?.nodes ?? []).flatMap((label) => (label ? [label.name] : [])),
+          parent: issue.parent ? { number: issue.parent.number, ...claim(issue.parent) } : null,
+          ...claim(issue),
+        });
     const { hasNextPage, endCursor } = page.data.data.search.pageInfo;
     if (!hasNextPage || !endCursor) return { ok: true, issues };
     after = endCursor;
