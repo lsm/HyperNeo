@@ -17,6 +17,6 @@ The full check needs a helper turn and takes several seconds. A running Claude p
 
 Otherwise the ensure continues without it.
 
-Known limit, accepted for speed: if the bridge breaks without Remote Control being turned off, for example because another device took it over, the registration still says on and Open can lead to a dead link. The full check would report that state as off.
+Known limit, accepted for speed: if the bridge breaks without Remote Control being turned off, for example because another device took it over, the registration still says on and Open can lead to a dead link. The full check would instead ask Claude Desktop to turn Remote Control on again.
 
 Also accepted: start times are compared to the second, so a process id reused within the same second as the recorded start would still match. This is very unlikely.
