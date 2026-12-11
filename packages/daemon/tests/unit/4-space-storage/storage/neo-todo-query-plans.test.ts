@@ -121,6 +121,34 @@ describe('Neo todo query plans at observed row counts', () => {
     }
   });
 
+  test('worker catch-up reads only the rows of open and just-finished todos', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const statements: string[] = [];
+      readCatchUpWorkers.run(
+        { prepare: (sql: string) => (statements.push(sql), db.prepare(sql)) } as never,
+        0,
+        none
+      );
+      expect(statements).toHaveLength(1);
+      const plan = (
+        db.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all() as { detail: string }[]
+      ).map((row) => row.detail);
+      const uses = (index: string) => plan.filter((detail) => detail.includes(index)).length;
+      expect({
+        finished: uses('idx_neo_todos_finished'),
+        inputs: uses('idx_work_delivery_inputs_todo'),
+        notices: uses('SEARCH d USING INDEX idx_work_delivery_inputs_notice'),
+        sessions: uses('SEARCH s USING INDEX sqlite_autoindex_neo_todo_sessions_1'),
+        facts: uses('SEARCH f USING INDEX sqlite_autoindex_pack_facts_1'),
+      }).toEqual({ finished: 1, inputs: 1, notices: 1, sessions: 1, facts: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
   test('the work list keeps unfinished requests first beside the newest finished ones', () => {
     const db = new Database(':memory:');
     try {
