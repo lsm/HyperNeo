@@ -1,6 +1,7 @@
 import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
 import { runMigration584 } from './m584-worker-checkout.ts';
 import { runMigration585 } from './m585-worker-catch-up-indexes.ts';
+import { runMigration586 } from './m586-neo-publication-answer-indexes.ts';
 import { runMigration580 } from './m580-neo-matter-proposals.ts';
 import { runMigration581 } from './m581-neo-matter-read-indexes.ts';
 import { runMigration582 } from './m582-neo-todo-session-worker-index.ts';
@@ -1206,6 +1207,7 @@ export function runMigrations(
   run(migrationMarkerKey(583), () => runMigration583(db));
   run(migrationMarkerKey(584), () => runMigration584(db));
   run(migrationMarkerKey(585), () => runMigration585(db));
+  run(migrationMarkerKey(586), () => runMigration586(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
