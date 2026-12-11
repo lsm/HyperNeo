@@ -194,16 +194,6 @@ describe('claude-desktop adapter against the app session records', () => {
       admitInbox: sendInbox
         ? (context) => requireClaudeReplyDestination(context, { hasSession: () => false })
         : undefined,
-      listProcesses: async () => {
-        const sessions = live instanceof Error ? [] : typeof live === 'function' ? live() : live;
-        const records = await readClaudeDesktopRecords(dir, new Map());
-        return sessions.map((session) => ({
-          pid: session.pid!,
-          ppid: 1,
-          elapsedSeconds: 1,
-          command: `claude --permission-mode ${records.find((record) => record.cliSessionId === session.sessionId)?.permissionMode ?? 'auto'}`,
-        }));
-      },
       sessionsDir: dir,
       projectsDir: join(dir, 'projects'),
       machine: 'laptop',
@@ -350,7 +340,10 @@ describe('claude-desktop adapter against the app session records', () => {
       const folder = join(dir, 'projects', '-focus-dolmen--claude-worktrees-w1');
       mkdirSync(folder, { recursive: true });
       transcript = join(folder, 'cli-a1.jsonl');
-      writeFileSync(transcript, `${JSON.stringify({ type: 'user', uuid: 'older' })}\n`);
+      writeFileSync(
+        transcript,
+        `${JSON.stringify({ type: 'user', uuid: 'older', sessionId: 'cli-a1', permissionMode: 'auto' })}\n`
+      );
     });
     const append = (entry: Record<string, unknown>) =>
       appendFileSync(transcript, `${JSON.stringify(entry)}\n`);
@@ -482,7 +475,10 @@ describe('claude-desktop adapter against the app session records', () => {
       const folder = join(dir, 'projects', '-somewhere-else');
       mkdirSync(folder, { recursive: true });
       const chat = join(folder, 'cli-c1.jsonl');
-      writeFileSync(chat, `${JSON.stringify({ type: 'user', uuid: 'older' })}\n`);
+      writeFileSync(
+        chat,
+        `${JSON.stringify({ type: 'user', uuid: 'older', sessionId: 'cli-c1', permissionMode: 'auto' })}\n`
+      );
       const live: ClaudeLiveSession[] = [
         { sessionId: 'cli-c1', status: 'idle', name: 'Quick chat', owner: 'cli', pid: 1 },
       ];
@@ -540,6 +536,11 @@ describe('claude-desktop adapter against the app session records', () => {
             permissionMode: 'bypassPermissions',
           })
         )
+      );
+      mkdirSync(join(dir, 'projects', '-focus-ios'), { recursive: true });
+      writeFileSync(
+        join(dir, 'projects', '-focus-ios', 'cli-p1.jsonl'),
+        `${JSON.stringify({ type: 'user', sessionId: 'cli-p1', permissionMode: 'bypassPermissions' })}\n`
       );
       const live: ClaudeLiveSession[] = [
         { sessionId: 'cli-p1', status: 'idle', name: 'Neo iOS app', owner: 'cli', pid: 1 },

@@ -10,14 +10,12 @@ afterEach(() => {
 });
 
 test.each([
-  ['auto', '--permission-mode=bypassPermissions', 'bypassPermissions', false],
-  ['auto', '--permission-mode bypassPermissions', 'bypassPermissions', false],
-  ['auto', '--dangerously-skip-permissions', 'bypassPermissions', false],
-  ['bypassPermissions', '--permission-mode auto', 'auto', false],
-  ['auto', '--permission-mode bypassPermissions', 'bypassPermissions', true],
+  ['auto', 'bypassPermissions', false],
+  ['bypassPermissions', 'auto', false],
+  ['auto', 'bypassPermissions', true],
 ])(
-  'retries a held input once using live %s receiver mode (%s)',
-  async (stored, flag, actual, refuse) => {
+  'retries a held input once when the record says %s and the receiver runs in %s',
+  async (stored, actual, refuse) => {
     const run = mkdtempSync(join(tmpdir(), 'desktop-held-'));
     runs.push(run);
     const sessionsDir = join(run, 'records');
@@ -26,7 +24,10 @@ test.each([
     mkdirSync(join(sessionsDir, 'account/scope'), { recursive: true });
     mkdirSync(folder, { recursive: true });
     const transcript = join(folder, 'receiver.jsonl');
-    writeFileSync(transcript, '');
+    writeFileSync(
+      transcript,
+      JSON.stringify({ type: 'user', sessionId: 'receiver', permissionMode: actual }) + '\n'
+    );
     writeFileSync(
       join(sessionsDir, 'account/scope/local_receiver.json'),
       JSON.stringify({
@@ -38,7 +39,6 @@ test.each([
       })
     );
     const attempts: string[] = [];
-    let reads = 0;
     let clock = 0;
     const adapter = createClaudeDesktopAdapter({
       sessionsDir,
@@ -55,13 +55,6 @@ test.each([
           name: 'Synthetic receiver',
         },
       ],
-      listProcesses: async () => {
-        reads++;
-        return [
-          { pid: 4322, ppid: 1, elapsedSeconds: 20, command: 'claude --permission-mode plan' },
-          { pid: 4321, ppid: 1, elapsedSeconds: 20, command: `claude --resume receiver ${flag}` },
-        ];
-      },
       sendInbox: async (_session, _message, _context, fromMode) => {
         attempts.push(`direct:${fromMode}`);
         appendFileSync(
@@ -134,6 +127,5 @@ test.each([
       `direct:${stored === 'bypassPermissions' ? 'bypass' : 'prompting'}`,
       `relay:${actual}`,
     ]);
-    expect(reads).toBe(1);
   }
 );

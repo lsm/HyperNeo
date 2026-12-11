@@ -93,7 +93,7 @@ try {
   const modes = installed ? ['auto'] : ['default', 'auto', 'plan', 'bypassPermissions'];
   for (const receiverMode of modes) {
     mode = receiverMode === 'bypassPermissions' ? 'bypass' : 'prompting';
-    writeFileSync(join(evidence, 'process-mode'), receiverMode);
+    appendFileSync(transcript, JSON.stringify({ type: 'user', sessionId: id, permissionMode: receiverMode, message: { role: 'user', content: 'Earlier turn' } }) + '\n');
     for (const status of ['idle', 'busy']) {
       state.status = status; saveState();
       const marker = `ACCEPT_${receiverMode}_${status}`;
@@ -144,13 +144,13 @@ try {
       assert(receipts.some(r => r.inputId === result.value.receipt.inputId && r.status === (policy === 'hold' ? 'held' : 'refused')));
     }
     policy = 'accept';
-    writeFileSync(join(evidence, 'process-mode'), 'future-mode');
+    appendFileSync(transcript, JSON.stringify({ type: 'user', sessionId: id, permissionMode: 'future-mode', message: { role: 'user', content: 'Earlier turn' } }) + '\n');
     const before = frames.length;
     const unknownMode = await send('UNKNOWN_MODE');
     assert(!unknownMode.ok && unknownMode.reason === 'unsupported', JSON.stringify(unknownMode));
     assert.match(unknownMode.detail, /receiver.*mode.*unknown/i);
     assert.equal(frames.length, before);
-    writeFileSync(join(evidence, 'process-mode'), 'auto');
+    appendFileSync(transcript, JSON.stringify({ type: 'user', sessionId: id, permissionMode: 'auto', message: { role: 'user', content: 'Earlier turn' } }) + '\n');
   }
   saveRegistration({ ...registration, entrypoint: 'unknown-host' });
   const beforeRejected = frames.length;
