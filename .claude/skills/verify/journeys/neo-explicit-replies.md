@@ -20,7 +20,7 @@ reference. A publication answers only the human inputs it names; a question
 asks back without marking its inputs answered. Omitting replyTo stays supported.
 
 The operations contracts cover several received messages, selecting only the
-first and third as answered; unknown, foreign, system, task and queued input
+first and third as answered; unknown, foreign, system, task and failed input
 ids; mixed valid/invalid lists; durable question reads and start-question
 rewording. Publications omit unrecognized references and retain valid received
 human ids; question admission is covered by its own journey.
@@ -31,3 +31,6 @@ MCP tool receipts, stored publication/question and the web reader result.
 `evidence/unit.log` and `sdk/evidence/web.log` contain operation and reader
 contracts. Resources close in finally. This proves the RPC/MCP and web-reader
 surfaces; no GUI rendering or production restart is claimed.
+
+A human message that is still queued can be answered or acknowledged too; see
+[neo-reply-while-queued](neo-reply-while-queued.md).

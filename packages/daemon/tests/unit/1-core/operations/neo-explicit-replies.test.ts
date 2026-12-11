@@ -57,6 +57,19 @@ async function received(kind = 'human', target = sessionId, consumed = true) {
   }
   return id;
 }
+function setStatus(
+  id: string,
+  status: 'deferred' | 'enqueued' | 'submitted' | 'consumed' | 'failed'
+) {
+  const repo = db.getSDKMessageRepo();
+  repo.updateMessageStatus([repo.findMessageIdByUuid(sessionId, id)!], status);
+}
+const messageStatus = async (id: string) =>
+  (
+    (await invoke('neo.conversation.asks.read', { conversationId }, human)) as {
+      value: { items: { requestId: string; messageStatus: string }[] };
+    }
+  ).value.items.find((ask) => ask.requestId === id)?.messageStatus;
 beforeEach(async () => {
   db = await createTestDb();
   await db.createSession(createTestSession(sessionId));
@@ -120,17 +133,18 @@ test('questions retain explicit human references without marking them answered',
   ).toBe(false);
 });
 
-test.each(['unknown', 'foreign', 'system', 'task', 'queued'])(
+test.each(['unknown', 'foreign', 'system', 'task', 'failed'])(
   'publish rejects a %s reference while question.ask omits it',
   async (kind) => {
     const id =
       kind === 'unknown'
         ? crypto.randomUUID()
         : await received(
-            kind === 'queued' || kind === 'foreign' ? 'human' : kind,
+            kind === 'failed' || kind === 'foreign' ? 'human' : kind,
             kind === 'foreign' ? 'ordinary' : sessionId,
-            kind !== 'queued'
+            kind !== 'failed'
           );
+    if (kind === 'failed') setStatus(id, 'failed');
     expect(
       await invoke('neo.publication.publish', { ...publication, replyTo: [id] })
     ).toMatchObject({ value: { accepted: false, reason: 'unknown_reply_target' } });
@@ -143,6 +157,34 @@ test.each(['unknown', 'foreign', 'system', 'task', 'queued'])(
     expect(service.todos.listQuestions('work')).toHaveLength(1);
   }
 );
+
+test.each(['deferred', 'enqueued', 'submitted'] as const)(
+  'a %s human message can be acknowledged and then answered before it is delivered',
+  async (status) => {
+    const id = await received('human', sessionId, false);
+    setStatus(id, status);
+    const ack = { requestId: 'ack', text: 'On it.', progress: true, replyTo: [id] };
+    expect(await invoke('neo.publication.publish', ack)).toMatchObject({
+      value: { accepted: true, created: true, publication: { replyTo: [id], workOn: true } },
+    });
+    expect(db.getSDKMessageRepo().getUserSendStatus(sessionId, id)).toBe(status);
+    expect(await messageStatus(id)).toBe('queued');
+
+    setStatus(id, 'consumed');
+    expect(await messageStatus(id)).toBe('acknowledged');
+    expect(
+      await invoke('neo.publication.publish', { ...publication, replyTo: [id] })
+    ).toMatchObject({ value: { accepted: true, publication: { replyTo: [id] } } });
+    expect(await messageStatus(id)).toBe('answered');
+  }
+);
+
+test('question.ask still omits a queued human reference', async () => {
+  const id = await received('human', sessionId, false);
+  expect(
+    await invoke('neo.question.ask', { retireWhen: pendingTodoCheck, ...question, replyTo: [id] })
+  ).toMatchObject({ value: { ok: true, question: { replyTo: [] } } });
+});
 
 test('new publishes reject triggerId while legacy publications keep it readable', async () => {
   expect(

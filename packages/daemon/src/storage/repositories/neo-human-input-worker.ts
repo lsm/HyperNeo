@@ -1,7 +1,8 @@
 import { frontSessionId } from '../../lib/neo/front-mode.ts';
-import { receivedNeoHumanInput } from '../../lib/neo/human-input.ts';
+import { QUEUED_OR_RECEIVED, receivedNeoHumanInput } from '../../lib/neo/human-input.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import type { SendStatus } from './sdk-message-admission.ts';
 import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
@@ -17,7 +18,7 @@ export class NeoHumanInputRepository {
     this.messages = new SDKMessageRepository(db);
   }
 
-  received(sessionId: string, messageIds: readonly string[]) {
+  received(sessionId: string, messageIds: readonly string[], statuses?: readonly SendStatus[]) {
     const reads = {
       repo: {
         conversationId: () => this.repo.readConversationId(),
@@ -26,13 +27,13 @@ export class NeoHumanInputRepository {
       asks: this.asks,
       db: { getSDKMessageRepo: () => this.messages },
     };
-    return messageIds.map((id) => receivedNeoHumanInput(reads, sessionId, id));
+    return messageIds.map((id) => receivedNeoHumanInput(reads, sessionId, id, statuses));
   }
 
-  receivedAll(sessionId: string, messageIds: readonly string[]): boolean {
+  repliable(sessionId: string, messageIds: readonly string[]): boolean {
     const conversation = this.repo.readConversationId();
     if (!conversation || sessionId !== frontSessionId(conversation))
-      return !this.received(sessionId, messageIds).includes(null);
+      return !this.received(sessionId, messageIds, QUEUED_OR_RECEIVED).includes(null);
     return messageIds.every(
       (id) =>
         !!this.asks.find(conversation, id) &&
@@ -45,5 +46,5 @@ export const neoHumanInputReads = defineRepositoryOp(
   'neo.humanInput',
   'read',
   NeoHumanInputRepository,
-  ['received', 'receivedAll']
+  ['received', 'repliable']
 );
