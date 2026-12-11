@@ -2,15 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { t } from '../lib/i18n/index.ts';
 
-export type NeoMessageMenuAction = 'select' | 'copy' | 'reply';
+export type NeoMessageMenuAction = 'select' | 'copy' | 'reply' | 'archive';
 
 const labels = {
   select: 'chat.selectText',
   copy: 'chat.copyMessage',
   reply: 'chat.reply',
+  archive: 'chat.archive',
 } as const;
 
-type MenuInput = { hasText: boolean; canReply: boolean };
+type MenuInput = { hasText: boolean; canReply: boolean; canArchive?: boolean };
 
 export function requireNeoMessageMenuText(
   input: MenuInput
@@ -19,7 +20,12 @@ export function requireNeoMessageMenuText(
 }
 
 export function listNeoMessageMenuActions(input: MenuInput): NeoMessageMenuAction[] {
-  return input.canReply ? ['select', 'copy', 'reply'] : ['select', 'copy'];
+  return [
+    'select',
+    'copy',
+    ...(input.canReply ? (['reply'] as const) : []),
+    ...(input.canArchive ? (['archive'] as const) : []),
+  ];
 }
 
 export const neoMessageMenuActions = (superpipe({})('neo-message-menu') as PipelineAPI)

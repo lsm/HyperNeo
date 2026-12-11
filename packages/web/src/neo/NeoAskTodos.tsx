@@ -57,6 +57,7 @@ import { neoTopicLabel } from './topic-label.ts';
 import { neoSessionKind } from './work-driver.ts';
 import { type WorkerActivity, workerActivityLabel } from './worker-activity.ts';
 import { NeoPublicationSession } from './NeoPublicationSession.tsx';
+import { archiveChat } from './archive-chat.ts';
 
 const states = {
   waiting: ['ask.state.waiting', 'text-warning', 'font-semibold'],
@@ -282,6 +283,7 @@ function TodoRow({
         : marks[todo.state];
   const [controlError, setControlError] = useState<string | null>(null);
   const [confirmDesktopOff, setConfirmDesktopOff] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
   const control = (choice: NeoTodoControl) => {
     setControlError(null);
     void onControl?.(choice).catch((cause: unknown) =>
@@ -357,6 +359,12 @@ function TodoRow({
             danger: true,
             disabled,
           },
+        ]
+      : []),
+    ...(onControl && todo.worker && todo.link && todo.state !== 'removed'
+      ? [
+          ...(controls || desktopEditable ? [{ type: 'divider' as const }] : []),
+          { label: t('chat.archive'), onClick: () => setConfirmArchive(true), disabled },
         ]
       : []),
   ];
@@ -534,6 +542,20 @@ function TodoRow({
               confirmText={t('todo.desktopOffConfirm')}
               cancelText={t('artifact.cancel')}
               confirmButtonVariant="primary"
+            />
+          )}
+          {confirmArchive && todo.worker && (
+            <ConfirmModal
+              isOpen
+              onClose={() => setConfirmArchive(false)}
+              onConfirm={() => {
+                setConfirmArchive(false);
+                void archiveChat(todo.worker!);
+              }}
+              title={t('chat.archiveConfirmTitle')}
+              message={t('chat.archiveConfirmBody')}
+              confirmText={t('chat.archive')}
+              cancelText={t('artifact.cancel')}
             />
           )}
           {todo.link && todo.state !== 'removed' && onOpen && (

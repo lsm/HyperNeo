@@ -404,6 +404,12 @@ export const en = {
   'chat.copyYours': 'Copy your message',
   'chat.copyNeo': 'Copy Neo’s message',
   'chat.reply': 'Reply',
+  'chat.archive': 'Archive chat',
+  'chat.archiveConfirmTitle': 'Archive this chat?',
+  'chat.archiveConfirmBody':
+    'It closes in its app too. Folders with unsaved or unpushed work are kept.',
+  'chat.archived': 'Chat archived.',
+  'chat.archiveFailed': 'The chat could not be archived.',
   'chat.originalUnavailable': 'Original message unavailable',
   'chat.replyYours': 'Reply to your message',
   'chat.replyNeo': 'Reply to Neo’s message',

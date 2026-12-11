@@ -524,7 +524,8 @@ export interface WorkAdapter {
     admit: ArchiveAdmission,
     protection?: WorktreeProtection,
     admitRelated?: (ref: WorkRef) => Promise<boolean>,
-    checkInput?: ArchiveInputCheck
+    checkInput?: ArchiveInputCheck,
+    byHuman?: boolean
   ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }
