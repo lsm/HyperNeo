@@ -5,7 +5,8 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import type { CodingAttend } from './attention.ts';
 import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
 import { type CodingReminderState, planCodingReminder } from './pr-reminder.ts';
-import { codingReminderStates } from './pr-reminder-worker.ts';
+import { codingReminderStates, codingRetireReminders } from './pr-reminder-worker.ts';
+import { Logger } from '../../../logger.ts';
 import {
   type CodingIssueWatch,
   codingIssueWatchReads,
@@ -25,6 +26,7 @@ export type CodingIssueTodo = { repo: string | null; text: string };
 export type CodingUnclaimedIssue = { number: number; title: string; since: number };
 
 const HOUR = 3_600_000;
+const log = new Logger('NeoCodingIssues');
 export const CODING_ISSUE_SETTLE_MS = 4 * HOUR;
 
 const repoKey = (repo: string | null) =>
@@ -170,7 +172,7 @@ type CodingIssueSweepDeps = {
   host: string;
   attend: CodingAttend;
   neoSessionId: string | null;
-  read: (repo: string, since: number) => ReturnType<typeof readCodingNewIssues>;
+  run: LedgerQuotaRun;
 };
 type CodingIssueReminder = { number: number; subject: string; since: number; got: number };
 type CodingIssueEpisode = { number: number; subject: string; since: number };
@@ -190,7 +192,9 @@ async function refreshCodingIssueWatch(
     episodes: {},
   };
   if (watch.readAt !== null && now - watch.readAt < CODING_ISSUE_READ_MS) return watch;
-  const read = await deps.read(repo, watch.startedAt);
+  const read = await readCodingNewIssues(repo, watch.startedAt, deps.run);
+  if (!read.ok)
+    log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, read.error);
   const next = read.ok
     ? {
         ...watch,
@@ -206,6 +210,12 @@ async function refreshCodingIssueWatch(
       }
     : watch;
   await gateway.call(codingIssueWatchWrites, 'save', repo, next);
+  const gone = Object.entries(watch.episodes).filter(([number]) => !(number in next.episodes));
+  if (gone.length)
+    await gateway.run(codingRetireReminders, {
+      kind: 'coding.issue_unclaimed',
+      subjects: gone.map(([number, since]) => codingIssueSubject(repo, Number(number), since)),
+    });
   return next;
 }
 

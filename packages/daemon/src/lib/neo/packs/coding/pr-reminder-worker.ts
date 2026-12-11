@@ -68,3 +68,34 @@ export const codingMarkAdrift = defineDbOp<Adrift, boolean>({
   mode: 'write',
   run: (db, input) => markAdrift(db, input),
 });
+
+type Retire = { kind: string; subjects: readonly string[] };
+
+const retireReminders = (superpipe({})('coding.reminder.retire') as PipelineAPI)
+  .input(['db', 'input'])
+  .pipe(
+    (db: Database, { kind, subjects }: Retire) => {
+      const jobs = new JobQueueRepository(db);
+      let retired = 0;
+      for (const subject of subjects) {
+        const prefix = `neo-note:${kind}:${subject}:`;
+        const keys = db
+          .prepare('SELECT key FROM message_send_receipts WHERE key >= ? AND key < ?')
+          .all(prefix, `${prefix}\uffff`) as { key: string }[];
+        for (const { key } of keys) {
+          const held = jobs.getLatestByPayload('neo_notes', { neoReceipt: key });
+          if (held?.status === 'pending' && jobs.deleteJob(held.id)) retired += 1;
+        }
+      }
+      return retired;
+    },
+    ['db', 'input'],
+    'retired'
+  )
+  .end('retired') as (db: Database, input: Retire) => number;
+
+export const codingRetireReminders = defineDbOp<Retire, number>({
+  name: 'coding.reminder.retire',
+  mode: 'write',
+  run: (db, input) => retireReminders(db, input),
+});

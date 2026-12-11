@@ -116,6 +116,7 @@ import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
 import {
   codingMarkAdrift,
   codingReminderStates,
+  codingRetireReminders,
 } from '../../lib/neo/packs/coding/pr-reminder-worker.ts';
 import {
   codingIssueWatchReads,
@@ -398,6 +399,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTodoDesktopControlWrite,
     codingTodoPrReads,
     codingReminderStates,
+    codingRetireReminders,
     codingMarkAdrift,
     codingIssueWatchReads,
     codingIssueWatchWrites,

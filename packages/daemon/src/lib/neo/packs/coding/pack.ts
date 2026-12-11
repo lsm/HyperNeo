@@ -72,7 +72,7 @@ import { createCodingPlanFacts } from './plan-facts.ts';
 import { codingMergeCardPolicy } from './merge-card.ts';
 import { codingApprovedHead } from './work-account-worker.ts';
 import { codingPrRowReads } from './pr-rows-worker.ts';
-import { readCodingNewIssues, sweepCodingUnclaimedIssues } from './unclaimed-issues.ts';
+import { sweepCodingUnclaimedIssues } from './unclaimed-issues.ts';
 import { Logger } from '../../../logger.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { createCodingWorkAccounts } from './work-account.ts';
@@ -527,7 +527,7 @@ export function createCodingPack(deps: {
         host: prSweepDeps.host,
         attend,
         neoSessionId: prSweepDeps.neoSessionId?.() ?? null,
-        read: (repo, since) => readCodingNewIssues(repo, since),
+        run: threadQuota,
       });
       for (const repo of codingWatchedRepos(deps.database()) ?? deps.projectRepos())
         await issues(repo, now).catch((error) =>
