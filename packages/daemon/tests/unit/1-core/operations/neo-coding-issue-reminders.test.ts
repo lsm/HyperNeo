@@ -270,6 +270,42 @@ describe('coding.unclaimed-issues', () => {
     expect(readHeldNeoNotes(db, NEO)).toHaveLength(0);
   });
 
+  it('keeps the watch and its reminder when retiring the reminder fails', async () => {
+    await sweep(0);
+    issues = [issue(7)];
+    await sweep(5);
+    issues = [issue(7, { assigned: true })];
+    const refuse = vi.spyOn(JobQueueRepository.prototype, 'deleteJob').mockImplementation(() => {
+      throw new Error('disk full');
+    });
+    await expect(sweep(9)).rejects.toThrow('disk full');
+    refuse.mockRestore();
+    const row = db.prepare('SELECT episodes_json AS episodes FROM pack_coding_issue_watch').get();
+    expect(row).toEqual({ episodes: JSON.stringify({ 7: START + 5 * HOUR }) });
+    expect(readHeldNeoNotes(db, NEO)).toHaveLength(1);
+    await sweep(9.1);
+    expect(readHeldNeoNotes(db, NEO)).toHaveLength(0);
+  });
+
+  it('keeps a watch and its issues when the repository is renamed', async () => {
+    await sweep(0, 'acme/old-widgets');
+    issues = [issue(7)];
+    await sweep(5, 'acme/old-widgets');
+    expect(readHeldNeoNotes(db, NEO)).toHaveLength(1);
+    db.prepare('INSERT INTO pack_coding_repo_aliases (alias, canonical) VALUES (?, ?)').run(
+      'acme/old-widgets',
+      REPO
+    );
+    await sweep(9, REPO);
+    expect(reads.at(-1)).toBe(START);
+    expect(
+      db.prepare('SELECT repo, started_at AS startedAt FROM pack_coding_issue_watch').all()
+    ).toEqual([{ repo: REPO, startedAt: START }]);
+    const held = notes().filter((text) => text.includes('issues/7'));
+    expect(readHeldNeoNotes(db, NEO)).toHaveLength(1);
+    expect(held.at(-1)).toContain('https://github.com/acme/widgets/issues/7');
+  });
+
   it('keeps the rate-limit cooldown of the shared reader across sweeps', async () => {
     github = createCodingQuotaReader(gh);
     await sweep(0);
