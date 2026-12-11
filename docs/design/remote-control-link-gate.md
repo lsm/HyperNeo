@@ -1,6 +1,6 @@
 # Remote Control link gate
 
-A Claude Desktop "open session" link may be opened only right after HyperNeo has read, from Claude Desktop's own native tool, that Remote Control is on for that session. The human never has to ask for it. Claude Desktop cards show the session's state, not a URL. A one-line note appears only when Desktop has refused.
+A Claude Desktop "open session" link may be opened only right after HyperNeo has read that Remote Control is on for that session, from the session's own running process or from Claude Desktop's native tool. The human never has to ask for it. Claude Desktop cards show the session's state, not a URL. A one-line note appears only when Desktop has refused.
 
 This applies to `claude-desktop` sources only. Other adapters keep their links as they are.
 
@@ -19,11 +19,24 @@ This applies to `claude-desktop` sources only. Other adapters keep their links a
 No Desktop event is known to signal that a running session lost Remote Control, so nothing is cached as "on":
 
 - Claude Desktop card, question, publication and `neo.session.link` responses carry the session reference and a state (`on`, `off`, `connecting` or a note), never a URL. Stored URLs for these sources are ignored.
-- Every tap on Open calls `neo.session.follow`, which runs the ensure and a native read, and returns a URL only when that read, made during this call, says on. The tap opens that URL and nothing else. There is no `ready` state and no second tap.
+- Every tap on Open calls `neo.session.follow`, which runs the ensure, and returns a URL only when a read made during this call says on. The tap opens that URL and nothing else. There is no `ready` state and no second tap.
 - A browser needs the user's gesture to open a tab, and the read is async. So the tap opens a blank tab synchronously (with `opener` cleared), then points it at the confirmed URL, or closes it and shows the state if the read did not say on. The native app handoff (`handoffNativeSessionLink`) needs no gesture and simply waits for the result.
 - The Claude Desktop adapter stops emitting `remoteLink` in its work summary, so the needs-you report and the turn report fall back to `live.link`, the local `claude://` link. `WorkDelivery.remoteControl` carries the owner's ensure state (below) instead of the record-derived boolean. The local Desktop link and the session notice's native Open stay as they are: they open Desktop on this Mac, not the Remote Control bridge.
 
 The state on a card can be stale, but it never carries a URL. A stale state costs one tap that re-checks.
+
+## The running process answers first
+
+A native read needs a helper turn and takes several seconds. A running Claude process keeps its current bridge id in its registration file and clears it when Remote Control is turned off. So the ensure reads that file first and returns its link when all of these hold:
+
+- the session is open and the person has not turned Remote Control off;
+- exactly one live process runs the session, and Claude Desktop owns it;
+- the registration names that process and session, and its start time equals the start time the OS reports for the process id. A process that has exited, or a reused id, never matches;
+- the registration has a valid bridge id.
+
+Anything else runs the full check below.
+
+Known limit, accepted for speed: if the bridge breaks without Remote Control being turned off, for example because another device took it over, the registration still says on and Open can lead to a dead link. The full check would report that state as off.
 
 ## Reading the native result
 
@@ -45,7 +58,7 @@ A native "on" says Remote Control is connected. It does not say which bridge id 
 
 One superpipe pipeline in `packages/daemon/src/lib/drivers/`, `claude-remote-control-ensure`, behind `work.remoteControl` and `neo.session.follow`. It keeps today's opt-out rule and today's slot flow, and changes only how "on" is decided:
 
-1. **Read** records and the live probe.
+1. **Read** records and the live probe, then answer from the running process when it records a link (above).
 2. **Opt-out, as today.** `remoteControlUserEnabled === false` for a session the sweep did not turn off (`offAskedAt`) stays off: state `off`, no note, no request, for both warmup and tap. This is `requireDisconnectedTarget`'s existing distinction without its stale-link shortcut.
 3. **Outside turn.** A turn running outside Desktop (`requireNoOutsideTurn`) stops with `connecting`.
 4. **Slot.** `planDesktopSlot` decides, as today, whether a slot can be freed; `freeDesktopSlots` frees it before any wake. Only when the planner says no slot can be freed does the ensure stop with `connecting`.

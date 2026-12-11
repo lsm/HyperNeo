@@ -63,6 +63,11 @@ then one wake and one read. If an eligible worker can be archived to free a
 slot, expect one archive request before a delayed confirmation keeps the retry
 pending. Remote Control is never turned off.
 
+The last part follows a worker whose own Desktop process is running and records
+a link. Expect that link with zero helper requests. With the link removed from
+the record, with no record, and after the process has exited while it is still
+listed, expect one helper request each and no link.
+
 ## Follow when the live helper compacted
 
 Run the isolated daemon with a synthetic Desktop at its process cap.
