@@ -192,7 +192,9 @@ async function duringFollowUpTurn() {
   const working = await next('turn', 'the follow-up turn');
   assert(working.markers.includes('HUMAN_FIRST_INPUT'));
   await send(sessionId, 'HUMAN_SECOND_INPUT');
-  await until(() => consumed(sessionId, 'HUMAN_SECOND_INPUT'), '', 2_000).catch(() => {});
+  const sentAt = Date.now();
+  await until(() => consumed(sessionId, 'HUMAN_SECOND_INPUT'), '', 3_500).catch(() => {});
+  proof.deliveryMs = Date.now() - sentAt;
   proof.reachedFollowUpTurn = consumed(sessionId, 'HUMAN_SECOND_INPUT');
   stream(working.res, read(1), OVER_LIMIT);
   summarise(await next('summary', 'automatic compaction inside the follow-up turn'));

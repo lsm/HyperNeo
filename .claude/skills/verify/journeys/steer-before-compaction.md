@@ -18,9 +18,10 @@ both in order. The session must end with one `auto` boundary and no `manual` one
 `duringFollowUpTurn`: a human message arrives while the last answer of a turn is
 being written, and that answer reports usage over the limit. The model starts a
 follow-up turn for the message, so the daemon must not compact yet. A second
-human message sent during the follow-up turn must be consumed within two seconds,
+human message sent during the follow-up turn must be consumed within 3.5 seconds,
 while its model request is still open, and be in the request after the next tool
-call. The session must end with one `auto` boundary and no `manual` one.
+call. Any send takes up to two seconds here; a longer `deliveryMs` means a
+delivery gate stayed shut after the first turn's result. The session must end with one `auto` boundary and no `manual` one.
 
 `atTurnEnd`: the turn ends over the limit, so the daemon compacts. Two human
 messages sent while the summary is being written must wait for it, then reach the

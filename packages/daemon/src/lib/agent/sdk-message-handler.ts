@@ -838,6 +838,7 @@ export class SDKMessageHandler {
     }
     if (state === 'queued') this.waitingModelInputs.add(uuid);
     else this.waitingModelInputs.delete(uuid);
+    if (state === 'started') this.releaseTrailingIdleDeliveryGate();
   }
 
   private hasWaitingModelInput(invocationGeneration: number | null): boolean {
