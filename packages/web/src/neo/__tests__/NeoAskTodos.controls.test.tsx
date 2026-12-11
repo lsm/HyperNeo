@@ -169,6 +169,46 @@ describe('NeoAskTodos step controls', () => {
     );
   });
 
+  it('tells the human to turn Remote Control off when a paired daemon keeps the chat', async () => {
+    const worker = {
+      adapter: 'claude-desktop',
+      id: 'local_m',
+      daemon: 'mini',
+      name: 'Worker',
+      label: 'Worker',
+    };
+    const finished = todo('far', { state: 'done', status: 'Done', worker, link: '/session/m' });
+    const app = render(
+      <NeoAskTodos
+        entry={entry({ todos: [finished, todo('plain', { state: 'done', status: 'Done' })] })}
+        onAnswer={vi.fn()}
+        onControl={vi.fn(async () => {})}
+      />
+    );
+    fireEvent.click(app.getByRole('button', { name: /All · 2/ }));
+    request.mockResolvedValueOnce({
+      ok: false,
+      reason: 'remote_control_on',
+      detail: 'Remote Control is on for Worker, and only a person can turn it off.',
+    });
+    step(app, 'Todo far');
+    fireEvent.click(app.getByRole('menuitem', { name: 'Archive chat' }));
+    fireEvent.click(app.getByRole('button', { name: 'Archive chat' }));
+    await waitFor(() =>
+      expect(toastsSignal.value.map((toast) => toast.message)).toContain(
+        'Remote Control is still on for this chat on mini. Turn it off there in Claude Desktop, then archive it again.'
+      )
+    );
+    expect(request).toHaveBeenLastCalledWith(
+      'operation.invoke',
+      {
+        name: 'neo.session.archive',
+        input: { ref: { adapter: 'claude-desktop', id: 'local_m', daemon: 'mini' } },
+      },
+      { timeout: 300_000 }
+    );
+  });
+
   it('a paused step shows Paused with a pause mark and a Resume button', async () => {
     const paused = todo('run', {
       state: 'blocked',
