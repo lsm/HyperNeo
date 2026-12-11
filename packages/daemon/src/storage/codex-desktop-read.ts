@@ -154,7 +154,10 @@ export async function readCompleteCodexSnapshot(
   try {
     return read(statePath);
   } catch (error) {
-    if (!/unable to open database file/.test(String(error)) || (await walMayHaveContent(statePath)))
+    if (
+      !/unable to open database file|readonly database/.test(String(error)) ||
+      (await walMayHaveContent(statePath))
+    )
       throw error;
     return read(`file:${encodeURI(statePath)}?immutable=1`);
   }
