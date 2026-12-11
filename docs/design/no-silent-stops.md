@@ -82,14 +82,16 @@ claudeNativePrompt(session): WorkTurnQuestion | null   // null unless it is `wai
 
 A step can already be waiting when its worker stops at a prompt: the wait was set before this
 ships, or the human started a turn in that session. `neo-todo-follow` skips such a step, but the
-report sweep in `refresh` already reads its worker. Today it drops the prompt. It will pass a
-prompt with `wait` to the same two functions that `neo-todo-follow` uses: `readWaitStatus`, which
-retires, and `noteTurnQuestion`, which stages and tells Neo.
+report sweep in `refresh` already reads its worker. Today it drops the prompt. It will run the same
+two steps as `neo-todo-follow`: retire a card whose question is gone, then `noteNeedsYou`, which
+sends every question to `noteTurnQuestion` to be stored with its text and actions for relaying.
 
 - `noteTurnQuestion` accepts a step that waits on a time or a condition. A step the human holds
   stays quiet.
 - The card does not change the wait. While it is open the step shows as the human's; when it
   retires, the wait goes on to its own end.
+- This holds for every question, with or without `wait`. One without it, such as a question that ends
+  a turn, keeps its own rules for when to tell Neo and when to retire its card.
 - A saved wake that was not delivered is retried from the sweep too, as it is from follow.
 - So waits that exist when this ships need no data repair: the first sweep finds their prompts.
 
@@ -100,12 +102,11 @@ time or a condition. A step that joins a worker makes its status unread again.
 
 ### A prompt without a question
 
-An adapter can report `needs_you` without a question that has `wait`, for example Codex before its
-wait boundary is known. A working step becomes `blocked` by `worker`, which puts it on Neo's turn
-list with repeats. The existing note, `claimNeedsYou`, stays as the one notice for this case, and the
-sweep uses it for waiting steps too. It is sent once per stop, leaves the wait as it is, and is
-cleared when the worker moves on. When a question with `wait` appears later, the card path takes
-over.
+An adapter can report `needs_you` with no question at all, for example Codex before its wait
+boundary is known. A working step becomes `blocked` by `worker`, which puts it on Neo's turn list
+with repeats. The existing note behind `claimNeedsYou` stays as the one notice for this case only,
+as today, and now reaches waiting steps too. It is sent once per stop, leaves the wait as it is, and
+is cleared when the worker moves on. When a question appears later, the card path takes over.
 
 ## 2. No timer on top of a prompt
 
@@ -285,6 +286,7 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | Neo ends a wait while the worker is at a prompt | accepted |
 | a step already waits and its worker is at a prompt | Neo relays one card; the wait is unchanged |
 | two waiting steps share that worker, and a finished or held step comes first | both waiting steps are told; the other is not |
+| a worker ends its turn with a question, while its step works or waits | it is stored with its text and actions; Neo can relay it as a card |
 | a waiting step's worker is at a prompt the adapter cannot name | one notice; the wait is unchanged |
 | the prompt goes away during that wait | the card retires and the wait goes on |
 | a step the human holds has a worker at a prompt | nothing is sent |
