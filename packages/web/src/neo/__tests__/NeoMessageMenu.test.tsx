@@ -23,6 +23,19 @@ describe('neoMessageMenuActions', () => {
     expect(neoMessageMenuActions({ hasText: true, canReply: false })).toEqual(['select', 'copy']);
     expect(neoMessageMenuActions({ hasText: false, canReply: true })).toEqual([]);
   });
+
+  it('offers Archive chat only for a message linked to a chat', () => {
+    expect(neoMessageMenuActions({ hasText: true, canReply: true, canArchive: true })).toEqual([
+      'select',
+      'copy',
+      'reply',
+      'archive',
+    ]);
+    expect(neoMessageMenuActions({ hasText: true, canReply: false, canArchive: false })).toEqual([
+      'select',
+      'copy',
+    ]);
+  });
 });
 
 describe('useNeoMessageMenu', () => {

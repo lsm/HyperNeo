@@ -683,6 +683,13 @@ describe('claude-desktop adapter against the app session records', () => {
     { name: 'turned on but stopped', enabled: true, running: false, archives: true },
     { name: 'started by Desktop itself', enabled: undefined, running: true, archives: true },
     { name: 'turned off', enabled: false, running: true, archives: true },
+    {
+      name: 'on and running, by the human',
+      enabled: true,
+      running: true,
+      archives: true,
+      human: true,
+    },
   ])('archives a session whose Remote Control is $name: $archives', async (given) => {
     const ref = { adapter: 'claude-desktop', id: 'local_a1' };
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
@@ -697,7 +704,9 @@ describe('claude-desktop adapter against the app session records', () => {
     const driver = adapter(
       given.running ? [{ sessionId: 'cli-a1', status: 'idle', owner: 'desktop', pid: 1 }] : []
     );
-    expect(await driver.archive!(ref, () => null)).toMatchObject(
+    expect(
+      await driver.archive!(ref, () => null, undefined, undefined, undefined, given.human)
+    ).toMatchObject(
       given.archives
         ? { ok: true, value: { archived: true } }
         : {

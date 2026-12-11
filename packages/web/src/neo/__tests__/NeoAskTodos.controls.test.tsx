@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NeoAskTodos } from '../NeoAskTodos.tsx';
 import { neoTodoControlCall, neoTodoHoldable } from '../todo-controls.ts';
 import { locale } from '../../lib/i18n/index.ts';
+import { toastsSignal } from '../../lib/toast.ts';
+
+const request = vi.fn();
+vi.mock('../../lib/connection-manager.ts', () => ({
+  connectionManager: { getHub: async () => ({ request }) },
+}));
 
 afterEach(() => {
   cleanup();
@@ -128,6 +134,39 @@ describe('NeoAskTodos step controls', () => {
     step(app, 'Todo wait');
     expect(app.getByRole('menuitem', { name: 'Hold' })).toBeTruthy();
     expect(app.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
+  });
+
+  it('archives the linked chat of a finished step after confirming and shows a refusal', async () => {
+    const worker = { adapter: 'claude-desktop', id: 'local_w', name: 'Worker', label: 'Worker' };
+    const finished = todo('fin', { state: 'done', status: 'Done', worker, link: '/session/w' });
+    const app = render(
+      <NeoAskTodos
+        entry={entry({ todos: [finished, todo('plain', { state: 'done', status: 'Done' })] })}
+        onAnswer={vi.fn()}
+        onControl={vi.fn(async () => {})}
+      />
+    );
+    fireEvent.click(app.getByRole('button', { name: /All · 2/ }));
+    expect(app.queryByRole('button', { name: 'Step actions: Todo plain' })).toBeNull();
+    request.mockResolvedValueOnce({
+      ok: false,
+      reason: 'busy',
+      detail: 'The Claude session still has a live turn.',
+    });
+    step(app, 'Todo fin');
+    fireEvent.click(app.getByRole('menuitem', { name: 'Archive chat' }));
+    expect(request).not.toHaveBeenCalled();
+    fireEvent.click(app.getByRole('button', { name: 'Archive chat' }));
+    await waitFor(() =>
+      expect(toastsSignal.value.map((toast) => toast.message)).toContain(
+        'The Claude session still has a live turn.'
+      )
+    );
+    expect(request).toHaveBeenCalledWith(
+      'operation.invoke',
+      { name: 'neo.session.archive', input: { ref: { adapter: 'claude-desktop', id: 'local_w' } } },
+      { timeout: 300_000 }
+    );
   });
 
   it('a paused step shows Paused with a pause mark and a Resume button', async () => {

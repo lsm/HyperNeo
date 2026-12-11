@@ -35,8 +35,11 @@ describe('neo.session.archive', () => {
   };
   let caller: OperationCaller;
   const archive = mock(
-    async (_ref: WorkRef, admit: ArchiveAdmission) =>
-      (await admit()) ?? { ok: true as const, value: { archived: true } }
+    async (
+      _ref: WorkRef,
+      admit: ArchiveAdmission,
+      ..._rest: [unknown?, unknown?, unknown?, boolean?]
+    ) => (await admit()) ?? { ok: true as const, value: { archived: true } }
   );
   const remote = {
     list: () => [],
@@ -159,6 +162,13 @@ describe('neo.session.archive', () => {
     expect(await invoke(ref, caller)).toMatchObject({ value: { ok: true } });
     expect(await invoke(ref, user)).toMatchObject({ value: { ok: true } });
     expect(archive).toHaveBeenCalledTimes(2);
+  });
+
+  test('tells the driver only a human caller pressed Archive', async () => {
+    recordWorkerStarted(db.getDatabase(), ref);
+    await invoke(ref, user);
+    await invoke(ref, caller);
+    expect(archive.mock.calls.map((call) => call[5])).toEqual([true, false]);
   });
 
   test('keeps an unmarked session for Neo while allowing a human to archive it', async () => {
