@@ -313,6 +313,29 @@ describe('sqlite query observability through the bun compat layer', () => {
     }
   });
 
+  test('logs how long the thread really worked, so waiting and working look different', () => {
+    const events = captureEvents(() => {
+      const db = new Database(':memory:', { queryObservability: OBSERVED_ALL_SLOW });
+      db.transaction(() => Bun.sleepSync(80))();
+      db.transaction(() => {
+        const before = process.threadCpuUsage();
+        while (process.threadCpuUsage(before).user < 40_000);
+      })();
+      db.prepare('SELECT 1').all();
+      db.exec('CREATE TABLE worked (id INTEGER)');
+      db.close();
+    });
+    const slow = metadataList(events).filter((event) => event.event === 'slow');
+    const [waited, worked] = slow.filter((event) => event.operation === 'transaction');
+    expect(waited.durationMs as number).toBeGreaterThanOrEqual(75);
+    expect(waited.cpuMs as number).toBeLessThan(40);
+    expect(worked.cpuMs as number).toBeGreaterThanOrEqual(40);
+    for (const operation of ['all', 'exec'])
+      expect(slow.find((event) => event.operation === operation)?.cpuMs).toEqual(
+        expect.any(Number)
+      );
+  });
+
   test('records iterate once on full consumption and once on early return', () => {
     const events = captureEvents((collected) => {
       const db = new Database(':memory:', { queryObservability: OBSERVED_ALL_SLOW });
