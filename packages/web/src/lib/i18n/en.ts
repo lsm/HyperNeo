@@ -408,6 +408,8 @@ export const en = {
   'chat.archiveConfirmTitle': 'Archive this chat?',
   'chat.archiveConfirmBody':
     'It closes in its app too. Folders with unsaved or unpushed work are kept.',
+  'chat.archiveRemoteControlOn':
+    'Remote Control is still on for this chat on {daemon}. Turn it off there in Claude Desktop, then archive it again.',
   'chat.archived': 'Chat archived.',
   'chat.archiveFailed': 'The chat could not be archived.',
   'chat.originalUnavailable': 'Original message unavailable',

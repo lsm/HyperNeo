@@ -25,10 +25,16 @@ const requireArchiveRef = (
     ? { value: ref }
     : { reason: { ok: false, text: t('chat.archiveFailed') } };
 
-const presentArchive = (result: Archived): Outcome =>
+const presentArchive = (result: Archived, ref: SessionRef): Outcome =>
   result.ok
     ? { ok: true, text: t('chat.archived') }
-    : { ok: false, text: result.detail ?? t('chat.archiveFailed') };
+    : {
+        ok: false,
+        text:
+          result.reason === 'remote_control_on' && ref.daemon
+            ? t('chat.archiveRemoteControlOn', { daemon: ref.daemon })
+            : (result.detail ?? t('chat.archiveFailed')),
+      };
 
 const run = (superpipe({})('neo.chat.archive') as PipelineAPI)
   .input(['session'])
@@ -48,7 +54,7 @@ const run = (superpipe({})('neo.chat.archive') as PipelineAPI)
     ['outcome', 'hub'],
     'archived'
   )
-  .pipe(presentArchive, 'archived', 'outcome')
+  .pipe(presentArchive, ['archived', 'outcome'], 'outcome')
   .endAsync('outcome') as (session: string | SessionRef) => Promise<Outcome>;
 
 export async function archiveChat(session: string | SessionRef): Promise<void> {

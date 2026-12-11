@@ -404,6 +404,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'chat.archive': '归档对话',
   'chat.archiveConfirmTitle': '归档这个对话？',
   'chat.archiveConfirmBody': '它在原来的应用里也会关闭。有未保存或未推送改动的文件夹会保留。',
+  'chat.archiveRemoteControlOn':
+    '这个对话在 {daemon} 上的 Remote Control 还开着。请先在那台电脑的 Claude Desktop 里关掉它，再归档。',
   'chat.archived': '对话已归档。',
   'chat.archiveFailed': '无法归档这个对话。',
   'chat.originalUnavailable': '原消息已不可用',
