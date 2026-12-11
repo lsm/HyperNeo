@@ -117,10 +117,16 @@ is cleared when the worker moves on. When a question appears later, the card pat
 ## 2. No timer on top of a prompt
 
 `admitNeoTodoWait` (`lib/neo/todo-operations.ts`) is already the pure gate for `neo.todo.wait`.
-It gains one fact, whether the worker is at a native prompt, and one refusal:
+It gains one fact, whether the worker is at a native prompt, and one refusal, `worker_at_prompt`.
+A relay is accepted only once the daemon has stored the question, so the text depends on whether the
+status carries one:
 
-> `worker_at_prompt: its session is paused on a prompt only the human can answer. Relay it with
-> neo.question.ask {kind: relay, todoId}; the card is the wait.`
+| Status | What the refusal tells Neo |
+|---|---|
+| with a question | No wait is needed. The daemon stores the question on its next pass and wakes you. Then call `neo.question.ask {kind: "relay", todoId, text, options}`, with `options: []` if it lists none; the card is the wait. |
+| without one | It cannot be relayed. Call `neo.question.ask {kind: "choice", askId, todoId, text, options: ["I answered in the app"]}`, plus `retireWhen` if the step has no check. The step stays blocked by its worker, as section 1 says. |
+
+If the live read failed, the refusal gives the first text.
 
 - It refuses every new wait: timer, condition and probe. The worker is in the middle of the step, so
   the step waits for the human, not for a time. A prompt that comes later is covered above.
