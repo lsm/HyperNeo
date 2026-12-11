@@ -139,7 +139,7 @@ try {
   const duplicate = seed(); const warmAt = performance.now(); const duplicateReplies = await Promise.all([post(duplicate.code), post(duplicate.code)]);
   assert.deepEqual(duplicateReplies.map((r) => r.status).sort(), [200, 401]); evidence.concurrentMs = performance.now() - warmAt; evidence.concurrentWinnerCount = 1;
   const pending = seed(false);
-  for (let i = 0; i < 6; i++) { const response = await post(pending.code); assert.equal(response.status, 403); assert.deepEqual(await response.json(), { error: 'awaiting_approval' }); }
+  for (let i = 0; i < 6; i++) { const response = await post(pending.code); assert.equal(response.status, 403); assert.deepEqual(await response.json(), { error: 'awaiting_approval', expiresAt: pending.expiresAt }); }
   assert.equal(codeRow(pending.id).used_at, null); evidence.pending403DoesNotRateLimit = true;
   const expired = seed(); inspect(() => raw.prepare('UPDATE pairing_codes SET expires_at = ? WHERE id = ?').run(Date.now() - 1, expired.id)); assert.equal((await post(expired.code)).status, 401); assert.equal(codeRow(expired.id).used_at, null); evidence.expiredRefused = true;
   reset('synthetic-recovery'); const replacementA = seed(); const replacementB = seed(); const beforeRecovery = deviceCount();
