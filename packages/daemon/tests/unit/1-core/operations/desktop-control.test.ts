@@ -174,6 +174,7 @@ function neoOperations() {
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const controls: NeoTodoControls = {
+    readWorkerStatus: async () => null,
     resolveTarget: existingTodoTarget,
     recompute: async (todo: Parameters<typeof store.updateTodo>[0], patch: object) =>
       store.updateTodo(todo, patch, Date.now()),

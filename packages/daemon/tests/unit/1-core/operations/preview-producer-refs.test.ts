@@ -26,6 +26,7 @@ describe('producer artifact references on todo evidence', () => {
           new NeoAskTodoRepository(db),
           new NeoTodoSessionRepository(db),
           {
+            readWorkerStatus: async () => null,
             resolveTarget: existingTodoTarget,
             recompute: async (todo, patch) =>
               new NeoAskTodoRepository(db).updateTodo(todo, patch, Date.now()),

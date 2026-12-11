@@ -1729,8 +1729,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const blocker = parseNeoWorkerBlocker(turn.message, packs);
         const until =
           blocker?.kind === 'waiting'
-            ? readNeoTodoWait({ todoId: id, reason: blocker.reason, until: blocker.until }, packs)
-                .until
+            ? readNeoTodoWait(
+                { todoId: id, reason: blocker.reason, until: blocker.until },
+                packs,
+                null
+              ).until
             : undefined;
         if (blocker && (blocker.kind !== 'waiting' || until)) {
           const receipt = (await deps.write(neoTodoRunnerWrites, {
@@ -2680,6 +2683,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     recompute,
     readFolder,
     tellLeftovers,
+    async readWorkerStatus(todoId: string) {
+      const { ref, ask } = read(todoId);
+      return ref && ask ? deps.invoke(caller(ask), 'work.status', { ref }) : null;
+    },
     proceed: (todoId: string, message: string) => proceed(todoId, message),
     stop,
     retry: (todoId: string, message?: string) => retry(todoId, false, message),

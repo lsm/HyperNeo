@@ -49,3 +49,11 @@ Case 15 starts a timer wait with `neo.todo.wait` and then stops its Desktop work
 at a permission prompt. The report sweep tells Neo once, the relayed card leaves
 the wait as it is, and when the session runs again the card retires and the step
 still waits on its own timer.
+
+Case 16 calls `neo.todo.wait` on a CLI worker at a prompt. A registration without
+`statusUpdatedAt` gives no question: the one-time notice is claimed and the wait
+is refused with `worker_at_prompt` and the choice text. With the registration
+saying busy the read fails, and the wait is refused with
+`worker_status_unavailable`; the step, the claim and Neo's mailbox are unchanged.
+A good read with the status time gives the relay text. Ending a wait is never
+refused for the prompt.

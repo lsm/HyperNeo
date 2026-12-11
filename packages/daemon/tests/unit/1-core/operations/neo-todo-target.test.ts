@@ -45,6 +45,7 @@ function fixture(
       todos,
       sessions,
       {
+        readWorkerStatus: async () => null,
         resolveTarget: (ref: WorkRef) =>
           resolveNeoTodoTarget(ref, async (name) => {
             options.beforeLookup?.(todos);

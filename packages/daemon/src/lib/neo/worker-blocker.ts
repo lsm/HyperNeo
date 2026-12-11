@@ -100,7 +100,7 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
       const { todo } = scope;
       if (blocker.kind !== 'waiting') return { value: { ...scope, patch: {} } };
       const admitted = admitNeoTodoWait(
-        { todoId: todo.id, reason: blocker.reason, until: blocker.until },
+        { todoId: todo.id, reason: blocker.reason, until: blocker.until, prompt: null },
         now
       );
       if ('reason' in admitted) return { reason: null };

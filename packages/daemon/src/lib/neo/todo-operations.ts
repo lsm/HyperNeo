@@ -22,7 +22,14 @@ import type {
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { ArtifactRefSchema, unregisteredArtifact } from '../artifacts/file-contracts.ts';
 import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
-import { type AdapterIdentity, type Place, type WorkRef } from '../drivers/types.ts';
+import {
+  type AdapterIdentity,
+  type Place,
+  type WorkRef,
+  type WorkStatus,
+} from '../drivers/types.ts';
+import type { OperationOutcome } from '../operations/invoke.ts';
+import { isWaitingOnPrompt, readDriverLive } from './driver-work.ts';
 import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { isLocalUser } from '../operations/caller.ts';
@@ -100,6 +107,7 @@ export interface NeoTodoControls {
   proceed(todoId: string, message: string): Ran;
   retry(todoId: string, message?: string): Ran;
   stop(todo: NeoTodo): Promise<string | null>;
+  readWorkerStatus(todoId: string): Promise<OperationOutcome | null>;
 }
 
 export type NeoTodoWorkerRead = (
@@ -456,14 +464,41 @@ const Wait = z.object({
 });
 
 type WaitRequest = z.infer<typeof Wait>;
-type WaitFacts = Omit<WaitRequest, 'until'> & { until?: NeoTodoCheck | null };
+type NeoWaitPrompt = 'question' | 'bare' | 'unread' | null;
+type WaitFacts = Omit<WaitRequest, 'until'> & {
+  until?: NeoTodoCheck | null;
+  prompt: NeoWaitPrompt;
+};
 
-export function readNeoTodoWait(input: WaitRequest, packs: readonly NeoPack[]): WaitFacts {
-  if (input.until === undefined) return { ...input, until: undefined };
-  if (input.reason === null) return { ...input, until: null };
+export function readNeoWaitPrompt(
+  status: OperationOutcome | null,
+  stored: WorkStatus | null
+): NeoWaitPrompt {
+  if (!status) return null;
+  const live = readDriverLive(status);
+  if (!live) return stored === 'needs_you' ? 'unread' : null;
+  if (!isWaitingOnPrompt(live)) return null;
+  return live.turnQuestion ? 'question' : 'bare';
+}
+
+const WAIT_AT_PROMPT = {
+  question:
+    'worker_at_prompt: no wait is needed. The daemon stores the question on its next pass and wakes you. Then call neo.question.ask {kind: "relay", todoId, text, options}, with options: [] if it lists none; the card is the wait.',
+  bare: 'worker_at_prompt: it cannot be relayed. Call neo.question.ask {kind: "choice", askId, todoId, text, options: ["I answered in the app"]}, plus retireWhen if the step has no check. The step stays blocked by its worker.',
+  unread: 'worker_status_unavailable: retry when the worker status can be confirmed.',
+};
+
+export function readNeoTodoWait(
+  input: WaitRequest,
+  packs: readonly NeoPack[],
+  prompt: NeoWaitPrompt
+): WaitFacts {
+  if (input.until === undefined) return { ...input, until: undefined, prompt };
+  if (input.reason === null) return { ...input, until: null, prompt };
   const condition = TodoCheck.strict().safeParse(input.until);
   return {
     ...input,
+    prompt,
     until:
       condition.success && neoAcceptsTodoWait(packs, condition.data, input.todoId)
         ? condition.data
@@ -480,6 +515,7 @@ export function admitNeoTodoWait(
     return hasEnd
       ? fail('invalid_wait: stopping a wait takes only todoId and reason null.')
       : { value: { todoId: input.todoId, wait: null } };
+  if (input.prompt) return fail(WAIT_AT_PROMPT[input.prompt]);
   if (!hasEnd)
     return fail(
       'wait_needs_end: pass until for a condition (another todo: {pack: "core", kind: "todo_done", params: {todoId}}), reviewAt for a time, or probe for a worker check.'
@@ -1183,7 +1219,19 @@ export function createNeoTodoOperations(
   const wait = (superpipe({})('neo.todo.wait') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      (input: WaitRequest) => ({ ...readNeoTodoWait(input, packs()), now: Date.now() }),
+      async (input: WaitRequest) => ({
+        ...readNeoTodoWait(
+          input,
+          packs(),
+          input.reason === null
+            ? null
+            : readNeoWaitPrompt(
+                await controls.readWorkerStatus(input.todoId),
+                sessions.readLiveStatus(input.todoId)
+              )
+        ),
+        now: Date.now(),
+      }),
       'input',
       'facts'
     )
