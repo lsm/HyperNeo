@@ -7,6 +7,7 @@ import {
   fileNightlyReview,
   readNightlyEvidence,
 } from '../../storage/repositories/neo-nightly-review-worker.ts';
+import { createMailboxEntry } from '../mailbox/entry.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { ScheduleSource, SessionScheduler } from '../scheduler/session-schedules.ts';
 import type { SessionManager } from '../session/session-manager.ts';
@@ -21,12 +22,14 @@ import {
   renderReviewActivity,
   type ReviewMemory,
 } from './memory-review.ts';
+import { neoDerivedId } from './derived-id.ts';
 import { nightlyChildId } from './nightly-child.ts';
 import {
   admitNightlySummaries,
   buildNightlyReport,
   nightlyLines,
   nightlyReviewWindow,
+  nightlyHandoffText,
   type ProviderFacts,
   selectNightlyModel,
 } from './nightly-review-builders.ts';
@@ -337,12 +340,34 @@ export function createMemoryReviewDoneOperation({
           input.details,
           expectedReportLanguage(db.getGlobalSettings().language)
         );
+        const directory = join(reportFolder, conversation);
+        const handoff = nightlyHandoffText(
+          input.summaries,
+          attempt.window.date,
+          join(directory, report.filename)
+        );
         const filed = await db.gateway.run(fileNightlyReview, {
           scheduleId: schedule.id,
           previousNote: schedule.note,
           attempt,
-          directory: join(reportFolder, conversation),
+          directory,
           report,
+          wake: handoff
+            ? createMailboxEntry({
+                to: { kind: 'session', sessionId: schedule.sourceId },
+                origin: 'neo.nightly-review',
+                messageUuid: neoDerivedId(
+                  JSON.stringify(['neo.nightly.handoff', conversation, attempt.window.date])
+                ),
+                message: {
+                  type: 'user',
+                  parent_tool_use_id: null,
+                  inputKind: 'system',
+                  neoWakeEvent: true,
+                  message: { role: 'user', content: handoff },
+                },
+              })
+            : null,
         });
         if (filed) notify(conversation);
         return filed ? Accepted : Denied;

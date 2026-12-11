@@ -174,6 +174,26 @@ export function admitNightlySummaries(
     : { value: summaries };
 }
 
+const UNFINISHED_SECTIONS = ['couldNotMove', 'stillStuck', 'suspicious'] as const;
+
+export function nightlyHandoffText(
+  summaries: Summaries,
+  date: string,
+  reportPath: string
+): string | null {
+  const entries = UNFINISHED_SECTIONS.flatMap((key) => {
+    const text = summaries[key]?.trim();
+    return text ? [`- ${REPORT_TEXT.en[key]}: ${text}`] : [];
+  });
+  return entries.length
+    ? [
+        `The nightly review for ${date} left unfinished items:`,
+        ...entries,
+        `Read the full report at ${reportPath}, then check the current state of each item and do everything that needs nothing from the human now. Make a card only for a decision that is really the human's. The human already has this report, so do not repeat it to them.`,
+      ].join('\n')
+    : null;
+}
+
 export function buildNightlyReport(
   conversationId: string,
   {
