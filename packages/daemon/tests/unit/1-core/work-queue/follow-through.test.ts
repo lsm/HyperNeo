@@ -3,7 +3,7 @@ import { advanceFollowThrough } from '../../../../src/lib/work-queue/follow-thro
 
 const MIN = 60_000;
 const follow = { remind: true, redispatch: true, move: true };
-const idle = (since: number) => ({ since, live: 'done', idle: true });
+const idle = (since: number) => ({ since, idle: true });
 
 describe('advanceFollowThrough', () => {
   test('an idle worker is reminded at 20 and 40 minutes, then moved at 60', () => {
@@ -24,15 +24,10 @@ describe('advanceFollowThrough', () => {
     });
   });
 
-  test('a busy worker is only recorded, with its live status', () => {
-    const busy = advanceFollowThrough(
-      null,
-      { since: 0, live: 'running', idle: false },
-      90 * MIN,
-      follow
-    );
+  test('a busy worker is only recorded, without a copy of its status', () => {
+    const busy = advanceFollowThrough(null, { since: 0, idle: false }, 90 * MIN, follow);
     expect(busy.plan).toBeNull();
-    expect(busy.next).toEqual({ since: 0, nudges: 0, live: 'running' });
+    expect(busy.next).toStrictEqual({ since: 0, nudges: 0 });
   });
 
   test('new activity starts a fresh incident but keeps that the item was moved', () => {
@@ -71,7 +66,7 @@ describe('advanceFollowThrough', () => {
     };
     const fresh = advanceFollowThrough(
       prior,
-      { since: MIN, live: 'running', idle: false },
+      { since: MIN, idle: false },
       MIN,
       follow
     );
