@@ -140,9 +140,11 @@ describe('readCodingNewIssues', () => {
     parent: null,
     ...extra,
   });
-  const page = (nodes: unknown[], endCursor: string | null) => ({
+  const page = (nodes: unknown[], endCursor: string | null, issueCount = nodes.length) => ({
     ok: true as const,
-    data: { data: { search: { pageInfo: { hasNextPage: !!endCursor, endCursor }, nodes } } },
+    data: {
+      data: { search: { issueCount, pageInfo: { hasNextPage: !!endCursor, endCursor }, nodes } },
+    },
   });
 
   it('reads every page of open issues created since the start, with their claims', async () => {
@@ -170,7 +172,7 @@ describe('readCodingNewIssues', () => {
       return pages[calls.length - 1];
     });
     expect(calls[0]).toContain(
-      `q=repo:${REPO} is:issue is:open created:>=2026-12-01T00:00:00.000Z`
+      `q=repo:${REPO} is:issue is:open sort:created-asc created:>=2026-12-01T00:00:00.000Z`
     );
     expect(calls[0].some((arg) => arg.startsWith('after='))).toBe(false);
     expect(calls[1]).toContain('after=c1');
@@ -211,6 +213,31 @@ describe('readCodingNewIssues', () => {
       ok: true,
       issues: [expect.objectContaining({ number: 1, labels: [], prOpen: false })],
     });
+  });
+
+  it('reads past the search result limit from the last creation time it reached', async () => {
+    const at = (hour: number) => `2026-12-01T0${hour}:00:00Z`;
+    const queries: string[] = [];
+    const result = await readCodingNewIssues(REPO, START, async (args) => {
+      const q = args.find((arg) => arg.startsWith('q='))!;
+      queries.push(q);
+      return queries.length === 1
+        ? page([node(1, { createdAt: at(1) }), node(2, { createdAt: at(2) })], null, 3)
+        : page([node(2, { createdAt: at(2) }), node(3, { createdAt: at(3) })], null);
+    });
+    expect(queries).toEqual([
+      `q=repo:${REPO} is:issue is:open sort:created-asc created:>=2026-12-01T00:00:00.000Z`,
+      `q=repo:${REPO} is:issue is:open sort:created-asc created:>=2026-12-01T02:00:00.000Z`,
+    ]);
+    expect(result.ok && result.issues.map(({ number }) => number)).toEqual([1, 2, 3]);
+  });
+
+  it('fails when the search stops short and the creation time cannot move on', async () => {
+    expect(
+      await readCodingNewIssues(REPO, START, async () =>
+        page([node(1, { createdAt: '2026-12-01T00:00:00Z' })], null, 2)
+      )
+    ).toEqual({ ok: false, error: 'incomplete search' });
   });
 
   it('fails the whole read when a page fails or has an unexpected shape', async () => {
