@@ -468,7 +468,10 @@ async function openUsableHelper(
       target
     );
     if (reuse) return rebriefHelper(reuse, live.value, deps, context);
-    const opened = await openHelper(usable, live.value, deps);
+    const running = findRcToggle(usable, live.value);
+    const opened = running?.live
+      ? readyHelper(running.record, live.value, deps)
+      : await openHelper(current, deps);
     if ('value' in opened || opened.reason[approvalPending]) {
       failedOpens.delete(deps);
       return opened;
@@ -533,12 +536,16 @@ export async function openCurrentDesktopHelper(
   }
   const opened = await openUsableHelper(usable, live.value, deps, context, target);
   if ('value' in opened && (await compacted(opened.value.record, deps))) return opened;
+  const running = new Set(live.value.map((session) => session.sessionId));
   const stale = records.filter(
     (record): record is RcToggle['record'] =>
       !record.isArchived &&
       !!record.cliSessionId &&
       isDesktopHelper(record) &&
-      (!isCurrentHelper(record) || failed.has(record.sessionId) || pinnedHelper(record))
+      (!isCurrentHelper(record) ||
+        !running.has(record.cliSessionId) ||
+        failed.has(record.sessionId) ||
+        pinnedHelper(record))
   );
   return archiveRetired(opened, [...retired, ...stale], deps, context);
 }
@@ -591,14 +598,13 @@ async function useIdleLifecycleHelper(
 
 async function openHelper(
   records: readonly ClaudeDesktopRecord[],
-  liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps
 ): Promise<OpenHelper> {
-  const found = findRcToggle(records, liveSessions);
-  if (found?.live) return readyHelper(found.record, liveSessions, deps);
-  const candidate = createdHelpers.get(deps);
-  const kept = candidate && !pinnedHelper(candidate) ? candidate : undefined;
-  const made = found ? { value: found.record } : kept ? { value: kept } : await createHelper(deps);
+  const kept = createdHelpers.get(deps);
+  const made =
+    kept && !records.some((record) => record.sessionId === kept.sessionId)
+      ? { value: kept }
+      : await createHelper(deps);
   if ('reason' in made) return made;
   const record = made.value;
   createdHelpers.set(deps, record);
@@ -609,6 +615,7 @@ async function openHelper(
       deps
     );
     if (!imported.ok) return { reason: imported };
+    createdHelpers.delete(deps);
     Object.assign(record, imported.value);
   } catch (error) {
     return {
@@ -617,24 +624,13 @@ async function openHelper(
   }
   const live = await waitUntilLive(record.cliSessionId, deps);
   if (!live) {
-    if (deps.processCap !== undefined && hasHelperSlot(records, liveSessions, deps.processCap)) {
-      failedDesktopHelpers.get(deps)?.add(record.sessionId);
-      createdHelpers.delete(deps);
-      return {
-        reason: reject(
-          'not_delivered',
-          `Claude Code Desktop did not open ${record.title} although it has a free slot. HyperNeo replaces this helper on the next try.`
-        ),
-      };
-    }
     return {
       reason: reject(
         'not_delivered',
-        `Claude Code Desktop did not open ${record.title}. Desktop may be at its process cap. The helper was retained for reuse; no replacement was created.`
+        `Claude Code Desktop did not open ${record.title}. Desktop may be at its process cap. HyperNeo creates a new helper after ten minutes.`
       ),
     };
   }
-  createdHelpers.delete(deps);
   return readyHelper(record, live, deps);
 }
 
