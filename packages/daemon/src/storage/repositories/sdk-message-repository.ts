@@ -27,7 +27,7 @@ import {
 } from '../../lib/mailbox/entry.ts';
 import { withBusyRetry } from '../busy-retry.ts';
 import { writeSdkMessageBody } from './sdk-message-body-write.ts';
-import { hydrateSdkMessageBodies } from './sdk-message-body-read.ts';
+import { hydrateSdkMessageBodies, sdkMessageBodyAt } from './sdk-message-body-read.ts';
 import {
   buildFtsQuery,
   buildShortSearchPattern,
@@ -2162,7 +2162,7 @@ export class SDKMessageRepository {
 
   readRestartRecoveryEvidence(
     sessionId: string
-  ): { promptUuid: string; workedAfter: boolean } | null {
+  ): { promptUuid: string; workedAfter: boolean; unreadUuids: string[] } | null {
     const prompt = this.db
       .prepare(
         `SELECT sdk_uuid AS uuid, timestamp FROM sdk_messages
@@ -2173,16 +2173,53 @@ export class SDKMessageRepository {
       )
       .get(sessionId) as { uuid: string; timestamp: string } | undefined;
     if (!prompt) return null;
-    const worked = this.db
+    const { worked, unread } = this.db
       .prepare(
-        `SELECT 1 FROM sdk_messages
-          WHERE session_id = ? AND message_type = 'assistant' AND timestamp > ? LIMIT 1`
+        `WITH turn AS MATERIALIZED (
+           SELECT ${sdkMessageBodyAt('init.rowid')} AS body FROM (
+             SELECT rowid FROM sdk_messages
+              WHERE session_id = ?1 AND message_subtype_norm = 'init' AND parent_tool_use_id IS NULL
+              ORDER BY timestamp DESC, id DESC LIMIT 1
+           ) init
+         ),
+         named AS MATERIALIZED (
+           SELECT value AS uuid FROM turn, json_each(turn.body, '$.user_message_uuids')
+         ),
+         started AS MATERIALIZED (
+           SELECT COALESCE(
+             (SELECT MAX(timestamp) FROM sdk_messages
+               WHERE session_id = ?1 AND message_type = 'user'
+                 AND sdk_uuid IN (SELECT uuid FROM named)),
+             (SELECT MAX(timestamp) FROM sdk_messages
+               WHERE session_id = ?1 AND message_type = 'assistant' AND parent_tool_use_id IS NULL),
+             '') AS at
+         ),
+         unread AS (
+           SELECT prompt.sdk_uuid AS uuid FROM sdk_messages prompt, started
+            WHERE prompt.session_id = ?1 AND prompt.send_status = 'consumed'
+              AND prompt.message_type = 'user' AND prompt.sdk_uuid IS NOT NULL
+              AND prompt.parent_tool_use_id IS NULL AND COALESCE(prompt.has_tool_result, 0) = 0
+              AND prompt.timestamp >= started.at
+              AND prompt.sdk_uuid NOT IN (SELECT uuid FROM named)
+              AND NOT EXISTS (
+                SELECT 1 FROM sdk_messages tool
+                 WHERE tool.session_id = ?1 AND tool.message_type = 'user'
+                   AND tool.parent_tool_use_id IS NULL AND tool.has_tool_result = 1
+                   AND tool.timestamp > prompt.timestamp)
+            ORDER BY prompt.timestamp ASC, prompt.id ASC
+         )
+         SELECT EXISTS (
+             SELECT 1 FROM sdk_messages
+              WHERE session_id = ?1 AND message_type = 'assistant' AND timestamp > ?2
+           ) AS worked,
+           (SELECT json_group_array(uuid) FROM unread) AS unread`
       )
-      .get(sessionId, prompt.timestamp);
+      .get(sessionId, prompt.timestamp) as { worked: number; unread: string };
+    const handoff = this.getDeliveryContent(sessionId, prompt.uuid)?.desktopContextHandoff === true;
     return {
       promptUuid: prompt.uuid,
-      workedAfter:
-        !!worked || this.getDeliveryContent(sessionId, prompt.uuid)?.desktopContextHandoff === true,
+      workedAfter: worked === 1 || handoff,
+      unreadUuids: handoff ? [] : (JSON.parse(unread) as string[]),
     };
   }
 

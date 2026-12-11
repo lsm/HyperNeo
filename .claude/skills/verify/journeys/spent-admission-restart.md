@@ -16,6 +16,11 @@ without another send or restart. The Neo idle/query_ready state is recorded on
 the failing baseline; interrupt must preserve queued inputs. The fixed ordinary
 path may consume immediately, so no assertion requires that broken idle state.
 
+A second pair of cases lets the old daemon hand all five inputs to the SDK while
+the model is held, then restarts. Every marker must still reach the model; before
+the fix only the first and the last did. Its evidence files are
+`spent-admission-handed-over-{ordinary,neo}.json`.
+
 Evidence is `$RUN/evidence/spent-admission-{ordinary,neo}.json` with RPC receipts,
 lifecycle events, model marker receipts and durable input/job states. The fixture
 handles new and existing providers through RPC, with a synthetic DB credential;

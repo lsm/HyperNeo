@@ -13,28 +13,41 @@ import { createTestSession } from '../../../helpers/database';
 import { fillSdkMessageFixtureColumns } from '../../helpers/sdk-message-fixture-columns';
 
 describe('planRestartRecovery', () => {
+  const found = (unreadUuids: string[], workedAfter: boolean, activeUuids: string[] = []) => ({
+    closed: false,
+    evidence: { promptUuid: 'p', workedAfter, unreadUuids },
+    activeUuids,
+  });
+  const resend = (...prompts: Array<[string, boolean]>) => ({
+    kind: 'resend',
+    sessionId: 's',
+    prompts: prompts.map(([uuid, enqueueDelivery]) => ({ uuid, enqueueDelivery })),
+  });
   test.each([
-    ['no prompt', null, false, { kind: 'skip', sessionId: 's', reason: 'no_prompt' }],
     [
-      'a prompt nothing answered',
-      { promptUuid: 'p', workedAfter: false },
-      false,
-      { kind: 'resend', sessionId: 's', uuid: 'p', enqueueDelivery: true },
+      'no prompt',
+      { closed: false, evidence: null, activeUuids: [] },
+      { kind: 'skip', sessionId: 's', reason: 'no_prompt' },
     ],
+    ['a prompt nothing answered', found([], false), resend(['p', true])],
     [
       'a prompt whose stale delivery is still queued',
-      { promptUuid: 'p', workedAfter: false },
-      true,
-      { kind: 'resend', sessionId: 's', uuid: 'p', enqueueDelivery: false },
+      found([], false, ['p']),
+      resend(['p', false]),
     ],
     [
       'a turn that had already worked',
-      { promptUuid: 'p', workedAfter: true },
-      false,
+      found([], true),
       { kind: 'continue', sessionId: 's', promptUuid: 'p' },
     ],
-  ] as const)('%s', (_label, evidence, deliveryActive, expected) => {
-    expect(planRestartRecovery('s', { closed: false, evidence, deliveryActive })).toEqual(expected);
+    [
+      'every prompt no turn read, in order',
+      found(['a', 'b', 'p'], false, ['b']),
+      resend(['a', true], ['b', false], ['p', true]),
+    ],
+    ['an unread prompt behind a turn that worked', found(['p'], true), resend(['p', true])],
+  ] as const)('%s', (_label, facts, expected) => {
+    expect(planRestartRecovery('s', facts as never)).toEqual(expected as never);
   });
 });
 
@@ -44,9 +57,9 @@ describe('recoverRestartCutTurns', () => {
     const deps: RestartRecoveryDeps = {
       readEvidence: (id) =>
         id === 'fresh'
-          ? { promptUuid: 'p1', workedAfter: false }
+          ? { promptUuid: 'p1', workedAfter: false, unreadUuids: [] }
           : id === 'busy'
-            ? { promptUuid: 'p2', workedAfter: true }
+            ? { promptUuid: 'p2', workedAfter: true, unreadUuids: [] }
             : null,
       isClosed: () => false,
       hasActiveDelivery: () => false,
@@ -74,7 +87,7 @@ describe('recoverRestartCutTurns for a closed session', () => {
     const sent: string[] = [];
     const results = await recoverRestartCutTurns(['closed', 'open'], {
       isClosed: (id) => id === 'closed',
-      readEvidence: () => ({ promptUuid: 'p', workedAfter }),
+      readEvidence: () => ({ promptUuid: 'p', workedAfter, unreadUuids: [] }),
       hasActiveDelivery: () => false,
       resend: async (id) => sent.push(id) > 0,
       sendNote: async (id) => sent.push(id) > 0,
@@ -102,12 +115,13 @@ describe('restart recovery reads', () => {
     extra: { uuid?: string; status?: string } = {}
   ) => {
     db.prepare(
-      `INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, send_status, sdk_uuid)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO sdk_messages (id, session_id, message_type, message_subtype, sdk_message, timestamp, send_status, sdk_uuid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       `m${++id}`,
       sessionId,
       type,
+      (message as { subtype?: string }).subtype ?? null,
       JSON.stringify(message),
       at,
       extra.status ?? null,
@@ -182,10 +196,12 @@ describe('restart recovery reads', () => {
     expect(sdk.readRestartRecoveryEvidence('asked')).toEqual({
       promptUuid: 'u1',
       workedAfter: false,
+      unreadUuids: ['u1'],
     });
     expect(sdk.readRestartRecoveryEvidence('working')).toEqual({
       promptUuid: 'u2',
       workedAfter: true,
+      unreadUuids: [],
     });
     expect(sdk.readRestartRecoveryEvidence('idle')).toBeNull();
     expect(sessions.listProcessingSessionIds().sort()).toEqual(['asked', 'working']);
@@ -235,6 +251,53 @@ describe('restart recovery reads', () => {
       release();
       await recovery;
     }
+  });
+
+  const at = (second: number) => `2026-10-11T02:00:0${second}.000Z`;
+  const hand = (uuid: string, second: number) =>
+    row('asked', 'user', at(second), prompt(uuid), { uuid, status: 'consumed' });
+  const start = (second: number, ...uuids: string[]) =>
+    row('asked', 'system', at(second), {
+      type: 'system',
+      subtype: 'init',
+      user_message_uuids: uuids,
+    });
+  const unread = () => sdk.readRestartRecoveryEvidence('asked')?.unreadUuids;
+
+  test('finds every prompt behind the one the cut-off turn started with', () => {
+    hand('head', 1);
+    start(2, 'head');
+    hand('one', 3);
+    hand('two', 3);
+    expect(unread()).toEqual(['one', 'two']);
+  });
+
+  test('a reply to an earlier prompt does not count the waiting prompts as read', () => {
+    hand('head', 1);
+    hand('one', 2);
+    hand('two', 3);
+    start(4, 'head');
+    row('asked', 'assistant', at(5), { type: 'assistant' });
+    expect(unread()).toEqual(['one', 'two']);
+    start(6, 'one', 'two');
+    expect(unread()).toEqual([]);
+  });
+
+  test('a prompt handed over mid-turn is read once the next tool step returns', () => {
+    hand('head', 1);
+    start(2, 'head');
+    hand('later', 3);
+    row('asked', 'assistant', at(4), { type: 'assistant' });
+    expect(unread()).toEqual(['later']);
+    row('asked', 'user', at(5), toolResult, { uuid: 'tool', status: 'consumed' });
+    expect(unread()).toEqual([]);
+  });
+
+  test('a stopped prompt is not sent again after a later turn started', () => {
+    hand('stopped', 1);
+    hand('next', 2);
+    start(3, 'next');
+    expect(unread()).toEqual([]);
   });
 
   test('the cut-off prompt reopens for delivery through the shared retry transition', () => {
