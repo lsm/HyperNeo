@@ -58,6 +58,7 @@ import {
   ensureClaudeHelperRules,
   HELPER_TOOLS,
 } from './claude-helper-permissions.ts';
+import { requireClaudePeerOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
 import { readTailLines } from './transcript-tail.ts';
 import { reject } from './work-operations.ts';
 
@@ -908,6 +909,19 @@ export function planDesktopSlot(
   };
 }
 
+function remoteControlRecord(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[]
+): { value: RcToggle['record'] } | { state: 'off' } | { reason: Rejected } {
+  const found = requireClaudeRecord({ adapter: 'claude-desktop', id: target.sessionId }, records);
+  if ('reason' in found) return found;
+  const opened = requireOpenClaudeRecord(found.value);
+  if ('reason' in opened) return opened;
+  return isDesktopHelper(opened.value) || opened.value.remoteControlUserEnabled === false
+    ? { state: 'off' }
+    : opened;
+}
+
 export function planClaudeRemoteControl(
   target: RemoteControlTarget,
   records: readonly ClaudeDesktopRecord[],
@@ -917,12 +931,9 @@ export function planClaudeRemoteControl(
   now: number,
   cap?: number
 ): { state: 'off' } | { reason: Rejected } | { freeSlots: RemoteControlTarget[]; wake: boolean } {
-  const found = requireClaudeRecord({ adapter: 'claude-desktop', id: target.sessionId }, records);
-  if ('reason' in found) return found;
-  const opened = requireOpenClaudeRecord(found.value);
-  if ('reason' in opened) return opened;
-  const record = opened.value;
-  if (isDesktopHelper(record) || record.remoteControlUserEnabled === false) return { state: 'off' };
+  const found = remoteControlRecord(target, records);
+  if (!('value' in found)) return found;
+  const record = found.value;
   target = { ...target, title: record.title };
   const owner = requireNoOutsideTurn(target, records, liveSessions);
   if ('reason' in owner) return { reason: reject('busy', owner.reason.detail) };
@@ -1078,10 +1089,39 @@ async function ensureNativeRemoteControl(
   }
 }
 
+async function probeRunningSessions(deps: ClaudeDesktopAdapterDeps) {
+  const [live, current] = await Promise.all([
+    probeLiveClaudeSessions(deps),
+    deps.liveSessionsCurrent?.().catch((): readonly ClaudeLiveSession[] => []),
+  ]);
+  return { live, current: current ?? [] };
+}
+
+function runningDesktopSession(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[],
+  current: readonly ClaudeLiveSession[]
+): ClaudeSessionIdentity | undefined {
+  const found = remoteControlRecord(target, records);
+  if (!('value' in found)) return undefined;
+  const running = requireClaudePeerOwner(found.value.cliSessionId, current);
+  return 'value' in running && running.value.owner === 'desktop' ? running.value : undefined;
+}
+
+async function answerRunningLink(
+  session: ClaudeSessionIdentity | undefined,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<{ value: null } | { reason: EnsuredRemoteControl }> {
+  const url = session && (await deps.runningLink?.(session));
+  return url ? { reason: { state: 'on', url, delivered: false } } : { value: null };
+}
+
 export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure') as PipelineAPI)
   .input(['target', 'deps', 'cache', 'context'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
-  .pipe(probeLiveClaudeSessions, 'deps', 'live')
+  .pipe(probeRunningSessions, 'deps', ['live', 'current'])
+  .pipe(runningDesktopSession, ['target', 'records', 'current'], 'running')
+  .pipe(answerRunningLink, ['running', 'deps'], 'result:outcome')
   .pipe(
     async (
       target: RemoteControlTarget,

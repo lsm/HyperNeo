@@ -86,7 +86,7 @@ export async function readClaudeSenderSession(
   }
 }
 
-async function readRegistration(
+export async function readRegistration(
   live: ClaudeSessionIdentity,
   sessionsDir: string
 ): Promise<unknown> {

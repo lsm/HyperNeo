@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
   type ClaudeDesktopAdapterDeps,
@@ -26,6 +26,8 @@ import { invokeOperation } from '../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../src/lib/operations/registry.ts';
 import { SessionLinkRetry } from '../src/lib/neo/session-link-retry.ts';
 import { readNeoSessionSource } from '../src/lib/neo/session-open-source.ts';
+import { readClaudeRunningLink } from '../src/lib/drivers/claude-running-link.ts';
+import { spawnProcess } from '../src/lib/runtime-spawn/index.ts';
 import reconnect from '../tests/fixtures/claude-remote-control-native/reconnect-records.json';
 import turns from '../tests/fixtures/claude-remote-control-native/turns.json';
 
@@ -431,4 +433,85 @@ for (const viaPeer of [false, true]) {
       retry.dispose();
     }
   }
+}
+
+const registrationsDir = join(home, 'registrations');
+mkdirSync(registrationsDir);
+const worker = spawnProcess(['/bin/sleep', '60']);
+const started = spawnProcess(['/bin/ps', '-o', 'lstart=', '-p', String(worker.pid)], {
+  env: { LC_ALL: 'C', TZ: 'UTC' },
+  stdout: 'pipe',
+});
+const registrationFile = join(registrationsDir, `${worker.pid}.json`);
+const registration = {
+  pid: worker.pid,
+  sessionId: record.cliSessionId,
+  procStart: (await new Response(started.stdout).text()).trim(),
+  entrypoint: 'claude-desktop',
+  version: 'probe',
+  bridgeSessionId: 'session_ProbeRunning',
+};
+let helperRequests = 0;
+const runningSessions: ClaudeDesktopAdapterDeps['liveSessions'] = async () => [
+  ...live,
+  { sessionId: record.cliSessionId, owner: 'desktop', status: 'idle', pid: worker.pid },
+];
+const runningDeps: ClaudeDesktopAdapterDeps = {
+  ...ensureDeps,
+  liveSessions: runningSessions,
+  liveSessionsCurrent: runningSessions,
+  runningLink: (session) => readClaudeRunningLink(session, registrationsDir, spawnProcess),
+  sendInbox: async () => {
+    helperRequests++;
+    return { ok: false, reason: 'not_delivered', detail: 'Synthetic helper stop' };
+  },
+};
+const running = withCheckedClaudeRemoteControl(
+  createClaudeDesktopAdapter(runningDeps),
+  runningDeps
+);
+const runningOwner = createOperationRegistry(
+  createWorkVerbOperations({
+    adapters: () => [running],
+    daemonName: 'probe-running',
+    remote: {
+      list: () => [],
+      invoke: async () => {
+        throw new Error('Unexpected owner forwarding');
+      },
+    },
+  })
+);
+const tap = async () => {
+  helperRequests = 0;
+  const { source } = await readNeoSessionSource(
+    ref,
+    () => null,
+    (name, input) => invokeOperation(runningOwner, name, input, context.caller),
+    true,
+    undefined,
+    true
+  );
+  return { link: source?.link ?? null, helperRequests };
+};
+try {
+  writeFileSync(registrationFile, JSON.stringify(registration));
+  const recorded = await tap();
+  assert.deepEqual(recorded, {
+    link: 'https://claude.ai/code/session_ProbeRunning',
+    helperRequests: 0,
+  });
+  writeFileSync(registrationFile, JSON.stringify({ ...registration, bridgeSessionId: undefined }));
+  const recordOff = await tap();
+  rmSync(registrationFile);
+  const recordMissing = await tap();
+  writeFileSync(registrationFile, JSON.stringify(registration));
+  worker.kill('SIGKILL');
+  await worker.exited;
+  const processGone = await tap();
+  for (const full of [recordOff, recordMissing, processGone])
+    assert.deepEqual(full, { link: null, helperRequests: 1 });
+  console.log(JSON.stringify({ recorded, recordOff, recordMissing, processGone }));
+} finally {
+  worker.kill('SIGKILL');
 }

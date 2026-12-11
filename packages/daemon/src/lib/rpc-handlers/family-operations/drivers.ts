@@ -188,6 +188,7 @@ import { neoStartPlace } from '../../neo/start-place.ts';
 import { createCodingStartPlacePolicy } from '../../neo/packs/coding/start-place.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
 import { spawnProcess } from '../../runtime-spawn/index.ts';
+import { readClaudeRunningLink } from '../../drivers/claude-running-link.ts';
 import { WorktreeManager } from '../../worktree-manager.ts';
 import { readWorkTurnPage, type WorkTurnPage } from '../../../storage/work-turn-page.ts';
 import type { SessionManager } from '../../session/session-manager.ts';
@@ -556,6 +557,10 @@ function claudeDesktopAdapters(
     machine: hostname(),
     liveSessions: whileRunning(live.fresh),
     liveSessionsListed: whileRunning(live.listed),
+    liveSessionsCurrent: whileRunning(live.current),
+    runningLink: whileRunning((session) =>
+      readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnProcess)
+    ),
     spawn: whileRunning(spawnProcess),
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
