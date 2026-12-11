@@ -312,7 +312,7 @@ describe('cleanup of a worker folder HyperNeo made', () => {
     mkdirSync(bin);
     writeFileSync(
       join(bin, 'git'),
-      `#!/bin/sh\necho "$*" >> '${calls}'\nexec '${Bun.which('git')}' "$@"\n`,
+      `#!/bin/sh\necho "$*" >> '${calls}'\nPATH='${priorPath}' exec git "$@"\n`,
       { mode: 0o755 }
     );
     process.env.PATH = `${bin}:${priorPath}`;
