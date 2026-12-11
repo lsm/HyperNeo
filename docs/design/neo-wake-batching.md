@@ -56,11 +56,14 @@ from progress (P2) and stuck state (P3). Apply these rules at insertion and roun
 3. **PR merges are decisions.** `coding.merge_confirmed` moves from P2 to P1
    (`neo/packs/coding/attention.ts`): a merge usually unblocks the next step.
 
-A round that sends carries every pending line that fits the size budget. Room is reserved
-first for the oldest line past its 10 minutes, then the render (`renderNeoRound`) adds P1
-lines, then other overdue lines oldest first, then the rest. So an overdue line waits at
-most one round after its deadline, even when P1 lines would fill every round. Lines left
-out stay pending, and the round queues another round at once.
+When urgent and overdue lines compete for a round, `renderNeoRound` reserves room
+for both. Count headings, subject labels and the overflow notice within the 4,096-byte
+UTF-8 budget. Reserve a short preview of the oldest overdue progress line, then give
+urgent lines the remaining space, oldest first. Clip previews on character boundaries
+so the first urgent line and the reserved overdue line both appear, even when either
+could fill the round alone. Show urgent lines first. Use spare room for other overdue
+lines oldest first, then other pending lines. Queue another round immediately for
+lines left out.
 
 Every kind that is P1 today keeps waking Neo at once, for example worker questions, blocked
 and failed reports (`worker.report`), failed or needs-you turn reports, session errors, held
@@ -166,7 +169,7 @@ Each is one PR from `dev` with its tests. Estimates come from the named files' c
 and `system-map impact` over the files each step names.
 
 1. **Wake rule.** `round-plan.ts`: per-line 10-minute rule, new stuck step as urgent,
-   a shared gate for helper handoffs and root delivery, and room for the oldest overdue line;
+   a shared gate for helper handoffs and root delivery, and room for urgent lines alongside the oldest overdue line;
    `tell.ts`: trigger planning on insertion; `round.ts`: the deadline wake and the rerun
    on overflow; `neo-wake-queue-repository.ts`: a replacement keeps the oldest held time;
    `coding/attention.ts`: merge to P1. Tests: a `turn.report` replaced every nine
