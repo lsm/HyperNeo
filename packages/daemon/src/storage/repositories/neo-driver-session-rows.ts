@@ -38,6 +38,7 @@ export type NeoDriverTargetCard = {
   ref: WorkRef | null;
   followAnchor: number | null;
   liveStatus: WorkStatus | null;
+  liveSince: number | null;
   startedAt: number | null;
   retries: number;
   startInterrupted: boolean;
@@ -83,7 +84,7 @@ export class NeoDriverSessionRows {
     const row = this.db
       .prepare(
         `SELECT target, ref, actual_model AS model, actual_effort AS effort,
-                follow_anchor AS followAnchor, live_status AS liveStatus,
+                follow_anchor AS followAnchor, live_status AS liveStatus, live_since AS liveSince,
                 started_at AS startedAt, retries, start_interrupted AS startInterrupted,
                 needs_you_since AS needsYouSince, claimed_at AS claimedAt
            FROM ${this.table} WHERE ${this.key} = ?`
@@ -96,6 +97,7 @@ export class NeoDriverSessionRows {
           ref: string | null;
           followAnchor: number | null;
           liveStatus: WorkStatus | null;
+          liveSince: number | null;
           startedAt: number | null;
           retries: number;
           startInterrupted: number;
@@ -113,6 +115,7 @@ export class NeoDriverSessionRows {
       ref: row.ref ? (JSON.parse(row.ref) as WorkRef) : null,
       followAnchor: row.followAnchor,
       liveStatus: row.liveStatus,
+      liveSince: row.liveSince,
       startedAt: row.startedAt,
       retries: row.retries,
       startInterrupted: !!row.startInterrupted,

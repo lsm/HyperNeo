@@ -60,6 +60,7 @@ const workers = new Set([
   'storage/repositories/neo-todo-account-worker.ts',
   'storage/repositories/neo-peer-repository.ts',
   'storage/repositories/neo-todo-move-worker.ts',
+  'storage/repositories/neo-worker-status-write.ts',
   'storage/repositories/neo-plan-check-worker.ts',
   'storage/repositories/neo-memory-worker.ts',
   'storage/repositories/neo-nightly-review-worker.ts',
