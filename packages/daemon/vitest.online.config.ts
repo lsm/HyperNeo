@@ -23,7 +23,6 @@ export default defineConfig({
     environment: 'node',
     setupFiles: [resolve(here, 'tests/sdk-worker.online.setup.ts')],
     globals: true,
-    fileParallelism: false,
     include: ['tests/online/**/*.test.ts', 'tests/online/**/*_test.ts'],
     exclude: ['node_modules', 'dist', 'tests/unit/**'],
     testTimeout: 60_000,
