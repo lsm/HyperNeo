@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
+  WORKTREE_IN_USE,
   WORKTREE_MARKED,
   cleanupOwnedWorktree,
   WORKTREE_UNSAVED,
@@ -33,6 +34,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import {
   readStartedWork,
+  recordWorkArchived,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
@@ -98,7 +100,7 @@ function setup() {
     ok: true,
     value: { delivered: false, inputId: crypto.randomUUID() },
   });
-  let archivedInApp = false;
+  let archivedInApp: (ref: WorkRef) => boolean = () => false;
   const told = new Map<string, string>();
   const searches: unknown[] = [];
   let found: unknown = { places: [], unreachable: [] };
@@ -159,7 +161,7 @@ function setup() {
           ref: input.ref,
           execution: { directory: folder, machine: 'laptop' },
           humanInputSince: false,
-          ...(archivedInApp ? { archived: true } : {}),
+          ...(archivedInApp(input.ref as WorkRef) ? { archived: true } : {}),
         },
       });
     return completed(null);
@@ -236,8 +238,8 @@ function setup() {
     setSend: (next: typeof send) => {
       send = next;
     },
-    archiveInApp: () => {
-      archivedInApp = true;
+    archiveInApp: (only?: WorkRef) => {
+      archivedInApp = (ref) => !only || ref.id === only.id;
     },
     failTell: (times: number) => {
       tellFailures = times;
@@ -288,6 +290,33 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker]);
     } finally {
+      h.db.close();
+    }
+  });
+
+  test('leaves a worker open that a person reopened while its folder cleanup was pending', async () => {
+    const h = setup();
+    const finishedAt = Date.now();
+    const now = spyOn(Date, 'now').mockReturnValue(finishedAt);
+    try {
+      await h.finishTodo(h.add(started));
+      now.mockReturnValue(finishedAt + 1000);
+      h.setArchive((_caller, ref) => {
+        recordWorkArchived(h.db, ref, 'todo release');
+        return {
+          ok: true,
+          value: { archived: true, worktree: { directory: '/repo', reason: WORKTREE_IN_USE } },
+        };
+      });
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+
+      now.mockReturnValue(finishedAt + 60 * 60_000);
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      now.mockRestore();
       h.db.close();
     }
   });
@@ -382,6 +411,40 @@ describe('neo todo runner refresh releases finished workers', () => {
       expect(refused).toEqual([]);
       expect(h.released()).toHaveLength(1);
     } finally {
+      h.db.close();
+    }
+  });
+
+  test('archives an open probe session of a worker that is already archived', async () => {
+    const h = setup();
+    const finishedAt = Date.now();
+    const now = spyOn(Date, 'now').mockReturnValue(finishedAt);
+    try {
+      const probe = { adapter: 'claude-desktop', id: 'local_probe' };
+      const folder = join(workerWorkLocations(h.folder()).scratch, 'rcprobe');
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder, name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 1,
+            archivedCount: 0,
+            work: [
+              { ref: probe, title: 'probe', place: { machine: 'laptop', folder, name: 'probe' } },
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      await h.finishTodo(h.add(started));
+      now.mockReturnValue(finishedAt + 1000);
+      recordWorkArchived(h.db, worker, 'todo release');
+      h.archiveInApp(worker);
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      now.mockRestore();
       h.db.close();
     }
   });

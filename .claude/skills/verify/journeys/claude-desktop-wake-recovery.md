@@ -23,6 +23,12 @@ process and old bridge ID. Expect `work.status` to report the last `on` state
 without a URL. Follow again and expect two native reads, one switch and only
 the newly appended bridge URL.
 
+Archive a worker and send it a message. Expect "is archived." and the worker
+still archived. Then invoke `neo.session.follow` once. Expect one unarchive
+request, Remote Control `on` and the bridge link from that single call. While
+the helper waits for an approval, follow an archived worker and expect a reply
+that it could not be restored, with the approval named.
+
 As the bound Neo session, try to archive a worker whose Remote Control is on.
 Expect a `remote_control_on` result, zero helper requests, and the existing link
 still on. Do the same for a released worker and expect the same result. Then

@@ -9,7 +9,7 @@ import {
   isRetryableRemoteControlFailure,
   RemoteControlWorkValueSchema,
 } from '../drivers/remote-control-state.ts';
-import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
+import { WorkSummarySchema, WorkUnarchivedSchema, type WorkRef } from '../drivers/types.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { sessionWorkerRef } from './worker-identity.ts';
@@ -19,7 +19,7 @@ type Outcome =
   | { status: 'not_found' | 'unavailable'; source: null; detail?: string; retryRef?: WorkRef };
 type Plan = { ref: WorkRef; local: Session | null; bare: boolean };
 type Read = (
-  name: 'work.find' | 'work.status' | 'work.remoteControl',
+  name: 'work.find' | 'work.status' | 'work.remoteControl' | 'neo.session.unarchive',
   input: unknown
 ) => Promise<OperationOutcome>;
 type Sleep = (ms: number) => Promise<void>;
@@ -28,6 +28,7 @@ const withheld = (detail: string, retryRef?: WorkRef) => ({
   reason: { status: 'unavailable' as const, source: null, detail, ...(retryRef && { retryRef }) },
 });
 const Refused = z.object({ ok: z.literal(false), reason: z.string(), detail: z.string() });
+const Restored = z.object({ ok: z.literal(true), value: WorkUnarchivedSchema });
 const RemoteOff = z.object({
   ok: z.literal(true),
   value: z.object({ remoteControl: z.literal(false) }),
@@ -103,11 +104,23 @@ async function turnRemoteControlOn(
   );
 }
 
+async function restoreArchived(ref: WorkRef, read: Read) {
+  const outcome = completed(await read('neo.session.unarchive', { ref }));
+  if (Restored.safeParse(outcome).success) return null;
+  const refused = Refused.safeParse(outcome).data;
+  return withheld(
+    ['This session is archived and could not be restored.', refused?.detail]
+      .filter(Boolean)
+      .join(' ')
+  );
+}
+
 async function checkedRemoteControl(
   ref: WorkRef,
   current: z.infer<typeof WorkSummarySchema>,
   read: Read,
-  follow?: boolean
+  follow?: boolean,
+  restore?: boolean
 ) {
   if (!follow)
     return {
@@ -115,6 +128,8 @@ async function checkedRemoteControl(
       remoteControlDetail: current.remoteControlDetail,
       link: null,
     };
+  const unrestored = current.archived && restore ? await restoreArchived(ref, read) : null;
+  if (unrestored) return unrestored;
   const outcome = await read('work.remoteControl', { ref });
   if (outcome.kind === 'failed')
     return withheld(
@@ -139,7 +154,7 @@ async function checkedRemoteControl(
 }
 
 export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as PipelineAPI)
-  .input(['session', 'getLocal', 'read', 'follow', 'sleep', 'checkedDesktop'])
+  .input(['session', 'getLocal', 'read', 'follow', 'sleep', 'checkedDesktop', 'restore'])
   .pipe(
     (session: string | WorkRef, getLocal: (id: string) => Session | null): Plan => {
       const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
@@ -186,7 +201,13 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     'result:target'
   )
   .pipe(
-    async ({ ref, local }: Plan, read: Read, follow?: boolean, checkedDesktop?: boolean) => {
+    async (
+      { ref, local }: Plan,
+      read: Read,
+      follow?: boolean,
+      checkedDesktop?: boolean,
+      restore?: boolean
+    ) => {
       if (local)
         return {
           value: {
@@ -214,7 +235,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
         provider: workerEngine(ref.adapter),
       };
       if (checkedDesktop && ref.adapter === 'claude-desktop') {
-        const checked = await checkedRemoteControl(ref, current, read, follow);
+        const checked = await checkedRemoteControl(ref, current, read, follow, restore);
         if ('reason' in checked) return checked;
         return {
           value: {
@@ -239,7 +260,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
         },
       };
     },
-    ['target', 'read', 'follow', 'checkedDesktop'],
+    ['target', 'read', 'follow', 'checkedDesktop', 'restore'],
     'result:target'
   )
   .endAsync('target') as (
@@ -248,5 +269,6 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
   read: Read,
   follow?: boolean,
   sleep?: Sleep,
-  checkedDesktop?: boolean
+  checkedDesktop?: boolean,
+  restore?: boolean
 ) => Promise<Outcome>;

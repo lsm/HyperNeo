@@ -905,7 +905,12 @@ export function createNeoOperations(
     )
     .pipe(
       async (input: LinkInput, caller: OperationCaller) => {
-        const found = await service.resolveSessionSource(input.session, true, caller.sessionId);
+        const found = await service.resolveSessionSource(
+          input.session,
+          true,
+          caller.sessionId,
+          caller
+        );
         return (
           found.source ?? {
             ok: false as const,

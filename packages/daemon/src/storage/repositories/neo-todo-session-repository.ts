@@ -841,6 +841,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     ref: WorkRef;
     lastUse: number;
     finishedAt: number;
+    archivedAt: number | null;
     releaseScope: string | null;
     shared: boolean;
     humanNamed: boolean;
@@ -874,7 +875,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE json_extract(ot.named, '$.session') IS NOT NULL
                 OR ot.state IN ('todo', 'doing', 'blocked')
             ), candidates AS (
-              SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned
+              SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned,
+                owned.archived_at AS archivedAt
               FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
               LEFT JOIN work_started_sessions owned
                 ON owned.adapter = json_extract(s.ref, '$.adapter')
@@ -886,7 +888,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                     WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key IN ('release_kept', 'release_pending')))
               UNION ALL
               SELECT w.todo_id, s.target, json_object('adapter', w.adapter, 'id', w.id),
-                ':' || json_array(w.adapter, w.id), 1
+                ':' || json_array(w.adapter, w.id), 1, w.archived_at
               FROM work_started_sessions w
               JOIN neo_todos t ON t.id = w.todo_id
               JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
@@ -899,7 +901,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                   WHERE f.todo_id = w.todo_id AND f.pack = 'core'
                     AND f.key = 'release_pending:' || json_array(w.adapter, w.id)))
             )
-            SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned,
+            SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned, s.archivedAt,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
               COALESCE(t.finished_at, t.updated_at) AS finishedAt,
               pending.value_json AS pending,
@@ -920,6 +922,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       humanNamed: number;
       lastUse: number;
       finishedAt: number;
+      archivedAt: number | null;
       releaseScope: string | null;
       pending: string | null;
     }[];
@@ -933,6 +936,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       owned: row.owned === 1,
       lastUse: row.lastUse,
       finishedAt: row.finishedAt,
+      archivedAt: row.archivedAt,
       pending: row.pending ? JSON.parse(row.pending) : null,
     }));
   }
