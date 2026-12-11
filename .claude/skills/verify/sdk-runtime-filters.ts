@@ -7,7 +7,7 @@ import { SDKMessageRepository } from '../../../packages/daemon/src/storage/repos
 import { SDK_MESSAGE_COLUMN_TYPES, deriveSdkMessageColumns } from '../../../packages/daemon/src/storage/sdk-message-columns.ts';
 import { readSpaceStartReceipt } from '../../../packages/space/src/drivers/space-adapter.ts';
 import { readSessionInputEvidence } from '../../../packages/daemon/src/lib/drivers/space-input-evidence.ts';
-import { readHyperneoInputs, readHyperneoLastResult, readHyperneoExchange } from '../../../packages/daemon/src/lib/drivers/hyperneo-adapter.ts';
+import { readHyperneoInputs, readHyperneoLastResult, readHyperneoExchange } from '../../../packages/daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
 
 const [, , mode, run, name = mode] = process.argv;
 if (!run || !['seed', 'measure'].includes(mode) || process.env.NODE_ENV !== 'test')

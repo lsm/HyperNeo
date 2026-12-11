@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
+  hyperneoWorkDetailRead,
   readHyperneoExchange,
   readHyperneoInputs,
   readHyperneoLastResult,
-} from '../../../../src/lib/drivers/hyperneo-adapter';
+} from '../../../../src/storage/repositories/hyperneo-work-detail-read';
+import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op';
 import { readSpaceStartReceipt } from '../../../../../space/src/drivers/space-adapter';
 import { readSessionInputEvidence } from '../../../../src/lib/drivers/space-input-evidence';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -161,5 +163,18 @@ describe('SDK runtime filter contracts', () => {
     });
     const exchange = readHyperneoExchange(db, 's', 0);
     expect(exchange.entries.map((entry) => entry.text)).toEqual(['Fix', 'Event', 'Fixed']);
+  });
+});
+
+describe('hyperneoWorkDetailRead', () => {
+  test('a caller that needs only recent inputs reads no results or exchange', () => {
+    put('prompt', 'user', { inputKind: 'human', message: { content: 'Fix it' } }, 10);
+    put('broken', 'result', {}, 11, { raw: '{broken' });
+    const changes = new ChangeRecorder();
+    const request = { id: 's', since: 0 };
+    expect(() => hyperneoWorkDetailRead.run(db, request, changes)).toThrow();
+    expect(hyperneoWorkDetailRead.run(db, { ...request, inputsOnly: true }, changes)).toEqual({
+      recentInputs: [expect.objectContaining({ text: 'Fix it' })],
+    });
   });
 });

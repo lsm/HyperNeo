@@ -47,6 +47,7 @@ const workers = new Set([
   'storage/repositories/neo-named-folder-worker.ts',
   'storage/repositories/oxap-session-models-read.ts',
   'storage/repositories/work-activity-read.ts',
+  'storage/repositories/hyperneo-work-detail-read.ts',
   'storage/repositories/activity-marks-worker.ts',
   'storage/repositories/worker-input-worker.ts',
   'storage/repositories/worker-ownership-read-worker.ts',

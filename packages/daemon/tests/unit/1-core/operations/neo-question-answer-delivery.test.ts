@@ -22,7 +22,7 @@ import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts'
 import type { NeoTodoRunnerDeps } from '../../../../src/lib/neo/todo-runner.ts';
 import { handoffPromptToMailbox } from '../../../../src/lib/mailbox/handoff.ts';
 import { workInput, recentWorkInputs } from '../../../../src/lib/drivers/work-messages.ts';
-import { readHyperneoInputs } from '../../../../src/lib/drivers/hyperneo-adapter.ts';
+import { readHyperneoInputs } from '../../../../src/storage/repositories/hyperneo-work-detail-read.ts';
 import { readWorkInputTurn } from '../../../../src/storage/work-turns.ts';
 
 async function fixture(path = ':memory:', title = 'Choose a destination') {
