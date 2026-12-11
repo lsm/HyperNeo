@@ -13,7 +13,7 @@ and deletes the side paths they used.
 
 | Case | Today | After |
 |---|---|---|
-| Claude Code pauses on a permission prompt | one chat note | one linked card, retired when the prompt goes away |
+| Claude Code pauses on a permission prompt | one chat note, or nothing if the step waits | one linked card, retired when the prompt goes away |
 | Neo sets a timer on a step whose worker is at a prompt | accepted; the step sleeps until the timer ends | refused; Neo relays the prompt as a card |
 | Claude Desktop restarts in the middle of a turn | the worker stays idle | the worker is told to carry on, once |
 | Neo's copy of a worker's status | two copies that can disagree | one copy, one writer |
@@ -48,37 +48,35 @@ Codex, Copilot and ACP report a native prompt as a `turnQuestion`. Codex and Cop
 retires the card in one transaction once the prompt is gone. Claude Desktop and Claude CLI return
 only `waitingFor` text, so none of that runs.
 
-A pure function next to `claudeTurnQuestion` (`lib/drivers/claude-turn-question.ts`) reads the
-prompt from the transcript lines the adapter has already loaded:
+Claude Code keeps one registration file per live session, and the adapters already read it to find
+the session's owner. It also holds the session's status and `statusUpdatedAt`, which moves only when
+the status changes. A pure function next to `claudeTurnQuestion`
+(`lib/drivers/claude-turn-question.ts`) turns that record into the question:
 
 ```ts
-claudeNativePrompt(lines): WorkTurnQuestion | null
-// id:   `claude-wait:${toolUseId}`
-// at:   time of that tool call
-// wait: same as at
-// text: 'Claude Code is waiting for you in the app: <tool name>.'
+claudeNativePrompt(session): WorkTurnQuestion | null   // null unless it is `waiting`
+// id:   `claude-wait:${statusUpdatedAt}`
+// at:   statusUpdatedAt
+// wait: statusUpdatedAt
+// text: 'Claude Code is waiting for you in the app: <waitingFor>.'
 // actions: [], answerInApp: true
 ```
 
-It finds the earliest tool call on the main chain, since the last turn end, that has no result.
-`describeClaudeSession` and `describeCliWork` use it only when the live status is `waiting`, so a
-tool that is just running is never reported as a prompt.
+`describeClaudeSession` and `describeCliWork` both use it.
 
+- **Why not the transcript.** A pending tool call looks the same whether it runs or asks, and a
+  transcript can fail to load. A question that came and went with that read would retire the card of
+  a prompt that is still open. The status time needs no transcript and survives a daemon restart.
 - **Why `wait` is set.** It opts in to the stored stage that Codex uses: the question is saved
   before Neo is woken, a lost wake is retried, and a prompt older than the step's start still
-  counts. Both values come from the transcript, so nothing is lost in a daemon restart.
-- **Parallel tool calls.** If an earlier call is still running while a later one asks, the card
-  carries the earlier id. When that call ends the id changes, the card is retired and the prompt is
-  raised once more. This costs one extra card and never hides a prompt.
-- **No tool call found.** The question takes its id and time from the last assistant message, and
-  its text from `waitingFor`. Every readable Claude prompt therefore becomes a question, as in the
-  other adapters.
-- **Transcript not readable.** The status has no question. A working step becomes `blocked` by
-  `worker`, which puts it on Neo's turn list with repeats. The read does not count as seen, so the
-  next round reads again.
-
-With that, the separate chat note for a prompt without a question is deleted: `claimNeedsYou`,
-`neoTodoNeedsYouNote` and `needs_you_since`.
+  counts.
+- **Several prompts in a row.** A new status time means a new card. If the status never leaves
+  `waiting` between two prompts, the same card covers both.
+- **A failed read is not an answer.** When `claude agents` says `waiting` but the registration is
+  missing or says otherwise, the session is changing, and `work.status` answers `busy`, as Codex
+  does. When the live sessions cannot be read at all, Desktop status says `done` today, which would
+  retire the card. It will return the failure, as the CLI status does. Neither retires anything or
+  counts as seen, so the next round reads again.
 
 ### A prompt during a wait
 
@@ -94,6 +92,20 @@ retires, and `noteTurnQuestion`, which stages and tells Neo.
   retires, the wait goes on to its own end.
 - A saved wake that was not delivered is retried from the sweep too, as it is from follow.
 - So waits that exist when this ships need no data repair: the first sweep finds their prompts.
+
+**Steps that share a worker.** `planNeoTurnReportSweep` reads each worker once and keeps only its
+first step, which may be finished or held. It will still read once, but return every step of that
+worker. The turn report goes to the first, as today; the prompt goes to each step that waits on a
+time or a condition. A step that joins a worker makes its status unread again.
+
+### A prompt without a question
+
+An adapter can report `needs_you` without a question that has `wait`, for example Codex before its
+wait boundary is known. A working step becomes `blocked` by `worker`, which puts it on Neo's turn
+list with repeats. The existing note, `claimNeedsYou`, stays as the one notice for this case, and the
+sweep uses it for waiting steps too. It is sent once per stop, leaves the wait as it is, and is
+cleared when the worker moves on. When a question with `wait` appears later, the card path takes
+over.
 
 ## 2. No timer on top of a prompt
 
@@ -227,38 +239,35 @@ number told.
 
 ## What is deleted
 
-- the chat note for a prompt without a question, and `needs_you_since`
 - `live` and `liveSince` in the nudge fact, and `noteWorkerStatus`
 - the one-time event for an unowned pull request, its query and its table
 
 ## Change plan
 
 Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported stop and go first.
-2 and 5 follow 1; 6 to 8, 9 to 11, and 12 to 13 are three independent chains.
+2 follows 1; 5 to 7, 8 to 10, and 11 to 12 are three independent chains.
 
-1. **Wire: Claude prompts as questions.** `claudeNativePrompt`, used by both Claude adapters.
-   Estimate: 3 files, 90 lines, 190 test lines.
-2. **Wire: a prompt during a wait.** The report sweep uses the same two functions.
-   Estimate: 2 files, 50 lines, 120 test lines.
+1. **Wire: Claude prompts as questions.** `claudeNativePrompt` and the status time, used by both
+   Claude adapters. Estimate: 4 files, 90 lines, 180 test lines.
+2. **Wire: a prompt during a wait.** The report sweep covers every waiting step of a worker,
+   with a card or the one notice. Estimate: 3 files, 90 lines, 190 test lines.
 3. **Wire: the wait gate.** The status fact, the refusal and the tool text.
    Estimate: 4 files, 50 lines, 100 test lines.
 4. **Wire: turns cut by a Desktop restart.** `claudeTurnCut`, the process start time and the
    message. Estimate: 3 files, 80 lines, 180 test lines.
-5. **Delete: the old prompt note.** Also drops the `needs_you_since` column.
-   Estimate: 5 files, 70 lines, 40 test lines.
-6. **Build: `recordWorkerStatus`.** The `live_since` column and the writer.
+5. **Build: `recordWorkerStatus`.** The `live_since` column and the writer.
    Estimate: 4 files, 70 lines, 120 test lines.
-7. **Wire: one status.** Settle, follow and the report sweep write through it; owner and queue
+6. **Wire: one status.** Settle, follow and the report sweep write through it; owner and queue
    facts read it. Estimate: 3 files, 90 lines, 180 test lines.
-8. **Delete: the nudge copy.** Estimate: 4 files, 60 lines, 60 test lines.
-9. **Build: `planCodingPrCaretaker`.** The function and its facts read.
+7. **Delete: the nudge copy.** Estimate: 4 files, 60 lines, 60 test lines.
+8. **Build: `planCodingPrCaretaker`.** The function and its facts read.
    Estimate: 3 files, 90 lines, 170 test lines.
-10. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
-    Estimate: 4 files, 100 lines, 200 test lines.
-11. **Delete: the unowned path.** Estimate: 6 files, 110 lines, 80 test lines.
-12. **Build: `planCodingUnclaimedIssues`.** The rules, the issue read and its storage.
+9. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
+   Estimate: 4 files, 100 lines, 200 test lines.
+10. **Delete: the unowned path.** Estimate: 6 files, 110 lines, 80 test lines.
+11. **Build: `planCodingUnclaimedIssues`.** The rules, the issue read and its storage.
     Estimate: 4 files, 170 lines, 240 test lines.
-13. **Wire: the daily list.** The pipeline, its kind and the worker rule.
+12. **Wire: the daily list.** The pipeline, its kind and the worker rule.
     Estimate: 4 files, 70 lines, 120 test lines.
 
 ## Acceptance
@@ -268,11 +277,15 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | a Claude worker asks for permission | Neo relays one card that opens the app; the step waits on it |
 | the human allows it in the app | the card retires and the step is `doing`, with no message to the worker |
 | a tool is running and nothing asks | no question |
-| two calls wait and the first is allowed | the first card retires and a second one opens |
+| a second prompt follows the first | a card is open as long as something is asked |
+| the transcript cannot be read while a prompt is open | the card stays |
+| the registration cannot be read while a prompt is open | the card stays; the next round reads again |
 | the daemon restarts while a prompt is open | the same card stays; no second one |
 | Neo sets a timer, condition or probe while the worker is at a prompt | refused with `worker_at_prompt` |
 | Neo ends a wait while the worker is at a prompt | accepted |
 | a step already waits and its worker is at a prompt | Neo relays one card; the wait is unchanged |
+| two waiting steps share that worker, and a finished or held step comes first | both waiting steps are told; the other is not |
+| a waiting step's worker is at a prompt the adapter cannot name | one notice; the wait is unchanged |
 | the prompt goes away during that wait | the card retires and the wait goes on |
 | a step the human holds has a worker at a prompt | nothing is sent |
 | Claude Desktop restarts while a prompt is open | the card retires and the worker is told to go on, once |
