@@ -214,24 +214,27 @@ For one without a caretaker, only someone taking it clears that time; a new head
 so a pull request that keeps changing still reaches the human. For one with an open worker, the end
 of that review or draft wait clears it.
 
-`adrift_since` names one episode, and is the `since` of every reminder in it. The round that tells
-Neo already writes `since`, `times` and `told_at` to `neo_turn_told`, in the same commit as the
-message. One pure function, `planCodingReminder`, decides from that row:
+`adrift_since` names one episode, and is part of the event's subject:
+`<repo>#<number>@<adrift_since>`. So a reminder from an earlier episode never counts.
+When Neo got a reminder is already stored. `neoNoteBatches` gives the round message that carried each
+reminder of a subject, and `getUserDeliveryReceipt` gives that message's status and, once it is
+`consumed`, the time Neo took it. One pure function, `planCodingReminder`, decides from those:
 
-| Reminders Neo got in this episode | What is due |
+| Reminders in this episode | What is due |
 |---|---|
-| none, or the row has another `since` | the first reminder, now |
-| 1 | the second, 2 hours after `told_at` |
-| 2 | the third, 4 hours after `told_at` |
-| 3 | the human's card, 18 hours after `told_at` |
+| none | the first reminder, now |
+| one that Neo has not got yet | nothing |
+| Neo got 1 | the second, 2 hours after Neo got it |
+| Neo got 2 | the third, 4 hours after Neo got the second |
+| Neo got 3 | the human's card, 18 hours after Neo got the third |
 
-- **Every wait starts when Neo really got the last reminder.** One that is still queued moves
-  nothing, and a row from an earlier episode does not count. So the card comes at least 24 hours
-  after the first reminder of this episode, and no other time has to be stored.
+- **Only delivery counts.** A round is written while Neo is busy and delivered when the turn ends, so
+  neither a queued reminder nor the round itself moves the clock. There is never a second reminder
+  while one waits. The card comes at least 24 hours after Neo got the first reminder of this episode.
+- **A reminder that failed to arrive does not count.** It is raised again as a new one.
 - Neo is told with one kind, `coding.pr_adrift`: give it to a worker, add it to the step of the
   worker that has it, or close it. The event's existing `identityText` is the reminder's number, so
-  a sweep that repeats it before Neo got it adds nothing. The round counts only kinds with a
-  `ladder` today; a flag on the kind makes it count this one too.
+  a sweep that repeats it before the round adds nothing.
 - While the card is open nothing more is sent; the card is the reminder.
 - The card comes from the daemon, not from Neo, through the existing `openDaemonCard` and the pack's
   `systemCards`. It belongs to Neo's session, as the card for an unanswered message does, so it needs
@@ -265,13 +268,15 @@ this repository has about 290 open. The rule is narrow. An issue is listed when 
 
 A pure function, `planCodingUnclaimedIssues`, applies the four rules. A new pipeline,
 `coding.unclaimed-issues`, reads each watched repository every 4 hours, decides, and uses the same
-`planCodingReminder` with fewer reminders. An issue's episode starts when it is first listed:
+`planCodingReminder` with fewer reminders. An issue's episode starts when it is
+first listed, and its event's subject names the episode in the same way:
 
-| Reminders Neo got in this episode | What is due |
+| Reminders in this episode | What is due |
 |---|---|
-| none, or the row has another `since` | the first reminder: add a todo, close it or label it `later` |
-| 1 | the second, 8 hours after `told_at` |
-| 2 | it goes on a card for the human, 16 hours after `told_at` |
+| none | the first reminder: add a todo, close it or label it `later` |
+| one that Neo has not got yet | nothing |
+| Neo got 1 | the second, 8 hours after Neo got it |
+| Neo got 2 | it goes on a card for the human, 16 hours after Neo got the second |
 
 - Each issue is its own event, `coding.issue_unclaimed`, never one long list, which would be cut at
   the message limit. Neo's round already shows only what fits in 4 KB, says how many more wait, and
@@ -310,8 +315,9 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 6. **Wire: one status.** Settle, follow and the report sweep write through it; owner and queue
    facts read it. Estimate: 3 files, 90 lines, 180 test lines.
 7. **Delete: the nudge copy.** Estimate: 4 files, 60 lines, 60 test lines.
-8. **Build: the pull request reminder.** `planCodingPrCaretaker`, `planCodingReminder`, the
-   `adrift_since` column and the flag on the kind. Estimate: 7 files, 160 lines, 280 test lines.
+8. **Build: the pull request reminder.** `planCodingPrCaretaker`, `planCodingReminder` with its read
+   of delivered reminders, and the `adrift_since` column.
+   Estimate: 6 files, 160 lines, 300 test lines.
 9. **Wire: the sweep.** One caretaker per row and `coding.pr_adrift`; the old event stops.
    Estimate: 4 files, 100 lines, 200 test lines.
 10. **Wire: the pull request card.** Opening, answer and retirement, in the human's language.
@@ -364,7 +370,7 @@ Each step is one PR from `dev` and works alone. Steps 1 to 4 fix the reported st
 | fifty issues become due at one read | Neo gets them over several rounds, and none is dropped |
 | the fiftieth issue reaches Neo a day after the first | its second reminder and its card count from then |
 | a pull request is adrift again after it was taken or after an answer | the old reminders do not count; Neo gets a new first one, and the card comes a day after it |
-| Neo is busy all day and no round runs | no card yet; the day starts with the first reminder Neo gets |
+| Neo is in one turn from before the first reminder until after the whole schedule | one reminder waits; no second one and no card; the clock starts when Neo gets it |
 | twelve issues reach 24 hours in one repository | one card with ten; the other two are on the next |
 | an epic has a todo and five open sub-issues do not | none is listed |
 | the feature starts in a repository with hundreds of open issues | none of them is listed |
