@@ -100,6 +100,7 @@ import { usageLimitReset, type DriverLimitRecorder, type DriverLimitText } from 
 import {
   readClaudeSessionOwner,
   requireClaudePeerOwner,
+  type ClaudeSessionIdentity,
   type ClaudeSessionOwner,
 } from './claude-session-owner.ts';
 
@@ -163,6 +164,7 @@ export interface ClaudeDesktopAdapterDeps {
   machine: string;
   liveSessions: () => Promise<readonly ClaudeLiveSession[]>;
   liveSessionsListed?: () => Promise<readonly ClaudeLiveSession[]>;
+  runningLink?: (session: ClaudeSessionIdentity) => Promise<string | undefined>;
   startSession?: (
     cliSessionId: string
   ) => Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }>;

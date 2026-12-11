@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type {
+  ClaudeDesktopAdapterDeps,
+  ClaudeLiveSession,
+} from '../../../../src/lib/drivers/claude-desktop-adapter';
+import { runClaudeRemoteControlEnsure } from '../../../../src/lib/drivers/claude-remote-control';
+import {
+  claudeRunningLink,
+  readClaudeRunningLink,
+} from '../../../../src/lib/drivers/claude-running-link';
+import { spawnProcess } from '../../../../src/lib/runtime-spawn';
+
+const START = 'Thu Dec  3 15:18:31 2026';
+const session = { sessionId: 'cli-t1', pid: 123 };
+const registration = {
+  ...session,
+  procStart: START,
+  entrypoint: 'claude-desktop',
+  version: '2.1.302',
+  bridgeSessionId: 'session_01Running',
+};
+const link = 'https://claude.ai/code/session_01Running';
+
+describe('claudeRunningLink', () => {
+  test('answers with the link the running Desktop process recorded', () => {
+    expect(claudeRunningLink(session, registration, `${START}\n`)).toBe(link);
+  });
+
+  test.each([
+    ['the process is gone', registration, ''],
+    ['the process id was reused', registration, 'Thu Dec  3 15:18:32 2026'],
+    ['Remote Control is off', { ...registration, bridgeSessionId: undefined }, START],
+    ['the link id is malformed', { ...registration, bridgeSessionId: 'cse_1/../x' }, START],
+    ['the record is missing', null, START],
+    ['the record names another session', { ...registration, sessionId: 'cli-other' }, START],
+    ['a terminal owns the process', { ...registration, entrypoint: 'cli' }, START],
+  ])('has no link when %s', (_, record, startedAt) => {
+    expect(claudeRunningLink(session, record, startedAt)).toBeUndefined();
+  });
+});
+
+describe('runClaudeRemoteControlEnsure with a running process', () => {
+  const target = { sessionId: 'local_t1', title: 'Fix the parser' };
+  let dir: string;
+  let child: ChildProcess;
+  let live: ClaudeLiveSession[];
+  let helperAsked: boolean;
+
+  const register = (fields: Record<string, unknown> = {}) => {
+    const procStart = execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(child.pid)], {
+      encoding: 'utf8',
+      env: { LC_ALL: 'C', TZ: 'UTC' },
+    }).trim();
+    writeFileSync(
+      join(dir, 'registrations', `${child.pid}.json`),
+      JSON.stringify({ ...registration, pid: child.pid, procStart, ...fields })
+    );
+  };
+  const record = (fields: Record<string, unknown> = {}) =>
+    writeFileSync(
+      join(dir, 'desktop/acct/scope/local_t1.json'),
+      JSON.stringify({
+        ...target,
+        cliSessionId: session.sessionId,
+        remoteControlUserEnabled: true,
+        bridgeSessionIds: ['session_01Old'],
+        ...fields,
+      })
+    );
+  const follow = () => {
+    const deps = {
+      sessionsDir: join(dir, 'desktop'),
+      projectsDir: join(dir, 'projects'),
+      homeDir: dir,
+      helperDir: join(dir, 'helper'),
+      liveSessions: async () => live,
+      runningLink: (running) =>
+        readClaudeRunningLink(running, join(dir, 'registrations'), spawnProcess),
+      newId: () => 'new-helper',
+      now: () => 0,
+      sleep: async () => {},
+      spawn: () => {
+        helperAsked = true;
+        throw new Error('The full check needs a helper');
+      },
+    } as Partial<ClaudeDesktopAdapterDeps> as ClaudeDesktopAdapterDeps;
+    return runClaudeRemoteControlEnsure(target, deps, new Map());
+  };
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'claude-running-link-'));
+    mkdirSync(join(dir, 'desktop/acct/scope'), { recursive: true });
+    mkdirSync(join(dir, 'registrations'));
+    child = spawn('sleep', ['60'], { stdio: 'ignore' });
+    live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'desktop', status: 'idle' }];
+    helperAsked = false;
+    record();
+  });
+
+  afterEach(() => {
+    child.kill('SIGKILL');
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('returns its link without asking the Desktop helper', async () => {
+    register();
+    expect(await follow()).toEqual({ state: 'on', url: link, delivered: false });
+    expect(helperAsked).toBe(false);
+  });
+
+  test('runs the full check once the process has exited, even if it is still listed', async () => {
+    register();
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+    expect(await follow()).toMatchObject({ ok: false });
+    expect(helperAsked).toBe(true);
+  });
+
+  test('runs the full check when the running process records no link', async () => {
+    register({ bridgeSessionId: undefined });
+    expect(await follow()).toMatchObject({ ok: false });
+    expect(helperAsked).toBe(true);
+  });
+
+  test('runs the full check when the running process has no record', async () => {
+    expect(await follow()).toMatchObject({ ok: false });
+    expect(helperAsked).toBe(true);
+  });
+
+  test('never answers from the record when a second process runs the same session', async () => {
+    register();
+    live.push({ ...live[0], pid: 1, owner: 'cli' });
+    expect(await follow()).toMatchObject({ ok: false });
+  });
+
+  test('stays off when the person turned Remote Control off', async () => {
+    register();
+    record({ remoteControlUserEnabled: false });
+    expect(await follow()).toEqual({ state: 'off', delivered: false });
+    expect(helperAsked).toBe(false);
+  });
+});
