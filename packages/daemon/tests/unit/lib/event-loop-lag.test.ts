@@ -122,6 +122,7 @@ describe('Event-loop lag resource breakdown', () => {
               majorFaults: 0,
               blockWrites: 0,
               voluntarySwitches: 0,
+              involuntarySwitches: 0,
             }
           : undefined,
     });
@@ -176,6 +177,7 @@ describe('Event-loop lag resource breakdown', () => {
         majorFaults: 0,
         blockWrites: 3,
         voluntarySwitches: 4,
+        involuntarySwitches: 40,
       }),
     });
     const observer = new SQLiteQueryObserver(
@@ -212,6 +214,7 @@ describe('Event-loop lag resource breakdown', () => {
             majorPageFaults: 0,
             blockWrites: 0,
             voluntaryContextSwitches: 0,
+            involuntaryContextSwitches: 0,
           },
         });
     } finally {
@@ -230,6 +233,7 @@ describe('Event-loop lag resource breakdown', () => {
         majorFaults: 0,
         blockWrites: 0,
         voluntarySwitches: 0,
+        involuntarySwitches: 0,
       },
       {
         cpuMs: 4,
@@ -237,6 +241,7 @@ describe('Event-loop lag resource breakdown', () => {
         majorFaults: 1,
         blockWrites: 0,
         voluntarySwitches: 1,
+        involuntarySwitches: 10,
       },
       {
         cpuMs: 44,
@@ -244,6 +249,7 @@ describe('Event-loop lag resource breakdown', () => {
         majorFaults: 901,
         blockWrites: 3,
         voluntarySwitches: 3,
+        involuntarySwitches: 30,
       },
     ];
     const stop = startEventLoopLagLog(() => {}, {
@@ -257,7 +263,9 @@ describe('Event-loop lag resource breakdown', () => {
           majorFaults: 901,
           blockWrites: 3,
           voluntarySwitches: 3,
+          involuntarySwitches: 30,
         },
+      sampleMachineLoad: () => ({ runnable: 41.5, cpus: 18 }),
       onDiagnostic: (report) => diagnostics.push(report),
     });
     await settle();
@@ -272,7 +280,9 @@ describe('Event-loop lag resource breakdown', () => {
         majorPageFaults: 900,
         blockWrites: 3,
         voluntaryContextSwitches: 2,
+        involuntaryContextSwitches: 20,
       },
+      machineLoad: { runnable: 41.5, cpus: 18 },
     });
   });
 });
