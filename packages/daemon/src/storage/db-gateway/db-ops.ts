@@ -117,6 +117,10 @@ import {
   codingMarkAdrift,
   codingReminderStates,
 } from '../../lib/neo/packs/coding/pr-reminder-worker.ts';
+import {
+  codingIssueWatchReads,
+  codingIssueWatchWrites,
+} from '../../lib/neo/packs/coding/unclaimed-issues-db.ts';
 import { neoTodoReads, neoTodoWrites } from '../repositories/neo-ask-todo-repository.ts';
 import {
   neoAnswerDeliveryReads,
@@ -395,6 +399,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingTodoPrReads,
     codingReminderStates,
     codingMarkAdrift,
+    codingIssueWatchReads,
+    codingIssueWatchWrites,
     neoMatterInputReads,
     neoMatterProposalReads,
     neoMatterProposalWrites,

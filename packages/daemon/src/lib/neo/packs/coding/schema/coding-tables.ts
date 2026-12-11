@@ -171,6 +171,12 @@ export function createCodingPackTables(db: Database, activatedAt = Date.now()): 
     reserved_at INTEGER NOT NULL,
     PRIMARY KEY (repo, feature_key)
   );
+  CREATE TABLE IF NOT EXISTS pack_coding_issue_watch (
+    repo TEXT PRIMARY KEY,
+    started_at INTEGER NOT NULL,
+    read_at INTEGER,
+    episodes_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(episodes_json))
+  );
   DROP TABLE IF EXISTS pack_coding_pr_unowned;
   CREATE TABLE IF NOT EXISTS pack_coding_pr_unowned_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
