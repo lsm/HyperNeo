@@ -1,6 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { SpawnFn } from '../runtime-spawn/index.ts';
 import type { Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
 
@@ -46,6 +47,44 @@ export async function readClaudeSessionOwner(
     return { owner, ...(spare ? { spare } : {}) };
   } catch {
     return { owner: 'unknown' };
+  }
+}
+
+const oneSpaced = (text: string) => text.trim().replace(/\s+/g, ' ');
+
+export async function readDesktopSpares(spawn: SpawnFn, sessionsDir: string): Promise<unknown[]> {
+  const files = (await readdir(sessionsDir).catch(() => [])).filter((name) =>
+    /^\d+\.json$/.test(name)
+  );
+  const registrations = await Promise.all(
+    files.map(async (name): Promise<unknown> => {
+      try {
+        return JSON.parse(await readFile(join(sessionsDir, name), 'utf8'));
+      } catch {
+        return null;
+      }
+    })
+  );
+  const spares = registrations.flatMap((registration) => {
+    const { data } = RegistrationSchema.safeParse(registration);
+    return data?.spare && data.entrypoint === 'claude-desktop'
+      ? [{ registration, pid: data.pid, process: oneSpaced(`${data.pid} ${data.procStart}`) }]
+      : [];
+  });
+  if (!spares.length) return [];
+  try {
+    const pids = spares.map(({ pid }) => pid).join(',');
+    const ps = spawn(['/bin/ps', '-o', 'pid=,lstart=', '-p', pids], {
+      stdout: 'pipe',
+      stderr: 'ignore',
+      env: { TZ: 'UTC', LC_ALL: 'C' },
+    });
+    const running = (await new Response(ps.stdout).text()).split('\n').map(oneSpaced);
+    return spares
+      .filter(({ process }) => running.includes(process))
+      .map(({ registration }) => registration);
+  } catch {
+    return [];
   }
 }
 

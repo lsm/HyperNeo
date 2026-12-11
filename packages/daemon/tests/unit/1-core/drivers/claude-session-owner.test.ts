@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import {
   requireClaudeCliOwner,
   requireClaudePeerOwner,
 } from '../../../../src/lib/drivers/claude-session-owner';
-import type { SpawnFn } from '../../../../src/lib/runtime-spawn';
+import { spawnProcess, type SpawnFn } from '../../../../src/lib/runtime-spawn';
 
 const live = { sessionId: 'session-a', pid: 123 };
 const registration = {
@@ -194,4 +195,91 @@ describe('Claude session ownership discovery', () => {
       expect(await readLiveClaudeSessions(spawn, dir)).toEqual([{ ...session, ...seen }]);
     }
   );
+
+  describe('Desktop sessions opened but not started', () => {
+    const self = process.pid;
+    const startOf = (pid: number) =>
+      spawnSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], {
+        encoding: 'utf8',
+        env: { ...process.env, TZ: 'UTC', LC_ALL: 'C' },
+      }).stdout.trim();
+    const register = (pid: number, changes: object = {}) =>
+      writeFileSync(
+        join(dir, `${pid}.json`),
+        JSON.stringify({
+          pid,
+          sessionId: 'opened',
+          procStart: startOf(self),
+          entrypoint: 'claude-desktop',
+          version: '2.1.341',
+          status: 'idle',
+          spare: true,
+          ...changes,
+        })
+      );
+    const opened = { sessionId: 'opened', status: 'idle', owner: 'desktop', spare: true } as const;
+    const listing = (sessions: object[], commands: string[] = []): SpawnFn => {
+      return (args, options) => {
+        commands.push(args[0]);
+        if (args[0] !== 'claude') return spawnProcess(args, options);
+        return {
+          stdout: new Response(JSON.stringify(sessions)).body,
+          stderr: null,
+          exited: Promise.resolve(0),
+          exitCode: 0,
+          kill: () => {},
+        };
+      };
+    };
+
+    test('count as open when claude agents leaves them out', async () => {
+      register(self);
+      expect(await readLiveClaudeSessions(listing([]), dir)).toEqual([{ ...opened, pid: self }]);
+    });
+
+    test('come before a running turn of the same session, so its status wins', async () => {
+      register(self);
+      const turn = { pid: 123, sessionId: 'opened', status: 'busy' };
+      writeFileSync(join(dir, '123.json'), JSON.stringify({ ...registration, ...turn }));
+      expect(await readLiveClaudeSessions(listing([turn]), dir)).toEqual([
+        { ...opened, pid: self },
+        { ...turn, owner: 'cli' },
+      ]);
+    });
+
+    test('appear once when an older client still lists them', async () => {
+      register(self);
+      const listed = { pid: self, sessionId: 'opened', status: 'idle' };
+      expect(await readLiveClaudeSessions(listing([listed]), dir)).toEqual([
+        { ...opened, pid: self },
+      ]);
+    });
+
+    test('do not count once their process ended', async () => {
+      register(spawnSync('/usr/bin/true').pid);
+      expect(await readLiveClaudeSessions(listing([]), dir)).toEqual([]);
+    });
+
+    test('do not count when another program now has their process id', async () => {
+      register(self, { procStart: 'Thu Oct 15 15:18:31 2026' });
+      expect(await readLiveClaudeSessions(listing([]), dir)).toEqual([]);
+    });
+
+    test.each([
+      ['a started Desktop session', { spare: undefined }],
+      ['a CLI spare', { entrypoint: 'sdk-cli' }],
+    ])('leave %s to claude agents', async (_name, changes) => {
+      register(self, changes);
+      expect(await readLiveClaudeSessions(listing([]), dir)).toEqual([]);
+    });
+
+    test('are checked together by one process', async () => {
+      const commands: string[] = [];
+      register(self);
+      register(process.ppid, { sessionId: 'second', procStart: startOf(process.ppid) });
+      const sessions = await readLiveClaudeSessions(listing([], commands), dir);
+      expect(sessions.map((session) => session.sessionId).sort()).toEqual(['opened', 'second']);
+      expect(commands.sort()).toEqual(['/bin/ps', 'claude']);
+    });
+  });
 });

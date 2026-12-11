@@ -95,6 +95,7 @@ import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
 import { usageLimitReset, type DriverLimitRecorder, type DriverLimitText } from './driver-limit.ts';
 import {
   readClaudeSessionOwner,
+  readDesktopSpares,
   requireClaudePeerOwner,
   type ClaudeSessionOwner,
 } from './claude-session-owner.ts';
@@ -284,16 +285,24 @@ export async function readLiveClaudeSessions(
         proc.kill('SIGKILL');
       } catch {}
     }, LIVE_TIMEOUT_MS);
-    const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    const [output, code, spares] = await Promise.all([
+      new Response(proc.stdout).text(),
+      proc.exited,
+      readDesktopSpares(spawn, registrationsDir),
+    ]);
     if (code !== 0) throw new Error(`claude agents --json exited with ${code}.`);
     const listed = z.array(z.unknown()).safeParse(JSON.parse(output));
     if (!listed.success) throw new Error('claude agents --json answered in an unknown shape.');
-    const sessions = listed.data.flatMap((entry) => {
-      const live = LiveSessionSchema.safeParse(entry);
-      return live.success ? [live.data] : [];
-    });
+    const parse = (entries: unknown[]) =>
+      entries.flatMap((entry) => {
+        const live = LiveSessionSchema.safeParse(entry);
+        return live.success ? [live.data] : [];
+      });
+    const sessions = parse(listed.data);
+    const pids = new Set(sessions.map((session) => session.pid));
+    const unlisted = parse(spares).filter((session) => !pids.has(session.pid));
     return Promise.all(
-      sessions.map(async (live) => ({
+      [...unlisted, ...sessions].map(async (live) => ({
         ...live,
         ...(await readClaudeSessionOwner(live, registrationsDir)),
       }))
