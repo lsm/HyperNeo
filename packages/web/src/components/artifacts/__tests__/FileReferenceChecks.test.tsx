@@ -311,3 +311,53 @@ it('keeps picture order and checks access again before showing a cached neighbor
   expect(screen.getByText('1 / 2')).toBeTruthy();
   expect(screen.getByRole('dialog').querySelector('img')).toBeNull();
 });
+
+it('keeps an earlier retry out of the gallery and closes the gallery across reconnect', async () => {
+  connectionState.value = 'connected';
+  const retry = Promise.withResolvers<{
+    accepted: true;
+    kind: 'text';
+    version: string;
+    byteLength: number;
+  }>();
+  let missing = true;
+  const request = async (_method: string, { input }: { input: { reference: string } }) => {
+    if (input.reference.endsWith('.txt')) {
+      if (missing) return { accepted: false, reason: 'missing' };
+      return retry.promise;
+    }
+    return {
+      accepted: true,
+      kind: 'image',
+      mediaType: 'image/png',
+      version: 'v',
+      byteLength: 1,
+      nextOffset: 1,
+      complete: true,
+      data: 'YQ==',
+    };
+  };
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  render(
+    <FileReferenceCards
+      text="/reports/a.png /reports/b.png /reports/result.txt"
+      source={{ kind: 'todo', id: 't' }}
+    />
+  );
+  await screen.findByAltText('a.png');
+  await screen.findByAltText('b.png');
+  missing = false;
+  fireEvent.click(await screen.findByText(/This file isn't there/));
+  fireEvent.click(screen.getByAltText('b.png'));
+  await screen.findByRole('dialog');
+  retry.resolve({ accepted: true, kind: 'text', version: 'v', byteLength: 1 });
+  await screen.findByRole('button', { name: 'Open current file: result.txt' });
+  expect(artifactPreviewStack.value).toHaveLength(0);
+  connectionState.value = 'disconnected';
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  connectionState.value = 'connected';
+  await screen.findByAltText('a.png');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
