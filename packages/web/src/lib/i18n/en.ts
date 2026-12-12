@@ -360,6 +360,8 @@ export const en = {
   'live.retryFailed': 'Could not retry this message. Please try again.',
   'chat.you': 'You',
   'chat.openFile': 'Open file: {name}',
+  'chat.previousPhoto': 'Previous photo',
+  'chat.nextPhoto': 'Next photo',
   'chat.openNamed': 'Open {name}',
   'chat.photo': 'Photo',
   'chat.loadingPhoto': 'Loading photo',

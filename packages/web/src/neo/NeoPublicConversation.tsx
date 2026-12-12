@@ -1,4 +1,4 @@
-import { PhotoThumbnail } from '../components/PhotoLightbox.tsx';
+import { type GalleryPhoto, PhotoThumbnail } from '../components/PhotoLightbox.tsx';
 import { neoSentWords, neoSplitSentMessage, type NeoSentFile } from './neo-attachments.ts';
 import { NeoFileChip, NeoSentFiles } from './NeoAttachments.tsx';
 import { previewLinkedReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
@@ -92,6 +92,12 @@ function SentMedia({
   files: NeoSentFile[];
   conversationId: string;
 }) {
+  const gallery = photos.map((photo, index) => ({
+    label: t('chat.attachedPhoto', { n: String(index + 1) }),
+    ...(photo.kind === 'inline'
+      ? { src: photo.src }
+      : { load: () => loadPublicPhoto(conversationId, photo.ref.imageId) }),
+  }));
   if (!photos.length && !files.length) return null;
   return (
     <div
@@ -108,12 +114,16 @@ function SentMedia({
             <RefPhoto
               conversationId={conversationId}
               photo={photo.ref}
-              label={t('chat.attachedPhoto', { n: String(index + 1) })}
+              photos={gallery}
+              startIndex={index}
+              label={gallery[index].label}
             />
           ) : (
             <PhotoThumbnail
               src={photo.src}
-              label={t('chat.attachedPhoto', { n: String(index + 1) })}
+              photos={gallery}
+              startIndex={index}
+              label={gallery[index].label}
             />
           )}
         </div>
@@ -155,11 +165,28 @@ function keepPhoto(key: string, src: string) {
   }
 }
 
+async function loadPublicPhoto(conversationId: string, imageId: string) {
+  const key = `${conversationId}/${imageId}`;
+  const cached = cachedPhoto(key);
+  if (cached) return cached;
+  const read = await readNeoConversationImage({ conversationId, imageId }, () =>
+    connectionManager.getHub()
+  );
+  if (read.state !== 'ready') throw new Error('unavailable');
+  const src = `data:${read.image.media_type};base64,${read.image.data}`;
+  keepPhoto(key, src);
+  return src;
+}
+
 function RefPhoto({
   conversationId,
   photo,
   label,
+  photos,
+  startIndex,
 }: {
+  photos: GalleryPhoto[];
+  startIndex: number;
   conversationId: string;
   photo: NeoConversationImageRef;
   label: string;
@@ -173,13 +200,11 @@ function RefPhoto({
   const [openWhenReady, setOpenWhenReady] = useState(false);
   const load = async () => {
     setView({ state: 'loading' });
-    const read = await readNeoConversationImage({ conversationId, imageId: photo.imageId }, () =>
-      connectionManager.getHub()
-    );
-    if (read.state !== 'ready') return setView({ state: 'failed' });
-    const src = `data:${read.image.media_type};base64,${read.image.data}`;
-    keepPhoto(key, src);
-    setView({ state: 'ready', src });
+    try {
+      setView({ state: 'ready', src: await loadPublicPhoto(conversationId, photo.imageId) });
+    } catch {
+      setView({ state: 'failed' });
+    }
   };
   useEffect(() => {
     const element = frame.current;
@@ -195,7 +220,14 @@ function RefPhoto({
   const box = photoBox(photo);
   if (view.state === 'ready')
     return (
-      <PhotoThumbnail src={view.src} label={label} style={box} initiallyOpen={openWhenReady} />
+      <PhotoThumbnail
+        photos={photos}
+        startIndex={startIndex}
+        src={view.src}
+        label={label}
+        style={box}
+        initiallyOpen={openWhenReady}
+      />
     );
   const loading = view.state === 'loading';
   return (

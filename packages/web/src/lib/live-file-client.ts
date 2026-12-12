@@ -188,6 +188,36 @@ export function watchLiveFile(hub: MessageHub, target: Reference, checkOnMount =
   };
 }
 
+function isCheckedPicture(check: LiveFileCheck | 'pending' | undefined) {
+  return typeof check === 'object' && 'ready' in check && check.kind === 'image';
+}
+
+export function checkedPictures<T>(
+  items: readonly T[],
+  check: (item: T) => LiveFileCheck | 'pending' | undefined
+) {
+  return items.filter((item) => isCheckedPicture(check(item)));
+}
+
+export function watchedFileCheck(hub: MessageHub, target: Reference) {
+  return checks.get(hub)?.get(checkKey(target))?.state.peek();
+}
+
+export async function loadGalleryPicture(hub: MessageHub, target: Reference, signal: AbortSignal) {
+  const watch = watchLiveFile(hub, target);
+  try {
+    const check = await watch.refresh();
+    signal.throwIfAborted();
+    if (typeof check === 'object' && 'reason' in check) throw new Error(check.reason);
+    if (typeof check !== 'object' || !('ready' in check) || check.kind !== 'image')
+      throw new Error('unavailable');
+    const cached = checks.get(hub)?.get(checkKey(target))?.bytes();
+    return (await (cached ?? readFileBytes(hub, target, signal, check))).blob;
+  } finally {
+    watch.release();
+  }
+}
+
 const openedChecks = new WeakMap<Reference, LiveFileCheck>();
 
 export async function refreshFileCheck(hub: MessageHub, target: Reference) {

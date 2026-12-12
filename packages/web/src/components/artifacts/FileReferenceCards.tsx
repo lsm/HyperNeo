@@ -11,7 +11,13 @@ import {
   openArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import { t } from '../../lib/i18n/index.ts';
-import { watchLiveFile } from '../../lib/live-file-client.ts';
+import { type GalleryPhoto, PhotoLightbox } from '../PhotoLightbox.tsx';
+import {
+  checkedPictures,
+  watchedFileCheck,
+  loadGalleryPicture,
+  watchLiveFile,
+} from '../../lib/live-file-client.ts';
 import { fileRow } from '../../lib/file-row.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { connectionState, systemState } from '../../lib/state.ts';
@@ -45,8 +51,10 @@ function FileCard({
   path,
   source,
   home,
+  openGallery,
   hub,
 }: {
+  openGallery: (reference: string) => boolean;
   hub: MessageHub | null;
   reference: string;
   path: string;
@@ -83,7 +91,7 @@ function FileCard({
       if (intent.signal.aborted || current.current !== entry || fileRow(result).tap !== 'open')
         return;
     } else if (row.tap !== 'open') return;
-    openArtifactPreview({ ...target }, title);
+    if (!openGallery(reference)) openArtifactPreview({ ...target }, title);
   }
   return (
     <li class={thumbnail ? 'min-w-0' : 'col-span-full'}>
@@ -136,20 +144,55 @@ export function FileReferenceCards({
     () => fileReferences(details && details !== text ? [text, details] : [text]),
     [text, details]
   );
+  const [gallery, setGallery] = useState<{ photos: GalleryPhoto[]; startIndex: number }>();
+  const trigger = useRef<HTMLElement | null>(null);
   if (!files.length) return null;
   const hub = connectionState.value === 'connected' ? connectionManager.getHubIfConnected() : null;
+  function openGallery(reference: string) {
+    if (!hub) return false;
+    const targets = files.map((file) => ({
+      kind: 'reference' as const,
+      source,
+      reference: file.reference,
+    }));
+    const pictures = checkedPictures(targets, (target) => watchedFileCheck(hub, target));
+    const startIndex = pictures.findIndex((target) => target.reference === reference);
+    if (pictures.length < 2 || startIndex < 0) return false;
+    trigger.current = document.activeElement as HTMLElement;
+    setGallery({
+      startIndex,
+      photos: pictures.map((target) => ({
+        label: target.reference.split('/').at(-1) || target.reference,
+        load: (signal) => loadGalleryPicture(hub, target, signal),
+      })),
+    });
+    return true;
+  }
   return (
-    <ul aria-label={t('artifact.fileReferences')} class="mt-3 grid grid-cols-4 gap-1.5">
-      {files.map(({ reference, path }) => (
-        <FileCard
-          key={JSON.stringify([source.kind, source.id, source.revisionId, reference])}
-          reference={reference}
-          path={path}
-          source={source}
-          hub={hub}
-          home={home}
+    <>
+      <ul aria-label={t('artifact.fileReferences')} class="mt-3 grid grid-cols-4 gap-1.5">
+        {files.map(({ reference, path }) => (
+          <FileCard
+            key={JSON.stringify([source.kind, source.id, source.revisionId, reference])}
+            reference={reference}
+            openGallery={openGallery}
+            path={path}
+            source={source}
+            hub={hub}
+            home={home}
+          />
+        ))}
+      </ul>
+      {gallery && hub && (
+        <PhotoLightbox
+          {...gallery}
+          label={gallery.photos[gallery.startIndex].label}
+          onClose={() => {
+            setGallery(undefined);
+            trigger.current?.focus();
+          }}
         />
-      ))}
-    </ul>
+      )}
+    </>
   );
 }

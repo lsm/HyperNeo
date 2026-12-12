@@ -1,3 +1,4 @@
+import { fileRow } from '../lib/file-row.ts';
 import { t } from '../lib/i18n/index.ts';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -5,33 +6,91 @@ import { Portal } from './ui/Portal.tsx';
 
 export const ATTACHMENT_LIGHTBOX_TEST_ID = 'attachment-lightbox';
 
+export type GalleryPhoto = { label: string } & (
+  | { src: string }
+  | { load: (signal: AbortSignal) => Promise<Blob | string> }
+);
+
+type GalleryProps = { photos?: readonly GalleryPhoto[]; startIndex?: number };
+
+export function galleryStep(index: number, count: number, step: number) {
+  return Math.max(0, Math.min(count - 1, index + step));
+}
+
+function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }> }) {
+  const [src, setSrc] = useState<string>();
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let url: string | undefined;
+    void photo
+      .load(controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        setSrc(typeof result === 'string' ? result : (url = URL.createObjectURL(result)));
+      })
+      .catch((cause: Error) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [photo]);
+  return src ? (
+    <img src={src} alt={photo.label} class={imageClass} />
+  ) : (
+    <p role="status" class="rounded bg-surface p-2">
+      {t(error ? fileRow({ reason: error }).label : 'artifact.loading')}
+    </p>
+  );
+}
+
+const imageClass = 'max-h-[90vh] max-w-[90vw] object-contain rounded-lg shadow-2xl';
+
 export function PhotoLightbox({
   src,
   label,
+  photos,
+  startIndex = 0,
   onClose,
 }: {
-  src: string;
+  src?: string;
   label: string;
   onClose: () => void;
-}) {
+} & GalleryProps) {
   const dialog = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const touch = useRef<Touch>();
+  const gallery = useRef(photos).current;
+  const count = gallery?.length ?? 1;
+  const [index, setIndex] = useState(galleryStep(startIndex, count, 0));
+  const move = (step: number) => setIndex((i) => galleryStep(i, count, step));
+  const photo = gallery?.[index] ?? { src, label };
   useEffect(() => {
     dialog.current?.focus();
+  }, []);
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        close.current();
-      } else if (event.key === 'Tab') {
-        event.preventDefault();
-        event.stopPropagation();
-        dialog.current?.focus();
-      }
+      if (event.key === 'Escape') onClose();
+      else if (count > 1 && event.key === 'ArrowLeft') move(-1);
+      else if (count > 1 && event.key === 'ArrowRight') move(1);
+      else if (event.key === 'Tab') {
+        const buttons = Array.from(
+          dialog.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []
+        );
+        const position = buttons.findIndex((button) => button === document.activeElement);
+        const next =
+          event.shiftKey && position < 0
+            ? buttons.length - 1
+            : (position + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+        (buttons[next] ?? dialog.current)?.focus();
+      } else return;
+      event.stopPropagation();
+      event.preventDefault();
     };
     document.addEventListener('keydown', onKey, { capture: true });
     return () => document.removeEventListener('keydown', onKey, { capture: true });
-  }, []);
+  }, [onClose, count]);
   return (
     <Portal into="body">
       <div
@@ -39,16 +98,63 @@ export function PhotoLightbox({
         data-testid={ATTACHMENT_LIGHTBOX_TEST_ID}
         role="dialog"
         aria-modal="true"
-        aria-label={label}
+        aria-label={photo.label}
         tabindex={-1}
         class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-scrim backdrop-blur-sm cursor-zoom-out animate-fadeIn outline-none"
         onClick={onClose}
+        onTouchStart={(event) => {
+          touch.current =
+            event.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1
+              ? event.touches[0]
+              : undefined;
+        }}
+        onTouchCancel={() => {
+          touch.current = undefined;
+        }}
+        onTouchEnd={(event) => {
+          const start = touch.current;
+          touch.current = undefined;
+          if (!start || count < 2 || (window.visualViewport?.scale ?? 1) > 1) return;
+          const end = event.changedTouches[0];
+          const dx = end.clientX - start.clientX;
+          if (Math.abs(dx) < 45 || Math.abs(dx) <= Math.abs(end.clientY - start.clientY)) return;
+          event.preventDefault();
+          move(dx < 0 ? 1 : -1);
+        }}
       >
-        <img
-          src={src}
-          alt={label}
-          class="max-h-[90vh] max-w-[90vw] object-contain rounded-lg shadow-2xl"
-        />
+        {'load' in photo ? (
+          <LoadedPhoto key={index} photo={photo} />
+        ) : (
+          <img src={photo.src} alt={photo.label} class={imageClass} />
+        )}
+        {count > 1 && (
+          <div
+            class="absolute bottom-5 flex items-center gap-3 rounded-xl bg-surface px-3 py-2 text-fg"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              class="p-2 disabled:opacity-40"
+              aria-label={t('chat.previousPhoto')}
+              disabled={index === 0}
+              onClick={() => move(-1)}
+            >
+              ←
+            </button>
+            <span aria-live="polite">
+              {index + 1} / {count}
+            </span>
+            <button
+              type="button"
+              class="p-2 disabled:opacity-40"
+              aria-label={t('chat.nextPhoto')}
+              disabled={index === count - 1}
+              onClick={() => move(1)}
+            >
+              →
+            </button>
+          </div>
+        )}
       </div>
     </Portal>
   );
@@ -60,13 +166,15 @@ export function PhotoThumbnail({
   label,
   style,
   initiallyOpen = false,
+  photos,
+  startIndex,
 }: {
   src: string;
   fullSrc?: string;
   label: string;
   style?: JSX.CSSProperties;
   initiallyOpen?: boolean;
-}) {
+} & GalleryProps) {
   const [open, setOpen] = useState(initiallyOpen);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -87,6 +195,8 @@ export function PhotoThumbnail({
       </button>
       {open && (
         <PhotoLightbox
+          photos={photos && photos.length > 1 ? photos : undefined}
+          startIndex={startIndex}
           src={fullSrc ?? src}
           label={label}
           onClose={() => {

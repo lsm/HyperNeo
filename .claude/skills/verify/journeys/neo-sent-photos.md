@@ -23,3 +23,8 @@ quoted and preview-reference bubbles, session-pane user photos and the existing
 composer lightbox's dismissal and focus behavior. Neo's own photos keep their
 bubble. The message payload is unchanged, including the existing photo-only
 `Attached files` placeholder.
+
+Send two photos together. Open the second and confirm the counter reads 2 / 2.
+Move back with the left arrow, swipe forward at fit, and move back with the
+Previous photo button. The end buttons are disabled. The helper saves
+`gallery-1280.png` and `gallery-390.png`.
