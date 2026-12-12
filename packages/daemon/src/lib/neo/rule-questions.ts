@@ -42,7 +42,6 @@ export function createNeoRuleQuestions(service: NeoService) {
       (input: z.infer<typeof Ask>, sessionId: string) =>
         db.transaction(() => {
           const edit = Edit.parse({ add: input.add, remove: input.remove });
-          const json = JSON.stringify(edit);
           const prior = db
             .prepare(`SELECT p.question_id, p.edit_json, q.state FROM neo_rule_proposals p
         JOIN neo_questions q ON q.id=p.question_id WHERE p.request_id=?`)
@@ -50,7 +49,11 @@ export function createNeoRuleQuestions(service: NeoService) {
             | { question_id: string; edit_json: string; state: string }
             | undefined;
           if (prior) {
-            if (prior.edit_json !== json)
+            const stored = JSON.parse(prior.edit_json) as z.infer<typeof Edit> & {
+              requestedAdd?: string[];
+            };
+            const request = { add: stored.requestedAdd ?? stored.add, remove: stored.remove };
+            if (JSON.stringify(request) !== JSON.stringify(edit))
               return { ok: false as const, reason: 'proposal_is_immutable' };
             return prior.state === 'open'
               ? { ok: true as const, questionId: prior.question_id }
@@ -59,11 +62,17 @@ export function createNeoRuleQuestions(service: NeoService) {
           const current = neoStandingRules(service.db.getGlobalSettings().neo);
           const valid = planNeoRuleEdit(current, edit);
           if ('reason' in valid) return valid.reason;
+          if (!valid.added.length && !edit.remove?.length)
+            return { ok: false as const, reason: 'no_rule_changes' };
+          const proposal =
+            valid.added.length === (edit.add?.length ?? 0)
+              ? edit
+              : { ...edit, add: valid.added, requestedAdd: edit.add };
           const questionId = crypto.randomUUID();
-          const card = neoRuleProposalCard(current, edit);
+          const card = neoRuleProposalCard(current, proposal);
           openDaemonCard(store, questionId, { sessionId }, card, Date.now());
           db.prepare(`INSERT INTO neo_rule_proposals (question_id, request_id, edit_json, question_text)
-        VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, card.text);
+        VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, JSON.stringify(proposal), card.text);
           return { ok: true as const, questionId };
         }, 'immediate')(),
       ['input', 'proposal'],
