@@ -380,6 +380,7 @@ try {
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 
   assert(!readEvents().some(event => event.kind === 'relay' && event.text?.startsWith('Please archive')));
+  stopSession(pinned);
   const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
   const shutdownRef = { ...ref, id: `local_${shuttingDown}` };
   writeFileSync(join(evidence, 'fault'), `hold-rc-read:${shuttingDown}`);

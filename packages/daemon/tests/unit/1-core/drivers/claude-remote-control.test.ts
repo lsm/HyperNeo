@@ -497,7 +497,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   });
 
   test('acquiring a helper preserves one current helper without relay archive requests', async () => {
-    write(record('cur', { title: desktopHelperTitle('cli-cur'), cwd: '/Users/test' }));
+    write(record('cur', { title: desktopHelperTitle('cli-cur') }));
     const result = await openCurrentDesktopHelper({ ...deps(), processCap: 6 });
     expect(result).toMatchObject({ reason: { reason: 'not_delivered' } });
     expect(spawned.map(({ args }) => args.filter((_, i) => args[i - 1] === '--resume'))).toEqual([
