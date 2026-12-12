@@ -73,13 +73,13 @@ describe('human-approved standing rules', () => {
   test('the card lists each change on its own line and translates through the card table', async () => {
     const question = service.todos.getQuestion(await propose('plain-text'))!;
     expect(question.text).toBe(
-      'Change your standing rules?\n+ Ask before publishing.\n− Old synthetic rule.'
+      'Change your standing rules?\n− #1 Old synthetic rule.\n→ Ask before publishing.'
     );
     expect(neoSystemCardCodes(question, [])).toEqual({
       textCodes: [
         {
           code: 'question.ruleChange',
-          params: { changes: '\n+ Ask before publishing.\n− Old synthetic rule.' },
+          params: { changes: '\n− #1 Old synthetic rule.\n→ Ask before publishing.' },
         },
       ],
       optionCodes: [
@@ -90,6 +90,14 @@ describe('human-approved standing rules', () => {
     expect(neoSystemCardCodes({ ...question, subject: undefined }, [])).toEqual({
       optionCodes: expect.any(Array),
     });
+  });
+  test('a merge numbers removed rules by their original positions', async () => {
+    const rules = Array.from({ length: 14 }, (_, i) => `Saved text ${i}.`);
+    db.updateGlobalSettings({ neo: { standingRules: rules } });
+    const id = await propose('merge', { remove: [rules[13], rules[11]], add: ['Combined.'] });
+    expect(service.todos.getQuestion(id)?.text).toBe(
+      'Change your standing rules?\n− #12 Saved text 11.\n− #14 Saved text 13.\n→ Combined.'
+    );
   });
   test('a warmed settings cache exposes the human-approved rule answer', async () => {
     const questionId = await propose('cache-rule-answer');

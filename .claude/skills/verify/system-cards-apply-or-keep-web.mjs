@@ -20,6 +20,11 @@ const rpc = (name, input = {}) => {
 rpc('neo.open');
 const setting = { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/web' }, key: 'mergePolicy' };
 const { questionId } = rpc('pack.preferences.ask', { requestId: 'web', values: [{ ...setting, value: 'ci_only' }] });
+const rules = ['Ask before sending.', 'Keep receipts.', 'Ask before booking.'];
+rpc('neo.rule.save', { add: rules });
+const { questionId: ruleId } = rpc('neo.rule.ask', {
+  requestId: 'merge', remove: [rules[2], rules[0]], add: ['Ask before sending or booking.'],
+});
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
 const result = {};
@@ -34,6 +39,13 @@ try {
   await page.getByRole('button', { name: /^Your work/ }).click();
   const body = page.locator(`.neo-scene-sheet [data-human-queue] [data-ask-question="${questionId}"]`);
   await body.waitFor();
+  const rule = page.locator(`[data-human-queue] [data-ask-question="${ruleId}"]`).filter({ visible: true });
+  result.rule = await rule.innerText({ timeout: 5000 });
+  assert.match(result.rule, /− #1 Ask before sending\.\s+− #3 Ask before booking\.\s+→ Ask before sending or booking\./);
+  await rule.getByRole('button', { name: 'Reply in chat' }).click();
+  await page.locator('[data-quote-bar]').waitFor({ timeout: 5000 });
+  assert.equal(rpc('neo.question.get', { questionId: ruleId }).question.state, 'open');
+  await page.getByRole('button', { name: /^Your work/ }).click();
   result.options = await body.locator('[data-choice-option]').allTextContents();
   result.yesNoButtons = await body.getByRole('button', { name: /^(Yes|No)$/ }).count();
   await page.waitForFunction(() => Math.abs(document.querySelector('.neo-scene-sheet').getBoundingClientRect().x) < 0.1);
