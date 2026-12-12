@@ -2015,6 +2015,87 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(output.read_bytes(), b'tracking 1Z999AA10123456784 ok!')
         print('mixed_formats observe=text:31 status=text:31 save=31_bytes')
 
+    def test_an_approved_clipboard_card_acts_only_at_its_count_and_destination(self):
+        writer = self.root / 'seed-approved'
+        source = writer.with_suffix('.swift')
+        source.write_text('''import AppKit
+let board = NSPasteboard(name: NSPasteboard.Name(CommandLine.arguments[1]))
+board.clearContents()
+if CommandLine.arguments.count == 2 {
+    precondition(board.setString("card secret", forType: .string))
+}
+''')
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(writer)], check=True)
+        self.addCleanup(subprocess.run, [str(writer), self.pasteboard, 'clear'], check=True)
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        pid = finder()
+        self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
+        self.call('fixture-dialog', tool='mock-deny')
+        work = Path(os.path.realpath(self.work))
+
+        def run(tool, arguments, **card):
+            return self.dispatch(tool, {'pid': pid, 'fixture_away': False, **arguments},
+                                 workDir=str(self.work), **card)['result']
+
+        def status():
+            return run('clipboard_status', {})['structuredContent']
+
+        def refused(result, reason):
+            self.assertEqual((result['decision'], result['reason'], result['dispatched']),
+                             ('refused', reason, False), result)
+
+        count = status()['change_count']
+        card = {'approvedCard': 'card-1', 'expectedChangeCount': count}
+        refused(run('clipboard_clear', {}, **card), 'card_mismatch')
+        refused(run('clipboard_clear', {'secret_copy': True, 'filename': 'x.txt'}, **card), 'card_mismatch')
+        refused(run('clipboard_clear', {'secret_copy': True}, **card, destination=str(work / 'x.txt')),
+                'card_mismatch')
+        refused(run('clipboard_clear', {'secret_copy': True}, approvedCard='card-1'), 'clipboard_changed')
+        refused(run('clipboard_clear', {'secret_copy': True}, approvedCard='card-1',
+                    expectedChangeCount=count - 1), 'clipboard_changed')
+        self.assertEqual(status()['change_count'], count)
+        cleared = run('clipboard_clear', {'secret_copy': True}, **card)
+        self.assertEqual((cleared['decision'], cleared['reason'], cleared['dispatched']),
+                         ('allowed', None, True), cleared)
+        self.assertGreater(status()['change_count'], count)
+
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        count = status()['change_count']
+        output = work / 'card.txt'
+        card = {'approvedCard': 'card-2', 'expectedChangeCount': count, 'destination': str(output)}
+        refused(run('clipboard_save', {'filename': 'other.txt'}, **card), 'card_mismatch')
+        refused(run('clipboard_save', {'filename': output.name, 'secret_copy': True}, **card), 'card_mismatch')
+        refused(run('clipboard_save', {'filename': output.name}, **dict(card, expectedChangeCount=count - 1)),
+                'clipboard_changed')
+        self.assertFalse((work / 'other.txt').exists() or output.exists())
+        self.assertEqual(status()['change_count'], count)
+        saved = run('clipboard_save', {'filename': output.name}, **card)
+        self.assertEqual((saved['reason'], saved['structuredContent']), (None, {'byte_length': 11}), saved)
+        self.assertEqual(output.read_bytes(), b'card secret')
+        self.assertIsNone(status()['type'])
+
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        count = status()['change_count']
+        partial = work / 'partial.txt'
+        trigger = work / 'fixture-after-save.json'
+        trigger.write_text(json.dumps([str(writer), self.pasteboard]))
+        self.addCleanup(trigger.unlink, missing_ok=True)
+        result = run('clipboard_save', {'filename': partial.name}, approvedCard='card-3',
+                     expectedChangeCount=count, destination=str(partial))
+        trigger.unlink()
+        self.assertEqual((result['decision'], result['reason'], result['dispatched']),
+                         ('allowed', 'clipboard_saved_not_cleared', True), result)
+        self.assertEqual(partial.read_bytes(), b'card secret')
+        self.assertEqual(status()['type'], 'text')
+
+        refused(run('clipboard_clear', {}), 'clipboard_person_present')
+        refused(run('clipboard_clear', {'secret_copy': True}), 'owner_declined')
+        self.assertEqual(status()['type'], 'text')
+        idle = run('clipboard_clear', {'fixture_away': True})
+        self.assertEqual((idle['reason'], idle['dispatched']), (None, True), idle)
+        print('approved_card=count_and_destination_bound stale=refused moved=refused shape=refused '
+              'partial=saved_not_cleared idle_rules=unchanged')
+
     def test_copy_counts_a_real_named_pasteboard_change_without_reading_content(self):
         writer = self.root / 'write-pasteboard'
         source = writer.with_suffix('.swift')

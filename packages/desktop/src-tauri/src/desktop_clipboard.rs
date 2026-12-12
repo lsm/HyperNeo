@@ -59,6 +59,36 @@ pub(super) fn clear_refusal(person_away: bool, approval: Option<&str>) -> Option
     }
 }
 
+/// A card covers one secret-copy clear or one named save, at the count and destination it showed.
+pub(super) fn approved(
+    tool: &str,
+    arguments: &Value,
+    count: Option<isize>,
+    shown: Option<&Path>,
+    destination: Option<&Path>,
+) -> Result<isize, &'static str> {
+    let keys: Vec<&str> = arguments
+        .as_object()
+        .into_iter()
+        .flat_map(|arguments| arguments.keys())
+        .map(String::as_str)
+        .filter(|key| *key != "pid" && !(cfg!(test) && key.starts_with("fixture_")))
+        .collect();
+    let covered = match tool {
+        "clipboard_clear" => {
+            keys == ["secret_copy"] && arguments["secret_copy"] == true && shown.is_none()
+        }
+        "clipboard_save" => keys == ["filename"] && shown.is_some() && shown == destination,
+        _ => false,
+    };
+    if !covered {
+        return Err("card_mismatch");
+    }
+    count
+        .filter(|count| change_count() == Some(*count))
+        .ok_or("clipboard_changed")
+}
+
 pub(super) fn clear(expected: Option<isize>) -> (bool, Option<Value>) {
     autoreleasepool(|_| {
         let (Some(board), Some(expected)) = (pasteboard(), expected) else {
@@ -142,6 +172,13 @@ pub(super) fn save(
                 ErrorKind::AlreadyExists => "destination_exists",
                 _ => "clipboard_save_failed",
             })?;
+        #[cfg(test)]
+        if let Ok(argv) = std::fs::read_to_string(path.with_file_name("fixture-after-save.json")) {
+            let argv: Vec<String> = serde_json::from_str(&argv).unwrap_or_default();
+            if let Some((program, rest)) = argv.split_first() {
+                let _ = std::process::Command::new(program).args(rest).status();
+            }
+        }
         clear_board(&board, count)
             .1
             .map(|_| data.len())

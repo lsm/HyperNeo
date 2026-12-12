@@ -40,8 +40,18 @@ python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_copy_counts_a_real_named_pasteboard_change_without_reading_content \
   WorkerDrivers.test_saves_clipboard_to_a_new_private_file_before_clearing \
-  WorkerDrivers.test_reports_and_saves_text_after_a_larger_first_format
+  WorkerDrivers.test_reports_and_saves_text_after_a_larger_first_format \
+  WorkerDrivers.test_an_approved_clipboard_card_acts_only_at_its_count_and_destination
 ```
+
+An approved card's request carries the card ID, the change count and the
+resolved save destination outside the worker arguments. Desktop then acts
+with no dialog, even while the person is present. It refuses a different
+filename or argument shape (`card_mismatch`) and a missing or stale count
+(`clipboard_changed`) without changing the pasteboard. A pasteboard write
+right after the file is saved reports `clipboard_saved_not_cleared` with
+the file kept. Clears without a card follow the old person and dialog rules.
+Expect `approved_card=count_and_destination_bound stale=refused moved=refused shape=refused partial=saved_not_cleared idle_rules=unchanged`.
 
 Status, copy observations and save all measure UTF-8 text when the pasteboard
 has it and fall back to the first format otherwise. A 4096-byte custom first
