@@ -44,14 +44,14 @@
   },
   {
     "name": "clipboard_clear",
-    "description": "Clear the clipboard before a copy while the desktop is idle. A secret-copy clear while the person is present needs a clipboard action card. Returns metadata only.",
+    "description": "Clear the clipboard before a copy while idle. A secret-copy clear needs a clipboard card. Returns metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "pid": { "type": "integer" },
         "secret_copy": {
           "type": "boolean",
-          "description": "Marks a secret-copy clear; request it through a clipboard action card."
+          "description": "Secret-copy clear; needs a clipboard card."
         }
       },
       "required": ["pid"],
@@ -60,7 +60,7 @@
   },
   {
     "name": "clipboard_save",
-    "description": "Save clipboard bytes to a new private workspace file and clear the clipboard. Runs only from an approved clipboard action card. Returns byte length only.",
+    "description": "From an approved clipboard card, save clipboard bytes to a new private workspace file and clear it. Returns byte length only.",
     "inputSchema": {
       "type": "object",
       "properties": {
