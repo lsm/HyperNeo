@@ -33,3 +33,5 @@ Run `tests/unit/1-core/pairing/human-reset-coordinator.test.ts` alongside the
 live-file tests: readonly conversation lookup must preserve the audited default
 conversation reservation method and its reset/receipt contract. Do not refresh
 the audit hashes to hide a change to that dependency.
+
+At offset zero, request maxBytes zero for populated and empty files and for the same refusal cases. Check the version, byte length, empty data and completion at EOF.
