@@ -201,9 +201,14 @@ which the pack keeps in memory by id for 15 minutes. A missing or expired id giv
 `rankedFirst: null` and `admitted: null` (unknown), so a ranking is never matched to the wrong
 todo. `admitted` is true when the admitted target's `login` equals `rankedFirst.login`; it measures
 Neo's adherence at admission only. The start itself can still move (the coding fallback above), so
-the start metric compares `rankedFirst.login` with the login of the worker actually dispatched,
-read from the start record `recordStarted` writes (`harness`, `provider` and `machine`,
-`work-operations.ts:890-905`); a todo with no ranking counts as unknown, never as followed or not. No migration: `named` is
+the start metric compares `rankedFirst.login` with the login of the worker actually dispatched.
+That login is `loginOf` (`rank.ts:47-51`) of the todo's own dispatch ref in `neo_todo_sessions`
+(keyed by todo id; its `ref` carries `adapter` and `daemon`, as `pack.ts:193-195` already reads)
+plus the provider of the started target. The ref is used, not the start record: only a local
+start calls `recordStarted` (`work-operations.ts:876-935`), and a forwarded start gets its
+`daemon` back only on the returned ref (`stampWork`, `places.ts:102-104`), while the receiving
+daemon stores its own machine name. A todo with no ranking, no dispatch ref, or a HyperNeo ref
+without a provider counts as unknown, never as followed or not. No migration: `named` is
 an existing JSON column.
 
 Measuring: tokens per todo come from `usage.query` with `groupBy: attribution`. Join on the todo
@@ -252,7 +257,9 @@ Two PRs from `dev`:
    size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; a fixed-provider
    adapter records its provider;
    `admitted` false when Neo picked another login; the start metric reads the dispatched login,
-   not the admitted one, after a fallback; through the real `codingSessionTarget`, a
+   not the admitted one, after a fallback; the same adapter started locally and on a paired daemon
+   whose machine name differs gives two different logins, each matched to its own ranking; a todo
+   with no dispatch ref counts as unknown; through the real `codingSessionTarget`, a
    sized Sonnet start with a saved Opus route and no effort starts on Sonnet; a held Sonnet at high
    falls back past an Opus line that a rule forbids at high only, onto an allowed line; with empty
    routes and rules, a Sonnet held after admission is skipped at start; a todo added through each add path is read by a start
