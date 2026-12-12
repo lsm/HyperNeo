@@ -71,6 +71,8 @@ export function dispatchDesktopCall(
     arguments: Record<string, unknown>;
     callId: string;
     approvedCard?: string;
+    expectedChangeCount?: number;
+    destination?: string;
     deadline?: number;
     turn?: DesktopTurn;
   }

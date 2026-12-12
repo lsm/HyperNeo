@@ -24,8 +24,24 @@ function approvedAction(card: NeoQuestion) {
   return { reason: 'not_an_unspent_approval' };
 }
 
-function actionResult(reply: Reply | undefined): NeoQuestionActionResult {
+const Saved = z.object({ byte_length: z.number() });
+
+function clipboardResult(tool: string, reply: Reply): NeoQuestionActionResult {
+  if (reply.decision === 'refused')
+    return { not_done: reply.reason ?? 'Desktop host refused the action.' };
+  if (reply.reason === 'clipboard_saved_not_cleared')
+    return { done: 'Saved the file, but the clipboard was not cleared.' };
+  if (reply.reason) return { unknown: reply.reason };
+  if (tool === 'clipboard_clear') return { done: 'Cleared the clipboard.' };
+  const saved = Saved.safeParse(reply.structuredContent).data;
+  return saved
+    ? { done: `Saved ${saved.byte_length} bytes and cleared the clipboard.` }
+    : { unknown: 'unverifiable' };
+}
+
+function actionResult(reply: Reply | undefined, card: ApprovedCard): NeoQuestionActionResult {
   if (!reply) return { unknown: 'Desktop host did not return a usable reply.' };
+  if (card.action.kind === 'clipboard') return clipboardResult(card.action.call.tool, reply);
   const { data } = Effect.safeParse(reply.structuredContent);
   if (reply.decision === 'refused' || data?.effect === 'refused')
     return { not_done: reply.reason ?? data?.reason ?? 'Desktop host refused the action.' };
@@ -77,7 +93,7 @@ export const applyWorkerCardAction = (
     'claim',
     'reply'
   )
-  .pipe(actionResult, 'reply', 'result')
+  .pipe(actionResult, ['reply', 'approval'], 'result')
   .pipe(
     ({ id }: { id: string }, result: NeoQuestionActionResult, gateway: DbGateway) =>
       gateway.call(neoCardActionWrites, 'finishCardAction', id, result),

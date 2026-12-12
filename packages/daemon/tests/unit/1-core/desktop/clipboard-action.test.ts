@@ -130,13 +130,39 @@ describe('readWorkerActionSnapshot', () => {
 });
 
 describe('prepareWorkerAction', () => {
-  test('keeps clipboard approval disabled', async () => {
-    const snapshot = { bundle: app, change_count: 9, type: 'text' as const, byte_length: 31 };
+  const snapshot = { bundle: app, change_count: 9, type: 'text' as const, byte_length: 31 };
+  const prepare = (action: object) =>
+    prepareWorkerAction(action as NeoQuestionAction, 'card', async () => scope());
+
+  test('sends the approved call with the count and file the card showed', async () => {
+    const file = join(realpathSync(workDir), 'codes.txt');
+    for (const [action, destination] of [
+      [{ ...clear, snapshot }, undefined],
+      [{ ...save, snapshot: { ...snapshot, file } }, file],
+    ] as const) {
+      host.calls.length = 0;
+      const prepared = await prepare(action);
+      if (!prepared.perform) throw new Error(JSON.stringify(prepared));
+      await prepared.perform();
+      expect(host.calls.at(-1)).toMatchObject({
+        tool: action.call.tool,
+        arguments: action.call.args,
+        approvedCard: 'card',
+        expectedChangeCount: 9,
+        destination,
+      });
+    }
+  });
+
+  test('spends a card whose count or file no longer matches', async () => {
+    host.calls.length = 0;
+    expect(await prepare({ ...clear, snapshot: { ...snapshot, change_count: 8 } })).toEqual({
+      refused: 'clipboard_changed',
+    });
     expect(
-      await prepareWorkerAction({ ...clear, snapshot } as NeoQuestionAction, 'card', async () =>
-        scope()
-      )
-    ).toEqual({ refused: 'clipboard_approval_unavailable' });
+      await prepare({ ...save, snapshot: { ...snapshot, file: join(workDir, 'elsewhere.txt') } })
+    ).toEqual({ refused: 'target_changed' });
+    expect(host.calls.map(({ tool }) => tool)).toEqual(['clipboard_status', 'clipboard_status']);
   });
 });
 

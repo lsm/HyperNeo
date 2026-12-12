@@ -19,9 +19,16 @@ the new file in the task workspace. The card text comes from those facts,
 never the worker summary or Neo's relay wording. The web card shows both save
 effects, the exact file and that the worker can read it at 1280px and 390px.
 
-Approving either card spends it with `clipboard_approval_unavailable`: no
-clear or save reaches the host and no file appears. A unique host string is
-absent from the cards and the audit.
+The synthetic host refuses clear or save without an approved card
+(`action_needs_card`) and checks the expected change count. Approving the
+clear card dispatches one `clipboard_clear` with the card ID and count; a
+duplicate tap adds nothing. A save card whose count changed before approval
+is spent as `clipboard_changed`. A fresh save card writes only the stored
+workspace file, though the worker summary asked for `~/Documents` and an
+upload, and reports the byte count. An equal-length replacement before
+approval is refused with the contents kept, and a decline has no effect.
+The audit links both dispatches to their card IDs, and a unique host string
+is absent from the cards and the audit.
 
 Keep the wrapper exit status, `observed.json` and the card screenshots.
 Run `worker-action-input.ts --card` from

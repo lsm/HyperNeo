@@ -144,6 +144,15 @@ async function clipboardSnapshot(
   return taken ? { reason: taken } : { value: { snapshot: { ...snapshot, file }, plan } };
 }
 
+function clipboardDrift(
+  stored: NeoQuestionAction['snapshot'],
+  { change_count, file }: NeoQuestionClipboardSnapshot
+) {
+  if (!stored || !('change_count' in stored)) return 'context_incomplete';
+  if (stored.change_count !== change_count) return 'clipboard_changed';
+  return stored.file === file ? null : 'target_changed';
+}
+
 async function reviewRead(
   action: NeoQuestionAction,
   plan: ReadPlan,
@@ -198,8 +207,9 @@ export async function prepareWorkerAction(
     () => 'desktop_host_error'
   );
   if (typeof read === 'string') return { refused: read };
-  if (!('token' in read)) return { refused: 'clipboard_approval_unavailable' };
-  const { session } = read;
+  const drift = 'token' in read ? null : clipboardDrift(action.snapshot, read.snapshot);
+  if (drift) return { refused: drift };
+  const session = 'session' in read ? read.session : '';
   const { value: plan, reason } = planActionRead(
     action,
     await readScope(),
@@ -210,22 +220,26 @@ export async function prepareWorkerAction(
   if (plan.workDir !== read.plan.workDir) return { refused: 'target_changed' };
   if (performance.now() >= deadline) return { refused: 'desktop_host_error' };
   const { tool, args } = action.call;
-  return {
-    perform: () =>
-      dispatchAuditedDesktopCall(
-        scope.dataDir,
-        {
-          ...plan,
-          tool,
-          approvedCard,
-          deadline,
+  const call =
+    'token' in read
+      ? {
           arguments: {
             ...args,
             ...(typeof args.element_token === 'string' && { element_token: read.token }),
             ...(tool !== 'zoom' && { ui_tree_revision: read.revision }),
             session,
           },
-        },
+        }
+      : {
+          arguments: args,
+          expectedChangeCount: read.snapshot.change_count,
+          destination: read.snapshot.file,
+        };
+  return {
+    perform: () =>
+      dispatchAuditedDesktopCall(
+        scope.dataDir,
+        { ...plan, tool, approvedCard, deadline, ...call },
         scope.recordAudit,
         { bundle_id: read.plan.apps[0], class: null }
       ),
