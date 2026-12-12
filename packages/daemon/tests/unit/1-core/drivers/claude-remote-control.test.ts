@@ -313,6 +313,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(prepare[prepare.indexOf('-n') + 1]).toBe(desktopHelperTitle('new-rc'));
     expect(prepare.at(-1)).toBe(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF);
     expect(prepare.at(-1)).toContain('archive_session');
+    expect(prepare.at(-1)).not.toMatch(/reply only: ready/i);
     const opened = spawned.find((call) => call.args.includes('--desktop'))!.args;
     expect(opened[opened.indexOf('--resume') + 1]).toBe('new-rc');
     expect(relayed()).toContain('Please turn on Remote Control');
