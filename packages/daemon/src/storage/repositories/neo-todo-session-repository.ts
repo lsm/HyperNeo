@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { interruptedTodoStart, readTodoStartRecovery } from './neo-todo-start-recovery.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ReactiveDatabase } from '../reactive-database.ts';
@@ -93,6 +94,46 @@ export const neoWorkerKey = (ref: WorkRef | null | undefined) =>
   ref ? `${ref.adapter}:${ref.id}${ref.daemon ? `@${ref.daemon}` : ''}` : null;
 
 const LIVE_TODO_STATES = ['todo', 'doing', 'blocked'];
+
+const awaitsFirstWorker = (todo: NeoTodo | null, ref: WorkRef | null) =>
+  todo?.state === 'todo' && todo.startedAt === null && !ref
+    ? { value: todo }
+    : { reason: undefined };
+
+const bindStartedTodo = (superpipe({})('work.start.bind-todo') as PipelineAPI)
+  .input(['db', 'sessions', 'todoId', 'ref', 'now'])
+  .pipe(
+    (db: Database, todoId: string) => new NeoAskTodoRepository(db).getTodo(todoId),
+    ['db', 'todoId'],
+    'todo'
+  )
+  .pipe(
+    (sessions: NeoTodoSessionRepository, todoId: string) => sessions.readRef(todoId),
+    ['sessions', 'todoId'],
+    'bound'
+  )
+  .pipe(awaitsFirstWorker, ['todo', 'bound'], 'result:outcome')
+  .pipe(
+    (
+      db: Database,
+      sessions: NeoTodoSessionRepository,
+      todo: NeoTodo,
+      ref: WorkRef,
+      now: number
+    ) => {
+      sessions.bind(todo.id, ref, now);
+      new NeoAskTodoRepository(db).updateTodo(todo, { state: 'doing', startedAt: now }, now);
+    },
+    ['db', 'sessions', 'outcome', 'ref', 'now'],
+    'outcome'
+  )
+  .end('outcome') as (
+  db: Database,
+  sessions: NeoTodoSessionRepository,
+  todoId: string,
+  ref: WorkRef,
+  now: number
+) => void;
 
 export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   read<K extends (typeof neoTodoSessionReads.methods)[number]>(
@@ -709,6 +750,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       );
   }
 
+  bindStarted(todoId: string, ref: WorkRef, now: number): void {
+    bindStartedTodo(this.db, this, todoId, ref, now);
+  }
+
   readLinks(todoId: string): { link: string | null; remoteLink: string | null } {
     const row = this.db
       .prepare(
@@ -1120,6 +1165,7 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'fenceWorkerRelease',
     'claimWorker',
     'unclaimWorker',
+    'bindStarted',
     'recordReleased',
     'recordProbe',
     'recordWorkerReuse',

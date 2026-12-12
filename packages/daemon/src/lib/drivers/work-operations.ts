@@ -168,6 +168,7 @@ export interface WorkVerbDeps {
     shareWith?: readonly string[]
   ) => Promise<boolean>;
   unclaimWorker?: (todoId: string, ref: WorkRef, role?: string) => Promise<void>;
+  bindStartedTodo?: (todoId: string, ref: WorkRef) => Promise<void>;
   recordWorkerReuse?: (
     todoId: string,
     value: {
@@ -439,6 +440,16 @@ function ownedTodoId(
     ? input.todoId
     : undefined;
 }
+
+const manualTodoStart = (
+  outcome: StartResult,
+  input: StartInput,
+  caller: OperationCaller,
+  deps: WorkVerbDeps
+) =>
+  outcome.ok && caller.source !== 'internal' && (input.role ?? 'do') === 'do'
+    ? ownedTodoId(input, caller, deps)
+    : undefined;
 
 function neoTodoRecords(
   input: StartDraft | QueuedInput,
@@ -1664,6 +1675,15 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     'outcome'
   )
   .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
+  .pipe(manualTodoStart, ['outcome', 'input', 'caller', 'deps'], 'boundTodo')
+  .pipe(
+    async (boundTodo: string | undefined, outcome: StartResult, deps: WorkVerbDeps) => {
+      if (boundTodo && outcome.ok) await deps.bindStartedTodo?.(boundTodo, outcome.value.ref);
+      return outcome;
+    },
+    ['boundTodo', 'outcome', 'deps'],
+    'outcome'
+  )
   .pipe(
     (outcome: StartResult, deps: WorkVerbDeps) =>
       syncLocalSessions(outcome, outcome.ok ? outcome.value.ref : undefined, deps),

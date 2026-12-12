@@ -1313,6 +1313,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ),
     unclaimWorker: (todoId: string, ref: WorkRef, role?: string) =>
       new NeoTodoSessionRepository(db()).write('unclaimWorker', todoId, ref, role),
+    bindStartedTodo: (todoId: string, ref: WorkRef) =>
+      new NeoTodoSessionRepository(db()).write('bindStarted', todoId, ref, Date.now()),
     recordWorkerReuse: (
       todoId: string,
       value: Parameters<NonNullable<WorkVerbDeps['recordWorkerReuse']>>[1]
