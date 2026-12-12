@@ -4,6 +4,7 @@ import type { MessageHub } from '@hyperneo/shared';
 import { afterEach, expect, it, vi } from 'vitest';
 import { connectionManager } from '../../../lib/connection-manager.ts';
 import { artifactPreviewStack, closeArtifactPreview } from '../../../lib/artifact-preview-store.ts';
+import { LiveFilePreview } from '../LiveFilePreview.tsx';
 import { FileReferenceCards } from '../FileReferenceCards.tsx';
 
 afterEach(() => {
@@ -88,4 +89,60 @@ it('opens normally when the daemon rejects the zero-byte request', async () => {
   render(<FileReferenceCards text="/reports/old.md" source={{ kind: 'todo', id: 't' }} />);
   fireEvent.click(await screen.findByText('Open preview'));
   expect(artifactPreviewStack.value.at(-1)).toMatchObject({ reference: '/reports/old.md' });
+});
+
+it('reloads the open preview when the same file row is tapped again', async () => {
+  connectionState.value = 'connected';
+  let text = 'First content';
+  const hub = {
+    request: async (_method: string, { input }: { input: { maxBytes: number } }) => ({
+      accepted: true,
+      kind: 'text',
+      version: text,
+      byteLength: text.length,
+      nextOffset: input.maxBytes ? text.length : 0,
+      complete: Boolean(input.maxBytes),
+      data: input.maxBytes ? btoa(text) : '',
+    }),
+  } as unknown as MessageHub;
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue(hub);
+  vi.spyOn(connectionManager, 'getHub').mockResolvedValue(hub);
+  function Pane() {
+    const target = artifactPreviewStack.value.at(-1);
+    return target?.kind === 'reference' ? <LiveFilePreview target={target} /> : null;
+  }
+  render(
+    <>
+      <FileReferenceCards text="/reports/a.txt" source={{ kind: 'todo', id: 't' }} />
+      <Pane />
+    </>
+  );
+  const row = await screen.findByRole('button', { name: 'Open current file: a.txt' });
+  fireEvent.click(row);
+  await screen.findByText(text);
+  text = 'Edited content';
+  fireEvent.click(row);
+  await screen.findByText(text);
+});
+
+it('drops queued files when their last row disappears', async () => {
+  connectionState.value = 'connected';
+  const gate = Promise.withResolvers<void>();
+  const paths: string[] = [];
+  const request = async (_method: string, { input }: { input: { reference: string } }) => {
+    paths.push(input.reference);
+    await gate.promise;
+    return { accepted: true, kind: 'text', byteLength: 1, version: 'v' };
+  };
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const source = { kind: 'todo' as const, id: 't' };
+  const text = Array.from({ length: 6 }, (_, i) => `/reports/${i}.md`).join(' ');
+  const view = render(<FileReferenceCards text={text} source={source} />);
+  await waitFor(() => expect(paths).toHaveLength(4));
+  view.rerender(<FileReferenceCards text="/reports/new.md" source={source} />);
+  gate.resolve();
+  await screen.findByText('Open preview');
+  expect(paths.slice(4)).toEqual(['/reports/new.md']);
 });
