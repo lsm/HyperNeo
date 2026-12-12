@@ -628,6 +628,41 @@ open(sys.argv[2], 'w').write(reply.decode())
         wait_until(lambda: not alive(driver['pid']))
         self.assertFalse((self.root / 'desktop/control.sock').exists())
 
+    def assert_locked_replacement(self, cause):
+        self.launch_replacement(FIXTURE_LOCKED_LAUNCH='1')
+        self.assertEqual(self.dispatch_call('replacement', fixture_screen_locked=True)['reason'], 'screen_locked')
+        self.process.send_signal(signal.SIGINT)
+        self.assertEqual(self.process.wait(timeout=10), 0)
+        self.assertIn('Locked Use suppressed at startup: ' + cause, self.process.stderr.read())
+
+    def test_forced_exit_leaves_both_startup_causes(self):
+        self.process.kill()
+        self.assertEqual(self.process.wait(timeout=10), -signal.SIGKILL)
+        self.assert_locked_replacement('unclean_marker=true leftover_socket=true')
+
+    def test_sigterm_waits_for_guardian_before_replacement(self):
+        _, exited = self.turn_guardian()
+        self.assertEqual(self.dispatch_call('acquire', fixture_screen_locked=True)['reason'], 'screen_locked')
+        self.assertTrue(self.dispatch_call('owned')['dispatched'])
+        self.process.terminate()
+        self.assertEqual(self.process.wait(timeout=10), 0)
+        self.assertTrue(exited.exists())
+        self.assertFalse((self.root / 'desktop/control.sock').exists())
+        self.assertEqual((self.root / 'desktop/control.lock').stat().st_size, 0)
+        self.assert_locked_replacement('waiting for quiet period')
+
+    def test_sigterm_with_unconfirmed_release_keeps_unclean_marker(self):
+        _, exited = self.turn_guardian()
+        guardian = self.binary.parents[1] / 'Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use'
+        guardian.write_text(guardian.read_text().replace("echo 'ended owner_gone'", "echo 'ended relock_failed'\nexit 1"))
+        self.assertEqual(self.dispatch_call('acquire', fixture_screen_locked=True)['reason'], 'screen_locked')
+        self.assertTrue(self.dispatch_call('owned')['dispatched'])
+        self.process.terminate()
+        self.assertEqual(self.process.wait(timeout=10), 0)
+        self.assertTrue(exited.exists())
+        self.assertGreater((self.root / 'desktop/control.lock').stat().st_size, 0)
+        self.assert_locked_replacement('unclean_marker=true leftover_socket=false')
+
     def test_failed_shutdown_retirement_is_logged(self):
         driver = self.start()
         hold = self.work / 'hold-stop'
@@ -728,12 +763,15 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.process.kill()
         self.process.wait(timeout=10)
         after_crash()
+        self.launch_replacement()
+
+    def launch_replacement(self, **environment):
         self.process.stdout.close()
         self.process.stderr.close()
         self.process = subprocess.Popen(
             [str(RUNNER), str(self.root), str(self.binary), self.path],
             env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test', 'FIXTURE_PARENT_ONLY': 'scrub-me',
-                 'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json')},
+                 **environment, 'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json')},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertTrue(select.select([self.process.stdout], [], [], 15)[0])
         self.assertEqual(self.process.stdout.readline().strip(), 'ready')
