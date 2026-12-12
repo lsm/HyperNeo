@@ -903,20 +903,33 @@ describe('spoken replies separate from publications', () => {
       )
     ).toMatchObject({ id: saved.id, state: 'cancelled' });
   });
-  test('a second listener replaces the first; a different client cannot turn it off', async () => {
-    await listen();
-    await listen(true, { ...human, clientId: 'other' });
-    await listen(false);
-    expect(messages).toEqual([
-      {
-        client: 'phone',
-        message: expect.objectContaining({
-          data: { type: 'stop', sessionId, reason: 'listener_replaced' },
-        }),
-      },
+  test('both listening devices receive the same reply and can stop independently', async () => {
+    const other = { ...human, clientId: 'other' };
+    const input = { sessionId, enabled: true, audio: true };
+    await call('listen', input);
+    await call('listen', input, other);
+    const saved = await say();
+    expect(messages.map(({ client, message }) => [client, message.data.type])).toEqual([
+      ['phone', 'say'],
+      ['other', 'say'],
     ]);
-    await say();
-    expect(messages.at(-1)?.client).toBe('other');
+    expect(synthesis).toBe(1);
+    audioController.enqueue(new Uint8Array(4));
+    for (let i = 0; i < 100 && messages.at(-1)?.message.data.type !== 'audio'; i++)
+      await new Promise((done) => setTimeout(done, 1));
+    expect(messages.filter(({ message }) => message.data.type === 'audio')).toHaveLength(2);
+    await listen(false);
+    expect(audioSignal?.aborted).toBe(false);
+    audioController.close();
+    for (let i = 0; i < 100 && messages.at(-1)?.message.data.type !== 'end'; i++)
+      await new Promise((done) => setTimeout(done, 1));
+    expect(messages.at(-1)).toMatchObject({
+      client: 'other',
+      message: { data: { type: 'end', id: saved.id } },
+    });
+    expect(await call('ack', { sessionId, id: saved.id, state: 'played' }, other)).toMatchObject({
+      state: 'played',
+    });
   });
   test('a disconnected client cannot displace the active listener', async () => {
     await listen();
