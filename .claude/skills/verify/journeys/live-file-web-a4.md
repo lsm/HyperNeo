@@ -34,7 +34,8 @@ fresh browser contexts at 1280 and 390 pixels, pairs each through `/pair#<code>`
 and clicks actual Neo publication paths. The Markdown file link must open the
 in-app preview without a browser `href`. The proof edits an inactive file then
 selects/reopens it, deletes and reopens it
-(the missing-file message must sit centered in the panel),
+(the inline link must check metadata only and show the reason centered in the panel),
+restores the file and clicks Check again in the same panel,
 and verifies current sanitized HTML and changed PNG pixels. Every live request
 must retain the publication source/reference; no registration or snapshot resolve
 is allowed. File and identity row counts stay unchanged during these reads.

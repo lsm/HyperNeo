@@ -72,16 +72,21 @@ it('opens current Markdown from a visible path, reloads edits and reports deleti
   fireEvent.click(screen.getByRole('button', { name: 'Back' }));
   text = null;
   fireEvent.click(tap);
-  await screen.findByText("This file hasn't been created yet, or no longer exists.");
+  await screen.findByText(
+    "This file isn't there. It hasn't been made yet, or it was moved or deleted."
+  );
   expect(request.mock.calls.every(([, { name }]) => name === 'file.reference.read')).toBe(true);
 });
 
 it.each([
-  ['file_changed', 'This file changed while loading. Reopen it to read the current version.'],
-  ['owner_unavailable', 'The daemon that owns this file is not reachable.'],
-  ['unsupported_type', 'This format has no preview yet.'],
-  ['size_limit', 'This file is too large to preview here.'],
-  ['safe_open_unavailable', 'This platform cannot safely open file references.'],
+  ['file_changed', 'This file changed while loading. Open it again.'],
+  [
+    'owner_unavailable',
+    "This file is on another computer. Opening files from another computer isn't built yet.",
+  ],
+  ['unsupported_type', 'This kind of file has no preview yet.'],
+  ['size_limit', 'This file is too big to preview here.'],
+  ['safe_open_unavailable', "This computer can't open file previews safely."],
   ['unknown_folder', "This path doesn't say which folder it is in, so it can't be found."],
   ['unreadable', "This computer doesn't let HyperNeo read this file."],
   [

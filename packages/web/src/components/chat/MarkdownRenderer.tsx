@@ -1,3 +1,5 @@
+import type { ArtifactPreviewSource } from '../../lib/artifact-preview-store.ts';
+import { useFileLinks } from '../../lib/use-file-links.ts';
 import { escapeRawHtmlBlocks, hasCodeBlock, renderPlainText } from './markdown-escape.ts';
 export { renderPlainText } from './markdown-escape.ts';
 import { render } from 'preact';
@@ -27,6 +29,7 @@ interface MarkdownRendererProps {
   bare?: boolean;
   references?: readonly string[];
   onReference?: (reference: string) => void;
+  referenceSource?: ArtifactPreviewSource;
   referenceHome?: string | null;
 }
 
@@ -404,13 +407,15 @@ export default function MarkdownRenderer({
   bare = false,
   references,
   onReference,
+  referenceSource,
   referenceHome,
 }: MarkdownRendererProps) {
   const home = referenceHome === undefined ? systemState.value?.homeDirectory : referenceHome;
   const labels = useMemo(() => ownerPathLabels(content, home), [content, home]);
   const containerRef = useRef<HTMLDivElement>(null);
   const referenceHandler = useRef(onReference);
-  referenceHandler.current = onReference;
+  const links = useFileLinks(referenceSource, references);
+  referenceHandler.current = referenceSource ? links.open : onReference;
   const referenceKey = JSON.stringify(references ?? []);
   const [html, setHtml] = useState<string | null>(
     () => renderCache(artifactLinks).get(content) ?? null
@@ -512,6 +517,15 @@ export default function MarkdownRenderer({
     };
   }, [html, theme, artifactLinks, demoteLinks, bare, referenceKey, labels]);
 
+  useLayoutEffect(() => {
+    containerRef.current
+      ?.querySelectorAll<HTMLElement>('[data-preview-reference]')
+      .forEach((element) => {
+        element.style.color = links.refused.has(element.dataset.previewReference!)
+          ? 'var(--fg-muted)'
+          : '';
+      });
+  });
   return (
     <div ref={containerRef} class={`prose ${className || ''}`}>
       {html == null ? pendingContent : null}

@@ -328,7 +328,9 @@ describe('Neo preview Work layout', () => {
         reference: '~/HyperNeo/引用配色/quote-colour-options.html',
       })
     );
-    await screen.findByText("This file hasn't been created yet, or no longer exists.");
+    await screen.findByText(
+      "This file isn't there. It hasn't been made yet, or it was moved or deleted."
+    );
     expect(document.querySelector('.neo-shell')?.classList.contains('neo-preview-focus')).toBe(
       true
     );

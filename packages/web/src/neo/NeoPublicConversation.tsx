@@ -23,7 +23,6 @@ import { FileReferenceCards } from '../components/artifacts/FileReferenceCards.t
 import MarkdownRenderer from '../components/chat/MarkdownRenderer.tsx';
 import { ContentDisclosureControl } from '../components/ui/ContentDisclosureControl.tsx';
 import { CopyButton } from '../components/ui/CopyButton.tsx';
-import { openArtifactPreview } from '../lib/artifact-preview-store.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { isMessageKey, t } from '../lib/i18n/index.ts';
 import { copyToClipboard } from '../lib/utils.ts';
@@ -705,10 +704,6 @@ function PublicEntry({
         ...(publication.revisionId ? { revisionId: publication.revisionId } : {}),
       }
     : undefined;
-  const openReference = referenceSource
-    ? (reference: string) =>
-        openArtifactPreview({ kind: 'reference', source: referenceSource, reference })
-    : undefined;
   const time = messageTime((ask ?? publication)!.createdAt);
   const author = publication ? 'Neo' : t('chat.you');
   const notDelivered = t(ask?.delivery?.reason ? 'chat.refused' : 'chat.notDelivered');
@@ -827,7 +822,7 @@ function PublicEntry({
               <MarkdownRenderer
                 content={text}
                 references={references.text}
-                onReference={openReference}
+                referenceSource={referenceSource}
                 class={`neo-markdown neo-markdown-${ask ? 'user' : 'assistant'} text-base leading-relaxed`}
               />
             );
@@ -850,7 +845,7 @@ function PublicEntry({
                     <MarkdownRenderer
                       content={full}
                       references={references.full}
-                      onReference={openReference}
+                      referenceSource={referenceSource}
                       class="neo-markdown neo-markdown-assistant text-sm leading-relaxed"
                     />
                     {fold}

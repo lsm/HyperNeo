@@ -116,9 +116,7 @@ describe('desktop preview file tabs', () => {
     expect(
       screen.getByRole('button', { name: 'Open preview: report.md' }).hasAttribute('disabled')
     ).toBe(true);
-    expect(
-      screen.getByText('This reference points outside what the preview may open.')
-    ).toBeTruthy();
+    expect(screen.getByText('The card no longer lists this file.')).toBeTruthy();
   });
 
   it('reports an unavailable owner for a publication handoff', async () => {
@@ -140,7 +138,7 @@ describe('desktop preview file tabs', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open preview: remote.html' }));
     expect(
-      await screen.findByText('The daemon that owns this file is not reachable.')
+      await screen.findByText("The saved copy of this worker file can't be read.")
     ).toBeTruthy();
     expect(request).toHaveBeenCalledWith(
       'operation.invoke',
@@ -148,6 +146,12 @@ describe('desktop preview file tabs', () => {
         name: 'file.handoff.read',
         input: expect.objectContaining({ source: { kind: 'publication', id: 'publication' } }),
       })
+    );
+    request.mockResolvedValue({ accepted: false, reason: 'forbidden' });
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await screen.findByText('The card no longer lists this file.');
+    expect(request.mock.calls.every(([, params]) => params.name === 'file.handoff.read')).toBe(
+      true
     );
   });
   it('opens a worker handoff from its question with source-bound reads', async () => {

@@ -95,17 +95,21 @@ describe('Neo artifact taps', () => {
       expect(title.closest('button')).toBeNull();
       fireEvent.click(title);
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(artifactPreviewStack.value.at(-1)).toMatchObject({
-        kind: 'reference',
-        source: { kind: 'todo', id: todo.id },
-        reference: '/synthetic/title.md',
-      });
+      await waitFor(() =>
+        expect(artifactPreviewStack.value.at(-1)).toMatchObject({
+          kind: 'reference',
+          source: { kind: 'todo', id: todo.id },
+          reference: '/synthetic/title.md',
+        })
+      );
       const status = screen.getByRole('link', { name: 'Open preview: /synthetic/status.md' });
       expect(status.closest('button')).toBeNull();
       fireEvent.keyDown(status, { key: 'Enter' });
-      expect(artifactPreviewStack.value.at(-1)).toMatchObject({
-        reference: '/synthetic/status.md',
-      });
+      await waitFor(() =>
+        expect(artifactPreviewStack.value.at(-1)).toMatchObject({
+          reference: '/synthetic/status.md',
+        })
+      );
       fireEvent.click(toggle);
       expect(screen.getByRole('link', { name: 'Open preview: /synthetic/detail.md' })).toBeTruthy();
     });
@@ -199,11 +203,13 @@ describe('Neo artifact taps', () => {
         screen.getByRole('link', { name: 'the blob' }).hasAttribute('data-preview-reference')
       ).toBe(false);
       fireEvent.click(inline);
-      expect(artifactPreviewStack.value.at(-1)).toEqual({
-        kind: 'reference',
-        source: { kind: 'question', id: question.id },
-        reference: '/synthetic/report.md',
-      });
+      await waitFor(() =>
+        expect(artifactPreviewStack.value.at(-1)).toEqual({
+          kind: 'reference',
+          source: { kind: 'question', id: question.id },
+          reference: '/synthetic/report.md',
+        })
+      );
       closeArtifactPreview();
       request.mockResolvedValue({ accepted: false, reason: 'missing' });
       render(<ArtifactPreviewPanel />);
@@ -217,12 +223,16 @@ describe('Neo artifact taps', () => {
       });
       reportLink.focus();
       fireEvent.keyDown(reportLink, { key: 'Enter' });
-      expect(artifactPreviewStack.value.at(-1)).toMatchObject({
-        source: { kind: 'question', id: question.id },
-        reference: '/synthetic/report.md',
-      });
+      await waitFor(() =>
+        expect(artifactPreviewStack.value.at(-1)).toMatchObject({
+          source: { kind: 'question', id: question.id },
+          reference: '/synthetic/report.md',
+        })
+      );
       expect(screen.queryByRole('dialog', { name: 'View full report' })).toBeNull();
-      await screen.findByText("This file hasn't been created yet, or no longer exists.");
+      await screen.findByText(
+        "This file isn't there. It hasn't been made yet, or it was moved or deleted."
+      );
       closeArtifactPreview();
       await waitFor(() => expect(document.activeElement).toBe(reportTrigger));
       const card = await screen.findByRole('button', { name: 'Open current file: report.md' });
@@ -367,7 +377,9 @@ describe('Neo artifact taps', () => {
       expect(tab.getAttribute('aria-selected')).toBe('true');
       expect(screen.getByRole('status').textContent).toBe('Loading preview…');
       refuse({ accepted: false, reason: 'missing' });
-      await screen.findByText("This file hasn't been created yet, or no longer exists.");
+      await screen.findByText(
+        "This file isn't there. It hasn't been made yet, or it was moved or deleted."
+      );
       expect(screen.getByRole('tab', { name: path.split('/').at(-1) })).toBe(tab);
       expect(screen.getByRole('tabpanel').id).toBe(tab.getAttribute('aria-controls'));
       expect(screen.queryByRole('button', { name: 'Back', exact: true })).toBeNull();
@@ -379,7 +391,9 @@ describe('Neo artifact taps', () => {
       fireEvent.click(screen.getByRole('tab', { name: 'Your work · 1' }));
       await waitFor(() =>
         expect(
-          screen.queryByText("This file hasn't been created yet, or no longer exists.")
+          screen.queryByText(
+            "This file isn't there. It hasn't been made yet, or it was moved or deleted."
+          )
         ).toBeNull()
       );
     });
@@ -447,13 +461,15 @@ describe('Neo artifact taps', () => {
     );
     await waitFor(() => expect(screen.getByText('/synthetic/docs/design/layout.md')).toBeTruthy());
     fireEvent.click(screen.getByText('/synthetic/docs/design/layout.md'));
-    expect(artifactPreviewStack.value).toEqual([
-      {
-        kind: 'reference',
-        source: { kind: 'publication', id: publication().publicationId, revisionId: 'rev-2' },
-        reference: '/synthetic/docs/design/layout.md',
-      },
-    ]);
+    await waitFor(() =>
+      expect(artifactPreviewStack.value).toEqual([
+        {
+          kind: 'reference',
+          source: { kind: 'publication', id: publication().publicationId, revisionId: 'rev-2' },
+          reference: '/synthetic/docs/design/layout.md',
+        },
+      ])
+    );
     fireEvent.click(screen.getByText('https://github.com/acme/demo/pull/7'));
     expect(artifactPreviewStack.value[0]).toMatchObject({
       reference: 'https://github.com/acme/demo/pull/7',

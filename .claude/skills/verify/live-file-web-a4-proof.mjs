@@ -62,17 +62,22 @@ export async function verifyLiveFilePage(page, {run, base, width, bun, cards = f
     await shot('edited');
     await close(markdown);
     await unlink(markdown);
-    await tap(markdown);
-    const missing = page.getByText("This file hasn't been created yet, or no longer exists.", {exact: true});
+    const beforeRefusal = operations.length;
+    await page.locator('article').filter({hasText:'Live source-bound files:'}).getByRole('link', {name: `Open preview: ${markdown}`, exact: true}).click();
+    const pane = page.getByRole('region', {name: 'File preview'});
+    const missing = pane.getByText("This file isn't there. It hasn't been made yet, or it was moved or deleted.", {exact:true});
     await missing.waitFor();
-    const offset = await missing.evaluate(node => {
+    const attempts = operations.slice(beforeRefusal).filter(call => call.input.reference === markdown);
+    assert(attempts.length > 0 && attempts.every(call => call.input.maxBytes === 0));
+    const status = pane.getByRole('status');
+    const offset = await status.evaluate(node => {
       const range = document.createRange();
       range.selectNodeContents(node);
       const text = range.getBoundingClientRect();
-      const area = node.parentElement.getBoundingClientRect();
+      const area = node.getBoundingClientRect();
       return [text.x + text.width / 2 - (area.x + area.width / 2), text.y + text.height / 2 - (area.y + area.height / 2)];
     });
-    assert(offset.every(delta => Math.abs(delta) <= 2), `missing-file message is off center by ${offset}`);
+    assert(offset.every(delta => Math.abs(delta) <= 2), `missing-file controls are off center by ${offset}`);
     await shot('missing');
     await writeFile(markdown, '# Restored file\n');
     await page.getByRole('button', {name: 'Check again', exact: true}).click();

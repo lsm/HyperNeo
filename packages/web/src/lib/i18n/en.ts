@@ -624,6 +624,11 @@ export const en = {
   'artifact.savedAttachment': 'Saved attachment',
   'artifact.workerFile': 'Worker file',
   'artifact.openNamed': 'Open preview: {name}',
+  'artifact.checkAgain': 'Check again',
+  'artifact.workerUnlisted': 'The card no longer lists this file.',
+  'artifact.workerUnreadable': "The saved copy of this worker file can't be read.",
+  'artifact.legacyOwner':
+    "This file is on another computer, or its path doesn't say which folder it is in.",
   'artifact.checking': 'Checking…',
   'artifact.rowMissing':
     "This file isn't there. It hasn't been made yet, or it was moved or deleted.",

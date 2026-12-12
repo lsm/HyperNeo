@@ -91,6 +91,26 @@ it('opens normally when the daemon rejects the zero-byte request', async () => {
   expect(artifactPreviewStack.value.at(-1)).toMatchObject({ reference: '/reports/old.md' });
 });
 
+it('explains the ambiguous owner refusal from an older daemon', async () => {
+  connectionState.value = 'connected';
+  const request = vi
+    .fn()
+    .mockRejectedValueOnce(
+      Object.assign(new Error('maxBytes must be at least 1'), { code: 'INVALID_PARAMS' })
+    )
+    .mockResolvedValue({ accepted: false, reason: 'owner_unavailable' });
+  const hub = { request } as unknown as MessageHub;
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue(hub);
+  vi.spyOn(connectionManager, 'getHub').mockResolvedValue(hub);
+  const source = { kind: 'todo' as const, id: 'legacy' };
+  render(<FileReferenceCards text="/reports/old.md" source={source} />);
+  fireEvent.click(await screen.findByText('Open preview'));
+  render(<LiveFilePreview target={{ kind: 'reference', reference: '/reports/old.md', source }} />);
+  await screen.findByText(
+    "This file is on another computer, or its path doesn't say which folder it is in."
+  );
+});
+
 it('reloads the open preview when the same file row is tapped again', async () => {
   connectionState.value = 'connected';
   let text = 'First content';
