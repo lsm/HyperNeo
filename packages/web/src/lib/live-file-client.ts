@@ -68,30 +68,38 @@ const checkLiveFile = (superpipe({})('check-live-file') as PipelineAPI)
   .pipe(requestMetadata, ['hub', 'input'], 'check')
   .endAsync('check') as (hub: MessageHub, target: Reference) => Promise<LiveFileCheck>;
 
-const waiting = new Map<AbortSignal, (admitted: boolean) => void>();
+const waiting = new Set<() => void>();
 let active = 0;
-async function limitedCheck(
-  hub: MessageHub,
-  target: Reference,
-  signal: AbortSignal
-): Promise<LiveFileCheck> {
+async function limitedRead<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
   if (active === 4) {
-    const admitted = await new Promise<boolean>((resolve) => waiting.set(signal, resolve));
-    if (!admitted) return { reason: 'unavailable' };
+    await new Promise<void>((resolve, reject) => {
+      function admit() {
+        signal.removeEventListener('abort', cancel);
+        resolve();
+      }
+      function cancel() {
+        waiting.delete(admit);
+        reject(new Error('unavailable'));
+      }
+      waiting.add(admit);
+      signal.addEventListener('abort', cancel, { once: true });
+    });
   } else active++;
-  const disconnected = createDeferred<LiveFileCheck>();
+  const disconnected = createDeferred<never>();
   const unsubscribe = connectionState.subscribe((state) => {
-    if (state !== 'connected') disconnected.resolve({ reason: 'unavailable' });
+    if (state !== 'connected') disconnected.reject(new Error('unavailable'));
   });
   try {
-    if (signal.aborted || connectionState.peek() !== 'connected') return { reason: 'unavailable' };
-    return await Promise.race([checkLiveFile(hub, target), disconnected.promise]);
+    if (connectionState.peek() !== 'connected') return await disconnected.promise;
+    signal.throwIfAborted();
+    return await Promise.race([read(), disconnected.promise]);
   } finally {
     unsubscribe();
-    const next = waiting.entries().next().value;
+    const next = waiting.values().next().value;
     if (next) {
-      waiting.delete(next[0]);
-      next[1](true);
+      waiting.delete(next);
+      next();
     } else active--;
   }
 }
@@ -99,8 +107,9 @@ async function limitedCheck(
 function createCheck(hub: MessageHub, target: Reference) {
   const lifetime = new AbortController();
   const thumbnail = signal<string>();
-  let picture: { version: string; bytes: Promise<Loaded> } | undefined;
+  let picture: { version: string; bytes: Promise<Loaded>; controller: AbortController } | undefined;
   function clearPicture() {
+    picture?.controller.abort();
     picture = undefined;
     const url = thumbnail.peek();
     if (url) URL.revokeObjectURL(url);
@@ -109,41 +118,44 @@ function createCheck(hub: MessageHub, target: Reference) {
   function cancel() {
     clearPicture();
     lifetime.abort();
-    waiting.get(lifetime.signal)?.(false);
-    waiting.delete(lifetime.signal);
   }
   const state = signal<LiveFileCheck | 'pending'>('pending');
   let checking: Promise<LiveFileCheck> | undefined;
   function refresh() {
     if (checking) return checking;
-    state.value = 'pending';
-    checking = limitedCheck(hub, target, lifetime.signal).then((result) => {
-      checking = undefined;
-      if (lifetime.signal.aborted) return result;
-      const image =
-        typeof result === 'object' &&
-        'ready' in result &&
-        result.kind === 'image' &&
-        result.byteLength <= 4 * 1024 * 1024
-          ? result
-          : undefined;
-      if (picture?.version !== image?.version) clearPicture();
-      if (image && !picture) {
-        const bytes = readFileBytes(hub, target, lifetime.signal, image);
-        picture = { version: image.version, bytes };
-        void bytes
-          .then(({ blob }) => {
-            if (picture?.bytes === bytes) thumbnail.value = URL.createObjectURL(blob);
-          })
-          .catch((error: Error) => {
-            if (picture?.bytes !== bytes) return;
-            clearPicture();
-            state.value = { reason: error.message };
-          });
-      }
-      state.value = result;
-      return result;
-    });
+    if (!thumbnail.peek()) state.value = 'pending';
+    checking = limitedRead(lifetime.signal, () => checkLiveFile(hub, target))
+      .catch(() => ({ reason: 'unavailable' }) as const)
+      .then((result) => {
+        checking = undefined;
+        if (lifetime.signal.aborted) return result;
+        const image =
+          typeof result === 'object' &&
+          'ready' in result &&
+          result.kind === 'image' &&
+          result.byteLength <= 4 * 1024 * 1024
+            ? result
+            : undefined;
+        if (picture?.version !== image?.version) clearPicture();
+        if (image && !picture) {
+          const controller = new AbortController();
+          const bytes = limitedRead(controller.signal, () =>
+            readFileBytes(hub, target, controller.signal, image)
+          );
+          picture = { version: image.version, bytes, controller };
+          void bytes
+            .then(({ blob }) => {
+              if (picture?.bytes === bytes) thumbnail.value = URL.createObjectURL(blob);
+            })
+            .catch((error: Error) => {
+              if (picture?.bytes !== bytes) return;
+              clearPicture();
+              state.value = { reason: error.message };
+            });
+        }
+        state.value = result;
+        return result;
+      });
     return checking;
   }
   return { state, refresh, cancel, thumbnail, bytes: () => picture?.bytes, users: 0 };
