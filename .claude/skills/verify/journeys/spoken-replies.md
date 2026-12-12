@@ -34,6 +34,9 @@ events with their own sessionId and id through `neo.speech.ack`; the events keep
 the existing say/audio/end/stop protocol. Neo retains explicit say/publication
 speech; workers receive a short daemon-spoken final result and no say tool.
 Enabling a new session replaces the old listener and cancels pending playback.
+The two-client replay requires a stop with reason `listener_replaced` on the
+displaced client's connection. Re-registering the same client sends an ordinary
+stop. Native clients can use the reason to end capture and explain the handoff.
 
 Successful speech receipts must also carry the one-sentence reminder to add no
 assistant text this turn except a requested transcript/record or the required

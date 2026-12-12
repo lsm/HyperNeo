@@ -12,7 +12,11 @@ const SpeechEvent = z.discriminatedUnion('type', [
     format: z.literal('pcm16').optional(),
     sampleRate: z.number().optional(),
   }),
-  z.object({ type: z.literal('stop'), sessionId: z.string() }),
+  z.object({
+    type: z.literal('stop'),
+    sessionId: z.string(),
+    reason: z.literal('listener_replaced').optional(),
+  }),
   z.object({ type: z.literal('audio'), ...SpeechIdentity, seq: z.number(), pcm: z.string() }),
   z.object({ type: z.literal('end'), ...SpeechIdentity, seq: z.number() }),
   z.object({ type: z.literal('failed'), ...SpeechIdentity }),

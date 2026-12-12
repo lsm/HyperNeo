@@ -135,6 +135,10 @@
         },
         {
           "properties": {
+            "reason": {
+              "const": "listener_replaced",
+              "type": "string"
+            },
             "sessionId": {
               "type": "string"
             },

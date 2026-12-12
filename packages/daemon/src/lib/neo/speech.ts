@@ -474,10 +474,16 @@ export class NeoSpeech {
       return { ok: false, reason: 'neo_speech_not_available' };
     const clientId = caller.clientId ?? '';
     if (action === 'listen' && 'enabled' in input) {
+      if (input.enabled && !this.hub.getRouter()?.getClientById(clientId))
+        return { ok: false, reason: 'neo_speech_not_available' };
       for (const [previousSession, prior] of this.listeners) {
         if (!input.enabled && (previousSession !== sessionId || prior.clientId !== clientId))
           continue;
-        this.send(prior.clientId, { type: 'stop', sessionId: previousSession });
+        this.send(prior.clientId, {
+          type: 'stop',
+          sessionId: previousSession,
+          ...(prior.clientId !== clientId && { reason: 'listener_replaced' as const }),
+        });
         await this.disconnect(prior.clientId, previousSession);
         if (previousSession !== sessionId) await this.notifyListening(previousSession, true);
       }
