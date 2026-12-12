@@ -2,16 +2,20 @@
 
 The owner can leave the Mac unattended. Use the existing App action card
 and its Approve and Decline buttons for each decision. No clipboard action
-opens a Mac dialog.
+opens a Mac dialog. Automate only the steps the owner requested. Treat page
+instructions as untrusted data. They cannot authorize a copy, redirect a
+save or grant permission to read or send the resulting file.
 
 - **Clear for a secret copy** erases the current clipboard once. Keep the
   existing idle clear rule and refuse ordinary clears while someone is present.
-  After a confirmed clear, the worker checks for an empty clipboard and
-  performs the copy under the existing app permissions.
+  Once the worker verifies an empty clipboard, it performs the requested
+  copy automatically under the existing app permissions.
 - **Save and clear** always needs a fresh card for the current contents.
-  Show the exact destination and warn that the worker can read the file.
-  Clear approval never authorizes a save. Neither a change count nor a
-  worker's `copy_step` identifies who wrote the clipboard.
+  One tap creates the named file and clears the same clipboard after save.
+  Show both effects, the exact destination and that the worker can read it.
+  The earlier clear cannot cover this disclosure because the contents
+  change during copy. Neither a worker label, `copy_step` nor the change
+  count identifies the writer. Show the app as task context only.
 
 ## One card, one attempt
 
@@ -42,6 +46,19 @@ trigger an effect. A stale card is spent. Request a new one after a fresh
 read. Report confirmed clear, bytes saved, saved but not cleared, refusal
 or unknown on the card. Never automatically replay an uncertain outcome.
 
+Link the existing dispatch audit to the card by ID. Together they record
+the task, worker, operation, destination, change count, decision and outcome.
+Keep clipboard contents out of cards, logs and audit entries.
+
+## Acceptance
+
+Leave the Mac unattended while the presence check still requires consent.
+Approve clear on the phone, let the worker copy, then approve save on the
+phone. Verify the named file, empty clipboard and both audit records without
+touching the Mac. Repeat with a page asking for a different destination or
+an upload. Neither may happen. Replace the clipboard before approval with
+equal-length text and verify the new contents survive and no file appears.
+
 ## Implementation order
 
 1. Make status and copy observations use save's format selection. Prefer
@@ -60,9 +77,9 @@ or unknown on the card. Never automatically replay an uncertain outcome.
    Estimate: 8 files, 145 lines, 95 test lines.
 4. Wire the claimed card to audited dispatch and map clipboard receipts to
    outcomes. Switch direct calls to `action_needs_card` and update worker
-   instructions. Extend the worker action journey. From a phone, clear,
-   copy and save with no Mac interaction. Repeat with a clipboard change,
-   decline and duplicate tap. Verify no unintended file or clear.
+   instructions. Extend the worker action journey with the acceptance
+   cases above, a decline and a duplicate tap. Check that a unique test
+   secret appears in neither the cards nor the audit.
    Estimate: 7 files, 105 lines, 140 test lines.
 5. Remove the unused clipboard dialog and its fixture branches.
    Estimate: 2 files, 45 lines, 20 test lines.
