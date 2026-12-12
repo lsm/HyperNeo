@@ -5,6 +5,7 @@ import type { NeoCardPolicyDecision, NeoCardPolicyRequest } from '../../pack-con
 import { runCodingGh } from './ledger-quota.ts';
 import { codingApprovalUrl } from './pr-approved.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
+import { codingNamedPrKeys } from './turn-owner.ts';
 import { codingPrKey } from './pr-key.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
@@ -113,10 +114,96 @@ function standalone(identity: MergeConfirmation, answer: boolean): NeoCardPolicy
   };
 }
 
+type Proposal = Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal'];
+type ReadHold = (url: string) => Promise<boolean | null>;
+
+const labelPages = z.array(z.array(z.object({ name: z.string() }))).min(1);
+
+const readHold: ReadHold = async (url) => {
+  const pr = codingApprovalUrl(url);
+  if (
+    !pr ||
+    ![pr.owner, pr.repo].every((part) => /^[\w.-]+$/.test(part) && !/^\.{1,2}$/.test(part))
+  )
+    return null;
+  const result = await runCodingGh(
+    [
+      'gh',
+      'api',
+      '--hostname',
+      pr.host,
+      '--paginate',
+      '--slurp',
+      `repos/${pr.owner}/${pr.repo}/issues/${pr.number}/labels`,
+    ],
+    'core'
+  );
+  const pages = labelPages.safeParse(result.ok ? result.data : null);
+  return pages.success
+    ? pages.data.some((page) => page.some(({ name }) => name.toLowerCase() === 'human-merge'))
+    : null;
+};
+
+function ordinaryRefusal(held: boolean | null) {
+  if (held === null)
+    return reject(
+      'merge_card_labels_unreadable: retry when PR labels can be verified. For a separate decision, declare nonApprovalPurpose and omit approval wording.'
+    );
+  return held
+    ? reject(
+        'merge_card_intent: use the daemon Merge card for human-merge sign-off. For a separate approval use intent {pack:"coding",kind:"merge_approval"} with the full head. For other choices declare nonApprovalPurpose and omit consent wording from the question and options.'
+      )
+    : null;
+}
+
+function ordinaryChoice(
+  proposal: Proposal,
+  linked: string[],
+  read: ReadHold
+): NeoCardPolicyDecision | null {
+  const { retireWhen, nonApprovalPurpose } = proposal;
+  const wording = [
+    proposal.text,
+    proposal.document,
+    ...(proposal.options ?? []),
+    ...Object.values(proposal.details ?? {}),
+  ].join('\n');
+  const prLink = /https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+/gi;
+  const urls = [
+    ...new Set(
+      [
+        ...linked,
+        ...(retireWhen?.pack === 'coding' ? codingNamedPrKeys({ check: retireWhen }) : []),
+        ...(wording.match(prLink) ?? []).filter((url) => codingApprovalUrl(url.toLowerCase())),
+      ].flatMap((url) => codingPrKey(url.toLowerCase()) ?? [])
+    ),
+  ].sort();
+  if (!urls.length) return null;
+  const consent =
+    /\b(?:merg(?:e[ds]?|ing)|approv(?:e[ds]?|als?|ing)|sign(?:s|ed|ing)?[ -]?off|ship(?:s|ped|ping)?|green[ -]?light(?:s|ed|ing)?|go[ -]ahead)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
+  if (
+    nonApprovalPurpose &&
+    !consent.test(nonApprovalPurpose) &&
+    !consent.test(wording.replace(prLink, ''))
+  )
+    return null;
+  return {
+    kind: 'verify',
+    key: JSON.stringify(urls),
+    verify: async () => {
+      for (const url of urls) {
+        const refusal = ordinaryRefusal(await read(url));
+        if (refusal) return refusal;
+      }
+      return null;
+    },
+  };
+}
+
 export function codingMergeCardPolicy(
   tracking: Pick<
     CodingTodoPrRepository,
-    'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts'
+    'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts' | 'choiceUrls'
   > &
     Partial<
       Pick<
@@ -124,7 +211,8 @@ export function codingMergeCardPolicy(
         'planUrls' | 'plansForPr' | 'planPrMerged' | 'hasMergeSignoffCard'
       >
     >,
-  request: NeoCardPolicyRequest
+  request: NeoCardPolicyRequest,
+  read: ReadHold = readHold
 ): NeoCardPolicyDecision | null {
   if (request.kind === 'planSignoff') {
     const url = tracking.planUrls?.(request.todo)[0];
@@ -143,13 +231,28 @@ export function codingMergeCardPolicy(
   if (request.kind === 'open') {
     const { proposal } = request;
     const { intent, retireWhen } = proposal;
-    if (!intent)
-      return isMergeCheck(retireWhen) && Object.hasOwn(retireWhen.params, 'head')
-        ? reject(
-            'merge_card_intent: use intent {pack: "coding", kind: "merge_approval"} to request approval.'
-          )
-        : null;
+    if (!intent) {
+      if (isMergeCheck(retireWhen) && Object.hasOwn(retireWhen.params, 'head'))
+        return reject(
+          'merge_card_intent: use intent {pack: "coding", kind: "merge_approval"} to request approval.'
+        );
+      if (
+        proposal.kind !== 'choice' ||
+        proposal.signoff ||
+        proposal.designScope ||
+        proposal.confirm ||
+        proposal.archive
+      )
+        return null;
+      return ordinaryChoice(
+        proposal,
+        request.todos?.length ? tracking.choiceUrls(request.todos) : [],
+        read
+      );
+    }
     if (intent.pack !== 'coding' || intent.kind !== 'merge_approval') return null;
+    if (proposal.nonApprovalPurpose)
+      return reject('card_intent_conflict: an approval cannot declare nonApprovalPurpose.');
     if (proposal.kind !== 'choice' || !proposal.buttonOnly || proposal.confirm || proposal.archive)
       return reject('button_required: a pull request approval needs a plain button-only choice.');
     const identity = isMergeCheck(retireWhen) && mergeConfirmation(retireWhen);

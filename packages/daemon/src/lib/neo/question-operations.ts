@@ -401,6 +401,9 @@ const AskKinds = z.discriminatedUnion('kind', [
     ...Asked,
     kind: z.literal('choice'),
     options: z.array(Text).min(1).max(6),
+    nonApprovalPurpose: Text.optional().describe(
+      'What this choice checks without granting approval, such as phone QA.'
+    ),
     signoff: z.literal(true).optional().describe('Ask the human to sign off on a plan.'),
     designScope: z
       .literal(true)
@@ -1083,8 +1086,17 @@ export function createNeoQuestionOperations(
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
-  const cardScope = (input: z.infer<typeof Ask>) => {
-    const decision = neoCardPolicy(policies(), { kind: 'open', proposal: input });
+  const cardScope = (input: z.infer<typeof Ask>, matterId?: string) => {
+    const decision = neoCardPolicy(policies(), {
+      kind: 'open',
+      proposal: input,
+      todos:
+        matterId && input.kind === 'choice' && !input.intent
+          ? store
+              .listTodos(matterId)
+              .filter((todo) => todo.state !== 'done' && todo.state !== 'removed')
+          : undefined,
+    });
     return (
       decision ??
       (input.intent
@@ -1329,16 +1341,30 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
+      async (plan: QuestionPlan & { replaced: NeoQuestion | null }, input: Bound) => {
+        const decision = cardScope(input, plan.ask?.id);
+        if (decision?.kind !== 'verify') return { value: { ...plan, verified: null } };
+        const refusal = await decision.verify();
+        return refusal ? fail(refusal.reason) : { value: { ...plan, verified: decision.key } };
+      },
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
       (
-        plan: QuestionPlan & { replaced: NeoQuestion | null },
+        plan: QuestionPlan & { replaced: NeoQuestion | null; verified: string | null },
         reply: { context: NeoCardReplyContext | null; mutationId: string },
         input: Bound
       ): QuestionReceipt | Rejection => {
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
-          const decision = cardScope(input);
+          const decision = cardScope(input, plan.ask?.id);
           if (decision?.kind === 'reject') {
             reason = decision.reason;
+            return null;
+          }
+          if ((decision?.kind === 'verify' ? decision.key : null) !== plan.verified) {
+            reason = 'card_scope_changed: retry with current tracking.';
             return null;
           }
           if (

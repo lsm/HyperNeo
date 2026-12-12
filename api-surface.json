@@ -44049,6 +44049,11 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "nonApprovalPurpose": {
+                    "description": "What this choice checks without granting approval, such as phone QA.",
+                    "minLength": 1,
+                    "type": "string"
+                  },
                   "options": {
                     "items": {
                       "minLength": 1,

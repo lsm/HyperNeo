@@ -198,6 +198,35 @@ exit 1
     const retired = await rpc('neo.question.retire', { questionId: legacy.id, reason: 'Wrong matter' });
     assert.match(JSON.stringify(retired), /human_decision_required/);
     const note = { askId: 'ask', kind: 'choice', text: 'Confirm the note?', options: ['Confirm note'], retireWhen: oldCheck };
+    const labels = join(run, 'labels.json');
+    writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
+if [ "$*" = "api --hostname github.com --paginate --slurp repos/example/project/issues/78/labels" ]; then
+  exec cat "${labels}"
+fi
+exit 1
+`, { mode: 0o700 });
+    writeFileSync(labels, JSON.stringify([[], [{ name: 'human-merge' }]]));
+    const ordinaryMerge = { ...note, text: 'Merge this PR?', options: ['Yes'] };
+    const qa = { ...note, nonApprovalPurpose: 'Phone QA', text: 'Did the phone check pass?', options: ['Passed'] };
+    for (const draft of [
+      ordinaryMerge,
+      { ...note, askId: 'merge', todoId: tracked.id, retireWhen: undefined },
+      { ...ordinaryMerge, askId: 'merge', retireWhen: check },
+      { ...qa, text: 'May I proceed with merging?', options: ['Yes'] },
+      { ...qa, text: ordinaryMerge.text },
+      { ...qa, document: 'Reply Yes to approve the merge.' },
+      { ...qa, options: ['Merge'] },
+    ]) {
+      const refused = await rpc('neo.question.ask', draft);
+      assert.match(refused.reason ?? '', /merge_approval/, JSON.stringify(refused));
+    }
+    writeFileSync(labels, 'unavailable');
+    const phone = await rpc('neo.question.ask', qa);
+    assert(phone.ok && phone.question);
+    assert((await rpc('neo.question.answer', { questionId: phone.question.id, answer: 'Passed' })).ok);
+    assert.equal(tracking.mergeConsent(url, head), undefined);
+    writeFileSync(labels, '[[]]');
+    console.log('PASS: 7 ordinary approval attempts refused, phone QA answered without label access or merge consent.');
     const plain = await rpc('neo.question.ask', note);
     assert(plain.ok && plain.question, 'a headless PR retirement check must allow an ordinary choice');
     assert.equal(plain.question.discardAction, undefined);

@@ -733,12 +733,13 @@ test('merge approval operations enforce the tracked head and retire without cons
   const url = 'https://github.com/example/project/pull/78';
   const head = 'a'.repeat(40);
   const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
+  let held: boolean | null = false;
   const tracking = new CodingTodoPrRepository(db);
   const packs = createTodoCheckPacks(db).map((pack) => ({
     ...pack,
     ...(pack.id === 'coding' && {
       cardPolicy: (request: Parameters<typeof codingMergeCardPolicy>[1]) =>
-        codingMergeCardPolicy(tracking, request),
+        codingMergeCardPolicy(tracking, request, async (key) => (key === url ? held : false)),
     }),
   }));
   const registry = createOperationRegistry(
@@ -920,6 +921,47 @@ test('merge approval operations enforce the tracked head and retire without cons
       text: 'Keep the existing note?',
       options: ['Keep note'],
     };
+    const note = { ...ordinary, retireWhen: { ...check, params: { urls: [url] } } };
+    const qa = { ...note, nonApprovalPurpose: 'Phone QA' };
+    held = true;
+    for (const draft of [
+      note,
+      { ...ordinary, todoId: tracked.id },
+      {
+        ...ordinary,
+        text: 'Merge this PR?',
+        options: ['Yes'],
+        retireWhen: { pack: 'core', kind: 'evidence', params: { path: '/synthetic/observed' } },
+      },
+      { ...qa, text: 'May I proceed with merging?' },
+      { ...qa, options: ['Go ahead and ship'] },
+      { ...qa, text: 'Ready for signing off?' },
+      { ...qa, text: 'Approve this merge?' },
+      { ...qa, document: 'Reply Yes to approve the merge.' },
+      { ...qa, options: [localizedMerge] },
+      { ...qa, details: { 'Keep note': 'Ship it' } },
+      { ...qa, nonApprovalPurpose: 'Merge' },
+      {
+        ...ordinary,
+        text: `Merge ${url}?`,
+        retireWhen: { pack: 'core', kind: 'evidence', params: { path: '/synthetic/observed' } },
+      },
+    ]) {
+      expect(await call('neo.question.ask', draft)).toMatchObject({
+        kind: 'completed',
+        value: { ok: false, reason: expect.stringContaining('merge_approval') },
+      });
+    }
+    held = null;
+    expect(await call('neo.question.ask', qa)).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, question: { state: 'open' } },
+    });
+    expect(await call('neo.question.ask', note)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_labels_unreadable') },
+    });
+    held = false;
     for (const input of [
       { ...ordinary, retireWhen: { ...check, params: { urls: [url] } } },
       { ...ordinary, retireWhen: { ...check, params: { urls: [url] } }, buttonOnly: true },

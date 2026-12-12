@@ -209,7 +209,15 @@ export type NeoCardPolicyRequest =
   | NeoPlanSignoffRequest
   | {
       kind: 'open';
+      todos?: readonly NeoTodo[];
       proposal: {
+        text?: string;
+        document?: string;
+        options?: readonly string[];
+        details?: Record<string, string>;
+        nonApprovalPurpose?: string;
+        signoff?: boolean;
+        designScope?: boolean;
         kind: NeoQuestion['kind'];
         intent?: Pick<NeoTodoCheck, 'pack' | 'kind'>;
         buttonOnly?: boolean;
@@ -228,6 +236,7 @@ export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: 
 export type NeoCardPolicyDecision =
   | NeoPlanSignoffPolicy
   | { kind: 'scope'; askId: string; todoId: string }
+  | { kind: 'verify'; key: string; verify: () => Promise<NeoCardPolicyRejection | null> }
   | { kind: 'standalone'; verify: () => Promise<NeoCardPolicyRejection | null> }
   | NeoCardPolicyRejection
   | { kind: 'discard' }
