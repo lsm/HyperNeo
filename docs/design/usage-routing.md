@@ -51,21 +51,25 @@ saved preferences and `now` are all arguments.
 | Pure function | In | Out |
 |---|---|---|
 | `roomOf` | one login's usage windows, `now` | room per day, behind or not, figures |
-| `planReading` | a `work.adapters` plan usage (`fiveHour`, `weekly`, `reason`), `readAt` | a usage reading; `'unknown'` windows dropped |
+| `planReading` | the line's provider, a `work.adapters` plan usage (`fiveHour`, `weekly`, `reason`), `readAt` | a usage reading for that provider (as `pack.ts:141-145` builds today); `'unknown'` windows dropped |
 | `taskSize` | `workKind`, estimate, `plan`, `producesFollowUp` | `small`, `medium` or `large`, and the rule |
-| `sizeLine` | a line, the size, its catalog entry or none | the line with the table's model and fitted effort, or unsized |
+| `proposeLine` | a line, the size, its catalog entry or none | the sized model and effort to try, and whether it needs an adapter check |
+| `sizeLine` | a line, its proposal, the check result or none | the proposal when the catalog fit or the check accepts it, else the original pair, unsized |
 | `rankLines` | candidates, prefs, holds, usage, availability, `now` | ranked, skipped, exhausted |
 | `loginOf` | a line or a dispatch ref plus provider | the login key |
 | `routingRecord` | the draft, the target, a ranking or none | the `named.routing` record |
 
-`chooseLines` composes `taskSize`, `sizeLine` and `rankLines` as one superpipe, like
-`toNative` in `thinking.ts`, so a caller with plain data gets the whole decision in one call.
+`chooseLines` composes `taskSize`, `proposeLine`, `sizeLine` and `rankLines` as one superpipe,
+like `toNative` in `thinking.ts`. Its input includes `checks`: the result of each adapter check as
+data, keyed by the proposed line. A caller with plain data gets the whole decision in one call.
 
 The daemon keeps only edges, each a thin adapter that reads or writes and then calls the core:
 the pack's existing superpipe (`pack.ts:368`) reads prefs, holds, provider and adapter usage,
-availability and the catalog, takes the clock, and calls `chooseLines`; the one async check,
-`codex-desktop`'s `resolveStartConfiguration` for a model outside the catalog, runs there between
-`sizeLine` and `rankLines`. `neo.todo.add` calls `routingRecord` and stores its result; the coding
+availability and the catalog, and takes the clock. It calls the pure `taskSize` and
+`proposeLine` first; for each proposal that needs a check (a `codex-desktop` model outside the
+catalog) it runs that adapter's `resolveStartConfiguration` (`codex-desktop-adapter.ts:2363-2366`)
+and records accepted or refused. Then it calls `chooseLines` with those `checks`. A refused
+proposal ranks with the original pair, unsized. `neo.todo.add` calls `routingRecord` and stores its result; the coding
 start passes its candidates through the same core.
 
 What is already pure today, honestly:
@@ -217,7 +221,7 @@ One record per todo, `named.routing`, written in the same transaction as the tod
 `routingFor({rankingId, draft, target})` beside `rankLines`
 (`packages/daemon/src/lib/neo/pack-contract.ts:261`) and puts the result in `draft.named`. Both
 paths (`neoTodoAddWrites` in the DB writer and `recordNeoTodo`) then store `named` with the row,
-as `addTodo` already does for `workEstimate` (`neo-matter-repository.ts:401`); neither needs the
+as `addTodo` already does for `workEstimate` (written at `neo-matter-repository.ts:1256`, read back at `:401-403`); neither needs the
 pack. So no start can see the todo without its routing, and a crash cannot leave one without the
 other.
 
@@ -277,17 +281,23 @@ Three PRs from `dev`, each after the previous one merges:
 
 0. Move the pure core, no behaviour change. `rank.ts` and the line types move to
    `packages/shared/src/usage-routing/`, `planReading` is split out of `driverAccess`, and
-   `pack-contract.ts`, `pack.ts`, `held.ts` import from the core. The pure tests of
-   `neo-model-routing-room.test.ts` (which call `rankLines` directly) move to
-   `packages/shared/tests/usage-routing/`; the pack and held tests stay and must pass unchanged.
-   Files: `usage-routing/rank.ts` and `index.ts` (moved and new), `pack-contract.ts`, `pack.ts`,
-   `held.ts`, `model-routing/rank.ts` (removed).
-   Estimate: 6 files, 40 changed lines plus 240 moved, 0 new test lines (about 150 moved).
-1. In the core: `size.ts` with the table, `sizeLine`, `chooseLines`. At the edge: the sizing
+   `pack-contract.ts`, `pack.ts`, `held.ts` import from the core. `packages/shared/package.json`
+   gains the subpath export `"./usage-routing": "./src/usage-routing/index.ts"`. The tests that
+   import `rank.ts` directly switch to `@hyperneo/shared/usage-routing` with no other change:
+   `neo-model-routing-pack.test.ts:6-10` and `tests/unit/helpers/coding-lines.ts:6-7`. Only the
+   pure part of `neo-model-routing-room.test.ts` (lines 1-210, which call `rankLines` with plain
+   data) moves to `packages/shared/tests/usage-routing/`; its database suite (from line 211,
+   `neo.model.rank`) stays in the daemon. All daemon tests must pass unchanged otherwise.
+   Files: `usage-routing/rank.ts` and `index.ts` (moved and new), `shared/package.json`,
+   `pack-contract.ts`, `pack.ts`, `held.ts`, `model-routing/rank.ts` (removed).
+   Estimate: 7 files, 45 changed lines plus 240 moved; tests: 3 files with import edits, about
+   200 test lines moved, 0 new.
+1. In the core: `size.ts` with the table, `proposeLine`, `sizeLine`, `chooseLines`. At the edge: the sizing
    inputs and `rankingId` on `neo.model.rank`, `byRoom` on the hook, the catalog dependency, the
    `neo.model.rank.md` sentence. Files: `usage-routing/size.ts` (new), `usage-routing/index.ts`,
    `usage-routing/rank.ts`, `pack.ts`, `runtime.ts`, `neo.model.rank.md`.
-   Estimate: 6 files, 140 lines, 240 test lines; the size and ranking tests run in shared with
+   Estimate: 6 files, 150 lines, 250 test lines, including a refused check ranking the original
+   pair; the size and ranking tests run in shared with
    plain data, without a database.
    Tests: each size row, including two steps with `producesFollowUp` as large; the
    table rewrite keeps room order; a saved route still places a rewritten line; a rule or hold on
