@@ -39,8 +39,14 @@ Build the host fixture as in `desktop-driver-private-channel.md`. On a Mac run:
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_copy_counts_a_real_named_pasteboard_change_without_reading_content \
-  WorkerDrivers.test_saves_clipboard_to_a_new_private_file_before_clearing
+  WorkerDrivers.test_saves_clipboard_to_a_new_private_file_before_clearing \
+  WorkerDrivers.test_reports_and_saves_text_after_a_larger_first_format
 ```
+
+Status, copy observations and save all measure UTF-8 text when the pasteboard
+has it and fall back to the first format otherwise. A 4096-byte custom first
+format followed by 31 bytes of text must print
+`mixed_formats observe=text:31 status=text:31 save=31_bytes`.
 
 This uses a fresh named macOS pasteboard. An unlabeled click and key press
 must each report metadata for an unchanged and a changed pasteboard. A press

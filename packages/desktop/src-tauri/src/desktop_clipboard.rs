@@ -1,5 +1,7 @@
 use objc2::rc::{autoreleasepool, Retained};
+use objc2::Message;
 use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString};
+use objc2_foundation::NSString;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 use std::io::{ErrorKind, Write};
@@ -13,7 +15,6 @@ pub(super) fn tracks(tool: &str) -> bool {
 fn pasteboard() -> Option<Retained<NSPasteboard>> {
     #[cfg(test)]
     {
-        use objc2_foundation::NSString;
         std::env::var("FIXTURE_PASTEBOARD")
             .ok()
             .map(|name| NSPasteboard::pasteboardWithName(&NSString::from_str(&name)))
@@ -119,17 +120,10 @@ pub(super) fn save(
         let count = expected
             .filter(|count| board.changeCount() == *count)
             .ok_or("unverifiable")?;
-        let types = board.types().ok_or("unverifiable")?;
-        let text = unsafe { NSPasteboardTypeString };
-        let data = if types.containsObject(text) {
-            board.dataForType(text)
-        } else {
-            types
-                .firstObject()
-                .and_then(|format| board.dataForType(&format))
-        }
-        .filter(|bytes| !bytes.is_empty() && board.changeCount() == count)
-        .ok_or("unverifiable")?;
+        let data = format(&board)
+            .and_then(|format| board.dataForType(&format))
+            .filter(|bytes| !bytes.is_empty() && board.changeCount() == count)
+            .ok_or("unverifiable")?;
 
         let mut file =
             tempfile::NamedTempFile::new_in(path.parent().ok_or("destination_unavailable")?)
@@ -178,11 +172,21 @@ pub(super) fn observe(before: Option<Baseline>, reply: Option<&Value>) -> Value 
     .unwrap_or_else(|| json!("unverifiable"))
 }
 
+fn format(board: &NSPasteboard) -> Option<Retained<NSString>> {
+    let types = board.types()?;
+    let text = unsafe { NSPasteboardTypeString };
+    if types.containsObject(text) {
+        Some(text.retain())
+    } else {
+        types.firstObject()
+    }
+}
+
 fn metadata(
     board: &NSPasteboard,
     change_count: isize,
 ) -> Option<(Option<usize>, Option<&'static str>)> {
-    let format = board.types().and_then(|types| types.firstObject());
+    let format = format(board);
     let byte_length = format
         .as_ref()
         .and_then(|format| board.dataForType(format))
