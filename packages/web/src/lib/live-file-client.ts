@@ -330,5 +330,20 @@ const readFileBytes = (superpipe({})('read-live-file-preview') as PipelineAPI)
 ) => Promise<Loaded>;
 
 export async function readLiveFile(hub: MessageHub, target: Reference, signal: AbortSignal) {
-  return present(await readFileBytes(hub, target, signal, undefined), target);
+  signal.throwIfAborted();
+  let watch =
+    !target.handoff && checks.get(hub)?.has(checkKey(target))
+      ? watchLiveFile(hub, target)
+      : undefined;
+  function release() {
+    watch?.release();
+    watch = undefined;
+  }
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    return present(await readFileBytes(hub, target, signal, undefined), target);
+  } finally {
+    signal.removeEventListener('abort', release);
+    release();
+  }
 }
