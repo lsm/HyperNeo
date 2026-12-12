@@ -170,7 +170,7 @@ export function createLiveFileRead(
         };
       },
       (code) => {
-        errno = code;
+        errno ??= code;
       }
     );
     const current = prepare(input, caller);
