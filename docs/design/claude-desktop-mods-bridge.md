@@ -139,7 +139,8 @@ The file has `{ "socketPath": "/absolute/private/bridge.sock", "token": "..." }`
 ## Bridge protocol v1
 
 POST `/bridge/exchange` over the configured socket uses `Authorization: Bearer
-<pairing token>`. Its body is `{ version: 1, sessionId, instanceId, events }`.
+<pairing token>`. Its body is `{ version: 1, pid, sessionId, instanceId, events }`,
+where `pid` is the engine process the plugin runs in (`CLAUDE_PID`).
 Events have monotonic `sequence`, `kind` and event-specific facts. Replies are
 `{ ack, command? }`; ack cannot exceed the highest sequence in that request.
 The server must persist facts before acknowledging them and validate the live
@@ -179,7 +180,9 @@ socket cleanup from unlinking a replacement published endpoint.
 The `exchange-claude-desktop-mods` pipeline authenticates the pairing token,
 validates the v1 frame, and reuses `readClaudeInboxEndpoint` to freshly verify the
 unique live Desktop registration on a proven engine version on every exchange. CLI, unknown,
-ambiguous or conflicting owners fail closed before persistence. The injected
+ambiguous or conflicting owners fail closed before persistence. An exchange whose `pid` is not
+the registered owner gets 409, so a headless `claude -p --resume` of a Desktop session cannot
+retire the Desktop instance. The injected
 `persist(exchange, ownerPid, observedIdle)` must commit its event/command transaction before
 resolving; failures receive no ACK. Returned ACKs and command instances are
 validated before they reach the plugin. There is no native `withdraw` command.

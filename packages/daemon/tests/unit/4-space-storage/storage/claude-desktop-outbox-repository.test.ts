@@ -15,6 +15,7 @@ const from = 'session:neo';
 const instanceId = `${sid}:1000:1`;
 const frame = (events: Exchange['events'] = [], id = instanceId): Exchange => ({
   version: 1,
+  pid: 456,
   sessionId: sid,
   instanceId: id,
   events,

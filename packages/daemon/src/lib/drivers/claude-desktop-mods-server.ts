@@ -36,6 +36,7 @@ const EventSchema = z
 const ExchangeSchema = z
   .object({
     version: z.literal(1),
+    pid: z.number().int().positive(),
     sessionId: z.string().uuid(),
     instanceId: z.string().min(1),
     events: z.array(EventSchema),
@@ -117,7 +118,9 @@ async function requireDesktop(exchange: Exchange, deps: Deps) {
   ]).finally(() => clearTimeout(timer));
   if (!live) return { reason: new Response(null, { status: 503 }) };
   const target = await readClaudeInboxEndpoint(exchange.sessionId, live, deps.registrationsDir);
-  return !('ok' in target) && CLAUDE_DESKTOP_MODS_ENGINES.has(target.version)
+  return !('ok' in target) &&
+    target.pid === exchange.pid &&
+    CLAUDE_DESKTOP_MODS_ENGINES.has(target.version)
     ? {
         value: {
           pid: target.pid,

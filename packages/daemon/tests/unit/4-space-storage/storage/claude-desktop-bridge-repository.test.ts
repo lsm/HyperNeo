@@ -15,6 +15,7 @@ const instanceId = `${sessionId}:1234:1`;
 const start: Event = { sequence: 1, kind: 'session.start' };
 const frame = (events: Event[] = [start], id = instanceId): Exchange => ({
   version: 1,
+  pid: 456,
   sessionId,
   instanceId: id,
   events,

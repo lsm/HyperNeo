@@ -150,6 +150,7 @@ describe('Claude Desktop mods driver wiring', () => {
     const api: Parameters<Hook>[0] = {
       fs: { read: (path) => readFile(path, 'utf8') },
       session: { id: async () => sid },
+      process: { hookEnv: async () => ({ CLAUDE_PID: '456' }) },
       clock: {
         now: async () => Date.now(),
         every: (_ms, fn) => {
