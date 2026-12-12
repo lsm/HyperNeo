@@ -33,10 +33,11 @@ const app = await createDaemonApp({
   verbose: false,
 });
 const evidence: Record<string, unknown> = {};
+let transport: WebSocketClientTransport | undefined;
 try {
   assert(![8399, 8499].includes(app.server.port));
   const hub = new MessageHub({ defaultSessionId: 'global' });
-  const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
+  transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
   hub.registerTransport(transport);
   await transport.connect();
   await hub.request('providers.create', {
@@ -86,6 +87,8 @@ try {
   assert.equal(evidence.followUpReachedWorker, true);
   console.log('PASS work-start-binds-todo');
 } finally {
+  await transport?.close();
   await app.cleanup();
   await mock.stop();
 }
+process.exit(0);
