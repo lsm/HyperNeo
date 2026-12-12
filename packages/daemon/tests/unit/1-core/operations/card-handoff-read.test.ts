@@ -34,7 +34,8 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
        CREATE TABLE neo_questions(id TEXT PRIMARY KEY, matter_id TEXT, session_id TEXT, input_message_id TEXT, artifacts_json TEXT);
        INSERT INTO neo_matters(id) VALUES ('ask');
        INSERT INTO neo_questions(id, matter_id, session_id, input_message_id)
-       VALUES ('question', 'ask', NULL, NULL), ('standalone', NULL, '${sessionId}', 'served-input');`
+       VALUES ('question', 'ask', NULL, NULL), ('standalone', NULL, '${sessionId}', 'served-input'),
+         ('session-only', NULL, '${sessionId}', NULL);`
     );
     const drafts = join(root, 'handoffs', 'worker', 'drafts');
     mkdirSync(drafts, { recursive: true });
@@ -72,6 +73,7 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
     for (const source of [
       { kind: 'question' as const, id: 'question' },
       { kind: 'question' as const, id: 'standalone' },
+      { kind: 'question' as const, id: 'session-only' },
       { kind: 'publication' as const, id: 'publication' },
     ]) {
       const result = await invoke(source);
