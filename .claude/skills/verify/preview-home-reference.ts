@@ -58,7 +58,7 @@ try {
   db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES ('neo','Synthetic',?,'now','now','active','{}','{}')`).run(workspace);
   const denied = [
-    ['~', 'forbidden'],
+    ['~', 'source_unavailable'],
     ['~/HyperNeo/../outside.html', 'unsafe_path'],
     ['~/HyperNeo/引用配色/../引用配色/quote-colour-options.html', 'unsafe_path'],
     ['~/HyperNeo/%2e%2e/outside.html', 'unsafe_path'],
@@ -133,9 +133,9 @@ try {
     else assert.equal(result.reason, reason, path);
     assert.equal(count(), before, path);
   }
-  assert.equal((await tap('~/HyperNeo/not-in-message.html')).reason, 'forbidden');
+  assert.equal((await tap('~/HyperNeo/not-in-message.html')).reason, 'source_unavailable');
   db.prepare("UPDATE neo_publications SET payload_json = json_set(payload_json, '$.shortText', 'Reference removed', '$.fullText', 'Reference removed') WHERE publication_id = ?").run(publicationId);
-  assert.equal((await tap(reference)).reason, 'forbidden');
+  assert.equal((await tap(reference)).reason, 'source_unavailable');
   const evidence = {
     passed: true,
     unregisteredHtmlContent: html,

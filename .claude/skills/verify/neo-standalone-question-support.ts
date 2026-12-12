@@ -104,7 +104,7 @@ try {
   }, { live: true, handoff: true, state: 'retired', notices: 1 });
   assert.match(Buffer.from(live.data as string, 'base64').toString(), /Current notes/);
   assert.match(Buffer.from(saved.data as string, 'base64').toString(), /Saved handoff/);
-  assert.deepEqual(evidence.forgedFile, { accepted: false, reason: 'forbidden' });
+  assert.deepEqual(evidence.forgedFile, { accepted: false, reason: 'source_unavailable' });
   assert.deepEqual(evidence.forgedHandoff, { accepted: false, reason: 'forbidden' });
   console.log('PASS: the standalone question opened both files, refused forged references, and retired with one notice.');
 } finally {

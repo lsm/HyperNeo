@@ -79,7 +79,7 @@ try {
     assert.deepEqual(Buffer.from(file.data!, 'base64'), item.bytes);
     observed.imagesRead++;
   }
-  assert.equal((await read(`${folder}/`)).reason, 'forbidden');
+  assert.equal((await read(`${folder}/`)).reason, 'source_unavailable');
   observed.folderRefused = true;
   const prompt = session.config.systemPrompt;
   observed.guidancePresent =

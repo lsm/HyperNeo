@@ -82,7 +82,7 @@ try {
   const read = (todo: NeoTodo, reference: string) => rpc<{ accepted: boolean; reason?: string }>('file.reference.read', { sourceMessageOrCard: { kind: 'todo', id: todo.id }, reference });
   mkdirSync(dirname(hidden), { recursive: true });
   writeFileSync(hidden, 'Internal completion proof');
-  assert.equal((await read(internal, hidden)).reason, 'forbidden');
+  assert.equal((await read(internal, hidden)).reason, 'source_unavailable');
   assert.equal((await read(external, report)).accepted, true);
   assert.equal(store.getTodo(internal.id)?.doneWhen, internal.doneWhen);
   assert.deepEqual(store.getTodo(internal.id)?.check, internal.check);

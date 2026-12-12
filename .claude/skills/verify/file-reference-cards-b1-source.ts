@@ -49,11 +49,11 @@ try {
   assert.equal(workerRead.path,join(run,'workspace/report.md'),'live preview must expose its authorized owner path for ordinary questions');
   assert.equal(text(await read('root-question')),'# Wrong root');
   assert.equal(text(await read('worker-question','detail.md')),'# Public document');
-  assert.equal((await read('worker-question','metadata-only.md')).reason,'forbidden');
-  assert.equal((await read('worker-question','report.md',{revisionId:'invented'})).reason,'forbidden');
-  assert.equal((await read('missing-question')).reason,'forbidden');
+  assert.equal((await read('worker-question','metadata-only.md')).reason,'source_unavailable');
+  assert.equal((await read('worker-question','report.md',{revisionId:'invented'})).reason,'source_unavailable');
+  assert.equal((await read('missing-question')).reason,'source_unavailable');
   assert.equal((await read('remote-question')).reason,'owner_unavailable');
-  assert.equal((await read('native-question')).reason,'owner_unavailable');
+  assert.equal((await read('native-question')).reason,'unknown_folder');
   await writeFile(join(run,'workspace/report.md'),'# Correct worker B');
   assert.equal(text(await read('worker-question')),'# Correct worker B');
   await unlink(join(run,'workspace/report.md'));

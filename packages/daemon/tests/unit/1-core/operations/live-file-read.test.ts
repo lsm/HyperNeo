@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createLiveFileRead } from '../../../../src/lib/artifacts/live-file-read.ts';
+import { createLiveFileRead, readRefusal } from '../../../../src/lib/artifacts/live-file-read.ts';
 
 const target = { sourceMessageOrCard: { kind: 'message', id: 'stored' }, reference: 'report.md' };
 const noStorage = () => {
@@ -34,6 +34,29 @@ test('live reference input requires stored-source provenance and bounded continu
   expect(
     operation.inputSchema.safeParse({ ...target, offset: 1, version: 'a'.repeat(64) }).success
   ).toBe(true);
+});
+
+test('readRefusal gives each finding its own reason', () => {
+  const cases = [
+    [{ kind: 'source' }, 'source_unavailable'],
+    [{ kind: 'remote' }, 'owner_unavailable'],
+    [{ kind: 'path', reason: 'unsafe_path' }, 'forbidden'],
+    [{ kind: 'path', reason: 'sensitive_path' }, 'forbidden'],
+    [{ kind: 'path', reason: 'ambiguous_context' }, 'unknown_folder'],
+    [{ kind: 'open', errno: 2 }, 'missing'],
+    [{ kind: 'open', errno: 1 }, 'unreadable'],
+    [{ kind: 'open', errno: 13 }, 'unreadable'],
+    [{ kind: 'open', errno: 62 }, 'forbidden'],
+    [{ kind: 'open' }, 'forbidden'],
+  ] as const;
+  for (const [finding, reason] of cases)
+    expect(readRefusal(finding)).toEqual({ accepted: false, reason });
+});
+
+test('every refusal reason passes the published result schema', () => {
+  const { resultSchema } = createLiveFileRead(noStorage);
+  for (const reason of ['source_unavailable', 'unknown_folder', 'unreadable'])
+    expect(resultSchema.safeParse({ accepted: false, reason }).success).toBe(true);
 });
 
 test('non-human live readers are rejected before any storage read', async () => {

@@ -40,6 +40,19 @@ const inputSchema = z
   );
 type Input = z.infer<typeof inputSchema>;
 const refusal = (reason = 'forbidden') => ({ accepted: false as const, reason });
+type Finding =
+  | { kind: 'source' }
+  | { kind: 'remote' }
+  | { kind: 'path'; reason: string }
+  | { kind: 'open'; errno?: number };
+export function readRefusal(finding: Finding) {
+  if (finding.kind === 'source') return refusal('source_unavailable');
+  if (finding.kind === 'remote') return refusal('owner_unavailable');
+  if (finding.kind === 'path')
+    return refusal(finding.reason === 'ambiguous_context' ? 'unknown_folder' : 'forbidden');
+  if (finding.errno === 2) return refusal('missing');
+  return refusal(finding.errno === 1 || finding.errno === 13 ? 'unreadable' : 'forbidden');
+}
 const readEpoch = randomUUID();
 const fileVersion = (stat: BigIntStats) => {
   return createHash('sha256')
@@ -59,19 +72,15 @@ export function createLiveFileRead(
     const candidate = source?.text
       .flatMap(previewReferenceCandidates)
       .find((item) => item.reference === input.reference);
-    if (!source || !candidate) return { reason: refusal() };
-    if (source.owner.daemon) return { reason: refusal('owner_unavailable') };
+    if (!source || !candidate) return { reason: readRefusal({ kind: 'source' }) };
+    if (source.owner.daemon) return { reason: readRefusal({ kind: 'remote' }) };
     if (candidate.kind !== 'local') return { reason: refusal('unsupported_type') };
     const path = candidate.path.startsWith('~/')
       ? `${home}/${candidate.path.slice(2)}`
       : candidate.path;
     const checked = resolveArtifactSource(source, path, { home });
     if ('reason' in checked)
-      return {
-        reason: refusal(
-          checked.reason.reason === 'ambiguous_context' ? 'owner_unavailable' : 'forbidden'
-        ),
-      };
+      return { reason: readRefusal({ kind: 'path', reason: checked.reason.reason }) };
     return { value: { ...checked.value, owner: source.owner } };
   }
   async function range(fd: number, offset: number, length: number) {
@@ -116,7 +125,7 @@ export function createLiveFileRead(
     const extension = plan.relativePath.split('.').at(-1)?.toLowerCase() ?? '';
     const limit = liveFileByteLimit(extension);
     if (limit === null) return refusal('unsupported_type');
-    let missing = false;
+    let errno: number | undefined;
     const result = await withArtifactDescriptor(
       plan.root,
       plan.relativePath.split('/'),
@@ -160,22 +169,17 @@ export function createLiveFileRead(
           data: chunk.toString('base64'),
         };
       },
-      (errno) => {
-        missing ||= errno === 2;
+      (code) => {
+        errno = code;
       }
     );
     const current = prepare(input, caller);
     if ('reason' in current || JSON.stringify(current.value) !== JSON.stringify(plan))
-      return refusal();
-    return result.accepted
-      ? result.value
-      : refusal(
-          result.reason === 'safe_open_unavailable'
-            ? result.reason
-            : missing
-              ? 'missing'
-              : 'forbidden'
-        );
+      return readRefusal({ kind: 'source' });
+    if (result.accepted) return result.value;
+    return result.reason === 'safe_open_unavailable'
+      ? refusal(result.reason)
+      : readRefusal({ kind: 'open', errno });
   }
   const read = (superpipe({})('file.reference.read') as PipelineAPI)
     .input(['input', 'caller'])
@@ -200,6 +204,9 @@ export function createLiveFileRead(
           'forbidden',
           'missing',
           'owner_unavailable',
+          'unknown_folder',
+          'unreadable',
+          'source_unavailable',
           'unsupported_type',
           'size_limit',
           'file_changed',

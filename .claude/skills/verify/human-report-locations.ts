@@ -95,7 +95,7 @@ try {
   assert.equal(visible.status, 'Done');
   assert.equal(visible.report, reportText);
   const read = (reference: string) => rpc<{ accepted: boolean; reason?: string }>('file.reference.read', { sourceMessageOrCard: { kind: 'todo', id: internal.id }, reference });
-  assert.equal((await read(hidden)).reason, 'forbidden');
+  assert.equal((await read(hidden)).reason, 'source_unavailable');
   assert.equal((await read(report)).accepted, true);
   assert.equal(store.getTodo(internal.id)?.doneWhen, internal.doneWhen);
   assert.deepEqual(store.getTodo(internal.id)?.check, internal.check);
