@@ -38,6 +38,49 @@ What it misses:
 3. Nothing records which ranking a start followed, so routing and cost per task cannot be
    measured.
 
+## Shape: one pure core, thin daemon edges
+
+The account and model choice is a small subsystem of its own: a folder of pure functions in
+`packages/shared/src/usage-routing/`, with its tests in `packages/shared/tests/usage-routing/`.
+Shared already carries `superpipe` and `fitThinking` (`packages/shared/src/thinking.ts`), and the
+core needs nothing from the daemon, so web, CLI or another daemon pack can reuse it later. Every
+function takes plain data and returns plain data. Nothing in the folder reads a database, a
+catalog, a clock, a log, or the network: holds, usage readings, availability, the model catalog,
+saved preferences and `now` are all arguments.
+
+| Pure function | In | Out |
+|---|---|---|
+| `roomOf` | one login's usage windows, `now` | room per day, behind or not, figures |
+| `planReading` | a `work.adapters` plan usage (`fiveHour`, `weekly`, `reason`), `readAt` | a usage reading; `'unknown'` windows dropped |
+| `taskSize` | `workKind`, estimate, `plan`, `producesFollowUp` | `small`, `medium` or `large`, and the rule |
+| `sizeLine` | a line, the size, its catalog entry or none | the line with the table's model and fitted effort, or unsized |
+| `rankLines` | candidates, prefs, holds, usage, availability, `now` | ranked, skipped, exhausted |
+| `loginOf` | a line or a dispatch ref plus provider | the login key |
+| `routingRecord` | the draft, the target, a ranking or none | the `named.routing` record |
+
+`chooseLines` composes `taskSize`, `sizeLine` and `rankLines` as one superpipe, like
+`toNative` in `thinking.ts`, so a caller with plain data gets the whole decision in one call.
+
+The daemon keeps only edges, each a thin adapter that reads or writes and then calls the core:
+the pack's existing superpipe (`pack.ts:368`) reads prefs, holds, provider and adapter usage,
+availability and the catalog, takes the clock, and calls `chooseLines`; the one async check,
+`codex-desktop`'s `resolveStartConfiguration` for a model outside the catalog, runs there between
+`sizeLine` and `rankLines`. `neo.todo.add` calls `routingRecord` and stores its result; the coding
+start passes its candidates through the same core.
+
+What is already pure today, honestly:
+- `rank.ts` (237 lines) is pure already: `now`, usage, holds and availability are arguments, and it
+  imports only types plus the `THIS_MACHINE` constant from `pack-contract.ts`. It moves to the
+  core as is; `NeoLine`, `NeoLineScope`, `NeoLineRanking` and `THIS_MACHINE` move with it and
+  `pack-contract.ts` re-exports them, so no caller changes.
+- The window conversion inside `driverAccess` (`pack.ts:121`) is pure but tied to the daemon's
+  `WorkAdaptersResultSchema` type. It is split out as `planReading` over a plain input type; the
+  availability part stays in the pack.
+- `held.ts` (`onLineHeld`) is pure too, but it decides when to tell Neo about a held worker, not
+  which account to choose, so it stays in the pack and imports `names` from the core.
+- Everything else in `pack.ts` is edge: the SQL in `readCooldowns` and `readHolds`, provider
+  sign-in and usage reads with their cache, the adapter reads, and the attention scan.
+
 ## 1. Remaining quota per subscription
 
 Keep the current rule; it already uses quota that would expire at reset first. Example: a Claude
@@ -117,7 +160,7 @@ the first matching row:
 `testLines` does not count: tests are cheap to write next to a clear fix. Ambiguous work is caught
 by kind and flags, because the estimate cannot show it.
 
-The table, a constant in `size.ts`, keyed by provider. The Claude column applies only to lines
+The table, a constant in the core's `size.ts`, keyed by provider. The Claude column applies only to lines
 with `provider: 'anthropic'`. It writes the family aliases `sonnet` and `opus`, not dated ids:
 aliases resolve in the live catalog and in `FALLBACK_MODELS` (`model-service.ts:70-104`, through
 `findInModels`, `model-service.ts:1506`), while a `5-5` id has no `LEGACY_MODEL_MAPPINGS` entry
@@ -230,12 +273,22 @@ tasks get worse, raise the small row's effort.
 
 ## Delivery
 
-Two PRs from `dev`:
+Three PRs from `dev`, each after the previous one merges:
 
-1. `size.ts`, the table, the sizing inputs and `rankingId` on `neo.model.rank`, `byRoom` on the
-   hook, the `neo.model.rank.md` sentence. Files: `size.ts` (new), `rank.ts`, `pack.ts`,
-   `runtime.ts` (the `models` dependency), `neo.model.rank.md`.
-   Estimate: 5 files, 140 lines, 240 test lines.
+0. Move the pure core, no behaviour change. `rank.ts` and the line types move to
+   `packages/shared/src/usage-routing/`, `planReading` is split out of `driverAccess`, and
+   `pack-contract.ts`, `pack.ts`, `held.ts` import from the core. The pure tests of
+   `neo-model-routing-room.test.ts` (which call `rankLines` directly) move to
+   `packages/shared/tests/usage-routing/`; the pack and held tests stay and must pass unchanged.
+   Files: `usage-routing/rank.ts` and `index.ts` (moved and new), `pack-contract.ts`, `pack.ts`,
+   `held.ts`, `model-routing/rank.ts` (removed).
+   Estimate: 6 files, 40 changed lines plus 240 moved, 0 new test lines (about 150 moved).
+1. In the core: `size.ts` with the table, `sizeLine`, `chooseLines`. At the edge: the sizing
+   inputs and `rankingId` on `neo.model.rank`, `byRoom` on the hook, the catalog dependency, the
+   `neo.model.rank.md` sentence. Files: `usage-routing/size.ts` (new), `usage-routing/index.ts`,
+   `usage-routing/rank.ts`, `pack.ts`, `runtime.ts`, `neo.model.rank.md`.
+   Estimate: 6 files, 140 lines, 240 test lines; the size and ranking tests run in shared with
+   plain data, without a database.
    Tests: each size row, including two steps with `producesFollowUp` as large; the
    table rewrite keeps room order; a saved route still places a rewritten line; a rule or hold on
    the rewritten model skips it; a route line with an effort matches a candidate with another or
@@ -247,12 +300,13 @@ Two PRs from `dev`:
    `medium` gets `medium` for a small task; a `codex-desktop` effort its resolver refuses, a
    `claude-desktop` model outside the catalog and a line on another daemon each keep the passed
    model and effort; unknown usage stays unknown.
-2. The `routingFor` hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start
-   rule. Files: `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
+2. In the core: `routingRecord` and `loginOf` for a dispatch ref. At the edge: the `routingFor`
+   hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start rule. Files:
+   `usage-routing/record.ts` (new), `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
    `coding/session-target.ts`, `coding/stage-lines.ts` (effort on the line and in `sameLine`),
    `neo.todo.add.md`.
-   Estimate: 7 files, 100 lines, 240 test lines.
+   Estimate: 8 files, 100 lines, 240 test lines.
    Tests: two rankings before one add record the one whose id was passed; no id still records
    size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; a fixed-provider
    adapter records its provider;
