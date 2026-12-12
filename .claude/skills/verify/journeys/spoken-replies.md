@@ -10,7 +10,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/new/evidence \
 This boots the production daemon with an empty temporary HOME/database, no
 provider credentials and external HTTP refused. Two real WebSocket clients call
 the operation door; Neo speaks through the real MCP adapter. Require delivery to
-only the opted-in client, stable-request retry deduplication, foreign-client ack
+every opted-in client in the session, stable-request retry deduplication, foreign-client ack
 refusal, separately saved playing/played states, cancellation on disconnect,
 no reconnect replay and zero extra publications. All writes use the real writer
 worker. Inspect spoken-replies.json and the wrapper's exit status.
@@ -33,18 +33,19 @@ the same session target/send operation as typed input. Acknowledge `neo.speech`
 events with their own sessionId and id through `neo.speech.ack`; the events keep
 the existing say/audio/end/stop protocol. Neo retains explicit say/publication
 speech; workers receive a short daemon-spoken final result and no say tool.
-Enabling a new session replaces the old listener and cancels pending playback.
-The two-client replay requires a stop with reason `listener_replaced` on the
-displaced client's connection. Re-registering the same client sends an ordinary
-stop. Native clients can use the reason to end capture and explain the handoff.
+A client switching sessions or registering again receives an ordinary stop.
+Other listeners keep their subscriptions and pending replies. A shared reply
+takes the voice of its first available audio listener. Preview stays local to
+the requesting device.
 
 Successful speech receipts must also carry the one-sentence reminder to add no
 assistant text this turn except a requested transcript/record or the required
 scheduled-wake summary; it must not repeat the spoken content. Rejected and
 cancelled speech has no reminder.
 
-The replay also fills the queue and retries an existing request without replay,
-and disconnects with pending speech, which must finish as cancelled. The
+Fill one queue and require a failed receipt for that listener while the other
+receives the reply once. A retry must not replay it. Disconnect with pending
+speech and require cancellation. The
 focused speech suite additionally checks independent session opt-out and delays
 the real audit write to reproduce an acknowledgment racing a client disconnect.
 
@@ -52,6 +53,17 @@ the real audit write to reproduce an acknowledgment racing a client disconnect.
 synthetic PCM, no model or microphone. The iOS spoken-replies journey owns it and
 drives actual drawer controls and playback; protocol proof alone does not prove
 the phone speaker, rendered UI, a real model's wording or native audio routes.
+
+For the two-device journey, use `serve multi` with two available iOS simulator
+slots. Set `VERIFY_SPEECH_PORT` to a free loopback port and reserve the next
+two ports for the fixtures. Pair both apps to that isolated daemon. Use silent
+fixture microphones. Open voice on the phone, then the tablet. Request
+`/speak-long` on the fixture port and keep its reply ID. In `/evidence`,
+require two different clients with that ID and state `played`, and a
+`syntheses` increase of one. Repeat and close voice on the phone after both
+receipts reach `playing`. Require one `cancelled` and one `played` for the new
+ID. Check that the tablet still shows its microphone on. Shut down both
+simulators and stop the fixture.
 
 Speech and playback events reuse the existing accepted-operation SQLite audit.
 Deduplication covers the last1024 utterances of the current daemon process,
@@ -63,8 +75,7 @@ For server-pushed PCM, reserve18555 for the helper's synthetic TTS server.
 chunks, the first before `end`, then a persisted played receipt. The production
 daemon configures HYPERNEO_SPEECH_URL; the phone sends only a voice id. Catalog
 and preview go through the operation door. Synthesis runs outside the admission
-serial queue, with one upstream request at a time; terminal acknowledgments and
-disconnect abort it. No audio or credentials are persisted. Phone playback and
+serial queue, with one upstream request at a time; synthesis stops when its last audio recipient leaves. No audio or credentials are persisted. Phone playback and
 buffering are separately proved by the native spoken-replies journey.
 
 The replay also sends real neo.message.send input through the authenticated RPC
