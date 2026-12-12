@@ -51,11 +51,9 @@ function planActionRead(
   const { element_token, pid, window_id, ui_tree_revision } = args;
   if (typeof element_token !== 'string' && !actionPoint(action.call))
     return { reason: 'action_target_required' };
-  if (
-    typeof pid !== 'number' ||
-    typeof window_id !== 'number' ||
-    (tool !== 'zoom' && typeof ui_tree_revision !== 'number')
-  )
+  if (tool !== 'zoom' && typeof ui_tree_revision !== 'number')
+    return { reason: 'action_ui_tree_revision_required' };
+  if (typeof pid !== 'number' || typeof window_id !== 'number')
     return { reason: 'target_unverified' };
   return {
     value: {
