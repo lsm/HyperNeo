@@ -76,7 +76,7 @@ try {
     if (JSON.stringify(evidence.workerStatus).includes('"status":"done"')) break;
     await Bun.sleep(100);
   }
-  const sent = await invokeOperation(registry, 'work.send', { ref, todoId: 'manual-start', message: 'Synthetic follow-up 13242' }, neo);
+  const sent = await invokeOperation(registry, 'work.send', { ref, todoId: 'manual-start', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium', message: 'Synthetic follow-up 13242' }, neo);
   evidence.send = sent.kind === 'completed' ? sent.value : sent;
   await until(() => messages().some((text) => text.includes('Synthetic follow-up 13242')), 'followUpReachedWorker');
   evidence.inputs = db.prepare("SELECT target, outcome IS NOT NULL AS settled FROM work_delivery_inputs WHERE todo_id = 'manual-start' ORDER BY accepted_at, rowid").all();
