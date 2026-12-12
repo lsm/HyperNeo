@@ -57,6 +57,7 @@ test('isolated daemon accepts public references and rejects hidden prompts and w
       compatibility: true,
       hidden: { accepted: false },
       intakeHidden: { accepted: false },
+      sessionOnlyCard: { accepted: true, kind: 'image' },
     });
   } finally {
     rmSync(run, { recursive: true, force: true });

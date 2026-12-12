@@ -12,6 +12,8 @@ return client_upgrade_required for that same authorized reference. A raw Neo SDK
 added to a human intake, non-renderable SDK messages and publications outside the
 public conversation must not supply file references. The saved human intake's
 original text and the current conversation's publication must remain usable.
+A card that holds only Neo's session, with no matter and no input message, must
+open a picture its text names by home-relative path, and refuse one it does not name.
 
 Check the source reader returns the recorded owner and that owner's workspace,
 including two different workspaces with the same report basename. A remote todo
