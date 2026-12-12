@@ -251,6 +251,15 @@ as `addTodo` already does for `workEstimate` (written at `neo-matter-repository.
 pack. So no start can see the todo without its routing, and a crash cannot leave one without the
 other.
 
+Edits take the same path. `neo.todo.edit` can give an unstarted todo a start target or restore a
+removed one with a target (`planNeoTodoEdit`, `todo-operations.ts:664-665`). Its pipeline
+(`todo-operations.ts:1052`) gets one step after `planNeoTodoEdit`: when the edit carries a target,
+it calls the same `routingFor` with the edited todo and the new target (and an optional
+`rankingId` on `neo.todo.edit`), and puts the result into the same patch as the target, so both
+are written together. A new start target replaces the old `named.routing`; a `send` or `bind`
+target removes it; an edit with no target leaves it alone. So no start is routed or recorded
+outside this one decision, and no record outlives its target.
+
 The hook reads the size inputs from the draft itself (`named.workKind`, `estimate`, `plan`,
 `producesFollowUp`), so size, rule and table are always recorded. It returns nothing for a
 `send`, a `bind` or no target: only a new start is routed. `line` is the stored start target as
@@ -348,14 +357,17 @@ Four PRs from `dev`, each after the previous one merges:
    `claude-desktop` model outside the catalog and a line on another daemon each keep the passed
    model and effort; unknown usage stays unknown.
 3. In the core: `routingRecord` and `loginOf` for a dispatch ref. At the edge: the `routingFor`
-   hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start rule. Files:
-   `usage-routing/record.ts` (new), `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
+   hook, `rankingId` on `neo.todo.add` and `neo.todo.edit`, `named.routing` and the coding start
+   rule. Files: `usage-routing/record.ts` (new), `pack-contract.ts`, `model-routing/pack.ts`,
+   `todo-operations.ts` (input schemas and the edit step),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
    `coding/session-target.ts`, `coding/stage-lines.ts` (effort on the line and in `sameLine`),
-   `neo.todo.add.md`.
-   Estimate: 8 files, 100 lines, 240 test lines.
+   `neo.todo.add.md`, `neo.todo.edit.md`.
+   Estimate: 9 files, 120 lines, 290 test lines.
    Tests: two rankings before one add record the one whose id was passed; no id still records
-   size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; a fixed-provider
+   size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; an edit that gives
+   an unstarted todo a start target, or restores a removed todo with one, records routing in the
+   same write; retargeting to another start replaces the record, to a `send` or `bind` removes it; a fixed-provider
    adapter records its provider;
    `admitted` false when Neo picked another login; the start metric reads the dispatched login,
    not the admitted one, after a fallback; the same adapter started locally and on a paired daemon
