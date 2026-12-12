@@ -36,9 +36,14 @@ function hostReply(read: HostRequest) {
   if (!read.approvedCard) return { decision: 'refused', reason: 'action_needs_card', dispatched: false };
   if (read.expectedChangeCount !== board.change_count) return { decision: 'refused', reason: 'clipboard_changed', dispatched: false };
   if (read.tool === 'clipboard_save') writeFileSync(read.destination!, secret.slice(0, 31), { flag: 'wx' });
+  if (race) {
+    board.change_count += 2;
+    return { reason: read.tool === 'clipboard_save' ? 'clipboard_saved_clear_unverifiable' : 'unverifiable' };
+  }
   Object.assign(board, { change_count: board.change_count + 1, type: null, byte_length: null });
   return { structuredContent: read.tool === 'clipboard_save' ? { byte_length: 31 } : { ...board } };
 }
+let race = false;
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', (chunk) => {
@@ -200,6 +205,16 @@ try {
   assert.equal(effects().length, 2);
   assert(!existsSync(join(workspace, 'other.txt')) && board.change_count === 31 && board.type === 'text');
   console.log('PASS refusals: equal-length replacement refused and contents kept, decline no effect');
+
+  Object.assign(board, { change_count: 40, type: 'text', byte_length: 31 });
+  const raced = await card('save-raced', { ...save, call: { tool: 'clipboard_save', args: { pid: 42, filename: 'raced.txt' } } });
+  race = true;
+  await approve(raced.id);
+  await approve(raced.id);
+  race = false;
+  assert.deepEqual(await outcome(raced.id), { unknown: 'clipboard_saved_clear_unverifiable' });
+  assert.equal(effects().length, 3);
+  console.log('PASS race: a write between check and clear reports unknown, never replayed');
 
   const audit = JSON.stringify(await rpc('space.audit.list', { spaceId: 'fixture-space', sessionId: worker }));
   for (const id of [cards.clear.id, fresh.id]) assert(audit.includes(id), `audit links card ${id}`);

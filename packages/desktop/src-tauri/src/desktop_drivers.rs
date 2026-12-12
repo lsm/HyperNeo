@@ -1229,7 +1229,7 @@ impl Drivers {
                                     reply["structuredContent"] = json!({"byte_length": byte_length});
                                     reply
                                 }
-                                Err("clipboard_saved_not_cleared") => finish(bundle, class, "allowed", json!("clipboard_saved_not_cleared"), true),
+                                Err(reason @ ("clipboard_saved_not_cleared" | "clipboard_saved_clear_unverifiable")) => finish(bundle, class, "allowed", json!(reason), true),
                                 Err(reason) => finish(bundle, class, "refused", json!(reason), false),
                             }));
                         }

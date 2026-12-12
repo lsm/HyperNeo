@@ -27,6 +27,8 @@ is spent as `clipboard_changed`. A fresh save card writes only the stored
 workspace file, though the worker summary asked for `~/Documents` and an
 upload, and reports the byte count. An equal-length replacement before
 approval is refused with the contents kept, and a decline has no effect.
+A save whose clear finds another write between Desktop's count check and
+the clear reports unknown and is not replayed on a second tap.
 The audit links both dispatches to their card IDs, and a unique host string
 is absent from the cards and the audit.
 
