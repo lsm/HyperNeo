@@ -62,9 +62,12 @@ is skipped. `'unknown'` is never read as 0 or as full. No code change here.
 The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. The changes:
 
 - `neo.model.rank` takes an optional `estimate` and `plan`, beside `kind`. When given, it sizes
-  the task (section 3) and rewrites each candidate's model and effort from the size table before
-  ranking. Usage is per login, not per model, so the rewrite never changes room. Lines whose model
-  has no table column keep their own. The result adds `size` and the rule that set it.
+  the task (section 3). Ranking runs on the lines exactly as Neo passed them, so route position,
+  `stopAtPercent`, rules and holds still match by the original model (`names`, `rank.ts:53`;
+  holds, `rank.ts:158`). Only the returned lines are then rewritten from the size table. Usage is
+  per login, not per model, so the rewrite never changes room. A line that matched a saved route
+  line with an effort keeps that route's model and effort; lines with no table column keep their
+  own. The result adds `size` and the rule that set it.
 - The pack's `rankLines` hook (`pack.ts:519`) passes `byRoom: true` when it ranks, so coding's own
   re-ranks (`rankCodingTargets`, `coding/stage-lines.ts:104`) also prefer room. With no saved
   route or rule it still passes candidates through, as #13049 decided.
@@ -89,16 +92,17 @@ the first matching row:
 `testLines` does not count: tests are cheap to write next to a clear fix. Ambiguous work is caught
 by kind and flags, because the estimate cannot show it.
 
-The table, a constant in `size.ts`, keyed by model family:
+The table, a constant in `size.ts`, keyed by model family (`claude-` or `gpt-` prefix):
 
 | Size | Claude lines | Codex lines |
 |---|---|---|
-| small | `claude-sonnet-5-5`, low | `gpt-6.3-astra`, low |
-| medium | `claude-opus-5-5`, medium | `gpt-6.3-astra`, medium |
-| large | `claude-opus-5-5`, high | `gpt-6.3-astra`, high |
+| small | `claude-sonnet-5-5`, low | model as passed, low |
+| medium | `claude-opus-5-5`, medium | model as passed, medium |
+| large | `claude-opus-5-5`, high | model as passed, high |
 
-Codex keeps one model and varies only effort, because the current rule for new Codex work is
-`gpt-6.3-astra` only. A saved route with an effort still wins over the table for its kind.
+Codex lines keep the model Neo passes, which comes from the human's own choice of Codex model, and
+only the effort is sized. The table names no Codex model, so it never pins one a catalog does not
+publish. A saved route line with an effort still wins over the table for its kind.
 
 Examples: a typo fix (`coding.write`, 1 file, 2 lines) is small. One failing click (`operate`,
 2 steps) is small. A one-file bug (1 file, 40 lines) is small. A 3-file feature of 120 lines is
@@ -112,8 +116,8 @@ target, through a new optional pack hook `routedTodo(todo, target)` beside `rank
 
 ```json
 { "size": "small", "rule": "files<=1,lines<=50",
-  "line": { "harness": "codex-desktop", "model": "gpt-6.3-astra", "effort": "low", "daemon": null },
-  "table": { "model": "gpt-6.3-astra", "effort": "low" },
+  "line": { "harness": "codex-desktop", "model": "<as passed>", "effort": "low", "daemon": null },
+  "table": { "effort": "low" },
   "rankedFirst": { "harness": "codex-desktop", "daemon": null, "reason": "leads, most weekly room per day: ..." },
   "followed": true }
 ```
@@ -143,7 +147,8 @@ tasks get worse, raise the small row's effort.
 Two PRs from `dev`:
 
 1. `size.ts`, the table, `estimate`/`plan` on `neo.model.rank`, `byRoom` on the hook, two prompt
-   sentences. Tests: each size row; the table rewrite keeps room order; unknown usage stays
+   sentences. Tests: each size row; the table rewrite keeps room order; a saved route, rule and
+   hold still match a line whose model the table rewrites; unknown usage stays
    unknown; coding re-rank orders by room with a saved route.
 2. The `routedTodo` hook and the `routing` fact. Tests: fact written with and without a recent
    ranking; `followed` false when Neo picked another login.
