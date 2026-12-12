@@ -12,8 +12,8 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 Send questions through the authenticated worker session door. The worker's
 todo grants Chrome while the ask also includes 1Password. A question naming
 1Password returns `action_app_not_approved`. Return without an element or point
-returns `action_target_required`. A click without a revision returns
-`target_unverified`. A multiline summary, a supplied snapshot, a forged
+returns `action_target_required`. Token-targeted Return and click requests and a coordinate click without a revision return
+`action_ui_tree_revision_required`. Adding the revision lets both token requests stage a report. A multiline summary, a supplied snapshot, a forged
 approval field, and a `repeatable: true` action fail input validation. These
 refusals leave the host untouched.
 
