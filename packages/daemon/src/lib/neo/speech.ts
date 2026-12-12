@@ -59,7 +59,13 @@ type SpeechReceipt = {
   guidance?: string;
 };
 type Entry = { id: string; sessionId: string; clientId: string; text: string; state: SpeechState };
-type Listener = { clientId: string; pending: Set<string>; audio: boolean; voice?: string };
+type Listener = {
+  sessionId: string;
+  clientId: string;
+  pending: Set<string>;
+  audio: boolean;
+  voice?: string;
+};
 
 function spokenReply(text: string): string {
   const plain = text
@@ -121,7 +127,7 @@ const isSlashCommand = (content: DeliveryLoadResult['content']) => {
 };
 
 export class NeoSpeech {
-  private readonly receipts = new Map<string, Entry>();
+  private readonly receipts = new Map<string, Map<string, Entry>>();
   private readonly listeners = new Map<string, Listener>();
   readonly operations;
   private readonly audio: NeoSpeechAudio;
@@ -171,9 +177,9 @@ export class NeoSpeech {
     this.unsubscribe =
       hub.onClientDisconnect?.((id) => {
         const result = this.serial.then(async () => {
-          const sessions = [...this.listeners].filter(([, listener]) => listener.clientId === id);
+          const listener = this.listeners.get(id);
           await this.disconnect(id);
-          for (const [sessionId] of sessions) await this.notifyListening(sessionId, true);
+          if (listener) await this.notifyListening(listener.sessionId, true);
         });
         this.serial = result.catch(() =>
           new Logger('NeoSpeech').warn('Playback disconnect record failed')
@@ -291,7 +297,7 @@ export class NeoSpeech {
   prepareInput(sessionId: string, loaded: DeliveryLoadResult): DeliveryLoadResult {
     if (isSlashCommand(loaded.content)) return loaded;
     const input = this.isNeo(sessionId)
-      ? listeningInput(loaded, this.listeners.has(sessionId), !this.handOffMode?.(sessionId))
+      ? listeningInput(loaded, this.isListening(sessionId), !this.handOffMode?.(sessionId))
       : loaded;
     const note = this.modeNote?.(sessionId);
     return note
@@ -307,7 +313,7 @@ export class NeoSpeech {
 
   async complete(sessionId: string, message: SDKMessage): Promise<void> {
     if (
-      !this.listeners.has(sessionId) ||
+      !this.isListening(sessionId) ||
       !isSDKResultSuccess(message) ||
       this.isNeo(sessionId) ||
       message.is_error ||
@@ -325,7 +331,7 @@ export class NeoSpeech {
   }
 
   isListening(sessionId: string): boolean {
-    return this.listeners.has(sessionId);
+    return [...this.listeners.values()].some((listener) => listener.sessionId === sessionId);
   }
 
   async publish(sessionId: string, version: string, text?: string) {
@@ -342,13 +348,13 @@ export class NeoSpeech {
         })
       : undefined;
     return {
-      listening: this.listeners.has(sessionId) ? ('yes' as const) : ('no' as const),
+      listening: this.isListening(sessionId) ? ('yes' as const) : ('no' as const),
       spokenDelivered: receipt?.ok === true && receipt.created === true,
     };
   }
 
   private async notifyListening(sessionId: string, before: boolean): Promise<void> {
-    const listening = this.listeners.has(sessionId);
+    const listening = this.isListening(sessionId);
     if (before !== listening && this.isNeo(sessionId))
       await this.onListeningChanged?.(sessionId, listening).catch(() =>
         new Logger('NeoSpeech').warn('Listening state injection failed')
@@ -385,7 +391,7 @@ export class NeoSpeech {
         return { ok: false, reason: 'updating', retryable: true };
       this.dispatching++;
       try {
-        const before = this.listeners.has(sessionId);
+        const before = this.isListening(sessionId);
         const receipt = await this.dispatch(action, sessionId, input, caller);
         if (action === 'listen') await this.notifyListening(sessionId, before);
         return receipt;
@@ -409,15 +415,9 @@ export class NeoSpeech {
   }
 
   private async record(input: Entry & { action: 'reserve' | 'ack' }): Promise<SpeechReceipt> {
-    const old = this.receipts.get(input.id);
-    if (input.action === 'reserve' && old)
-      return old.text === input.text && old.sessionId === input.sessionId
-        ? { ok: true, id: old.id, state: old.state, created: false }
-        : { ok: false, reason: 'speech_receipt_mismatch' };
-    if (
-      input.action === 'ack' &&
-      (!old || old.clientId !== input.clientId || old.sessionId !== input.sessionId)
-    )
+    const deliveries = this.receipts.get(input.id) ?? new Map<string, Entry>();
+    const old = deliveries.get(input.clientId);
+    if (input.action === 'ack' && (!old || old.sessionId !== input.sessionId))
       return { ok: false, reason: 'speech_receipt_mismatch' };
     if (old && old.state !== 'queued' && old.state !== 'playing')
       return { ok: true, id: old.id, state: old.state };
@@ -433,7 +433,8 @@ export class NeoSpeech {
       sessionId: input.sessionId,
       at: Date.now(),
     });
-    this.receipts.set(row.id, row);
+    deliveries.set(row.clientId, row);
+    this.receipts.set(row.id, deliveries);
     voiceDiagnostic('voice.speech.receipt', {
       sessionId: row.sessionId,
       speechId: row.id,
@@ -441,27 +442,29 @@ export class NeoSpeech {
       state: row.state,
       atMs: Date.now(),
     });
-    if (row.state !== 'queued' && row.state !== 'playing') this.audio.cancel(row.id);
+    if (row.state !== 'queued' && row.state !== 'playing') {
+      this.listeners.get(row.clientId)?.pending.delete(row.id);
+      this.audio.cancelRecipient(row.id, row.clientId);
+    }
     if (this.receipts.size > 1024) {
-      const terminal = [...this.receipts.values()].find(
-        (item) => !['queued', 'playing'].includes(item.state)
-      );
-      if (terminal) this.receipts.delete(terminal.id);
+      for (const [id, entries] of this.receipts) {
+        if ([...entries.values()].some((entry) => ['queued', 'playing'].includes(entry.state)))
+          continue;
+        this.receipts.delete(id);
+        break;
+      }
     }
     return { ok: true, id: row.id, state: row.state, created: input.action === 'reserve' };
   }
 
-  private async disconnect(clientId: string, sessionId?: string): Promise<void> {
-    for (const [session, listener] of this.listeners)
-      if (listener.clientId === clientId && (!sessionId || session === sessionId))
-        this.listeners.delete(session);
-    for (const row of [...this.receipts.values()])
-      if (
-        row.clientId === clientId &&
-        (!sessionId || row.sessionId === sessionId) &&
-        (row.state === 'queued' || row.state === 'playing')
-      )
-        await this.record({ ...row, action: 'ack', state: 'cancelled' });
+  private async disconnect(clientId: string): Promise<void> {
+    const prior = this.listeners.get(clientId);
+    if (!prior) return;
+    this.listeners.delete(clientId);
+    for (const id of prior.pending) {
+      const row = this.receipts.get(id)?.get(clientId);
+      if (row) await this.record({ ...row, action: 'ack', state: 'cancelled' });
+    }
   }
 
   private async dispatch(
@@ -476,19 +479,15 @@ export class NeoSpeech {
     if (action === 'listen' && 'enabled' in input) {
       if (input.enabled && !this.hub.getRouter()?.getClientById(clientId))
         return { ok: false, reason: 'neo_speech_not_available' };
-      for (const [previousSession, prior] of this.listeners) {
-        if (!input.enabled && (previousSession !== sessionId || prior.clientId !== clientId))
-          continue;
-        this.send(prior.clientId, {
-          type: 'stop',
-          sessionId: previousSession,
-          ...(prior.clientId !== clientId && { reason: 'listener_replaced' as const }),
-        });
-        await this.disconnect(prior.clientId, previousSession);
-        if (previousSession !== sessionId) await this.notifyListening(previousSession, true);
+      const prior = this.listeners.get(clientId);
+      if (prior && (input.enabled || prior.sessionId === sessionId)) {
+        this.send(clientId, { type: 'stop', sessionId: prior.sessionId });
+        await this.disconnect(clientId);
+        if (prior.sessionId !== sessionId) await this.notifyListening(prior.sessionId, true);
       }
       if (input.enabled && this.hub.getRouter()?.getClientById(clientId))
-        this.listeners.set(sessionId, {
+        this.listeners.set(clientId, {
+          sessionId,
           clientId,
           pending: new Set(),
           audio: input.audio ?? false,
@@ -497,7 +496,7 @@ export class NeoSpeech {
       return { ok: true };
     }
     if (action === 'ack' && 'state' in input) {
-      const result = await this.record({
+      return this.record({
         action: 'ack',
         sessionId,
         clientId,
@@ -505,13 +504,10 @@ export class NeoSpeech {
         text: '',
         state: input.state,
       });
-      if (result.ok && input.state !== 'playing')
-        this.listeners.get(sessionId)?.pending.delete(input.id);
-      return result;
     }
     if (action === 'preview' && 'requestId' in input) {
-      const target = this.listeners.get(sessionId);
-      if (target?.clientId !== clientId) return { ok: false, reason: 'voice_replies_off' };
+      const target = this.listeners.get(clientId);
+      if (target?.sessionId !== sessionId) return { ok: false, reason: 'voice_replies_off' };
       input = {
         requestId: input.requestId,
         text: ['ryan', 'aiden'].includes(target.voice ?? '')
@@ -520,47 +516,57 @@ export class NeoSpeech {
       };
     }
     if (!('text' in input)) return { ok: false, reason: 'invalid_speech' };
-    const target = this.listeners.get(sessionId);
-    if (!target) return { ok: false, reason: 'voice_replies_off' };
+    const targets = [...this.listeners.values()].filter(
+      (target) =>
+        target.sessionId === sessionId && (action !== 'preview' || target.clientId === clientId)
+    );
+    if (!targets.length) return { ok: false, reason: 'voice_replies_off' };
     const id = neoDerivedId(`speech:${sessionId}:${input.requestId}`);
-    if (!this.receipts.has(id) && target.pending.size >= 4)
-      return { ok: false, reason: 'speech_queue_full' };
-    const saved = await this.record({
-      action: 'reserve',
-      id,
-      sessionId,
-      clientId: target.clientId,
-      text: input.text,
-      state: 'queued',
-    });
-    if (!saved.ok || !saved.created) return saved;
-    target.pending.add(id);
-    if (
-      this.listeners.get(sessionId) === target &&
-      this.send(target.clientId, {
-        type: 'say',
-        id,
-        sessionId,
-        text: input.text,
-        ...(target.audio ? { format: 'pcm16', sampleRate: 24000 } : {}),
-      })
-    ) {
-      if (target.audio)
-        this.audio.start(
-          { id, sessionId, clientId: target.clientId, text: input.text },
-          target.voice
-        );
-      return saved;
+    const existing = this.receipts.get(id);
+    if (existing) {
+      const entries = [...existing.values()];
+      const row =
+        entries.find((item) => item.state === 'played') ??
+        entries.find((item) => item.state === 'playing' || item.state === 'queued') ??
+        entries[0];
+      return row.text === input.text && row.sessionId === sessionId
+        ? { ok: true, id, state: row.state, created: false }
+        : { ok: false, reason: 'speech_receipt_mismatch' };
     }
-    target.pending.delete(id);
-    await this.record({
-      action: 'ack',
-      id,
-      sessionId,
-      clientId: target.clientId,
-      text: '',
-      state: 'failed',
-    });
-    return { ok: false, reason: 'speech_client_disconnected' };
+    const available = targets.filter((target) => target.pending.size < 4);
+    if (!available.length) return { ok: false, reason: 'speech_queue_full' };
+    const audio: Listener[] = [];
+    let delivered = false;
+    try {
+      for (const target of available) {
+        const entry = { id, sessionId, clientId: target.clientId, text: input.text };
+        await this.record({ ...entry, action: 'reserve', state: 'queued' });
+        target.pending.add(id);
+        if (
+          !this.send(target.clientId, {
+            type: 'say',
+            id,
+            sessionId,
+            text: input.text,
+            ...(target.audio ? { format: 'pcm16', sampleRate: 24000 } : {}),
+          })
+        ) {
+          await this.record({ ...entry, action: 'ack', state: 'failed' });
+          continue;
+        }
+        delivered = true;
+        if (target.audio) audio.push(target);
+      }
+    } finally {
+      if (audio.length)
+        this.audio.start(
+          { id, sessionId, clientId: audio[0].clientId, text: input.text },
+          audio[0].voice,
+          audio.map((target) => target.clientId)
+        );
+    }
+    return delivered
+      ? { ok: true, id, state: 'queued', created: true }
+      : { ok: false, reason: 'speech_client_disconnected' };
   }
 }

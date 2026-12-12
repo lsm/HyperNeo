@@ -213,7 +213,7 @@ describe('spoken replies separate from publications', () => {
     }
   });
 
-  test('disconnect updates the listening fact only for the winning client, without replay', async () => {
+  test('disconnect updates the listening fact only after the last client leaves', async () => {
     await listen();
     await listen(true, { ...human, clientId: 'other' });
     expect(listeningStates).toEqual([true]);
@@ -913,6 +913,7 @@ describe('spoken replies separate from publications', () => {
       ['phone', 'say'],
       ['other', 'say'],
     ]);
+    for (let i = 0; i < 100 && !synthesis; i++) await new Promise((done) => setTimeout(done, 1));
     expect(synthesis).toBe(1);
     audioController.enqueue(new Uint8Array(4));
     for (let i = 0; i < 100 && messages.at(-1)?.message.data.type !== 'audio'; i++)
