@@ -11,7 +11,9 @@ Send a synthetic human message through the registered operation and mark it
 consumed in the fixture. A matter-only retirement check must be refused.
 Invoke Neo's question tool with the same input and a file evidence check. The
 publication references the human message and the standalone card. Read the
-prompt and its question in paired browser chat. A chat reply cannot add work
+prompt and its question in paired browser chat. Click Reply in chat from both
+the chat card and Inbox. Each must quote the same question in the composer
+and leave the choice open. A chat reply cannot add work
 and the tool refusal must give the original input's ID. Click the choice in
 the browser and see the selected label in chat.
 
