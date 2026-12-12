@@ -190,6 +190,31 @@ describe('the coding merge sign-off card', () => {
     expect(codingMergeSignoffHeldBack(url, [{ ...doing, wait: { since: 1 } } as Step], [])).toBe(
       true
     );
+    const ownMerge = {
+      ...doing,
+      state: 'blocked',
+      blockedBy: 'waiting',
+      wait: { since: 1, until: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } } },
+    } as Step;
+    expect(codingMergeSignoffHeldBack(url, [ownMerge], [])).toBe(false);
+    expect(codingMergeSignoffHeldBack(url, [{ ...ownMerge, blockedBy: 'held' } as Step], [])).toBe(
+      true
+    );
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [
+          {
+            ...ownMerge,
+            wait: {
+              since: 1,
+              until: { pack: 'coding', kind: 'pr_merged', params: { urls: [`${url}0`] } },
+            },
+          } as Step,
+        ],
+        []
+      )
+    ).toBe(true);
     expect(codingMergeSignoffHeldBack(url, [doing], [{ ...card, todoId: 't1' } as Card])).toBe(
       true
     );

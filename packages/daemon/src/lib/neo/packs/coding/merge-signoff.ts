@@ -88,8 +88,9 @@ export const codingMergeSignoffHeldBack = (
 ) =>
   todos.some(
     (todo) =>
-      todo.wait != null ||
-      (todo.state === 'blocked' && (todo.blockedBy === 'waiting' || todo.blockedBy === 'held'))
+      (todo.state === 'blocked' && todo.blockedBy === 'held') ||
+      (!codingAsksAbout({ retireWhen: todo.wait?.until }, url) &&
+        (todo.wait != null || (todo.state === 'blocked' && todo.blockedBy === 'waiting')))
   ) ||
   cards.some(
     (card) =>
