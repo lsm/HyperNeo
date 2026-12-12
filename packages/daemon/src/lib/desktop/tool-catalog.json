@@ -34,7 +34,7 @@
   },
   {
     "name": "clipboard_status",
-    "description": "Read clipboard change count, first format byte length, and type for an approved app. No content.",
+    "description": "Read clipboard change count, text or first format byte length, and type for an approved app. No content.",
     "inputSchema": {
       "type": "object",
       "properties": { "pid": { "type": "integer" } },
