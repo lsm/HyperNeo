@@ -357,7 +357,7 @@ attention?: {
 };
 ```
 
-Core never branches on a pack id; it dispatches by `kind`. Coding moves its Neo-facing wakes (merge held/failing, unowned, sweep escalation) behind it and adds `idle_with_open_pr` in `scan`. Its `waiting` hook stays for worker reminders, but no longer silences Neo.
+Core never branches on a pack id; it dispatches by `kind`. Coding moves its Neo-facing wakes (merge held/failing, sweep escalation) behind it and adds `idle_with_open_pr` in `scan`. Its `waiting` hook stays for worker reminders, but no longer silences Neo.
 
 ## Change plan
 
