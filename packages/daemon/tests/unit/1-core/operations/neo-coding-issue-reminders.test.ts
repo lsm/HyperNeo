@@ -14,6 +14,13 @@ import {
   type LedgerQuotaRun,
 } from '../../../../src/lib/neo/packs/coding/ledger-quota.ts';
 import { CODING_ATTENTION_KINDS } from '../../../../src/lib/neo/packs/coding/attention.ts';
+import {
+  CODING_ISSUES_UNCLAIMED,
+  codingIssueCards,
+} from '../../../../src/lib/neo/packs/coding/issue-card.ts';
+import { codingSystemCards } from '../../../../src/lib/neo/packs/coding/system-cards.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
   sweepCodingUnclaimedIssues,
@@ -144,6 +151,7 @@ describe('coding.unclaimed-issues', () => {
       host: 'github.com',
       neoSessionId,
       run: github,
+      cards: codingIssueCards(new NeoAskTodoRepository(db)),
       attend: async (event) =>
         'told' in
         (await createNeoAttention({
@@ -356,5 +364,91 @@ describe('coding.unclaimed-issues', () => {
     expect(await sweep(5)).toBe(0);
     neoSessionId = NEO;
     expect(await sweep(6)).toBe(1);
+  });
+
+  describe('the human card', () => {
+    const cards = () =>
+      db
+        .prepare(
+          `SELECT id, state, session_id AS sessionId FROM neo_questions WHERE cause = ?
+            ORDER BY created_at, rowid`
+        )
+        .all(CODING_ISSUES_UNCLAIMED) as { id: string; state: string; sessionId: string }[];
+    const card = (index = -1) => new NeoAskTodoRepository(db).getQuestion(cards().at(index)!.id)!;
+    async function take(hours: number) {
+      for (let page = 0; page < 5; page += 1) await neoTakes(hours);
+    }
+    async function remindTwice(numbers: number[]) {
+      await sweep(0);
+      issues = numbers.map((number) => issue(number));
+      await sweep(5);
+      await take(5);
+      await sweep(13);
+      await take(13);
+    }
+
+    it('opens one card in Neo session a day after the first reminder; Neo is not told again', async () => {
+      await remindTwice([7]);
+      await sweep(28.9);
+      expect(cards()).toEqual([]);
+      const told = notes().length;
+      expect(await sweep(29)).toBe(0);
+      expect(cards()).toEqual([expect.objectContaining({ state: 'open', sessionId: NEO })]);
+      expect(card()).toMatchObject({
+        options: ['Let Neo take them', 'Set them aside'],
+        document: expect.stringContaining('https://github.com/acme/widgets/issues/7'),
+      });
+      expect(card().text).toContain('Nobody took 1 issues agents filed in acme/widgets');
+      expect(neoSystemCardCodes(card(), [], [{ systemCards: codingSystemCards }])).toEqual({
+        textCodes: [{ code: 'question.issuesUnclaimed', params: { name: REPO, count: '1' } }],
+        optionCodes: ['Take', 'Aside'].map((name) => ({
+          code: `question.issuesUnclaimed${name}`,
+          params: {},
+        })),
+      });
+      await sweep(40);
+      expect(cards()).toHaveLength(1);
+      expect(notes()).toHaveLength(told);
+    });
+
+    it('lists ten of twelve, and the other two go on the next card after an answer', async () => {
+      await remindTwice([...Array(12).keys()].map((n) => n + 1));
+      await sweep(29);
+      expect(cards()).toHaveLength(1);
+      expect(card().text).toContain('Nobody took 10 issues');
+      expect(card().text).toContain('2 more wait');
+      expect(card().document?.split('\n')).toHaveLength(10);
+      expect(card().document).not.toContain('/issues/11 ');
+      await sweep(30);
+      expect(cards()).toHaveLength(1);
+      new NeoAskTodoRepository(db).answerQuestion(card(), ['Let Neo take them'], 'button', at(31));
+      await sweep(31);
+      expect(cards().map(({ state }) => state)).toEqual(['answered', 'open']);
+      expect(card().text).toContain('Nobody took 2 issues');
+      expect(card().document).toContain('/issues/11 ');
+      expect(card().document).toContain('/issues/12 ');
+    });
+
+    it('starts a new episode at the answer for each issue still nobody has', async () => {
+      await remindTwice([7]);
+      await sweep(29);
+      await take(29);
+      const told = notes().length;
+      new NeoAskTodoRepository(db).answerQuestion(card(), ['Set them aside'], 'button', at(30));
+      expect(await sweep(30)).toBe(1);
+      expect(notes().slice(told)).toEqual([expect.stringContaining('reminder 1')]);
+      expect(cards()).toHaveLength(1);
+    });
+
+    it('retires the card when none of its issues is left', async () => {
+      await remindTwice([7, 8]);
+      await sweep(29);
+      issues = [issue(7, { assigned: true }), issue(8)];
+      await sweep(33);
+      expect(cards().map(({ state }) => state)).toEqual(['open']);
+      issues = [issue(7, { assigned: true }), issue(8, { labels: ['later'] })];
+      await sweep(37);
+      expect(cards().map(({ state }) => state)).toEqual(['retired']);
+    });
   });
 });

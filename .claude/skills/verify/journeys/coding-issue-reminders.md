@@ -19,4 +19,4 @@ Neo. A second sweep an hour later reads nothing from GitHub and adds nothing whi
 the note waits.
 
 Inspect `coding-issue-reminders.json` and `gh-issue-reads.log`. The human's card
-(after two reminders) is not covered here.
+(after two reminders) is in [coding-issue-card](coding-issue-card.md).

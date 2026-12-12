@@ -490,6 +490,11 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.prAdriftFind': '让 Neo 找人接手',
   'question.prAdriftClose': '关闭它',
   'question.prAdriftLeave': '先放着',
+  'question.issuesUnclaimed':
+    '{name} 里有 {count} 个由代理提交的 issue 没人接手。每个都已提醒 Neo 两次。',
+  'question.issuesUnclaimedMore': '还有 {more} 个等下一张卡。',
+  'question.issuesUnclaimedTake': '让 Neo 接手',
+  'question.issuesUnclaimedAside': '先放一边',
   'question.goal.roundUndecided': '{title}：第 {number} 轮结束了，但没有做出决定。',
   'question.goal.roundUndelivered': '{title}：第 {number} 轮没能开始：任务说明没有送达。',
   'question.goal.roundFailed': '{title}：第 {number} 轮没能开始：{detail}',
