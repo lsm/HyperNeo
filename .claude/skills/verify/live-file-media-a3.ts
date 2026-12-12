@@ -88,8 +88,10 @@ app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1
   assert(document.includes('Content-Security-Policy'));
   for (const value of ['<script', 'onerror', '<iframe', '127.0.0.1', 'local.css', 'local.png', 'LOCAL_SENTINEL', bomb.toString('base64')]) assert(!document.includes(value), value);
   assert(document.includes(png.toString('base64')));
-  assert.equal(html.scriptsRemoved, true);
-  assert.equal(html.links![0].href, 'https://example.com/report');
+  const { links, scriptsRemoved, ...htmlMetadata } = html;
+  assert.deepEqual(await tap('report.html', { maxBytes: 0 }), { ...htmlMetadata, nextOffset: 0, complete: false, data: '' });
+  assert.equal(scriptsRemoved, true);
+  assert.equal(links![0].href, 'https://example.com/report');
   await writeFile(join(workspace, 'report.html'), '<h1>Report B</h1>');
   assert.equal((await tap('report.html', { version: html.version })).reason, 'file_changed');
   assert(Buffer.from((await tap('report.html')).data!, 'base64').toString().includes('Report B'));
@@ -102,6 +104,7 @@ app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1
     assert.equal(result.mediaType, mime);
     assert.equal(result.width, 1); assert.equal(result.height, 1);
     assert.deepEqual(Buffer.from(result.data!, 'base64'), bytes);
+    assert.deepEqual(await tap(path, { maxBytes: 0 }), { ...result, byteLength: bytes.length, nextOffset: 0, complete: false, data: '' });
   }
   const currentVersion = (await tap('pixel.gif')).version;
   const restarted = spawnSync(process.execPath, [fileURLToPath(import.meta.url), run, 'version', source.id], { env: process.env, encoding: 'utf8', timeout: 10000 });

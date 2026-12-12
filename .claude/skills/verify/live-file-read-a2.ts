@@ -87,7 +87,8 @@ try {
   assert.equal(publication.accepted, true);
   assert.equal(Buffer.from(publication.data!, 'base64').toString(), '# Public reply report\n');
   evidence.unlinkedPublication = true;
-  assert.equal((await call({ sourceMessageOrCard: { kind: 'todo', id: 'todo' }, reference: 'report.md' })).reason, 'owner_unavailable');
+  for (const extra of [{}, { maxBytes: 0 }])
+    assert.deepEqual(await call({ sourceMessageOrCard: { kind: 'todo', id: 'todo' }, reference: 'report.md', ...extra }), { accepted: false, reason: 'owner_unavailable' });
   for (const ref of [report, `file://${report}`]) assert.equal(Buffer.from((await tap(ref)).data!, 'base64').toString(), original);
   assert.equal(Buffer.from((await tap('~/probe.txt')).data!, 'base64').toString(), 'home text');
   assert.deepEqual(await tap('empty.txt'), { accepted: true, path: join(workspace,'empty.txt'), kind: 'text', version: (await tap('empty.txt')).version, byteLength: 0, nextOffset: 0, complete: true, data: '' });
@@ -95,8 +96,11 @@ try {
   assert.equal(a.accepted, true);
   assert.equal(a.kind, 'markdown');
   assert.equal(Buffer.from(a.data!, 'base64').toString(), original);
+  assert.deepEqual(await tap('report.md', { maxBytes: 0 }), { ...a, nextOffset: 0, complete: false, data: '' });
+  assert.deepEqual(await tap('empty.txt', { maxBytes: 0 }), await tap('empty.txt'));
   await writeFile(report, changed);
   assert.equal((await tap('report.md', { version: a.version })).reason, 'file_changed');
+  assert.deepEqual(await tap('report.md', { version: a.version, maxBytes: 0 }), { accepted: false, reason: 'file_changed' });
   const b = await tap('report.md');
   assert.equal(b.accepted, true);
   assert.equal(Buffer.from(b.data!, 'base64').toString(), changed);
@@ -105,12 +109,14 @@ try {
   const missing = await tap('report.md');
   assert.equal(missing.reason, 'missing');
   assert.equal((await tap('gone/report.md')).reason, 'missing');
+  assert.deepEqual(await tap('gone/report.md', { maxBytes: 0 }), { accepted: false, reason: 'missing' });
   evidence.readA = original;
   evidence.readB = changed;
   evidence.deleted = missing;
   assert.equal((await tap('notes.txt')).kind, 'text');
   for (const [path, reason] of [['large.txt', 'size_limit'], ['bad.txt', 'unsupported_type'], ['unsupported.pdf', 'unsupported_type'], ['.env.txt', 'forbidden'], ['linked.md', 'forbidden'], ['../escape.md', 'forbidden'], ['unmentioned.txt', 'source_unavailable'], ['locked.txt', 'unreadable']]) {
-    assert.equal((await tap(path)).reason, reason, path);
+    for (const extra of [{}, { maxBytes: 0 }])
+      assert.deepEqual(await tap(path, extra), { accepted: false, reason }, path);
   }
   const chunks: Buffer[] = [];
   let offset = 0;
@@ -144,6 +150,7 @@ try {
   await writeFile(report, original);
   db.prepare('UPDATE sessions SET workspace_path = NULL WHERE id = ?').run('worker');
   assert.equal((await tap('report.md')).reason, 'unknown_folder');
+  assert.deepEqual(await tap('report.md', { maxBytes: 0 }), { accepted: false, reason: 'unknown_folder' });
   assert.equal((await tap(report)).accepted, true);
   db.prepare('UPDATE sessions SET workspace_path = ? WHERE id = ?').run(workspace, 'worker');
   const changing = createLiveFileRead(() => db, process.env.HOME, async (...args) => {
@@ -151,15 +158,21 @@ try {
     await writeFile(report, changed);
     return result;
   });
-  assert.equal((await changing.execute(input('report.md'), human) as Result).reason, 'file_changed');
   const revoked = createLiveFileRead(() => db, process.env.HOME, async (...args) => {
     const result = await nativeRead(...args);
     db.prepare('UPDATE sdk_messages SET is_renderable = 0 WHERE id = ?').run(source.id);
     return result;
   });
-  assert.equal((await revoked.execute(input('report.md'), human) as Result).reason, 'source_unavailable');
   const nonHuman = createLiveFileRead(() => { throw new Error('Unauthorized storage read'); });
-  assert.equal((await nonHuman.execute(input('report.md'), { source: 'mcp', role: 'neo' }) as Result).reason, 'forbidden');
+  for (const extra of [{}, { maxBytes: 0 }]) {
+    await writeFile(report, original);
+    db.prepare('UPDATE sdk_messages SET is_renderable = 1 WHERE id = ?').run(source.id);
+    const request = changing.inputSchema.parse(input('report.md', extra));
+    assert.equal((await call(request)).accepted, true);
+    assert.deepEqual(await changing.execute(request, human), { accepted: false, reason: 'file_changed' });
+    assert.deepEqual(await revoked.execute(request, human), { accepted: false, reason: 'source_unavailable' });
+    assert.deepEqual(await nonHuman.execute(request, { source: 'mcp', role: 'neo' }), { accepted: false, reason: 'forbidden' });
+  }
   assert.deepEqual(counts(), before);
   assert.equal(existsSync(join(run, 'data/artifacts')), false);
   evidence.chunks = chunks.length;

@@ -29,3 +29,5 @@ human-reset coordinator contract. After merge, rerun this isolated daemon proof
 from the merge commit and read back the deployed owner build before A3.md.
 Actual browser path clicks and sandbox rendering belong to A4; A3 makes no GUI
 or paired-human-client claim. No watchers, PDF or cross-daemon reads here.
+
+Check each raster with maxBytes zero for its original dimensions, MIME type, byte length and version. Check HTML for the sanitized byte length and empty data, with links and script metadata omitted.

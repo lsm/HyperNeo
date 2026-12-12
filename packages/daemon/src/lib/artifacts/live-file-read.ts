@@ -28,7 +28,7 @@ const inputSchema = z
     }),
     reference: z.string().min(1).max(4096),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
-    maxBytes: z.number().int().min(1).max(262144).default(262144),
+    maxBytes: z.number().int().min(0).max(262144).default(262144),
     version: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
@@ -37,6 +37,10 @@ const inputSchema = z
   .refine(
     (input) => input.offset === 0 || !!input.version,
     'A continuation requires its file version'
+  )
+  .refine(
+    (input) => input.maxBytes > 0 || input.offset === 0,
+    'A metadata check requires offset zero'
   );
 type Input = z.infer<typeof inputSchema>;
 const refusal = (reason = 'forbidden') => ({ accepted: false as const, reason });
@@ -161,7 +165,9 @@ export function createLiveFileRead(
         return {
           accepted: true as const,
           path: resolve(plan.root, plan.relativePath),
-          ...metadata,
+          ...(input.maxBytes === 0 && metadata.kind === 'html'
+            ? { kind: metadata.kind }
+            : metadata),
           version,
           byteLength: document.length,
           nextOffset: input.offset + chunk.length,
@@ -195,7 +201,7 @@ export function createLiveFileRead(
   return defineOperation({
     name: 'file.reference.read',
     description:
-      'Paired-human current text/Markdown, sanitized HTML, raster image or video read from an exact reference in a readable stored source. No registration or copy. Successful reads include the owning daemon’s absolute path for ordinary question text. Returns at most 256 KiB decoded bytes from text/HTML of at most 2 MiB, raster images of at most 32 MiB/16 million pixels or MP4/modern QuickTime video of at most 16 MiB. Video reads take the media type from a bounded container header, not the extension, and read the requested range through the same anchored descriptor. HTML is sanitized before chunking and must render in an opaque-origin sandbox, without scripts or automatic external assets. Continue with nextOffset and version. Reopen without version for current content. A changed version requires discarding partial bytes and reopening.',
+      'Paired-human current text/Markdown, sanitized HTML, raster image or video read from an exact reference in a readable stored source. No registration or copy. Successful reads include the owning daemon’s absolute path for ordinary question text. Returns at most 256 KiB decoded bytes from text/HTML of at most 2 MiB, raster images of at most 32 MiB/16 million pixels or MP4/modern QuickTime video of at most 16 MiB. Video reads take the media type from a bounded container header, not the extension, and read the requested range through the same anchored descriptor. HTML is sanitized before chunking and must render in an opaque-origin sandbox, without scripts or automatic external assets. Request maxBytes 0 at offset 0 to check metadata with empty data. Continue with nextOffset and version. Reopen without version for current content. A changed version requires discarding partial bytes and reopening.',
     inputSchema,
     resultSchema: z.union([
       z.strictObject({
