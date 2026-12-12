@@ -19,8 +19,8 @@ save or grant permission to read or send the resulting file.
 
 ## One card, one attempt
 
-Desktop returns `action_needs_card` wherever it now calls
-`approve_clipboard_save_or_clear`. The worker reports a clipboard action
+Desktop returns `action_needs_card` wherever it once opened a clipboard
+dialog. The worker reports a clipboard action
 with the approved app, PID and either `clipboard_clear(secret_copy=true)`
 or `clipboard_save(filename)`. Reject other argument combinations and
 clipboard tools disguised as window actions.
