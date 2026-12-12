@@ -204,7 +204,13 @@ export function watchedFileCheck(hub: MessageHub, target: Reference) {
 }
 
 export async function loadGalleryPicture(hub: MessageHub, target: Reference, signal: AbortSignal) {
-  const watch = watchLiveFile(hub, target);
+  signal.throwIfAborted();
+  let watch: ReturnType<typeof watchLiveFile> | undefined = watchLiveFile(hub, target);
+  function release() {
+    watch?.release();
+    watch = undefined;
+  }
+  signal.addEventListener('abort', release, { once: true });
   try {
     const check = await watch.refresh();
     signal.throwIfAborted();
@@ -212,9 +218,12 @@ export async function loadGalleryPicture(hub: MessageHub, target: Reference, sig
     if (typeof check !== 'object' || !('ready' in check) || check.kind !== 'image')
       throw new Error('unavailable');
     const cached = checks.get(hub)?.get(checkKey(target))?.bytes();
-    return (await (cached ?? readFileBytes(hub, target, signal, check))).blob;
+    const result = await (cached ?? readFileBytes(hub, target, signal, check));
+    signal.throwIfAborted();
+    return result.blob;
   } finally {
-    watch.release();
+    signal.removeEventListener('abort', release);
+    release();
   }
 }
 

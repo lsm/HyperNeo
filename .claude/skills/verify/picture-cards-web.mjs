@@ -9,8 +9,10 @@ export async function verifyPictureCards(page, { run, base, width }) {
   const active = new Set();
   let peak = 0;
   let holdCheck;
+  let disconnect;
   await page.routeWebSocket('**/ws', socket => {
     const server = socket.connectToServer();
+    disconnect = () => { server.close(); socket.close(); };
     socket.onMessage(raw => {
       const call = JSON.parse(String(raw));
       if (call.data?.name === 'file.reference.read') {
@@ -60,7 +62,11 @@ export async function verifyPictureCards(page, { run, base, width }) {
   await dialog.getByRole('img', {name:'Coast.png'}).waitFor();
   await dialog.getByText('5 / 6').waitFor();
   await page.screenshot({path:join(run,'evidence',`file-gallery-${width}.png`)});
-  await close();
+  disconnect();
+  await dialog.waitFor({state:'detached'});
+  await list.getByRole('button', {name:'Open current file: Large.png'}).waitFor();
+  await open.getByRole('img').waitFor();
+  assert.equal(await dialog.count(), 0);
   let stable = true;
   for (const changed of [false, true]) {
     if (changed) await copyFile(join(run, 'image-b.png'), files[0]);

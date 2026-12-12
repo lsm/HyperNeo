@@ -54,3 +54,5 @@ replacement and refusal paths. Retain both picture-cards screenshots.
 Open the large picture from its name row. Require 6 / 6 and a disabled Next
 photo button. Move back to Coast.png at 5 / 6 and save the file-gallery
 screenshot at both widths. A deleted picture shows its refusal in the dialog.
+Disconnect while the gallery is open. After the rows reconnect and pass their
+checks, the gallery must stay closed until the reader opens a picture again.

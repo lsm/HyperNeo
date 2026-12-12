@@ -146,8 +146,9 @@ export function FileReferenceCards({
   );
   const [gallery, setGallery] = useState<{ photos: GalleryPhoto[]; startIndex: number }>();
   const trigger = useRef<HTMLElement | null>(null);
-  if (!files.length) return null;
   const hub = connectionState.value === 'connected' ? connectionManager.getHubIfConnected() : null;
+  useEffect(() => setGallery(undefined), [hub]);
+  if (!files.length) return null;
   function openGallery(reference: string) {
     if (!hub) return false;
     const targets = files.map((file) => ({
@@ -158,6 +159,7 @@ export function FileReferenceCards({
     const pictures = checkedPictures(targets, (target) => watchedFileCheck(hub, target));
     const startIndex = pictures.findIndex((target) => target.reference === reference);
     if (pictures.length < 2 || startIndex < 0) return false;
+    beginPreviewOpen();
     trigger.current = document.activeElement as HTMLElement;
     setGallery({
       startIndex,
