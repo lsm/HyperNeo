@@ -69,7 +69,12 @@ try {
     }
     evidence[label] = condition();
   };
-  await until(() => JSON.parse(app.db.getSession(ref.id)?.processingState ?? '{}').status === 'idle', 'workerIdle');
+  for (let i = 0; i < 300; i++) {
+    const status = await invokeOperation(registry, 'work.status', { ref }, neo);
+    evidence.workerStatus = status.kind === 'completed' ? status.value : status;
+    if (JSON.stringify(evidence.workerStatus).includes('"status":"done"')) break;
+    await Bun.sleep(100);
+  }
   const sent = await invokeOperation(registry, 'work.send', { ref, todoId: 'manual-start', message: 'Synthetic follow-up 13242' }, neo);
   evidence.send = sent.kind === 'completed' ? sent.value : sent;
   await until(() => messages().some((text) => text.includes('Synthetic follow-up 13242')), 'followUpReachedWorker');
