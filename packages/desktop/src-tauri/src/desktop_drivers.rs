@@ -200,6 +200,9 @@ struct Request {
     instance: Option<Value>,
     call_id: Option<String>,
     approved_card: Option<String>,
+    /// What the approved clipboard card showed; sent by the daemon, never by the worker.
+    expected_change_count: Option<isize>,
+    destination: Option<PathBuf>,
     /// Bundle ids the daemon's human approved for this worker's todo. A dispatch may act only on these.
     apps: Option<Vec<String>>,
     /// The todo this call works for, and every todo that may still use the desktop.
@@ -1173,8 +1176,17 @@ impl Drivers {
                         } else {
                             None
                         };
-                        let before = clipboard::change_count();
-                        let approval = if destination.is_some()
+                        let before = if request.approved_card.is_some() {
+                            match clipboard::approved(tool, arguments, request.expected_change_count, request.destination.as_deref(), destination.as_deref()) {
+                                Ok(count) => Some(count),
+                                Err(reason) => return Ok(Some(finish(bundle, class, "refused", json!(reason), false))),
+                            }
+                        } else {
+                            clipboard::change_count()
+                        };
+                        let approval = if request.approved_card.is_some() {
+                            Some("allowed")
+                        } else if destination.is_some()
                             || (arguments["secret_copy"] == true && !delivery::person_away(arguments))
                         {
                             let approved_path = destination.clone();
