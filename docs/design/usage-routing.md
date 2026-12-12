@@ -50,10 +50,10 @@ saved preferences and `now` are all arguments.
 
 | Pure function | In | Out |
 |---|---|---|
-| `roomOf` | one login's usage windows, `now` | room per day, behind or not, figures |
+| `roomOf` | one login's usage windows, `now` | the pace of each known window and the lowest as the score, behind or not, figures |
 | `planReading` | the line's provider, a `work.adapters` plan usage (`fiveHour`, `weekly`, `reason`), `readAt` | a usage reading for that provider (as `pack.ts:141-145` builds today); `'unknown'` windows dropped |
 | `taskSize` | `workKind`, estimate, `plan`, `producesFollowUp` | `small`, `medium` or `large`, and the rule |
-| `proposeLine` | a line, the size, its catalog entry or none | the sized model and effort to try, and whether it needs an adapter check |
+| `proposeLine` | a line, the size, its provider's models with their tiers and efforts | the tiered model and fitted effort to try, and whether it needs an adapter check; none when the provider has no tiers |
 | `sizeLine` | a line, its proposal, the check result or none | the proposal when the catalog fit or the check accepts it, else the original pair, unsized |
 | `rankLines` | candidates, prefs, holds, usage, availability, `now` | ranked, skipped, exhausted |
 | `loginOf` | a line or a dispatch ref plus provider | the login key |
@@ -87,24 +87,36 @@ What is already pure today, honestly:
 
 ## 1. Remaining quota per subscription
 
-Keep the current rule; it already uses quota that would expire at reset first. Example: a Claude
-plan at 82% weekly that resets in 4 days has 18% / 4 = 4.5% a day; a Codex plan at 15% that
-resets in 7 days has 85% / 7 = 12% a day, so Codex leads. The full order (`rank.ts:220-228`):
-lines put behind by a quota gate go last; then a saved route's position wins; room per day orders
-only lines at the same route position (with no saved route, all lines share one). A second Claude
-login with unknown usage gets ordinary room capped at the best known peer at its own position, so
-next to Codex it ties and the known line goes first.
+Each window gets a **pace**: how many times its plan's normal rate the login can run until that
+window resets, so quota that would expire at reset is used first. Pace has no unit, so a 5-hour
+window and a weekly window compare directly:
 
-| Windows known | Room per day | Put behind when |
-|---|---|---|
-| weekly and 5-hour | weekly room / days to weekly reset | weekly ≥ 95%, or 5-hour ≥ 90% not resetting within 30 min |
-| weekly only | weekly room / days to weekly reset | weekly ≥ 95% |
-| 5-hour only | unknown: ordinary room | 5-hour ≥ 90% not resetting within 30 min |
-| neither, or reading older than 15 min | unknown: ordinary room | never |
+- weekly: `pace = (100 - used%) / days to reset / (100 / 7)`. A fresh week is 1.
+- 5-hour: `pace = (100 - used%) / hours to reset / (100 / 5)`. A fresh window is 1. Hours to reset
+  count at least 0.5, so a window seconds from reset cannot dominate.
+- A window with no reset time counts its full length (7 days, 5 hours).
 
-The 5-hour window is a gate, not a score: it refills within hours, so its leftover is not quota
-that expires for good. A weekly reset with no time counts as 7 days. A line at 100% in any window
-is skipped. `'unknown'` is never read as 0 or as full. No code change here.
+A login's score is the **lowest** known pace: when both windows are known the tighter one limits
+it; with only one, that one scores. With neither, or a reading older than 15 minutes, the score
+is unknown, never 0: it gets the ordinary pace 1, capped at the best known peer at its own route
+position, as unknown room is today (`rank.ts:211-219`), so it is never first because of it.
+
+Example: Claude at 82% weekly, resetting in 4 days, has pace 18 / 4 / 14.3 = 0.31; Codex at 15%,
+resetting in 7 days, has 85 / 7 / 14.3 = 0.85, so Codex leads. If Claude's 5-hour window were
+known at 40% with 2 hours left, its 5-hour pace would be 60 / 2 / 20 = 1.5, and the tighter weekly
+0.31 would still score. A plan with only a 5-hour window, at 70% with 1 hour left, scores 30 / 1 /
+20 = 1.5.
+
+The full order (`rank.ts:220-228`): lines put behind by a gate go last; then a saved route's
+position wins; the score orders only lines at the same route position (with no saved route, all
+lines share one). The gates stay as they are: behind at weekly ≥ 95%, or 5-hour ≥ 90% not
+resetting within 30 minutes; skipped at 100% in any window. `'unknown'` is never read as 0 or as
+full.
+
+The change is in `roomOf` (`rank.ts:113`): `percentPerDay` (`rank.ts:110`) becomes `pace` per
+window and `perDay` becomes the minimum pace; `ORDINARY_PERCENT_PER_DAY` becomes pace 1. For
+weekly-only plans the order is the same as today, because pace is weekly room per day divided by
+a constant.
 
 ## 2. Plugging into the start target
 
@@ -164,11 +176,38 @@ the first matching row:
 `testLines` does not count: tests are cheap to write next to a clear fix. Ambiguous work is caught
 by kind and flags, because the estimate cannot show it.
 
-The table, a constant in the core's `size.ts`, keyed by provider. The Claude column applies only to lines
-with `provider: 'anthropic'`. It writes the family aliases `sonnet` and `opus`, not dated ids:
-aliases resolve in the live catalog and in `FALLBACK_MODELS` (`model-service.ts:70-104`, through
-`findInModels`, `model-service.ts:1506`), while a `5-5` id has no `LEGACY_MODEL_MAPPINGS` entry
-(`model-service.ts:52`) and would fail a start on the fallback list.
+Size picks a **tier** and an effort. The core names no provider and no model:
+
+| Size | Tier | Effort |
+|---|---|---|
+| small | cheap | low |
+| medium | standard | medium |
+| large | strong | high |
+
+A tier belongs to one provider's models. A model's tier comes from:
+1. the user-editable setting `modelTiers` in the `model-routing` pack: entries
+   `{provider, model, tier}`, a list preference like `routes` (validated in
+   `preference-operations.ts`); it wins; else
+2. an optional `tier` field on the catalog entry (`ModelInfo`, `packages/shared/src/models.ts:5`),
+   which a provider's catalog code may fill. The Anthropic catalog marks `sonnet` cheap and `opus`
+   strong; no other catalog sets tiers in this change.
+
+`proposeLine` looks only inside the candidate's own provider: it takes that provider's models with
+the wanted tier; if none has it, the nearest tier above, then below (so with cheap and strong
+only, medium takes strong). Among several, the catalog order decides. The effort is then fitted
+to that model (below). So Codex small work goes to whatever Codex model the human or the catalog
+marks cheap, and large work to the one marked strong; until one is marked, Codex lines are not
+resized. The returned model id is the catalog's own id, so it resolves where the catalog came
+from: on `FALLBACK_MODELS` that is `sonnet` and `opus` (`model-service.ts:70-104`), which
+`findInModels` resolves (`model-service.ts:1506`); a dated `5-5` id would not
+(`LEGACY_MODEL_MAPPINGS`, `model-service.ts:52`).
+
+Other providers (OpenCode, OpenRouter, Copilot, local models, any user's own mix) follow the
+same rule with no special case. A provider with one fixed model, with no tiered models, or whose
+chosen model publishes no effort levels keeps its model and effort untouched: it is unsized and
+takes part only in quota ranking, where unknown usage ranks as ordinary room. Copilot catalogs,
+which publish their own Claude ids (`providers/anthropic-copilot/models.ts:5`), get tiers only from
+their own entries, never from Anthropic's.
 
 Matching uses catalog ids, starts use what resolves. Holds, rules and saved routes name catalog
 ids (`readHolds`, `pack.ts:251`), and `names` and the hold check compare models exactly
@@ -192,21 +231,8 @@ keeps the model and effort Neo passed, unsized.
   passed, unsized, and the result says `unsized` for it.
 
 The pack gets the catalog through one new dependency, `models`, wired in `runtime.ts` from the
-same `getAvailableModels('global')`.
-
-Every other provider, including `anthropic-copilot` and `copilot-cli`, whose catalogs publish
-other Claude ids (`providers/anthropic-copilot/models.ts:5`), keeps the model as passed and
-only gets the table's effort:
-
-| Size | `anthropic` lines | Codex and other lines |
-|---|---|---|
-| small | `sonnet`, low | model as passed, low |
-| medium | `opus`, medium | model as passed, medium |
-| large | `opus`, high | model as passed, high |
-
-Codex lines keep the model Neo passes, which comes from the human's own choice of Codex model, and
-only the effort is sized. The table names no Codex model, so it never pins one a catalog does not
-publish. A saved route line with an effort still wins over the table for its kind.
+same `getAvailableModels('global')`, and reads `modelTiers` with its other preferences; both reach
+the core as data. A saved route line with an effort still wins over the table for its kind.
 
 Examples: a typo fix (`coding.write`, 1 file, 2 lines) is small. One failing click (`operate`,
 2 steps) is small. A one-file bug (1 file, 40 lines) is small. A 3-file feature of 120 lines is
@@ -277,7 +303,7 @@ tasks get worse, raise the small row's effort.
 
 ## Delivery
 
-Three PRs from `dev`, each after the previous one merges:
+Four PRs from `dev`, each after the previous one merges:
 
 0. Move the pure core, no behaviour change. `rank.ts` and the line types move to
    `packages/shared/src/usage-routing/`, `planReading` is split out of `driverAccess`, and
@@ -292,25 +318,36 @@ Three PRs from `dev`, each after the previous one merges:
    `pack-contract.ts`, `pack.ts`, `held.ts`, `model-routing/rank.ts` (removed).
    Estimate: 7 files, 45 changed lines plus 240 moved; tests: 3 files with import edits, about
    200 test lines moved, 0 new.
-1. In the core: `size.ts` with the table, `proposeLine`, `sizeLine`, `chooseLines`. At the edge: the sizing
-   inputs and `rankingId` on `neo.model.rank`, `byRoom` on the hook, the catalog dependency, the
-   `neo.model.rank.md` sentence. Files: `usage-routing/size.ts` (new), `usage-routing/index.ts`,
-   `usage-routing/rank.ts`, `pack.ts`, `runtime.ts`, `neo.model.rank.md`.
-   Estimate: 6 files, 150 lines, 250 test lines, including a refused check ranking the original
-   pair; the size and ranking tests run in shared with
+1. Pace: `roomOf` scores the lowest window pace, 5-hour included, and `byRoom` on the hook.
+   Files: `usage-routing/rank.ts`, `pack.ts`, `neo.model.rank.md` (wording).
+   Estimate: 3 files, 40 lines, 120 test lines. Tests: weekly-only order unchanged; 5-hour only
+   scores; both known takes the tighter; a window seconds from reset is floored at 0.5 hours;
+   unknown stays ordinary and never first.
+2. Sizing. In the core: `size.ts` with the tier table, `proposeLine`, `sizeLine`, `chooseLines`.
+   At the edge: the `modelTiers` preference type, the optional `tier` on `ModelInfo` with the
+   Anthropic marks, the sizing inputs and `rankingId` on `neo.model.rank`, the catalog
+   dependency, the prompt sentence. Files: `usage-routing/size.ts` (new), `usage-routing/index.ts`,
+   `shared/src/models.ts`, `preference-operations.ts`, `preference-value-text.ts`,
+   `model-service.ts` (fallback marks), `anthropic-provider.ts` (live marks), `pack.ts`,
+   `runtime.ts`, `neo.model.rank.md`.
+   Estimate: 10 files, 190 lines, 300 test lines; the size and ranking tests run in shared with
    plain data, without a database.
-   Tests: each size row, including two steps with `producesFollowUp` as large; the
+   Tests: each size row, including two steps with `producesFollowUp` as large; a refused check
+   ranks the original pair; a Codex line goes to the model `modelTiers` marks cheap for a small
+   task and strong for a large one; a provider with only cheap and strong gives medium the strong
+   one; a provider with no tiers, one model, or no effort levels keeps its model and effort and is
+   still ranked by quota; a setting entry beats a catalog tier; the
    table rewrite keeps room order; a saved route still places a rewritten line; a rule or hold on
    the rewritten model skips it; a route line with an effort matches a candidate with another or
    no effort and gives its effort; a route naming only the sized model still places the line; a
    rule or hold on a route-effort line is checked on that line; a Copilot Claude line keeps its
-   model; a sized `sonnet` resolves against `FALLBACK_MODELS`, and there, with no effort
+   model and gets no Anthropic tier; a sized `sonnet` resolves against `FALLBACK_MODELS`, and there, with no effort
    list, the line keeps the passed model and effort; a hold or rule on
    `claude-sonnet-5-5` applies to a line sized to `sonnet`; a HyperNeo model publishing only
    `medium` gets `medium` for a small task; a `codex-desktop` effort its resolver refuses, a
    `claude-desktop` model outside the catalog and a line on another daemon each keep the passed
    model and effort; unknown usage stays unknown.
-2. In the core: `routingRecord` and `loginOf` for a dispatch ref. At the edge: the `routingFor`
+3. In the core: `routingRecord` and `loginOf` for a dispatch ref. At the edge: the `routingFor`
    hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start rule. Files:
    `usage-routing/record.ts` (new), `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
