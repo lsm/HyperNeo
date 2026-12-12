@@ -212,6 +212,7 @@ export type NeoCardPolicyRequest =
       todo?: NeoTodo;
       proposal: {
         text?: string;
+        document?: string;
         options?: readonly string[];
         details?: Record<string, string>;
         nonApprovalPurpose?: string;

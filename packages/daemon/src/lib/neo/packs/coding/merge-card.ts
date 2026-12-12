@@ -146,7 +146,9 @@ const readHold: ReadHold = async (url) => {
 
 function ordinaryRefusal(held: boolean | null) {
   if (held === null)
-    return reject('merge_card_labels_unreadable: retry when PR labels can be verified.');
+    return reject(
+      'merge_card_labels_unreadable: retry when PR labels can be verified. For a separate decision, declare nonApprovalPurpose and omit approval wording.'
+    );
   return held
     ? reject(
         'merge_card_intent: use the daemon Merge card for human-merge sign-off. For a separate approval use intent {pack:"coding",kind:"merge_approval"} with the full head. For other choices declare nonApprovalPurpose and omit consent wording from the question and options.'
@@ -162,6 +164,7 @@ function ordinaryChoice(
   const { retireWhen, nonApprovalPurpose } = proposal;
   const wording = [
     proposal.text,
+    proposal.document,
     ...(proposal.options ?? []),
     ...Object.values(proposal.details ?? {}),
   ].join('\n');

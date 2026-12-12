@@ -36,7 +36,7 @@ Neither an ordinary answer nor a separate merge_approval clears that gate.
 For an ordinary PR choice, omit head and declare nonApprovalPurpose, required
 while human-merge is present. For example, use nonApprovalPurpose:"Phone QA",
 text:"Did the phone check pass?" and options:["Passed","Found a problem"].
-Keep approval and merge language out of the purpose, question and options.
+Keep approval and merge language out of the purpose, question, document and options.
 Never treat a QA answer as permission to merge.
 Leave out input, askId and todoId on merge approvals. Exact-head tracking receipts
 select the owning matter. For a PR without a tracking todo, the daemon verifies
