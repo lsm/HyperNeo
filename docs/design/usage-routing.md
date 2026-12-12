@@ -297,7 +297,7 @@ tasks get worse, raise the small row's effort.
   its prerequisites keeps the target chosen when it was added, except the existing coding skip
   fallback above.
 - Comparing plans of different size: percent is treated alike across subscriptions.
-- A saved preference for the size table. Changing the table is a PR.
+- A saved preference for the size-to-tier-and-effort table; model tiers are a setting, the table is not. Changing it is a PR.
 - Sizing from the diff of a PR under review, prices per token, or a cost budget.
 - New usage readers, caches or polling.
 
