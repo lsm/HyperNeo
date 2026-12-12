@@ -6,10 +6,35 @@ export async function verifyPictureCards(page, { run, base, width }) {
   const { files } = JSON.parse(await readFile(join(run, 'evidence/live-publication.json'), 'utf8'));
   await copyFile(join(run, 'image-a.png'), files[0]);
   const reads = [];
-  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
-    const call = JSON.parse(String(payload));
-    if (call.data?.name === 'file.reference.read') reads.push(call.data.input);
-  }));
+  const active = new Set();
+  let peak = 0;
+  let holdCheck;
+  await page.routeWebSocket('**/ws', socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const call = JSON.parse(String(raw));
+      if (call.data?.name === 'file.reference.read') {
+        const input = call.data.input;
+        reads.push(input);
+        if (input.maxBytes && files.includes(input.reference)) {
+          active.add(call.id);
+          peak = Math.max(peak, active.size);
+        } else if (holdCheck && input.reference === files[0]) {
+          holdCheck.resolve(() => server.send(raw));
+          return;
+        }
+      }
+      server.send(raw);
+    });
+    server.onMessage(async raw => {
+      const reply = JSON.parse(String(raw));
+      if (active.has(reply.requestId)) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        active.delete(reply.requestId);
+      }
+      socket.send(raw);
+    });
+  });
   await page.goto(base + '/neo');
   const list = page.getByRole('list', { name: 'Files in this message' }).filter({ hasText: 'Large.png' });
   await list.getByRole('button', {name: 'Open current file: Large.png'}).filter({hasText: '256 × 160'}).waitFor();
@@ -26,10 +51,19 @@ export async function verifyPictureCards(page, { run, base, width }) {
   const open = list.getByRole('button', { name: 'Open current file: Ocean.png' });
   const raster = page.getByRole('region', { name: 'File preview' }).getByRole('img', { name: 'Ocean.png' });
   const close = () => width >= 1120 ? page.getByRole('button', { name: 'Close Ocean.png', exact: true }).click() : page.getByRole('button', { name: 'Back', exact: true }).click();
+  let stable = true;
   for (const changed of [false, true]) {
     if (changed) await copyFile(join(run, 'image-b.png'), files[0]);
     const start = reads.length;
+    if (!changed && width >= 1120) holdCheck = Promise.withResolvers();
     await open.click();
+    if (holdCheck) {
+      const resume = await holdCheck.promise;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      stable = await open.locator('img').count() === 1;
+      holdCheck = undefined;
+      resume();
+    }
     await raster.and(page.locator('img[src]')).waitFor();
     const pixel = await raster.evaluate(async img => {
       await img.decode();
@@ -46,5 +80,6 @@ export async function verifyPictureCards(page, { run, base, width }) {
   await unlink(files[0]);
   await open.click();
   await page.getByText("This file hasn't been created yet, or no longer exists.", {exact:true}).waitFor();
-  console.log(`width=${width} thumbnails=5 columns=4 height=72 unchangedContentReads=0 changedContentReads=1 deniedAfterDelete=true`);
+  assert.deepEqual({ bounded: peak <= 4, stable }, { bounded: true, stable: true }, `peakThumbnailReads=${peak} stableDuringRecheck=${stable}`);
+  console.log(`width=${width} peakThumbnailReads=${peak} stableDuringRecheck=${stable} thumbnails=5 columns=4 height=72 unchangedContentReads=0 changedContentReads=1 deniedAfterDelete=true`);
 }
