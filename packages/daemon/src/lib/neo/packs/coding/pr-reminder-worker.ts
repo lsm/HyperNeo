@@ -68,3 +68,19 @@ export const codingMarkAdrift = defineDbOp<Adrift, boolean>({
   mode: 'write',
   run: (db, input) => markAdrift(db, input),
 });
+
+export function retireCodingReminders(db: Database, kind: string, subjects: readonly string[]) {
+  const jobs = new JobQueueRepository(db);
+  let retired = 0;
+  for (const subject of subjects) {
+    const prefix = `neo-note:${kind}:${subject}:`;
+    const keys = db
+      .prepare('SELECT key FROM message_send_receipts WHERE key >= ? AND key < ?')
+      .all(prefix, `${prefix}\uffff`) as { key: string }[];
+    for (const { key } of keys) {
+      const held = jobs.getLatestByPayload('neo_notes', { neoReceipt: key });
+      if (held?.status === 'pending' && jobs.deleteJob(held.id)) retired += 1;
+    }
+  }
+  return retired;
+}

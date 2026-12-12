@@ -134,7 +134,7 @@ try {
   await app!.cleanup();
   await boot();
   const after = await gateway().run(codingIssueWatchReads, { method: 'get', args: [REPO] });
-  assert.deepEqual(after, { startedAt: start, readAt: now, episodes: { 1: now } });
+  assert.deepEqual(after, { repo: REPO, startedAt: start, readAt: now, episodes: { 1: now } });
   const again = planCodingUnclaimedIssues({
     repo: REPO,
     issues: read.issues,

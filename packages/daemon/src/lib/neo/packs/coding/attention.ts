@@ -19,6 +19,7 @@ export const CODING_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'coding.github_budget', ...told },
   { id: 'coding.pr_unowned', ...told, decide: () => 2 },
   { id: 'coding.pr_adrift', ...told, decide: () => 2 },
+  { id: 'coding.issue_unclaimed', ...told, decide: () => 2 },
   { id: 'coding.pr_sweep', ...told, decide: () => 3 },
   { id: 'coding.review_after_approval', ...told, decide: () => 2 },
   {

@@ -56,11 +56,12 @@ try {
   evidence.fresh = { watchList: [], githubCalls: 0 };
   await save(['chosen/repo']);
   await service!.pack('coding')!.sweep!(Date.now());
-  assert.equal((gh().match(/^CALL /gm) ?? []).length, 3);
+  assert.equal((gh().match(/^CALL /gm) ?? []).length, 5);
   assert(gh().includes('CALL api user --include'));
+  assert(gh().includes('-f q=repo:chosen/repo is:issue'));
   assert(gh().includes('repos/chosen/repo/pulls?'));
   assert(!gh().includes('foreign/repo'));
-  evidence.chosen = { watchList: await watched(), githubCalls: 3 };
+  evidence.chosen = { watchList: await watched(), githubCalls: 5 };
   await close(); await open();
   assert.deepEqual(await watched(), ['chosen/repo']);
   await save([]); const before = gh();
