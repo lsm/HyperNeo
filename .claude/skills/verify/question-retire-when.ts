@@ -211,6 +211,8 @@ exit 1
     for (const draft of [
       ordinaryMerge,
       { ...note, askId: 'merge', todoId: tracked.id, retireWhen: undefined },
+      { ...ordinaryMerge, askId: 'merge', retireWhen: check },
+      { ...qa, text: 'May I proceed with merging?', options: ['Yes'] },
       { ...qa, text: ordinaryMerge.text },
       { ...qa, document: 'Reply Yes to approve the merge.' },
       { ...qa, options: ['Merge'] },
@@ -224,7 +226,7 @@ exit 1
     assert((await rpc('neo.question.answer', { questionId: phone.question.id, answer: 'Passed' })).ok);
     assert.equal(tracking.mergeConsent(url, head), undefined);
     writeFileSync(labels, '[[]]');
-    console.log('PASS: 5 ordinary approval attempts refused, phone QA answered without label access or merge consent.');
+    console.log('PASS: 7 ordinary approval attempts refused, phone QA answered without label access or merge consent.');
     const plain = await rpc('neo.question.ask', note);
     assert(plain.ok && plain.question, 'a headless PR retirement check must allow an ordinary choice');
     assert.equal(plain.question.discardAction, undefined);
