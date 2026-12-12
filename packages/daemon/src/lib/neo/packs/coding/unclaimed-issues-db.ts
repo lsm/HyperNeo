@@ -3,6 +3,7 @@ import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { retireCodingReminders } from './pr-reminder-worker.ts';
 import type { CodingIssueTodo } from './unclaimed-issues.ts';
+import { CODING_ISSUES_UNCLAIMED } from './issue-card.ts';
 
 export type CodingIssueWatch = {
   startedAt: number;
@@ -63,6 +64,16 @@ class CodingIssueWatchRepository {
     ).map(({ alias }) => alias);
   }
 
+  latestCard(repo: string): string | null {
+    const row = this.db
+      .prepare(
+        `SELECT id FROM neo_questions WHERE cause = ? AND subject_json ->> '$.params.repo' = ?
+          ORDER BY created_at DESC, rowid DESC LIMIT 1`
+      )
+      .get(CODING_ISSUES_UNCLAIMED, repo) as { id: string } | undefined;
+    return row?.id ?? null;
+  }
+
   openTodos(): CodingIssueTodo[] {
     return this.db
       .prepare(`SELECT coalesce(p.repo, m.repo) AS repo, t.title || ' ' || coalesce(t.instruction, '') || ' ' ||
@@ -82,7 +93,7 @@ export const codingIssueWatchReads = defineRepositoryOp(
   'coding.issue.watch.read',
   'read',
   CodingIssueWatchRepository,
-  ['get', 'aliases', 'openTodos']
+  ['get', 'aliases', 'latestCard', 'openTodos']
 );
 export const codingIssueWatchWrites = defineRepositoryOp(
   'coding.issue.watch.write',

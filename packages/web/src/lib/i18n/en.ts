@@ -502,6 +502,12 @@ export const en = {
   'question.prAdriftFind': 'Let Neo find a worker',
   'question.prAdriftClose': 'Close it',
   'question.prAdriftLeave': 'Leave it',
+  'question.issuesUnclaimed':
+    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each.',
+  'question.issuesUnclaimedMore':
+    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each. {more} more wait for the next card.',
+  'question.issuesUnclaimedTake': 'Let Neo take them',
+  'question.issuesUnclaimedAside': 'Set them aside',
   'question.goal.roundUndecided': '{title}: Round {number} ended without a decision.',
   'question.goal.roundUndelivered':
     '{title}: Round {number} could not start: its prompt was not delivered',
