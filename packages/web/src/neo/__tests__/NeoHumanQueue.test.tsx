@@ -98,6 +98,30 @@ function show(onHold = vi.fn(), onAnswer = vi.fn()) {
 }
 
 describe('NeoHumanQueue', () => {
+  it('keeps Reply in chat visible while the standalone card waits for the composer', () => {
+    const { askId: _askId, ...fields } = question('draft', 'trip');
+    const card = { ...fields, sessionId: 'neo:owner' };
+    const props = {
+      queue: {
+        items: [{ step: 'you' as const, questionId: card.id, text: card.text, todos: [] }],
+        counts: {},
+      },
+      entries: [],
+      standaloneQuestions: [card],
+      onAnswer: vi.fn(),
+      onHold: vi.fn(),
+    };
+    const view = render(<NeoHumanQueue {...props} />);
+    const reply = () => view.getByRole('button', { name: 'Reply in chat' });
+    expect(reply().hasAttribute('disabled')).toBe(true);
+    const onReply = vi.fn();
+    view.rerender(<NeoHumanQueue {...props} onReply={onReply} />);
+    expect(reply().hasAttribute('disabled')).toBe(false);
+    fireEvent.click(reply());
+    expect(onReply).toHaveBeenCalledWith(card);
+    expect(props.onAnswer).not.toHaveBeenCalled();
+  });
+
   it('shows the standalone card in All after selecting an ask and answers it by question ID', () => {
     const { askId: _askId, ...fields } = question('standalone', 'trip', {
       yesLabel: 'Keep preference',
