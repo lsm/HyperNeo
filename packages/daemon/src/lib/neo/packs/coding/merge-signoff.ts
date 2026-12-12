@@ -89,7 +89,15 @@ export const codingMergeSignoffHeldBack = (
   todos.some(
     (todo) =>
       (todo.state === 'blocked' && todo.blockedBy === 'held') ||
-      (!codingAsksAbout({ retireWhen: todo.wait?.until }, url) &&
+      (!(
+        todo.wait?.until?.pack === 'coding' &&
+        todo.wait.until.kind === 'pr_merged' &&
+        Array.isArray(todo.wait.until.params.urls) &&
+        todo.wait.until.params.urls.length > 0 &&
+        todo.wait.until.params.urls.every(
+          (item) => typeof item === 'string' && (codingPrKey(item) ?? item) === url
+        )
+      ) &&
         (todo.wait != null || (todo.state === 'blocked' && todo.blockedBy === 'waiting')))
   ) ||
   cards.some(
