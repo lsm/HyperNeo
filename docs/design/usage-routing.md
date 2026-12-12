@@ -127,11 +127,14 @@ The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. T
   table before ranking, so rules (`allowed`, `rank.ts:69`) and holds (`rank.ts:158`) are checked
   on the model and effort that will actually run. Each sized line keeps the line Neo passed as
   `routedAs`. The order inside `rankLines` (`rank.ts:206-209`) becomes:
-  1. Route lookup (`position`, `rank.ts:202`): find the route line matching `routedAs`, else the
-     sized line, ignoring the candidate's effort in both, because `names` (`rank.ts:57`) requires
-     equal efforts and Neo's lines may omit effort (`pack.ts:97`).
-  2. Effective line: when that route line has an effort, the line takes the route line's model and
-     effort instead of the table's, so it always ends with an effort.
+  1. Route lookup (`position`, `rank.ts:202`). For a sized line: find the route line matching
+     `routedAs`, else the sized line, ignoring the candidate's effort in both, because `names`
+     (`rank.ts:57`) requires equal efforts and Neo's lines may omit effort (`pack.ts:97`). For an
+     unsized line (no tiers, or a refused proposal): exact `names` matching, effort included, as
+     today, so a route at another effort never applies to it.
+  2. Effective line: only for a sized line, when that route line has an effort, the line takes the
+     route line's model and effort instead of the table's, so it always ends with an effort. An
+     unsized line keeps its model and effort.
   3. `skipReason` (`rank.ts:208`) on the effective line, with the matched route line's
      `stopAtPercent`, so rules and holds judge what will run.
 
@@ -153,8 +156,10 @@ The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. T
     holds judge the effort that is dispatched.
   - Eligibility always runs. With no saved route or rule, the hook passes candidates through
     without checking holds or exhaustion (`pack.ts:519-524`), so a Sonnet that went into cooldown
-    after the todo was added would still start. A routed start calls the hook with `checked: true`,
-    which runs the skip checks even then; ordinary calls keep the pass-through.
+    after the todo was added would still start. A routed start sets `checked: true` in the
+    existing scope (`NeoLineScope`), which the hook already receives unchanged through
+    `runtime.ts:115` and `chooseLine` (`pack-selection.ts:54-61`); the hook then runs the skip
+    checks even with no preferences. Ordinary calls leave it unset and keep the pass-through.
 - `neo.todo.add.md:11` and `neo.model.rank.md` gain one sentence each: pass the todo's estimate,
   plan and producesFollowUp flags, use the returned model and effort, and pass the returned
   `rankingId` to `neo.todo.add`. A target the human named stays.
@@ -336,10 +341,12 @@ Four PRs from `dev`, each after the previous one merges:
    At the edge: the `modelTiers` preference type, the optional `tier` on `ModelInfo` with the
    Anthropic marks, the sizing inputs and `rankingId` on `neo.model.rank`, the catalog
    dependency, the prompt sentence. Files: `usage-routing/size.ts` (new), `usage-routing/index.ts`,
-   `shared/src/models.ts`, `preference-operations.ts`, `preference-value-text.ts`,
-   `model-service.ts` (fallback marks), `anthropic-provider.ts` (live marks), `pack.ts`,
-   `runtime.ts`, `neo.model.rank.md`.
-   Estimate: 10 files, 190 lines, 300 test lines; the size and ranking tests run in shared with
+   `usage-routing/rank.ts` (route lookup and skip order for sized lines), `shared/src/models.ts`,
+   `pack-contract.ts` (`modelTiers` in the preference kind union, `pack-contract.ts:148-158`),
+   `preference-operations.ts`, `preference-value-text.ts`, `model-service.ts` (fallback marks),
+   `anthropic-provider.ts` (live marks), `pack.ts`, `runtime.ts`, `neo.model.rank.md` (pass the
+   sizing inputs and use the returned model and effort; passing `rankingId` on waits for PR 3).
+   Estimate: 12 files, 220 lines, 320 test lines; the size and ranking tests run in shared with
    plain data, without a database.
    Tests: each size row, including two steps with `producesFollowUp` as large; a refused check
    ranks the original pair; a Codex line goes to the model `modelTiers` marks cheap for a small
@@ -349,7 +356,9 @@ Four PRs from `dev`, each after the previous one merges:
    table rewrite keeps room order; a saved route still places a rewritten line; a rule or hold on
    the rewritten model skips it; a route line with an effort matches a candidate with another or
    no effort and gives its effort; a route naming only the sized model still places the line; a
-   rule or hold on a route-effort line is checked on that line; a Copilot Claude line keeps its
+   rule or hold on a route-effort line is checked on that line; an unsized line passed at
+   `medium` is not given `high` by a saved route at `high` for the same model, also after a
+   refused proposal; a Copilot Claude line keeps its
    model and gets no Anthropic tier; a sized `sonnet` resolves against `FALLBACK_MODELS`, and there, with no effort
    list, the line keeps the passed model and effort; a hold or rule on
    `claude-sonnet-5-5` applies to a line sized to `sonnet`; a HyperNeo model publishing only
@@ -362,18 +371,21 @@ Four PRs from `dev`, each after the previous one merges:
    `todo-operations.ts` (input schemas and the edit step),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
    `coding/session-target.ts`, `coding/stage-lines.ts` (effort on the line and in `sameLine`),
-   `neo.todo.add.md`, `neo.todo.edit.md`.
-   Estimate: 9 files, 120 lines, 290 test lines.
+   `neo.todo.add.md` and `neo.todo.edit.md` (pass the `rankingId` from `neo.model.rank`).
+   `checked` rides in `NeoLineScope`, so `runtime.ts` and `pack-selection.ts` need no change.
+   Estimate: 9 files, 120 lines, 300 test lines.
    Tests: two rankings before one add record the one whose id was passed; no id still records
    size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; an edit that gives
    an unstarted todo a start target, or restores a removed todo with one, records routing in the
    same write; retargeting to another start replaces the record, to a `send` or `bind` removes it; a fixed-provider
-   adapter records its provider;
+   start that omits the provider records `provider: null`, and its login still comes from
+   harness and daemon;
    `admitted` false when Neo picked another login; the start metric reads the dispatched login,
    not the admitted one, after a fallback; the same adapter started locally and on a paired daemon
    whose machine name differs gives two different logins, each matched to its own ranking; a todo
    with no dispatch ref counts as unknown; through the real `codingSessionTarget`, a
    sized Sonnet start with a saved Opus route and no effort starts on Sonnet; a held Sonnet at high
    falls back past an Opus line that a rule forbids at high only, onto an allowed line; with empty
-   routes and rules, a Sonnet held after admission is skipped at start; a todo added through each add path is read by a start
+   routes and rules, a target held after admission is skipped at start, exercised through the real
+   wiring (the `runtime.ts` lines, `chooseLine`, the pack hook), not by calling the hook directly; a todo added through each add path is read by a start
    with its routing already present.
