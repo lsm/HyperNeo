@@ -82,7 +82,10 @@ const authorization = (part?: SpeechPart): Record<string, string> =>
 const isDeepgram = (backend: SpeechBackend) => backend.part?.provider === 'deepgram';
 
 export class NeoSpeechAudio {
-  private readonly jobs = new Map<string, AbortController>();
+  private readonly jobs = new Map<
+    string,
+    { controller: AbortController; recipients: Set<string> }
+  >();
   private serial: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -236,11 +239,22 @@ export class NeoSpeechAudio {
     });
   }
 
-  start(target: Target, voice: string | undefined): void {
+  start(target: Target, voice: string | undefined, clients = [target.clientId]): void {
     const timing = { speechId: target.id, sessionId: target.sessionId, clientId: target.clientId };
     voiceDiagnostic('voice.tts.queued', { ...timing, atMs: Date.now() });
     const controller = new AbortController();
-    this.jobs.set(target.id, controller);
+    const recipients = new Set(clients);
+    this.jobs.set(target.id, { controller, recipients });
+    const send = (event: ClientEventData<'neo.speech'>) => {
+      for (const clientId of recipients) {
+        if (this.send(clientId, event)) continue;
+        recipients.delete(clientId);
+        void this.failed({ ...target, clientId }).catch(() =>
+          new Logger('NeoSpeechAudio').warn('Disconnected playback receipt failed')
+        );
+      }
+      return recipients.size > 0;
+    };
     const queuedAt = Date.now();
     const fault = { reason: 'upstream_or_audio_error', status: null as number | null };
     const expires = setTimeout(() => controller.abort(), SPEECH_DEADLINE_MS);
@@ -310,7 +324,7 @@ export class NeoSpeechAudio {
             if (bytes > 5_760_000) throw new Error('speech_audio_too_long');
             for (let offset = 0; offset < value.length; offset += 3840) {
               if (
-                !this.send(target.clientId, {
+                !send({
                   type: 'audio',
                   id: target.id,
                   sessionId: target.sessionId,
@@ -326,7 +340,7 @@ export class NeoSpeechAudio {
           }
           if (!bytes || bytes % 2) throw new Error('invalid_speech_audio');
           if (
-            !this.send(target.clientId, {
+            !send({
               type: 'end',
               id: target.id,
               sessionId: target.sessionId,
@@ -344,8 +358,8 @@ export class NeoSpeechAudio {
         if (controller.signal.aborted) fault.reason = 'deadline_exceeded';
         voiceDiagnostic('voice.tts.failed', { ...timing, ...fault, atMs: Date.now() });
         new Logger('NeoSpeechAudio').warn('Speech synthesis failed', { id: target.id, ...fault });
-        this.send(target.clientId, { type: 'failed', id: target.id, sessionId: target.sessionId });
-        await this.failed(target);
+        send({ type: 'failed', id: target.id, sessionId: target.sessionId });
+        await Promise.all([...recipients].map((clientId) => this.failed({ ...target, clientId })));
       })
       .finally(() => {
         clearTimeout(expires);
@@ -354,8 +368,13 @@ export class NeoSpeechAudio {
     this.serial = job.catch(() => {});
   }
 
-  cancel(id: string): void {
-    this.jobs.get(id)?.abort();
+  cancelRecipient(id: string, clientId: string): void {
+    const job = this.jobs.get(id);
+    if (job?.recipients.delete(clientId) && !job.recipients.size) this.cancel(id);
+  }
+
+  private cancel(id: string): void {
+    this.jobs.get(id)?.controller.abort();
     this.jobs.delete(id);
   }
 

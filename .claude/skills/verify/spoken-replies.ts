@@ -5,12 +5,15 @@ import { join, resolve } from 'node:path';
 import { createServer } from 'node:http';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { reserveNeoConversation } from '../../../packages/daemon/src/storage/repositories/neo-conversation-reservation.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport, subscribeToStructuredLogs } from '../../../packages/shared/src/mod.ts';
 
 const [mode, ...args] = process.argv.slice(2), run = resolve(args.at(-1)!);
+const daemonPort = Number(process.env.VERIFY_SPEECH_PORT ?? 18554);
+const fixturePort = daemonPort + 1, asrPort = daemonPort + 2;
 const upstream = mode === 'upstream' ? new URL(args[0]) : null;
 assert(['verify','serve','upstream'].includes(mode)); assert.equal(process.env.NODE_ENV,'test');
 assert.equal(process.env.HOME, join(run,'home'));
@@ -27,12 +30,13 @@ globalThis.fetch = ((input, init) => {
   assert(['127.0.0.1','localhost', ...(upstream ? [upstream.hostname] : [])].includes(url.hostname), 'external network disabled');
   return network(input, init);
 }) as typeof fetch;
-process.env.HYPERNEO_SPEECH_URL = upstream?.href ?? 'http://127.0.0.1:18555';
-const app = await createDaemonApp({ config: { ...getConfig({ port:mode === 'serve' ? 18554 : 0, host:'127.0.0.1', dbPath:join(run,'data/daemon.db') }), disableWorktrees:true, disableGoalProcessing:true }, verbose:false });
+process.env.HYPERNEO_SPEECH_URL = upstream?.href ?? `http://127.0.0.1:${fixturePort}`;
+const app = await createDaemonApp({ config: { ...getConfig({ port:mode === 'serve' ? daemonPort : 0, host:'127.0.0.1', dbPath:join(run,'data/daemon.db') }), disableWorktrees:true, disableGoalProcessing:true }, verbose:false });
 assert.notEqual(app.server.port,8399);
 const sessionId = 'neo:10000000-0000-4000-8000-000000000001';
 await app.spaceRuntimeService.ready(); await app.jobProcessor.stop();
 await app.db.createSession({ id:sessionId, title:'Public speech fixture', workspacePath:join(run,'workspace'), createdAt:new Date().toISOString(), lastActiveAt:new Date().toISOString(), status:'active', config:{queryMode:'manual'}, metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0} });
+reserveNeoConversation(app.db.getDatabase(), sessionId.slice(4), Date.now());
 new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId, kind:'neo', projectId:null });
 const mcp = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({sessionId, role:'neo'}));
 const speak = async (requestId: string, text = '好，我帮你查一下订单。') => {
@@ -50,7 +54,7 @@ const inputFacts = () => app.db.getSDKMessageRepo().getUserMessages(sessionId).f
   const prefix = Array.isArray(content) ? content[0] : undefined;
   return prefix?.type === 'text' ? prefix.text.match(/\[input: [a-z_]+\]/g) ?? [] : [];
 });
-const evidence = () => ({ inputFacts:inputFacts(), messages:app.db.getSDKMessageRepo().getUserMessages(sessionId).map(row=>app.db.getSDKMessageRepo().getMessageByUuid(sessionId,row.uuid)), asr:{active:asrActive,accepted:asrAccepted,rejected:asrRejected}, speech:[...new Map((app.db.getDatabase().prepare("SELECT reason FROM operation_refusals WHERE operation='neo.speech' ORDER BY rowid").all() as {reason:string}[]).map(row=>{const value=JSON.parse(row.reason); return [value.id,value];})).values()], publications:app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM neo_publications').get() });
+const evidence = () => ({ inputFacts:inputFacts(), messages:app.db.getSDKMessageRepo().getUserMessages(sessionId).map(row=>app.db.getSDKMessageRepo().getMessageByUuid(sessionId,row.uuid)), syntheses:timingEvents.filter(event=>event.stage==='voice.tts.request_started').length, asr:{active:asrActive,accepted:asrAccepted,rejected:asrRejected}, speech:[...new Map((app.db.getDatabase().prepare("SELECT reason FROM operation_refusals WHERE operation='neo.speech' ORDER BY rowid").all() as {reason:string}[]).map(row=>{const value=JSON.parse(row.reason); return [JSON.stringify([value.id,value.clientId]),value];})).values()], publications:app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM neo_publications').get() });
 const wait = async (check: () => boolean) => { for(let i=0;i<1500 && !check();i++) await new Promise(done => setTimeout(done,20)); assert(check()); };
 const clients: { hub:MessageHub; transport:WebSocketClientTransport; events:unknown[] }[] = [];
 let finish = () => {};
@@ -99,9 +103,9 @@ const fixture = createServer(async (request,response) => {
     response.statusCode=404; response.end('{}');
   } catch { response.statusCode=500; response.end('{}'); }
 });
-const asrFixture = mode === 'serve' ? Bun.serve<{sent:boolean;transcript:boolean;voiced:boolean}>({port:18556, hostname:'127.0.0.1',
+const asrFixture = mode === 'serve' ? Bun.serve<{sent:boolean;transcript:boolean;voiced:boolean}>({port:asrPort, hostname:'127.0.0.1',
   fetch(request, server) {
-    if(asrActive) { asrRejected++; return new Response('Busy',{status:403}); }
+    if(asrActive >= (args.includes('multi') ? 2 : 1)) { asrRejected++; return new Response('Busy',{status:403}); }
     if(server.upgrade(request,{data:{sent:false,transcript:true,voiced:false}})) { asrActive++; asrAccepted++; return; }
     return new Response('fixture');
   },
@@ -113,10 +117,10 @@ const asrFixture = mode === 'serve' ? Bun.serve<{sent:boolean;transcript:boolean
   }, close(ws) { asrConnections.delete(ws); asrActive--; }}
 }) : null;
 try {
-  await new Promise<void>(done => fixture.listen(18555,'127.0.0.1',done));
+  await new Promise<void>(done => fixture.listen(fixturePort,'127.0.0.1',done));
   if (mode === 'serve') {
-    app.db.updateGlobalSettings({voice:{enabled:true,endpoint:'http://127.0.0.1:18555/v1/audio/transcriptions',model:'fixture',mode:'streaming',streamEndpoint:'ws://127.0.0.1:18556/v1/listen',streamProtocol:'deepgram',allowPrivateNetwork:true}});
-    console.log('ready: daemon=18554 fixture=18555');
+    app.db.updateGlobalSettings({voice:{enabled:true,endpoint:`http://127.0.0.1:${fixturePort}/v1/audio/transcriptions`,model:'fixture',mode:'streaming',streamEndpoint:`ws://127.0.0.1:${asrPort}/v1/listen`,streamProtocol:'deepgram',allowPrivateNetwork:true}});
+    console.log(`ready: daemon=${daemonPort} fixture=${fixturePort}`);
     process.once('SIGTERM',finish); process.once('SIGINT',finish);
     await Promise.race([finished,new Promise(done=>setTimeout(done,30*60_000).unref())]);
   } else {
@@ -137,8 +141,14 @@ try {
     assert(shown.includes('Public short voice input')); assert(!shown.includes('[input:'));
     assert((await call('listen',{sessionId,enabled:true},1)).ok);
     assert((await call('listen',{sessionId,enabled:true})).ok);
+    const sharedText='Public shared reply.';
+    const shared=await speak('shared',sharedText); assert(shared.created);
+    await wait(()=>clients.every(client=>client.events.length===1));
+    for(const client of clients) assert.deepEqual(client.events.pop(),{type:'say',id:shared.id,sessionId,text:sharedText});
+    assert((await call('listen',{sessionId,enabled:false},1)).ok);
     await wait(()=>clients[1].events.length===1);
-    assert.deepEqual(clients[1].events.pop(),{type:'stop',sessionId,reason:'listener_replaced'});
+    assert.deepEqual(clients[1].events.pop(),{type:'stop',sessionId});
+    assert.equal((await call('ack',{sessionId,id:shared.id,state:'played'})).state,'played');
     assert((await call('listen',{sessionId,enabled:true})).ok);
     await wait(()=>clients[0].events.length===1);
     assert.deepEqual(clients[0].events.pop(),{type:'stop',sessionId});
@@ -152,6 +162,16 @@ try {
     for(let i=0;i<3;i++) assert((await speak('fill-'+i)).created);
     assert.equal((await speak('second')).created,false);
     assert.match((await speak('overflow')).reason,/^speech_queue_full:/);
+    assert((await call('listen',{sessionId,enabled:true},1)).ok);
+    const partial=await speak('partial'); assert(partial.created);
+    await wait(()=>clients[1].events.length===1);
+    assert.equal((clients[1].events.pop() as {id:string}).id,partial.id);
+    const states=evidence().speech.filter(row=>row.id===partial.id).map(row=>row.state).sort();
+    assert.deepEqual(states,['failed','queued']);
+    assert.equal((await speak('partial')).created,false);
+    assert((await call('listen',{sessionId,enabled:false},1)).ok);
+    await wait(()=>clients[1].events.length===1);
+    assert.deepEqual(clients[1].events.pop(),{type:'stop',sessionId});
     await clients[0].transport.close();
     await wait(()=>evidence().speech.some((row:unknown)=>(row as {id:string;state:string}).id===queued.id && (row as {state:string}).state==='cancelled'));
     assert.match((await speak('no-listener')).reason,/^voice_replies_off:/);
@@ -168,7 +188,7 @@ try {
       fixture.closeAllConnections();
       await new Promise<void>(done=>fixture.close(()=>done()));
       assert.deepEqual(await call('catalog',{},1),{ok:false,reason:'speech_backend_unavailable'});
-      await new Promise<void>(done=>fixture.listen(18555,'127.0.0.1',done));
+      await new Promise<void>(done=>fixture.listen(fixturePort,'127.0.0.1',done));
       assert((await call('catalog',{},1)).ok);
     }
     const streamed=await speak('streamed'); assert(streamed.ok);
