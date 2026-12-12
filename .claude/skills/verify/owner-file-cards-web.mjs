@@ -98,3 +98,28 @@ export async function verifyReconnectedFileCard(page, { base, report }) {
   assert(elapsed < 10000, 'The restored row waited for a disconnected request to time out');
   return { disconnectedChecks: 4, elapsed };
 }
+
+export async function verifyMissingFileMethod(page, {base, report}) {
+  const reads = [];
+  await page.routeWebSocket('**/ws', socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const call = JSON.parse(String(raw));
+      if (call.data?.name === 'file.reference.read') {
+        reads.push(call.data.input.maxBytes);
+        call.method = 'synthetic.missing';
+        server.send(JSON.stringify(call));
+      } else server.send(raw);
+    });
+  });
+  await page.goto(base + '/neo');
+  await page.getByRole('link', {name: 'Open preview: ' + report, exact:true}).click();
+  const pane = page.getByRole('region', {name:'File preview'});
+  const update = pane.getByText('Preview needs an updated daemon.', {exact:true});
+  await update.waitFor({timeout:5000});
+  const beforeRetry = reads.length;
+  await pane.getByRole('button', {name:'Check again'}).click();
+  await update.waitFor();
+  assert.equal(reads.length, beforeRetry + 1);
+  assert(reads.every(bytes => bytes === 0));
+}
