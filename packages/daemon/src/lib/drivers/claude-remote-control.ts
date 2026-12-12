@@ -208,7 +208,9 @@ export function findRcToggle(
         isCurrentHelper(record) &&
         !record.isArchived &&
         record.cliSessionId &&
-        (!pinnedHelper(record) || idleDesktop.has(record.cliSessionId))
+        (!live.has(record.cliSessionId) ||
+          !pinnedHelper(record) ||
+          idleDesktop.has(record.cliSessionId))
     )
     .map((record) => ({
       record: record as RcToggle['record'],

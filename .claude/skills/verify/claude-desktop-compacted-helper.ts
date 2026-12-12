@@ -273,6 +273,7 @@ try {
       .map(({ target }) => target),
     [running, running, running]
   );
+  writeFileSync(helperPath, JSON.stringify({ ...JSON.parse(readFileSync(helperPath, 'utf8')), remoteControlUserEnabled: true }));
   stop(helper);
   writeFileSync(faultPath, 'start-on-reopen');
   const reopened = await follow(running);
