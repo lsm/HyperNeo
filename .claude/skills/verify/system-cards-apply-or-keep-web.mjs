@@ -23,7 +23,7 @@ const { questionId } = rpc('pack.preferences.ask', { requestId: 'web', values: [
 const rules = ['Ask before sending.', 'Keep receipts.', 'Ask before booking.'];
 rpc('neo.rule.save', { add: rules });
 const { questionId: ruleId } = rpc('neo.rule.ask', {
-  requestId: 'merge', remove: [rules[2], rules[0]], add: ['Ask before sending or booking.'],
+  requestId: 'merge', remove: [rules[2], rules[0]], add: ['Ask before sending or booking.', rules[1], 'Ask before sending or booking.'],
 });
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -42,6 +42,8 @@ try {
   const rule = page.locator(`[data-human-queue] [data-ask-question="${ruleId}"]`).filter({ visible: true });
   result.rule = await rule.innerText({ timeout: 5000 });
   assert.match(result.rule, /− #1 Ask before sending\.\s+− #3 Ask before booking\.\s+→ Ask before sending or booking\./);
+  assert.doesNotMatch(result.rule, /Keep receipts\./);
+  assert.equal(result.rule.split('→').length - 1, 1);
   await rule.getByRole('button', { name: 'Reply in chat' }).click();
   await page.locator('[data-quote-bar]').waitFor({ timeout: 5000 });
   assert.equal(rpc('neo.question.get', { questionId: ruleId }).question.state, 'open');

@@ -99,6 +99,24 @@ describe('human-approved standing rules', () => {
       'Change your standing rules?\n− #12 Saved text 11.\n− #14 Saved text 13.\n→ Combined.'
     );
   });
+  test('Apply only adds what the card showed even if a kept rule disappears', async () => {
+    const change = { ...edit, add: [...edit.add, 'Keep this rule.', ...edit.add] };
+    const questionId = await propose('duplicates', change);
+    expect(service.todos.getQuestion(questionId)?.text).toBe(
+      'Change your standing rules?\n− #1 Old synthetic rule.\n→ Ask before publishing.'
+    );
+    await invoke('neo.rule.save', { remove: ['Keep this rule.'] }, human);
+    expect(await propose('duplicates', change)).toBe(questionId);
+    await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
+    expect(saved()).toEqual(edit.add);
+  });
+  test('adding only a kept rule does not open an empty proposal', async () => {
+    expect(
+      await invoke('neo.rule.ask', { requestId: 'kept', add: ['Keep this rule.'] })
+    ).toMatchObject({
+      value: { ok: false, reason: 'no_rule_changes' },
+    });
+  });
   test('a warmed settings cache exposes the human-approved rule answer', async () => {
     const questionId = await propose('cache-rule-answer');
     expect(saved()).toContain('Old synthetic rule.');
