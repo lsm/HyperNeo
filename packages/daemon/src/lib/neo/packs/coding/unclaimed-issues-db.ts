@@ -11,11 +11,6 @@ export type CodingIssueWatch = {
 };
 
 function writeCodingIssueWatch(db: Database, repo: string, watch: CodingIssueWatch) {
-  db.prepare(`DELETE FROM pack_coding_issue_watch
-    WHERE repo IN (SELECT alias FROM pack_coding_repo_aliases WHERE canonical = ? AND alias != ?)`).run(
-    repo.toLowerCase(),
-    repo.toLowerCase()
-  );
   db.prepare(`INSERT INTO pack_coding_issue_watch (repo, started_at, read_at, episodes_json)
     VALUES (?, ?, ?, ?) ON CONFLICT(repo) DO UPDATE SET started_at = excluded.started_at,
       read_at = excluded.read_at, episodes_json = excluded.episodes_json`).run(
@@ -60,6 +55,14 @@ class CodingIssueWatchRepository {
     return row ? { ...row, episodes: JSON.parse(row.episodes) } : null;
   }
 
+  aliases(repo: string): string[] {
+    return (
+      this.db
+        .prepare('SELECT alias FROM pack_coding_repo_aliases WHERE canonical = ? AND alias != ?')
+        .all(repo.toLowerCase(), repo.toLowerCase()) as { alias: string }[]
+    ).map(({ alias }) => alias);
+  }
+
   openTodos(): CodingIssueTodo[] {
     return this.db
       .prepare(`SELECT coalesce(p.repo, m.repo) AS repo, t.title || ' ' || coalesce(t.instruction, '') || ' ' ||
@@ -79,7 +82,7 @@ export const codingIssueWatchReads = defineRepositoryOp(
   'coding.issue.watch.read',
   'read',
   CodingIssueWatchRepository,
-  ['get', 'openTodos']
+  ['get', 'aliases', 'openTodos']
 );
 export const codingIssueWatchWrites = defineRepositoryOp(
   'coding.issue.watch.write',

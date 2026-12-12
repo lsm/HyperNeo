@@ -55,15 +55,17 @@ export function planCodingUnclaimedIssues(facts: {
   repo: string;
   issues: readonly CodingIssueFacts[];
   todos: readonly CodingIssueTodo[];
+  aliases?: readonly string[];
   startedAt: number;
   episodes: Readonly<Record<string, number>>;
   now: number;
 }): { listed: CodingUnclaimedIssue[]; episodes: Record<string, number> } {
   const { repo, todos, startedAt, now } = facts;
+  const names = [repo, ...(facts.aliases ?? [])];
   const taken = (issue: CodingIssueClaimFacts & { number: number }) =>
     issue.assigned ||
     issue.prOpen ||
-    todos.some((todo) => codingTodoNamesIssue(todo, repo, issue.number));
+    todos.some((todo) => names.some((name) => codingTodoNamesIssue(todo, name, issue.number)));
   const listed = facts.issues
     .filter(
       (issue) =>
@@ -185,7 +187,7 @@ async function refreshCodingIssueWatch(
   deps: CodingIssueSweepDeps,
   repo: string,
   now: number
-): Promise<CodingIssueWatch> {
+): Promise<CodingIssueWatch & { repo: string }> {
   const gateway = gatewayFor(deps.db);
   const watch = (await gateway.call(codingIssueWatchReads, 'get', repo)) ?? {
     repo,
@@ -193,42 +195,42 @@ async function refreshCodingIssueWatch(
     readAt: null,
     episodes: {},
   };
-  const renamed = watch.repo !== repo.toLowerCase();
-  if (!renamed && watch.readAt !== null && now - watch.readAt < CODING_ISSUE_READ_MS) return watch;
+  if (watch.readAt !== null && now - watch.readAt < CODING_ISSUE_READ_MS) return watch;
   const read = await readCodingNewIssues(repo, watch.startedAt, deps.run);
   if (!read.ok)
     log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, read.error);
   const next = read.ok
     ? {
+        repo: watch.repo,
         startedAt: watch.startedAt,
         readAt: now,
         episodes: planCodingUnclaimedIssues({
           repo,
           issues: read.issues,
           todos: await gateway.call(codingIssueWatchReads, 'openTodos'),
+          aliases: await gateway.call(codingIssueWatchReads, 'aliases', repo),
           startedAt: watch.startedAt,
           episodes: watch.episodes,
           now,
         }).episodes,
       }
-    : { startedAt: watch.startedAt, readAt: watch.readAt, episodes: watch.episodes };
+    : watch;
   const retired = Object.entries(watch.episodes)
-    .filter(([number]) => renamed || !(number in next.episodes))
+    .filter(([number]) => !(number in next.episodes))
     .map(([number, since]) => codingIssueSubject(watch.repo, Number(number), since));
-  await gateway.call(codingIssueWatchWrites, 'save', repo, next, retired);
+  await gateway.call(codingIssueWatchWrites, 'save', watch.repo, next, retired);
   return next;
 }
 
 async function readCodingIssueReminders(
   deps: CodingIssueSweepDeps,
-  repo: string,
-  watch: CodingIssueWatch
+  watch: CodingIssueWatch & { repo: string }
 ) {
   const { neoSessionId } = deps;
   if (!neoSessionId) return [];
   return Promise.all(
     Object.entries(watch.episodes).map(async ([number, since]) => {
-      const subject = codingIssueSubject(repo, Number(number), since);
+      const subject = codingIssueSubject(watch.repo, Number(number), since);
       const states = await gatewayFor(deps.db).run(codingReminderStates, {
         kind: 'coding.issue_unclaimed',
         subject,
@@ -284,7 +286,7 @@ export const sweepCodingUnclaimedIssues = (deps: CodingIssueSweepDeps) =>
       'canonical'
     )
     .pipe(refreshCodingIssueWatch, ['deps', 'canonical', 'now'], 'watch')
-    .pipe(readCodingIssueReminders, ['deps', 'canonical', 'watch'], 'episodes')
+    .pipe(readCodingIssueReminders, ['deps', 'watch'], 'episodes')
     .pipe(planCodingIssueReminders, ['episodes', 'now'], 'reminders')
     .pipe(tellCodingIssueReminders, ['deps', 'canonical', 'reminders'], 'told')
     .endAsync('told') as (repo: string, now: number) => Promise<number>;
