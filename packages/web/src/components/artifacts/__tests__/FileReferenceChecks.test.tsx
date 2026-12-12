@@ -173,3 +173,40 @@ it('checks visible files after reconnect before requests on the closed socket se
     oldSocket.resolve();
   }
 });
+
+it('shows a thumbnail for a small picture and only dimensions for a larger one', async () => {
+  connectionState.value = 'connected';
+  const reads: string[] = [];
+  const request = async (
+    _method: string,
+    { input }: { input: { reference: string; maxBytes: number } }
+  ) => {
+    const meta = { accepted: true, kind: 'image', version: 'v1', mediaType: 'image/png' };
+    if (input.reference.endsWith('large.png'))
+      return { ...meta, byteLength: 4194305, width: 2048, height: 1080 };
+    if (input.maxBytes) reads.push(input.reference);
+    return {
+      ...meta,
+      byteLength: 1,
+      data: input.maxBytes ? 'YQ==' : '',
+      nextOffset: 1,
+      complete: true,
+    };
+  };
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  render(
+    <FileReferenceCards
+      text="/reports/small.png /reports/large.png"
+      source={{ kind: 'todo', id: 't' }}
+    />
+  );
+  await screen.findByText(/2048 × 1080/);
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: /Open current file: small.png/ }).querySelector('img')
+    ).toBeTruthy()
+  );
+  expect(reads).toEqual(['/reports/small.png']);
+});
