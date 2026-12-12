@@ -287,23 +287,37 @@ describe('coding.unclaimed-issues', () => {
     expect(readHeldNeoNotes(db, NEO)).toHaveLength(0);
   });
 
-  it('keeps a watch and its issues when the repository is renamed', async () => {
+  it('keeps a watch, its reminder count and a failed read through a rename', async () => {
     await sweep(0, 'acme/old-widgets');
     issues = [issue(7)];
     await sweep(5, 'acme/old-widgets');
-    expect(readHeldNeoNotes(db, NEO)).toHaveLength(1);
+    await neoTakes(5);
     db.prepare('INSERT INTO pack_coding_repo_aliases (alias, canonical) VALUES (?, ?)').run(
       'acme/old-widgets',
       REPO
     );
-    await sweep(9, REPO);
+    const watch = () =>
+      db
+        .prepare(
+          'SELECT repo, started_at AS startedAt, read_at AS readAt FROM pack_coding_issue_watch'
+        )
+        .all();
+    answer = 'error';
+    expect(await sweep(9, REPO)).toBe(0);
+    expect(watch()).toEqual([
+      { repo: 'acme/old-widgets', startedAt: START, readAt: START + 5 * HOUR },
+    ]);
+    answer = 'page';
+    expect(await sweep(9.1, REPO)).toBe(0);
     expect(reads.at(-1)).toBe(START);
-    expect(
-      db.prepare('SELECT repo, started_at AS startedAt FROM pack_coding_issue_watch').all()
-    ).toEqual([{ repo: REPO, startedAt: START }]);
-    const held = notes().filter((text) => text.includes('issues/7'));
-    expect(readHeldNeoNotes(db, NEO)).toHaveLength(1);
-    expect(held.at(-1)).toContain('https://github.com/acme/widgets/issues/7');
+    expect(queries.at(-1)).toContain(`repo:${REPO} `);
+    expect(watch()).toEqual([
+      { repo: 'acme/old-widgets', startedAt: START, readAt: START + 9.1 * HOUR },
+    ]);
+    expect(await sweep(13, REPO)).toBe(1);
+    const second = notes().filter((text) => text.includes('reminder 2'));
+    expect(second).toHaveLength(1);
+    expect(second[0]).toContain('https://github.com/acme/widgets/issues/7');
   });
 
   it('keeps the rate-limit cooldown of the shared reader across sweeps', async () => {

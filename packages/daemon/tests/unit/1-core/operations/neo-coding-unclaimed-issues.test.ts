@@ -36,6 +36,16 @@ const numbers = (result: ReturnType<typeof planCodingUnclaimedIssues>) =>
   result.listed.map(({ number }) => number);
 
 describe('planCodingUnclaimedIssues', () => {
+  it('counts a todo that names the repository by a former name as a claim', () => {
+    const result = planCodingUnclaimedIssues(
+      facts([issue(1), issue(2)], {
+        aliases: ['acme/old-widgets'],
+        todos: [{ repo: null, text: 'Fix acme/old-widgets#1' }],
+      })
+    );
+    expect(numbers(result)).toEqual([2]);
+  });
+
   it('lists only issues an agent filed, by an Agent line or the Claude Code attribution', () => {
     const result = planCodingUnclaimedIssues(
       facts([
