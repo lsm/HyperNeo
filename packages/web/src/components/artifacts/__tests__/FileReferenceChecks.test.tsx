@@ -210,3 +210,40 @@ it('shows a thumbnail for a small picture and only dimensions for a larger one',
   );
   expect(reads).toEqual(['/reports/small.png']);
 });
+
+it('finishes an open picture preview after its card unmounts during the read', async () => {
+  connectionState.value = 'connected';
+  const content = Promise.withResolvers<void>();
+  const request = vi.fn(async (_method: string, { input }: { input: { maxBytes: number } }) => {
+    if (input.maxBytes) await content.promise;
+    return {
+      accepted: true,
+      kind: 'image',
+      mediaType: 'image/png',
+      version: 'v1',
+      byteLength: 1,
+      data: input.maxBytes ? 'YQ==' : '',
+      nextOffset: input.maxBytes ? 1 : 0,
+      complete: Boolean(input.maxBytes),
+    };
+  });
+  const hub = { request } as unknown as MessageHub;
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue(hub);
+  vi.spyOn(connectionManager, 'getHub').mockResolvedValue(hub);
+  const source = { kind: 'todo' as const, id: 't' };
+  const row = render(<FileReferenceCards text="/reports/map.png" source={source} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Open current file: map.png' }));
+  const target = artifactPreviewStack.value.at(-1);
+  if (target?.kind !== 'reference') throw new Error('Picture did not open');
+  render(<LiveFilePreview target={target} />);
+  try {
+    await waitFor(() =>
+      expect(request.mock.calls.filter(([, { input }]) => !input.maxBytes)).toHaveLength(2)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    row.unmount();
+  } finally {
+    content.resolve();
+  }
+  expect(await screen.findByRole('img', { name: 'map.png' })).toBeTruthy();
+});
