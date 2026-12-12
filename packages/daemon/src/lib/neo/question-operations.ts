@@ -8,14 +8,20 @@ import { NeoStatusCodesSchema } from './status-codes.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
-import { WorkerActionSchema, type WorkerAction } from '../desktop/worker-action.ts';
+import {
+  ClipboardActionSnapshot,
+  WorkerActionBase,
+  WorkerActionSchema,
+  type WorkerAction,
+} from '../desktop/worker-action.ts';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
 import type {
   NeoAnswerProvenance,
   NeoAsk,
   NeoQuestion,
   NeoQuestionAnswer,
-  NeoQuestionActionSnapshot,
+  NeoQuestionAction,
+  NeoQuestionClipboardSnapshot,
   NeoTodo,
 } from '@hyperneo/shared/types/neo-ask';
 import { neoLabelledOptions, isAgentResolvedQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -77,22 +83,46 @@ const WorkerQuestion = z.strictObject({
     .refine((text) => text.trim().length > 0),
 });
 
+type ActionFacts = NonNullable<NeoQuestionAction['snapshot']>;
+
+function clipboardCardText(facts: NeoQuestionClipboardSnapshot, zh: boolean) {
+  const size = `${facts.type}, ${facts.byte_length ?? '?'} ${zh ? '字节' : 'bytes'}`;
+  const lines = zh
+    ? [
+        facts.file ? '保存并清空剪贴板' : '清空剪贴板',
+        facts.type === null ? '剪贴板为空。' : `剪贴板现有内容：${size}。`,
+        facts.file
+          ? `保存到新文件 ${facts.file}，然后清空剪贴板。工作者可以读取这个文件。`
+          : '清空剪贴板一次，以便复制机密内容。',
+        `任务应用：${facts.bundle}（不能证明内容由它写入）`,
+      ]
+    : [
+        facts.file ? 'Save and clear clipboard' : 'Clear clipboard',
+        facts.type === null ? 'The clipboard is empty.' : `The clipboard holds ${size}.`,
+        facts.file
+          ? `Save it to the new file ${facts.file}, then clear the clipboard. The worker can read this file.`
+          : 'Clear the clipboard once for a secret copy.',
+        `Task app: ${facts.bundle} (not proof of who wrote the contents)`,
+      ];
+  return lines.join('\n');
+}
+
 function workerActionCard(
-  action: WorkerAction,
+  action: WorkerAction & { snapshot?: ActionFacts },
   language: z.infer<typeof WorkerQuestion>['language']
 ) {
+  const zh = language === 'zh-Hans';
+  const options = zh ? ['批准', '不批准'] : ['Approve', "Don't approve"];
+  if (action.kind === 'clipboard' && action.snapshot && 'change_count' in action.snapshot)
+    return { text: clipboardCardText(action.snapshot, zh), options };
   const kind = {
     payment: ['Payment', '付款'],
     account: ['Account change', '账户更改'],
     send: ['Send', '发送'],
     delete: ['Delete', '删除'],
+    clipboard: ['Clipboard', '剪贴板'],
   }[action.kind];
-  return language === 'zh-Hans'
-    ? { text: `${kind[1]} · ${action.app}\n${action.summary}`, options: ['批准', '不批准'] }
-    : {
-        text: `${kind[0]} · ${action.app}\n${action.summary}`,
-        options: ['Approve', "Don't approve"],
-      };
+  return { text: `${kind[zh ? 1 : 0]} · ${action.app}\n${action.summary}`, options };
 }
 
 export const expectedReportLanguage = (configured: LanguageSetting | undefined) =>
@@ -108,10 +138,7 @@ export async function stageNeoWorkerQuestion(
   ref: WorkRef,
   raw: unknown,
   language: LanguageSetting | undefined,
-  readAction: (
-    todoId: string,
-    action: WorkerAction
-  ) => Promise<string | { snapshot: NeoQuestionActionSnapshot }>,
+  readAction: (todoId: string, action: WorkerAction) => Promise<string | { snapshot: ActionFacts }>,
   staged: (todo: NeoTodo, question: StagedWorkerQuestion, reportId: string) => void
 ): Promise<{ ok: true } | Rejection> {
   const parsed = WorkerQuestion.safeParse(raw);
@@ -137,7 +164,7 @@ export async function stageNeoWorkerQuestion(
     ok: false,
     reason: 'report_assignment: choose a current todo assigned to this worker.',
   } as const;
-  let snapshot: NeoQuestionActionSnapshot | undefined;
+  let snapshot: ActionFacts | undefined;
   if (question.action) {
     if (!assignedTodo()) return unassigned;
     const observed = await readAction(todoId, question.action);
@@ -186,7 +213,7 @@ export function createNeoWorkerQuestionWriter(
   cause?: string,
   answerInApp = false,
   turnStage?: TurnQuestionStage,
-  snapshot?: NeoQuestionActionSnapshot
+  snapshot?: ActionFacts
 ) {
   const schema = answerInApp
     ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
@@ -577,8 +604,8 @@ export const NeoQuestionSchema = z.object({
   todos: z.array(z.string()),
   confirm: Confirmation.nullable().optional(),
   archive: ArchiveRefs.nullable().optional(),
-  action: WorkerActionSchema.extend({
-    snapshot: DesktopApprovalSnapshot.optional(),
+  action: WorkerActionBase.extend({
+    snapshot: z.union([DesktopApprovalSnapshot, ClipboardActionSnapshot]).optional(),
     call: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }),
     outcome: z
       .union([

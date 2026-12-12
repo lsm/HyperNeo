@@ -234,12 +234,20 @@ export interface NeoQuestionActionSnapshot {
   rows: NeoQuestionActionRow[];
 }
 
+export interface NeoQuestionClipboardSnapshot {
+  bundle: string;
+  change_count: number;
+  type: 'text' | 'html' | 'rtf' | 'image' | 'url' | 'other' | null;
+  byte_length: number | null;
+  file?: string;
+}
+
 export interface NeoQuestionAction {
-  kind: 'payment' | 'account' | 'send' | 'delete';
+  kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard';
   app: string;
   summary: string;
   call: { tool: string; args: Record<string, unknown> };
-  snapshot?: NeoQuestionActionSnapshot;
+  snapshot?: NeoQuestionActionSnapshot | NeoQuestionClipboardSnapshot;
   outcome?: NeoQuestionActionOutcome;
 }
 
