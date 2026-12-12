@@ -21,7 +21,7 @@ exact path produces one card; labels distinguish Current file and Saved attachme
 Bare/relative PR filenames remain prose and do not generate cards or automatic
 links. Current Markdown/HTML/image edits show on reopening, deletion reports missing,
 unsupported PDF stays plain text, Download rereads complete current bytes,
-and no artifact/identity rows are created. Before the first tap require only zero-byte checks. Count content reads separately for each source. Every live call retains its actual
+and no artifact/identity rows are created. Before the first tap allow content reads only for checked pictures up to 4 MiB. Count content reads separately for each source. Every live call retains its actual
 source and literal reference; saved IDs and fixed-head Git captures still work.
 
 For interactive QA import `verifyLiveFilePage` (with `cards:true`) and
@@ -41,3 +41,12 @@ After daemon merge/deploy, record owner build/PID/health and repeat the browser
 and real-RPC proof from the merged checkout. Keep isolated UI proof distinct from
 owner build readback; do not claim a paired-human production click without one.
 Only then write the slice evidence file and remove the PR worktree.
+
+
+For picture cards, use the live-file-web-a4 setup with its original seed helper.
+Append `--pictures` to the seed phase and run
+`file-reference-cards-b1-proof.mjs RUN PORT --pictures` for the browser phase.
+At both widths five 72-pixel thumbnails wrap after four. The large picture shows
+its dimensions and sends no content on display. Opening an unchanged thumbnail
+checks once and reuses its bytes. Editing and deleting the file exercise the
+replacement and refusal paths. Retain both picture-cards screenshots.

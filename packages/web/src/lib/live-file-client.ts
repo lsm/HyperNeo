@@ -23,6 +23,9 @@ type Chunk = {
   links?: { text: string; href: string }[];
 };
 
+type Loaded = { first: Chunk; blob: Blob };
+type LoadPlan = { bytes?: Promise<Loaded>; expected?: Metadata };
+
 type Metadata = Pick<Chunk, 'kind' | 'mediaType' | 'byteLength' | 'version'> & {
   width?: number;
   height?: number;
@@ -95,7 +98,16 @@ async function limitedCheck(
 
 function createCheck(hub: MessageHub, target: Reference) {
   const lifetime = new AbortController();
+  const thumbnail = signal<string>();
+  let picture: { version: string; bytes: Promise<Loaded> } | undefined;
+  function clearPicture() {
+    picture = undefined;
+    const url = thumbnail.peek();
+    if (url) URL.revokeObjectURL(url);
+    thumbnail.value = undefined;
+  }
   function cancel() {
+    clearPicture();
     lifetime.abort();
     waiting.get(lifetime.signal)?.(false);
     waiting.delete(lifetime.signal);
@@ -107,12 +119,34 @@ function createCheck(hub: MessageHub, target: Reference) {
     state.value = 'pending';
     checking = limitedCheck(hub, target, lifetime.signal).then((result) => {
       checking = undefined;
+      if (lifetime.signal.aborted) return result;
+      const image =
+        typeof result === 'object' &&
+        'ready' in result &&
+        result.kind === 'image' &&
+        result.byteLength <= 4 * 1024 * 1024
+          ? result
+          : undefined;
+      if (picture?.version !== image?.version) clearPicture();
+      if (image && !picture) {
+        const bytes = readFileBytes(hub, target, lifetime.signal, { expected: image });
+        picture = { version: image.version, bytes };
+        void bytes
+          .then(({ blob }) => {
+            if (picture?.bytes === bytes) thumbnail.value = URL.createObjectURL(blob);
+          })
+          .catch((error: Error) => {
+            if (picture?.bytes !== bytes) return;
+            clearPicture();
+            state.value = { reason: error.message };
+          });
+      }
       state.value = result;
       return result;
     });
     return checking;
   }
-  return { state, refresh, cancel, users: 0 };
+  return { state, refresh, cancel, thumbnail, bytes: () => picture?.bytes, users: 0 };
 }
 
 const checks = new WeakMap<MessageHub, Map<string, ReturnType<typeof createCheck>>>();
@@ -129,6 +163,7 @@ export function watchLiveFile(hub: MessageHub, target: Reference) {
   if (entry.users++ === 0) void entry.refresh();
   return {
     state: entry.state,
+    thumbnail: entry.thumbnail,
     refresh: entry.refresh,
     release() {
       if (--entry.users === 0) {
@@ -144,8 +179,14 @@ export const isLiveReference = (
 ): target is Reference & { file?: never } =>
   target.kind === 'reference' && !target.file && !/^https?:\/\//i.test(target.reference);
 
-async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) {
-  const watched = !target.handoff && checks.get(hub)?.get(checkKey(target));
+async function collect(
+  hub: MessageHub,
+  target: Reference,
+  signal: AbortSignal,
+  { expected, bytes }: LoadPlan
+): Promise<Loaded> {
+  if (bytes) return bytes;
+  const watched = !expected && !target.handoff && checks.get(hub)?.get(checkKey(target));
   function updateRow(result: LiveFileCheck) {
     if (watched && watched.state.peek() !== 'old_daemon' && watched.state.peek() !== 'pending')
       watched.state.value = result;
@@ -173,7 +214,7 @@ async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) 
             reference: target.reference,
             offset,
             maxBytes: 262144,
-            version: first?.version,
+            version: first?.version ?? expected?.version,
           }
     );
     signal.throwIfAborted();
@@ -182,6 +223,13 @@ async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) 
       throw new Error(chunk.reason);
     }
     if (target.handoff && chunk.path !== undefined) throw new Error('file_changed');
+    if (
+      expected &&
+      (chunk.version !== expected.version ||
+        chunk.kind !== expected.kind ||
+        chunk.byteLength !== expected.byteLength)
+    )
+      throw new Error('file_changed');
     const bytes = Uint8Array.from(atob(chunk.data), (char) => char.charCodeAt(0));
     const limit =
       chunk.kind === 'video'
@@ -219,6 +267,11 @@ async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) 
   }
 }
 
+const readFileBytes = (superpipe({})('read-live-file-bytes') as PipelineAPI)
+  .input(['hub', 'target', 'signal', 'plan'])
+  .pipe(collect, ['hub', 'target', 'signal', 'plan'], 'loaded')
+  .endAsync('loaded') as typeof collect;
+
 async function present({ first, blob }: Awaited<ReturnType<typeof collect>>, target: Reference) {
   if (first.kind === 'video') {
     const prepared = await prepareVideoBlob(blob, first.path ?? target.reference);
@@ -239,9 +292,27 @@ async function present({ first, blob }: Awaited<ReturnType<typeof collect>>, tar
   };
 }
 
+async function planPreview(
+  hub: MessageHub,
+  target: Reference,
+  signal: AbortSignal
+): Promise<LoadPlan> {
+  const watched = !target.handoff && checks.get(hub)?.get(checkKey(target));
+  if (watched && watched.bytes()) {
+    const check = await watched.refresh();
+    signal.throwIfAborted();
+    if (typeof check === 'object' && 'reason' in check) throw new Error(check.reason);
+    const bytes = watched.bytes();
+    if (bytes) return { bytes };
+    if (check !== 'old_daemon') return { expected: check };
+  }
+  return {};
+}
+
 export const readLiveFile = (superpipe({})('read-live-file-preview') as PipelineAPI)
   .input(['hub', 'target', 'signal'])
-  .pipe(collect, ['hub', 'target', 'signal'], 'loaded')
+  .pipe(planPreview, ['hub', 'target', 'signal'], 'plan')
+  .pipe(readFileBytes, ['hub', 'target', 'signal', 'plan'], 'loaded')
   .pipe(present, ['loaded', 'target'], 'file')
   .endAsync('file') as (
   hub: MessageHub,

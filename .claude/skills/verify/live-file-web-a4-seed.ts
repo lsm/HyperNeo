@@ -35,6 +35,15 @@ if (phase === 'counts') {
   writeFileSync(join(root, 'image-b.png'), png(false));
   writeFileSync(files[3], 'Plain current A\n' + 'bounded bytes 中文\n'.repeat(20000));
   writeFileSync(files[4], '%PDF-synthetic');
+  if (process.argv.includes('--pictures')) {
+    files.length = 0;
+    for (const [index, name] of ['Ocean', 'Sunset', 'Lake', 'Autumn', 'Coast', 'Large'].entries()) {
+      const file = join(workspace, name + '.png');
+      const picture = png(index % 2 === 0);
+      writeFileSync(file, name === 'Large' ? Buffer.concat([picture.subarray(0, -12), chunk('vpAg', Buffer.alloc(4 * 1024 * 1024)), picture.subarray(-12)]) : picture);
+      files.push(file);
+    }
+  }
   writeFileSync(join(root, 'live-web-fixture.json'), JSON.stringify({files}));
   console.log('seeded live browser files');
 } else {
