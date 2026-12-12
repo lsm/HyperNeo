@@ -49,6 +49,22 @@ describe('Neo message presentation', () => {
     const dialog = screen.getByRole('dialog', { name: 'Attached photo 1' });
     expect(dialog.querySelector('img')?.getAttribute('src')).toBe(url);
   });
+  it('opens the selected attachment and navigates within the message', () => {
+    const content = ['YWJj', 'ZGVm'].map((data) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data },
+    }));
+    render(<NeoMessage message={{ type: 'user', message: { content } } as ChatMessage} text="" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open attached photo 2' }));
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(screen.getByRole('dialog').querySelector('img')?.alt).toBe('Attached photo 1');
+    expect(screen.getByRole('button', { name: 'Previous photo' }).hasAttribute('disabled')).toBe(
+      true
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next photo' }));
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+  });
   it.each(markdownExamples)(
     'renders rich Markdown for $type using its own theme',
     async (example) => {

@@ -357,6 +357,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'live.retryFailed': '重试消息失败，请再试一次。',
   'chat.you': '你',
   'chat.openFile': '打开文件：{name}',
+  'chat.previousPhoto': '上一张照片',
+  'chat.nextPhoto': '下一张照片',
   'chat.openNamed': '打开 {name}',
   'chat.photo': '照片',
   'chat.loadingPhoto': '正在加载照片',

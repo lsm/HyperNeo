@@ -188,6 +188,45 @@ export function watchLiveFile(hub: MessageHub, target: Reference, checkOnMount =
   };
 }
 
+function isCheckedPicture(check: LiveFileCheck | 'pending' | undefined) {
+  return typeof check === 'object' && 'ready' in check && check.kind === 'image';
+}
+
+export function checkedPictures<T>(
+  items: readonly T[],
+  check: (item: T) => LiveFileCheck | 'pending' | undefined
+) {
+  return items.filter((item) => isCheckedPicture(check(item)));
+}
+
+export function watchedFileCheck(hub: MessageHub, target: Reference) {
+  return checks.get(hub)?.get(checkKey(target))?.state.peek();
+}
+
+export async function loadGalleryPicture(hub: MessageHub, target: Reference, signal: AbortSignal) {
+  signal.throwIfAborted();
+  let watch: ReturnType<typeof watchLiveFile> | undefined = watchLiveFile(hub, target);
+  function release() {
+    watch?.release();
+    watch = undefined;
+  }
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    const check = await watch.refresh();
+    signal.throwIfAborted();
+    if (typeof check === 'object' && 'reason' in check) throw new Error(check.reason);
+    if (typeof check !== 'object' || !('ready' in check) || check.kind !== 'image')
+      throw new Error('unavailable');
+    const cached = checks.get(hub)?.get(checkKey(target))?.bytes();
+    const result = await (cached ?? readFileBytes(hub, target, signal, check));
+    signal.throwIfAborted();
+    return result.blob;
+  } finally {
+    signal.removeEventListener('abort', release);
+    release();
+  }
+}
+
 const openedChecks = new WeakMap<Reference, LiveFileCheck>();
 
 export async function refreshFileCheck(hub: MessageHub, target: Reference) {

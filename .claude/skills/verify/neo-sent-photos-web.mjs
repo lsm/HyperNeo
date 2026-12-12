@@ -11,7 +11,7 @@ const base = `http://127.0.0.1:${port}`;
 const observations = [];
 mkdirSync(out, { recursive: true });
 try {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US', hasTouch: true });
     await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
     const page = await context.newPage();
     await page.goto(`${base}/pair#${process.env.PAIR_CODE}`);
@@ -35,7 +35,7 @@ try {
       await page.locator('input[type=file]').first().setInputFiles({ name: 'synthetic.png', mimeType: 'image/png', buffer: png });
       await page.locator('[aria-label="Attachments"]').waitFor();
       await input.fill(words);
-      await input.press('Enter');
+      await page.getByRole('button', { name: 'Send message', exact: true }).tap();
       await page.waitForFunction(n => document.querySelectorAll('[data-public-entry].neo-message-user').length > n, before);
       const row = page.locator('[data-public-entry].neo-message-user').last();
       await row.scrollIntoViewIfNeeded();
@@ -78,6 +78,33 @@ try {
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
     }
+    const files = ['first.png', 'second.png'].map(name => ({ name, mimeType: 'image/png', buffer: png }));
+    await page.locator('input[type=file]').first().setInputFiles(files);
+    await page.getByRole('button', { name: 'Remove second.png' }).waitFor();
+    await input.fill('Two photos');
+    await page.getByRole('button', { name: 'Send message', exact: true }).tap();
+    const latest = page.locator('[data-public-entry].neo-message-user').last();
+    const second = latest.getByRole('button', { name: 'Open attached photo 2', exact: true });
+    await second.waitFor();
+    await page.locator('[data-send-flight]').waitFor({ state: 'detached' });
+    await second.click();
+    const gallery = page.getByRole('dialog');
+    await gallery.getByText('2 / 2').waitFor();
+    assert(await gallery.getByRole('button', { name: 'Next photo' }).isDisabled());
+    await page.keyboard.press('ArrowLeft');
+    await gallery.getByText('1 / 2').waitFor();
+    assert(await gallery.getByRole('button', { name: 'Previous photo' }).isDisabled());
+    const session = await context.newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 280, y: 430 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 80, y: 435 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+    await gallery.getByText('2 / 2').waitFor();
+    await gallery.getByRole('img', { name: 'Attached photo 2' }).waitFor();
+    await page.screenshot({ animations: 'disabled', path: join(out, `gallery-${width}.png`) });
+    await gallery.getByRole('button', { name: 'Previous photo' }).click();
+    await gallery.getByText('1 / 2').waitFor();
+    await page.keyboard.press('Escape');
   }
   await context.close();
   console.log('PASS: sent photos above words, photo-only without bubble, enlargement and keyboard focus at 1280/390px');

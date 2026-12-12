@@ -51,6 +51,10 @@ export function NeoMessage({
 }) {
   const user = message.type === 'user';
   const images = neoMessagePhotos(message);
+  const gallery = images.map(({ src, fullSrc }, index) => ({
+    src: fullSrc ?? src,
+    label: `Attached photo ${index + 1}`,
+  }));
   const sent = user ? neoSplitSentMessage(text) : { words: text, files: [] };
   const words = user ? neoSentWords(sent.words, images.length > 0) : text;
   const copyDisabled = !words.trim() && !sent.files.length;
@@ -60,6 +64,8 @@ export function NeoMessage({
         <PhotoThumbnail
           key={index}
           src={src}
+          photos={gallery}
+          startIndex={index}
           fullSrc={fullSrc}
           label={`Attached photo ${index + 1}`}
         />

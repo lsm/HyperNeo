@@ -267,3 +267,97 @@ it('finishes an open picture preview after its card unmounts during the read', a
   }
   expect(await screen.findByRole('img', { name: 'map.png' })).toBeTruthy();
 });
+
+it('keeps picture order and checks access again before showing a cached neighbor', async () => {
+  connectionState.value = 'connected';
+  let removed = false;
+  const request = async (
+    _method: string,
+    { input }: { input: { reference: string; maxBytes: number } }
+  ) => {
+    if (removed && input.reference.endsWith('first.png'))
+      return { accepted: false, reason: 'missing' };
+    return {
+      accepted: true,
+      kind: input.reference.endsWith('.png') ? 'image' : 'text',
+      version: 'v',
+      byteLength: 1,
+      mediaType: 'image/png',
+      nextOffset: 1,
+      complete: true,
+      data: 'YQ==',
+    };
+  };
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  render(
+    <FileReferenceCards
+      text="/reports/first.png /reports/notes.txt /reports/last.png"
+      source={{ kind: 'todo', id: 't' }}
+    />
+  );
+  await screen.findByAltText('first.png');
+  fireEvent.click(await screen.findByAltText('last.png'));
+  await waitFor(() =>
+    expect(screen.getByRole('dialog').querySelector('img')?.alt).toBe('last.png')
+  );
+  expect(screen.getByText('2 / 2')).toBeTruthy();
+  removed = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Previous photo' }));
+  await waitFor(() =>
+    expect(screen.getByRole('dialog').textContent).toContain("This file isn't there.")
+  );
+  expect(screen.getByText('1 / 2')).toBeTruthy();
+  expect(screen.getByRole('dialog').querySelector('img')).toBeNull();
+});
+
+it('keeps an earlier retry out of the gallery and closes the gallery across reconnect', async () => {
+  connectionState.value = 'connected';
+  const retry = Promise.withResolvers<{
+    accepted: true;
+    kind: 'text';
+    version: string;
+    byteLength: number;
+  }>();
+  let missing = true;
+  const request = async (_method: string, { input }: { input: { reference: string } }) => {
+    if (input.reference.endsWith('.txt')) {
+      if (missing) return { accepted: false, reason: 'missing' };
+      return retry.promise;
+    }
+    return {
+      accepted: true,
+      kind: 'image',
+      mediaType: 'image/png',
+      version: 'v',
+      byteLength: 1,
+      nextOffset: 1,
+      complete: true,
+      data: 'YQ==',
+    };
+  };
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  render(
+    <FileReferenceCards
+      text="/reports/a.png /reports/b.png /reports/result.txt"
+      source={{ kind: 'todo', id: 't' }}
+    />
+  );
+  await screen.findByAltText('a.png');
+  await screen.findByAltText('b.png');
+  missing = false;
+  fireEvent.click(await screen.findByText(/This file isn't there/));
+  fireEvent.click(screen.getByAltText('b.png'));
+  await screen.findByRole('dialog');
+  retry.resolve({ accepted: true, kind: 'text', version: 'v', byteLength: 1 });
+  await screen.findByRole('button', { name: 'Open current file: result.txt' });
+  expect(artifactPreviewStack.value).toHaveLength(0);
+  connectionState.value = 'disconnected';
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  connectionState.value = 'connected';
+  await screen.findByAltText('a.png');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
