@@ -111,12 +111,29 @@ The table, a constant in `size.ts`, keyed by provider. The Claude column applies
 with `provider: 'anthropic'`. It writes the family aliases `sonnet` and `opus`, not dated ids:
 aliases resolve in the live catalog and in `FALLBACK_MODELS` (`model-service.ts:70-104`, through
 `findInModels`, `model-service.ts:1506`), while a `5-5` id has no `LEGACY_MODEL_MAPPINGS` entry
-(`model-service.ts:52`) and would fail a start on the fallback list. The pack checks each rewritten
-line's model and effort together through the adapter's `resolveStartConfiguration` (as
-`pinnedModel` does, `coding/stage-lines.ts:45`), for every provider. If the pair does not
-resolve, it tries the passed model with the sized effort; if that does not resolve either, the
-line keeps the model and effort Neo passed, unsized. A model that publishes only `medium`
-therefore never gets `low`.
+(`model-service.ts:52`) and would fail a start on the fallback list.
+
+Matching uses catalog ids, starts use what resolves. Holds, rules and saved routes name catalog
+ids (`readHolds`, `pack.ts:183`), and `names` and the hold check compare models exactly
+(`rank.ts:54`, `rank.ts:162`). So for ranking, a sized alias is replaced by its catalog id
+(`findInModels` over the pack's model list), and only the returned line carries the alias, as
+`codingCandidateLine` already does (`coding/stage-lines.ts:55-75`).
+
+Effort is checked per model before it is used, with one rule per place:
+- A local line whose model is in the local catalog (`getAvailableModels('global')`, the same list
+  coding uses, `runtime.ts:128`): the sized effort is fitted to the entry's `effortLevels` or
+  `codexReasoning.levels` (`packages/shared/src/models.ts:22-23`) with `fitThinking` `'up'`
+  (`packages/shared/src/thinking.ts:134`): the highest published effort at or below it, else the
+  lowest published. A model that publishes only `medium` gets `medium`.
+- A local `codex-desktop` line whose model is not in that catalog: the pair is checked with its
+  `resolveStartConfiguration`, which validates per-model efforts (`codex-desktop-adapter.ts:2363`).
+- Anything else (a model in no catalog, an adapter without that hook, or a line on another
+  daemon, for which `work.adapters` has no resolver): the line keeps the model and effort Neo
+  passed, unsized, and the result says `unsized` for it.
+
+The pack gets the catalog through one new dependency, `models`, wired in `runtime.ts` from the
+same `getAvailableModels('global')`.
+
 Every other provider, including `anthropic-copilot` and `copilot-cli`, whose catalogs publish
 other Claude ids (`providers/anthropic-copilot/models.ts:5`), keeps the model as passed and
 only gets the table's effort:
@@ -150,17 +167,19 @@ other.
 
 The hook reads the size inputs from the draft itself (`named.workKind`, `estimate`, `plan`,
 `producesFollowUp`), so size, rule and table are always recorded. It returns nothing for a
-`send`, a `bind` or no target: only a new start is routed. `line` is the stored start target with
-its provider: the target's own, else the provider the adapter fixes (`start-configuration.ts:91`),
-else null; `login` is `loginOf` (`rank.ts:50`) of that line, so two HyperNeo subscriptions stay
-apart:
+`send`, a `bind` or no target: only a new start is routed. `line` is the stored start target as
+given, so its `provider` is null when Neo left it out for a fixed-provider adapter
+(`neo.todo.add.md:12`); the hook stays pure and does not resolve it. That does not affect
+measuring: `login` is `loginOf` (`rank.ts:50`), which uses the provider only for a local HyperNeo
+line, whose target must name one, and otherwise uses `harness@daemon`. So the two Claude
+subscriptions and Codex stay apart:
 
 ```json
 { "size": "small", "rule": "files<=1,lines<=50",
-  "line": { "harness": "codex-desktop", "provider": "openai", "model": "<as passed>", "effort": "low", "daemon": null },
+  "line": { "harness": "codex-desktop", "provider": null, "model": "<as passed>", "effort": "low", "daemon": null },
   "login": "codex-desktop@",
   "table": { "effort": "low" },
-  "rankedFirst": { "harness": "codex-desktop", "provider": "openai", "daemon": null, "login": "codex-desktop@", "reason": "leads, most weekly room per day: ..." },
+  "rankedFirst": { "harness": "codex-desktop", "provider": null, "daemon": null, "login": "codex-desktop@", "reason": "leads, most weekly room per day: ..." },
   "followed": true }
 ```
 
@@ -193,15 +212,18 @@ Two PRs from `dev`:
 
 1. `size.ts`, the table, the sizing inputs and `rankingId` on `neo.model.rank`, `byRoom` on the
    hook, the `neo.model.rank.md` sentence. Files: `size.ts` (new), `rank.ts`, `pack.ts`,
-   `neo.model.rank.md`.
-   Estimate: 4 files, 120 lines, 200 test lines.
+   `runtime.ts` (the `models` dependency), `neo.model.rank.md`.
+   Estimate: 5 files, 140 lines, 240 test lines.
    Tests: each size row, including two steps with `producesFollowUp` as large; the
    table rewrite keeps room order; a saved route still places a rewritten line; a rule or hold on
    the rewritten model skips it; a route line with an effort matches a candidate with another or
    no effort and gives its effort; a route naming only the sized model still places the line; a
    rule or hold on a route-effort line is checked on that line; a Copilot Claude line keeps its
-   model; a sized `sonnet` resolves against `FALLBACK_MODELS`; a model whose catalog lacks the sized effort keeps
-   the passed model and effort; unknown usage stays unknown.
+   model; a sized `sonnet` resolves against `FALLBACK_MODELS`; a hold or rule on
+   `claude-sonnet-5-5` applies to a line sized to `sonnet`; a HyperNeo model publishing only
+   `medium` gets `medium` for a small task; a `codex-desktop` effort its resolver refuses, a
+   `claude-desktop` model outside the catalog and a line on another daemon each keep the passed
+   model and effort; unknown usage stays unknown.
 2. The `routingFor` hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start
    rule. Files: `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
