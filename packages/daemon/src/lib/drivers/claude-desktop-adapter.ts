@@ -2316,8 +2316,6 @@ async function archiveClaudeSession(
     const worktree = await cleanup();
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
-  if (!deps.archiveInApp)
-    return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
   if (
     !byHuman &&
     remoteControlKeptOn(record) &&
@@ -2327,6 +2325,7 @@ async function archiveClaudeSession(
       REMOTE_CONTROL_ON,
       `Remote Control is on for ${record.title}, and only a person can turn it off. Close the session in Claude Desktop, or turn Remote Control off there and ask again.`
     );
+  if (!deps.archiveInApp) return reject('unsupported', 'Archive this session in Claude Desktop.');
   const archived = await deps.archiveInApp(
     { sessionId: record.sessionId, title: record.title },
     checkInput

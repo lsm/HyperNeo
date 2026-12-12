@@ -11,7 +11,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
@@ -30,7 +29,6 @@ describe('HELPER_TOOLS', () => {
   test('names exactly the Desktop tools the helper brief and its requests ask for', () => {
     const asked = [
       CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
-      CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
       CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
       CLAUDE_DESKTOP_WAKE_REQUEST,
       CLAUDE_RC_READ_REQUEST,
@@ -97,17 +95,17 @@ describe('ensureClaudeHelperRules', () => {
   });
 
   test.each([
-    ['deny', tool('archive_session')],
-    ['ask', tool('archive_session')],
-    ['deny', `${tool('archive')}*`],
+    ['deny', tool('get_session')],
+    ['ask', tool('get_session')],
+    ['deny', `${tool('get')}*`],
   ] as const)('reports a folder %s rule %s instead of overriding it', async (kind, rule) => {
     put(folder, 'settings.local.json', { permissions: { [kind]: [rule] } });
     const problem = await ensureClaudeHelperRules(folder, home);
-    expect(problem).toContain(`${kind} rule for ${tool('archive_session')}`);
-    expect(problem).not.toContain('get_session');
+    expect(problem).toContain(`${kind} rule for ${tool('get_session')}`);
+    expect(problem).not.toContain('send_message');
     expect(read().permissions[kind]).toEqual([rule]);
     expect(read().permissions.allow).toEqual(
-      HELPER_TOOLS.filter((name) => name !== tool('archive_session'))
+      HELPER_TOOLS.filter((name) => name !== tool('get_session'))
     );
   });
 

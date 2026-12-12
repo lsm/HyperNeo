@@ -397,7 +397,7 @@ for (const viaPeer of [false, true]) {
       /no free slot|running a turn outside Claude Desktop|Desktop has not done it yet/
     );
     assert.deepEqual(initial.retryRef, worker);
-    const beforeRetry = blocker === 'archive-pending' ? ['archive'] : [];
+    const beforeRetry: string[] = [];
     assert.deepEqual(calls, beforeRetry);
     outside = false;
     blocked = false;

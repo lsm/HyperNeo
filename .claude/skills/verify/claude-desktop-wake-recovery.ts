@@ -5,18 +5,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import {
-  sharedLiveSessions,
-  type ClaudeDesktopAdapterDeps,
-} from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
-import {
-  desktopHelperTitle,
-  runClaudeHelperUnarchive,
-} from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
+import { desktopHelperTitle } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
-import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 
@@ -81,10 +73,10 @@ const legacy = seed('neo-helper', 'Old lifecycle brief', 'running');
 const oldId = crypto.randomUUID();
 seed(`desktop-helper-000000000000-${oldId}`, 'Outdated brief', 'running', oldId);
 const refusing = crypto.randomUUID();
-seed(desktopHelperTitle(refusing), 'Refusing wake fixture', 'running', refusing);
+seed(desktopHelperTitle(refusing), 'Existing helper', 'running', refusing);
 const pinned = seed('desktop-wake', 'Old forwarding brief', 'remote');
 const target = seed('Worker to open', 'Idle worker fixture', 'stopped');
-writeFileSync(join(evidence, 'fault'), 'wake-recovery');
+writeFileSync(join(evidence, 'fault'), 'unified-refuse');
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
   verbose: false,
@@ -131,6 +123,7 @@ try {
   const unavailable = await rpc<{ ok: boolean; detail: string }>('neo.session.follow');
   assert.equal(unavailable.ok, false);
   assert.match(unavailable.detail, /Desktop does not run it yet/);
+  writeFileSync(join(evidence, 'fault'), 'wake-recovery');
   const opened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
   assert.equal(opened.remoteControl, 'on');
   assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
@@ -144,16 +137,16 @@ try {
   const replacements = events.filter(
     (event) => event.kind === 'prepare' && event.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
   );
-  assert.equal(replacements.length, 1);
+  assert.equal(replacements.length, 0);
   assert.deepEqual(events.filter((event) => event.kind === 'wake-refused').map((event) => event.helper), [refusing]);
-  assert.deepEqual(events.filter((event) => event.kind === 'native-send').map((event) => event.helper), [replacements[0].id]);
+  assert.deepEqual(events.filter((event) => event.kind === 'native-send').map((event) => event.helper), [refusing]);
   assert.deepEqual(
     events.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please turn on Remote Control'))
       .map((event) => event.helper),
-    [replacements[0].id]
+    [refusing]
   );
   assert(!events.some((event) => event.kind === 'relay' && event.helper === pinned));
-  console.log('Wake refusals: 1. Fresh helpers: 1. Confirmed forwards: 1. Remote Control: on.');
+  console.log('Wake refusals: 1. Fresh helpers: 0. Confirmed forwards: 1. Remote Control: on.');
   const headless = seed('Worker resumed outside Desktop', 'Competing headless start', 'stopped');
   writeFileSync(join(evidence, 'fault'), 'wake-headless');
   const refused = await rpc<Result<{ delivered: boolean; state: string }>>('work.remoteControl', {
@@ -162,62 +155,31 @@ try {
   });
   assert(!refused.ok && refused.detail.includes('running a turn outside Claude Desktop'));
   const helperRecord = JSON.parse(
-    readFileSync(join(scope, `local_${replacements[0].id}.json`), 'utf8')
+    readFileSync(join(scope, `local_${refusing}.json`), 'utf8')
   );
   assert(!helperRecord.isArchived, 'A headless start must leave the healthy wake helper available');
   console.log('Competing headless starts: 1. Healthy helpers archived: 0.');
 
-  const deps: ClaudeDesktopAdapterDeps = {
-    sessionsDir: join(scope, '..', '..'),
-    projectsDir: join(home, '.claude', 'projects'),
-    machine: 'synthetic',
-    processCap: 1,
-    liveSessions: sharedLiveSessions(spawnProcess).fresh,
-    spawn: spawnProcess,
-    folderExists: existsSync,
-    makeFolder: mkdirSync,
-    homeDir: home,
-    helperDir: join(home, 'claude-desktop-helper'),
-    gitCheckout: async () => null,
-    newId: () => crypto.randomUUID(),
-    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    now: Date.now,
-  };
   const record = (id: string) =>
     JSON.parse(readFileSync(join(scope, `local_${id}.json`), 'utf8'));
-  for (const id of [oldId, legacy, pinned, refusing]) assert.equal(record(id).isArchived, true);
+  for (const id of [oldId, legacy, pinned, refusing]) assert(!record(id).isArchived);
 
   const lifecycle = seed('Worker to archive and reopen', 'Idle worker fixture', 'stopped');
-  const lifecycleTarget = { sessionId: `local_${lifecycle}`, title: 'Worker to archive and reopen' };
-  const replacementId = replacements[0].id!;
-  const lifecycleEventsStart = readEvents().length;
-  stopSession(replacementId);
-  const archiveRef = { adapter: 'claude-desktop', id: lifecycleTarget.sessionId };
-  writeFileSync(join(evidence, 'fault'), `delay-archive:${lifecycle}`);
-  assert.deepEqual(await rpc('neo.session.archive', archiveRef), {
-    ok: true, value: { archived: true },
-  });
-  const archived = await rpc<Result<WorkDetail>>('work.status', archiveRef);
-  assert(archived.ok && archived.value.archived === true, JSON.stringify(archived));
-  const imports = () =>
-    readEvents().slice(lifecycleEventsStart).filter(({ kind }) => kind === 'import').map(({ id }) => id!);
-  const [archiver, ...extra] = imports();
-  assert.deepEqual(extra, [], 'One stopped helper needs exactly one new helper');
-  stopSession(archiver);
-  assert.deepEqual(await runClaudeHelperUnarchive(lifecycleTarget, deps), {
-    ok: true, value: { unarchived: true },
-  });
-  assert.equal(record(lifecycle).isArchived, false);
-  const lifecycleEvents = readEvents().slice(lifecycleEventsStart);
-  assert.equal(imports().length, 2);
-  const helperId = imports()[1];
-  assert.equal(new Set([replacementId, archiver, helperId]).size, 3, 'A stopped helper is never opened again');
-  for (const id of [replacementId, archiver]) assert.equal(record(id).isArchived, true);
-  const actions = lifecycleEvents.filter((event) => event.kind === 'relay' &&
-    (event.text?.startsWith(`Please archive the Claude Code session local_${lifecycle}`) ||
-      event.text?.startsWith(`Please unarchive the Claude Code session local_${lifecycle}`)));
-  assert.deepEqual(actions.map((event) => event.helper), [archiver, helperId]);
-  console.log('Retired helpers: 6. Worker archived and reopened at the estimated cap, each by one new helper after the last one stopped.');
+  const helperId = refusing;
+  const helperPid = JSON.parse(readFileSync(join(evidence, 'native-sessions.json'), 'utf8')).find((session: {id: string}) => session.id === helperId).pid;
+  const archiveRef = { adapter: 'claude-desktop', id: `local_${lifecycle}` };
+  const start = readEvents().length;
+  stopSession(helperId);
+  const unsupported = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
+  assert(!unsupported.ok && unsupported.reason === 'unsupported', JSON.stringify(unsupported));
+  assert(!record(lifecycle).isArchived);
+  const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
+  assert(!stalled.ok && stalled.detail.includes('Open the existing helper'), JSON.stringify(stalled));
+  const attempts = readEvents().slice(start);
+  assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
+  assert(!attempts.some(event => event.kind === 'prepare' || event.kind === 'relay'));
+  console.log('Existing helper reopened once; Desktop left it stopped. New helpers: 0. Archive relays: 0.');
+  setSession(helperId, { pid: helperPid, status: 'idle' });
 
   const archiveOnDisk = () => writeFileSync(
     join(scope, `local_${lifecycle}.json`),
@@ -289,9 +251,9 @@ try {
   const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
   console.log(JSON.stringify({ keptOn, archivedReleased }));
   assert(!keptOn.ok && keptOn.reason === 'remote_control_on');
-  assert.deepEqual(archivedReleased, { ok: true, value: { archived: true } });
-  assert.deepEqual(readEvents().filter(({ target }) => target === released).map(({ kind }) => kind),
-    ['archive']);
+  assert(!archivedReleased.ok && archivedReleased.reason === 'unsupported');
+  assert(!record(released).isArchived);
+
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
   const pendingRef = { ...ref, id: `local_${pending}` };
@@ -320,7 +282,7 @@ try {
   writeFileSync(join(evidence, 'fault'), 'count-approval-probes');
   setSession(helperId, { status: 'waiting', waitingFor: 'archive_session approval' });
   const archiveBlocked = await rpc<Result<unknown>>('neo.session.archive', pendingRef);
-  assert(!archiveBlocked.ok && archiveBlocked.detail.includes('archive_session approval'));
+  assert(!archiveBlocked.ok && archiveBlocked.reason === 'unsupported');
   await Bun.sleep(2_250);
   const beforeIdleWait = readEvents().length;
   await Bun.sleep(4_250);
@@ -417,27 +379,7 @@ try {
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 
-  const helperRecordPath = join(scope, `local_${helperId}.json`);
-  const unpinned = readFileSync(helperRecordPath, 'utf8');
-  writeFileSync(helperRecordPath, JSON.stringify({ ...JSON.parse(unpinned), remoteControlUserEnabled: true }));
-  writeFileSync(join(evidence, 'fault'), 'fail-helper-prepare');
-  const beforeLockout = readEvents().length;
-  for (const title of ['Archived while no helper opens', 'Archived while the open cools down']) {
-    const released = seed(title, 'Released worker', 'stopped');
-    assert.deepEqual(await rpc('neo.session.archive', { ...ref, id: `local_${released}` }), {
-      ok: true, value: { archived: true },
-    });
-  }
-  const lockout = readEvents().slice(beforeLockout);
-  assert.equal(lockout.filter(({ kind }) => kind === 'prepare-refused').length, 1);
-  assert.deepEqual(
-    lockout.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please archive'))
-      .map((event) => event.helper),
-    [helperId, helperId]
-  );
-  writeFileSync(helperRecordPath, unpinned);
-  console.log('Workers archived through a live helper with Remote Control on: 2. New helpers tried: 1.');
-
+  assert(!readEvents().some(event => event.kind === 'relay' && event.text?.startsWith('Please archive')));
   const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
   const shutdownRef = { ...ref, id: `local_${shuttingDown}` };
   writeFileSync(join(evidence, 'fault'), `hold-rc-read:${shuttingDown}`);

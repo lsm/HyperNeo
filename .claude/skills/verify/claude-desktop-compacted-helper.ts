@@ -152,6 +152,10 @@ try {
     "Claude's auto mode denied the request to turn on Remote Control. You can allow set_remote_control in Claude's permission settings or turn Remote Control on in Claude Desktop."
   );
   writeFileSync(faultPath, 'wake-compacted');
+  const full = await follow(stopped);
+  assert.equal(full.ok, false);
+  assert.match(full.detail ?? '', /no free slot/);
+  stop(released);
   const opened = await follow(stopped);
   const slotWorkerPid = stop(fillers[0]);
   const lastSlot = await follow(next);
@@ -213,17 +217,18 @@ try {
   writeFileSync(faultPath, 'wake-compacted');
   const atCapacity = await follow(waiting);
   const capacityEvents: { kind: string }[] = readFileSync(eventPath, 'utf8')
-    .slice(beforeFollow).trim().split('\n').map((line) => JSON.parse(line));
+    .slice(beforeFollow).trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const replacementAttempts = capacityEvents.filter(({ kind }) => kind === 'prepare').length;
   console.log(JSON.stringify({ atCapacity, replacementAttempts }));
   assert.equal(replacementAttempts, 0, 'Follow started a replacement while the live helper could free a slot');
-  assert.equal(atCapacity.link, 'https://claude.ai/code/session_SyntheticNativeB1');
-  assert.equal(JSON.parse(readFileSync(slotPath, 'utf8')).isArchived, true);
+  assert.equal(atCapacity.ok, false);
+  assert.match(atCapacity.detail ?? '', /no free slot/);
+  assert.notEqual(JSON.parse(readFileSync(slotPath, 'utf8')).isArchived, true);
   const humanRecord = JSON.parse(readFileSync(humanRecordPath, 'utf8'));
   assert.notEqual(humanRecord.isArchived, true);
   assert.equal(humanRecord.remoteControlUserEnabled, true);
   assert.equal(JSON.parse(readFileSync(helperPath, 'utf8')).remoteControlUserEnabled, true);
-  console.log('Follow at capacity: 1. Released linked worker archived: 1. Helper link kept: 1.');
+  console.log('Blocked Follow at capacity: 1. Released linked worker archived: 0. Helper link kept: 1.');
   stop(waiting);
   const helperRecord = JSON.parse(readFileSync(helperPath, 'utf8'));
   delete helperRecord.remoteControlUserEnabled;
@@ -246,17 +251,17 @@ try {
     .map((line) => JSON.parse(line));
   assert.deepEqual(
     events.filter(({ kind }) => kind === 'archive').map(({ target }) => target),
-    [released, slotWorker]
+    []
   );
   assert.deepEqual(
     events.filter(({ kind }) => kind === 'rebriefed').map((event) => event.helper),
-    [helper, helper, helper, helper, helper, helper]
+    [helper, helper, helper, helper, helper]
   );
   assert.equal(
     events.filter(
       ({ kind, text }) => kind === 'relay' && text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
     ).length,
-    6
+    5
   );
   assert.deepEqual(
     events.filter(({ kind, target }) => kind === 'rc-request' && target === running).map(({ target }) => target),
@@ -269,11 +274,11 @@ try {
     [running, running, running]
   );
   const seeded = [helper, running, released, stopped, next, waiting, ...fillers];
-  assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 1);
+  assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 0);
   assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
   assert.equal(events.filter(({ kind }) => kind === 'rc-off').length, 0);
   console.log(
-    'Follow links: 5. Re-brief acknowledgements: 6. Released workers archived: 2. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0. Remote Control off requests: 0.'
+    'Follow links: 4. Re-brief acknowledgements: 5. Released workers archived: 0. Replacement imports: 0. Auto mode refusals: 1. Retries after denial: 0. Remote Control off requests: 0.'
   );
 } finally {
   socket.close();

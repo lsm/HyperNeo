@@ -16,8 +16,6 @@ import { probeClaudeRemoteControl } from '../../../packages/daemon/src/lib/drive
 import {
   openCurrentDesktopHelper,
   runClaudeDesktopWake,
-  runClaudeHelperArchive,
-  runClaudeHelperUnarchive,
   runClaudeRemoteControlEnsure,
 } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import { createClaudeSessionStarter } from '../../../packages/daemon/src/lib/drivers/claude-session-starter.ts';
@@ -140,14 +138,6 @@ try {
   assert('value' in opened, JSON.stringify(opened));
   const helper = opened.value.record;
   assert.equal(helper.cwd, deps.helperDir);
-  assert.deepEqual(await step('archive', () => runClaudeHelperArchive(target, deps)), {
-    ok: true,
-    value: { archived: true },
-  });
-  assert.deepEqual(await step('reopen', () => runClaudeHelperUnarchive(target, deps)), {
-    ok: true,
-    value: { unarchived: true },
-  });
   const on = await step('remote control on', async () => {
     const { state } = await runClaudeRemoteControlEnsure(target, deps, new Map()).then(
       (value) => ('state' in value ? value : Promise.reject(new Error(value.detail)))
@@ -177,7 +167,7 @@ try {
   writeFileSync(join(run, 'calls.json'), JSON.stringify({ calls, errors }, null, 2));
   console.log('tools called', JSON.stringify(calls.map((call) => call.name)));
   console.log('tool errors', JSON.stringify(errors.map((error) => error.content)));
-  assert.deepEqual([...new Set(calls.map((call) => call.name))].sort(), [...HELPER_TOOLS].sort());
+  assert.deepEqual([...new Set(calls.map((call) => call.name))].sort(), HELPER_TOOLS.filter(name => !name.endsWith('__unarchive_session')).sort());
   assert(!JSON.stringify(errors).includes('auto mode classifier'), 'Auto mode refused a call');
   console.log('pass: no prompt and no auto mode refusal');
 } finally {
