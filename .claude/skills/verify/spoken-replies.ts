@@ -47,7 +47,8 @@ const speak = async (requestId: string, text = '好，我帮你查一下订单�
 const inputFacts = () => app.db.getSDKMessageRepo().getUserMessages(sessionId).flatMap(row=>{
   const message=app.db.getSDKMessageRepo().getMessageByUuid(sessionId,row.uuid);
   const content=message?.type==='user' ? message.message.content : [];
-  return Array.isArray(content) ? content.filter(block=>block.type==='text' && block.text.startsWith('[input:')).map(block=>(block as {text:string}).text) : [];
+  const prefix = Array.isArray(content) ? content[0] : undefined;
+  return prefix?.type === 'text' ? prefix.text.match(/\[input: [a-z_]+\]/g) ?? [] : [];
 });
 const evidence = () => ({ inputFacts:inputFacts(), messages:app.db.getSDKMessageRepo().getUserMessages(sessionId).map(row=>app.db.getSDKMessageRepo().getMessageByUuid(sessionId,row.uuid)), asr:{active:asrActive,accepted:asrAccepted,rejected:asrRejected}, speech:[...new Map((app.db.getDatabase().prepare("SELECT reason FROM operation_refusals WHERE operation='neo.speech' ORDER BY rowid").all() as {reason:string}[]).map(row=>{const value=JSON.parse(row.reason); return [value.id,value];})).values()], publications:app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM neo_publications').get() });
 const wait = async (check: () => boolean) => { for(let i=0;i<1500 && !check();i++) await new Promise(done => setTimeout(done,20)); assert(check()); };
@@ -134,7 +135,13 @@ try {
     assert(!JSON.stringify(raw).includes('Briefly acknowledge'));
     const shown=JSON.stringify(app.db.getDatabase().prepare('SELECT payload_json FROM neo_conversation_asks').all());
     assert(shown.includes('Public short voice input')); assert(!shown.includes('[input:'));
+    assert((await call('listen',{sessionId,enabled:true},1)).ok);
     assert((await call('listen',{sessionId,enabled:true})).ok);
+    await wait(()=>clients[1].events.length===1);
+    assert.deepEqual(clients[1].events.pop(),{type:'stop',sessionId,reason:'listener_replaced'});
+    assert((await call('listen',{sessionId,enabled:true})).ok);
+    await wait(()=>clients[0].events.length===1);
+    assert.deepEqual(clients[0].events.pop(),{type:'stop',sessionId});
     const saved=await speak('first'); assert(saved.ok && saved.created);
     await wait(()=>clients[0].events.length===1); assert.equal(clients[1].events.length,0);
     assert.equal((await speak('first')).created,false); assert.equal(clients[0].events.length,1);

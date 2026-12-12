@@ -907,6 +907,14 @@ describe('spoken replies separate from publications', () => {
     await listen();
     await listen(true, { ...human, clientId: 'other' });
     await listen(false);
+    expect(messages).toEqual([
+      {
+        client: 'phone',
+        message: expect.objectContaining({
+          data: { type: 'stop', sessionId, reason: 'listener_replaced' },
+        }),
+      },
+    ]);
     await say();
     expect(messages.at(-1)?.client).toBe('other');
   });
