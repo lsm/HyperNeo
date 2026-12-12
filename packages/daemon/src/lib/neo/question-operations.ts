@@ -1086,11 +1086,16 @@ export function createNeoQuestionOperations(
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
-  const cardScope = (input: z.infer<typeof Ask>) => {
+  const cardScope = (input: z.infer<typeof Ask>, matterId?: string) => {
     const decision = neoCardPolicy(policies(), {
       kind: 'open',
       proposal: input,
-      todo: input.todoId ? (store.getTodo(input.todoId) ?? undefined) : undefined,
+      todos:
+        matterId && input.kind === 'choice' && !input.intent
+          ? store
+              .listTodos(matterId)
+              .filter((todo) => todo.state !== 'done' && todo.state !== 'removed')
+          : undefined,
     });
     return (
       decision ??
@@ -1337,7 +1342,7 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       async (plan: QuestionPlan & { replaced: NeoQuestion | null }, input: Bound) => {
-        const decision = cardScope(input);
+        const decision = cardScope(input, plan.ask?.id);
         if (decision?.kind !== 'verify') return { value: { ...plan, verified: null } };
         const refusal = await decision.verify();
         return refusal ? fail(refusal.reason) : { value: { ...plan, verified: decision.key } };
@@ -1353,7 +1358,7 @@ export function createNeoQuestionOperations(
       ): QuestionReceipt | Rejection => {
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
-          const decision = cardScope(input);
+          const decision = cardScope(input, plan.ask?.id);
           if (decision?.kind === 'reject') {
             reason = decision.reason;
             return null;

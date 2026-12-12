@@ -273,6 +273,14 @@ export class CodingTodoPrRepository {
     ).map(({ todoId, prs }) => ({ todoId, prs: JSON.parse(prs) as NeoWorkPr[] }));
   }
 
+  choiceUrls(todos: readonly NeoTodo[]): string[] {
+    const tracked = this.prsByTodo(todos.map((todo) => todo.id));
+    return [
+      ...todos.flatMap(codingNamedPrKeys),
+      ...tracked.flatMap(({ prs }) => prs.filter((pr) => pr.state === 'OPEN').map((pr) => pr.url)),
+    ];
+  }
+
   prStatusLines(todoIds: readonly string[]): Map<string, NeoStatusLine> {
     const ledger = new CodingPrLedgerRepository(this.db);
     return new Map(

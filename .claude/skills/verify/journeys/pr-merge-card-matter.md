@@ -18,7 +18,8 @@ card has no Remove control, and the discard operation refuses it. Ordinary
 choices with headless or linked PR retirement conditions still accept answers
 when the PR has no hold. With human-merge on a later label page, the operation
 refuses ordinary choices without nonApprovalPurpose and rejects merge wording
-in a QA question, document or option. Phone QA still works with unreadable
+in a QA question, document or option. Include an ask linked only by its
+matter and a phone check that asks to proceed with merging. Phone QA still works with unreadable
 labels and its answer records no merge consent.
 A historical protected card linked to a todo also does not expose removal. The browser
 cancels removal in English, then confirms it in Simplified Chinese. The open card disappears. The public question reader shows the human

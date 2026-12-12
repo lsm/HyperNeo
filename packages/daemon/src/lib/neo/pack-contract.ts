@@ -209,7 +209,7 @@ export type NeoCardPolicyRequest =
   | NeoPlanSignoffRequest
   | {
       kind: 'open';
-      todo?: NeoTodo;
+      todos?: readonly NeoTodo[];
       proposal: {
         text?: string;
         document?: string;

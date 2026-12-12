@@ -180,7 +180,7 @@ function ordinaryChoice(
   ].sort();
   if (!urls.length) return null;
   const consent =
-    /\b(?:merge|approv(?:e|ed|al)|sign[ -]?off|ship it)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
+    /\b(?:merg(?:e[ds]?|ing)|approv(?:e[ds]?|als?|ing)|sign(?:s|ed|ing)?[ -]?off|ship(?:s|ped|ping)?|green[ -]?light(?:s|ed|ing)?|go[ -]ahead)\b|\u5408[\u5e76\u4f75]|\u6279\u51c6/iu;
   if (
     nonApprovalPurpose &&
     !consent.test(nonApprovalPurpose) &&
@@ -203,7 +203,7 @@ function ordinaryChoice(
 export function codingMergeCardPolicy(
   tracking: Pick<
     CodingTodoPrRepository,
-    'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts'
+    'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts' | 'choiceUrls'
   > &
     Partial<
       Pick<
@@ -246,7 +246,7 @@ export function codingMergeCardPolicy(
         return null;
       return ordinaryChoice(
         proposal,
-        request.todo ? (tracking.planUrls?.(request.todo) ?? []) : [],
+        request.todos?.length ? tracking.choiceUrls(request.todos) : [],
         read
       );
     }
