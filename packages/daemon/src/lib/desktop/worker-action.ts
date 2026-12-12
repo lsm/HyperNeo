@@ -1,30 +1,67 @@
-import type { NeoQuestionAction, NeoQuestionActionSnapshot } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoQuestionAction,
+  NeoQuestionClipboardSnapshot,
+} from '@hyperneo/shared/types/neo-ask';
 import { randomUUID } from 'node:crypto';
+import { lstat, realpath } from 'node:fs/promises';
+import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { actionPoint, approvalSnapshot } from './approval-snapshot.ts';
 import { dispatchAuditedDesktopCall } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
+import { ClipboardStatus } from './clipboard-evidence.ts';
 import { desktopApps, desktopConsent, type DesktopTodoRow } from './opt-in.ts';
 
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
-export const WorkerActionSchema = z.strictObject({
-  kind: z.enum(['payment', 'account', 'send', 'delete']),
+export const WorkerActionBase = z.strictObject({
+  kind: z.enum(['payment', 'account', 'send', 'delete', 'clipboard']),
   app: z.string().min(1),
   summary: z
     .string()
     .min(1)
     .max(200)
     .regex(/^[^\r\n\u2028\u2029]+$/),
-  call: DesktopCallInput.refine(
-    (call) => call.args.repeatable !== true && call.args.copy_step === undefined,
-    {
-      message: 'An action that needs approval cannot request repeat or copy tracking.',
-    }
-  ),
 });
+export const ClipboardActionSnapshot = ClipboardStatus.extend({
+  bundle: z.string(),
+  file: z.string().optional(),
+}).strict();
+const Pid = z.number().int();
+const SaveName = z
+  .string()
+  .regex(/^[A-Za-z0-9._-]{1,255}$/)
+  .refine((name) => name !== '.' && name !== '..');
+export const WorkerActionSchema = z.discriminatedUnion('kind', [
+  WorkerActionBase.extend({
+    kind: z.enum(['payment', 'account', 'send', 'delete']),
+    call: DesktopCallInput.refine(
+      (call) =>
+        !call.tool.startsWith('clipboard_') &&
+        call.args.repeatable !== true &&
+        call.args.copy_step === undefined,
+      {
+        message:
+          'An action that needs approval cannot request repeat or copy tracking or use a clipboard tool.',
+      }
+    ),
+  }),
+  WorkerActionBase.extend({
+    kind: z.literal('clipboard'),
+    call: z.discriminatedUnion('tool', [
+      z.strictObject({
+        tool: z.literal('clipboard_clear'),
+        args: z.strictObject({ pid: Pid, secret_copy: z.literal(true) }),
+      }),
+      z.strictObject({
+        tool: z.literal('clipboard_save'),
+        args: z.strictObject({ pid: Pid, filename: SaveName }),
+      }),
+    ]),
+  }),
+]);
 export type WorkerAction = z.infer<typeof WorkerActionSchema>;
 
 export type WorkerActionScope = {
@@ -39,7 +76,7 @@ function planActionRead(
   action: NeoQuestionAction,
   { todo, workDir, liveTodos }: WorkerActionScope,
   session: string,
-  stored?: NeoQuestionActionSnapshot
+  stored?: NeoQuestionAction['snapshot']
 ) {
   if (!todo) return { reason: stored ? 'todo_not_active' : 'action_app_not_approved' };
   const app = desktopApps(todo).find((id) => id.toLowerCase() === action.app.toLowerCase());
@@ -49,6 +86,11 @@ function planActionRead(
   if (!workDir || !liveTodos.includes(todo.id)) return { reason: 'desktop_not_enabled' };
   const { tool, args } = action.call;
   const { element_token, pid, window_id, ui_tree_revision } = args;
+  const scope = { worker: todo.worker, workDir, apps: [app], todo: todo.id, todos: liveTodos };
+  if (action.kind === 'clipboard')
+    return typeof pid === 'number'
+      ? { value: { ...scope, tool: 'clipboard_status', arguments: { pid } } }
+      : { reason: 'target_unverified' };
   if (typeof element_token !== 'string' && !actionPoint(action.call))
     return { reason: 'action_target_required' };
   if (tool !== 'zoom' && typeof ui_tree_revision !== 'number')
@@ -57,11 +99,7 @@ function planActionRead(
     return { reason: 'target_unverified' };
   return {
     value: {
-      worker: todo.worker,
-      workDir,
-      apps: [app],
-      todo: todo.id,
-      todos: liveTodos,
+      ...scope,
       tool: 'get_window_state',
       arguments: {
         pid,
@@ -80,20 +118,48 @@ function planActionRead(
 
 type ReadPlan = NonNullable<ReturnType<typeof planActionRead>['value']>;
 type Reply = Awaited<ReturnType<typeof dispatchAuditedDesktopCall>>;
-type SnapshotRead = NonNullable<ReturnType<typeof approvalSnapshot>['value']> & { plan: ReadPlan };
+type SnapshotRead = NonNullable<ReturnType<typeof approvalSnapshot>['value']> & {
+  plan: ReadPlan;
+  session: string;
+};
+type ClipboardRead = { snapshot: NeoQuestionClipboardSnapshot; plan: ReadPlan };
 
-function reviewWindow(
+async function clipboardSnapshot(
+  { call }: NeoQuestionAction,
+  plan: ReadPlan,
+  bundle: string,
+  structured: unknown
+) {
+  const status = ClipboardStatus.safeParse(structured);
+  if (!status.success) return { reason: 'clipboard_unavailable' };
+  const snapshot = { bundle, ...status.data };
+  if (call.tool !== 'clipboard_save') return { value: { snapshot, plan } };
+  const dir = await realpath(plan.workDir).catch(() => null);
+  if (!dir || typeof call.args.filename !== 'string') return { reason: 'destination_unavailable' };
+  const file = join(dir, call.args.filename);
+  const taken = await lstat(file).then(
+    () => 'destination_exists',
+    (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : 'destination_unavailable')
+  );
+  return taken ? { reason: taken } : { value: { snapshot: { ...snapshot, file }, plan } };
+}
+
+async function reviewRead(
   action: NeoQuestionAction,
   plan: ReadPlan,
   reply: Reply,
-  stored?: NeoQuestionActionSnapshot
+  session: string,
+  stored?: NeoQuestionAction['snapshot']
 ) {
   if (reply.reason) return { reason: reply.reason };
   if (reply.decision !== 'allowed') return { reason: 'target_unverified' };
-  if (reply.bundle_id?.toLowerCase() !== action.app.toLowerCase())
+  if (!reply.bundle_id || reply.bundle_id.toLowerCase() !== action.app.toLowerCase())
     return { reason: stored ? 'app_not_in_todo_scope' : 'target_unverified' };
+  if (action.kind === 'clipboard')
+    return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
+  if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
   const read = approvalSnapshot(reply.structuredContent, action.call, stored);
-  return read.value ? { value: { ...read.value, plan } } : { reason: read.reason };
+  return read.value ? { value: { ...read.value, plan, session } } : { reason: read.reason };
 }
 
 export const readWorkerActionSnapshot = (
@@ -112,13 +178,13 @@ export const readWorkerActionSnapshot = (
     ['plan', 'scope', 'deadline'],
     'reply'
   )
-  .pipe(reviewWindow, ['action', 'plan', 'reply', 'stored'], 'result:read')
+  .pipe(reviewRead, ['action', 'plan', 'reply', 'session', 'stored'], 'result:read')
   .endAsync('read') as (
   action: NeoQuestionAction,
   scope: WorkerActionScope,
-  stored?: NeoQuestionActionSnapshot,
+  stored?: NeoQuestionAction['snapshot'],
   deadline?: number
-) => Promise<SnapshotRead | string>;
+) => Promise<SnapshotRead | ClipboardRead | string>;
 
 export async function prepareWorkerAction(
   action: NeoQuestionAction,
@@ -132,7 +198,8 @@ export async function prepareWorkerAction(
     () => 'desktop_host_error'
   );
   if (typeof read === 'string') return { refused: read };
-  const session = read.plan.arguments.session;
+  if (!('token' in read)) return { refused: 'clipboard_approval_unavailable' };
+  const { session } = read;
   const { value: plan, reason } = planActionRead(
     action,
     await readScope(),

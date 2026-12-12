@@ -627,7 +627,7 @@ function QuestionAction({ question }: { question: NeoQuestionEntry }) {
           </div>
         ))}
       </dl>
-      {snapshot && (
+      {snapshot && 'window' in snapshot && (
         <div class="space-y-1 whitespace-pre-wrap">
           {snapshot.window && <p class="font-medium">{snapshot.window}</p>}
           <strong class="block">{snapshot.target.label || snapshot.target.role}</strong>
