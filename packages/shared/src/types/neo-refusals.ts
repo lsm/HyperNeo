@@ -213,6 +213,7 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'Merging a project without a repository identity needs the human’s approval. Ask the human, then retry with humanApproved.',
   no_driver_target:
     'The card has no place to run its work. Propose it with a work target, such as a repository or a session.',
+  no_rule_changes: 'All proposed rules are already saved. No approval is needed.',
   not_approved:
     'The human has not approved this ask yet. Ask the human to approve it before starting work.',
   open_ask_required:

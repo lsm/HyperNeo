@@ -151,6 +151,10 @@ for (const phase of ['initial', 'restart']) {
     assert.equal((await mcp('neo.rule.applyAnswer', { questionId })).ok, true);
     assert.deepEqual((await rpc('neo.snapshot', {})).standingRules, edit.add);
     if (phase === 'initial') {
+      const duplicate = await mcp('neo.rule.ask', { requestId: 'duplicate', add: edit.add });
+      assert.equal(duplicate.ok, false);
+      assert.match(duplicate.reason, /^no_rule_changes: .*already saved/);
+      await rpc('neo.rule.save', { remove: edit.add });
       const renewed = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'final-reference', add: edit.add });
       assert.equal(renewed.ok, true);
       questionId = renewed.questionId;
