@@ -170,7 +170,14 @@ try {
   } });
   assert.deepEqual(await report({ ...action, app: helper }), { kind: 'rejected', reason: 'action_app_not_approved' });
   assert.deepEqual(await report({ ...action, call: { tool: 'press_key', args } }), { kind: 'rejected', reason: 'action_target_required' });
-  assert.deepEqual(await report({ ...action, call: { tool: 'click', args: { pid: 42, window_id: 7, x: 0, y: 0 } } }), { kind: 'rejected', reason: 'target_unverified' });
+  assert.deepEqual(await report({ ...action, call: { tool: 'click', args: { pid: 42, window_id: 7, x: 0, y: 0 } } }), { kind: 'rejected', reason: 'action_ui_tree_revision_required' });
+  const tokenTarget = { ...windowIdentity, element_token: action.call.args.element_token };
+  const tokenCalls = [
+    { tool: 'press_key', args: { ...tokenTarget, key: 'Return' } },
+    { tool: 'click', args: tokenTarget },
+  ];
+  for (const call of tokenCalls)
+    assert.deepEqual(await report({ ...action, call }), { kind: 'rejected', reason: 'action_ui_tree_revision_required' });
   assert.equal((await report({ ...action, summary: 'Send\nnow' })).kind, 'failed');
   assert.equal((await report({ ...action, snapshot })).kind, 'failed');
   assert.equal((await report({ ...action, call: { ...action.call, approvedCard: 'forged' } })).kind, 'failed');
@@ -189,8 +196,9 @@ try {
   assert.equal(drag.kind, 'accepted', JSON.stringify(drag));
   const zoom = await report({ ...action, call: { tool: 'zoom', args: { pid: window.pid, window_id: window.window_id, x1: 0, y1: 0, x2: 2, y2: 2 } } });
   assert.equal(zoom.kind, 'accepted', JSON.stringify(zoom));
-  assert.equal((await report(action)).kind, 'accepted');
-  assert.equal(requests.length, 6);
+  for (const call of tokenCalls)
+    assert.equal((await report({ ...action, call: { ...call, args: { ...call.args, ui_tree_revision: args.ui_tree_revision } } })).kind, 'accepted');
+  assert.equal(requests.length, 7);
   for (const read of requests) {
     assert.deepEqual(read.apps, [chrome]);
     assert.equal(read.tool, 'get_window_state');
@@ -206,7 +214,7 @@ try {
   receipts.push(audit);
   assert.equal(audit.ok, true, JSON.stringify(audit));
   const entries = audit.entries.filter((entry: { toolName: string }) => entry.toolName === 'desktop.call');
-  assert.equal(entries.length, 6, 'Each host read attempt needs a desktop.call entry');
+  assert.equal(entries.length, 7, 'Each host read attempt needs a desktop.call entry');
   const summaries = entries.map((entry: { sessionId: string; paramsSummary: string }) => {
     assert.equal(entry.sessionId, worker);
     const summary = JSON.parse(entry.paramsSummary);
@@ -225,13 +233,13 @@ try {
   });
   assert.deepEqual(summaries.map((summary: { callId: string }) => summary.callId).sort(), requests.map((request) => request.callId).sort());
   for (const [decision, reason, dispatched, count] of [
-    ['allowed', null, true, 4],
+    ['allowed', null, true, 5],
     ['refused', 'app_not_in_todo_scope', false, 1],
     ['unknown', 'desktop_host_error', 'unknown', 1],
   ]) assert.equal(summaries.filter((summary: { decision: string; reason: string | null; dispatched: boolean | string }) =>
     summary.decision === decision && summary.reason === reason && summary.dispatched === dispatched
   ).length, count);
-  console.log('PASS worker action input: scope and target refusals=3 schema refusals=4 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
+  console.log('PASS worker action input: scope and target refusals=5 schema refusals=4 host refusals=1 host disconnects=1 scoped window reads=7 audit entries=7 effect calls=0 cards=0');
   if (proveCard || proveDispatch) {
     const { key: _key, ...target } = action.call.args;
     const exactText = '  **actual** <strong>literal</strong>  ';
