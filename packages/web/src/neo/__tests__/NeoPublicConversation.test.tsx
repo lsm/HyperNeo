@@ -89,7 +89,7 @@ it('does not invent a path by parsing Markdown across short and full fields', ()
       conversation={conversation([], [publication({ shortText: text, fullText: text, links: [] })])}
     />
   );
-  expect(screen.queryByRole('button', { name: 'Open current file: report.md' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Files in this message' })).toBeNull();
 });
 
 it('does not auto-link bare or relative PR filenames in a public reply', async () => {
@@ -101,7 +101,10 @@ it('does not auto-link bare or relative PR filenames in a public reply', async (
   );
   expect(await screen.findByText('CLAUDE.md')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Open preview: CLAUDE.md' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Open current file: CLAUDE.md' })).toBeNull();
+  const files = screen.getByRole('list', { name: 'Files in this message' });
+  expect(Array.from(files.querySelectorAll('button'), (button) => button.title)).toEqual([
+    '/reports/review.md',
+  ]);
   expect(screen.queryByRole('link', { name: 'Open preview: docs/guide.md' })).toBeNull();
   expect(
     await screen.findByRole('link', { name: 'Open preview: /reports/review.md' })

@@ -23,7 +23,7 @@ export async function verifyOwnerFileCards(page, { base, report, evidence, width
   };
   await page.goto(`${base}/neo`);
   await page.getByText('CLAUDE.md', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Open current file: CLAUDE.md' }).count(), 0);
+  assert.equal(await page.getByRole('list', { name: 'Files in this message' }).getByRole('button').count(), 1);
   assert.equal(await page.getByRole('link', { name: 'Open preview: CLAUDE.md' }).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'Open preview: docs/guide.md' }).count(), 0);
   const card = page.getByRole('button', { name: 'Open current file: review-report.md', exact: true });
