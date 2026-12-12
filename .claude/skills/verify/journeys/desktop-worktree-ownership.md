@@ -10,7 +10,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 The helper runs the production start, archive and sweep operations with the
 Codex and Claude Desktop adapters, synthetic native responses, an isolated
 daemon database and a local bare Git origin. Both recorded worktrees disappear
-after archive. The Claude worktree has daemon-generated settings, `FETCH_HEAD`
+after archive. An open Claude session returns `unsupported` and retains its checkout. The fixture then models a person archiving it in Desktop before verifying cleanup. The Claude worktree has daemon-generated settings, `FETCH_HEAD`
 and `CLAUDE_BASE`. A commit and an annotated tag object referenced only by
 `FETCH_HEAD` stay pinned after removal. The sweep drops the commit pin when a
 published branch reaches it, then drops the tag pin after the exact tag object

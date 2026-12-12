@@ -197,13 +197,18 @@ export function findRcToggle(
   liveSessions: readonly ClaudeLiveSession[]
 ): RcToggle | null {
   const live = new Set(liveSessions.map((session) => session.sessionId));
+  const idleDesktop = new Set(
+    liveSessions
+      .filter((session) => session.owner === 'desktop' && session.status === 'idle')
+      .map((session) => session.sessionId)
+  );
   const candidates = records
     .filter(
       (record) =>
         isCurrentHelper(record) &&
         !record.isArchived &&
         record.cliSessionId &&
-        !pinnedHelper(record)
+        (!pinnedHelper(record) || idleDesktop.has(record.cliSessionId))
     )
     .map((record) => ({
       record: record as RcToggle['record'],
@@ -426,14 +431,18 @@ async function openUsableHelper(
     const { usable, reuse } = await selectDesktopHelper(current, live.value, deps, target);
     if (reuse) return rebriefHelper(reuse, live.value, deps, context);
     const running = findRcToggle(usable, live.value);
+    const existing =
+      running?.record ?? findRcToggle(current, live.value)?.record ?? createdHelpers.get(deps);
+    if (!existing && current.some((record) => !record.isArchived && isDesktopHelper(record)))
+      return {
+        reason: reject(
+          'not_delivered',
+          'A saved Claude Desktop helper is unavailable for reuse. To allow a new helper, manually archive the unavailable helpers in Claude Desktop and try again.'
+        ),
+      };
     const opened = running?.live
       ? readyHelper(running.record, live.value, deps)
-      : await openHelper(
-          current,
-          running?.record ?? findRcToggle(current, live.value)?.record,
-          deps,
-          context
-        );
+      : await openHelper(existing, deps, context);
     if ('value' in opened || opened.reason[approvalPending]) {
       failedOpens.delete(deps);
       return opened;
@@ -527,19 +536,10 @@ async function useIdleLifecycleHelper(
 }
 
 async function openHelper(
-  records: readonly ClaudeDesktopRecord[],
-  existing: RcToggle['record'] | undefined,
+  kept: RcToggle['record'] | undefined,
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
 ): Promise<OpenHelper> {
-  const kept = existing ?? createdHelpers.get(deps);
-  if (!kept && records.some((record) => !record.isArchived && isDesktopHelper(record)))
-    return {
-      reason: reject(
-        'not_delivered',
-        'A saved Claude Desktop helper is unavailable for reuse. To allow a new helper, manually archive the unavailable helpers in Claude Desktop and try again.'
-      ),
-    };
   const made = kept ? { value: kept } : await createHelper(deps);
   if ('reason' in made) return made;
   const record = made.value;
