@@ -1977,6 +1977,44 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(status(), after)
         print('clipboard_save=10_bytes mode=0600 clipboard=empty declined=preserved existing=preserved symlink=refused traversal=refused empty=unverifiable')
 
+    def test_reports_and_saves_text_after_a_larger_first_format(self):
+        writer = self.root / 'seed-mixed'
+        source = writer.with_suffix('.swift')
+        source.write_text('''import AppKit
+let board = NSPasteboard(name: NSPasteboard.Name(CommandLine.arguments[1]))
+board.clearContents()
+if CommandLine.arguments.count == 2 {
+    let blob = NSPasteboard.PasteboardType("org.hyperneo.fixture.blob")
+    board.declareTypes([blob, .string], owner: nil)
+    precondition(board.setData(Data(count: 4096), forType: blob))
+    precondition(board.setString("tracking 1Z999AA10123456784 ok!", forType: .string))
+}
+''')
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(writer)], check=True)
+        self.addCleanup(subprocess.run, [str(writer), self.pasteboard, 'clear'], check=True)
+        subprocess.run([str(writer), self.pasteboard, 'clear'], check=True)
+        pid = finder()
+        for tool in ['clipboard_status', 'click']:
+            self.call('fixture-admit', tool=tool, arguments={'pid': pid})
+
+        def run(tool, **arguments):
+            return self.dispatch(tool, {'pid': pid, **arguments}, workDir=str(self.work))['result']
+
+        copied = run('click', element_token='s00000001:2', copy_step='copy-mixed',
+                     fixture_timeline=str(self.root / 'timeline'),
+                     fixture_copy=[str(writer), self.pasteboard])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        observed = copied['clipboard']
+        self.assertEqual((observed['type'], observed['byte_length']), ('text', 31), copied)
+        status = run('clipboard_status')['structuredContent']
+        self.assertEqual((status['type'], status['byte_length']), ('text', 31), status)
+        output = self.work / 'mixed.txt'
+        self.call('fixture-dialog', tool='mock-allow')
+        saved = run('clipboard_save', filename=output.name)
+        self.assertEqual(saved['structuredContent'], {'byte_length': 31}, saved)
+        self.assertEqual(output.read_bytes(), b'tracking 1Z999AA10123456784 ok!')
+        print('mixed_formats observe=text:31 status=text:31 save=31_bytes')
+
     def test_copy_counts_a_real_named_pasteboard_change_without_reading_content(self):
         writer = self.root / 'write-pasteboard'
         source = writer.with_suffix('.swift')
