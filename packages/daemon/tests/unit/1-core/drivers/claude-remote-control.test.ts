@@ -468,8 +468,22 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   test('preserves an outdated helper and reports it is unavailable', async () => {
     const title = 'desktop-helper-000000000000-cli-old';
     write(record('old', { title }));
-    expect(await openCurrentDesktopHelper(deps())).toMatchObject({
+    const shared = deps();
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
       reason: { ok: false, detail: expect.stringContaining('manually archive') },
+    });
+    expect(spawned).toEqual([]);
+    write(record('old', { title, isArchived: true }));
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
+    });
+  });
+
+  test('uses an idle pinned helper with room for another Desktop session', async () => {
+    helperTranscript();
+    write(record('rc', { title: desktopHelperTitle('cli-rc'), remoteControlUserEnabled: true }));
+    expect(await openCurrentDesktopHelper({ ...deps(), processCap: 6 })).toMatchObject({
+      value: { record: { sessionId: 'local_rc' } },
     });
     expect(spawned).toEqual([]);
   });
