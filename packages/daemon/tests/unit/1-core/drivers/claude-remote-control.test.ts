@@ -488,29 +488,41 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(spawned).toEqual([]);
   });
 
-  test('a helper stopped on a prompt is reported with the tool it waits on', async () => {
-    const transcript = helperTranscript();
-    const name = 'mcp__ccd_session_mgmt__get_session';
-    const call = { content: [{ type: 'tool_use', id: 'call', name }] };
-    writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: call })}\n`);
-    Object.assign(live[0], { status: 'waiting', waitingFor: 'permission prompt' });
-    const reports: string[] = [];
-    const result = await openCurrentDesktopHelper({
-      ...deps(),
-      helperBlocked: async (_id, detail) => {
-        reports.push(detail);
-      },
-    });
-    expect(result).toMatchObject({
-      reason: {
-        reason: 'not_delivered',
-        detail: expect.stringContaining('waiting for permission prompt'),
-      },
-    });
-    await vi.waitFor(() =>
-      expect(reports).toEqual([expect.stringContaining(`waiting for permission prompt (${name})`)])
-    );
-  });
+  test.each([false, true])(
+    'a helper stopped on a prompt is reported with the tool it waits on (pinned: %s)',
+    async (pinned) => {
+      const transcript = helperTranscript();
+      write(
+        record('rc', {
+          title: desktopHelperTitle('cli-rc'),
+          cwd: '/Users/test',
+          remoteControlUserEnabled: pinned,
+        })
+      );
+      const name = 'mcp__ccd_session_mgmt__get_session';
+      const call = { content: [{ type: 'tool_use', id: 'call', name }] };
+      writeFileSync(transcript, `${JSON.stringify({ type: 'assistant', message: call })}\n`);
+      Object.assign(live[0], { status: 'waiting', waitingFor: 'permission prompt' });
+      const reports: string[] = [];
+      const result = await openCurrentDesktopHelper({
+        ...deps(),
+        helperBlocked: async (_id, detail) => {
+          reports.push(detail);
+        },
+      });
+      expect(result).toMatchObject({
+        reason: {
+          reason: 'not_delivered',
+          detail: expect.stringContaining('waiting for permission prompt'),
+        },
+      });
+      await vi.waitFor(() =>
+        expect(reports).toEqual([
+          expect.stringContaining(`waiting for permission prompt (${name})`),
+        ])
+      );
+    }
+  );
 
   test('acquiring a helper preserves one current helper without relay archive requests', async () => {
     write(record('cur', { title: desktopHelperTitle('cli-cur') }));
