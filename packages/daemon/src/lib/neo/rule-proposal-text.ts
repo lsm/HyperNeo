@@ -7,20 +7,20 @@ export const NEO_RULE_PROPOSAL = 'rule-proposal';
 const APPLY = 'Apply these rule changes';
 const KEEP = 'Keep current rules';
 const RULE_PROPOSAL_EN = { 'question.ruleChange': 'Change your standing rules?{changes}' } as const;
-const ADD = '\n+ ';
-const REMOVE = '\n− ';
-
-const changes = (add: readonly string[], remove: readonly string[]) =>
-  [...add.map((rule) => ADD + rule), ...remove.map((rule) => REMOVE + rule)].join('');
-
 const line = (text: string) =>
   neoStatusLine(RULE_PROPOSAL_EN, [{ code: 'question.ruleChange', params: { changes: text } }]);
 
-export function neoRuleProposalCard(edit: {
-  add?: readonly string[];
-  remove?: readonly string[];
-}): NeoQuestionDraft {
-  const params = { changes: changes(edit.add ?? [], edit.remove ?? []) };
+export function neoRuleProposalCard(
+  current: readonly string[],
+  { add = [], remove = [] }: { add?: readonly string[]; remove?: readonly string[] }
+): NeoQuestionDraft {
+  const changes = [
+    ...current.flatMap((rule, index) =>
+      remove.includes(rule) ? [`\n− #${index + 1} ${rule}`] : []
+    ),
+    ...add.map((rule) => `\n${remove.length ? '→' : '+'} ${rule}`),
+  ].join('');
+  const params = { changes };
   return {
     ...applyOrKeepCard(line(params.changes).status, APPLY, KEEP),
     cause: NEO_RULE_PROPOSAL,

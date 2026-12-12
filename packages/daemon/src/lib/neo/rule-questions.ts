@@ -56,10 +56,11 @@ export function createNeoRuleQuestions(service: NeoService) {
               ? { ok: true as const, questionId: prior.question_id }
               : { ok: false as const, reason: 'question_closed' };
           }
-          const valid = planNeoRuleEdit(neoStandingRules(service.db.getGlobalSettings().neo), edit);
+          const current = neoStandingRules(service.db.getGlobalSettings().neo);
+          const valid = planNeoRuleEdit(current, edit);
           if ('reason' in valid) return valid.reason;
           const questionId = crypto.randomUUID();
-          const card = neoRuleProposalCard(edit);
+          const card = neoRuleProposalCard(current, edit);
           openDaemonCard(store, questionId, { sessionId }, card, Date.now());
           db.prepare(`INSERT INTO neo_rule_proposals (question_id, request_id, edit_json, question_text)
         VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, card.text);

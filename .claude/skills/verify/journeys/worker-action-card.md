@@ -13,7 +13,7 @@ A worker proposes `type_text` with spaces and literal Markdown and HTML in
 its payload, while the summary names a different value. Neo relays it with a
 different heading and options. The human reads the daemon's heading and two
 buttons, and sees the stored tool, target and unformatted text on the web card
-at desktop and phone widths. The window title, recipient and field value are
+at desktop and phone widths. Both show one Reply in chat control. The window title, recipient and field value are
 visible, and the transcript is absent. Chat recording, retirement and
 replacement each leave the card open.
 

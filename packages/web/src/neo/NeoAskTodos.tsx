@@ -739,7 +739,7 @@ export function QuestionBox({
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
-  const reply = !question.action && onReply && (
+  const reply = onReply && (
     <button
       type="button"
       class={question.kind === 'reply' ? outlineClass : neoPlainClass}
