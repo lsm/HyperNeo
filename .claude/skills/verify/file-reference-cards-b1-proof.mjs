@@ -3,6 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {verifyPictureCards} from './picture-cards-web.mjs';
 import {verifyLiveFilePage} from './live-file-web-a4-proof.mjs';
 
 export async function verifyCardSources(page,{run,base,width,bun}) {
@@ -62,7 +63,7 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
     }
     const card=container.getByRole('button',{name:'Open current file: current notes.md',exact:true});
     await card.waitFor();
-    if(kind==='question') assert(calls.every(call=>call.name==='file.reference.read' && call.input.maxBytes===0));
+    if(kind==='question') assert(calls.every(call=>call.name==='file.reference.read' && (call.input.maxBytes===0 || call.input.reference.endsWith('/current.png'))));
     assert.equal(await container.getByRole('list',{name:'Files in this message'}).getByRole('button').count(),1);
     assert.equal(await page.getByRole('button').filter({hasText:'metadata-only.md'}).count(),0);
     if(kind==='question'){
@@ -105,7 +106,7 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
   }
   assert(calls.every(call=>call.name==='file.reference.read'));
   const reads=calls.filter(call=>call.input.maxBytes!==0);
-  assert(reads.every(call=>call.input.reference===files[0]));
+  assert(reads.every(call=>call.input.reference===files[0] || (call.input.sourceMessageOrCard.kind==='publication' && call.input.reference.endsWith('/current.png'))));
   for(const [kind,id] of [['question',questionId],['todo',todoId]]) {
     const fromSource=call=>call.input.sourceMessageOrCard.kind===kind && call.input.sourceMessageOrCard.id===id;
     assert(calls.some(call=>fromSource(call) && call.input.reference===files[0] && call.input.maxBytes===0));
@@ -134,11 +135,14 @@ if(typeof process!=='undefined'&&process.argv[1]===fileURLToPath(import.meta.url
         const pairing=JSON.parse(execFileSync(process.env.VERIFY_BUN??'bun',['.claude/skills/verify/rpc.ts','device.pair.create',JSON.stringify({kind:'human',name:'Synthetic file cards'})],{env:{...process.env,VERIFY_PORT:port,HYPERNEO_DATA_DIR:join(run,'data')},encoding:'utf8'})).reply;
         assert.equal((await page.request.post(`${base}/pair`,{headers:{origin:base},data:{code:pairing.code,name:'Synthetic file cards'}})).status(),200);
         const options={run,base,width,bun:process.env.VERIFY_BUN??'bun'};
-        await verifyLiveFilePage(page,{...options,cards:true});
-        await verifyCardSources(page,options);
+        if (process.argv.includes('--pictures')) await verifyPictureCards(page, options);
+        else {
+          await verifyLiveFilePage(page,{...options,cards:true});
+          await verifyCardSources(page,options);
+        }
       }finally{await context.close();}
     }
     assert.equal(offOrigin.length,0);
-    console.log('PASS: deduplicated publication/todo/question file cards use current reads; saved and Git previews remain separate');
+    console.log(process.argv.includes('--pictures') ? 'PASS: checked picture thumbnails at both widths' : 'PASS: deduplicated publication/todo/question file cards use current reads; saved and Git previews remain separate');
   }finally{await browser.close();}
 }
