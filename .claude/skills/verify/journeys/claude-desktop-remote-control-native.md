@@ -96,7 +96,7 @@ human input keep Remote Control on, and no off request is ever sent.
 
 Free a slot and follow a running worker while Desktop imports the replacement
 but leaves it stopped. The same Follow call completes through the live
-helper. Follow again during cooldown with a thinking row and a `ready.`
+helper. Follow again during cooldown with a thinking row and an `Understood.`
 text row, both marked `end_turn`. Expect five Follow links, six completed
 briefs, two archives, one stopped replacement import, and one Auto Mode refusal.
 Expect exit code zero. The fixture simulates native Desktop.

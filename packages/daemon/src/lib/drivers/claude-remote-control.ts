@@ -69,7 +69,9 @@ const DESKTOP_HELPER_VERSION = createHash('sha256')
   .update([CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF, ...HELPER_TOOLS].join('\n'))
   .digest('hex')
   .slice(0, 12);
-const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION}-`;
+const compatibleHelperVersion =
+  DESKTOP_HELPER_VERSION === '6814c643e3d7' ? '4393dd346a63' : DESKTOP_HELPER_VERSION;
+const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${compatibleHelperVersion}-`;
 const log = new Logger('claude-remote-control');
 const HELPER_TAIL_BYTES = 256 * 1024;
 const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
