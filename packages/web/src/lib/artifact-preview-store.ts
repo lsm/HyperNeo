@@ -34,7 +34,16 @@ export type ArtifactPreviewTarget =
 export const artifactPreviewStack = signal<readonly ArtifactPreviewTarget[]>([]);
 const workspaceState = signal(previewWorkspace.empty());
 
+let pendingOpen: AbortController | undefined;
+
+export function beginPreviewOpen() {
+  pendingOpen?.abort();
+  pendingOpen = new AbortController();
+  return pendingOpen;
+}
+
 function writePreviewStack(stack: readonly ArtifactPreviewTarget[], title?: string) {
+  pendingOpen?.abort();
   batch(() => {
     artifactPreviewStack.value = stack;
     const top = stack.at(-1);
@@ -72,6 +81,7 @@ function fileTarget(file: PreviewWorkspaceFile): ArtifactPreviewTarget {
 }
 
 function navigateWorkspace(event: PreviewWorkspaceEvent & { kind: 'select' | 'close' | 'update' }) {
+  if (event.kind !== 'update') pendingOpen?.abort();
   batch(() => {
     const before = workspaceState.value;
     const after = previewWorkspace.step(before, event);

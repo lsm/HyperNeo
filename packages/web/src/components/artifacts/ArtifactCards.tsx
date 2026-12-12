@@ -33,7 +33,7 @@ export function ArtifactCards({
               {' · '}
               {`${artifact.name} · ${formatBytes(artifact.byteLength)} · `}
               <span class="text-accent">
-                {source ? t('artifact.openPreview') : t('artifact.forbidden')}
+                {source ? t('artifact.openPreview') : t('artifact.workerUnlisted')}
               </span>
             </button>
           </li>

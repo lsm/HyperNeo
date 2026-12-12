@@ -19,7 +19,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal.tsx';
 import { Dropdown } from '../components/ui/Dropdown.tsx';
 import { IconButton } from '../components/ui/IconButton.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
-import { openArtifactPreview } from '../lib/artifact-preview-store.ts';
+import { useFileLinks } from '../lib/use-file-links.ts';
 import { locale, type MessageKey, t } from '../lib/i18n/index.ts';
 import { systemState } from '../lib/state.ts';
 import { toast } from '../lib/toast.ts';
@@ -180,21 +180,22 @@ function CardFileText({
   onOpen?: () => void;
 }) {
   const spans = useMemo(() => previewLinkedReferenceSpans(text), [text]);
+  const links = useFileLinks(
+    { kind, id },
+    spans.map((span) => span.reference)
+  );
   let cursor = 0;
   const pieces = spans.flatMap(({ start, end, reference }) => {
     const before = text.slice(cursor, start);
     cursor = end;
-    const open = () => {
-      onOpen?.();
-      openArtifactPreview({ kind: 'reference', source: { kind, id }, reference });
-    };
+    const open = () => links.open(reference, onOpen);
     return [
       before,
       <span
         key={start}
         role="link"
         tabIndex={0}
-        class="pointer-events-auto cursor-pointer text-accent underline decoration-dotted underline-offset-2 focus-visible:outline-accent"
+        class={`pointer-events-auto cursor-pointer ${links.refused.has(reference) ? 'text-fg-muted' : 'text-accent'} underline decoration-dotted underline-offset-2 focus-visible:outline-accent`}
         aria-label={t('artifact.openNamed', { name: reference })}
         onClick={(event) => {
           event.stopPropagation();
@@ -600,13 +601,7 @@ function QuestionMarkdown({ question, content }: { question: NeoQuestionEntry; c
       referenceHome={question.sourceSession?.daemon ? null : undefined}
       content={content}
       references={references}
-      onReference={(reference) =>
-        openArtifactPreview({
-          kind: 'reference',
-          source: { kind: 'question', id: question.id },
-          reference,
-        })
-      }
+      referenceSource={{ kind: 'question', id: question.id }}
       class="neo-markdown neo-markdown-assistant min-w-0 text-sm leading-relaxed"
     />
   );

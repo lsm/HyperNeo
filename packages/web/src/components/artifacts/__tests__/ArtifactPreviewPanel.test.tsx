@@ -253,7 +253,7 @@ describe('ArtifactPreviewPanel', () => {
     request.mockResolvedValue({ accepted: false, reason: 'forbidden' });
     render(<ArtifactPreviewPanel />);
     act(() => openArtifactPreview({ kind: 'reference', source, reference: '/Users/x/.env.md' }));
-    await screen.findByText('This reference points outside what the preview may open.');
+    await screen.findByText("Previews can't open this file from here.");
     expect(document.body.textContent).not.toContain('/Users/x');
   });
 

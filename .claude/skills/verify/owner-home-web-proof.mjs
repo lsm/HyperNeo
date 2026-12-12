@@ -72,7 +72,7 @@ export async function verifyOwnerHomeLabels(page, { run, base, width }) {
   await close();
   await unlink(path);
   await card.click();
-  await page.getByText("This file hasn't been created yet, or no longer exists.", { exact: true }).waitFor();
+  await page.getByRole('region', { name: 'File preview' }).getByText("This file isn't there. It hasn't been made yet, or it was moved or deleted.", { exact: true }).waitFor();
   await shot('missing');
   await close();
   await page.getByRole('button', { name: 'Open preview: Synthetic notes', exact: true }).click();

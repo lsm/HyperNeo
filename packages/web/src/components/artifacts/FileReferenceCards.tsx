@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   type ArtifactPreviewSource,
+  beginPreviewOpen,
   openArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import { t } from '../../lib/i18n/index.ts';
@@ -73,8 +74,10 @@ function FileCard({
   const status = t(row.label);
   async function tap() {
     if (row.tap === 'check_again' && entry) {
+      const intent = beginPreviewOpen();
       const result = await entry.refresh();
-      if (current.current !== entry || fileRow(result).tap !== 'open') return;
+      if (intent.signal.aborted || current.current !== entry || fileRow(result).tap !== 'open')
+        return;
     } else if (row.tap !== 'open') return;
     openArtifactPreview({ ...target }, title);
   }

@@ -96,7 +96,7 @@ export async function verifyFileQuestion(page, { run, base, width, bun }) {
   await showQuestion();
   await unlink(path);
   await card.click();
-  await page.getByText("This file hasn't been created yet, or no longer exists.", { exact: true }).waitFor();
+  await page.getByRole('region', { name: 'File preview' }).getByText("This file isn't there. It hasn't been made yet, or it was moved or deleted.", { exact: true }).waitFor();
   assert.equal(await ask.count(), 0);
   await shot('missing');
   assert.equal(errors.length, 0, errors.join('\n'));

@@ -53,8 +53,9 @@ async function requestMetadata(
     if (!result.accepted) return { reason: result.reason };
     return readyFile(result);
   } catch (error) {
-    if ((error as { code?: string })?.code === 'INVALID_PARAMS' && /maxBytes/i.test(String(error)))
-      return 'old_daemon';
+    const code = (error as { code?: string })?.code;
+    if (code === 'METHOD_NOT_FOUND') return { reason: code };
+    if (code === 'INVALID_PARAMS' && /maxBytes/i.test(String(error))) return 'old_daemon';
     return { reason: 'unavailable' };
   }
 }
@@ -120,13 +121,14 @@ function checkKey({ source, reference }: Reference) {
   return JSON.stringify([source.kind, source.id, source.revisionId, reference]);
 }
 
-export function watchLiveFile(hub: MessageHub, target: Reference) {
+export function watchLiveFile(hub: MessageHub, target: Reference, checkOnMount = true) {
   const entries = checks.get(hub) ?? new Map<string, ReturnType<typeof createCheck>>();
   checks.set(hub, entries);
   const key = checkKey(target);
   const entry = entries.get(key) ?? createCheck(hub, target);
   entries.set(key, entry);
-  if (entry.users++ === 0) void entry.refresh();
+  entry.users++;
+  if (checkOnMount && entry.state.peek() === 'pending') void entry.refresh();
   return {
     state: entry.state,
     refresh: entry.refresh,
@@ -137,6 +139,27 @@ export function watchLiveFile(hub: MessageHub, target: Reference) {
       }
     },
   };
+}
+
+const openedChecks = new WeakMap<Reference, LiveFileCheck>();
+
+export async function refreshFileCheck(hub: MessageHub, target: Reference) {
+  const entry = watchLiveFile(hub, target);
+  try {
+    return await entry.refresh();
+  } finally {
+    entry.release();
+  }
+}
+
+export async function checkFileLink(hub: MessageHub, target: Reference) {
+  openedChecks.set(target, await refreshFileCheck(hub, target));
+}
+
+export function previewFileCheck(hub: MessageHub, target: Reference) {
+  const opened = openedChecks.get(target);
+  openedChecks.delete(target);
+  return opened ?? checks.get(hub)?.get(checkKey(target))?.state.peek();
 }
 
 export const isLiveReference = (

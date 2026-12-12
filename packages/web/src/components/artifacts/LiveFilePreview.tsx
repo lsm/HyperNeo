@@ -1,12 +1,13 @@
 import { openExternalLink } from '../../lib/external-links.ts';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectionManager } from '../../lib/connection-manager.ts';
-import { readLiveFile } from '../../lib/live-file-client.ts';
+import { previewFileCheck, refreshFileCheck, readLiveFile } from '../../lib/live-file-client.ts';
 import {
   type ArtifactPreviewTarget,
   backArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import { connectionState } from '../../lib/state.ts';
+import { fileRow } from '../../lib/file-row.ts';
 import { t } from '../../lib/i18n/index.ts';
 import MarkdownRenderer, { clearArtifactRenderCache } from '../chat/MarkdownRenderer.tsx';
 import { ArtifactHtmlDocument } from './ArtifactHtmlDocument.tsx';
@@ -21,23 +22,14 @@ import {
 
 type Reference = Extract<ArtifactPreviewTarget, { kind: 'reference' }>;
 type File = Awaited<ReturnType<typeof readLiveFile>>;
-const refusal = (reason: string) => {
-  if (reason === 'missing') return t('artifact.missing');
-  if (reason === 'size_limit') return t('artifact.liveLimit');
-  if (reason === 'safe_open_unavailable') return t('artifact.safeOpenUnavailable');
-  if (reason === 'unknown_folder') return t('artifact.unknownFolder');
-  if (reason === 'unreadable') return t('artifact.unreadable');
-  if (reason === 'source_unavailable') return t('artifact.sourceUnavailable');
-  if (reason === 'METHOD_NOT_FOUND') return artifactStateMessage('needs_update');
-  if (reason === 'file_changed' || reason === 'invalid_offset') return t('artifact.fileChanged');
-  return artifactStateMessage(
-    reason === 'forbidden'
-      ? 'forbidden'
-      : reason === 'unsupported_type'
-        ? 'unsupported'
-        : 'daemon_unavailable'
-  );
-};
+function refusal(reason: string, target: Reference, legacy: boolean) {
+  if (target.handoff && reason === 'forbidden') return t('artifact.workerUnlisted');
+  if (reason === 'owner_unavailable') {
+    if (target.handoff) return t('artifact.workerUnreadable');
+    if (legacy) return t('artifact.legacyOwner');
+  }
+  return t(fileRow({ reason }).label);
+}
 
 export function LiveFilePreview({
   target,
@@ -53,13 +45,14 @@ export function LiveFilePreview({
   const connected = connectionState.value === 'connected';
   const active = useRef<AbortController | null>(null);
   const [result, setResult] = useState<{ target: Reference; file?: File; error?: string }>();
+  const legacy = useRef(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
   const title = target.reference.split(/[\\/]/).at(-1) || target.reference;
   const shown = connected && result?.target === target ? result : undefined;
   const file = shown?.file;
-  const load = async (download = false) => {
+  const load = async (download = false, retry = false) => {
     const controller = active.current;
     if (!controller) return;
     if (download) {
@@ -68,6 +61,15 @@ export function LiveFilePreview({
     }
     try {
       const hub = await connectionManager.getHub();
+      if (!download && !target.handoff) {
+        const check = retry ? await refreshFileCheck(hub, target) : previewFileCheck(hub, target);
+        controller.signal.throwIfAborted();
+        legacy.current = check === 'old_daemon';
+        if (check && typeof check === 'object' && 'reason' in check) {
+          setResult({ target, error: check.reason });
+          return;
+        }
+      }
       const next = await readLiveFile(hub, target, controller.signal);
       controller.signal.throwIfAborted();
       if (!download || file?.kind !== 'video') setResult({ target, file: next });
@@ -173,11 +175,25 @@ export function LiveFilePreview({
         {!file ? (
           <p
             role="status"
-            class="flex h-full items-center justify-center text-center text-sm text-fg-muted"
+            class="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-fg-muted"
           >
-            {shown?.error
-              ? refusal(shown.error)
-              : artifactStateMessage(connected ? 'loading' : 'daemon_unavailable')}
+            <span>
+              {shown?.error
+                ? refusal(shown.error, target, legacy.current)
+                : artifactStateMessage(connected ? 'loading' : 'daemon_unavailable')}
+            </span>
+            {shown?.error && (
+              <button
+                type="button"
+                class="rounded-md bg-surface-raised px-3 py-1 text-fg"
+                onClick={() => {
+                  setResult(undefined);
+                  void load(false, true);
+                }}
+              >
+                {t('artifact.checkAgain')}
+              </button>
+            )}
           </p>
         ) : file.kind === 'video' ? (
           <ArtifactVideo blob={file.blob} title={title} />

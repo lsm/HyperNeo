@@ -38,3 +38,5 @@ fix or a sourceId readback from a reported session cwd.
 On a fresh page in the paired context, run `verifyReconnectedFileCard(page,
 {base,report})`. It closes four successive sockets during the report's metadata
 check. The fifth check must offer the preview before the first request times out.
+
+Run verifyMissingFileMethod on a fresh paired page at both widths. It routes file reads to a missing RPC method and checks the update message after opening the inline link and retrying.
