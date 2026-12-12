@@ -53,8 +53,8 @@ saved preferences and `now` are all arguments.
 | `roomOf` | one login's usage windows, `now` | the pace of each known window and the lowest as the score, behind or not, figures |
 | `planReading` | the line's provider, a `work.adapters` plan usage (`fiveHour`, `weekly`, `reason`), `readAt` | a usage reading for that provider (as `pack.ts:141-145` builds today); `'unknown'` windows dropped |
 | `taskSize` | `workKind`, estimate, `plan`, `producesFollowUp` | `small`, `medium` or `large`, and the rule |
-| `proposeLine` | a line, the size, its provider's models with their tiers and efforts | the tiered model and fitted effort to try, and whether it needs an adapter check; none when the provider has no tiers |
-| `sizeLine` | a line, its proposal, the check result or none | the proposal when the catalog fit or the check accepts it, else the original pair, unsized |
+| `proposeLine` | a line, the size, its provider's models with their tiers and efforts, the saved routes | up to two pairs to try in order: a matching route line's model and effort when it has one, then the tiered model with the fitted effort; each says whether it needs an adapter check; none when the provider has no tiers |
+| `sizeLine` | a line, its proposals, their check results | the first proposal the catalog or the check accepts, else the original pair, unsized |
 | `rankLines` | candidates, prefs, holds, usage, availability, `now` | ranked, skipped, exhausted |
 | `loginOf` | a line or a dispatch ref plus provider | the login key |
 | `routingRecord` | the draft, the target, a ranking or none | the `named.routing` record |
@@ -132,9 +132,14 @@ The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. T
      (`rank.ts:57`) requires equal efforts and Neo's lines may omit effort (`pack.ts:97`). For an
      unsized line (no tiers, or a refused proposal): exact `names` matching, effort included, as
      today, so a route at another effort never applies to it.
-  2. Effective line: only for a sized line, when that route line has an effort, the line takes the
-     route line's model and effort instead of the table's, so it always ends with an effort. An
-     unsized line keeps its model and effort.
+  2. Effective line: only for a sized line, when that route line has an effort, the route's model
+     and effort are proposed first, then the table's pair (`proposeLine`). Saved efforts are not
+     validated when saved (`preference-operations.ts:29-47`) and `skipReason` checks no model
+     capability (`rank.ts:154-174`), so each proposed pair is checked against the model before
+     ranking, the same way as a table pair: the catalog's effort list, or the adapter check passed
+     in as data. A route effort the model does not publish is dropped and the line keeps the
+     table's valid pair; if that fails too, the line keeps the original pair, unsized. The line is
+     never skipped for it. An unsized line keeps its model and effort.
   3. `skipReason` (`rank.ts:208`) on the effective line, with the matched route line's
      `stopAtPercent`, so rules and holds judge what will run.
 
@@ -256,18 +261,31 @@ as `addTodo` already does for `workEstimate` (written at `neo-matter-repository.
 pack. So no start can see the todo without its routing, and a crash cannot leave one without the
 other.
 
-Edits take the same path. `neo.todo.edit` can give an unstarted todo a start target or restore a
-removed one with a target (`planNeoTodoEdit`, `todo-operations.ts:664-665`). Its pipeline
-(`todo-operations.ts:1052`) gets one step after `planNeoTodoEdit`: when the edit carries a target,
-it calls the same `routingFor` with the edited todo and the new target (and an optional
-`rankingId` on `neo.todo.edit`), and puts the result into the same patch as the target, so both
-are written together. A new start target replaces the old `named.routing`; a `send` or `bind`
-target removes it; an edit with no target leaves it alone. So no start is routed or recorded
-outside this one decision, and no record outlives its target.
+Edits take the same path. Live `neo.todo.edit` runs through `wireNeoTodoMutations`
+(`operations.ts:1100`), which replaces the edit handler and sends it to the DB writer
+(`todo-mutation-operation.ts:66,318-334`); the writer plans again and then writes the patch and
+the session target (`neo-todo-mutation-commit.ts:45-50,139-171`). An edit target is `start` or
+`send` only (`todo-operations.ts:415`); `bind` stays on add. A todo that already has a target or a
+dispatch ref is refused `has_work` (`neo-todo-mutation-planning.ts:225-240`), except a desktop
+model edit, which merges into the existing target (`neo-todo-mutation-planning.ts:161-182`).
+
+So: the mutation operation, which has the packs (`todo-mutation-operation.ts:49`), calls
+`routingFor` for an edit carrying a target, with the todo and an optional `rankingId` on
+`neo.todo.edit`, and passes the result to the writer as data. The writer applies it in the same
+transaction as the session target, keyed on the target it actually writes
+(`plan.desktopTarget ?? input.target`):
+- a `start` equal to the routed target: `named.routing` is set to the passed record;
+- a `send`: `named.routing` is removed;
+- a desktop target (`desktopApps`): `named.routing` is removed. Desktop-control todos are not
+  routed, on add or edit: their model comes from the desktop model choice
+  (`desktop-worker-model-choice.md`), so `routingFor` returns nothing for them;
+- a refused edit writes nothing, so the old record stays.
+
+So no start is routed or recorded outside this one decision, and no record outlives its target.
 
 The hook reads the size inputs from the draft itself (`named.workKind`, `estimate`, `plan`,
 `producesFollowUp`), so size, rule and table are always recorded. It returns nothing for a
-`send`, a `bind` or no target: only a new start is routed. `line` is the stored start target as
+`send`, a `bind`, no target, or a desktop-control todo: only a new non-desktop start is routed. `line` is the stored start target as
 given, so its `provider` is null when Neo left it out for a fixed-provider adapter
 (`neo.todo.add.md:12`); the hook stays pure and does not resolve it. That does not affect
 measuring: `login` is `loginOf` (`rank.ts:50`), which uses the provider only for a local HyperNeo
@@ -346,7 +364,7 @@ Four PRs from `dev`, each after the previous one merges:
    `preference-operations.ts`, `preference-value-text.ts`, `model-service.ts` (fallback marks),
    `anthropic-provider.ts` (live marks), `pack.ts`, `runtime.ts`, `neo.model.rank.md` (pass the
    sizing inputs and use the returned model and effort; passing `rankingId` on waits for PR 3).
-   Estimate: 12 files, 220 lines, 320 test lines; the size and ranking tests run in shared with
+   Estimate: 12 files, 230 lines, 330 test lines; the size and ranking tests run in shared with
    plain data, without a database.
    Tests: each size row, including two steps with `producesFollowUp` as large; a refused check
    ranks the original pair; a Codex line goes to the model `modelTiers` marks cheap for a small
@@ -358,7 +376,8 @@ Four PRs from `dev`, each after the previous one merges:
    no effort and gives its effort; a route naming only the sized model still places the line; a
    rule or hold on a route-effort line is checked on that line; an unsized line passed at
    `medium` is not given `high` by a saved route at `high` for the same model, also after a
-   refused proposal; a Copilot Claude line keeps its
+   refused proposal; a saved route at `high` for a model publishing only `medium` keeps the
+   table's `medium`, not the route's `high`, and the line is ranked, not skipped; a Copilot Claude line keeps its
    model and gets no Anthropic tier; a sized `sonnet` resolves against `FALLBACK_MODELS`, and there, with no effort
    list, the line keeps the passed model and effort; a hold or rule on
    `claude-sonnet-5-5` applies to a line sized to `sonnet`; a HyperNeo model publishing only
@@ -368,16 +387,20 @@ Four PRs from `dev`, each after the previous one merges:
 3. In the core: `routingRecord` and `loginOf` for a dispatch ref. At the edge: the `routingFor`
    hook, `rankingId` on `neo.todo.add` and `neo.todo.edit`, `named.routing` and the coding start
    rule. Files: `usage-routing/record.ts` (new), `pack-contract.ts`, `model-routing/pack.ts`,
-   `todo-operations.ts` (input schemas and the edit step),
+   `todo-operations.ts` (input schemas), `todo-mutation-operation.ts` (the hook call),
+   `neo-todo-mutation-commit.ts` (apply the record with the written target),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
    `coding/session-target.ts`, `coding/stage-lines.ts` (effort on the line and in `sameLine`),
    `neo.todo.add.md` and `neo.todo.edit.md` (pass the `rankingId` from `neo.model.rank`).
    `checked` rides in `NeoLineScope`, so `runtime.ts` and `pack-selection.ts` need no change.
-   Estimate: 9 files, 120 lines, 300 test lines.
+   Estimate: 10 files, 140 lines, 340 test lines.
    Tests: two rankings before one add record the one whose id was passed; no id still records
-   size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; an edit that gives
-   an unstarted todo a start target, or restores a removed todo with one, records routing in the
-   same write; retargeting to another start replaces the record, to a `send` or `bind` removes it; a fixed-provider
+   size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; through the registered `neo.todo.edit` (the writer path),
+   reading back both the todo row and its session target: a targetless todo given a start target
+   gets its routing; a removed todo with stale routing and no dispatch ref, restored with a start,
+   gets the new record, and restored with a `send` has it removed; a retarget refused `has_work`
+   leaves the old record; a desktop model edit leaves the merged desktop target unrouted; a
+   desktop-control todo added with a start records nothing; a fixed-provider
    start that omits the provider records `provider: null`, and its login still comes from
    harness and daemon;
    `admitted` false when Neo picked another login; the start metric reads the dispatched login,
