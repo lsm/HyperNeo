@@ -146,3 +146,30 @@ it('drops queued files when their last row disappears', async () => {
   await screen.findByText('Open preview');
   expect(paths.slice(4)).toEqual(['/reports/new.md']);
 });
+
+it('checks visible files after reconnect before requests on the closed socket settle', async () => {
+  connectionState.value = 'connected';
+  const oldSocket = Promise.withResolvers<void>();
+  const request = vi
+    .fn()
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockResolvedValue({ accepted: true, kind: 'text', version: 'new', byteLength: 1 });
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const text = Array.from({ length: 4 }, (_, i) => `/reports/${i}.md`).join(' ');
+  try {
+    render(<FileReferenceCards text={text} source={{ kind: 'todo', id: 't' }} />);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+    connectionState.value = 'disconnected';
+    await screen.findAllByText("This file can't be opened right now.");
+    connectionState.value = 'connected';
+    await waitFor(() => expect(screen.getAllByText('Open preview')).toHaveLength(4));
+    expect(request).toHaveBeenCalledTimes(8);
+  } finally {
+    oldSocket.resolve();
+  }
+});
