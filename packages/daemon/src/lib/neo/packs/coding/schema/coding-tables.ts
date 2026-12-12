@@ -178,10 +178,7 @@ export function createCodingPackTables(db: Database, activatedAt = Date.now()): 
     episodes_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(episodes_json))
   );
   DROP TABLE IF EXISTS pack_coding_pr_unowned;
-  CREATE TABLE IF NOT EXISTS pack_coding_pr_unowned_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    activated_at INTEGER NOT NULL
-  );
+  DROP TABLE IF EXISTS pack_coding_pr_unowned_state;
   DROP TABLE IF EXISTS pack_coding_session_prs;
   DROP TABLE IF EXISTS pack_coding_pr_claims;
   DROP TABLE IF EXISTS pack_coding_session_facts;`);
@@ -217,9 +214,7 @@ export function createCodingPackTables(db: Database, activatedAt = Date.now()): 
     );
   if (has('pack_coding_daemon_merge_failures', 'notified_at'))
     db.exec('ALTER TABLE pack_coding_daemon_merge_failures DROP COLUMN notified_at');
-  for (const column of ['pending_key', 'pending_text', 'pending_rows'])
-    if (has('pack_coding_pr_unowned_state', column))
-      db.exec(`ALTER TABLE pack_coding_pr_unowned_state DROP COLUMN ${column}`);
-  for (const table of ['pack_coding_pr_event_state', 'pack_coding_pr_unowned_state'])
-    db.prepare(`INSERT OR IGNORE INTO ${table} (id, activated_at) VALUES (1, ?)`).run(activatedAt);
+  db.prepare(
+    'INSERT OR IGNORE INTO pack_coding_pr_event_state (id, activated_at) VALUES (1, ?)'
+  ).run(activatedAt);
 }

@@ -19,7 +19,6 @@ function fixture(saved = true) {
   runMigrations(db, () => {});
   createTables(db);
   createCodingPackTables(db, 0);
-  db.prepare('UPDATE pack_coding_pr_unowned_state SET activated_at = 0').run();
   const preference = (key: string, value: unknown, scope = repo) =>
     db
       .prepare(

@@ -1,17 +1,10 @@
-import { readCodingUnownedClaims } from './unowned-claims-worker.ts';
 import { codingPrEventReads } from './pr-event-routing-db.ts';
 import { codingRepoWatched } from './watched-repos.ts';
 import type { WorkRef } from '../../../drivers/types.ts';
 import { Logger } from '../../../logger.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
-import { callCodingBranchDb } from './branch-facts-db.ts';
-import {
-  codingLedgerPrUrl,
-  CodingPrLedgerRepository,
-  type CodingPrTransition,
-  planCodingLedgerTurnOwner,
-} from './pr-ledger.ts';
+import { CodingPrLedgerRepository, type CodingPrTransition } from './pr-ledger.ts';
 import {
   CODING_MANUAL_MERGE_NEXT_STEP,
   codingDeliveryKey,
@@ -23,12 +16,6 @@ import {
   codingPrUrl,
   type CodingSweepDeps,
 } from './pr-sweep.ts';
-import {
-  codingPrMayBeInRunningTurn,
-  planCodingUnclaimedPrs,
-  type CodingUnownedPr,
-} from './pr-unowned.ts';
-import { CodingTurnPrRepository } from './turn-prs.ts';
 
 const log = new Logger('NeoPrSweep');
 
@@ -121,43 +108,6 @@ export class CodingPrEventRepository {
       row,
       JSON.stringify(owner),
       Date.now()
-    );
-  }
-
-  private unclaimed<Row extends CodingUnownedPr>(rows: readonly Row[]) {
-    try {
-      return planCodingUnclaimedPrs(rows, readCodingUnownedClaims(this.db, rows));
-    } catch (error) {
-      log.warn('Unowned PR claim recheck unavailable', error);
-      return [...rows];
-    }
-  }
-
-  unowned(now: number) {
-    const rows = this.db
-      .prepare(
-        `SELECT l.repo, l.number, l.title, l.created_at AS createdAt FROM pack_coding_pr_ledger l
-           JOIN pack_coding_pr_unowned_state s ON s.id = 1
-          WHERE l.owner IS NULL AND l.closed_at IS NULL AND l.state NOT IN ('draft', 'merged', 'closed')
-            AND l.author_is_bot = 0 AND l.created_at > s.activated_at AND l.read_at = ?
-          ORDER BY l.repo, l.number`
-      )
-      .all(now) as (CodingUnownedPr & { createdAt: number })[];
-    const watched = this.unclaimed(rows.filter((row) => codingRepoWatched(this.db, row.repo)));
-    const reads = new CodingTurnPrRepository(this.db);
-    const mentions = reads.mentions(watched.map(codingLedgerPrUrl));
-    const lastTurnEnds = reads.lastTurnEndsOfRunningWorkers();
-    return watched.filter(
-      (row) =>
-        !codingPrMayBeInRunningTurn(row.createdAt, lastTurnEnds) &&
-        planCodingLedgerTurnOwner(row, mentions).state === 'none'
-    );
-  }
-
-  unownedLater(now: number) {
-    return callCodingBranchDb(
-      () => gatewayFor(this.db).call(codingPrEventReads, 'unowned', now),
-      'coding.unowned.db'
     );
   }
 

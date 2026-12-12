@@ -31,11 +31,11 @@ owned temporary daemon data after saving evidence.
 Factory-level contracts cover worker briefs, a repository present only in the
 structured work goal, case and URL/shorthand deduplication, missing settings,
 unchanged saved preferences, current settings on a retried PR event, reminders,
-Neo escalation and unowned PR notices. From packages/daemon, after the resource
+Neo escalation and the owner the ledger sweep records. From packages/daemon, after the resource
 check:
 
 ```sh
-bunx vitest run --config vitest.config.ts tests/unit/1-core/operations/{coding-merge-context,neo-coding-pr-events,neo-coding-pr-sweep,neo-coding-pr-unowned,coding-pr-event-routing-db,neo-coding-pr-ledger,neo-coding-stage-facts,neo-todo-runner,neo-packs,neo-file-packs}.test.ts
+bunx vitest run --config vitest.config.ts tests/unit/1-core/operations/{coding-merge-context,neo-coding-pr-events,neo-coding-pr-sweep,neo-coding-pr-ledger-owner,coding-pr-event-routing-db,neo-coding-pr-ledger,neo-coding-stage-facts,neo-todo-runner,neo-packs,neo-file-packs}.test.ts
 ```
 
 Saved settings are descriptive data; no new instruction forbids questions or

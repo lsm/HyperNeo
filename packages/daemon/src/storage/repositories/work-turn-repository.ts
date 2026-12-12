@@ -84,13 +84,6 @@ export class WorkTurnRepository {
     return row?.cursor ?? null;
   }
 
-  lastEndedAt(ref: WorkRef): number | null {
-    const row = this.db
-      .prepare('SELECT MAX(ended_at) AS endedAt FROM work_turns WHERE ref = ?')
-      .get(workTurnRefKey(ref)) as { endedAt: number | null };
-    return row.endedAt;
-  }
-
   list(ref: WorkRef, interval?: { since?: number; until: number }): WorkTurnFact[] {
     const since = interval?.since;
     const lower = since === undefined ? '' : 'AND ended_at >= ?';
