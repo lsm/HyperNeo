@@ -112,9 +112,11 @@ with `provider: 'anthropic'`. It writes the family aliases `sonnet` and `opus`, 
 aliases resolve in the live catalog and in `FALLBACK_MODELS` (`model-service.ts:70-104`, through
 `findInModels`, `model-service.ts:1506`), while a `5-5` id has no `LEGACY_MODEL_MAPPINGS` entry
 (`model-service.ts:52`) and would fail a start on the fallback list. The pack checks each rewritten
-model through the adapter's `resolveStartConfiguration` (as `pinnedModel` does,
-`coding/stage-lines.ts:45`); a model the adapter does not resolve is not rewritten and keeps the
-model as passed, with only the effort sized.
+line's model and effort together through the adapter's `resolveStartConfiguration` (as
+`pinnedModel` does, `coding/stage-lines.ts:45`), for every provider. If the pair does not
+resolve, it tries the passed model with the sized effort; if that does not resolve either, the
+line keeps the model and effort Neo passed, unsized. A model that publishes only `medium`
+therefore never gets `low`.
 Every other provider, including `anthropic-copilot` and `copilot-cli`, whose catalogs publish
 other Claude ids (`providers/anthropic-copilot/models.ts:5`), keeps the model as passed and
 only gets the table's effort:
@@ -198,7 +200,8 @@ Two PRs from `dev`:
    the rewritten model skips it; a route line with an effort matches a candidate with another or
    no effort and gives its effort; a route naming only the sized model still places the line; a
    rule or hold on a route-effort line is checked on that line; a Copilot Claude line keeps its
-   model; a sized `sonnet` resolves against `FALLBACK_MODELS`; unknown usage stays unknown.
+   model; a sized `sonnet` resolves against `FALLBACK_MODELS`; a model whose catalog lacks the sized effort keeps
+   the passed model and effort; unknown usage stays unknown.
 2. The `routingFor` hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start
    rule. Files: `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
