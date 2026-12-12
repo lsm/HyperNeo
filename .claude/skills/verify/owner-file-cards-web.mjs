@@ -17,6 +17,7 @@ export async function verifyOwnerFileCards(page, { base, report, evidence, width
   assert.equal(await page.getByRole('link', { name: 'Open preview: CLAUDE.md' }).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'Open preview: docs/guide.md' }).count(), 0);
   const card = page.getByRole('button', { name: 'Open current file: review-report.md', exact: true });
+  await card.waitFor();
   assert.equal(await card.count(), 1);
   await shot('owner-cards');
   const close = async () => {
@@ -36,7 +37,19 @@ export async function verifyOwnerFileCards(page, { base, report, evidence, width
   await page.getByText("This file hasn't been created yet, or no longer exists.", { exact: true }).waitFor();
   await shot('owner-missing');
   await close();
+  await page.reload();
+  const missing = page.getByRole('button', {name: /review-report\.md · This file isn't there/});
+  await missing.waitFor();
+  const reads = calls.filter(call => call.input.maxBytes > 0).length;
+  await missing.click();
+  await missing.waitFor();
+  assert.equal(calls.filter(call => call.input.maxBytes > 0).length, reads);
   await writeFile(report, '# Review A\n');
+  await missing.click();
+  await page.getByRole('heading', {name:'Review A', exact:true}).waitFor();
+  assert(calls.some(call => call.input.offset === 0 && call.input.maxBytes === 0));
+  await shot('owner-created-after-check');
+  await close();
   assert(calls.filter(call => call.name === 'file.reference.read').length >= 3);
   assert(calls.every(call => call.name === 'file.reference.read' && call.input.reference === report && call.input.sourceMessageOrCard.kind === 'publication'));
   const observed = { calls, width, bareAndRelativeNotInteractive: true, absoluteCardWorks: true, currentReadEditDelete: true };

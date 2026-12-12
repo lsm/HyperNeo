@@ -1,9 +1,10 @@
+import { connectionManager } from '../../../lib/connection-manager.ts';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import MarkdownRenderer from '../../chat/MarkdownRenderer.tsx';
 import { ownerPathLabel } from '../../../lib/owner-path-label.ts';
 import { FileReferenceCards } from '../FileReferenceCards.tsx';
-import { systemState } from '../../../lib/state.ts';
+import { connectionState, systemState } from '../../../lib/state.ts';
 import type { Signal } from '@preact/signals';
 import type { SystemState } from '@hyperneo/shared';
 const ownerState = systemState as Signal<SystemState | null>;
@@ -36,7 +37,7 @@ afterEach(() => {
   cleanup();
   closeArtifactPreview();
   ownerState.value = previous;
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 it('shortens recognized display labels while clicks, links and quote copies retain identity', async () => {
@@ -85,7 +86,11 @@ it('refreshes cached display after owner metadata changes without guessing anoth
   await screen.findByText('/home/other/report.md');
 });
 
-it('shortens file-card tooltips but preserves their exact encoded reference target', () => {
+it('shortens file-card tooltips but preserves their exact encoded reference target', async () => {
+  connectionState.value = 'connected';
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request: vi.fn().mockResolvedValue({ accepted: true }),
+  } as never);
   const reference = `file://${home}/current%20report.md`;
   render(
     <FileReferenceCards
@@ -93,7 +98,7 @@ it('shortens file-card tooltips but preserves their exact encoded reference targ
       source={{ kind: 'publication', id: 'p' }}
     />
   );
-  const card = screen.getByRole('button', { name: 'Open current file: current report.md' });
+  const card = await screen.findByRole('button', { name: 'Open current file: current report.md' });
   expect(card.getAttribute('title')).toBe('~/current report.md');
   fireEvent.click(card);
   expect(artifactPreviewStack.value.at(-1)).toMatchObject({

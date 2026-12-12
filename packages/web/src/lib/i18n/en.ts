@@ -624,6 +624,17 @@ export const en = {
   'artifact.savedAttachment': 'Saved attachment',
   'artifact.workerFile': 'Worker file',
   'artifact.openNamed': 'Open preview: {name}',
+  'artifact.checking': 'Checking…',
+  'artifact.rowMissing':
+    "This file isn't there. It hasn't been made yet, or it was moved or deleted.",
+  'artifact.rowRemote':
+    "This file is on another computer. Opening files from another computer isn't built yet.",
+  'artifact.rowForbidden': "Previews can't open this file from here.",
+  'artifact.rowLimit': 'This file is too big to preview here.',
+  'artifact.rowUnsupported': 'This kind of file has no preview yet.',
+  'artifact.rowChanged': 'This file changed while loading. Open it again.',
+  'artifact.rowUnsafe': "This computer can't open file previews safely.",
+  'artifact.rowUnavailable': "This file can't be opened right now.",
   'artifact.openPreview': 'Open preview',
   'artifact.attached': 'Attached files',
   'artifact.region': 'File preview',
