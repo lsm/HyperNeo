@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createLiveFileRead, readRefusal } from '../../../../src/lib/artifacts/live-file-read.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const target = { sourceMessageOrCard: { kind: 'message', id: 'stored' }, reference: 'report.md' };
 const noStorage = () => {
@@ -73,7 +74,7 @@ test('non-human live readers are rejected before any storage read', async () => 
     });
 });
 
-test('isolated daemon reads current bytes with version, safety and no persistence', () => {
+test('isolated daemon reads current bytes with version, safety and no persistence', async () => {
   const run = realpathSync(mkdtempSync(join(tmpdir(), 'live-file-a2-')));
   for (const folder of ['home', 'bin', 'tmp']) mkdirSync(join(run, folder));
   try {
@@ -111,6 +112,28 @@ test('isolated daemon reads current bytes with version, safety and no persistenc
     expect(result.readA).toBe('# Version A 🦊\n');
     expect(result.readB).toBe('# Version B 🦊\n');
     expect(result.chunks).toBeGreaterThan(1);
+    const db = new Database(join(run, 'data/daemon.db'), { readonly: true });
+    try {
+      const publication = db
+        .prepare('SELECT publication_id FROM neo_publications LIMIT 1')
+        .get() as {
+        publication_id: string;
+      };
+      const operation = createLiveFileRead(() => db, join(run, 'home'));
+      const input = operation.inputSchema.parse({
+        sourceMessageOrCard: { kind: 'publication', id: publication.publication_id },
+        reference: 'report.md',
+        maxBytes: 0,
+      });
+      const check = await operation.execute(input, { source: 'rpc', principal: 'local' });
+      expect(check).toMatchObject(
+        process.versions.bun
+          ? { accepted: true, data: '' }
+          : { accepted: false, reason: 'safe_open_unavailable' }
+      );
+    } finally {
+      db.close();
+    }
   } finally {
     rmSync(run, { recursive: true, force: true });
   }

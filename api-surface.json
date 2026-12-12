@@ -15221,7 +15221,7 @@
           "maxBytes": {
             "default": 262144,
             "maximum": 262144,
-            "minimum": 1,
+            "minimum": 0,
             "type": "integer"
           },
           "offset": {
