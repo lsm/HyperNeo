@@ -522,29 +522,34 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(relayed()).toBeUndefined();
   });
 
-  test('returns the saved helper when Desktop starts it on reopen', async () => {
-    const title = 'desktop-helper-4393dd346a63-cli-cur';
-    write(record('cur', { title }));
-    const base = deps();
-    const shared = {
-      ...base,
-      spawn: (
-        args: Parameters<typeof base.spawn>[0],
-        options?: Parameters<typeof base.spawn>[1]
-      ) => {
-        const child = base.spawn(args, options);
-        if (args.includes('--desktop') && args.includes('cli-cur'))
-          live = [{ sessionId: 'cli-cur', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
-        return child;
-      },
-    };
-    for (let attempt = 0; attempt < 2; attempt++)
-      expect(await openCurrentDesktopHelper(shared)).toMatchObject({
-        value: { record: { sessionId: 'local_cur' } },
-      });
-    expect(spawned).toHaveLength(1);
-    expect(relayed()).toBeUndefined();
-  });
+  test.each([false, true])(
+    'returns the saved helper when Desktop starts it on reopen (pinned: %s)',
+    async (pinned) => {
+      const title = 'desktop-helper-4393dd346a63-cli-cur';
+      write(record('cur', { title, remoteControlUserEnabled: pinned }));
+      const base = deps();
+      const shared = {
+        ...base,
+        spawn: (
+          args: Parameters<typeof base.spawn>[0],
+          options?: Parameters<typeof base.spawn>[1]
+        ) => {
+          const child = base.spawn(args, options);
+          if (args.includes('--desktop') && args.includes('cli-cur'))
+            live = [
+              { sessionId: 'cli-cur', status: 'idle', name: title, pid: 1, owner: 'desktop' },
+            ];
+          return child;
+        },
+      };
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+          value: { record: { sessionId: 'local_cur' } },
+        });
+      expect(spawned).toHaveLength(1);
+      expect(relayed()).toBeUndefined();
+    }
+  );
 
   test('rebriefs a compacted helper that Desktop starts on reopen', async () => {
     const transcript = helperTranscript();
