@@ -530,6 +530,50 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(relayed()).toBeUndefined();
   });
 
+  test('rebriefs a compacted helper that Desktop starts on reopen', async () => {
+    const transcript = helperTranscript();
+    writeFileSync(transcript, JSON.stringify({ type: 'user', isCompactSummary: true }) + '\n');
+    const reopened = live;
+    live = [];
+    const base = deps();
+    const messages: string[] = [];
+    const shared: ClaudeDesktopAdapterDeps = {
+      ...base,
+      spawn: (args, options) => {
+        const child = base.spawn(args, options);
+        if (args.includes('--desktop')) live = reopened;
+        return child;
+      },
+      sendInbox: async (id, message) => {
+        messages.push(message);
+        appendFileSync(
+          transcript,
+          [
+            JSON.stringify({ type: 'user', uuid: 'brief', message: { content: message } }),
+            JSON.stringify({
+              type: 'assistant',
+              message: {
+                content: [{ type: 'text', text: 'Understood.' }],
+                stop_reason: 'end_turn',
+              },
+            }),
+            '',
+          ].join('\n')
+        );
+        return {
+          ok: true,
+          value: { delivered: true, receipt: { executionId: id, inputId: 'brief' } },
+        };
+      },
+    };
+    const result = await openCurrentDesktopHelper(shared, {
+      from: 'session:neo',
+      caller: { source: 'internal' },
+    });
+    expect(result).toMatchObject({ value: { record: { sessionId: 'local_rc' } } });
+    expect(messages).toEqual([CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF]);
+  });
+
   test('a helper prepared with the current brief is reused', async () => {
     const current = record('cur', { title: desktopHelperTitle('cli-cur'), cwd: '/Users/test' });
     write(current);
