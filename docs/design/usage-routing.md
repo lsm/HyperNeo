@@ -42,9 +42,11 @@ What it misses:
 
 Keep the current rule; it already uses quota that would expire at reset first. Example: a Claude
 plan at 82% weekly that resets in 4 days has 18% / 4 = 4.5% a day; a Codex plan at 15% that
-resets in 7 days has 85% / 7 = 12% a day, so Codex leads. A second Claude login with unknown
-usage gets ordinary room capped at the best known peer, so it ties Codex and the known line goes
-first.
+resets in 7 days has 85% / 7 = 12% a day, so Codex leads. The full order (`rank.ts:220-228`):
+lines put behind by a quota gate go last; then a saved route's position wins; room per day orders
+only lines at the same route position (with no saved route, all lines share one). A second Claude
+login with unknown usage gets ordinary room capped at the best known peer at its own position, so
+next to Codex it ties and the known line goes first.
 
 | Windows known | Room per day | Put behind when |
 |---|---|---|
@@ -85,7 +87,15 @@ The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. T
   without an effort would put Opus back ahead of a sized Sonnet. When the todo has
   `named.routing` (section 4), it ranks the stored target alone. The stored target moves only when that
   ranking skips it (held, exhausted, excluded); then the alternatives are ranked with the stored
-  effort, as today.
+  effort. Two fixes make that fallback safe:
+  - Effort travels with the line. `codingCandidateLine` (`stage-lines.ts:55-75`) builds the ranked
+    line without effort, and `sameLine` (`stage-lines.ts:98`) matches without it, so a rule that
+    forbids Opus at high would miss. Both now carry and compare the target's effort, so rules and
+    holds judge the effort that is dispatched.
+  - Eligibility always runs. With no saved route or rule, the hook passes candidates through
+    without checking holds or exhaustion (`pack.ts:519-524`), so a Sonnet that went into cooldown
+    after the todo was added would still start. A routed start calls the hook with `checked: true`,
+    which runs the skip checks even then; ordinary calls keep the pass-through.
 - `neo.todo.add.md:11` and `neo.model.rank.md` gain one sentence each: pass the todo's estimate,
   plan and producesFollowUp flags, use the returned model and effort, and pass the returned
   `rankingId` to `neo.todo.add`. A target the human named stays.
@@ -114,7 +124,7 @@ aliases resolve in the live catalog and in `FALLBACK_MODELS` (`model-service.ts:
 (`model-service.ts:52`) and would fail a start on the fallback list.
 
 Matching uses catalog ids, starts use what resolves. Holds, rules and saved routes name catalog
-ids (`readHolds`, `pack.ts:183`), and `names` and the hold check compare models exactly
+ids (`readHolds`, `pack.ts:251`), and `names` and the hold check compare models exactly
 (`rank.ts:54`, `rank.ts:162`). So for ranking, a sized alias is replaced by its catalog id
 (`findInModels` over the pack's model list), and only the returned line carries the alias, as
 `codingCandidateLine` already does (`coding/stage-lines.ts:55-75`).
@@ -124,7 +134,10 @@ Effort is checked per model before it is used, with one rule per place:
   coding uses, `runtime.ts:128`): the sized effort is fitted to the entry's `effortLevels` or
   `codexReasoning.levels` (`packages/shared/src/models.ts:22-23`) with `fitThinking` `'up'`
   (`packages/shared/src/thinking.ts:134`): the highest published effort at or below it, else the
-  lowest published. A model that publishes only `medium` gets `medium`.
+  lowest published. A model that publishes only `medium` gets `medium`. When the entry lists no
+efforts (the `sonnet` and `opus` entries of `FALLBACK_MODELS` have neither field, and
+`fitThinking` returns undefined for an empty list, `thinking.ts:139`), fitting fails and the line
+keeps the model and effort Neo passed, unsized.
 - A local `codex-desktop` line whose model is not in that catalog: the pair is checked with its
   `resolveStartConfiguration`, which validates per-model efforts (`codex-desktop-adapter.ts:2363`).
 - Anything else (a model in no catalog, an adapter without that hook, or a line on another
@@ -180,18 +193,22 @@ subscriptions and Codex stay apart:
   "login": "codex-desktop@",
   "table": { "effort": "low" },
   "rankedFirst": { "harness": "codex-desktop", "provider": null, "daemon": null, "login": "codex-desktop@", "reason": "leads, most weekly room per day: ..." },
-  "followed": true }
+  "admitted": true }
 ```
 
 `neo.todo.add` takes an optional `rankingId`. `rankedFirst` is the first line of that ranking,
 which the pack keeps in memory by id for 15 minutes. A missing or expired id gives
-`rankedFirst: null` and `followed: null`, so a ranking is never matched to the wrong todo.
-`followed` is true when `login` equals `rankedFirst.login`. No migration: `named` is
+`rankedFirst: null` and `admitted: null` (unknown), so a ranking is never matched to the wrong
+todo. `admitted` is true when the admitted target's `login` equals `rankedFirst.login`; it measures
+Neo's adherence at admission only. The start itself can still move (the coding fallback above), so
+the start metric compares `rankedFirst.login` with the login of the worker actually dispatched,
+read from the start record `recordStarted` writes (`harness`, `provider` and `machine`,
+`work-operations.ts:890-905`); a todo with no ranking counts as unknown, never as followed or not. No migration: `named` is
 an existing JSON column.
 
 Measuring: tokens per todo come from `usage.query` with `groupBy: attribution`. Join on the todo
 id and report, per week and per size, median and p90 weighted input and output, plus the share of
-starts with `followed: true`. The week before release needs no fact: size is the same pure
+todos with `admitted: true` and the share of starts whose dispatched login was ranked first. The week before release needs no fact: size is the same pure
 function of the stored `named.workEstimate`, and the line is in the stored target. As a quality
 guard, compare the share of todos that failed or needed `neo.todo.continue`, per size; if small
 tasks get worse, raise the small row's effort.
@@ -219,7 +236,8 @@ Two PRs from `dev`:
    the rewritten model skips it; a route line with an effort matches a candidate with another or
    no effort and gives its effort; a route naming only the sized model still places the line; a
    rule or hold on a route-effort line is checked on that line; a Copilot Claude line keeps its
-   model; a sized `sonnet` resolves against `FALLBACK_MODELS`; a hold or rule on
+   model; a sized `sonnet` resolves against `FALLBACK_MODELS`, and there, with no effort
+   list, the line keeps the passed model and effort; a hold or rule on
    `claude-sonnet-5-5` applies to a line sized to `sonnet`; a HyperNeo model publishing only
    `medium` gets `medium` for a small task; a `codex-desktop` effort its resolver refuses, a
    `claude-desktop` model outside the catalog and a line on another daemon each keep the passed
@@ -227,12 +245,15 @@ Two PRs from `dev`:
 2. The `routingFor` hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start
    rule. Files: `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
    `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
-   `coding/session-target.ts`, `neo.todo.add.md`.
-   Estimate: 6 files, 80 lines, 180 test lines.
+   `coding/session-target.ts`, `coding/stage-lines.ts` (effort on the line and in `sameLine`),
+   `neo.todo.add.md`.
+   Estimate: 7 files, 100 lines, 240 test lines.
    Tests: two rankings before one add record the one whose id was passed; no id still records
-   size with `rankedFirst` and `followed` null; a `send` or `bind` records nothing; a fixed-provider
+   size with `rankedFirst` and `admitted` null; a `send` or `bind` records nothing; a fixed-provider
    adapter records its provider;
-   `followed` false when Neo picked another login; through the real `codingSessionTarget`, a
-   sized Sonnet start with a saved Opus route and no effort starts on Sonnet, and a held Sonnet
-   falls back to the ranked alternatives; a todo added through each add path is read by a start
+   `admitted` false when Neo picked another login; the start metric reads the dispatched login,
+   not the admitted one, after a fallback; through the real `codingSessionTarget`, a
+   sized Sonnet start with a saved Opus route and no effort starts on Sonnet; a held Sonnet at high
+   falls back past an Opus line that a rule forbids at high only, onto an allowed line; with empty
+   routes and rules, a Sonnet held after admission is skipped at start; a todo added through each add path is read by a start
    with its routing already present.
