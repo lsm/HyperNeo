@@ -153,6 +153,9 @@ try {
   assert.equal(first.accepted, true, JSON.stringify(first));
   assert.equal(first.kind, 'video');
   assert.equal(first.mediaType, 'video/mp4');
+  assert.deepEqual(await call(input('clip.mp4', { maxBytes: 0 })), {
+    ...first, nextOffset: 0, complete: false, data: '',
+  });
   const chunks: Buffer[] = [];
   for (let offset = 0; ; ) {
     const chunk = await call(
