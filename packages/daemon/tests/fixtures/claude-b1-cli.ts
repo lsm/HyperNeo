@@ -162,7 +162,7 @@ if (process.argv.includes('--bg')) {
     ? JSON.parse(readFileSync(blockedPath, 'utf8'))
     : [];
   const staysDead =
-    existsSync(recordPath(s)) ||
+    (existsSync(recordPath(s)) && fault() !== 'start-on-reopen') ||
     blocked.includes(s.id) ||
     (fault() === 'dead-helpers' && s.title === 'desktop-wake') ||
     (fault() === 'compacted-replacement-stopped' && s.title.startsWith('desktop-helper-'));

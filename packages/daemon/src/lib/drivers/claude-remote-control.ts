@@ -7,7 +7,6 @@ import {
   CLAUDE_RC_TOGGLE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
-import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
@@ -51,11 +50,7 @@ import {
   type ClaudeRemoteControlRead,
   type ClaudeRemoteControlSwitch,
 } from './claude-remote-control-probe.ts';
-import {
-  claudePendingTool,
-  ensureClaudeHelperRules,
-  HELPER_TOOLS,
-} from './claude-helper-permissions.ts';
+import { claudePendingTool, ensureClaudeHelperRules } from './claude-helper-permissions.ts';
 import { requireClaudePeerOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
 import { readTailLines } from './transcript-tail.ts';
 import { reject } from './work-operations.ts';
@@ -63,13 +58,8 @@ import { reject } from './work-operations.ts';
 const HELPER_NAME = 'Claude Desktop helper';
 const LEGACY_HELPER_TITLES = ['neo-helper', 'desktop-wake'];
 const DESKTOP_HELPER_PREFIX = 'desktop-helper-';
-const DESKTOP_HELPER_VERSION = createHash('sha256')
-  .update([CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF, ...HELPER_TOOLS].join('\n'))
-  .digest('hex')
-  .slice(0, 12);
-const compatibleHelperVersion =
-  DESKTOP_HELPER_VERSION === '80dad3a49bad' ? '4393dd346a63' : DESKTOP_HELPER_VERSION;
-const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${compatibleHelperVersion}-`;
+const DESKTOP_HELPER_VERSION_V0_68 = '4393dd346a63';
+const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION_V0_68}-`;
 const log = new Logger('claude-remote-control');
 const HELPER_TAIL_BYTES = 256 * 1024;
 const HELPER_OPEN_RETRY_MS = 10 * 60_000;
@@ -441,7 +431,8 @@ async function openUsableHelper(
       : await openHelper(
           current,
           running?.record ?? findRcToggle(current, live.value)?.record,
-          deps
+          deps,
+          context
         );
     if ('value' in opened || opened.reason[approvalPending]) {
       failedOpens.delete(deps);
@@ -538,14 +529,15 @@ async function useIdleLifecycleHelper(
 async function openHelper(
   records: readonly ClaudeDesktopRecord[],
   existing: RcToggle['record'] | undefined,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
 ): Promise<OpenHelper> {
   const kept = existing ?? createdHelpers.get(deps);
   if (!kept && records.some((record) => !record.isArchived && isDesktopHelper(record)))
     return {
       reason: reject(
         'not_delivered',
-        'An existing Claude Desktop helper is unavailable. Open it in Claude Desktop and try again.'
+        'A saved Claude Desktop helper is unavailable for reuse. To allow a new helper, manually archive the unavailable helpers in Claude Desktop and try again.'
       ),
     };
   const made = kept ? { value: kept } : await createHelper(deps);
@@ -575,7 +567,9 @@ async function openHelper(
       ),
     };
   }
-  return readyHelper(record, live, deps);
+  return kept && (await compacted(record, deps))
+    ? rebriefHelper(record, live, deps, context)
+    : readyHelper(record, live, deps);
 }
 
 export const runClaudeDesktopWake = (superpipe({})('claude-desktop-native-wake') as PipelineAPI)

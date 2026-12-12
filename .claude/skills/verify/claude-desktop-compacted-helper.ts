@@ -273,12 +273,22 @@ try {
       .map(({ target }) => target),
     [running, running, running]
   );
+  stop(helper);
+  writeFileSync(faultPath, 'start-on-reopen');
+  const reopened = await follow(running);
+  assert.equal(reopened.link, `https://claude.ai/code/${bridge}`);
+  const resumedEvents = readFileSync(eventPath, 'utf8').trim().split('\n').slice(events.length)
+    .map(line => JSON.parse(line));
+  assert.deepEqual(resumedEvents.filter(event => event.kind === 'import').map(event => event.id), [helper]);
+  assert.deepEqual(resumedEvents.filter(event => event.kind === 'rebriefed' || event.kind === 'rc-read')
+    .map(event => [event.kind, event.helper ?? event.target]), [['rebriefed', helper], ['rc-read', running]]);
+  console.log('Reopened saved helper: 1. Completed briefs before the native read: 1.');
   const seeded = [helper, running, released, stopped, next, waiting, ...fillers];
   assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 0);
   assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
   assert.equal(events.filter(({ kind }) => kind === 'rc-off').length, 0);
   console.log(
-    'Follow links: 4. Re-brief acknowledgements: 5. Released workers archived: 0. Replacement imports: 0. Auto mode refusals: 1. Retries after denial: 0. Remote Control off requests: 0.'
+    'Follow links: 5. Re-brief acknowledgements: 6. Released workers archived: 0. Replacement imports: 0. Auto mode refusals: 1. Retries after denial: 0. Remote Control off requests: 0.'
   );
 } finally {
   socket.close();

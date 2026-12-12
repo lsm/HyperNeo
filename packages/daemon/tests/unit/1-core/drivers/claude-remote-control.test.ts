@@ -468,7 +468,9 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   test('preserves an outdated helper and reports it is unavailable', async () => {
     const title = 'desktop-helper-000000000000-cli-old';
     write(record('old', { title }));
-    expect(await openCurrentDesktopHelper(deps())).toMatchObject({ reason: { ok: false } });
+    expect(await openCurrentDesktopHelper(deps())).toMatchObject({
+      reason: { ok: false, detail: expect.stringContaining('manually archive') },
+    });
     expect(spawned).toEqual([]);
   });
 
@@ -507,7 +509,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   });
 
   test('returns the saved helper when Desktop starts it on reopen', async () => {
-    const title = desktopHelperTitle('cli-cur');
+    const title = 'desktop-helper-4393dd346a63-cli-cur';
     write(record('cur', { title }));
     const base = deps();
     const shared = {
