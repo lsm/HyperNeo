@@ -23,6 +23,7 @@ const db = new Database(join(evidence, 'db.sqlite'));
 createTables(db);
 const live = sharedLiveSessions(spawnProcess).listed;
 let control: ReturnType<typeof createClaudeDesktopModsControl> | undefined;
+const refusals: string[] = [];
 const runtime = (await createClaudeDesktopModsRuntime({
   db,
   env: {
@@ -33,7 +34,7 @@ const runtime = (await createClaudeDesktopModsRuntime({
   registrationsDir: sessionsDir,
   liveSessions: live,
   onExchange: async (id) => control?.report(id),
-  onError: (error) => console.error('bridge error', error),
+  onError: (error) => void refusals.push(String(error)),
 }))!;
 control = createClaudeDesktopModsControl({
   runtime,
@@ -46,7 +47,10 @@ const settings = join(evidence, 'settings.json');
 writeFileSync(
   settings,
   JSON.stringify({
-    enabledPlugins: { 'hyperneo-desktop-bridge@hyperneo-desktop-acceptance': false },
+    enabledPlugins: {
+      'hyperneo-desktop-bridge@hyperneo-desktop': false,
+      'hyperneo-desktop-bridge@hyperneo-desktop-acceptance': false,
+    },
     pluginConfigs: {
       'hyperneo-desktop-bridge@inline': {
         options: { enabled: true, connectionFile: runtime.connectionFile },
@@ -98,28 +102,63 @@ const transcript = () => {
     return '';
   }
 };
+const headlessEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => !/^(CLAUDE|ANTHROPIC)/.test(name))
+);
+const instances = () =>
+  db
+    .prepare('SELECT owner_pid, retired FROM claude_desktop_bridge_instances WHERE session_id = ?')
+    .all(sid);
 const observed: Record<string, unknown> = { sessionId: sid };
 try {
   await until('plugin session.start', () => state() !== undefined);
   const registration = JSON.parse(
     readFileSync(join(sessionsDir, `${runtime.outbox.journal.active(sid)!.ownerPid}.json`), 'utf8')
   );
-  observed.registration = { entrypoint: registration.entrypoint, version: registration.version };
+  observed.registration = {
+    entrypoint: registration.entrypoint,
+    version: registration.version,
+    pid: registration.pid,
+  };
   await until('first turn to finish', () => state()?.phase === 'idle');
-  const token = `PONG-${randomUUID().slice(0, 8)}`;
-  observed.queue = await control.queue(sid, `Reply with exactly ${token}. Do not use tools.`, context);
-  await until('queued reply in transcript', () => transcript().includes(`"text":"${token}`));
-  observed.queueReplyInTranscript = true;
-  await until('queued turn to finish', () => state()?.phase === 'idle');
+  const desktop = runtime.outbox.journal.active(sid)!.instanceId;
+  const headless = Bun.spawnSync(
+    [
+      'claude', '-p', '--resume', sid,
+      '--model', 'haiku', '--max-turns', '1', '--tools', '',
+      '--plugin-dir', plugin, '--settings', settings,
+      '--', 'Reply only: second.',
+    ],
+    { cwd: folder, env: headlessEnv }
+  );
+  assert.equal(headless.exitCode, 0, headless.stderr.toString());
+  const before = refusals.length;
+  await Bun.sleep(5_000);
+  observed.headlessTurn = {
+    instances: instances(),
+    sameInstance: runtime.outbox.journal.active(sid)?.instanceId === desktop,
+    refusalsIn5s: refusals.length - before,
+  };
+  await until('the bridge to report idle again', () => state()?.phase === 'idle', 15_000);
+  const [keep, drop] = [`KEEP-${randomUUID().slice(0, 8)}`, `DROP-${randomUUID().slice(0, 8)}`];
   await control.queue(
     sid,
     'Write the numbers from 1 to 3000 in words, one per line. Do not use tools.',
     context
   );
   await until('long turn to start', () => state()?.phase === 'busy' && !!state()?.turnId);
+  observed.queue = await control.queue(sid, `Reply with exactly ${keep}. Do not use tools.`, context);
+  const dropped = await control.queue(sid, `Reply with exactly ${drop}. Do not use tools.`, context);
+  assert(dropped.ok, JSON.stringify(dropped));
+  observed.withdraw = await control.withdraw(sid, dropped.value.queuedSubmissionId!, context);
   await Bun.sleep(1500);
   observed.stop = await control.stop(sid, context);
   observed.lastTurnComplete = events().filter((event) => event.kind === 'turn.complete').at(-1);
+  await until('queued input in transcript', () => transcript().includes(keep));
+  observed.queueDeliveredInTranscript = true;
+  await until('queued turn to finish', () => state()?.phase === 'idle');
+  await Bun.sleep(2_000);
+  observed.withdrawnReplyInTranscript = transcript().includes(drop);
 } finally {
   proc.kill('SIGTERM');
   await runtime.close();
@@ -127,11 +166,27 @@ try {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   console.log(JSON.stringify(observed, null, 2));
 }
-assert.deepEqual(observed.registration, {
-  entrypoint: 'claude-desktop',
-  version: engine.split('/claude-code/')[1]?.split('/')[0],
+const registration = observed.registration as { pid: number };
+assert.deepEqual(
+  { ...registration, pid: undefined },
+  {
+    entrypoint: 'claude-desktop',
+    version: engine.split('/claude-code/')[1]?.split('/')[0],
+    pid: undefined,
+  }
+);
+assert.deepEqual(observed.headlessTurn, {
+  instances: [{ owner_pid: registration.pid, retired: 0 }],
+  sameInstance: true,
+  refusalsIn5s: 0,
 });
-assert.equal(observed.queueReplyInTranscript, true);
+assert.equal(observed.queueDeliveredInTranscript, true);
+const withdrawn = observed.withdraw as { value: { queuedSubmissionId: string } };
+assert.deepEqual(observed.withdraw, {
+  ok: true,
+  value: { queuedSubmissionId: withdrawn.value.queuedSubmissionId, withdrawn: true },
+});
+assert.equal(observed.withdrawnReplyInTranscript, false);
 assert.deepEqual(observed.stop, { ok: true, value: { stopped: true } });
 assert.equal((observed.lastTurnComplete as { reason?: string } | undefined)?.reason, 'aborted');
 console.log('PASS');

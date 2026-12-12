@@ -14,6 +14,7 @@ const from = 'session:neo';
 const live = { sessionId, pid: 456, owner: 'desktop' as const, status: 'idle' };
 const frame = {
   version: 1,
+  pid: 456,
   sessionId,
   instanceId,
   events: [{ sequence: 1, kind: 'session.start' }],

@@ -76,6 +76,7 @@ describe('Claude Desktop mods control', () => {
     const config = JSON.parse(await readFile(runtime.connectionFile, 'utf8'));
     const body = {
       version: 1,
+      pid: 456,
       sessionId: sid,
       instanceId,
       events: events.map((event) => ({ ...event, sequence: ++sequence })),

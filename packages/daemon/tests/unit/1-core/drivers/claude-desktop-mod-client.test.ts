@@ -28,6 +28,7 @@ function host(options: Data = { enabled: true, connectionFile: '/private/bridge.
   let tick: () => void = () => {};
   let cancellations = 0;
   let reads = 0;
+  let processEnv: Record<string, string> = { CLAUDE_PID: '4321' };
   let config = JSON.stringify({ socketPath: '/private/bridge.sock', token: 'x'.repeat(32) });
   let reply: (body: Data) => Promise<{ ok: boolean; text: string }> = async () => ({
     ok: true,
@@ -44,6 +45,7 @@ function host(options: Data = { enabled: true, connectionFile: '/private/bridge.
       },
     },
     session: { id: async () => sessionId },
+    process: { hookEnv: async () => processEnv },
     clock: {
       now: async () => 1234,
       every: (ms, fn) => {
@@ -112,6 +114,9 @@ function host(options: Data = { enabled: true, connectionFile: '/private/bridge.
       abort = fn;
     },
     reads: () => reads,
+    processEnv: (env: Record<string, string>) => {
+      processEnv = env;
+    },
     cancellations: () => cancellations,
   };
 }
@@ -193,6 +198,24 @@ describe('Claude Desktop mods client', () => {
       expect(h.requests.at(-1)!.events).toEqual(retained);
       expect(h.submissions).toHaveLength(1);
       expect(h.reads()).toBe(3);
+    }
+  );
+
+  test('names the engine process it runs in, so only the session owner is accepted', async () => {
+    const h = host();
+    await h.emit('session.start');
+    await h.tick();
+    expect(h.requests.map((request) => request.pid)).toEqual([4321, 4321]);
+  });
+
+  test.each<Record<string, string>>([{}, { CLAUDE_PID: '' }, { CLAUDE_PID: 'x' }])(
+    'does not connect without its own process id: %j',
+    async (env) => {
+      const h = host();
+      h.processEnv(env);
+      await h.emit('session.start');
+      await h.tick();
+      expect(h.requests).toEqual([]);
     }
   );
 
