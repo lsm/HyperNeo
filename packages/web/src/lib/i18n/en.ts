@@ -637,6 +637,10 @@ export const en = {
   'artifact.liveLimit': 'This file is too large to preview here.',
   'artifact.safeOpenUnavailable': 'This platform cannot safely open file references.',
   'artifact.missing': "This file hasn't been created yet, or no longer exists.",
+  'artifact.unknownFolder': "This path doesn't say which folder it is in, so it can't be found.",
+  'artifact.unreadable': "This computer doesn't let HyperNeo read this file.",
+  'artifact.sourceUnavailable':
+    "The message or card that named this file changed or is gone, so it can't open from here.",
   'artifact.fileChanged': 'This file changed while loading. Reopen it to read the current version.',
   'artifact.downloadSafeHtml': 'Download safe HTML',
   'artifact.daemonUnavailable': 'The daemon that owns this file is not reachable.',
