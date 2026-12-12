@@ -263,7 +263,7 @@
         "session": { "type": "string" }
       },
       "additionalProperties": false,
-      "required": ["window_id", "x1", "y1", "x2", "y2"]
+      "required": ["pid", "window_id", "x1", "y1", "x2", "y2"]
     }
   }
 ]

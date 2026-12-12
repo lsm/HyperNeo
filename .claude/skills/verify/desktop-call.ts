@@ -67,7 +67,7 @@ const toolCalls = [
   { name: 'launch_app', input: { bundle_id: otherApp } },
   { name: 'report', input: { kind: 'done', text: reportText } },
 ];
-const modelRequest = Promise.withResolvers<{ tools: string[]; system: string; brief: string }>();
+const modelRequest = Promise.withResolvers<{ tools: string[]; zoomRequired?: string[]; system: string; brief: string }>();
 const ordinaryRequest = Promise.withResolvers<string>();
 type ModelBlock = { type: string; tool_use_id?: string; is_error?: boolean; content?: string | { type: string; text?: string; tool_name?: string }[] };
 const modelResults = Promise.withResolvers<ModelBlock[]>();
@@ -79,12 +79,13 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (path.endsWith('/models')) return Response.json({ data: [{ id: model, type: 'model' }] });
   if (path.endsWith('/count_tokens')) return Response.json({ input_tokens: 20 });
   if (!path.endsWith('/messages')) return Response.json({});
-  const body = await request.json() as { stream?: boolean; tools?: { name: string }[]; system?: unknown; messages?: { content: string | ModelBlock[] }[] };
+  const body = await request.json() as { stream?: boolean; tools?: { name: string; input_schema?: { required?: string[] } }[]; system?: unknown; messages?: { content: string | ModelBlock[] }[] };
   const brief = JSON.stringify(body.messages ?? []);
   const ordinary = body.stream && brief.includes(ordinaryInstruction) && brief.includes('Worker delivery:');
   if (ordinary) ordinaryRequest.resolve(brief);
   if (brief.includes(instruction)) modelRequest.resolve({
     tools: (body.tools ?? []).map(({ name }) => name),
+    zoomRequired: body.tools?.find(tool => tool.name === toolPrefix + 'zoom')?.input_schema?.required,
     system: JSON.stringify(body.system ?? ''),
     brief,
   });
@@ -300,6 +301,8 @@ try {
     modelRequest.promise,
     delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No model request for the Calculator todo'); }),
   ]);
+  console.log('Desktop zoom required fields', outbound.zoomRequired);
+  assert(outbound.zoomRequired?.includes('pid'));
   assert.deepEqual([...outbound.tools].sort(), [...modelTools].sort());
   assert.deepEqual({
     desktopOnly: outbound.system.includes('Carry out only the desktop steps'),
