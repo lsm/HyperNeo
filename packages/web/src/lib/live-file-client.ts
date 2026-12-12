@@ -1,8 +1,11 @@
 import type { MessageHub } from '@hyperneo/shared';
 import { VIDEO_MAX_BYTES } from '@hyperneo/shared/types/video-container';
+import { signal } from '@preact/signals';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { ArtifactPreviewTarget } from './artifact-preview-store.ts';
 import { prepareVideoBlob } from './artifact-video-client.ts';
+import { createDeferred } from './timeout.ts';
+import { connectionState } from './state.ts';
 import { invokeOperation } from './operations.ts';
 
 type Reference = Extract<ArtifactPreviewTarget, { kind: 'reference' }>;
@@ -20,12 +23,133 @@ type Chunk = {
   links?: { text: string; href: string }[];
 };
 
+type Metadata = Pick<Chunk, 'kind' | 'mediaType' | 'byteLength' | 'version'> & {
+  width?: number;
+  height?: number;
+};
+export type LiveFileCheck = ({ ready: true } & Metadata) | { reason: string } | 'old_daemon';
+
+function readyFile({ kind, version, byteLength, mediaType, width, height }: Metadata) {
+  return { ready: true, kind, version, byteLength, mediaType, width, height } as const;
+}
+
+function metadataInput(target: Reference) {
+  return {
+    sourceMessageOrCard: target.source,
+    reference: target.reference,
+    offset: 0,
+    maxBytes: 0,
+  };
+}
+
+async function requestMetadata(
+  hub: MessageHub,
+  input: ReturnType<typeof metadataInput>
+): Promise<LiveFileCheck> {
+  try {
+    const result = await invokeOperation<
+      ({ accepted: true } & Metadata) | { accepted: false; reason: string }
+    >(hub, 'file.reference.read', input);
+    if (!result.accepted) return { reason: result.reason };
+    return readyFile(result);
+  } catch (error) {
+    if ((error as { code?: string })?.code === 'INVALID_PARAMS' && /maxBytes/i.test(String(error)))
+      return 'old_daemon';
+    return { reason: 'unavailable' };
+  }
+}
+
+const checkLiveFile = (superpipe({})('check-live-file') as PipelineAPI)
+  .input(['hub', 'target'])
+  .pipe(metadataInput, 'target', 'input')
+  .pipe(requestMetadata, ['hub', 'input'], 'check')
+  .endAsync('check') as (hub: MessageHub, target: Reference) => Promise<LiveFileCheck>;
+
+const waiting = new Map<AbortSignal, (admitted: boolean) => void>();
+let active = 0;
+async function limitedCheck(
+  hub: MessageHub,
+  target: Reference,
+  signal: AbortSignal
+): Promise<LiveFileCheck> {
+  if (active === 4) {
+    const admitted = await new Promise<boolean>((resolve) => waiting.set(signal, resolve));
+    if (!admitted) return { reason: 'unavailable' };
+  } else active++;
+  const disconnected = createDeferred<LiveFileCheck>();
+  const unsubscribe = connectionState.subscribe((state) => {
+    if (state !== 'connected') disconnected.resolve({ reason: 'unavailable' });
+  });
+  try {
+    if (signal.aborted || connectionState.peek() !== 'connected') return { reason: 'unavailable' };
+    return await Promise.race([checkLiveFile(hub, target), disconnected.promise]);
+  } finally {
+    unsubscribe();
+    const next = waiting.entries().next().value;
+    if (next) {
+      waiting.delete(next[0]);
+      next[1](true);
+    } else active--;
+  }
+}
+
+function createCheck(hub: MessageHub, target: Reference) {
+  const lifetime = new AbortController();
+  function cancel() {
+    lifetime.abort();
+    waiting.get(lifetime.signal)?.(false);
+    waiting.delete(lifetime.signal);
+  }
+  const state = signal<LiveFileCheck | 'pending'>('pending');
+  let checking: Promise<LiveFileCheck> | undefined;
+  function refresh() {
+    if (checking) return checking;
+    state.value = 'pending';
+    checking = limitedCheck(hub, target, lifetime.signal).then((result) => {
+      checking = undefined;
+      state.value = result;
+      return result;
+    });
+    return checking;
+  }
+  return { state, refresh, cancel, users: 0 };
+}
+
+const checks = new WeakMap<MessageHub, Map<string, ReturnType<typeof createCheck>>>();
+function checkKey({ source, reference }: Reference) {
+  return JSON.stringify([source.kind, source.id, source.revisionId, reference]);
+}
+
+export function watchLiveFile(hub: MessageHub, target: Reference) {
+  const entries = checks.get(hub) ?? new Map<string, ReturnType<typeof createCheck>>();
+  checks.set(hub, entries);
+  const key = checkKey(target);
+  const entry = entries.get(key) ?? createCheck(hub, target);
+  entries.set(key, entry);
+  if (entry.users++ === 0) void entry.refresh();
+  return {
+    state: entry.state,
+    refresh: entry.refresh,
+    release() {
+      if (--entry.users === 0) {
+        entry.cancel();
+        entries.delete(key);
+      }
+    },
+  };
+}
+
 export const isLiveReference = (
   target: ArtifactPreviewTarget
 ): target is Reference & { file?: never } =>
   target.kind === 'reference' && !target.file && !/^https?:\/\//i.test(target.reference);
 
 async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) {
+  const watched = !target.handoff && checks.get(hub)?.get(checkKey(target));
+  function updateRow(result: LiveFileCheck) {
+    if (watched && watched.state.peek() !== 'old_daemon' && watched.state.peek() !== 'pending')
+      watched.state.value = result;
+  }
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let first: Chunk | undefined;
   let offset = 0;
@@ -53,7 +177,10 @@ async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) 
           }
     );
     signal.throwIfAborted();
-    if (!chunk.accepted) throw new Error(chunk.reason);
+    if (!chunk.accepted) {
+      updateRow({ reason: chunk.reason });
+      throw new Error(chunk.reason);
+    }
     if (target.handoff && chunk.path !== undefined) throw new Error('file_changed');
     const bytes = Uint8Array.from(atob(chunk.data), (char) => char.charCodeAt(0));
     const limit =
@@ -79,13 +206,15 @@ async function collect(hub: MessageHub, target: Reference, signal: AbortSignal) 
       throw new Error('file_changed');
     first ??= chunk;
     parts.push(bytes);
-    if (chunk.complete)
+    if (chunk.complete) {
+      updateRow(readyFile(first));
       return {
         first,
         blob: new Blob(parts, {
           type: chunk.mediaType ?? (chunk.kind === 'html' ? 'text/html' : 'text/plain'),
         }),
       };
+    }
     offset = chunk.nextOffset;
   }
 }

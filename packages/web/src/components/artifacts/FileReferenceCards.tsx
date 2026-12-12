@@ -2,14 +2,18 @@ import {
   previewLinkedReferenceCandidates,
   type PreviewReferenceCandidate,
 } from '@hyperneo/shared/types/artifact-reference';
-import { useMemo } from 'preact/hooks';
+import type { MessageHub } from '@hyperneo/shared';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   type ArtifactPreviewSource,
   openArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import { t } from '../../lib/i18n/index.ts';
-import { systemState } from '../../lib/state.ts';
+import { watchLiveFile } from '../../lib/live-file-client.ts';
+import { fileRow } from '../../lib/file-row.ts';
+import { connectionManager } from '../../lib/connection-manager.ts';
+import { connectionState, systemState } from '../../lib/state.ts';
 import { ownerPathLabel } from '../../lib/owner-path-label.ts';
 
 const fileReferences = (superpipe({})('public-file-reference-cards') as PipelineAPI)
@@ -35,6 +39,69 @@ const fileReferences = (superpipe({})('public-file-reference-cards') as Pipeline
   texts: readonly string[]
 ) => Extract<PreviewReferenceCandidate, { kind: 'local' }>[];
 
+function FileCard({
+  reference,
+  path,
+  source,
+  home,
+  hub,
+}: {
+  hub: MessageHub | null;
+  reference: string;
+  path: string;
+  source: ArtifactPreviewSource;
+  home?: string | null;
+}) {
+  const title = path.split('/').at(-1) || reference;
+  const label = ownerPathLabel(path, home);
+  const target = useMemo(
+    () => ({ kind: 'reference' as const, source, reference }),
+    [source.kind, source.id, source.revisionId, reference]
+  );
+  const [entry, setEntry] = useState<ReturnType<typeof watchLiveFile>>();
+  const current = useRef<ReturnType<typeof watchLiveFile>>();
+  useEffect(() => {
+    const watch = hub ? watchLiveFile(hub, target) : undefined;
+    current.current = watch;
+    setEntry(watch);
+    return () => {
+      watch?.release();
+      current.current = undefined;
+    };
+  }, [target, hub]);
+  const row = fileRow(hub ? (entry?.state.value ?? 'pending') : { reason: 'unavailable' });
+  const status = t(row.label);
+  async function tap() {
+    if (row.tap === 'check_again' && entry) {
+      const result = await entry.refresh();
+      if (current.current !== entry || fileRow(result).tap !== 'open') return;
+    } else if (row.tap !== 'open') return;
+    openArtifactPreview({ ...target }, title);
+  }
+  return (
+    <li class="w-full">
+      <button
+        type="button"
+        title={label === path ? reference : label}
+        aria-label={
+          row.tap === 'open'
+            ? t('artifact.openCurrentNamed', { name: title })
+            : `${title} · ${status}`
+        }
+        disabled={row.tap === 'none' || !hub}
+        onClick={tap}
+        class="w-full break-words rounded-[10px] border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-fill-soft"
+      >
+        {title}
+        {' · '}
+        <span class="text-fg-muted">{t('artifact.currentFile')}</span>
+        {' · '}
+        <span class={row.tap === 'open' ? 'text-accent' : 'text-fg-muted'}>{status}</span>
+      </button>
+    </li>
+  );
+}
+
 export function FileReferenceCards({
   text,
   details,
@@ -52,29 +119,19 @@ export function FileReferenceCards({
     [text, details]
   );
   if (!files.length) return null;
+  const hub = connectionState.value === 'connected' ? connectionManager.getHubIfConnected() : null;
   return (
     <ul aria-label={t('artifact.fileReferences')} class="mt-3 flex flex-col items-stretch gap-1.5">
-      {files.map(({ reference, path }) => {
-        const title = path.split('/').at(-1) || reference;
-        const label = ownerPathLabel(path, home);
-        return (
-          <li key={reference} class="w-full">
-            <button
-              type="button"
-              title={label === path ? reference : label}
-              aria-label={t('artifact.openCurrentNamed', { name: title })}
-              onClick={() => openArtifactPreview({ kind: 'reference', source, reference }, title)}
-              class="w-full break-words rounded-[10px] border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-fill-soft"
-            >
-              {title}
-              {' · '}
-              <span class="text-fg-muted">{t('artifact.currentFile')}</span>
-              {' · '}
-              <span class="text-accent">{t('artifact.openPreview')}</span>
-            </button>
-          </li>
-        );
-      })}
+      {files.map(({ reference, path }) => (
+        <FileCard
+          key={JSON.stringify([source.kind, source.id, source.revisionId, reference])}
+          reference={reference}
+          path={path}
+          source={source}
+          hub={hub}
+          home={home}
+        />
+      ))}
     </ul>
   );
 }

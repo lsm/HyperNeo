@@ -16,8 +16,13 @@ type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const request = vi.hoisted(() => vi.fn());
+const checkHub = vi.hoisted(() => ({
+  request: vi
+    .fn()
+    .mockResolvedValue({ accepted: true, version: 'current', byteLength: 1, kind: 'text' }),
+}));
 vi.mock('../../lib/connection-manager.ts', () => ({
-  connectionManager: { getHub: async () => ({ request }) },
+  connectionManager: { getHubIfConnected: () => checkHub, getHub: async () => ({ request }) },
 }));
 const root = `neo:${conversationId}`;
 const origin = { sessionId: root, messageId: 'original' };
@@ -254,11 +259,15 @@ describe('Neo artifact taps', () => {
       render(
         <NeoAskTodos entry={testAskEntry('ask', 'Work', { todos: [todo] })} onAnswer={() => {}} />
       );
-      expect(screen.getAllByRole('button', { name: /^Open current file:/ })).toHaveLength(2);
+      await waitFor(() =>
+        expect(screen.getAllByRole('button', { name: /^Open current file:/ })).toHaveLength(2)
+      );
       expect(screen.queryByRole('button', { name: 'Open current file: detail.md' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Open current file: next.md' })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: `Show details: ${todo.title}` }));
-      expect(screen.getAllByRole('button', { name: /^Open current file:/ })).toHaveLength(4);
+      await waitFor(() =>
+        expect(screen.getAllByRole('button', { name: /^Open current file:/ })).toHaveLength(4)
+      );
       expect(screen.getAllByRole('button', { name: 'Open current file: title.md' })).toHaveLength(
         1
       );

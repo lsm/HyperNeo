@@ -1,0 +1,175 @@
+import { connectionState } from '../../../lib/state.ts';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import type { MessageHub } from '@hyperneo/shared';
+import { afterEach, expect, it, vi } from 'vitest';
+import { connectionManager } from '../../../lib/connection-manager.ts';
+import { artifactPreviewStack, closeArtifactPreview } from '../../../lib/artifact-preview-store.ts';
+import { LiveFilePreview } from '../LiveFilePreview.tsx';
+import { FileReferenceCards } from '../FileReferenceCards.tsx';
+
+afterEach(() => {
+  cleanup();
+  closeArtifactPreview();
+  vi.restoreAllMocks();
+});
+
+it('checks the named file and opens a previously missing file on retry', async () => {
+  connectionState.value = 'connected';
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ accepted: false, reason: 'missing' })
+    .mockResolvedValueOnce({ accepted: true, kind: 'text', version: 'new', byteLength: 2 });
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const source = { kind: 'question' as const, id: 'card' };
+  render(<FileReferenceCards text="/reports/later.md" source={source} />);
+  expect(screen.getByText('Checking…')).toBeTruthy();
+  fireEvent.click(
+    await screen.findByText(
+      "This file isn't there. It hasn't been made yet, or it was moved or deleted."
+    )
+  );
+  await screen.findByText('Open preview');
+  expect(request.mock.calls.map(([, payload]) => payload)).toEqual(
+    Array(2).fill({
+      name: 'file.reference.read',
+      input: {
+        sourceMessageOrCard: source,
+        reference: '/reports/later.md',
+        offset: 0,
+        maxBytes: 0,
+      },
+    })
+  );
+  expect(artifactPreviewStack.value.at(-1)).toMatchObject({
+    source,
+    reference: '/reports/later.md',
+  });
+});
+
+it('shares checks for duplicate rows and admits a fifth file after a check finishes', async () => {
+  connectionState.value = 'connected';
+  const pending: (() => void)[] = [];
+  const request = vi.fn(
+    () =>
+      new Promise((resolve) =>
+        pending.push(() => resolve({ accepted: true, kind: 'text', version: 'v', byteLength: 1 }))
+      )
+  );
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const source = { kind: 'publication' as const, id: 'p' };
+  const text = Array.from({ length: 5 }, (_, i) => `/reports/${i}.md`).join(' ');
+  render(
+    <>
+      <FileReferenceCards text={text} source={source} />
+      <FileReferenceCards text="/reports/0.md" source={source} />
+    </>
+  );
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+  expect(screen.getAllByText('Checking…')).toHaveLength(6);
+  pending.shift()?.();
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(5));
+  pending.forEach((resolve) => resolve());
+  await waitFor(() => expect(screen.getAllByText('Open preview')).toHaveLength(6));
+});
+
+it('opens normally when the daemon rejects the zero-byte request', async () => {
+  connectionState.value = 'connected';
+  const request = vi
+    .fn()
+    .mockRejectedValue(
+      Object.assign(new Error('maxBytes must be at least 1'), { code: 'INVALID_PARAMS' })
+    );
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  render(<FileReferenceCards text="/reports/old.md" source={{ kind: 'todo', id: 't' }} />);
+  fireEvent.click(await screen.findByText('Open preview'));
+  expect(artifactPreviewStack.value.at(-1)).toMatchObject({ reference: '/reports/old.md' });
+});
+
+it('reloads the open preview when the same file row is tapped again', async () => {
+  connectionState.value = 'connected';
+  let text = 'First content';
+  const hub = {
+    request: async (_method: string, { input }: { input: { maxBytes: number } }) => ({
+      accepted: true,
+      kind: 'text',
+      version: text,
+      byteLength: text.length,
+      nextOffset: input.maxBytes ? text.length : 0,
+      complete: Boolean(input.maxBytes),
+      data: input.maxBytes ? btoa(text) : '',
+    }),
+  } as unknown as MessageHub;
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue(hub);
+  vi.spyOn(connectionManager, 'getHub').mockResolvedValue(hub);
+  function Pane() {
+    const target = artifactPreviewStack.value.at(-1);
+    return target?.kind === 'reference' ? <LiveFilePreview target={target} /> : null;
+  }
+  render(
+    <>
+      <FileReferenceCards text="/reports/a.txt" source={{ kind: 'todo', id: 't' }} />
+      <Pane />
+    </>
+  );
+  const row = await screen.findByRole('button', { name: 'Open current file: a.txt' });
+  fireEvent.click(row);
+  await screen.findByText(text);
+  text = 'Edited content';
+  fireEvent.click(row);
+  await screen.findByText(text);
+});
+
+it('drops queued files when their last row disappears', async () => {
+  connectionState.value = 'connected';
+  const gate = Promise.withResolvers<void>();
+  const paths: string[] = [];
+  const request = async (_method: string, { input }: { input: { reference: string } }) => {
+    paths.push(input.reference);
+    await gate.promise;
+    return { accepted: true, kind: 'text', byteLength: 1, version: 'v' };
+  };
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const source = { kind: 'todo' as const, id: 't' };
+  const text = Array.from({ length: 6 }, (_, i) => `/reports/${i}.md`).join(' ');
+  const view = render(<FileReferenceCards text={text} source={source} />);
+  await waitFor(() => expect(paths).toHaveLength(4));
+  view.rerender(<FileReferenceCards text="/reports/new.md" source={source} />);
+  gate.resolve();
+  await screen.findByText('Open preview');
+  expect(paths.slice(4)).toEqual(['/reports/new.md']);
+});
+
+it('checks visible files after reconnect before requests on the closed socket settle', async () => {
+  connectionState.value = 'connected';
+  const oldSocket = Promise.withResolvers<void>();
+  const request = vi
+    .fn()
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockImplementationOnce(() => oldSocket.promise)
+    .mockResolvedValue({ accepted: true, kind: 'text', version: 'new', byteLength: 1 });
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const text = Array.from({ length: 4 }, (_, i) => `/reports/${i}.md`).join(' ');
+  try {
+    render(<FileReferenceCards text={text} source={{ kind: 'todo', id: 't' }} />);
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+    connectionState.value = 'disconnected';
+    await screen.findAllByText("This file can't be opened right now.");
+    connectionState.value = 'connected';
+    await waitFor(() => expect(screen.getAllByText('Open preview')).toHaveLength(4));
+    expect(request).toHaveBeenCalledTimes(8);
+  } finally {
+    oldSocket.resolve();
+  }
+});

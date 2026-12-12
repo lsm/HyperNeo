@@ -15,11 +15,12 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
   const env={HOME:join(run,'home'),NODE_ENV:'test',HYPERNEO_DATA_DIR:join(run,'data'),PATH:`${join(run,'bin')}:${dirname(bun)}:/usr/bin:/bin`};
   const counts=()=>execFileSync(bun,[fileURLToPath(new URL('./live-file-web-a4-seed.ts',import.meta.url)),run,'counts'],{env,encoding:'utf8'}).trim();
   const before=counts();
+  await writeFile(files[0],'# Current notes\n');
   await page.goto(`${base}/neo`);
   await page.getByText('Live source-bound files:',{exact:false}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Open current file: notes.md',exact:true}).count(),1);
+  await page.getByRole('button',{name:'Open current file: notes.md',exact:true}).waitFor();
   assert((await page.getByRole('button',{name:'Open preview: Synthetic notes',exact:true}).innerText()).includes('Saved attachment'));
-  const question=page.locator(`[data-ask-question="${questionId}"]`);
+  const scenes=page.getByLabel('Work scenes'); const question=scenes.locator(`[data-ask-question="${questionId}"]`);
   const work=async()=>{
     if(width>=1120){
       const tab=page.getByRole('tab',{name:/Your work/});
@@ -27,7 +28,7 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
     }else{
       const back=page.getByRole('button',{name:'Back',exact:true});
       if(await back.isVisible()) await back.click();
-      if(!await question.isVisible()) await page.getByRole('button',{name:'Your work, 1 need your attention',exact:true}).click();
+      if(!await question.isVisible()) await page.getByRole('button',{name:/^Your work/}).click();
     }
     await question.waitFor({state:'visible'});
   };
@@ -38,7 +39,7 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
   const close=()=>width>=1120?page.getByRole('button',{name:'Close current notes.md',exact:true}).click():page.getByRole('button',{name:'Back',exact:true}).click();
   for(const [kind,id] of [['question',questionId],['todo',todoId]]){
     await work();
-    const container=page.locator(`[data-ask-${kind}="${id}"]`);
+    const container=scenes.locator(`[data-ask-${kind}="${id}"]`);
     if(kind==='todo'){
       const toggle=container.locator('button[aria-expanded]');
       const title=container.locator('[data-todo-head]').getByRole('link',{name:`Open preview: ${files[0]}`,exact:true});
@@ -60,9 +61,10 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
       }
     }
     const card=container.getByRole('button',{name:'Open current file: current notes.md',exact:true});
-    if(kind==='question') assert.equal(calls.length,0);
-    assert.equal(await container.getByRole('button',{name:/Open current file:/}).count(),1);
-    assert.equal(await page.getByRole('button',{name:/Open current file: metadata-only/}).count(),0);
+    await card.waitFor();
+    if(kind==='question') assert(calls.every(call=>call.name==='file.reference.read' && call.input.maxBytes===0));
+    assert.equal(await container.getByRole('list',{name:'Files in this message'}).getByRole('button').count(),1);
+    assert.equal(await page.getByRole('button').filter({hasText:'metadata-only.md'}).count(),0);
     if(kind==='question'){
       assert.equal(await container.getByRole('link',{name:'PR',exact:true}).getAttribute('data-preview-reference'),null);
       const inline=container.getByRole('link',{name:`Open preview: ${files[0]}`,exact:true}).first();
@@ -93,6 +95,7 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
     await writeFile(files[0],'# Card source A\n');
     await card.click();
     await page.getByRole('heading',{name:'Card source A',exact:true}).waitFor();
+    await close();
     await work();
     await writeFile(files[0],'# Card source B\n');
     await card.click();
@@ -100,9 +103,14 @@ export async function verifyCardSources(page,{run,base,width,bun}) {
     await shot(`${kind}-edited`);
     await close();
   }
-  assert(calls.length>=4);
-  assert(calls.every(call=>call.name==='file.reference.read'&&call.input.reference===join(run,'workspace/current notes.md')));
-  for(const [kind,id] of [['question',questionId],['todo',todoId]]) assert(calls.filter(call=>call.input.sourceMessageOrCard.kind===kind&&call.input.sourceMessageOrCard.id===id).length>=2);
+  assert(calls.every(call=>call.name==='file.reference.read'));
+  const reads=calls.filter(call=>call.input.maxBytes!==0);
+  assert(reads.every(call=>call.input.reference===files[0]));
+  for(const [kind,id] of [['question',questionId],['todo',todoId]]) {
+    const fromSource=call=>call.input.sourceMessageOrCard.kind===kind && call.input.sourceMessageOrCard.id===id;
+    assert(calls.some(call=>fromSource(call) && call.input.reference===files[0] && call.input.maxBytes===0));
+    assert(reads.filter(fromSource).length>=2);
+  }
   assert.equal(counts(),before);
   const observed={width,question:true,todo:true,deduplicated:true,metadataExcluded:true,editedOnReopen:true,savedLabeled:true,sourceBound:true,noRegistryWrites:true};
   await writeFile(join(run,'evidence',`card-sources-${width}.json`),JSON.stringify(observed,null,2));

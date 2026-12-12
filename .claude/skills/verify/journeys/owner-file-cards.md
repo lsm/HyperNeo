@@ -24,7 +24,9 @@ owner-file-cards-web.mjs through the playwright-interactive skill, pass an owned
 page and `{base,report,evidence,width}` to verifyOwnerFileCards, and check 1280
 and 390 widths. Require visible prose with no bare/relative card or automatic
 link, exactly one absolute report card, actual clicks showing A then B then
-missing, and only source-bound file.reference.read requests for that report.
+missing. Reload while the file is missing. Tap its reason, create the file, then
+tap the reason again and require the restored preview. Check for a zero-byte
+metadata request and only source-bound file.reference.read requests for that report.
 Inspect settled screenshots; close owned browser/contexts and stop daemon/mock
 before removing the marked owned fixture. Preserve evidence outside RUN.
 
@@ -32,3 +34,7 @@ Cards are derived on each client, not served by the daemon. This HyperNeo proof
 covers web and daemon authorization; iOS has its own FileCardReferences parser
 and requires a separate client change and phone approval. Do not claim a phone
 fix or a sourceId readback from a reported session cwd.
+
+On a fresh page in the paired context, run `verifyReconnectedFileCard(page,
+{base,report})`. It closes four successive sockets during the report's metadata
+check. The fifth check must offer the preview before the first request times out.

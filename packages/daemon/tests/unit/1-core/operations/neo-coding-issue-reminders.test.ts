@@ -168,7 +168,7 @@ describe('coding.unclaimed-issues', () => {
       db
         .prepare(
           `SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
-            WHERE queue = 'neo_notes' ORDER BY id`
+            WHERE queue = 'neo_notes' ORDER BY rowid`
         )
         .all() as { text: string }[]
     ).map(({ text }) => text);

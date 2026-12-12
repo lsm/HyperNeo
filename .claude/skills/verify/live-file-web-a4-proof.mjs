@@ -123,10 +123,10 @@ export async function verifyLiveFilePage(page, {run, base, width, bun, cards = f
     const publication = page.locator('article').filter({hasText:'Live source-bound files:'});
     assert((await publication.innerText()).includes(unsupported));
     assert.equal(await publication.getByRole('link', {name: `Open preview: ${unsupported}`, exact: true}).count(), 0);
-    assert.equal(await publication.getByRole('button', {name: `Open current file: ${unsupported.split('/').at(-1)}`, exact: true}).count(), 0);
+    assert.equal(await publication.getByRole('button').filter({hasText: unsupported.split('/').at(-1)}).count(), 0);
     assert.deepEqual(counts(), before, 'Live previews must create no registry rows');
     assert(operations.every(call => call.name === 'file.reference.read'));
-    assert(operations.every(call => call.input.sourceMessageOrCard.kind === 'publication' && call.input.sourceMessageOrCard.id === publicationId));
+    assert(operations.filter(call => call.input.maxBytes !== 0).every(call => call.input.sourceMessageOrCard.kind === 'publication' && call.input.sourceMessageOrCard.id === publicationId));
     assert(operations.some(call => call.input.offset > 0 && /^[a-f0-9]{64}$/.test(call.input.version)));
     const liveReads = operations.length;
     const card = page.getByRole('button', {name: 'Open preview: Synthetic notes', exact: true});

@@ -21,7 +21,7 @@ exact path produces one card; labels distinguish Current file and Saved attachme
 Bare/relative PR filenames remain prose and do not generate cards or automatic
 links. Current Markdown/HTML/image edits show on reopening, deletion reports missing,
 unsupported PDF stays plain text, Download rereads complete current bytes,
-and no artifact/identity rows are created. Every live call retains its actual
+and no artifact/identity rows are created. Before the first tap require only zero-byte checks. Count content reads separately for each source. Every live call retains its actual
 source and literal reference; saved IDs and fixed-head Git captures still work.
 
 For interactive QA import `verifyLiveFilePage` (with `cards:true`) and
