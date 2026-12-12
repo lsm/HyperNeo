@@ -928,6 +928,7 @@ test('merge approval operations enforce the tracked head and retire without cons
       note,
       { ...ordinary, todoId: tracked.id },
       { ...qa, text: 'Approve this merge?' },
+      { ...qa, document: 'Reply Yes to approve the merge.' },
       { ...qa, options: [localizedMerge] },
       { ...qa, details: { 'Keep note': 'Ship it' } },
       { ...qa, nonApprovalPurpose: 'Merge' },
@@ -942,11 +943,11 @@ test('merge approval operations enforce the tracked head and retire without cons
         value: { ok: false, reason: expect.stringContaining('merge_approval') },
       });
     }
+    held = null;
     expect(await call('neo.question.ask', qa)).toMatchObject({
       kind: 'completed',
       value: { ok: true, question: { state: 'open' } },
     });
-    held = null;
     expect(await call('neo.question.ask', note)).toMatchObject({
       kind: 'completed',
       value: { ok: false, reason: expect.stringContaining('merge_card_labels_unreadable') },
