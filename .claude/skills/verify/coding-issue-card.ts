@@ -196,8 +196,16 @@ try {
         })
       )
     );
-    const times = all.flat().flatMap((item) => (item.state === 'got' ? [item.at] : []));
-    return { count: times.length, first: Math.min(...times), last: Math.max(...times) };
+    const times = all.map((states) =>
+      states.flatMap((item) => (item.state === 'got' ? [item.at] : []))
+    );
+    const dueAt = times.map((at) => Math.max(Math.max(...at) + 16 * HOUR, Math.min(...at) + 24 * HOUR));
+    return {
+      count: times.flat().length,
+      last: Math.max(...times.flat()),
+      firstDue: Math.min(...dueAt),
+      lastDue: Math.max(...dueAt),
+    };
   };
 
   await sweep(start);
@@ -210,8 +218,8 @@ try {
   assert.equal(told.count, 24);
   evidence.remindersNeoGot = told.count;
 
-  const due = Math.max(told.last + 16 * HOUR, told.last + 24 * HOUR);
-  await sweep(due - MIN);
+  const due = told.lastDue;
+  await sweep(told.firstDue - MIN);
   assert.equal((await snapshot()).length, 0);
   await sweep(due);
   const [card] = await snapshot();

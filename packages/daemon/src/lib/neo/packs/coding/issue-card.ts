@@ -17,16 +17,18 @@ const OPTIONS = [
 ] as const;
 const ISSUES_EN = {
   'question.issuesUnclaimed':
-    'Nobody took {count} issues agents filed in {name}. Neo was reminded twice about each.',
-  'question.issuesUnclaimedMore': '{more} more wait for the next card.',
+    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each.',
+  'question.issuesUnclaimedMore':
+    'Nobody took {count} issues agents filed in {name}: {numbers}. Neo was reminded twice about each. {more} more wait for the next card.',
 };
 
 type Episode = { number: number; since: number };
 type Card = Pick<NeoQuestion, 'state' | 'answeredAt' | 'subject'>;
 
-const textCodes = ({ name, count, more }: Record<string, string>): NeoStatusCode[] => [
-  { code: 'question.issuesUnclaimed', params: { name, count } },
-  ...(more !== '0' ? [{ code: 'question.issuesUnclaimedMore', params: { more } }] : []),
+const textCodes = ({ name, count, numbers, more }: Record<string, string>): NeoStatusCode[] => [
+  more === '0'
+    ? { code: 'question.issuesUnclaimed', params: { name, count, numbers } }
+    : { code: 'question.issuesUnclaimedMore', params: { name, count, numbers, more } },
 ];
 
 const onCard = (card: Card): Episode[] =>
@@ -43,12 +45,11 @@ export function planCodingIssueCard(
   now: number
 ): { episodes: Record<string, number>; retire: boolean; blocked: boolean } {
   const keep = { episodes: { ...episodes }, retire: false, blocked: false };
-  if (!card || card.state === 'retired') return keep;
-  const left = onCard(card).filter(({ number }) => number in episodes);
+  if (!card) return keep;
+  const left = onCard(card).filter(({ number, since }) => episodes[number] === since);
   if (card.state === 'open') return { ...keep, retire: !left.length, blocked: !!left.length };
-  const answeredAt = card.answeredAt ?? now;
-  for (const { number } of left)
-    if (episodes[number] < answeredAt) keep.episodes[number] = answeredAt;
+  for (const { number, since } of left)
+    keep.episodes[number] = Math.max(card.answeredAt ?? now, since + 1);
   return keep;
 }
 
@@ -65,6 +66,7 @@ export function codingIssueCard(
     repo,
     name,
     issues,
+    numbers: shown.map(({ number }) => `#${number}`).join(', '),
     count: String(shown.length),
     more: String(due.length - shown.length),
   };

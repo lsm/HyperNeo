@@ -20,6 +20,7 @@ import {
 } from '../../../../src/lib/neo/packs/coding/issue-card.ts';
 import { codingSystemCards } from '../../../../src/lib/neo/packs/coding/system-cards.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
+import { neoQuestionAnsweredNote } from '../../../../src/lib/neo/question-operations.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
@@ -400,7 +401,9 @@ describe('coding.unclaimed-issues', () => {
       });
       expect(card().text).toContain('Nobody took 1 issues agents filed in acme/widgets');
       expect(neoSystemCardCodes(card(), [], [{ systemCards: codingSystemCards }])).toEqual({
-        textCodes: [{ code: 'question.issuesUnclaimed', params: { name: REPO, count: '1' } }],
+        textCodes: [
+          { code: 'question.issuesUnclaimed', params: { name: REPO, count: '1', numbers: '#7' } },
+        ],
         optionCodes: ['Take', 'Aside'].map((name) => ({
           code: `question.issuesUnclaimed${name}`,
           params: {},
@@ -438,6 +441,32 @@ describe('coding.unclaimed-issues', () => {
       expect(await sweep(30)).toBe(1);
       expect(notes().slice(told)).toEqual([expect.stringContaining('reminder 1')]);
       expect(cards()).toHaveLength(1);
+    });
+
+    it('names the issues in the note Neo gets for an answer', async () => {
+      await remindTwice([7, 8]);
+      await sweep(29);
+      const answered = new NeoAskTodoRepository(db).answerQuestion(
+        card(),
+        ['Let Neo take them'],
+        'button',
+        at(30)
+      )!;
+      expect(neoQuestionAnsweredNote(answered)).toContain('acme/widgets: #7, #8');
+      expect(card().text).not.toContain('.;');
+    });
+
+    it('starts new episodes when Neo retires the card, and opens a new card a day later', async () => {
+      await remindTwice([7]);
+      await sweep(29);
+      new NeoAskTodoRepository(db).retireQuestion(card(), 'Neo set it aside', null, at(30));
+      expect(await sweep(30)).toBe(1);
+      expect(cards().map(({ state }) => state)).toEqual(['retired']);
+      await take(30);
+      await sweep(38);
+      await take(38);
+      await sweep(54);
+      expect(cards().map(({ state }) => state)).toEqual(['retired', 'open']);
     });
 
     it('retires the card when none of its issues is left', async () => {
