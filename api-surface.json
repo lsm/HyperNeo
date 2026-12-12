@@ -7371,7 +7371,7 @@
                     "type": "integer"
                   },
                   "secret_copy": {
-                    "description": "Request approval in a secret-copy flow.",
+                    "description": "Secret-copy clear; needs a clipboard card.",
                     "type": "boolean"
                   }
                 },
@@ -7382,7 +7382,7 @@
               },
               "tool": {
                 "const": "clipboard_clear",
-                "description": "Clear the clipboard before a copy. Requires an idle desktop or one-time secret-copy approval. Returns metadata only.",
+                "description": "Clear the clipboard before a copy while idle. A secret-copy clear needs a clipboard card. Returns metadata only.",
                 "type": "string"
               }
             },
@@ -7416,7 +7416,7 @@
               },
               "tool": {
                 "const": "clipboard_save",
-                "description": "With owner approval, save clipboard bytes to a new private workspace file and clear the clipboard. Returns byte length only.",
+                "description": "From an approved clipboard card, save clipboard bytes to a new private workspace file and clear it. Returns byte length only.",
                 "type": "string"
               }
             },
@@ -23890,7 +23890,7 @@
                                     "type": "integer"
                                   },
                                   "secret_copy": {
-                                    "description": "Request approval in a secret-copy flow.",
+                                    "description": "Secret-copy clear; needs a clipboard card.",
                                     "type": "boolean"
                                   }
                                 },
@@ -23901,7 +23901,7 @@
                               },
                               "tool": {
                                 "const": "clipboard_clear",
-                                "description": "Clear the clipboard before a copy. Requires an idle desktop or one-time secret-copy approval. Returns metadata only.",
+                                "description": "Clear the clipboard before a copy while idle. A secret-copy clear needs a clipboard card. Returns metadata only.",
                                 "type": "string"
                               }
                             },
@@ -23935,7 +23935,7 @@
                               },
                               "tool": {
                                 "const": "clipboard_save",
-                                "description": "With owner approval, save clipboard bytes to a new private workspace file and clear the clipboard. Returns byte length only.",
+                                "description": "From an approved clipboard card, save clipboard bytes to a new private workspace file and clear it. Returns byte length only.",
                                 "type": "string"
                               }
                             },

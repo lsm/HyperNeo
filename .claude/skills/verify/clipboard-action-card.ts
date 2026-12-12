@@ -28,7 +28,22 @@ const worker = 'fixture-worker';
 const askId = 'fixture-ask';
 const chrome = 'com.google.Chrome';
 const secret = `verify-secret-${crypto.randomUUID()}`;
-const requests: { tool: string; arguments: Record<string, unknown>; approvedCard?: string }[] = [];
+type HostRequest = { tool: string; arguments: Record<string, unknown>; approvedCard?: string; expectedChangeCount?: number; destination?: string };
+const requests: HostRequest[] = [];
+const board: { change_count: number; type: string | null; byte_length: number | null } = { change_count: 12, type: 'text', byte_length: 31 };
+function hostReply(read: HostRequest) {
+  if (read.tool === 'clipboard_status') return { structuredContent: { ...board } };
+  if (!read.approvedCard) return { decision: 'refused', reason: 'action_needs_card', dispatched: false };
+  if (read.expectedChangeCount !== board.change_count) return { decision: 'refused', reason: 'clipboard_changed', dispatched: false };
+  if (read.tool === 'clipboard_save') writeFileSync(read.destination!, secret.slice(0, 31), { flag: 'wx' });
+  if (race) {
+    board.change_count += 2;
+    return { reason: read.tool === 'clipboard_save' ? 'clipboard_saved_clear_unverifiable' : 'unverifiable' };
+  }
+  Object.assign(board, { change_count: board.change_count + 1, type: null, byte_length: null });
+  return { structuredContent: read.tool === 'clipboard_save' ? { byte_length: 31 } : { ...board } };
+}
+let race = false;
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', (chunk) => {
@@ -38,8 +53,7 @@ const host = createServer((socket) => {
     requests.push(read);
     socket.end(JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: chrome, class: 'observe', decision: 'allowed', reason: null, dispatched: true,
-      structuredContent: { change_count: 12, type: 'text', byte_length: 31 },
-      content: [{ type: 'text', text: secret }],
+      content: [{ type: 'text', text: secret }], ...hostReply(read),
     } }) + '\n');
   });
 });
@@ -148,15 +162,64 @@ try {
     assert.equal(await browser.exited, 0, 'Browser journey');
   } finally { front.stop(true); }
 
-  const outcome = async (id: string) => (await rpc('neo.matter.read', { questionId: id })).entry.questions.find((q: { id: string }) => q.id === id).action.outcome;
-  for (const card of Object.values(cards)) await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
-  assert.deepEqual(await outcome(cards.save.id), { refused: 'clipboard_approval_unavailable' });
-  assert.deepEqual(await outcome(cards.clear.id), { refused: 'clipboard_approval_unavailable' });
-  assert.equal(requests.filter(({ tool }) => tool && tool !== 'clipboard_status').length, 0);
+  const outcome = async (id: string) => (await rpc('neo.matter.read', { questionId: id })).entry.questions.find((q: { id: string }) => q.id === id).action?.outcome;
+  const approve = (id: string) => rpc('neo.question.answer', { questionId: id, answer: ['Approve'] });
+  const effects = () => requests.filter(({ tool }) => tool && tool !== 'clipboard_status');
+  const card = async (todoId: string, action: unknown) => {
+    addTodo(todoId);
+    assert.equal((await report(todoId, action)).kind, 'accepted');
+    const relay = await ask({ kind: 'relay', todoId, text: 'Neo wording', options: ['Yes', 'No'] });
+    const question = (relay.value as { question: (typeof cards)[string] & { options: string[] } }).question;
+    observed.push(question);
+    return question;
+  };
+
+  await approve(cards.clear.id);
+  assert.deepEqual(await outcome(cards.clear.id), { done: 'Cleared the clipboard.' });
+  await approve(cards.clear.id);
+  assert.deepEqual(effects().map(({ tool, approvedCard, expectedChangeCount, destination }) => [tool, approvedCard, expectedChangeCount, destination]), [['clipboard_clear', cards.clear.id, 12, undefined]]);
+  Object.assign(board, { change_count: 20, type: 'text', byte_length: 31 });
+  await approve(cards.save.id);
+  assert.deepEqual(await outcome(cards.save.id), { refused: 'clipboard_changed' });
+  assert.equal(effects().length, 1);
   assert(!existsSync(file));
+  console.log('PASS clear: approved card cleared once, duplicate tap no effect, stale save card spent');
+
+  const fresh = await card('save-fresh', save);
+  await approve(fresh.id);
+  await approve(fresh.id);
+  assert.deepEqual(await outcome(fresh.id), { done: 'Saved 31 bytes and cleared the clipboard.' });
+  assert.deepEqual(effects().slice(1).map(({ tool, arguments: args, expectedChangeCount, destination }) => [tool, args, expectedChangeCount, destination]), [['clipboard_save', { pid: 42, filename: 'codes.txt' }, 20, file]]);
+  assert(existsSync(file) && board.type === null);
+  console.log('PASS save: workspace file only, despite a page asking for ~/Documents and upload; duplicate tap no effect');
+
+  Object.assign(board, { change_count: 30, type: 'text', byte_length: 31 });
+  const other = { ...save, call: { tool: 'clipboard_save', args: { pid: 42, filename: 'other.txt' } } };
+  const replaced = await card('save-replaced', other);
+  board.change_count = 31;
+  await approve(replaced.id);
+  assert.deepEqual(await outcome(replaced.id), { refused: 'clipboard_changed' });
+  const declined = await card('save-declined', other);
+  await rpc('neo.question.answer', { questionId: declined.id, answer: [declined.options[1]] });
+  assert.equal(await outcome(declined.id), undefined);
+  assert.equal(effects().length, 2);
+  assert(!existsSync(join(workspace, 'other.txt')) && board.change_count === 31 && board.type === 'text');
+  console.log('PASS refusals: equal-length replacement refused and contents kept, decline no effect');
+
+  Object.assign(board, { change_count: 40, type: 'text', byte_length: 31 });
+  const raced = await card('save-raced', { ...save, call: { tool: 'clipboard_save', args: { pid: 42, filename: 'raced.txt' } } });
+  race = true;
+  await approve(raced.id);
+  await approve(raced.id);
+  race = false;
+  assert.deepEqual(await outcome(raced.id), { unknown: 'clipboard_saved_clear_unverifiable' });
+  assert.equal(effects().length, 3);
+  console.log('PASS race: a write between check and clear reports unknown, never replayed');
+
   const audit = JSON.stringify(await rpc('space.audit.list', { spaceId: 'fixture-space', sessionId: worker }));
-  assert(!audit.includes(secret) && !JSON.stringify(cards).includes(secret));
-  console.log('PASS approval disabled: 2 cards spent, effects=0, file absent, secret absent from cards and audit');
+  for (const id of [cards.clear.id, fresh.id]) assert(audit.includes(id), `audit links card ${id}`);
+  assert(!audit.includes(secret) && !JSON.stringify(observed).includes(secret) && !JSON.stringify(cards).includes(secret));
+  console.log('PASS audit: dispatches linked to card IDs; secret absent from cards and audit');
 } finally {
   if (host.listening) await new Promise<void>((done) => host.close(() => done()));
   await app.cleanup();

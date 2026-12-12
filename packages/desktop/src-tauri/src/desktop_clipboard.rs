@@ -107,7 +107,7 @@ fn clear_board(board: &NSPasteboard, expected: isize) -> (bool, Option<isize>) {
         return (false, None);
     }
     let count = board.clearContents();
-    let empty = count > expected
+    let empty = count == expected + 1
         && board.types().is_some_and(|types| types.is_empty())
         && board.changeCount() == count;
     (true, empty.then_some(count))
@@ -179,10 +179,11 @@ pub(super) fn save(
                 let _ = std::process::Command::new(program).args(rest).status();
             }
         }
-        clear_board(&board, count)
-            .1
-            .map(|_| data.len())
-            .ok_or("clipboard_saved_not_cleared")
+        match clear_board(&board, count) {
+            (_, Some(_)) => Ok(data.len()),
+            (true, None) => Err("clipboard_saved_clear_unverifiable"),
+            (false, None) => Err("clipboard_saved_not_cleared"),
+        }
     })
 }
 

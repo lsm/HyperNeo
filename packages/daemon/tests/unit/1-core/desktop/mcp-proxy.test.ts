@@ -42,7 +42,7 @@ test('tool list under the token budget', async () => {
   expect(Buffer.byteLength(serialized)).toBe(7919);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    '83663c60a857ab883a3f50eec7d592c8d383ba705d4fa364b63151700c301c62'
+    '22711bc746e7fc9598fa96040dfbd0d12322172d4e7a9a62ebe84ecc8cdc162b'
   );
 });
 

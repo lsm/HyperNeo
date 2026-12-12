@@ -1936,20 +1936,23 @@ if CommandLine.arguments.count == 2 {
         pid = finder()
         self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
 
-        def run(tool, **arguments):
-            return self.dispatch(tool, {'pid': pid, **arguments}, workDir=str(self.work))['result']
+        def run(tool, card=None, **arguments):
+            return self.dispatch(tool, {'pid': pid, **arguments}, workDir=str(self.work),
+                                 **(card or {}))['result']
 
         def status():
             return run('clipboard_status')['structuredContent']
 
+        def card(name):
+            return {'approvedCard': 'card-save', 'expectedChangeCount': status()['change_count'],
+                    'destination': os.path.join(os.path.realpath(self.work), name)}
+
         before = status()
         output = self.work / 'capture.bin'
-        self.call('fixture-dialog', tool='mock-deny')
         denied = run('clipboard_save', filename=output.name, fixture_away=True)
-        self.assertEqual((denied['reason'], denied['dispatched']), ('owner_declined', False))
+        self.assertEqual((denied['reason'], denied['dispatched']), ('action_needs_card', False))
         self.assertFalse(output.exists())
         self.assertEqual(status(), before)
-        self.call('fixture-dialog', tool='mock-allow')
         self.assertEqual(run('clipboard_save', filename='../outside')['reason'], 'invalid_filename')
         existing = self.work / 'exists.bin'
         existing.write_bytes(b'keep')
@@ -1962,7 +1965,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(existing.read_bytes(), b'keep')
         self.assertFalse(symlink.exists())
         self.assertTrue(symlink.is_symlink())
-        saved = run('clipboard_save', filename=output.name)
+        saved = run('clipboard_save', card(output.name), filename=output.name)
         self.assertEqual((saved['decision'], saved['reason'], saved['dispatched']), ('allowed', None, True))
         self.assertEqual(saved['structuredContent'], {'byte_length': 10})
         self.assertNotIn('content', saved)
@@ -1972,10 +1975,10 @@ if CommandLine.arguments.count == 2 {
         self.assertGreater(after['change_count'], before['change_count'])
         self.assertIsNone(after['byte_length'])
         self.assertIsNone(after['type'])
-        self.assertEqual(run('clipboard_save', filename='empty.bin')['reason'], 'unverifiable')
+        self.assertEqual(run('clipboard_save', card('empty.bin'), filename='empty.bin')['reason'], 'unverifiable')
         self.assertFalse((self.work / 'empty.bin').exists())
         self.assertEqual(status(), after)
-        print('clipboard_save=10_bytes mode=0600 clipboard=empty declined=preserved existing=preserved symlink=refused traversal=refused empty=unverifiable')
+        print('clipboard_save=10_bytes mode=0600 clipboard=empty direct=needs_card existing=preserved symlink=refused traversal=refused empty=unverifiable')
 
     def test_reports_and_saves_text_after_a_larger_first_format(self):
         writer = self.root / 'seed-mixed'
@@ -2009,8 +2012,9 @@ if CommandLine.arguments.count == 2 {
         status = run('clipboard_status')['structuredContent']
         self.assertEqual((status['type'], status['byte_length']), ('text', 31), status)
         output = self.work / 'mixed.txt'
-        self.call('fixture-dialog', tool='mock-allow')
-        saved = run('clipboard_save', filename=output.name)
+        saved = self.dispatch('clipboard_save', {'pid': pid, 'filename': output.name}, workDir=str(self.work),
+                              approvedCard='card-mixed', expectedChangeCount=status['change_count'],
+                              destination=os.path.join(os.path.realpath(self.work), output.name))['result']
         self.assertEqual(saved['structuredContent'], {'byte_length': 31}, saved)
         self.assertEqual(output.read_bytes(), b'tracking 1Z999AA10123456784 ok!')
         print('mixed_formats observe=text:31 status=text:31 save=31_bytes')
@@ -2089,7 +2093,9 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(status()['type'], 'text')
 
         refused(run('clipboard_clear', {}), 'clipboard_person_present')
-        refused(run('clipboard_clear', {'secret_copy': True}), 'owner_declined')
+        refused(run('clipboard_clear', {'secret_copy': True}), 'action_needs_card')
+        refused(run('clipboard_save', {'filename': 'direct.txt'}), 'action_needs_card')
+        self.assertFalse((work / 'direct.txt').exists())
         self.assertEqual(status()['type'], 'text')
         idle = run('clipboard_clear', {'fixture_away': True})
         self.assertEqual((idle['reason'], idle['dispatched']), (None, True), idle)
@@ -2137,9 +2143,9 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((refused['decision'], refused['reason'], refused['dispatched']),
                          ('refused', 'clipboard_person_present', False), refused)
         self.assertEqual(status(), after)
-        def clear(**arguments):
+        def clear(card=None, **arguments):
             result = self.dispatch('clipboard_clear', {'pid': pid, **arguments},
-                                   workDir=str(self.work))['result']
+                                   workDir=str(self.work), **(card or {}))['result']
             self.assertEqual((result['decision'], result['reason'], result['dispatched']),
                              ('allowed', None, True), result)
             self.assertIsNone(result['structuredContent']['type'])
@@ -2147,12 +2153,11 @@ if CommandLine.arguments.count == 2 {
             return result['structuredContent']
 
         secret_args = {'pid': pid, 'secret_copy': True, 'fixture_away': False}
-        self.call('fixture-dialog', tool='mock-deny')
         declined = self.dispatch('clipboard_clear', secret_args, workDir=str(self.work))['result']
-        self.assertEqual(declined['reason'], 'owner_declined', declined)
+        self.assertEqual(declined['reason'], 'action_needs_card', declined)
         self.assertEqual(status(), after)
-        self.call('fixture-dialog', tool='mock-allow')
-        approved = clear(secret_copy=True, fixture_away=False)
+        approved = clear({'approvedCard': 'card-clear', 'expectedChangeCount': after['change_count']},
+                         secret_copy=True, fixture_away=False)
         self.assertGreater(approved['change_count'], after['change_count'])
         self.call('fixture-dialog', tool='mock-deny')
         subprocess.run([str(writer), self.pasteboard], check=True)

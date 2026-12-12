@@ -1189,15 +1189,7 @@ impl Drivers {
                         } else if destination.is_some()
                             || (arguments["secret_copy"] == true && !delivery::person_away(arguments))
                         {
-                            let approved_path = destination.clone();
-                            Some(owner_answer(deadline, async {
-                                match tokio::task::spawn_blocking(move || grants::approve_clipboard_save_or_clear(approved_path.as_deref())).await {
-                                    Ok(true) => "allowed",
-                                    Ok(false) => "owner_declined",
-                                    Err(_) => "guards_unavailable",
-                                }
-                            })
-                            .await)
+                            Some("action_needs_card")
                         } else {
                             None
                         };
@@ -1237,7 +1229,7 @@ impl Drivers {
                                     reply["structuredContent"] = json!({"byte_length": byte_length});
                                     reply
                                 }
-                                Err("clipboard_saved_not_cleared") => finish(bundle, class, "allowed", json!("clipboard_saved_not_cleared"), true),
+                                Err(reason @ ("clipboard_saved_not_cleared" | "clipboard_saved_clear_unverifiable")) => finish(bundle, class, "allowed", json!(reason), true),
                                 Err(reason) => finish(bundle, class, "refused", json!(reason), false),
                             }));
                         }
