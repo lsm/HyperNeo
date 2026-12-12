@@ -15,7 +15,10 @@ provides the discard action, and the human answer operation refuses a legacy
 card without a bound head. Neo's normal retirement and attempted discard both
 refuse. A paired browser shows the localized Remove action on the legacy card. A second protected
 card has no Remove control, and the discard operation refuses it. Ordinary
-choices with headless or linked PR retirement conditions still accept answers.
+choices with headless or linked PR retirement conditions still accept answers
+when the PR has no hold. With human-merge on a later label page, the operation
+refuses ordinary choices without nonApprovalPurpose and rejects merge wording
+in a QA question or option. A phone QA answer records no merge consent.
 A historical protected card linked to a todo also does not expose removal. The browser
 cancels removal in English, then confirms it in Simplified Chinese. The open card disappears. The public question reader shows the human
 discard reason and no answer. Exactly one reissue notice is queued. The

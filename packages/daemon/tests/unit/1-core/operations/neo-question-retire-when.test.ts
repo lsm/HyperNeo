@@ -929,6 +929,13 @@ test('merge approval operations enforce the tracked head and retire without cons
       { ...ordinary, todoId: tracked.id },
       { ...qa, text: 'Approve this merge?' },
       { ...qa, options: [localizedMerge] },
+      { ...qa, details: { 'Keep note': 'Ship it' } },
+      { ...qa, nonApprovalPurpose: 'Merge' },
+      {
+        ...ordinary,
+        text: `Merge ${url}?`,
+        retireWhen: { pack: 'core', kind: 'evidence', params: { path: '/synthetic/observed' } },
+      },
     ]) {
       expect(await call('neo.question.ask', draft)).toMatchObject({
         kind: 'completed',

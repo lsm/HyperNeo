@@ -31,7 +31,13 @@ For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"ht
 
 For a PR merge approval, use neo.question.ask with a button-only choice,
 intent {pack:"coding",kind:"merge_approval"}, and retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
-For an ordinary retirement check, omit head and use the card's own decision options.
+For human-merge sign-off, use the daemon's Merge card for the current head.
+Neither an ordinary answer nor a separate merge_approval clears that gate.
+For an ordinary PR choice, omit head and declare nonApprovalPurpose, required
+while human-merge is present. For example, use nonApprovalPurpose:"Phone QA",
+text:"Did the phone check pass?" and options:["Passed","Found a problem"].
+Keep approval and merge language out of the purpose, question and options.
+Never treat a QA answer as permission to merge.
 Leave out input, askId and todoId on merge approvals. Exact-head tracking receipts
 select the owning matter. For a PR without a tracking todo, the daemon verifies
 the live head and opens a standalone Inbox card owned by your Neo session.
