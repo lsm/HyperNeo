@@ -74,6 +74,9 @@ export async function verifyLiveFilePage(page, {run, base, width, bun, cards = f
     });
     assert(offset.every(delta => Math.abs(delta) <= 2), `missing-file message is off center by ${offset}`);
     await shot('missing');
+    await writeFile(markdown, '# Restored file\n');
+    await page.getByRole('button', {name: 'Check again', exact: true}).click();
+    await page.getByRole('heading', {name: 'Restored file', exact: true}).waitFor();
     await close(markdown);
 
     await tap(html);
