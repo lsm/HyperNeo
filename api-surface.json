@@ -7967,6 +7967,7 @@
                   }
                 },
                 "required": [
+                  "pid",
                   "window_id",
                   "x1",
                   "x2",
@@ -24483,6 +24484,7 @@
                               }
                             },
                             "required": [
+                              "pid",
                               "window_id",
                               "x1",
                               "x2",
