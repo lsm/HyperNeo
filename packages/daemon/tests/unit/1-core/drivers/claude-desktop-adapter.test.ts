@@ -129,8 +129,6 @@ describe('claude-desktop adapter against the app session records', () => {
   let spawned: Array<{ args: string[]; cwd?: string }>;
   let liveReads = 0;
   let clock = 0;
-  let appArchives: string[] = [];
-  let appArchiveRefusal: { ok: false; reason: 'not_delivered'; detail: string } | null = null;
   let appUnarchives: string[] = [];
   async function unarchiveLikeTheApp(target: { sessionId: string }) {
     appUnarchives.push(target.sessionId);
@@ -144,24 +142,6 @@ describe('claude-desktop adapter against the app session records', () => {
         );
     return { ok: true as const, value: { unarchived: true } };
   }
-  async function archiveLikeTheApp(target: { sessionId: string }) {
-    appArchives.push(target.sessionId);
-    if (appArchiveRefusal) return appArchiveRefusal;
-    const cache: ClaudeRecordCache = new Map();
-    await readClaudeDesktopRecords(dir, cache);
-    for (const [path, entry] of cache)
-      if (entry.records.some((record) => record.sessionId === target.sessionId))
-        writeFileSync(
-          path,
-          JSON.stringify({
-            ...JSON.parse(readFileSync(path, 'utf8')),
-            isArchived: true,
-            archiveSetAtMs: 1,
-          })
-        );
-    return { ok: true as const, value: { archived: true } };
-  }
-
   function adapter(
     live: ClaudeLiveSession[] | Error | (() => ClaudeLiveSession[]) = [
       {
@@ -183,11 +163,8 @@ describe('claude-desktop adapter against the app session records', () => {
   ) {
     spawned = [];
     clock = 0;
-    appArchives = [];
-    appArchiveRefusal = null;
     appUnarchives = [];
     return createClaudeDesktopAdapter({
-      archiveInApp: archiveLikeTheApp,
       unarchiveInApp: unarchiveLikeTheApp,
       sendInbox,
       readInput,
@@ -647,52 +624,19 @@ describe('claude-desktop adapter against the app session records', () => {
     });
   });
 
-  test('archives only the selected session and preserves its full app record', async () => {
-    const path = join(dir, 'acct-a/scope-1/local_a1.json');
-    const root = join(dir, 'prepared');
-    mkdirSync(join(root, '.git'), { recursive: true });
-    const env = await prepareWorkerSandbox(root);
-    const before = {
-      ...JSON.parse(readFileSync(path, 'utf8')),
-      cwd: root,
-      appMetadata: { keep: true },
-    };
-    writeFileSync(path, JSON.stringify(before));
-    const driver = adapter([]);
-    const ref = { adapter: driver.id, id: 'local_a1' };
-    expect(await driver.archive!(ref, () => null)).toEqual({ ok: true, value: { archived: true } });
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({
-      ...before,
-      isArchived: true,
-      archiveSetAtMs: 1,
-    });
-    expect(existsSync(env.TMPDIR)).toBe(true);
-    expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
-    expect(existsSync(root)).toBe(true);
-    expect(await driver.archive!(ref, () => null)).toEqual({
-      ok: true,
-      value: { archived: false },
-    });
-    expect(
-      (await driver.find({ includeClosed: false, limit: 20 }))
-        .flatMap((group) => group.work)
-        .map((work) => work.ref.id)
-    ).not.toContain(ref.id);
-  });
-
   test.each([
-    { name: 'turned on and running', enabled: true, running: true, archives: false },
-    { name: 'turned on but stopped', enabled: true, running: false, archives: true },
-    { name: 'started by Desktop itself', enabled: undefined, running: true, archives: true },
-    { name: 'turned off', enabled: false, running: true, archives: true },
+    { name: 'turned on and running', enabled: true, running: true, reason: 'remote_control_on' },
+    { name: 'turned on but stopped', enabled: true, running: false, reason: 'unsupported' },
+    { name: 'started by Desktop itself', enabled: undefined, running: true, reason: 'unsupported' },
+    { name: 'turned off', enabled: false, running: true, reason: 'unsupported' },
     {
       name: 'on and running, by the human',
       enabled: true,
       running: true,
-      archives: true,
+      reason: 'unsupported',
       human: true,
     },
-  ])('archives a session whose Remote Control is $name: $archives', async (given) => {
+  ])('reports the archive outcome when Remote Control is $name', async (given) => {
     const ref = { adapter: 'claude-desktop', id: 'local_a1' };
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
     writeFileSync(
@@ -708,16 +652,7 @@ describe('claude-desktop adapter against the app session records', () => {
     );
     expect(
       await driver.archive!(ref, () => null, undefined, undefined, undefined, given.human)
-    ).toMatchObject(
-      given.archives
-        ? { ok: true, value: { archived: true } }
-        : {
-            ok: false,
-            reason: 'remote_control_on',
-            detail: expect.stringContaining('Remote Control is on'),
-          }
-    );
-    expect(appArchives).toEqual(given.archives ? ['local_a1'] : []);
+    ).toMatchObject({ ok: false, reason: given.reason });
   });
 
   test('unarchives through the app and leaves an open session alone', async () => {
@@ -726,7 +661,11 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(driver.capabilities).toContain('unarchive');
     expect(await driver.unarchive!(ref)).toEqual({ ok: true, value: { unarchived: false } });
     expect(appUnarchives).toEqual([]);
-    await driver.archive!(ref, () => null);
+    const path = join(dir, 'acct-a/scope-1/local_a1.json');
+    writeFileSync(
+      path,
+      JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), isArchived: true })
+    );
     expect(await driver.unarchive!(ref)).toEqual({ ok: true, value: { unarchived: true } });
     expect(appUnarchives).toEqual(['local_a1']);
     expect(
@@ -737,7 +676,7 @@ describe('claude-desktop adapter against the app session records', () => {
   });
 
   test.each(['clean', 'dirty', 'unpushed'])(
-    'archives Claude and keeps the legacy native worktree: %s',
+    'keeps the legacy native worktree: %s',
     async (state) => {
       const { repo, git } = createPushedWorkerRepo(dir);
       const folder = join(repo, '.claude', 'worktrees', 'worker');
@@ -747,7 +686,12 @@ describe('claude-desktop adapter against the app session records', () => {
       const path = join(dir, 'acct-a/scope-1/local_a1.json');
       writeFileSync(
         path,
-        JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), cwd: folder, originCwd: repo })
+        JSON.stringify({
+          ...JSON.parse(readFileSync(path, 'utf8')),
+          isArchived: true,
+          cwd: folder,
+          originCwd: repo,
+        })
       );
       const result = await adapter([]).archive!(
         { adapter: 'claude-desktop', id: 'local_a1' },
@@ -755,7 +699,7 @@ describe('claude-desktop adapter against the app session records', () => {
       );
       expect(result).toMatchObject({
         ok: true,
-        value: { archived: true, worktree: { directory: folder, removed: false } },
+        value: { archived: false, worktree: { directory: folder, removed: false } },
       });
       expect(existsSync(folder)).toBe(true);
       expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(true);
@@ -773,7 +717,7 @@ describe('claude-desktop adapter against the app session records', () => {
     'unpushed',
     'remote down',
     'locked',
-  ])('archive checks a recorded Claude Desktop worktree: %s', async (state) => {
+  ])('already archived session checks a recorded Claude Desktop worktree: %s', async (state) => {
     const { repo, git } = createPushedWorkerRepo(workerDataDir);
     const folder = join(realpathSync(workerDataDir), 'claude-worktrees', 'repo', 'local_a1');
     git('worktree', 'add', '--detach', folder, 'HEAD');
@@ -797,7 +741,12 @@ describe('claude-desktop adapter against the app session records', () => {
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
     writeFileSync(
       path,
-      JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), cwd: folder, originCwd: repo })
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path, 'utf8')),
+        isArchived: true,
+        cwd: folder,
+        originCwd: repo,
+      })
     );
     const result = await adapter([]).archive!(
       { adapter: 'claude-desktop', id: 'local_a1' },
@@ -806,7 +755,7 @@ describe('claude-desktop adapter against the app session records', () => {
     );
     expect(result).toMatchObject({
       ok: true,
-      value: { archived: true, worktree: { directory: folder, removed: state === 'clean' } },
+      value: { archived: false, worktree: { directory: folder, removed: state === 'clean' } },
     });
     expect(existsSync(folder)).toBe(state !== 'clean');
   });
@@ -820,7 +769,12 @@ describe('claude-desktop adapter against the app session records', () => {
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
     writeFileSync(
       path,
-      JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), cwd: folder, originCwd: repo })
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path, 'utf8')),
+        isArchived: true,
+        cwd: folder,
+        originCwd: repo,
+      })
     );
     const result = await adapter([]).archive!(
       { adapter: 'claude-desktop', id: 'local_a1' },
@@ -828,28 +782,8 @@ describe('claude-desktop adapter against the app session records', () => {
     );
     expect(result).toMatchObject({
       ok: true,
-      value: { archived: true, worktree: { directory: folder, removed: false } },
+      value: { archived: false, worktree: { directory: folder, removed: false } },
     });
-    expect(existsSync(folder)).toBe(true);
-  });
-
-  test('asks the app to archive and leaves the record and worktree alone when it does not', async () => {
-    const { repo, git } = createPushedWorkerRepo(dir);
-    const folder = join(repo, '.claude', 'worktrees', 'worker');
-    git('worktree', 'add', '--detach', folder, 'HEAD');
-    const path = join(dir, 'acct-a/scope-1/local_a1.json');
-    writeFileSync(
-      path,
-      JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), cwd: folder, originCwd: repo })
-    );
-    const before = readFileSync(path, 'utf8');
-    const driver = adapter([]);
-    appArchiveRefusal = { ok: false, reason: 'not_delivered', detail: 'helper did not archive' };
-    expect(
-      await driver.archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
-    ).toEqual(appArchiveRefusal);
-    expect(appArchives).toEqual(['local_a1']);
-    expect(readFileSync(path, 'utf8')).toBe(before);
     expect(existsSync(folder)).toBe(true);
   });
 
@@ -863,7 +797,6 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(
       await driver.archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
     ).toMatchObject({ ok: true, value: { archived: false } });
-    expect(appArchives).toEqual([]);
   });
 
   test('refuses to archive without the app helper instead of editing the record', async () => {

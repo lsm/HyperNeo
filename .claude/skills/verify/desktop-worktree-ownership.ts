@@ -116,7 +116,6 @@ const claude = createClaudeDesktopAdapter({
   projectsDir,
   sessionsDir,
   liveSessions: async () => [],
-  archiveInApp: async () => ({ ok: true, value: { archived: true } }),
   spawn: (args, options) => {
     if (args.includes('--worktree')) {
       assert.equal(options?.cwd, source);
@@ -232,6 +231,11 @@ try {
     assert(existsSync(directory));
     const noClaim = app.db.getDatabase().prepare('UPDATE work_started_sessions SET checkout = ? WHERE adapter = ? AND id = ?');
     if (adapter === claude) {
+      const open = await archive.execute({ ref: started.ref }, caller) as { ok: boolean; reason?: string };
+      assert(!open.ok && open.reason === 'unsupported', JSON.stringify(open));
+      assert(existsSync(directory));
+      const recordPath = join(scope, 'local_proof-worker.json');
+      writeFileSync(recordPath, JSON.stringify({ ...JSON.parse(readFileSync(recordPath, 'utf8')), isArchived: true }));
       noClaim.run(null, started.ref.adapter, started.ref.id);
       const result = await archive.execute({ ref: started.ref }, caller) as { ok: boolean; value?: unknown };
       assert(result.ok, JSON.stringify(result));

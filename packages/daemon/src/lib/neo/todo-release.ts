@@ -64,7 +64,8 @@ type Kept = {
     | 'not_started_by_us'
     | 'kept_for_reuse'
     | 'human_input'
-    | 'reopened';
+    | 'reopened'
+    | 'manual_archive';
 };
 type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
 type Pending = {
@@ -363,6 +364,8 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
       const outcome = await invoke(daemon, 'neo.session.archive', { ref });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
+      if (reason === 'unsupported' && ref.adapter === 'claude-desktop')
+        return { reason: { kept: 'manual_archive' as const } };
       if (reason === 'human_input') {
         const kept: Kept = { kept: reason };
         return { reason: kept };

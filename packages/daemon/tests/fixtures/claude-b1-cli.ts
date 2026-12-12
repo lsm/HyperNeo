@@ -162,7 +162,7 @@ if (process.argv.includes('--bg')) {
     ? JSON.parse(readFileSync(blockedPath, 'utf8'))
     : [];
   const staysDead =
-    existsSync(recordPath(s)) ||
+    (existsSync(recordPath(s)) && fault() !== 'start-on-reopen') ||
     blocked.includes(s.id) ||
     (fault() === 'dead-helpers' && s.title === 'desktop-wake') ||
     (fault() === 'compacted-replacement-stopped' && s.title.startsWith('desktop-helper-'));
@@ -265,7 +265,8 @@ if (process.argv.includes('--bg')) {
   }
   if (unified) {
     const compacted = readFileSync(transcript(helper), 'utf8').split('"isCompactSummary":true');
-    if (compacted.length > 1 && text.endsWith('On this preparation turn reply only: ready.')) {
+    const briefOpening = "You are HyperNeo's helper for Claude Code sessions in Claude Desktop.";
+    if (compacted.length > 1 && text.startsWith(briefOpening)) {
       const split = fault() === 'compacted-split-reply';
       if (split)
         append(helper, {
@@ -278,17 +279,14 @@ if (process.argv.includes('--bg')) {
       append(helper, {
         type: 'assistant',
         message: {
-          content: [{ type: 'text', text: split ? 'ready.' : 'ready' }],
+          content: [{ type: 'text', text: 'Understood.' }],
           stop_reason: 'end_turn',
         },
       });
       log({ kind: 'rebriefed', helper: helper.id });
       process.exit(0);
     }
-    if (
-      compacted.length > 1 &&
-      !compacted.at(-1)!.includes('On this preparation turn reply only: ready.')
-    ) {
+    if (compacted.length > 1 && !compacted.at(-1)!.includes(briefOpening)) {
       log({ kind: 'compacted-refused', helper: helper.id });
       process.exit(0);
     }

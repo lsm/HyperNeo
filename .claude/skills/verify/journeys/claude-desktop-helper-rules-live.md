@@ -11,8 +11,8 @@ The production driver creates a helper in the fresh directory and writes its
 allow rules there. The helper then works on the disposable target session.
 Newer Desktop versions open a session without starting it; the output says which
 kind you got. The `message` step must start such a session, deliver once and get
-one reply. Expect `message`, `archive`, `reopen`, `remote control on` and `read` in the output, each
-helper tool called at least once, and the final `pass` line.
+one reply. Expect `message`, `remote control on` and `read` in the output, each
+corresponding helper tool called at least once, and the final `pass` line.
 Any permission prompt or auto mode refusal fails the run. `calls.json` holds
 the native calls and their errors.
 

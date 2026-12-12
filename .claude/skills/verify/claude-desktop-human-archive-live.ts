@@ -13,7 +13,6 @@ import { claudeInboxName } from '../../../packages/daemon/src/lib/drivers/claude
 import { createClaudeInboxDriver } from '../../../packages/daemon/src/lib/drivers/claude-inbox-driver.ts';
 import {
   runClaudeDesktopWake,
-  runClaudeHelperArchive,
   runClaudeRemoteControlEnsure,
 } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import { createClaudeSessionStarter } from '../../../packages/daemon/src/lib/drivers/claude-session-starter.ts';
@@ -112,7 +111,6 @@ const targetId = crypto.randomUUID();
 const targetDir = join(run, 'target');
 mkdirSync(targetDir);
 const target = { sessionId: `local_${targetId}`, title: testTitle(targetId) };
-deps.archiveInApp = (archived, checkInput) => runClaudeHelperArchive(archived, deps, checkInput);
 const driver = createClaudeDesktopAdapter(deps);
 const ref = { adapter: 'claude-desktop', id: target.sessionId };
 try {
@@ -170,8 +168,8 @@ try {
   const human = await step('archive as the human', () =>
     driver.archive!(ref, () => null, undefined, undefined, undefined, true)
   );
-  assert.deepEqual(human, { ok: true, value: { archived: true } });
-  console.log('pass: Neo is refused, the human archives');
+  assert.equal((human as { reason?: string }).reason, 'unsupported');
+  console.log('pass: Neo is refused, the human is directed to Desktop');
 } finally {
   console.log('test sessions to delete', JSON.stringify([...own]));
 }

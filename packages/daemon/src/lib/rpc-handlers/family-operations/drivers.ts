@@ -128,7 +128,6 @@ import {
   workSessionWrites,
 } from '../../../storage/repositories/work-session-repository.ts';
 import {
-  runClaudeHelperArchive,
   runClaudeHelperUnarchive,
   withCheckedClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
@@ -594,7 +593,6 @@ function claudeDesktopAdapters(
   deps.startSession = createClaudeSessionStarter(deps);
   const adapter = createClaudeDesktopAdapter({
     ...deps,
-    archiveInApp: (target, checkInput) => runClaudeHelperArchive(target, deps, checkInput),
     unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
   });
   return [

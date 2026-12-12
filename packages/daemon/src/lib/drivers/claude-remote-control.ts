@@ -1,6 +1,5 @@
 import { withWorkerProvenance } from './worker-provenance.ts';
 import {
-  CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
@@ -8,7 +7,6 @@ import {
   CLAUDE_RC_TOGGLE_REQUEST,
   fillPrompt,
 } from '@hyperneo/prompts';
-import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
@@ -35,7 +33,6 @@ import {
   withRemoteControl,
 } from './claude-desktop-adapter.ts';
 import type {
-  ArchiveInputCheck,
   Rejected,
   Result,
   WorkAdapter,
@@ -53,11 +50,7 @@ import {
   type ClaudeRemoteControlRead,
   type ClaudeRemoteControlSwitch,
 } from './claude-remote-control-probe.ts';
-import {
-  claudePendingTool,
-  ensureClaudeHelperRules,
-  HELPER_TOOLS,
-} from './claude-helper-permissions.ts';
+import { claudePendingTool, ensureClaudeHelperRules } from './claude-helper-permissions.ts';
 import { requireClaudePeerOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
 import { readTailLines } from './transcript-tail.ts';
 import { reject } from './work-operations.ts';
@@ -65,14 +58,10 @@ import { reject } from './work-operations.ts';
 const HELPER_NAME = 'Claude Desktop helper';
 const LEGACY_HELPER_TITLES = ['neo-helper', 'desktop-wake'];
 const DESKTOP_HELPER_PREFIX = 'desktop-helper-';
-const DESKTOP_HELPER_VERSION = createHash('sha256')
-  .update([CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF, ...HELPER_TOOLS].join('\n'))
-  .digest('hex')
-  .slice(0, 12);
-const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION}-`;
+const DESKTOP_HELPER_VERSION_V0_68 = '4393dd346a63';
+const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION_V0_68}-`;
 const log = new Logger('claude-remote-control');
 const HELPER_TAIL_BYTES = 256 * 1024;
-const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
 const HELPER_OPEN_RETRY_MS = 10 * 60_000;
 const SLOT_RECENT_MS = 10 * 60_000;
 const SLOT_POLLS = 15;
@@ -154,17 +143,19 @@ function readyHelper(
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps
 ): { value: ReadyHelper } | { reason: HelperRejection } {
-  if (pinnedHelper(record))
-    if (!isDesktopLive(record.cliSessionId, liveSessions))
-      return {
-        reason: reject('not_delivered', `${record.title} has Remote Control on.`),
-      };
   const live = liveSessions.find((candidate) => candidate.sessionId === record.cliSessionId);
   if (live?.owner !== 'desktop')
     return {
       reason: reject('unsupported', `${record.title} has no confirmed native Desktop owner.`),
     };
   if (live.status !== 'waiting') {
+    if (pinnedHelper(record) && live.status !== 'idle')
+      return {
+        reason: reject(
+          'not_delivered',
+          `${record.title} is ${live.status} in Claude Desktop. Try again when the helper is idle.`
+        ),
+      };
     if (live.status === 'idle' && waitingHelpers.get(deps) === live.sessionId)
       waitingHelpers.delete(deps);
     return { value: { record, liveSessions } };
@@ -209,13 +200,7 @@ export function findRcToggle(
 ): RcToggle | null {
   const live = new Set(liveSessions.map((session) => session.sessionId));
   const candidates = records
-    .filter(
-      (record) =>
-        isCurrentHelper(record) &&
-        !record.isArchived &&
-        record.cliSessionId &&
-        !pinnedHelper(record)
-    )
+    .filter((record) => isCurrentHelper(record) && !record.isArchived && record.cliSessionId)
     .map((record) => ({
       record: record as RcToggle['record'],
       live: live.has(record.cliSessionId as string),
@@ -287,9 +272,7 @@ type ReadyHelper = {
 type OpenHelper = { value: ReadyHelper } | { reason: HelperRejection };
 const openingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Promise<OpenHelper>>();
 const createdHelpers = new WeakMap<ClaudeDesktopAdapterDeps, RcToggle['record']>();
-const archiveRequests = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const failedOpens = new WeakMap<ClaudeDesktopAdapterDeps, number>();
-const failedDesktopHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Set<string>>();
 
 const COMPACT_MARK = '"isCompactSummary":true';
 const compactScan = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number | true>>();
@@ -333,15 +316,13 @@ async function selectDesktopHelper(
   deps: ClaudeDesktopAdapterDeps,
   target?: RemoteControlTarget
 ) {
-  const failed = failedDesktopHelpers.get(deps);
-  const eligible = records.filter((record) => !failed?.has(record.sessionId));
-  const helpers = eligible.filter(
+  const helpers = records.filter(
     (record): record is RcToggle['record'] =>
       isCurrentHelper(record) && !record.isArchived && !!record.cliSessionId
   );
   const stale = await Promise.all(helpers.map((record) => compacted(record, deps)));
   const retired = helpers.filter((_, index) => stale[index]);
-  const usable = eligible.filter((record) => !retired.includes(record as RcToggle['record']));
+  const usable = records.filter((record) => !retired.includes(record as RcToggle['record']));
   const hasSlot = hasHelperSlot(usable, live, deps.processCap, target);
   const desktop = live.filter((session) => session.owner === 'desktop');
   const fallback = !findRcToggle(usable, desktop)?.live
@@ -350,8 +331,7 @@ async function selectDesktopHelper(
         desktop
       )?.record
     : undefined;
-  const reuse = !hasSlot || helperOpenCoolingDown(deps) ? fallback : undefined;
-  return { usable, retired, hasSlot, fallback, reuse };
+  return { usable, hasSlot, reuse: fallback };
 }
 
 async function recordsForDesktopSlot(
@@ -417,29 +397,6 @@ async function briefHelper(
   }
 }
 
-async function archiveRetired(
-  opened: OpenHelper,
-  retired: readonly RcToggle['record'][],
-  deps: ClaudeDesktopAdapterDeps,
-  context?: WorkCallContext
-): Promise<OpenHelper> {
-  if ('reason' in opened) return opened;
-  const requests = archiveRequests.get(deps) ?? new Map<string, number>();
-  archiveRequests.set(deps, requests);
-  for (const old of retired) {
-    if (old.sessionId === opened.value.record.sessionId) continue;
-    const at = requests.get(old.sessionId);
-    if (at !== undefined && deps.now() - at < HELPER_ARCHIVE_RESEND_MS) continue;
-    requests.set(old.sessionId, deps.now());
-    const sent = await sendHelperArchiveRequest(opened.value, old, deps, context);
-    if (!sent.ok) {
-      requests.delete(old.sessionId);
-      log.warn(`Archive of retired ${old.title} ${old.sessionId} not sent: ${sent.detail}`);
-    }
-  }
-  return opened;
-}
-
 async function openUsableHelper(
   records: readonly ClaudeDesktopRecord[],
   liveSessions: readonly ClaudeLiveSession[],
@@ -462,27 +419,27 @@ async function openUsableHelper(
     const current = await loadClaudeDesktopRecords(deps, new Map());
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live;
-    const { usable, fallback, reuse } = await selectDesktopHelper(
-      current,
-      live.value,
-      deps,
-      target
-    );
+    const { usable, reuse } = await selectDesktopHelper(current, live.value, deps, target);
     if (reuse) return rebriefHelper(reuse, live.value, deps, context);
     const running = findRcToggle(usable, live.value);
+    const existing =
+      running?.record ?? findRcToggle(current, live.value)?.record ?? createdHelpers.get(deps);
+    if (!existing && current.some((record) => !record.isArchived && isDesktopHelper(record)))
+      return {
+        reason: reject(
+          'not_delivered',
+          'A saved Claude Desktop helper is unavailable for reuse. To allow a new helper, manually archive the unavailable helpers in Claude Desktop and try again.'
+        ),
+      };
     const opened = running?.live
       ? readyHelper(running.record, live.value, deps)
-      : await openHelper(current, deps);
+      : await openHelper(existing, deps, context);
     if ('value' in opened || opened.reason[approvalPending]) {
       failedOpens.delete(deps);
       return opened;
     }
     failedOpens.set(deps, deps.now());
-    if (!fallback) return opened;
-    const latest = await probeLiveClaudeSessions(deps);
-    if ('reason' in latest) return latest;
-    if (!isDesktopLive(fallback.cliSessionId, latest.value)) return opened;
-    return rebriefHelper(fallback, latest.value, deps, context);
+    return opened;
   })();
   openingHelpers.set(deps, preparing);
   try {
@@ -505,27 +462,18 @@ function hasHelperSlot(
 
 export async function openCurrentDesktopHelper(
   deps: ClaudeDesktopAdapterDeps,
-  failedSessionId?: string,
   context?: WorkCallContext,
   purpose: 'wake' | 'lifecycle' = 'wake',
   target?: RemoteControlTarget
 ): Promise<OpenHelper> {
   await checkHelperRules(deps);
-  const failed = failedDesktopHelpers.get(deps) ?? new Set<string>();
-  if (failedSessionId) failed.add(failedSessionId);
-  failedDesktopHelpers.set(deps, failed);
   const records = await loadClaudeDesktopRecords(deps, new Map());
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
-  const { usable, retired, hasSlot, reuse } = await selectDesktopHelper(
-    records,
-    live.value,
-    deps,
-    target
-  );
+  const { usable, hasSlot, reuse } = await selectDesktopHelper(records, live.value, deps, target);
   if (reuse) return rebriefHelper(reuse, live.value, deps, context);
   const idle =
-    !hasSlot && (purpose === 'lifecycle' || target) && findIdleHelper(records, live.value);
+    (purpose === 'lifecycle' || (!hasSlot && target)) && findIdleHelper(records, live.value);
   if (idle) return useIdleLifecycleHelper(idle, live.value, deps, context);
   if (purpose === 'wake' && !hasSlot) {
     return {
@@ -535,20 +483,7 @@ export async function openCurrentDesktopHelper(
       ),
     };
   }
-  const opened = await openUsableHelper(usable, live.value, deps, context, target);
-  if ('value' in opened && (await compacted(opened.value.record, deps))) return opened;
-  const running = new Set(live.value.map((session) => session.sessionId));
-  const stale = records.filter(
-    (record): record is RcToggle['record'] =>
-      !record.isArchived &&
-      !!record.cliSessionId &&
-      isDesktopHelper(record) &&
-      (!isCurrentHelper(record) ||
-        !running.has(record.cliSessionId) ||
-        failed.has(record.sessionId) ||
-        pinnedHelper(record))
-  );
-  return archiveRetired(opened, [...retired, ...stale], deps, context);
+  return openUsableHelper(usable, live.value, deps, context, target);
 }
 
 function findIdleHelper(
@@ -563,7 +498,7 @@ function findIdleHelper(
   return records
     .filter(
       (record): record is RcToggle['record'] =>
-        isDesktopHelper(record) && !record.isArchived && idle.has(record.cliSessionId ?? '')
+        isCurrentHelper(record) && !record.isArchived && idle.has(record.cliSessionId ?? '')
     )
     .sort(
       (a, b) =>
@@ -576,13 +511,7 @@ async function openLifecycleHelper(
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
 ): Promise<OpenHelper> {
-  const opened = await openCurrentDesktopHelper(deps, undefined, context, 'lifecycle');
-  if ('value' in opened) return opened;
-  const live = await probeLiveClaudeSessions(deps);
-  if ('reason' in live) return opened;
-  const record = findIdleHelper(await loadClaudeDesktopRecords(deps, new Map()), live.value);
-  if (!record) return opened;
-  return useIdleLifecycleHelper(record, live.value, deps, context);
+  return openCurrentDesktopHelper(deps, context, 'lifecycle');
 }
 
 async function useIdleLifecycleHelper(
@@ -598,14 +527,11 @@ async function useIdleLifecycleHelper(
 }
 
 async function openHelper(
-  records: readonly ClaudeDesktopRecord[],
-  deps: ClaudeDesktopAdapterDeps
+  kept: RcToggle['record'] | undefined,
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
 ): Promise<OpenHelper> {
-  const kept = createdHelpers.get(deps);
-  const made =
-    kept && !records.some((record) => record.sessionId === kept.sessionId)
-      ? { value: kept }
-      : await createHelper(deps);
+  const made = kept ? { value: kept } : await createHelper(deps);
   if ('reason' in made) return made;
   const record = made.value;
   createdHelpers.set(deps, record);
@@ -628,11 +554,13 @@ async function openHelper(
     return {
       reason: reject(
         'not_delivered',
-        `Claude Code Desktop did not open ${record.title}. Desktop may be at its process cap. HyperNeo creates a new helper after ten minutes.`
+        `Claude Code Desktop did not open ${record.title}. Desktop may be at its process cap. Open the existing helper in Claude Desktop and try again.`
       ),
     };
   }
-  return readyHelper(record, live, deps);
+  return kept && (await compacted(record, deps))
+    ? rebriefHelper(record, live, deps, context)
+    : readyHelper(record, live, deps);
 }
 
 export const runClaudeDesktopWake = (superpipe({})('claude-desktop-native-wake') as PipelineAPI)
@@ -711,12 +639,11 @@ async function relayWake(
   const message = fillPrompt(CLAUDE_DESKTOP_WAKE_REQUEST, {
     request: JSON.stringify({ session_id: target.sessionId, message: CLAUDE_RC_ACTIVATE }),
   });
-  let failedSessionId: string | undefined;
   for (let attempt = 0; attempt < sendLimit; attempt++) {
     const opened =
       prepared && attempt === 0
         ? { value: prepared }
-        : await openCurrentDesktopHelper(deps, failedSessionId, context, 'wake', target);
+        : await openCurrentDesktopHelper(deps, context, 'wake', target);
     if ('reason' in opened) return opened;
     const { record: helper } = opened.value;
     const records = await loadClaudeDesktopRecords(deps, new Map());
@@ -742,11 +669,7 @@ async function relayWake(
     if ('reason' in latest) return latest;
     const waiting = readyHelper(helper, latest.value, deps);
     if ('reason' in waiting && waiting.reason[approvalPending]) return waiting;
-    failedSessionId = helper.sessionId;
-    if (attempt + 1 === sendLimit) {
-      failedDesktopHelpers.get(deps)?.add(failedSessionId);
-      if (!sent.ok) return { reason: sent };
-    }
+    if (attempt + 1 === sendLimit && !sent.ok) return { reason: sent };
   }
   return {
     reason: reject(
@@ -886,14 +809,6 @@ export function planDesktopSlot(
       ? [record]
       : [];
   });
-  const free = finished
-    .filter((record) => !remoteControlKeptOn(record))
-    .sort((a, b) => lastSeen(a, followed) - lastSeen(b, followed))
-    .slice(0, short);
-  if (helperRuns && free.length === short)
-    return {
-      value: free.map(({ sessionId, title }) => ({ sessionId, title })),
-    };
   const names = held.map(
     ({ session, record }) => record?.title ?? session.name ?? session.sessionId
   );
@@ -904,7 +819,7 @@ export function planDesktopSlot(
   return {
     reason: reject(
       'not_delivered',
-      `Claude Desktop runs at most ${cap} sessions and has no free slot for ${target.title}. ${helperRuns ? 'HyperNeo could not find enough released workers eligible for archive.' : `${HELPER_NAME} is not running to free one.`} Sessions holding slots: ${names.join(', ')}.${closable} Close a session in Claude Desktop, then ask again.`
+      `Claude Desktop runs at most ${cap} sessions and has no free slot for ${target.title}. Sessions holding slots: ${names.join(', ')}.${closable} Close a session in Claude Desktop, then ask again.`
     ),
   };
 }
@@ -971,43 +886,6 @@ async function awaitRecord(
   return false;
 }
 
-async function freeDesktopSlots(
-  free: readonly RemoteControlTarget[],
-  deps: ClaudeDesktopAdapterDeps,
-  context?: WorkCallContext
-): Promise<{ value: { helper?: ReadyHelper } } | { reason: HelperRejection }> {
-  if (!free.length) return { value: {} };
-  const helper = await openLifecycleHelper(deps, context);
-  if ('reason' in helper) return helper;
-  for (const target of free) {
-    const fresh = (await loadClaudeDesktopRecords(deps, new Map())).find(
-      (record) => record.sessionId === target.sessionId
-    );
-    const live = await deps.liveSessions().catch((): readonly ClaudeLiveSession[] => []);
-    const session = live.find((candidate) => candidate.sessionId === fresh?.cliSessionId);
-    if (
-      !finishedSlot(fresh, session, followedAt.get(deps) ?? new Map(), deps.now()) ||
-      remoteControlKeptOn(fresh) ||
-      !(await isFinishedWorker(fresh, (await deps.slotWorkers?.()) ?? [], deps))
-    )
-      return { reason: reject('busy', `${target.title} is no longer eligible for archive.`) };
-    const sent = await sendHelperArchiveRequest(helper.value, target, deps, context);
-    if (!sent.ok) return { reason: sent };
-    const freed = await awaitRecord(target.sessionId, (record) => !!record.isArchived, deps);
-    if (!freed)
-      return {
-        reason: reject(
-          'busy',
-          `${HELPER_NAME} was asked to archive ${target.title} to free a Claude Desktop slot, but Desktop has not done it yet.`
-        ),
-      };
-  }
-  const live = await probeLiveClaudeSessions(deps);
-  if ('reason' in live) return live;
-  const ready = readyHelper(helper.value.record, live.value, deps);
-  return 'reason' in ready ? ready : { value: { helper: ready.value } };
-}
-
 type EnsuredRemoteControl =
   | { state: 'on'; delivered: boolean; url: string }
   | { state: 'off'; delivered: false }
@@ -1021,14 +899,9 @@ async function ensureNativeRemoteControl(
 ): Promise<EnsuredRemoteControl> {
   if ('state' in plan) return { state: plan.state, delivered: false };
   if ('reason' in plan) return plan.reason;
-  const freed = await freeDesktopSlots(plan.freeSlots, deps, context);
-  if ('reason' in freed) return freed.reason;
-  const { helper } = freed.value;
   const ready = plan.wake
-    ? await runInDesktop(target, deps, context, 1, helper)
-    : helper
-      ? { value: helper }
-      : await openCurrentDesktopHelper(deps, undefined, context, 'wake', target);
+    ? await runInDesktop(target, deps, context, 1)
+    : await openCurrentDesktopHelper(deps, context, 'wake', target);
   if ('reason' in ready) return ready.reason;
 
   const { record, liveSessions } = ready.value;
@@ -1232,98 +1105,13 @@ export const runClaudeRemoteControlRequest = (
     ['target', 'planRecords', 'probed', 'workers', 'deps'],
     'result:outcome'
   )
-  .pipe(freeDesktopSlots, ['outcome', 'deps', 'context'], 'result:outcome')
-  .pipe(
-    (
-      target: RemoteControlTarget,
-      deps: ClaudeDesktopAdapterDeps,
-      context: WorkCallContext | undefined,
-      freed: { helper?: ReadyHelper }
-    ) => turnRemoteControlOn(target, deps, context, freed.helper),
-    ['target', 'deps', 'context', 'outcome'],
-    'outcome'
-  )
+  .pipe(turnRemoteControlOn, ['target', 'deps', 'context'], 'outcome')
   .endAsync('outcome') as (
   target: RemoteControlTarget,
   deps: ClaudeDesktopAdapterDeps,
   cache: ClaudeRecordCache,
   context?: WorkCallContext
 ) => Promise<Result<{ delivered: boolean }>>;
-
-export function admitArchiveRequest(
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps
-): Gate<RemoteControlTarget> {
-  if (
-    isDesktopHelper({ title: target.title, cliSessionId: target.sessionId.slice('local_'.length) })
-  )
-    return {
-      reason: reject('unsupported', `${HELPER_NAME} never archives itself.`),
-    };
-  const at = archiveRequests.get(deps)?.get(target.sessionId);
-  return at !== undefined && deps.now() - at < HELPER_ARCHIVE_RESEND_MS
-    ? {
-        reason: reject(
-          'not_delivered',
-          `${HELPER_NAME} was asked to archive ${target.title}; waiting for Claude Desktop to archive it.`
-        ),
-      }
-    : { value: target };
-}
-
-export function sendHelperArchiveRequest(
-  helper: {
-    record: RcToggle['record'];
-    liveSessions: readonly ClaudeLiveSession[];
-  },
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps,
-  context?: WorkCallContext
-): Promise<Result<WorkDelivery>> {
-  const message = fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, {
-    sessionId: target.sessionId,
-    title: target.title,
-  });
-  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps, context);
-}
-
-export async function awaitAppArchive(
-  sent: Result<WorkDelivery>,
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps
-): Promise<Result<{ archived: true }>> {
-  if (!sent.ok) return sent;
-  const requests = archiveRequests.get(deps) ?? new Map<string, number>();
-  archiveRequests.set(deps, requests.set(target.sessionId, deps.now()));
-  const archived = await awaitRecord(target.sessionId, (record) => !!record.isArchived, deps);
-  if (archived) return { ok: true, value: { archived: true } };
-  return reject(
-    'not_delivered',
-    `${HELPER_NAME} was asked to archive ${target.title}; Claude Desktop did not confirm it in time.`
-  );
-}
-
-export const runClaudeHelperArchive = (
-  superpipe({})('claude-desktop-helper-archive') as PipelineAPI
-)
-  .input(['target', 'deps', 'checkInput'])
-  .pipe(admitArchiveRequest, ['target', 'deps'], 'result:outcome')
-  .pipe(openLifecycleHelper, 'deps', 'result:outcome')
-  .pipe(
-    async (helper: ReadyHelper, checkInput?: ArchiveInputCheck) => {
-      const refused = await checkInput?.();
-      return refused ? { reason: refused } : { value: helper };
-    },
-    ['outcome', 'checkInput'],
-    'result:outcome'
-  )
-  .pipe(sendHelperArchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
-  .pipe(awaitAppArchive, ['outcome', 'target', 'deps'], 'outcome')
-  .endAsync('outcome') as (
-  target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps,
-  checkInput?: ArchiveInputCheck
-) => Promise<Result<{ archived: true }>>;
 
 export function sendHelperUnarchiveRequest(
   helper: {

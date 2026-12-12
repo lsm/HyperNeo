@@ -83,23 +83,13 @@ and then an Auto Mode denial from the native switch tool. Expect a refusal
 that names Auto Mode, explains the permission and manual Desktop options,
 withholds the retained link, and sends one switch request with no follow-up read.
 
-Follow a stopped worker at capacity. The live helper completes the full brief
-before it archives a released worker, wakes the target, and confirms the link.
-Free one synthetic slot and follow another stopped worker. The worker takes
-that slot, and the helper stays live. At capacity, pin the live helper with
-Remote Control before any replacement attempt and Follow a new stopped
-worker while the only finished worker has Remote Control on. Expect an answer
-that names this worker and no helper request. Give that worker a link Desktop
-started by itself and Follow again. Expect zero replacement attempts, one
-released worker archived, and a confirmed link. The helper and the worker with
-human input keep Remote Control on, and no off request is ever sent.
-
-Free a slot and follow a running worker while Desktop imports the replacement
-but leaves it stopped. The same Follow call completes through the live
-helper. Follow again during cooldown with a thinking row and a `ready.`
-text row, both marked `end_turn`. Expect five Follow links, six completed
-briefs, two archives, one stopped replacement import, and one Auto Mode refusal.
-Expect exit code zero. The fixture simulates native Desktop.
+Follow a stopped worker at capacity and expect a refusal. Free a synthetic slot
+and follow again. The same helper re-reads its brief and confirms the link.
+At capacity even a released worker stays open. Follow a running worker again
+with a split reply that ends in `Understood.`. Expect four links, five completed
+briefs, zero archives, zero replacement imports and one Auto Mode refusal.
+Pin the compacted helper with Remote Control, stop it, and enable start on reopen in the fixture. Follow must reopen its saved ID, complete one brief, and then read the native link. Put the pinned helper into an approval wait and Follow again. Expect the named approval and zero native actions.
+The fixture simulates native Desktop.
 A real phone connection requires a separate live check.
 
 ## Exercise the checked Open action in Chromium

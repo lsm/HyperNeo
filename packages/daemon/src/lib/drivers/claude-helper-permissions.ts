@@ -9,7 +9,6 @@ import { reject } from './work-operations.ts';
 export const DESKTOP_SESSION_SERVER = 'ccd_session_mgmt';
 const SERVER = `mcp__${DESKTOP_SESSION_SERVER}`;
 export const HELPER_TOOLS = [
-  'archive_session',
   'get_session',
   'send_message',
   'set_remote_control',

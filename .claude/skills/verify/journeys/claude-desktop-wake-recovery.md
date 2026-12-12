@@ -13,7 +13,7 @@ The daemon starts with the two legacy helpers, an outdated version of the
 combined helper, and a current helper that accepts requests without forwarding.
 Invoke `neo.session.follow` on a stopped worker. The first attempt sends one
 wake and reports that Claude Desktop did not start the worker. Follow
-again and expect one fresh helper, one confirmed forward and an `on` result
+again and expect the same helper, one confirmed forward and an `on` result
 with the bridge link. `work.status` reports `on` without a bridge URL. A
 second worker that starts a headless turn during wake returns the ownership reason and
 the healthy helper remains available.
@@ -32,10 +32,9 @@ that it could not be restored, with the approval named.
 As the bound Neo session, try to archive a worker whose Remote Control is on.
 Expect a `remote_control_on` result, zero helper requests, and the existing link
 still on. Do the same for a released worker and expect the same result. Then
-turn its Remote Control off as a person would and archive it again. Expect one
-archive, an archived result from RPC, and no off request.
+turn its Remote Control off as a person would and archive it again. Expect an unsupported archive result and an open worker.
 
-Put the replacement helper in a waiting state with a named approval. A
+Put the current helper in a waiting state with a named approval. A
 standalone archive refusal triggers no background helper probe. A Remote
 Control request and a Follow both report the approval. Neo receives one
 blocked report and the helper receives no request while waiting. Return the
@@ -64,5 +63,5 @@ disappears. On background failure the card replaces it with the new reason.
 
 Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
 operation results. The [replacement journey](claude-desktop-helper-replacement.md)
-checks archive and reopen through the same helper. The fixture simulates native
+checks that a stopped helper keeps its ID and that archive leaves the worker open. The fixture simulates native
 Desktop responses. A real phone connection requires a separate live check.

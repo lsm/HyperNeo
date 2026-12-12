@@ -1139,6 +1139,26 @@ describe('neo todo runner refresh on Linux', () => {
 });
 
 describe('neo todo runner refresh reports a pending release', () => {
+  test('records a finished Desktop worker whose app requires manual archive', async () => {
+    const h = setup();
+    try {
+      const ref = { adapter: 'claude-desktop', id: 'local_finished' };
+      h.startNext(ref);
+      await h.finishTodo(h.add({ ...started, adapter: 'claude-desktop' }));
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'unsupported',
+        detail: 'Archive this session in Claude Desktop.',
+      }));
+      await h.refresh();
+      await h.refresh();
+      expect(h.archived).toEqual([ref]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('records an unowned worker with a dirty folder on the first refresh', async () => {
     const h = setup();
     try {

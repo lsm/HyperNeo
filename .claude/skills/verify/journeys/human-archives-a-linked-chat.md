@@ -7,10 +7,8 @@ confirmation, then call `neo.session.archive` as the human and show the result
 or the daemon's refusal as a toast. Rows and messages without a linked session
 get no entry.
 
-Remote Control that stays "on" in a Claude Desktop record, for example after an
-archive from the Claude phone app, does not stop the human. Neo still gets
-`remote_control_on`, and every other check still applies to both: no archive
-while a turn runs or waits, and a folder with unsaved or unpushed work is kept.
+Claude Desktop requires the person to archive in Desktop. Neo still receives
+the Remote Control hold for a linked session.
 
 ## Live check against Claude Desktop
 
@@ -21,12 +19,12 @@ bun .claude/skills/verify/claude-desktop-human-archive-live.ts /absolute/fresh/d
 ```
 
 It opens a disposable session, runs one turn there, and turns Remote Control
-on through the helper. It then archives through the production Claude Desktop
+on through the helper. It then requests archive through the production Claude Desktop
 adapter twice. Pass means:
 
 - `remote control on "on"`;
 - `archive as Neo` returns `remote_control_on`;
-- `archive as the human` returns `{"ok":true,"value":{"archived":true}}`;
+- `archive as the human` returns `unsupported` with the instruction to archive in Desktop;
 - the final `pass` line.
 
 Any permission prompt fails the run. The last line lists the test session;

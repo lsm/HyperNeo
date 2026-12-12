@@ -12,7 +12,7 @@ Checked against dev 7a09908a0024. Closes #11945.
 - Claude Code: yes. The pinned Claude Agent SDK exposes `getSessionInfo` and `unarchiveSession`; no Claude Desktop record is involved.
 - Codex Desktop: yes. The Codex app-server protocol exposes `thread/unarchive` beside the `thread/archive` call already used.
 - Copilot CLI: yes for HyperNeo-owned sessions. Archive is HyperNeo's atomic `record.archived` write, not a Copilot SDK mutation, so its inverse is valid.
-- Claude Desktop: yes. Its native `unarchive_session` tool checks the target's `isArchived` state and calls the Desktop session manager's `unarchiveSession`. Use the same neo-helper route as archive and require the Desktop record to reopen; never substitute an SDK-transcript-only write.
+- Claude Desktop: yes. Its native `unarchive_session` tool checks the target's `isArchived` state and calls the Desktop session manager's `unarchiveSession`. The saved Desktop helper requests unarchive. The daemon confirms the Desktop record reopened.
 - Copilot Desktop: no confirmed mutation. The control channel implements `archive_workspace`; do not invent `unarchive_workspace` or write its read-only app database.
 - Cursor/Cursor Desktop, Antigravity/Antigravity Desktop and Space: no unarchive capability in their adapter surfaces. Archived Cursor rows are discovery facts only.
 
@@ -30,7 +30,7 @@ Implement the five supported routes only:
 
 - HyperNeo extends the lifecycle's internal success result with `unarchived`: false for an already active session and true after a successful restore, decided inside `withSessionResources`. The adapter forwards that flag; no status pre-read or racing transition inference is allowed.
 - Claude Code makes `find` truthful first: resolve candidate workspaces and use `getSessionInfo` with `dir` to set `WorkSummary.archived`, include archived candidates for `includeClosed` and id lookups, and never infer open from a missing or unreadable record. `unarchive` applies `resolveClaudeRef` with Desktop records before any mutation: an ambiguous registration is `unreachable`, and a Desktop-registered match returns `unsupported` directing Neo to the `claude-desktop` ref. For a CLI-owned ref, resolve its workspace through an explicit session-id transcript lookup with no modification-age cutoff; ordinary discovery keeps the 90-day scan. Return `not_found` when no workspace exists; then a missing scoped info record is `not_found`, a failed read is `unreachable`, only a found record with `archived !== true` returns already open, and an archived one is restored with `unarchiveSession` using the same `dir`.
-- Claude Desktop returns early when open. Otherwise `unarchiveInApp` mirrors the helper archive pipeline: open neo-helper, send a request naming the session id, let the helper call native `unarchive_session`, then reread the Desktop record and confirm `isArchived` is false. Return `not_delivered` while unconfirmed. Add `unarchive_session` beside `archive_session` in the helper brief and add one unarchive-request prompt.
+- Claude Desktop returns early when open. Otherwise the saved helper calls native `unarchive_session` for the requested ID. The daemon confirms the Desktop record reopened and returns `not_delivered` while unconfirmed. A person archives open sessions in Desktop.
 - Codex Desktop returns early when open, otherwise calls `thread/unarchive` with `threadId`.
 - Copilot CLI clears its owned record's archived flag through the same atomic save as archive and preserves the record mtime; history and state stay in place.
 
