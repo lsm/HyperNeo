@@ -158,15 +158,21 @@ try {
     await writeFile(report, changed);
     return result;
   });
-  assert.equal((await changing.execute(input('report.md', { maxBytes: 0 }), human) as Result).reason, 'file_changed');
   const revoked = createLiveFileRead(() => db, process.env.HOME, async (...args) => {
     const result = await nativeRead(...args);
     db.prepare('UPDATE sdk_messages SET is_renderable = 0 WHERE id = ?').run(source.id);
     return result;
   });
-  assert.equal((await revoked.execute(input('report.md', { maxBytes: 0 }), human) as Result).reason, 'source_unavailable');
   const nonHuman = createLiveFileRead(() => { throw new Error('Unauthorized storage read'); });
-  assert.equal((await nonHuman.execute(input('report.md', { maxBytes: 0 }), { source: 'mcp', role: 'neo' }) as Result).reason, 'forbidden');
+  for (const extra of [{}, { maxBytes: 0 }]) {
+    await writeFile(report, original);
+    db.prepare('UPDATE sdk_messages SET is_renderable = 1 WHERE id = ?').run(source.id);
+    const request = changing.inputSchema.parse(input('report.md', extra));
+    assert.equal((await call(request)).accepted, true);
+    assert.deepEqual(await changing.execute(request, human), { accepted: false, reason: 'file_changed' });
+    assert.deepEqual(await revoked.execute(request, human), { accepted: false, reason: 'source_unavailable' });
+    assert.deepEqual(await nonHuman.execute(request, { source: 'mcp', role: 'neo' }), { accepted: false, reason: 'forbidden' });
+  }
   assert.deepEqual(counts(), before);
   assert.equal(existsSync(join(run, 'data/artifacts')), false);
   evidence.chunks = chunks.length;
