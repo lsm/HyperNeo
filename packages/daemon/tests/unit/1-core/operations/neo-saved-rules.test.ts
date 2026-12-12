@@ -7,11 +7,11 @@ describe('planNeoRuleEdit', () => {
     expect(planNeoRuleEdit(twenty, { add: ['Another.'] })).toMatchObject({
       reason: { ok: false, reason: 'At most 20 rules are kept; remove one first.' },
     });
-    expect(planNeoRuleEdit(twenty, { add: ['Another.'], remove: [twenty[0]] })).toEqual({
+    expect(planNeoRuleEdit(twenty, { add: ['Another.'], remove: [twenty[0]] })).toMatchObject({
       value: [...twenty.slice(1), 'Another.'],
     });
     const over = Array.from({ length: 25 }, (_, i) => `Rule ${i}.`);
-    expect(planNeoRuleEdit(over, { remove: [over[0]] })).toEqual({ value: over.slice(1) });
+    expect(planNeoRuleEdit(over, { remove: [over[0]] })).toMatchObject({ value: over.slice(1) });
   });
   test.each([
     ['adding one rule keeps the others', ['A.', 'B.'], { add: ['C.'] }, ['A.', 'B.', 'C.']],
@@ -24,7 +24,7 @@ describe('planNeoRuleEdit', () => {
     ],
     ['an existing rule is not added twice', ['A.'], { add: ['A.', 'B.', 'B.'] }, ['A.', 'B.']],
   ])('%s', (_label, current, edit, rules) => {
-    expect(planNeoRuleEdit(current, edit)).toEqual({ value: rules });
+    expect(planNeoRuleEdit(current, edit)).toMatchObject({ value: rules });
   });
 
   test.each([

@@ -29,7 +29,8 @@ standingRules survive restart. Successful button consent must also deliver the
 updated `state.settings` event over the connected WebSocket; the helper waits
 for the exact new rule in this projection, rather than accepting a DB read as
 proof that connected clients updated. Pending proposal retries reuse requestId; closed
-questions require a new requestId. Evidence is retained even on failure in
+questions require a new requestId. An already saved addition returns an explanation
+that no approval is needed. Removing it first allows a fresh proposal. Evidence is retained even on failure in
 `evidence/observed.json`; each daemon and socket closes in `finally`.
 
 Unit contracts also replace one of twenty rules while keeping the other nineteen,

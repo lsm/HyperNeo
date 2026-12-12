@@ -37,7 +37,7 @@ try {
       assert.equal(await card.locator('strong').filter({ hasText: /^Message$/ }).count(), 1);
       assert.equal(await card.locator('dd strong').count(), 0);
       assert.equal(await card.getByRole('button', { name: "Don't approve", exact: true }).count(), 1);
-      assert.equal(await card.getByRole('button', { name: 'Reply in chat', exact: true }).count(), 0);
+      assert.equal(await card.getByRole('button', { name: 'Reply in chat', exact: true }).count(), 1);
       const bounds = await card.boundingBox();
       assert(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, JSON.stringify({ width, bounds }));
       await card.screenshot({ path: `${run}/evidence/action-card-${width}.png` });

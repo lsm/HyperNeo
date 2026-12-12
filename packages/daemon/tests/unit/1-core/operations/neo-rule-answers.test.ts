@@ -73,13 +73,13 @@ describe('human-approved standing rules', () => {
   test('the card lists each change on its own line and translates through the card table', async () => {
     const question = service.todos.getQuestion(await propose('plain-text'))!;
     expect(question.text).toBe(
-      'Change your standing rules?\n+ Ask before publishing.\n− Old synthetic rule.'
+      'Change your standing rules?\n− #1 Old synthetic rule.\n→ Ask before publishing.'
     );
     expect(neoSystemCardCodes(question, [])).toEqual({
       textCodes: [
         {
           code: 'question.ruleChange',
-          params: { changes: '\n+ Ask before publishing.\n− Old synthetic rule.' },
+          params: { changes: '\n− #1 Old synthetic rule.\n→ Ask before publishing.' },
         },
       ],
       optionCodes: [
@@ -89,6 +89,32 @@ describe('human-approved standing rules', () => {
     });
     expect(neoSystemCardCodes({ ...question, subject: undefined }, [])).toEqual({
       optionCodes: expect.any(Array),
+    });
+  });
+  test('a merge numbers removed rules by their original positions', async () => {
+    const rules = Array.from({ length: 14 }, (_, i) => `Saved text ${i}.`);
+    db.updateGlobalSettings({ neo: { standingRules: rules } });
+    const id = await propose('merge', { remove: [rules[13], rules[11]], add: ['Combined.'] });
+    expect(service.todos.getQuestion(id)?.text).toBe(
+      'Change your standing rules?\n− #12 Saved text 11.\n− #14 Saved text 13.\n→ Combined.'
+    );
+  });
+  test('Apply only adds what the card showed even if a kept rule disappears', async () => {
+    const change = { ...edit, add: [...edit.add, 'Keep this rule.', ...edit.add] };
+    const questionId = await propose('duplicates', change);
+    expect(service.todos.getQuestion(questionId)?.text).toBe(
+      'Change your standing rules?\n− #1 Old synthetic rule.\n→ Ask before publishing.'
+    );
+    await invoke('neo.rule.save', { remove: ['Keep this rule.'] }, human);
+    expect(await propose('duplicates', change)).toBe(questionId);
+    await invoke('neo.question.answer', { questionId, answer: APPLY }, human);
+    expect(saved()).toEqual(edit.add);
+  });
+  test('adding only a kept rule does not open an empty proposal', async () => {
+    expect(
+      await invoke('neo.rule.ask', { requestId: 'kept', add: ['Keep this rule.'] })
+    ).toMatchObject({
+      value: { ok: false, reason: 'no_rule_changes' },
     });
   });
   test('a warmed settings cache exposes the human-approved rule answer', async () => {

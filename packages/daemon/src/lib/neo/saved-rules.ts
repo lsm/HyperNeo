@@ -6,7 +6,7 @@ const refuseRule = (reason: string): NeoRuleRefusal => ({ reason: { ok: false, r
 export function planNeoRuleEdit(
   current: readonly string[],
   edit: { add?: readonly string[]; remove?: readonly string[] }
-): { value: string[] } | NeoRuleRefusal {
+): { value: string[]; added: string[] } | NeoRuleRefusal {
   const add = edit.add ?? [];
   const remove = edit.remove ?? [];
   if (!add.length && !remove.length) return refuseRule('Name a rule to add or remove.');
@@ -20,7 +20,7 @@ export function planNeoRuleEdit(
   const rules = [...kept, ...added];
   return added.length && rules.length > NEO_STANDING_RULES_MAX
     ? refuseRule(`At most ${NEO_STANDING_RULES_MAX} rules are kept; remove one first.`)
-    : { value: rules };
+    : { value: rules, added };
 }
 
 export function planNeoRuleSources(

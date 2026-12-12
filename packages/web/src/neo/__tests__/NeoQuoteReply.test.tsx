@@ -8,7 +8,7 @@ import { connectionState } from '../../lib/state.ts';
 import { NeoLive } from '../NeoLive.tsx';
 import { createNeoIntakeClient, type NeoPendingAsk } from '../neo-intake.ts';
 import type { NeoPublicConversation } from '../public-conversation.ts';
-import { locale } from '../../lib/i18n/index.ts';
+import { locale, t } from '../../lib/i18n/index.ts';
 
 const useNeoMock = vi.hoisted(() => vi.fn());
 const transport = vi.hoisted(() => ({ hub: null as unknown }));
@@ -262,7 +262,7 @@ describe('Neo quote reply through live chat and durable intake', () => {
       });
       sessionId.value = null;
       render(<NeoLive />);
-      expect(screen.queryByText('在聊天里回复')).toBeNull();
+      expect(screen.getByText(t('question.reply')).hasAttribute('disabled')).toBe(true);
       sessionId.value = root;
       const input = (await screen.findByRole('textbox')) as HTMLTextAreaElement;
       type(draft);

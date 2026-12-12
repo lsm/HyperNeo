@@ -25,7 +25,10 @@ nothing on `yes`. Evidence:
 
 The second helper pairs a headless browser, opens `/neo` at 390 wide and finds the
 setting card with `Apply these settings` and `Keep current settings` numbered
-1 and 2, with no yes/no buttons. Tapping Apply saves the
+1 and 2, with no yes/no buttons. A rule merge shows the original numbers and
+text in saved order followed by the proposed replacement. Repeated additions appear once and
+kept rules are absent. Reply in chat opens
+a quote and leaves the proposal pending. Tapping Apply saves the
 setting. Evidence:
 `evidence/system-cards-apply-or-keep-web.{json,png}`; look at the screenshot.
 

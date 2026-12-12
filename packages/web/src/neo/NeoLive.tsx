@@ -1439,17 +1439,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                       })
                     }
                     onDesktopControl={(todoId, on) => void neo.setDesktopControl(todoId, on)}
-                    onReply={
-                      ready
-                        ? (question) =>
-                            replyInComposer({
-                              author: 'Neo',
-                              text: neoQuestionText(question),
-                              anchor: `neo-ref-question-${question.id}`,
-                              replyTo: { kind: 'question', id: question.id },
-                            })
-                        : undefined
-                    }
+                    onReply={replyToQuestion}
                   />
                 )}
                 {!!search.questions.length && (

@@ -26,6 +26,13 @@ try {
   const choice = card.locator('[data-choice-option]', { hasText: 'Short draft' });
   await choice.waitFor();
   await page.screenshot({ path: join(run, 'evidence/standalone-question.png'), animations: 'disabled' });
+  const inbox = page.locator('[data-human-queue] [data-ask-question]').filter({ hasText: 'Which draft should we check?' });
+  const quote = page.getByRole('region', { name: 'Replying to Neo: Which draft should we check?' });
+  for (const surface of [card, inbox]) {
+    await surface.getByRole('button', { name: 'Reply in chat', exact: true }).click({ timeout: 5000 });
+    await quote.waitFor({ timeout: 5000 });
+    await quote.getByRole('button').click();
+  }
   await choice.click();
   await chat.locator('[data-card-reply-line]').getByText('You chose: Short draft', { exact: true }).waitFor();
   await page.screenshot({ path: join(run, 'evidence/standalone-answer.png'), animations: 'disabled' });
