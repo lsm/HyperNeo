@@ -907,8 +907,27 @@ describe('spoken replies separate from publications', () => {
     await listen();
     await listen(true, { ...human, clientId: 'other' });
     await listen(false);
+    expect(messages).toEqual([
+      {
+        client: 'phone',
+        message: expect.objectContaining({
+          data: { type: 'stop', sessionId, reason: 'listener_replaced' },
+        }),
+      },
+    ]);
     await say();
     expect(messages.at(-1)?.client).toBe('other');
+  });
+  test('a disconnected client cannot displace the active listener', async () => {
+    await listen();
+    expect(await listen(true, { ...human, clientId: 'gone' })).toMatchObject({
+      ok: false,
+      reason: 'neo_speech_not_available',
+    });
+    await say();
+    expect(messages.map(({ client, message }) => [client, message.data.type])).toEqual([
+      ['phone', 'say'],
+    ]);
   });
   test('parallel speech requests respect the bounded playback queue', async () => {
     await listen();
