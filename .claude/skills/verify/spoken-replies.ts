@@ -162,6 +162,16 @@ try {
     for(let i=0;i<3;i++) assert((await speak('fill-'+i)).created);
     assert.equal((await speak('second')).created,false);
     assert.match((await speak('overflow')).reason,/^speech_queue_full:/);
+    assert((await call('listen',{sessionId,enabled:true},1)).ok);
+    const partial=await speak('partial'); assert(partial.created);
+    await wait(()=>clients[1].events.length===1);
+    assert.equal((clients[1].events.pop() as {id:string}).id,partial.id);
+    const states=evidence().speech.filter(row=>row.id===partial.id).map(row=>row.state).sort();
+    assert.deepEqual(states,['failed','queued']);
+    assert.equal((await speak('partial')).created,false);
+    assert((await call('listen',{sessionId,enabled:false},1)).ok);
+    await wait(()=>clients[1].events.length===1);
+    assert.deepEqual(clients[1].events.pop(),{type:'stop',sessionId});
     await clients[0].transport.close();
     await wait(()=>evidence().speech.some((row:unknown)=>(row as {id:string;state:string}).id===queued.id && (row as {state:string}).state==='cancelled'));
     assert.match((await speak('no-listener')).reason,/^voice_replies_off:/);
