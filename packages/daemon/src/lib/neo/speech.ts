@@ -533,7 +533,9 @@ export class NeoSpeech {
         ? { ok: true, id, state: row.state, created: false }
         : { ok: false, reason: 'speech_receipt_mismatch' };
     }
-    const available = targets.filter((target) => target.pending.size < 4);
+    const { available = [], skipped = [] } = Object.groupBy(targets, (target) =>
+      target.pending.size < 4 ? 'available' : 'skipped'
+    );
     if (!available.length) return { ok: false, reason: 'speech_queue_full' };
     const audio: Listener[] = [];
     let delivered = false;
@@ -557,6 +559,15 @@ export class NeoSpeech {
         delivered = true;
         if (target.audio) audio.push(target);
       }
+      for (const target of skipped)
+        await this.record({
+          id,
+          sessionId,
+          clientId: target.clientId,
+          text: input.text,
+          action: 'reserve',
+          state: 'failed',
+        });
     } finally {
       if (audio.length)
         this.audio.start(

@@ -43,8 +43,9 @@ assistant text this turn except a requested transcript/record or the required
 scheduled-wake summary; it must not repeat the spoken content. Rejected and
 cancelled speech has no reminder.
 
-The replay also fills the queue and retries an existing request without replay,
-and disconnects with pending speech, which must finish as cancelled. The
+Fill one queue and require a failed receipt for that listener while the other
+receives the reply once. A retry must not replay it. Disconnect with pending
+speech and require cancellation. The
 focused speech suite additionally checks independent session opt-out and delays
 the real audit write to reproduce an acknowledgment racing a client disconnect.
 
