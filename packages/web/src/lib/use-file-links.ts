@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type ArtifactPreviewSource, openArtifactPreview } from './artifact-preview-store.ts';
+import {
+  type ArtifactPreviewSource,
+  beginPreviewOpen,
+  openArtifactPreview,
+} from './artifact-preview-store.ts';
 import { connectionManager } from './connection-manager.ts';
 import { checkFileLink, isLiveReference, watchLiveFile } from './live-file-client.ts';
 import { connectionState } from './state.ts';
@@ -11,7 +15,7 @@ export function useFileLinks(source?: ArtifactPreviewSource, references: readonl
       : null;
   const key = JSON.stringify(references);
   const [entries, setEntries] = useState(new Map<string, ReturnType<typeof watchLiveFile>>());
-  const latest = useRef(0);
+  const pending = useRef<AbortController>();
   useEffect(() => {
     if (!source || !hub) return;
     const watches = new Map<string, ReturnType<typeof watchLiveFile>>();
@@ -21,7 +25,7 @@ export function useFileLinks(source?: ArtifactPreviewSource, references: readonl
     }
     setEntries(watches);
     return () => {
-      latest.current++;
+      pending.current?.abort();
       for (const entry of watches.values()) entry.release();
       setEntries(new Map());
     };
@@ -33,10 +37,13 @@ export function useFileLinks(source?: ArtifactPreviewSource, references: readonl
   }
   async function open(reference: string, onOpen?: () => void) {
     if (!source) return;
-    const tap = ++latest.current;
     const target = { kind: 'reference' as const, source, reference };
-    if (hub && isLiveReference(target)) await checkFileLink(hub, target);
-    if (tap !== latest.current) return;
+    if (hub && isLiveReference(target)) {
+      const intent = beginPreviewOpen();
+      pending.current = intent;
+      await checkFileLink(hub, target);
+      if (intent.signal.aborted) return;
+    }
     onOpen?.();
     openArtifactPreview(target);
   }

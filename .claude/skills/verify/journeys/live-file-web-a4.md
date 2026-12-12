@@ -32,7 +32,7 @@ VERIFY_BUN="$TASK_BUN" node .claude/skills/verify/live-file-web-a4-proof.mjs "$R
 Set VERIFY_MOCK_PORT to the second unused port before launch. The proof creates
 fresh browser contexts at 1280 and 390 pixels, pairs each through `/pair#<code>`,
 and clicks actual Neo publication paths. The Markdown file link must open the
-in-app preview without a browser `href`. The proof edits an inactive file then
+in-app preview without a browser `href`. The proof opens a saved attachment immediately after tapping an inline link and checks that the attachment stays selected. It edits an inactive file then
 selects/reopens it, deletes and reopens it
 (the inline link must check metadata only and show the reason centered in the panel),
 restores the file and clicks Check again in the same panel,
