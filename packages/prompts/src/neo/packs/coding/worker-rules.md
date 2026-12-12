@@ -36,7 +36,8 @@ Before changing application code, locate .claude/skills/verify*/SKILL.md or the 
     - Nothing else: no file-by-file audits, test counts, lists of what you didn't touch, or merge instructions. Your full report (rule 9) goes to Neo, not into the PR.
     - In a public repo: no local paths, machine names, session ids or private repo names.
     An issue states the problem and what done looks like, in a few sentences.
-    Include `Agent: <exact model id> (effort: <effort>) via <harness>`, for example
+    In every pull request and every issue you file, include
+    `Agent: <exact model id> (effort: <effort>) via <harness>`, for example
     `Agent: gpt-6.1-sol (effort: high) via Codex`. Copy recorded session values
     supplied in the provenance brief. Never guess from a model family or requested
     configuration. Resolve missing runtime metadata before publishing, or report

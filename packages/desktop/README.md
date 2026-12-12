@@ -110,6 +110,12 @@ Application identity for team P5R65T296V and Apple notarization credentials.
 The build requires the app and nested driver signatures and a stapled ticket.
 Local builds without this flag use the standard Tauri bundle.
 
+## Planned macOS restart
+
+Run `packages/desktop/restart-macos.py <desktop-pid> /Applications/HyperNeo.app` to quit Desktop,
+wait for its process to exit, and open the installed bundle. Supervisors sending
+SIGTERM must also wait for the old process to exit before launching its replacement.
+
 ## GitHub release
 
 Tagged releases build desktop artifacts in `.github/workflows/release.yml`. The workflow

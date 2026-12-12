@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod termination;
 mod desktop_join;
 mod desktop_permissions;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
@@ -542,6 +544,15 @@ pub fn run() {
 		.manage(StartupState::default())
 		.manage(desktop_join::ChoiceGate::default())
 		.setup(|app| {
+			#[cfg(target_os = "macos")]
+			{
+				let requested = tauri::async_runtime::block_on(async { termination::requested() })?;
+				let handle = app.handle().clone();
+				tauri::async_runtime::spawn(async move {
+					requested.await;
+					handle.exit(0);
+				});
+			}
 			// Setup logging.
 			app.handle().plugin(
 				tauri_plugin_log::Builder::default()
@@ -648,13 +659,7 @@ pub fn run() {
 							let _ = window.hide();
 						}
 					}
-					"quit" => {
-						// Kill the bundled daemon before exit; app.exit(0) calls
-						// std::process::exit which skips Drop, so without this the
-						// child can outlive the desktop app.
-						kill_sidecar(app);
-						app.exit(0);
-					}
+					"quit" => app.exit(0),
 					id if id.starts_with("server:") => desktop_join::switch(app, id),
 					_ => {}
 				})
@@ -923,7 +928,7 @@ pub fn run() {
 		.expect("error while building tauri application");
 
 	app.run(|app_handle, event| match event {
-		tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {
+		tauri::RunEvent::Exit => {
 			kill_sidecar(app_handle);
 		}
 		_ => {}

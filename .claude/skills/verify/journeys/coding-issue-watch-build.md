@@ -18,5 +18,5 @@ todo; `planCodingUnclaimedIssues` lists only the remaining one. After a daemon r
 row keeps its start, last read and the listed issue's episode, and a later plan
 keeps that episode time.
 
-Inspect `coding-issue-watch-build.json`. Nothing calls these functions in the
-daemon yet; the reminders and the card are not covered here.
+Inspect `coding-issue-watch-build.json`. The sweep that calls these functions is
+covered by `coding-issue-reminders.md`; the card is not.

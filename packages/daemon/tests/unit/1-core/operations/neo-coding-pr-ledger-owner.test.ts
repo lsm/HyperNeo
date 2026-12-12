@@ -67,6 +67,12 @@ function setup() {
 const owner = (db: Database) =>
   db.prepare("SELECT owner FROM pack_coding_pr_ledger WHERE repo = 'synthetic/a'").get();
 
+test('a pack with a stubbed ledger reader reads no issues from GitHub', async () => {
+  const f = setup();
+  await f.cycle([]);
+  expect(f.db.prepare('SELECT count(*) AS n FROM pack_coding_issue_watch').get()).toEqual({ n: 0 });
+});
+
 describe('coding pack PR owner from the ledger sweep', () => {
   const turn = (url: string, complete: boolean) => ({
     id: 'turn-1',

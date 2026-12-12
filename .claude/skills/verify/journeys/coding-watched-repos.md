@@ -15,8 +15,9 @@ login. It reads and writes the watch list through the human WebSocket operation
 door and runs the real Coding sweep with synthetic external session facts.
 
 `evidence/result.json` must show: empty watch list and zero GitHub calls for the
-foreign session; after explicitly adding `chosen/repo`, three GitHub calls
-(viewer lookup and open/closed PR lists) and no foreign session facts; the choice
+foreign session; after explicitly adding `chosen/repo`, five GitHub calls
+(a viewer lookup and the open/closed PR lists for the ledger, and a viewer lookup
+and the new-issue search for the issue watch) and no foreign session facts; the choice
 survives restart;
 a saved empty list survives another restart and makes no further GitHub calls.
 It then prepares synthetic pre-upgrade state (a project alias, retained ledger

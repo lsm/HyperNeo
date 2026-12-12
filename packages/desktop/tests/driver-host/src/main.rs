@@ -1,6 +1,9 @@
 #[path = "../../../src-tauri/src/desktop_drivers.rs"]
 mod desktop_drivers;
 
+#[path = "../../../src-tauri/src/termination.rs"]
+mod termination;
+
 struct FixtureLogger;
 impl log::Log for FixtureLogger {
     fn enabled(&self, _: &log::Metadata) -> bool {
@@ -143,8 +146,12 @@ async fn serve() {
     .await;
     let mut shutdown_signal =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).unwrap();
+    let terminate = termination::requested().unwrap();
     println!("ready");
-    shutdown_signal.recv().await;
+    tokio::select! {
+        _ = shutdown_signal.recv() => {}
+        _ = terminate => {}
+    }
     if let Some(control) = control {
         control.shutdown().await;
     }
