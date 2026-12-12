@@ -4,8 +4,18 @@ import { join } from 'node:path';
 
 export async function verifyOwnerFileCards(page, { base, report, evidence, width }) {
   const calls = [];
+  let checkSocket;
+  let lastCheckId;
   page.on('websocket', socket => socket.on('framesent', frame => {
-    try { const call = JSON.parse(String(frame.payload)); if (call.method === 'operation.invoke' && /^(file\.reference|artifact\.)/.test(call.data?.name)) calls.push(call.data); } catch {}
+    try {
+      const call = JSON.parse(String(frame.payload));
+      if (call.method !== 'operation.invoke' || !/^(file\.reference|artifact\.)/.test(call.data?.name)) return;
+      calls.push(call.data);
+      if (call.data.name === 'file.reference.read' && call.data.input.reference === report && call.data.input.maxBytes === 0) {
+        checkSocket = socket;
+        lastCheckId = call.id;
+      }
+    } catch {}
   }));
   const shot = async (name) => {
     await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))));
@@ -41,8 +51,15 @@ export async function verifyOwnerFileCards(page, { base, report, evidence, width
   const missing = page.getByRole('button', {name: /review-report\.md · This file isn't there/});
   await missing.waitFor();
   const reads = calls.filter(call => call.input.maxBytes > 0).length;
-  await missing.click();
-  await missing.waitFor();
+  const previousCheckId = lastCheckId;
+  await Promise.all([
+    checkSocket.waitForEvent('framereceived', ({payload}) => {
+      const reply = JSON.parse(String(payload));
+      return lastCheckId !== previousCheckId && reply.requestId === lastCheckId && reply.data?.reason === 'missing';
+    }),
+    missing.click(),
+  ]);
+  await missing.and(page.locator('button:enabled')).waitFor();
   assert.equal(calls.filter(call => call.input.maxBytes > 0).length, reads);
   await writeFile(report, '# Review A\n');
   await missing.click();

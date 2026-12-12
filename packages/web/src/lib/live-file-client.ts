@@ -63,34 +63,49 @@ const checkLiveFile = (superpipe({})('check-live-file') as PipelineAPI)
   .pipe(requestMetadata, ['hub', 'input'], 'check')
   .endAsync('check') as (hub: MessageHub, target: Reference) => Promise<LiveFileCheck>;
 
-const waiting: (() => void)[] = [];
+const waiting = new Map<AbortSignal, (admitted: boolean) => void>();
 let active = 0;
-async function limitedCheck(hub: MessageHub, target: Reference) {
-  if (active === 4) await new Promise<void>((resume) => waiting.push(resume));
-  else active++;
+async function limitedCheck(
+  hub: MessageHub,
+  target: Reference,
+  signal: AbortSignal
+): Promise<LiveFileCheck> {
+  if (active === 4) {
+    const admitted = await new Promise<boolean>((resolve) => waiting.set(signal, resolve));
+    if (!admitted) return { reason: 'unavailable' };
+  } else active++;
   try {
+    if (signal.aborted) return { reason: 'unavailable' };
     return await checkLiveFile(hub, target);
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else active--;
+    const next = waiting.entries().next().value;
+    if (next) {
+      waiting.delete(next[0]);
+      next[1](true);
+    } else active--;
   }
 }
 
 function createCheck(hub: MessageHub, target: Reference) {
+  const lifetime = new AbortController();
+  function cancel() {
+    lifetime.abort();
+    waiting.get(lifetime.signal)?.(false);
+    waiting.delete(lifetime.signal);
+  }
   const state = signal<LiveFileCheck | 'pending'>('pending');
   let checking: Promise<LiveFileCheck> | undefined;
   function refresh() {
     if (checking) return checking;
     state.value = 'pending';
-    checking = limitedCheck(hub, target).then((result) => {
+    checking = limitedCheck(hub, target, lifetime.signal).then((result) => {
       checking = undefined;
       state.value = result;
       return result;
     });
     return checking;
   }
-  return { state, refresh, users: 0 };
+  return { state, refresh, cancel, users: 0 };
 }
 
 const checks = new WeakMap<MessageHub, Map<string, ReturnType<typeof createCheck>>>();
@@ -109,7 +124,10 @@ export function watchLiveFile(hub: MessageHub, target: Reference) {
     state: entry.state,
     refresh: entry.refresh,
     release() {
-      if (--entry.users === 0) entries.delete(key);
+      if (--entry.users === 0) {
+        entry.cancel();
+        entries.delete(key);
+      }
     },
   };
 }

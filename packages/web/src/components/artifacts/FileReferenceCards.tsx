@@ -76,7 +76,7 @@ function FileCard({
       const result = await entry.refresh();
       if (current.current !== entry || fileRow(result).tap !== 'open') return;
     } else if (row.tap !== 'open') return;
-    openArtifactPreview(target, title);
+    openArtifactPreview({ ...target }, title);
   }
   return (
     <li class="w-full">
