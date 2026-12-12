@@ -34,3 +34,7 @@ Cards are derived on each client, not served by the daemon. This HyperNeo proof
 covers web and daemon authorization; iOS has its own FileCardReferences parser
 and requires a separate client change and phone approval. Do not claim a phone
 fix or a sourceId readback from a reported session cwd.
+
+On a fresh page in the paired context, run `verifyReconnectedFileCard(page,
+{base,report})`. It closes four successive sockets during the report's metadata
+check. The fifth check must offer the preview before the first request times out.

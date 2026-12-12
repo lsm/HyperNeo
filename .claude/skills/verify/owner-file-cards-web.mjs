@@ -73,3 +73,28 @@ export async function verifyOwnerFileCards(page, { base, report, evidence, width
   await writeFile(join(evidence, `owner-web-${width}.json`), JSON.stringify(observed, null, 2));
   return observed;
 }
+
+export async function verifyReconnectedFileCard(page, { base, report }) {
+  const attempts = [];
+  await page.routeWebSocket('**/ws', socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const call = JSON.parse(String(raw));
+      if (call.data?.name === 'file.reference.read' && call.data.input.maxBytes === 0 && call.data.input.reference === report) {
+        attempts.push(Date.now());
+        if (attempts.length <= 4) {
+          socket.close({ code: 1012, reason: 'Synthetic reconnect' });
+          server.close();
+          return;
+        }
+      }
+      server.send(raw);
+    });
+  });
+  await page.goto(base + '/neo');
+  await page.getByRole('button', {name: 'Open current file: review-report.md', exact: true}).waitFor();
+  assert.equal(attempts.length, 5);
+  const elapsed = attempts[4] - attempts[0];
+  assert(elapsed < 10000, 'The restored row waited for a disconnected request to time out');
+  return { disconnectedChecks: 4, elapsed };
+}

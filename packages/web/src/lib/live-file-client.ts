@@ -4,6 +4,8 @@ import { signal } from '@preact/signals';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { ArtifactPreviewTarget } from './artifact-preview-store.ts';
 import { prepareVideoBlob } from './artifact-video-client.ts';
+import { createDeferred } from './timeout.ts';
+import { connectionState } from './state.ts';
 import { invokeOperation } from './operations.ts';
 
 type Reference = Extract<ArtifactPreviewTarget, { kind: 'reference' }>;
@@ -74,10 +76,15 @@ async function limitedCheck(
     const admitted = await new Promise<boolean>((resolve) => waiting.set(signal, resolve));
     if (!admitted) return { reason: 'unavailable' };
   } else active++;
+  const disconnected = createDeferred<LiveFileCheck>();
+  const unsubscribe = connectionState.subscribe((state) => {
+    if (state !== 'connected') disconnected.resolve({ reason: 'unavailable' });
+  });
   try {
-    if (signal.aborted) return { reason: 'unavailable' };
-    return await checkLiveFile(hub, target);
+    if (signal.aborted || connectionState.peek() !== 'connected') return { reason: 'unavailable' };
+    return await Promise.race([checkLiveFile(hub, target), disconnected.promise]);
   } finally {
+    unsubscribe();
     const next = waiting.entries().next().value;
     if (next) {
       waiting.delete(next[0]);
