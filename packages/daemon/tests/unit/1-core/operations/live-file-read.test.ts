@@ -23,10 +23,12 @@ test('live reader accepts the identity of a public question card', () => {
 test('live reference input requires stored-source provenance and bounded continuation', () => {
   const operation = createLiveFileRead(noStorage);
   expect(operation.inputSchema.safeParse(target).success).toBe(true);
+  expect(operation.inputSchema.safeParse({ ...target, maxBytes: 0 }).success).toBe(true);
   for (const extra of [
     { offset: 1 },
     { offset: -1 },
-    { maxBytes: 0 },
+    { maxBytes: -1 },
+    { maxBytes: 0, offset: 1, version: 'a'.repeat(64) },
     { maxBytes: 262145 },
     { path: '/some/file' },
   ])
