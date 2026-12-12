@@ -766,6 +766,13 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     );
   });
 
+  test('acquiring a helper preserves one current helper without relay archive requests', async () => {
+    write(record('cur', { title: desktopHelperTitle('cli-cur'), cwd: '/Users/test' }));
+    await openCurrentDesktopHelper({ ...deps(), processCap: 6 });
+    expect(relayed()).not.toContain('Please archive');
+    expect(spawned.filter((call) => call.args.includes('--session-id'))).toHaveLength(0);
+  });
+
   test('stopped helpers give way to one new helper in a single call and are archived', async () => {
     for (const id of ['old', 'older'])
       write(record(id, { title: desktopHelperTitle(`cli-${id}`), cwd: '/Users/test' }));
