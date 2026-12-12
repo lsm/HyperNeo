@@ -86,10 +86,10 @@ try {
   assert.equal((await resolve('publication', publicationId, 'report.md')).accepted, true);
   assert.equal((await resolve('publication', foreignPublication, 'report.md')).accepted, false);
   work.askQuestion('session-card', { sessionId: root }, { text: 'Approve the screenshot `~/shot.png`.', kind: 'choice', options: ['Approve'] }, 1);
-  evidence.sessionOnlyCard = await resolve('question', 'session-card', '~/shot.png');
-  assert.equal((evidence.sessionOnlyCard as Reply).accepted, true, 'A session-only card must open the picture it names');
-  assert.equal((evidence.sessionOnlyCard as Reply & { kind?: string }).kind, 'image');
-  evidence.sessionOnlyCard = { accepted: true, kind: 'image' };
+  const card = (await resolve('question', 'session-card', '~/shot.png')) as Reply & { kind?: string };
+  evidence.sessionOnlyCard = { accepted: card.accepted, reason: card.reason, kind: card.kind };
+  assert.equal(card.accepted, true, 'A session-only card must open the picture it names');
+  assert.equal(card.kind, 'image');
   assert.equal((await resolve('question', 'session-card', '~/other.png')).accepted, false);
   const { readPublicFileSource } = await import('../../../packages/daemon/src/storage/repositories/public-file-source.ts');
   const human = { source: 'rpc' as const, principal: 'local' as const };

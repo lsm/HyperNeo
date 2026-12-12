@@ -63,8 +63,7 @@ export function readPublicFileSource(
   if (key.kind === 'question') {
     const work = new NeoMatterRepository(db);
     const question = work.getQuestion(key.id);
-    const sessionId =
-      question?.askId || question?.inputMessageId ? work.questionOwner(question) : null;
+    const sessionId = question ? work.questionOwner(question) : null;
     const owner = question?.sourceSession;
     return question && sessionId
       ? located(
