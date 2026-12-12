@@ -129,7 +129,7 @@ function createCheck(hub: MessageHub, target: Reference) {
           : undefined;
       if (picture?.version !== image?.version) clearPicture();
       if (image && !picture) {
-        const bytes = readFileBytes(hub, target, lifetime.signal, { expected: image });
+        const bytes = readFileBytes(hub, target, lifetime.signal, image);
         picture = { version: image.version, bytes };
         void bytes
           .then(({ blob }) => {
@@ -267,11 +267,6 @@ async function collect(
   }
 }
 
-const readFileBytes = (superpipe({})('read-live-file-bytes') as PipelineAPI)
-  .input(['hub', 'target', 'signal', 'plan'])
-  .pipe(collect, ['hub', 'target', 'signal', 'plan'], 'loaded')
-  .endAsync('loaded') as typeof collect;
-
 async function present({ first, blob }: Awaited<ReturnType<typeof collect>>, target: Reference) {
   if (first.kind === 'video') {
     const prepared = await prepareVideoBlob(blob, first.path ?? target.reference);
@@ -295,8 +290,10 @@ async function present({ first, blob }: Awaited<ReturnType<typeof collect>>, tar
 async function planPreview(
   hub: MessageHub,
   target: Reference,
-  signal: AbortSignal
+  signal: AbortSignal,
+  expected: Metadata | undefined
 ): Promise<LoadPlan> {
+  if (expected) return { expected };
   const watched = !target.handoff && checks.get(hub)?.get(checkKey(target));
   if (watched && watched.bytes()) {
     const check = await watched.refresh();
@@ -309,13 +306,17 @@ async function planPreview(
   return {};
 }
 
-export const readLiveFile = (superpipe({})('read-live-file-preview') as PipelineAPI)
-  .input(['hub', 'target', 'signal'])
-  .pipe(planPreview, ['hub', 'target', 'signal'], 'plan')
-  .pipe(readFileBytes, ['hub', 'target', 'signal', 'plan'], 'loaded')
-  .pipe(present, ['loaded', 'target'], 'file')
-  .endAsync('file') as (
+const readFileBytes = (superpipe({})('read-live-file-preview') as PipelineAPI)
+  .input(['hub', 'target', 'signal', 'expected'])
+  .pipe(planPreview, ['hub', 'target', 'signal', 'expected'], 'plan')
+  .pipe(collect, ['hub', 'target', 'signal', 'plan'], 'loaded')
+  .endAsync('loaded') as (
   hub: MessageHub,
   target: Reference,
-  signal: AbortSignal
-) => ReturnType<typeof present>;
+  signal: AbortSignal,
+  expected: Metadata | undefined
+) => Promise<Loaded>;
+
+export async function readLiveFile(hub: MessageHub, target: Reference, signal: AbortSignal) {
+  return present(await readFileBytes(hub, target, signal, undefined), target);
+}
