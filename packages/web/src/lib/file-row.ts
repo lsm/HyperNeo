@@ -2,6 +2,7 @@ import type { LiveFileCheck } from './live-file-client.ts';
 import type { MessageKey } from './i18n/index.ts';
 
 const reasons = new Map<string, MessageKey>([
+  ['METHOD_NOT_FOUND', 'artifact.needsUpdate'],
   ['missing', 'artifact.rowMissing'],
   ['owner_unavailable', 'artifact.rowRemote'],
   ['unknown_folder', 'artifact.unknownFolder'],

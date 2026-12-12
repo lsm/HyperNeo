@@ -44,7 +44,7 @@ export async function verifyOwnerFileCards(page, { base, report, evidence, width
   }
   await unlink(report);
   await card.click();
-  await page.getByText("This file hasn't been created yet, or no longer exists.", { exact: true }).waitFor();
+  await page.getByRole('region', { name: 'File preview' }).getByText("This file isn't there. It hasn't been made yet, or it was moved or deleted.", { exact: true }).waitFor();
   await shot('owner-missing');
   await close();
   await page.reload();

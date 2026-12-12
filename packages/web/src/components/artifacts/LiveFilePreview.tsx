@@ -28,7 +28,6 @@ function refusal(reason: string, target: Reference, legacy: boolean) {
     if (target.handoff) return t('artifact.workerUnreadable');
     if (legacy) return t('artifact.legacyOwner');
   }
-  if (reason === 'METHOD_NOT_FOUND') return artifactStateMessage('needs_update');
   return t(fileRow({ reason }).label);
 }
 

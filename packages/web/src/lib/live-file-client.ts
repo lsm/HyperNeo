@@ -53,8 +53,9 @@ async function requestMetadata(
     if (!result.accepted) return { reason: result.reason };
     return readyFile(result);
   } catch (error) {
-    if ((error as { code?: string })?.code === 'INVALID_PARAMS' && /maxBytes/i.test(String(error)))
-      return 'old_daemon';
+    const code = (error as { code?: string })?.code;
+    if (code === 'METHOD_NOT_FOUND') return { reason: code };
+    if (code === 'INVALID_PARAMS' && /maxBytes/i.test(String(error))) return 'old_daemon';
     return { reason: 'unavailable' };
   }
 }
