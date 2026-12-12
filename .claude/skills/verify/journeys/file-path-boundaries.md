@@ -10,7 +10,7 @@ the daemon cannot preview gets no link or card, and its explicit read still retu
 `unsupported_type`, rather than an authorization refusal. Shared extraction
 and web FileReferenceCards must agree with the same vectors. Before the fix,
 `报告：/…/b.md` has no card and its exact read is forbidden. After the fix, its
-current bytes are readable. Unmentioned files must stay forbidden and no artifact
+current bytes are readable. Unmentioned files must return `source_unavailable` and no artifact
 rows are added. The wrapper saves receipts before deleting synthetic HOME/data.
 
 For real web proof, build this checkout's web app under the shared resource guard.

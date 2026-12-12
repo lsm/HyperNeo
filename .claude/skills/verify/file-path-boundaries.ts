@@ -76,7 +76,7 @@ try {
       }
     }
     assert.deepEqual(cards, paths);
-    assert.equal((await read(source, join(workspace, 'unmentioned.md'))).reason, 'forbidden');
+    assert.equal((await read(source, join(workspace, 'unmentioned.md'))).reason, 'source_unavailable');
   }
   const browserAt = process.argv.indexOf('--browser');
   if (browserAt >= 0) {

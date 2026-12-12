@@ -26,6 +26,7 @@ const changed = '# Version B 🦊\n';
 await writeFile(report, original);
 await writeFile(join(workspace, 'notes.txt'), 'plain text');
 await writeFile(join(workspace, 'empty.txt'), '');
+await writeFile(join(workspace, 'locked.txt'), 'private', { mode: 0 });
 await writeFile(join(run, 'home/probe.txt'), 'home text');
 await writeFile(join(workspace, 'large.txt'), '');
 await truncate(join(workspace, 'large.txt'), 2 * 1024 * 1024 + 1);
@@ -44,7 +45,7 @@ try {
   await app.db.createSession({ id: 'worker', title: 'Synthetic', workspacePath: workspace, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { model: 'synthetic' }, metadata: {} } as never);
   const db = app.db.getDatabase();
   const uuid = crypto.randomUUID();
-  const text = ['report.md', report, `file://${report}`, '~/probe.txt', 'empty.txt', 'notes.txt', 'large.txt', 'bad.txt', 'unsupported.pdf', '.env.txt', 'linked.md', 'chunked.txt', '../escape.md', 'gone/report.md'].map(p => `\`${p}\``).join('\n');
+  const text = ['report.md', report, `file://${report}`, '~/probe.txt', 'empty.txt', 'notes.txt', 'locked.txt', 'large.txt', 'bad.txt', 'unsupported.pdf', '.env.txt', 'linked.md', 'chunked.txt', '../escape.md', 'gone/report.md'].map(p => `\`${p}\``).join('\n');
   app.db.getSDKMessageRepo().saveSDKMessage('worker', { type: 'assistant', uuid, session_id: 'worker', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text }] } } as never);
   const source = db.prepare('SELECT id FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?').get('worker', uuid) as { id: string };
   const conversationId = crypto.randomUUID();
@@ -79,7 +80,7 @@ try {
   const input = (reference: string, extra = {}) => ({ sourceMessageOrCard: { kind: 'message', id: source.id }, reference, ...extra });
   const tap = (reference: string, extra = {}) => call(input(reference, extra));
   const noConversation = await call({ sourceMessageOrCard: { kind: 'publication', id: publicationId }, reference: 'report.md' });
-  assert.equal(noConversation.reason, 'forbidden');
+  assert.equal(noConversation.reason, 'source_unavailable');
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM neo_conversation').get() as { n: number }).n, 0);
   assert.equal(neo.conversationId(), conversationId);
   const publication = await call({ sourceMessageOrCard: { kind: 'publication', id: publicationId }, reference: 'report.md' });
@@ -108,7 +109,7 @@ try {
   evidence.readB = changed;
   evidence.deleted = missing;
   assert.equal((await tap('notes.txt')).kind, 'text');
-  for (const [path, reason] of [['large.txt', 'size_limit'], ['bad.txt', 'unsupported_type'], ['unsupported.pdf', 'unsupported_type'], ['.env.txt', 'forbidden'], ['linked.md', 'forbidden'], ['../escape.md', 'forbidden'], ['unmentioned.txt', 'forbidden']]) {
+  for (const [path, reason] of [['large.txt', 'size_limit'], ['bad.txt', 'unsupported_type'], ['unsupported.pdf', 'unsupported_type'], ['.env.txt', 'forbidden'], ['linked.md', 'forbidden'], ['../escape.md', 'forbidden'], ['unmentioned.txt', 'source_unavailable'], ['locked.txt', 'unreadable']]) {
     assert.equal((await tap(path)).reason, reason, path);
   }
   const chunks: Buffer[] = [];
@@ -142,7 +143,7 @@ try {
   const nativeRead = promisify(read);
   await writeFile(report, original);
   db.prepare('UPDATE sessions SET workspace_path = NULL WHERE id = ?').run('worker');
-  assert.equal((await tap('report.md')).reason, 'owner_unavailable');
+  assert.equal((await tap('report.md')).reason, 'unknown_folder');
   assert.equal((await tap(report)).accepted, true);
   db.prepare('UPDATE sessions SET workspace_path = ? WHERE id = ?').run(workspace, 'worker');
   const changing = createLiveFileRead(() => db, process.env.HOME, async (...args) => {
@@ -156,7 +157,7 @@ try {
     db.prepare('UPDATE sdk_messages SET is_renderable = 0 WHERE id = ?').run(source.id);
     return result;
   });
-  assert.equal((await revoked.execute(input('report.md'), human) as Result).reason, 'forbidden');
+  assert.equal((await revoked.execute(input('report.md'), human) as Result).reason, 'source_unavailable');
   const nonHuman = createLiveFileRead(() => { throw new Error('Unauthorized storage read'); });
   assert.equal((await nonHuman.execute(input('report.md'), { source: 'mcp', role: 'neo' }) as Result).reason, 'forbidden');
   assert.deepEqual(counts(), before);

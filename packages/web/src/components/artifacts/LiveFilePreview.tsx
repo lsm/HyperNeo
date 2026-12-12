@@ -25,6 +25,9 @@ const refusal = (reason: string) => {
   if (reason === 'missing') return t('artifact.missing');
   if (reason === 'size_limit') return t('artifact.liveLimit');
   if (reason === 'safe_open_unavailable') return t('artifact.safeOpenUnavailable');
+  if (reason === 'unknown_folder') return t('artifact.unknownFolder');
+  if (reason === 'unreadable') return t('artifact.unreadable');
+  if (reason === 'source_unavailable') return t('artifact.sourceUnavailable');
   if (reason === 'METHOD_NOT_FOUND') return artifactStateMessage('needs_update');
   if (reason === 'file_changed' || reason === 'invalid_offset') return t('artifact.fileChanged');
   return artifactStateMessage(
@@ -82,9 +85,16 @@ export function LiveFilePreview({
         if (
           download &&
           file?.kind === 'video' &&
-          !['forbidden', 'FORBIDDEN', 'UNAUTHORIZED', 'missing', 'safe_open_unavailable'].includes(
-            reason
-          )
+          ![
+            'forbidden',
+            'FORBIDDEN',
+            'UNAUTHORIZED',
+            'missing',
+            'safe_open_unavailable',
+            'unknown_folder',
+            'unreadable',
+            'source_unavailable',
+          ].includes(reason)
         )
           setDownloadFailed(true);
         else setResult({ target, error: reason });

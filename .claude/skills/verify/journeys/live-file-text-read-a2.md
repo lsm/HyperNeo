@@ -17,7 +17,10 @@ Require byte-exact Unicode across chunks of at most 256 KiB, including a boundar
 inside a multibyte character; continuation needs its version. Atomic replacement,
 mid-read mutation and source revocation must withhold stale bytes. Require clear
 unsupported-type, size-limit, missing-parent, unsafe/sensitive/symlink and absent
-reference refusals. Non-human callers refuse before storage. Check zero new
+reference refusals. Each refusal names its cause: a reference the source no longer
+holds is `source_unavailable`, a relative path with no workspace is `unknown_folder`,
+a file the OS will not open (mode 000) is `unreadable`, and unsafe, sensitive or
+symlinked paths stay `forbidden`. Non-human callers refuse before storage. Check zero new
 artifact/identity rows and no artifacts directory/blobs.
 
 After merge, read the owner build back and rerun the isolated RPC proof from the

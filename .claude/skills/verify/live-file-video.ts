@@ -194,7 +194,7 @@ try {
   assert.equal((await call(input('limit.mp4', { maxBytes: 1 }))).accepted, true);
   for (const path of ['.env.mp4', 'linked.mp4', '../outside.mp4'])
     assert.equal((await call(input(path))).reason, 'forbidden');
-  assert.equal((await call(input('unmentioned.mp4'))).reason, 'forbidden');
+  assert.equal((await call(input('unmentioned.mp4'))).reason, 'source_unavailable');
   const work = new NeoAskTodoRepository(db);
   work.openMatter({
     id: 'ask',
@@ -308,7 +308,7 @@ try {
       return result;
     }
   );
-  assert.equal((await invoke(revoking, input())).reason, 'forbidden');
+  assert.equal((await invoke(revoking, input())).reason, 'source_unavailable');
   assert.deepEqual(counts(), before);
   assert.equal(existsSync(join(run, 'data/artifacts')), false);
   const evidence = {
