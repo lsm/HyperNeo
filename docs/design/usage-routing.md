@@ -65,14 +65,17 @@ The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. T
   given, it sizes the task (section 3) and rewrites each candidate's model and effort from the size
   table before ranking, so rules (`allowed`, `rank.ts:69`) and holds (`rank.ts:158`) are checked
   on the model and effort that will actually run. Each sized line keeps the line Neo passed as
-  `routedAs`; route position and `stopAtPercent` are looked up with `routedAs` (`position`,
-  `rank.ts:202`), so a saved route still places it. For this lookup the candidate's effort is
-  ignored, because `names` (`rank.ts:57`) requires equal efforts and Neo's lines may omit effort
-  (`pack.ts:97`). When the matched route line has an effort, the line takes that route line's
-  model and effort instead of the table's, so it always ends with an effort. Lines with no table
-  column keep their own model. Usage is per login, not per model, so the rewrite never changes
-  room. The result adds `size`, the rule
-  that set it, and a `rankingId`.
+  `routedAs`. The order inside `rankLines` (`rank.ts:206-209`) becomes:
+  1. Route lookup (`position`, `rank.ts:202`): find the route line matching `routedAs`, else the
+     sized line, ignoring the candidate's effort in both, because `names` (`rank.ts:57`) requires
+     equal efforts and Neo's lines may omit effort (`pack.ts:97`).
+  2. Effective line: when that route line has an effort, the line takes the route line's model and
+     effort instead of the table's, so it always ends with an effort.
+  3. `skipReason` (`rank.ts:208`) on the effective line, with the matched route line's
+     `stopAtPercent`, so rules and holds judge what will run.
+
+  Lines with no table column keep their own model. Usage is per login, not per model, so the
+  rewrite never changes room. The result adds `size`, the rule that set it, and a `rankingId`.
 - The pack's `rankLines` hook (`pack.ts:519`) passes `byRoom: true` when it ranks, so coding's own
   re-ranks (`rankCodingTargets`, `coding/stage-lines.ts:104`) also prefer room. With no saved
   route or rule it still passes candidates through, as #13049 decided.
@@ -105,16 +108,22 @@ the first matching row:
 by kind and flags, because the estimate cannot show it.
 
 The table, a constant in `size.ts`, keyed by provider. The Claude column applies only to lines
-with `provider: 'anthropic'`, including its aliases `opus` and `sonnet` (`model-service.ts:70`).
+with `provider: 'anthropic'`. It writes the family aliases `sonnet` and `opus`, not dated ids:
+aliases resolve in the live catalog and in `FALLBACK_MODELS` (`model-service.ts:70-104`, through
+`findInModels`, `model-service.ts:1506`), while a `5-5` id has no `LEGACY_MODEL_MAPPINGS` entry
+(`model-service.ts:52`) and would fail a start on the fallback list. The pack checks each rewritten
+model through the adapter's `resolveStartConfiguration` (as `pinnedModel` does,
+`coding/stage-lines.ts:45`); a model the adapter does not resolve is not rewritten and keeps the
+model as passed, with only the effort sized.
 Every other provider, including `anthropic-copilot` and `copilot-cli`, whose catalogs publish
 other Claude ids (`providers/anthropic-copilot/models.ts:5`), keeps the model as passed and
 only gets the table's effort:
 
 | Size | `anthropic` lines | Codex and other lines |
 |---|---|---|
-| small | `claude-sonnet-5-5`, low | model as passed, low |
-| medium | `claude-opus-5-5`, medium | model as passed, medium |
-| large | `claude-opus-5-5`, high | model as passed, high |
+| small | `sonnet`, low | model as passed, low |
+| medium | `opus`, medium | model as passed, medium |
+| large | `opus`, high | model as passed, high |
 
 Codex lines keep the model Neo passes, which comes from the human's own choice of Codex model, and
 only the effort is sized. The table names no Codex model, so it never pins one a catalog does not
@@ -126,25 +135,37 @@ medium. This design is large.
 
 ## 4. What is logged
 
-One record per todo, `named.routing`, written in the same transaction as the todo. Before it
-commits, `neo.todo.add` calls a new optional pure pack hook `routingFor(rankingId, target)`
-beside `rankLines` (`packages/daemon/src/lib/neo/pack-contract.ts:261`) and puts the result in
-the draft's `named`. `addTodo` stores `named` with the row, as it already does for
-`workEstimate` (`neo-matter-repository.ts:401`), in both add paths (`neoTodoAddWrites` and
-`recordNeoTodo`). So no start can see the todo without its routing, and a crash cannot leave one
-without the other:
+One record per todo, `named.routing`, written in the same transaction as the todo.
+`neo.todo.add` runs through `wireNeoTodoAdd` (`todo-operations.ts:1314`,
+`todo-add-operation.ts:159`), whose `execute` has the packs. Before `admitNeoTodo`
+(`todo-add-operation.ts:129`) picks a write path, it calls a new optional pure pack hook
+`routingFor({rankingId, draft, target})` beside `rankLines`
+(`packages/daemon/src/lib/neo/pack-contract.ts:261`) and puts the result in `draft.named`. Both
+paths (`neoTodoAddWrites` in the DB writer and `recordNeoTodo`) then store `named` with the row,
+as `addTodo` already does for `workEstimate` (`neo-matter-repository.ts:401`); neither needs the
+pack. So no start can see the todo without its routing, and a crash cannot leave one without the
+other.
+
+The hook reads the size inputs from the draft itself (`named.workKind`, `estimate`, `plan`,
+`producesFollowUp`), so size, rule and table are always recorded. It returns nothing for a
+`send`, a `bind` or no target: only a new start is routed. `line` is the stored start target with
+its provider: the target's own, else the provider the adapter fixes (`start-configuration.ts:91`),
+else null; `login` is `loginOf` (`rank.ts:50`) of that line, so two HyperNeo subscriptions stay
+apart:
 
 ```json
 { "size": "small", "rule": "files<=1,lines<=50",
-  "line": { "harness": "codex-desktop", "model": "<as passed>", "effort": "low", "daemon": null },
+  "line": { "harness": "codex-desktop", "provider": "openai", "model": "<as passed>", "effort": "low", "daemon": null },
+  "login": "codex-desktop@",
   "table": { "effort": "low" },
-  "rankedFirst": { "harness": "codex-desktop", "daemon": null, "reason": "leads, most weekly room per day: ..." },
+  "rankedFirst": { "harness": "codex-desktop", "provider": "openai", "daemon": null, "login": "codex-desktop@", "reason": "leads, most weekly room per day: ..." },
   "followed": true }
 ```
 
 `neo.todo.add` takes an optional `rankingId`. `rankedFirst` is the first line of that ranking,
 which the pack keeps in memory by id for 15 minutes. A missing or expired id gives
-`rankedFirst: null`, so a ranking is never matched to the wrong todo. No migration: `named` is
+`rankedFirst: null` and `followed: null`, so a ranking is never matched to the wrong todo.
+`followed` is true when `login` equals `rankedFirst.login`. No migration: `named` is
 an existing JSON column.
 
 Measuring: tokens per todo come from `usage.query` with `groupBy: attribution`. Join on the todo
@@ -171,18 +192,21 @@ Two PRs from `dev`:
 1. `size.ts`, the table, the sizing inputs and `rankingId` on `neo.model.rank`, `byRoom` on the
    hook, the `neo.model.rank.md` sentence. Files: `size.ts` (new), `rank.ts`, `pack.ts`,
    `neo.model.rank.md`.
-   Estimate: 4 files, 110 lines, 180 test lines.
-    Tests: each size row, including two steps with `producesFollowUp` as large; the
+   Estimate: 4 files, 120 lines, 200 test lines.
+   Tests: each size row, including two steps with `producesFollowUp` as large; the
    table rewrite keeps room order; a saved route still places a rewritten line; a rule or hold on
    the rewritten model skips it; a route line with an effort matches a candidate with another or
-   no effort and gives its effort; a Copilot Claude line keeps its model; unknown usage stays
-   unknown.
+   no effort and gives its effort; a route naming only the sized model still places the line; a
+   rule or hold on a route-effort line is checked on that line; a Copilot Claude line keeps its
+   model; a sized `sonnet` resolves against `FALLBACK_MODELS`; unknown usage stays unknown.
 2. The `routingFor` hook, `rankingId` on `neo.todo.add`, `named.routing` and the coding start
-   rule. Files: `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts`,
+   rule. Files: `pack-contract.ts`, `model-routing/pack.ts`, `todo-operations.ts` (input schema),
+   `todo-add-operation.ts` (`AddInput` and the hook call before `admitNeoTodo`),
    `coding/session-target.ts`, `neo.todo.add.md`.
-   Estimate: 5 files, 60 lines, 160 test lines.
-   Tests: two
-   rankings before one add record the one whose id was passed; no id gives `rankedFirst: null`;
+   Estimate: 6 files, 80 lines, 180 test lines.
+   Tests: two rankings before one add record the one whose id was passed; no id still records
+   size with `rankedFirst` and `followed` null; a `send` or `bind` records nothing; a fixed-provider
+   adapter records its provider;
    `followed` false when Neo picked another login; through the real `codingSessionTarget`, a
    sized Sonnet start with a saved Opus route and no effort starts on Sonnet, and a held Sonnet
    falls back to the ranked alternatives; a todo added through each add path is read by a start
