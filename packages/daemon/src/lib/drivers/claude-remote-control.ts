@@ -143,17 +143,19 @@ function readyHelper(
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps
 ): { value: ReadyHelper } | { reason: HelperRejection } {
-  if (pinnedHelper(record))
-    if (!isDesktopLive(record.cliSessionId, liveSessions))
-      return {
-        reason: reject('not_delivered', `${record.title} has Remote Control on.`),
-      };
   const live = liveSessions.find((candidate) => candidate.sessionId === record.cliSessionId);
   if (live?.owner !== 'desktop')
     return {
       reason: reject('unsupported', `${record.title} has no confirmed native Desktop owner.`),
     };
   if (live.status !== 'waiting') {
+    if (pinnedHelper(record) && live.status !== 'idle')
+      return {
+        reason: reject(
+          'not_delivered',
+          `${record.title} is ${live.status} in Claude Desktop. Try again when the helper is idle.`
+        ),
+      };
     if (live.status === 'idle' && waitingHelpers.get(deps) === live.sessionId)
       waitingHelpers.delete(deps);
     return { value: { record, liveSessions } };
@@ -197,21 +199,8 @@ export function findRcToggle(
   liveSessions: readonly ClaudeLiveSession[]
 ): RcToggle | null {
   const live = new Set(liveSessions.map((session) => session.sessionId));
-  const idleDesktop = new Set(
-    liveSessions
-      .filter((session) => session.owner === 'desktop' && session.status === 'idle')
-      .map((session) => session.sessionId)
-  );
   const candidates = records
-    .filter(
-      (record) =>
-        isCurrentHelper(record) &&
-        !record.isArchived &&
-        record.cliSessionId &&
-        (!live.has(record.cliSessionId) ||
-          !pinnedHelper(record) ||
-          idleDesktop.has(record.cliSessionId))
-    )
+    .filter((record) => isCurrentHelper(record) && !record.isArchived && record.cliSessionId)
     .map((record) => ({
       record: record as RcToggle['record'],
       live: live.has(record.cliSessionId as string),

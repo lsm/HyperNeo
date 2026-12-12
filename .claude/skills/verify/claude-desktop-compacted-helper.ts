@@ -284,6 +284,15 @@ try {
   assert.deepEqual(resumedEvents.filter(event => event.kind === 'rebriefed' || event.kind === 'rc-read')
     .map(event => [event.kind, event.helper ?? event.target]), [['rebriefed', helper], ['rc-read', running]]);
   console.log('Reopened saved helper: 1. Completed briefs before the native read: 1.');
+  writeFileSync(helperPath, JSON.stringify({ ...JSON.parse(readFileSync(helperPath, 'utf8')), remoteControlUserEnabled: true }));
+  const sessions = JSON.parse(readFileSync(statePath, 'utf8')) as { id: string; status: string; waitingFor?: string }[];
+  Object.assign(sessions.find(session => session.id === helper)!, {status:'waiting', waitingFor:'get_session approval'});
+  writeFileSync(statePath, JSON.stringify(sessions));
+  const beforeWaiting = readFileSync(eventPath, 'utf8');
+  const blocked = await follow(running);
+  assert.match(blocked.detail ?? '', /waiting for get_session approval/);
+  assert.equal(readFileSync(eventPath, 'utf8'), beforeWaiting);
+  console.log('Pinned helper waiting for approval: reported. Native actions during wait: 0.');
   const seeded = [helper, running, released, stopped, next, waiting, ...fillers];
   assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 0);
   assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);

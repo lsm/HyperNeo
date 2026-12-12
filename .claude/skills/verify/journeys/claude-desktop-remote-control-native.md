@@ -88,7 +88,7 @@ and follow again. The same helper re-reads its brief and confirms the link.
 At capacity even a released worker stays open. Follow a running worker again
 with a split reply that ends in `Understood.`. Expect four links, five completed
 briefs, zero archives, zero replacement imports and one Auto Mode refusal.
-Pin the compacted helper with Remote Control, stop it, and enable start on reopen in the fixture. Follow must reopen its saved ID, complete one brief, and then read the native link.
+Pin the compacted helper with Remote Control, stop it, and enable start on reopen in the fixture. Follow must reopen its saved ID, complete one brief, and then read the native link. Put the pinned helper into an approval wait and Follow again. Expect the named approval and zero native actions.
 The fixture simulates native Desktop.
 A real phone connection requires a separate live check.
 
