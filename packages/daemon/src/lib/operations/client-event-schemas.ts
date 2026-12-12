@@ -15,7 +15,6 @@ const SpeechEvent = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('stop'),
     sessionId: z.string(),
-    reason: z.literal('listener_replaced').optional(),
   }),
   z.object({ type: z.literal('audio'), ...SpeechIdentity, seq: z.number(), pcm: z.string() }),
   z.object({ type: z.literal('end'), ...SpeechIdentity, seq: z.number() }),
