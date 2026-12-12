@@ -44,6 +44,18 @@ export async function verifyLiveFilePage(page, {run, base, width, bun, cards = f
   try {
     await page.goto(`${base}/neo`);
     await page.getByText('Live source-bound files:', {exact: false}).waitFor();
+    const firstLink = page.locator('article').filter({hasText:'Live source-bound files:'}).getByRole('link', {name:`Open preview: ${markdown}`,exact:true});
+    const savedName = 'Open preview: Synthetic notes';
+    await firstLink.waitFor();
+    await page.getByRole('button', {name:savedName,exact:true}).waitFor();
+    await firstLink.evaluate((node, name) => {
+      node.click();
+      document.querySelector(`button[aria-label="${name}"]`).click();
+    }, savedName);
+    await page.getByRole('heading', {name:'Synthetic layout notes',exact:true}).waitFor({timeout:5000});
+    if (width >= 1120) await page.getByRole('button', {name:'Close Synthetic notes',exact:true}).click();
+    else await page.keyboard.press('Escape');
+    operations.length = 0;
     await tap(markdown);
     await page.getByRole('heading', {name: 'Live A', exact: true}).waitFor();
     await shot('markdown');
