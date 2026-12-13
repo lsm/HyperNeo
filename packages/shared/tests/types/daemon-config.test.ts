@@ -418,6 +418,11 @@ describe('daemon environment settings', () => {
     ).toBe(0.95);
   });
 
+  it('preserves legacy temperatures above one', () => {
+    const result = resolveDaemonConfig({ models: { temperature: '1.5' as unknown as number } });
+    expect(result.models?.temperature).toBe(1.5);
+  });
+
   it('distinguishes on switches from digit switches', () => {
     const result = resolveDaemonConfig({
       flags: {
