@@ -145,12 +145,12 @@ const project = ([
   files,
 ]: Observed): CodingDaemonMergeFacts & {
   mergeCommit?: string | null;
+  deletedPaths: string[];
   fileScopePaginated: boolean;
   passingCommitStatus: boolean;
 } => {
-  const paths = files.flatMap((page) =>
-    page.data.repository.pullRequest.files.nodes.map((file) => file.path)
-  );
+  const nodes = files.flatMap((page) => page.data.repository.pullRequest.files.nodes);
+  const paths = nodes.map((file) => file.path);
   const complete = paths.length === pr.changedFiles && new Set(paths).size === paths.length;
   return {
     ok: true,
@@ -173,6 +173,7 @@ const project = ([
         review.user ? [{ ...review.user, head: review.commit_id, state: review.state }] : []
       ),
     files: complete ? paths : null,
+    deletedPaths: nodes.filter((file) => file.changeType === 'DELETED').map((file) => file.path),
     fileScopePaginated: complete && pr.changedFiles > pr.files.length,
     passingCommitStatus: ['CLEAN', 'HAS_HOOKS'].includes(pr.mergeStateStatus),
     labels: labels.flat().map((label) => label.name),

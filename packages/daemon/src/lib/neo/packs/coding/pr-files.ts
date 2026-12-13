@@ -13,7 +13,12 @@ const FilePage = z.object({
         baseRefOid: Head,
         files: z.object({
           nodes: z.array(
-            z.object({ path: z.string(), additions: Count.optional(), deletions: Count.optional() })
+            z.object({
+              path: z.string(),
+              changeType: z.string().optional(),
+              additions: Count.optional(),
+              deletions: Count.optional(),
+            })
           ),
           totalCount: Count.optional(),
           pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
@@ -48,7 +53,7 @@ export function readCodingPrFilePages(
       '-F',
       `number=${meta.number}`,
       '-f',
-      `query=query CodingMergeFiles($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid files(first:100,after:$endCursor){${withSize ? 'totalCount nodes{path additions deletions}' : 'nodes{path}'} pageInfo{hasNextPage endCursor}}}}}`,
+      `query=query CodingMergeFiles($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid files(first:100,after:$endCursor){${withSize ? 'totalCount nodes{path additions deletions}' : 'nodes{path changeType}'} pageInfo{hasNextPage endCursor}}}}}`,
     ],
     cwd,
     spawn,

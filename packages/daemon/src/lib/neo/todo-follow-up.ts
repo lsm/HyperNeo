@@ -289,15 +289,9 @@ export function neoPlanConsent(facts: PlanFacts, revision: string): boolean {
   );
 }
 
-/** @public */
-export function planNeoSignoffCard(
-  facts: PlanFacts,
-  policy: NeoPlanSignoffPolicy,
-  manual: boolean
-): NeoQuestionDraft | null {
-  const { todo, steps, cards, subject } = facts;
+export function signoffSubject(facts: PlanFacts) {
+  const { steps, cards, subject } = facts;
   if (!facts.plan || !subject) return null;
-  const attempt = currentPlanAttempt(facts);
   if (subject.scope === 'design' ? steps.length > 0 : !steps.length || !currentPlanCheck(facts))
     return null;
   if (
@@ -311,6 +305,19 @@ export function planNeoSignoffCard(
   )
     return null;
 
+  return subject;
+}
+
+/** @public */
+export function planNeoSignoffCard(
+  facts: PlanFacts,
+  policy: NeoPlanSignoffPolicy,
+  manual: boolean
+): NeoQuestionDraft | null {
+  const subject = signoffSubject(facts);
+  if (!subject) return null;
+  const { todo, steps } = facts;
+  const attempt = currentPlanAttempt(facts);
   const titles = new Map([todo, ...steps].map(({ id, title }) => [id, title]));
   const document = [
     policy.design,
@@ -326,14 +333,13 @@ export function planNeoSignoffCard(
   ].join('\n\n');
 
   return {
-    ...choiceCard(neoPlanSignoffLine(manual, subject.scope === 'design', steps).status, [
-      NEO_PLAN_SIGN,
-    ]),
+    ...choiceCard(neoPlanSignoffLine(manual, subject.scope === 'design').status, [NEO_PLAN_SIGN]),
     cause: NEO_PLAN_SIGNOFF,
     todoId: todo.id,
     todos: steps.map(({ id }) => id),
     retireWhen: policy.retireWhen,
     document,
+    artifacts: policy.artifacts,
     subject: {
       ...subject,
       ...(attempt?.outcome === 'pass' ? { attempt: attempt.id } : {}),

@@ -1,3 +1,4 @@
+import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type {
   NeoLine,
   NeoLineRanking,
@@ -68,7 +69,13 @@ export type NeoTodoWaitResult =
   | { url: string; merged: false; reason: string };
 
 export type NeoPlanReadiness =
-  | { ready: true; revision: string; merged?: true; manual?: true }
+  | {
+      ready: true;
+      revision: string;
+      merged?: true;
+      manual?: true;
+      preview?: () => Promise<ArtifactProjection>;
+    }
   | { reason: string; terminal?: true };
 
 export type NeoTodoCheckPeer = Pick<NeoTodo, 'id' | 'state' | 'check' | 'title'>;
@@ -84,7 +91,7 @@ export interface NeoTodoPack {
   schema(db: Database): void;
   writerAdd?: true;
   plan?: {
-    ready(todo: NeoTodo): Promise<NeoPlanReadiness>;
+    ready(todo: NeoTodo, purpose?: 'signoff'): Promise<NeoPlanReadiness>;
     consentNeeded(todo: NeoTodo): boolean;
     breakdownBrief?(todo: NeoTodo, revision: string): string;
   };
@@ -199,7 +206,7 @@ export type NeoPackOperation = OperationDefinition & {
 
 type NeoPlanSignoffRequest = { kind: 'planSignoff'; todo: NeoTodo; revision: string };
 
-export type NeoPlanSignoffPolicy = {
+export type NeoPlanSignoffPolicy = ArtifactProjection & {
   kind: 'planSignoff';
   retireWhen: NeoTodoCheck;
   design: string;

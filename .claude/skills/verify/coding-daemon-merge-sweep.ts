@@ -81,12 +81,13 @@ if(largeFiles){pr.changedFiles=allPaths.length;pr.files=allPaths.slice(0,100).ma
 const review={state:'APPROVED',commit_id:head,user:{login:'fixture-bot',type:'Bot'},html_url:url+'#review'};
 let published=0;const publish=(extra={})=>writeFileSync(join(run,'fixture.json'),JSON.stringify({pr,reviews:[[review]],labels:[[{name:'bug'}],[{name:'human-merge'}]],updatedAt:new Date(Date.UTC(2026,0,1)+1000*published++).toISOString(),...extra}));publish();
 writeFileSync(join(run,'bin/gh'),`#!/usr/bin/env bun
-if (process.argv.at(-1).startsWith('repos/synthetic/merge/git/')) {
-  const endpoint = process.argv.at(-1);
+const endpoint = process.argv.find(arg => arg.startsWith('repos/synthetic/merge/git/'));
+if (endpoint) {
   const bytes = Buffer.from(${JSON.stringify(markdown)});
   const blob = (await import('node:crypto')).createHash('sha1').update('blob ' + bytes.length + String.fromCharCode(0)).update(bytes).digest('hex');
-  const tree = 'b'.repeat(40);
-  const object = endpoint.endsWith('commits/' + '${head}') ? {sha:'${head}',tree:{sha:tree}}
+  const tree = 'e'.repeat(40);
+  const sha = endpoint.split('/').at(-1);
+  const object = endpoint.includes('/commits/') && ['${head}', 'b'.repeat(40)].includes(sha) ? {sha,tree:{sha:tree}}
     : endpoint.endsWith('trees/' + tree) ? {sha:tree,truncated:false,tree:[{path:'design.md',mode:'100644',type:'blob',sha:blob,size:bytes.length}]}
     : endpoint.endsWith('blobs/' + blob) ? {sha:blob,encoding:'base64',size:bytes.length,content:bytes.toString('base64')} : null;
   if (!object) process.exit(1);
@@ -488,6 +489,7 @@ try{
      const designCard = neo.todos.listQuestions('breakdown-ask').find(({ state }) => state === 'open');
      assert(designCard?.subject?.scope === 'design', JSON.stringify(designCard));
      assert.deepEqual(designCard.todos, []);
+     assert.equal(designCard.artifacts?.[0]?.kind, 'markdown');
      assert.match(designCard.text, /No implementation follows/);
    }
    db.prepare("UPDATE neo_todos SET delivery_scope='implementation' WHERE id='breakdown-plan'").run();
@@ -646,22 +648,28 @@ try{
      assert.deepEqual(verdict.value, { kind: 'recorded', todoId: 'breakdown-plan' });
      await refresh();
      await refresh();
+     const { entry } = await hub.request('operation.invoke', { name: 'neo.matter.read', input: { matterId: 'breakdown-ask' } });
      const all = neo.todos.listQuestions('breakdown-ask').filter(({ cause }) => cause === 'plan-signoff');
      const current = all.filter(({ state }) => state === 'open');
      assert.equal(current.length, 1);
-     const [card] = current;
-     assert(card.subject?.scope === 'implementation');
-     assert.equal(card.subject.attempt, checkAttempt);
+     const [stored] = current;
+     assert(stored.subject?.scope === 'implementation');
+     assert.equal(stored.subject.attempt, checkAttempt);
+     const card = entry.questions.find(({ id }) => id === stored.id);
+     assert(card);
      assert.deepEqual(card.options, ['Sign']);
      assert.deepEqual(card.todos, [build.id, verify.id]);
      console.log('Sign-off characters', card.text.length, 'attachments', card.artifacts?.length ?? 0);
-     assert(card.text.length <= 400);
+     assert(card.text.length <= 400 && !card.text.includes('# Expiry design'));
+     assert.deepEqual(card.textCodes, [{ code: 'question.planSignoff', params: { steps: '' } }]);
      assert(!card.text.includes(build.title) && !card.text.includes(verify.title));
      assert.match(card.document ?? '', /Preserve cache keys/);
      assert(card.document?.includes(build.title) && card.document.includes(verify.title));
      assert.equal(card.artifacts?.length, 1);
      const preview = await hub.request('operation.invoke', { name: 'artifact.file.read', input: { artifactId: card.artifacts[0].artifactId } });
      assert(preview.accepted && preview.complete);
+     const metadata = await hub.request('operation.invoke', { name: 'artifact.file.get', input: { artifactId: card.artifacts[0].artifactId } });
+     assert.equal(metadata.metadata.revision.commitSha, next);
      assert.equal(Buffer.from(preview.data, 'base64').toString(), markdown);
      assert(all.some(({ state, subject }) => state === 'retired' && subject?.scope === 'design'));
      const settledByChat = await agent('neo.question.recordReply', {

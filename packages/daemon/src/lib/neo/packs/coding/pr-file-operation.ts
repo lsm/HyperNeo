@@ -1,3 +1,5 @@
+import { neoDerivedId } from '../../derived-id.ts';
+import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { homedir } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -18,6 +20,7 @@ const prFileStorageAdmission = artifactStorageAdmission(
   superpipe({})('neo.coding.pr.file.admission')
 );
 
+const capturedFile = z.strictObject({ accepted: z.literal(true), artifact: ArtifactRefSchema });
 const inputSchema = z.strictObject({
   context: z.strictObject({ kind: z.enum(['todo', 'ask']), id: z.string().min(1).max(200) }),
   pr: z
@@ -38,6 +41,49 @@ const refused = (reason: 'unavailable' | 'source_changed') => ({
   accepted: false as const,
   reason,
 });
+
+function planMarkdown(askId: string, url: string, sha: string, paths: readonly string[]) {
+  const pr = parsePrUrl(url);
+  if (!pr || paths.length > 16) throw new Error('design_preview_unavailable');
+  const repository = `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase();
+  const context = { kind: 'ask' as const, id: askId };
+  return paths.map((path) => ({ repository, sha, path, context }));
+}
+
+async function registerMarkdown(
+  db: Database,
+  plans: ReturnType<typeof planMarkdown>,
+  current: () => Promise<boolean>
+) {
+  const artifacts = [];
+  for (const plan of plans) {
+    const result = await captureGitArtifact(
+      {
+        capture: superpipe({})('neo.coding.pr.file.capture'),
+        admission: prFileStorageAdmission,
+        readBlob: prFileGitBlob,
+      },
+      db,
+      getDataDir(),
+      plan,
+      neoDerivedId(JSON.stringify(['plan-signoff', plan])),
+      current
+    );
+    const saved = capturedFile.safeParse(result);
+    if (!saved.success) throw new Error('design_preview_unavailable');
+    artifacts.push(saved.data.artifact);
+  }
+  return { artifacts };
+}
+
+export const capturePlanMarkdown = (superpipe({})('neo.coding.plan.preview') as PipelineAPI)
+  .input(['db', 'askId', 'url', 'sha', 'paths', 'current'])
+  .pipe(planMarkdown, ['askId', 'url', 'sha', 'paths'], 'plans')
+  .pipe(registerMarkdown, ['db', 'plans', 'current'], 'preview')
+  .endAsync('preview') as (
+  db: Database,
+  ...args: [...Parameters<typeof planMarkdown>, () => Promise<boolean>]
+) => ReturnType<typeof registerMarkdown>;
 
 export function createCodingPrFileOperation(
   database: () => Database,
@@ -113,7 +159,7 @@ export function createCodingPrFileOperation(
           actualBytes: z.number().int().nonnegative(),
           limitBytes: z.number().int().positive(),
         }),
-        z.strictObject({ accepted: z.literal(true), artifact: ArtifactRefSchema }),
+        capturedFile,
       ]),
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: capture,

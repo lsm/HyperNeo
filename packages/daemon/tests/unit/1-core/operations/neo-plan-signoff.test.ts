@@ -175,6 +175,15 @@ describe('planNeoSignoffCard', () => {
   const policy = {
     kind: 'planSignoff' as const,
     retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
+    artifacts: [
+      {
+        daemonId: 'daemon',
+        artifactId: 'file',
+        kind: 'markdown' as const,
+        title: 'design.md',
+        byteLength: 800,
+      },
+    ],
     design: '[Read the design](https://example.org/design)',
   };
   const unsigned = { ...facts, subject, cards: [] };
@@ -185,11 +194,10 @@ describe('planNeoSignoffCard', () => {
       todos: [step.id],
       options: ['Sign'],
       retireWhen: policy.retireWhen,
+      artifacts: policy.artifacts,
       subject: { ...subject, attempt: attempt.id },
     });
-    expect(draft?.text).toBe(
-      `Sign to merge the design. The steps start after it merges.\n- ${step.title}`
-    );
+    expect(draft?.text).toBe('Sign to merge the design. The steps start after it merges.');
     const shown = {
       cause: NEO_PLAN_SIGNOFF,
       todoId: plan.id,
@@ -199,7 +207,7 @@ describe('planNeoSignoffCard', () => {
       subject: draft?.subject,
     };
     expect(neoSystemCardCodes(shown, [plan, step] as NeoTodo[])).toEqual({
-      textCodes: [{ code: 'question.planSignoff', params: { steps: `\n- ${step.title}` } }],
+      textCodes: [{ code: 'question.planSignoff', params: { steps: '' } }],
       optionCodes: [{ code: 'question.planSign', params: {} }],
     });
     expect(neoSystemCardCodes({ ...shown, subject }, [plan, step] as NeoTodo[])).toEqual({
@@ -208,7 +216,7 @@ describe('planNeoSignoffCard', () => {
     const manual = planNeoSignoffCard(unsigned, policy, true)!;
     expect(
       neoSystemCardCodes({ ...shown, subject: manual.subject }, [plan, step] as NeoTodo[]).textCodes
-    ).toEqual([{ code: 'question.planSignoffManual', params: { steps: `\n- ${step.title}` } }]);
+    ).toEqual([{ code: 'question.planSignoffManual', params: { steps: '' } }]);
     const answered = previewNeoAnsweredCard(
       {
         ...shown,
@@ -224,7 +232,7 @@ describe('planNeoSignoffCard', () => {
       [plan, step] as NeoTodo[]
     );
     expect(answered.text).toBe('Sign to merge the design. The steps start after it merges.');
-    expect(answered.textCodes).toBeUndefined();
+    expect(answered.textCodes).toEqual([{ code: 'question.planSignoff', params: { steps: '' } }]);
     expect(answered.picked).toEqual([
       { value: 'Sign', index: 1, code: { code: 'question.planSign', params: {} } },
     ]);
@@ -256,6 +264,7 @@ describe('planNeoSignoffCard', () => {
       options: ['Sign'],
       todos: [],
       document: policy.design,
+      artifacts: policy.artifacts,
       subject: design.subject,
     });
   });
