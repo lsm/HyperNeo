@@ -154,9 +154,10 @@ export function planMigration(
   file: Record<string, unknown>,
   catalog: readonly DaemonConfigKeyEntry[] = CONFIG_FILE_CATALOG
 ): RawConfig {
+  const overlay = envOverlay(env, catalog);
   const patch: RawConfig = {};
   for (const entry of catalog) {
-    const value = parseDaemonConfigValue(env[entry.legacyEnvName], entry);
+    const value = parseDaemonConfigValue(overlay[entry.family]?.[entry.key], entry);
     const section = file[entry.family];
     const current = isPlainObject(section) ? section[entry.key] : undefined;
     if (value !== undefined && value !== current) (patch[entry.family] ??= {})[entry.key] = value;

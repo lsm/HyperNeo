@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   CONFIG_FILE_CATALOG,
@@ -73,11 +73,11 @@ function fileObject(read: ConfigFileRead): Record<string, unknown> {
 
 function mergePatch(file: Record<string, unknown>, patch: Patch): Record<string, unknown> {
   const next = { ...file };
-  for (const [family, values] of Object.entries(patch))
-    next[family] = {
-      ...(next[family] as Record<string, unknown> | undefined),
-      ...values,
-    };
+  for (const [family, values] of Object.entries(patch)) {
+    const section = next[family];
+    const kept = typeof section === 'object' && section !== null && !Array.isArray(section);
+    next[family] = kept ? { ...section, ...values } : values;
+  }
   return next;
 }
 
@@ -100,7 +100,9 @@ function migrationLines(patch: Patch, configPath: string): string[] {
 function writeConfig(configPath: string, patch: Patch, updated: Record<string, unknown>): void {
   if (!Object.keys(patch).length) return;
   mkdirSync(dirname(configPath), { recursive: true });
-  writeFileSync(configPath, `${JSON.stringify(updated, null, 2)}\n`);
+  const temporary = `${configPath}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(updated, null, 2)}\n`);
+  renameSync(temporary, configPath);
 }
 
 const migrate = (superpipe({})('config-migrate') as PipelineAPI)
