@@ -6,7 +6,9 @@
 ```
 
 Both runs use a fresh database. The CLI port overrides the file, the file
-sets the structured log path, and an unknown section warns once. The daemon
+sets the structured log path, and an unknown section warns once. No
+`VERIFY_LOG_LEVEL` is set: that warning shows only because the file sets
+`logging.logLevel`. The daemon
 accepts `spaceEvents`. With `flags.space` enabled in the file, the first run
 creates an empty `space_goals` table. The second sets `HYPERNEO_SPACE=` and
 requires that table to be absent.
