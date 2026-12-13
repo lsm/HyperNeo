@@ -91,7 +91,7 @@ export class NeoSpeechAudio {
 
   constructor(
     private readonly send: (client: string, data: ClientEventData<'neo.speech'>) => boolean,
-    private readonly failed: (target: Target) => Promise<unknown>,
+    private readonly failed: (target: Target, interrupted: boolean) => Promise<unknown>,
     private readonly base = process.env.HYPERNEO_SPEECH_URL,
     private readonly request: typeof fetch = fetch,
     private readonly speechPart: () => Promise<SpeechPart | undefined> = async () => undefined
@@ -251,7 +251,7 @@ export class NeoSpeechAudio {
       for (const clientId of recipients) {
         if (this.send(clientId, event)) continue;
         recipients.delete(clientId);
-        void this.failed({ ...target, clientId }).catch(() =>
+        void this.failed({ ...target, clientId }, event.type !== 'failed').catch(() =>
           new Logger('NeoSpeechAudio').warn('Disconnected playback receipt failed')
         );
       }
@@ -361,7 +361,9 @@ export class NeoSpeechAudio {
         voiceDiagnostic('voice.tts.failed', { ...timing, ...fault, atMs: Date.now() });
         new Logger('NeoSpeechAudio').warn('Speech synthesis failed', { id: target.id, ...fault });
         send({ type: 'failed', id: target.id, sessionId: target.sessionId });
-        await Promise.all([...recipients].map((clientId) => this.failed({ ...target, clientId })));
+        await Promise.all(
+          [...recipients].map((clientId) => this.failed({ ...target, clientId }, false))
+        );
       })
       .finally(() => {
         clearTimeout(expires);

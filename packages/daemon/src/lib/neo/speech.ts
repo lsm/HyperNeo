@@ -48,7 +48,7 @@ const Ack = z.object({
 type Input =
   | z.infer<typeof Listen>
   | z.infer<typeof NeoSpeechSay>
-  | z.infer<typeof Ack>
+  | (z.infer<typeof Ack> & { interrupted?: boolean })
   | z.infer<typeof Preview>;
 type SpeechState = 'queued' | 'playing' | 'played' | 'cancelled' | 'failed';
 type SpeechReceipt = {
@@ -200,11 +200,11 @@ export class NeoSpeech {
   ) {
     this.audio = new NeoSpeechAudio(
       (client, data) => this.send(client, data),
-      (target) =>
+      (target, interrupted) =>
         this.enqueue(
           'ack',
           target.sessionId,
-          { sessionId: target.sessionId, id: target.id, state: 'failed' },
+          { sessionId: target.sessionId, id: target.id, state: 'failed', interrupted },
           { source: 'rpc', principal: 'local', clientId: target.clientId }
         ),
       audioBase,
@@ -588,6 +588,7 @@ export class NeoSpeech {
         id: input.id,
         text: '',
         state: input.state,
+        interrupted: input.interrupted,
       });
     }
     if (action === 'preview' && 'requestId' in input) {
