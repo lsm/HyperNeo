@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { coreTodoPolicy } from './core-todo-checks.ts';
 import { planNeoTodoDraft, type NeoTodoPolicy } from './todo-operations.ts';
@@ -767,9 +768,19 @@ type StandaloneCardPolicy = Extract<NeoCardPolicyDecision, { kind: 'standalone' 
 function planStandaloneReplacement(
   matching: readonly NeoQuestion[],
   before: ReadonlySet<string>,
-  match: StandaloneCardPolicy['match']
+  match: StandaloneCardPolicy['match'],
+  draft: NeoQuestionDraft
 ) {
-  const existing = matching.find((question) => match(question) === 'reuse');
+  const existing = matching.find(
+    (question) =>
+      match(question) === 'reuse' &&
+      question.text === draft.text &&
+      (question.document ?? null) === (draft.document ?? null) &&
+      question.multiple === draft.multiple &&
+      question.recommended === draft.recommended &&
+      isDeepStrictEqual(question.options, draft.options) &&
+      isDeepStrictEqual(question.optionDetails, draft.optionDetails)
+  );
   const outdated = matching.filter((question) => question !== existing);
   return outdated.some(({ id }) => !before.has(id)) ? null : { existing, outdated };
 }
@@ -1166,7 +1177,7 @@ export function createNeoQuestionOperations(
       const current = cardScope(input);
       if (current?.kind !== 'standalone')
         return fail('card_scope_changed: retry with current tracking.');
-      const replacement = planStandaloneReplacement(candidates(), before, decision.match);
+      const replacement = planStandaloneReplacement(candidates(), before, decision.match, draft);
       if (!replacement) return fail('card_scope_changed: retry with the current card.');
       const { existing, outdated } = replacement;
       const now = Date.now();

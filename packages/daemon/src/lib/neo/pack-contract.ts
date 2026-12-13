@@ -240,7 +240,7 @@ export type NeoCardPolicyDecision =
   | {
       kind: 'standalone';
       match: (question: NeoQuestion) => 'reuse' | 'retire' | null;
-      verify: (observations?: Map<string, unknown>) => Promise<NeoCardPolicyRejection | null>;
+      verify: () => Promise<NeoCardPolicyRejection | null>;
     }
   | NeoCardPolicyRejection
   | { kind: 'discard' }

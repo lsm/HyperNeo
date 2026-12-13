@@ -120,16 +120,12 @@ function standalone(identity: MergeConfirmation, answer: boolean): NeoCardPolicy
   return {
     kind: 'standalone',
     match: (question) => matchApproval(identity, question),
-    verify: async (observations) => {
-      if (observations?.has(identity.url))
-        return verifyApproval(identity, answer, observations.get(identity.url));
+    verify: async () => {
       const result = await runCodingGh(
         ['gh', 'pr', 'view', identity.url, '--json', 'url,headRefOid,state'],
         'graphql'
       );
-      const observation = result.ok ? result.data : null;
-      observations?.set(identity.url, observation);
-      return verifyApproval(identity, answer, observation);
+      return verifyApproval(identity, answer, result.ok ? result.data : null);
     },
   };
 }

@@ -52,7 +52,6 @@ export function createQuestionRetirement(
   store: NeoAskTodoRepository,
   packs: () => readonly NeoPack[]
 ) {
-  const observations = new Map<string, unknown>();
   return (superpipe({})('neo.question.retire-when') as PipelineAPI)
     .input(['question', 'todo', 'now'])
     .pipe(
@@ -91,7 +90,7 @@ export function createQuestionRetirement(
             : { value: question };
         });
         if (!('verify' in result)) return result;
-        const refusal = await result.verify(observations);
+        const refusal = await result.verify();
         return {
           reason: refusal?.retire
             ? await store.write(
