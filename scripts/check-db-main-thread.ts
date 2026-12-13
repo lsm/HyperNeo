@@ -9,6 +9,7 @@ const lifecycle = [
   'storage/database-lock.ts',
   'storage/sqlite-node.ts',
   'storage/sqlite-compat.ts',
+  'lib/config-file.ts',
 ];
 const workers = new Set([
   'lib/db-query/db-query-worker.ts',

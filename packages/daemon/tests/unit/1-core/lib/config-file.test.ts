@@ -1,0 +1,124 @@
+import { describe, expect, test } from 'bun:test';
+import { DEFAULT_DAEMON_CONFIG, type DaemonBehaviorConfig } from '@hyperneo/shared';
+import {
+  diffConfig,
+  envOverlay,
+  loadDaemonConfig,
+  parseConfigText,
+  resolveConfig,
+} from '../../../../src/lib/config-file';
+
+describe('parseConfigText', () => {
+  test('a missing file yields an empty config without problems', () => {
+    expect(parseConfigText(undefined)).toEqual({ config: {}, problems: [] });
+  });
+
+  test('keeps known keys and reports unknown sections and keys', () => {
+    const { config, problems } = parseConfigText(
+      JSON.stringify({
+        server: { port: 9000, colour: 'blue' },
+        nope: { a: 1 },
+        logging: 'loud',
+      })
+    );
+    expect(config).toEqual({ server: { port: 9000 } });
+    expect(problems).toEqual([
+      'config.json: unknown key server.colour',
+      'config.json: unknown section nope',
+      'config.json: section logging must be an object',
+    ]);
+  });
+
+  test('never throws on bad JSON or a non-object root', () => {
+    expect(parseConfigText('{ nope').problems[0]).toStartWith('config.json is not valid JSON');
+    expect(parseConfigText('[1]').problems).toEqual(['config.json must hold a JSON object']);
+  });
+});
+
+describe('envOverlay', () => {
+  test('maps legacy env names to their catalog keys', () => {
+    expect(envOverlay({ HYPERNEO_PORT: '8080', HOST: '0.0.0.0', UNRELATED: 'x' })).toEqual({
+      server: { port: '8080', host: '0.0.0.0' },
+    });
+  });
+});
+
+describe('resolveConfig', () => {
+  test('env beats the file, the file beats the default', () => {
+    const { config, sourceOf, warnings } = resolveConfig({
+      file: { server: { port: 9000, host: '0.0.0.0' } },
+      env: { server: { port: '8080' } },
+    });
+    expect(config.server?.port).toBe(8080);
+    expect(config.server?.host).toBe('0.0.0.0');
+    expect(config.server?.maxSessions).toBe(10);
+    expect(sourceOf['server.port']).toBe('env');
+    expect(sourceOf['server.host']).toBe('file');
+    expect(sourceOf['server.maxSessions']).toBe('default');
+    expect(warnings).toEqual([]);
+  });
+
+  test('a bad file value warns and falls back to the default', () => {
+    const { config, sourceOf, warnings } = resolveConfig({
+      file: { server: { port: 'high' }, startup: { disableWorktrees: 'maybe' } },
+      env: {},
+    });
+    expect(config.server?.port).toBe(9283);
+    expect(config.startup?.disableWorktrees).toBe(false);
+    expect(sourceOf['server.port']).toBe('default');
+    expect(warnings).toEqual([
+      'config.json: invalid value for startup.disableWorktrees, using the default',
+      'config.json: invalid value for server.port, using the default',
+    ]);
+  });
+
+  test('an invalid env value falls through to the file', () => {
+    const { config, sourceOf } = resolveConfig({
+      file: { models: { maxTokens: 4096 } },
+      env: { models: { maxTokens: 'lots' } },
+    });
+    expect(config.models?.maxTokens).toBe(4096);
+    expect(sourceOf['models.maxTokens']).toBe('file');
+  });
+});
+
+describe('diffConfig', () => {
+  test('splits changed keys into live and restart', () => {
+    const after = structuredClone(DEFAULT_DAEMON_CONFIG) as Required<DaemonBehaviorConfig>;
+    after.deliveryTiming.humanSendSilenceMs = 1;
+    after.server.port = 1234;
+    expect(diffConfig(DEFAULT_DAEMON_CONFIG, after)).toEqual({
+      live: ['deliveryTiming.humanSendSilenceMs'],
+      restart: ['server.port'],
+    });
+    expect(diffConfig(DEFAULT_DAEMON_CONFIG, DEFAULT_DAEMON_CONFIG)).toEqual({
+      live: [],
+      restart: [],
+    });
+  });
+});
+
+describe('loadDaemonConfig', () => {
+  test('reads the file, overlays env and publishes warnings and env overrides', () => {
+    const published: unknown[] = [];
+    const reads: string[] = [];
+    const { config } = loadDaemonConfig(
+      '/data/config.json',
+      { HYPERNEO_PORT: '8080' },
+      (path) => {
+        reads.push(path);
+        return JSON.stringify({ server: { port: 9000, host: '0.0.0.0' }, extra: {} });
+      },
+      (notices) => published.push(notices)
+    );
+    expect(reads).toEqual(['/data/config.json']);
+    expect(config.server?.port).toBe(8080);
+    expect(config.server?.host).toBe('0.0.0.0');
+    expect(published).toEqual([
+      {
+        warnings: ['config.json: unknown section extra'],
+        overrides: ['HYPERNEO_PORT overrides config server.port'],
+      },
+    ]);
+  });
+});

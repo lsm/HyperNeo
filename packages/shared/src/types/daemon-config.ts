@@ -333,7 +333,7 @@ export const DAEMON_CONFIG_KEY_CATALOG: readonly DaemonConfigKeyEntry[] = Object
   })
 );
 
-function resolveNumericValue(raw: unknown, entry: DaemonConfigKeyEntry): number {
+function parseNumericValue(raw: unknown, entry: DaemonConfigKeyEntry): number | undefined {
   let parsed: number;
   if (typeof raw === 'number') parsed = raw;
   else if (
@@ -341,22 +341,22 @@ function resolveNumericValue(raw: unknown, entry: DaemonConfigKeyEntry): number 
     (entry.type === 'float' ? /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/ : /^[0-9]+$/).test(raw.trim())
   )
     parsed = Number(raw.trim());
-  else return entry.default as number;
+  else return undefined;
   if (entry.type === 'float') {
     return Number.isFinite(parsed) &&
       parsed >= (entry.min ?? 0) &&
       parsed <= (entry.max ?? Infinity)
       ? parsed
-      : (entry.default as number);
+      : undefined;
   }
   let value = Math.trunc(parsed);
-  if (!Number.isSafeInteger(value)) return entry.default as number;
-  if (value < (entry.min ?? 0)) return entry.default as number;
+  if (!Number.isSafeInteger(value)) return undefined;
+  if (value < (entry.min ?? 0)) return undefined;
   if (entry.max !== undefined && value > entry.max) value = entry.max;
   return value;
 }
 
-function resolveBooleanValue(raw: unknown, entry: DaemonConfigKeyEntry): boolean {
+function parseBooleanValue(raw: unknown, entry: DaemonConfigKeyEntry): boolean | undefined {
   if (typeof raw === 'boolean') return raw;
   if (raw === 1) return true;
   if (raw === 0) return false;
@@ -370,7 +370,15 @@ function resolveBooleanValue(raw: unknown, entry: DaemonConfigKeyEntry): boolean
     if (normalized === '1' || normalized === 'true') return true;
     if (normalized === '0' || normalized === 'false') return false;
   }
-  return entry.default as boolean;
+  return undefined;
+}
+
+export function parseDaemonConfigValue(
+  raw: unknown,
+  entry: DaemonConfigKeyEntry
+): number | boolean | string | undefined {
+  if (entry.type === 'string') return typeof raw === 'string' && raw.trim() ? raw : undefined;
+  return entry.type === 'boolean' ? parseBooleanValue(raw, entry) : parseNumericValue(raw, entry);
 }
 
 /** @public */
@@ -381,14 +389,7 @@ export function resolveDaemonConfig(
   for (const entry of DAEMON_CONFIG_KEY_CATALOG) {
     const familyStored = stored?.[entry.family] as Record<string, unknown> | undefined;
     const raw = familyStored?.[entry.key];
-    const value =
-      entry.type === 'string'
-        ? typeof raw === 'string' && raw.trim()
-          ? raw
-          : entry.default
-        : entry.type === 'boolean'
-          ? resolveBooleanValue(raw, entry)
-          : resolveNumericValue(raw, entry);
+    const value = parseDaemonConfigValue(raw, entry) ?? entry.default;
     const familyConfig = (resolved[entry.family] ??= {}) as Record<string, unknown>;
     familyConfig[entry.key] = value;
   }

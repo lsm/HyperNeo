@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { homedir } from 'node:os';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getConfig, parsePositiveInt } from '../../../../src/config';
 
@@ -165,6 +166,26 @@ describe('getConfig', () => {
       structuredLogRetainedFiles: 5,
       structuredLogMaxPendingBytes: 2 * 1024 * 1024,
     });
+  });
+
+  test('reads config.json from the data dir; env beats the file and a CLI flag beats env', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-'));
+    try {
+      process.env.HYPERNEO_DATA_DIR = dataDir;
+      delete process.env.HYPERNEO_PORT;
+      delete process.env.MAX_SESSIONS;
+      writeFileSync(
+        join(dataDir, 'config.json'),
+        JSON.stringify({ server: { port: 9100, maxSessions: 3 } })
+      );
+      expect(getConfig()).toMatchObject({ port: 9100, maxSessions: 3 });
+
+      process.env.HYPERNEO_PORT = '9200';
+      expect(getConfig()).toMatchObject({ port: 9200, maxSessions: 3 });
+      expect(getConfig({ port: 9300 }).port).toBe(9300);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   test('HYPERNEO_PORT sets the port', () => {
