@@ -19,4 +19,5 @@ availability, call `neo.model.rank` over RPC. The fallback catalog keeps Opus at
 because it has no effort list. With SDK model rows, two steps select Sonnet at low,
 a review selects Opus at medium, and a plan selects Opus at high. Each ranking has its own ID.
 A fixed catalog keeps the original model and effort. A rule on the Sonnet
-catalog ID excludes the returned alias. No worker starts.
+catalog ID or its alias excludes the line. An alias route sets high effort, and
+context-qualified Sonnet and Opus keep their tiers. No worker starts.

@@ -389,17 +389,24 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     if (!task) return rankLines(input);
     const models = deps.models?.() ?? [];
     const tiers = readPreference(deps.database(), 'modelTiers') as ModelTier[];
+    const id = ({ provider, model }: NeoLine) =>
+      findInModels(
+        models.filter((m) => m.provider === provider),
+        model
+      )?.id;
+    const canonical = <T extends NeoLine>(line: T) => ({ ...line, model: id(line) ?? line.model });
     const choice: Choice = {
       ...input,
       ...task,
       models,
-      tiers: tiers.map((entry) => ({
-        ...entry,
-        id: findInModels(
-          models.filter((m) => m.provider === entry.provider),
-          entry.model
-        )?.id,
-      })),
+      tiers: tiers.map((entry) => ({ ...entry, id: id(entry) })),
+      catalogPrefs: {
+        routes: input.prefs.routes.map((route) => ({
+          ...route,
+          lines: route.lines.map(canonical),
+        })),
+        rules: input.prefs.rules.map((rule) => ({ ...rule, line: canonical(rule.line) })),
+      },
     };
     const pending = new Map<string, NeoLine>();
     for (const { line, check } of proposalsFor(choice).flat()) if (check) pending.set(check, line);

@@ -48,6 +48,7 @@ export interface RankInput {
   candidates: readonly (RankedLine & { position?: number; catalogId?: string })[];
   scope: NeoLineScope;
   prefs: { routes: readonly Route[]; rules: readonly LineRule[] };
+  catalogPrefs?: RankInput['prefs'];
   holds: readonly LineHold[];
   usage: Readonly<Record<string, UsageReading | undefined>>;
   availability: Readonly<Record<string, Availability | undefined>>;
@@ -224,7 +225,7 @@ export function rankLines(input: RankInput): NeoLineRanking {
     const skip = skipReason(
       catalogId ? { ...line, model: catalogId } : line,
       route?.lines[at]?.stopAtPercent,
-      input
+      catalogId && input.catalogPrefs ? { ...input, prefs: input.catalogPrefs } : input
     );
     return { line, index, position: at, skip, room: roomOf(input.usage[loginOf(line)], input.now) };
   });

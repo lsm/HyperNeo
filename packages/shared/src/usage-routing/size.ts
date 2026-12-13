@@ -84,7 +84,8 @@ function proposeLine(line: NeoLine, size: Size, input: Choice): Proposal[] {
     (!target.external && !(target.effortLevels ?? target.codexReasoning?.levels)?.length)
   )
     return [];
-  const routes = routeFor(input.prefs.routes, input.kind, input.scope)?.lines ?? [];
+  const routes =
+    routeFor((input.catalogPrefs ?? input.prefs).routes, input.kind, input.scope)?.lines ?? [];
   const match = (model: string) =>
     routes.findIndex((entry) => names({ ...entry, effort: undefined }, { ...line, model }));
   const before = match(original.id);
