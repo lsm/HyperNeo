@@ -4,6 +4,62 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-13
+
+### Clipboard approvals
+
+- A desktop worker can ask to copy text to the clipboard through an approval card. Approving the card has Desktop run that exact copy once (#13294, #13296, #13298, #13300, #13302, #13306).
+
+### Cards and reminders
+
+- Neo is reminded about pull requests nobody moves on and agent-filed issues nobody took. If nothing happens after that, you get a card (#13248, #13251, #13252, #13256, #13258, #13270).
+- When a worker stops at a Claude Code prompt, Neo gets it as a question it can relay, and the step cannot start waiting while the prompt is open (#13238, #13243, #13247).
+- The merge sign-off card opens when a todo is waiting for that merge, and a held pull request sign-off is kept for merge cards (#13292, #13305).
+- Approval cards are easier to discuss and name what they could not read (#13223, #13288).
+- Neo acts on what the nightly review left unfinished, and the report speaks to you in everyday words (#13190, #13204).
+- Refused pull request notices stay out of Neo's turns, and refused todo follow-ups reach Neo in its next attention round (#13171, #13197, #13260).
+
+### Files and pictures
+
+- Messages with several pictures open in a gallery, and checked picture links show thumbnails (#13282, #13286).
+- The web checks that a file is available before offering a preview, and says why a file cannot be opened. Files named on session-only cards open (#13241, #13265, #13269, #13274, #13280, #13284).
+
+### Voice
+
+- Spoken replies play on every listening device, and you can see when live voice moves to another client (#13272, #13278).
+
+### Claude Desktop and Codex workers
+
+- Claude Desktop workers start and reopen more reliably. HyperNeo reuses the saved helper, replaces a stopped helper or a starter that no longer opens, opens a connected session without a nine-second wait, and restores an archived session when you open it (#13159, #13163, #13166, #13183, #13185, #13211, #13219, #13277).
+- Claude Desktop engines from 2.1.341 reach the mods bridge, and the bridge accepts exchanges only from the Desktop process that owns the session (#13176, #13178, #13240).
+- A worker whose turn was cut by a Claude Desktop restart continues, and Desktop finishes shutting down before its replacement starts (#13244, #13263).
+- A Claude worker's permission mode is read from its transcript and stays known while it is busy (#13170, #13228).
+- A todo is bound to the worker Neo starts for it by hand (#13307).
+- Archive a linked chat from its menu, and Archive chat keeps working on a finished step. Archive checks read closed Codex state (#13155, #13162, #13187).
+
+### Messages and restarts
+
+- Messages a restart cut off before the model read them are sent again. Messages reach a running or follow-up turn even when it is over the compaction limit (#13212, #13215, #13222).
+- Neo can reply to a human message that is still queued, and finds a follow-up's answer by its message id (#13206, #13233).
+- Restart recovery no longer freezes the daemon on a long chat (#13231).
+
+### Speed and reliability
+
+- The daemon stays responsive on a large history. Searches, worker status, merge approval, worker folder checks and message lookups run on the background reader or use small indexes (#13191, #13194, #13195, #13201, #13203, #13208, #13216, #13217, #13220, #13225, #13226, #13229, #13230, #13235, #13237).
+- A step's worker status is stored in one place (#13249, #13253, #13257).
+- Freeze and slow-query logs record how busy the machine was, which program started, and whether the daemon was working or waiting (#13188, #13224, #13234).
+
+### Security and pairing
+
+- Dependencies with known high-severity vulnerabilities are updated (#13200).
+- A device waiting for pairing approval gets its deadline back, and the join approval message is accurate for phones (#13207, #13261).
+- Desktop zoom requires the target process ID, and a desktop action without a window revision says so (#13267, #13290).
+
+### Upgrade notes and API compatibility
+
+- `desktop.call` zoom now requires `args.pid` (#13290).
+- Compared with v0.68.0, the pinned phone inventory (0.9.23) reports 4 breaking, 1 risky and 0 safe operation changes. The full report lists 6 breaking, 15 risky and 1 safe change. Cards gain a `clipboard` action kind, so an older app that reads card actions strictly may fail on a clipboard card. `file.reference.read` now accepts `maxBytes` 0 for a metadata check and can return `unknown_folder`, `unreadable` or `source_unavailable` (#13274, #13300).
+
 ## [0.68.0] - 2026-12-10
 
 ### Neo and its helper
