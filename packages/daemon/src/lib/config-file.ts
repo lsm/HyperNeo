@@ -24,6 +24,28 @@ export interface ResolvedConfig {
 }
 
 const CONFIG_FILE_NAME = 'config.json';
+const CONFIG_FILE_KEYS = new Set([
+  'server.port',
+  'server.host',
+  'server.maxSessions',
+  'logging.logFile',
+  'models.defaultModel',
+  'models.maxTokens',
+  'models.temperature',
+  'startup.maxSubscriptionsPerClient',
+  'startup.disableWorktrees',
+  'startup.logMaxBytes',
+  'startup.logRetainedFiles',
+  'startup.logMaxPendingBytes',
+  'startup.sqlQueryObservability',
+  'startup.sqlQuerySlowThresholdMs',
+  'startup.sqlQuerySummaryIntervalMs',
+  'startup.sqlQueryMaxQueryGroups',
+  'startup.sqlQuerySummaryLimit',
+]);
+export const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
+  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -53,7 +75,10 @@ export function parseConfigText(
     };
   }
   if (!isPlainObject(parsed)) {
-    return { config: {}, problems: [`${CONFIG_FILE_NAME} must hold a JSON object`] };
+    return {
+      config: {},
+      problems: [`${CONFIG_FILE_NAME} must hold a JSON object`],
+    };
   }
   const known = new Set(catalog.map(entryPath));
   const families = new Set(catalog.map((entry) => entry.family as string));
@@ -121,6 +146,21 @@ export function resolveConfig(
     sourceOf[entryPath(entry)] = source;
   }
   return { config: config as DaemonBehaviorConfig, sourceOf, warnings };
+}
+
+export function planMigration(
+  env: Record<string, string | undefined>,
+  file: Record<string, unknown>,
+  catalog: readonly DaemonConfigKeyEntry[] = CONFIG_FILE_CATALOG
+): RawConfig {
+  const patch: RawConfig = {};
+  for (const entry of catalog) {
+    const value = parseDaemonConfigValue(env[entry.legacyEnvName], entry);
+    const section = file[entry.family];
+    const current = isPlainObject(section) ? section[entry.key] : undefined;
+    if (value !== undefined && value !== current) (patch[entry.family] ??= {})[entry.key] = value;
+  }
+  return patch;
 }
 
 /** @public */
@@ -207,6 +247,8 @@ export function readConfigText(path: string): ConfigFileRead {
     return { text: readFileSync(path, 'utf8') };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    return { problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}` };
+    return {
+      problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}`,
+    };
   }
 }

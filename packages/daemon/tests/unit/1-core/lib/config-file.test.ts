@@ -10,6 +10,7 @@ import {
   envOverlay,
   loadDaemonConfig,
   parseConfigText,
+  planMigration,
   resolveConfig,
 } from '../../../../src/lib/config-file';
 
@@ -142,6 +143,20 @@ describe('resolveConfig', () => {
     expect(config.models?.maxTokens).toBe(4096);
     expect(sourceOf['models.maxTokens']).toBe('file');
     expect(warnings).toEqual(['MAX_TOKENS: invalid value for models.maxTokens, ignoring it']);
+  });
+});
+
+describe('planMigration', () => {
+  test('copies valid env values the file does not already hold', () => {
+    const patch = planMigration(
+      { HYPERNEO_PORT: '9400', MAX_TOKENS: '999', HOST: '0.0.0.0', MAX_SESSIONS: 'lots' },
+      { server: { host: '0.0.0.0' } }
+    );
+    expect(patch).toEqual({ server: { port: 9400 }, models: { maxTokens: 999 } });
+  });
+
+  test('never copies env names outside the file catalog, such as secrets', () => {
+    expect(planMigration({ ANTHROPIC_API_KEY: 'x', GITHUB_WEBHOOK_SECRET: 'y' }, {})).toEqual({});
   });
 });
 

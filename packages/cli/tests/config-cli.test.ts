@@ -1,0 +1,66 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runSessionCommand } from '../src/session-cli.ts';
+
+describe('hyperneo config', () => {
+  let dir = '';
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'config-cli-'));
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function run(args: string[], env: Record<string, string> = {}) {
+    const out: string[] = [];
+    const err: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((line: string) => void out.push(line));
+    vi.spyOn(console, 'error').mockImplementation((line: string) => void err.push(line));
+    const code = await runSessionCommand(['config', ...args], { HYPERNEO_DATA_DIR: dir, ...env });
+    vi.restoreAllMocks();
+    return { code, out, err };
+  }
+
+  test('show names where each value came from', async () => {
+    await writeFile(join(dir, 'config.json'), '{"server":{"maxSessions":4,"port":9500}}');
+    const { code, out } = await run(['show', '--host', '0.0.0.0'], {
+      HYPERNEO_PORT: '9400',
+    });
+    expect(code).toBe(0);
+    expect(out).toContain('server.port = 9400  (env HYPERNEO_PORT)');
+    expect(out).toContain('server.host = "0.0.0.0"  (flag)');
+    expect(out).toContain('server.maxSessions = 4  (file)');
+    expect(out).toContain('models.temperature = 1  (default)');
+  });
+
+  test('migrate writes env values into config.json and keeps other content', async () => {
+    await writeFile(join(dir, 'config.json'), '{"server":{"maxSessions":4},"other":true}');
+    const env = { HYPERNEO_PORT: '9400', ANTHROPIC_API_KEY: 'not-a-setting' };
+    const first = await run(['migrate'], env);
+    expect(first.code).toBe(0);
+    expect(first.out).toContain('server.port = 9400  (from HYPERNEO_PORT)');
+    expect(JSON.parse(await readFile(join(dir, 'config.json'), 'utf8'))).toEqual({
+      server: { maxSessions: 4, port: 9400 },
+      other: true,
+    });
+    const again = await run(['migrate'], env);
+    expect(again.out[0]).toMatch(/^Nothing to migrate/);
+    expect((await run(['show'])).out).toContain('server.port = 9400  (file)');
+  });
+
+  test('migrate leaves an unreadable config.json unchanged', async () => {
+    await writeFile(join(dir, 'config.json'), '{bad');
+    const { code, err } = await run(['migrate'], { HYPERNEO_PORT: '9400' });
+    expect(code).toBe(1);
+    expect(err[0]).toContain('left unchanged');
+    expect(await readFile(join(dir, 'config.json'), 'utf8')).toBe('{bad');
+  });
+
+  test('rejects an unknown subcommand or flag', async () => {
+    expect((await run(['edit'])).code).toBe(1);
+    expect((await run(['show', '--db-path', 'x'])).code).toBe(1);
+  });
+});

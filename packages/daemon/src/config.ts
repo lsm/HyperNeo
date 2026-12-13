@@ -2,13 +2,13 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 import { getDataDir } from './lib/data-dir.ts';
 import {
+  CONFIG_FILE_CATALOG,
   configFilePath,
   loadDaemonConfig,
   readConfigText,
   type ConfigFileRead,
 } from './lib/config-file.ts';
 import { Logger } from './lib/logger.ts';
-import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
 
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 
@@ -51,28 +51,6 @@ export interface ConfigOverrides {
 }
 
 const logger = new Logger('config');
-const CONFIG_FILE_KEYS = new Set([
-  'server.port',
-  'server.host',
-  'server.maxSessions',
-  'logging.logFile',
-  'models.defaultModel',
-  'models.maxTokens',
-  'models.temperature',
-  'startup.maxSubscriptionsPerClient',
-  'startup.disableWorktrees',
-  'startup.logMaxBytes',
-  'startup.logRetainedFiles',
-  'startup.logMaxPendingBytes',
-  'startup.sqlQueryObservability',
-  'startup.sqlQuerySlowThresholdMs',
-  'startup.sqlQuerySummaryIntervalMs',
-  'startup.sqlQueryMaxQueryGroups',
-  'startup.sqlQuerySummaryLimit',
-]);
-const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
-  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
-);
 let configNoticesPublished = false;
 const configFileReads = new Map<string, ConfigFileRead>();
 
