@@ -21,6 +21,11 @@ the plan are refused, the daemon merges the signed head, and the first step
 starts while the dependent step waits. The plan completes even if a different
 check replaces the one recorded on the card during merge.
 
+Repeat with `incomplete-plan-files` or `missing-plan-blob` after `plan-signoff`
+and a fresh evidence directory. The design-only card still offers Sign and
+links to the checked head without a preview. The new head opens with its
+complete Markdown attachment.
+
 The worker-start boundary still runs the real provider, model and effort gate,
 so a start that names no line is refused. The breakdown worker and the first
 signed step must both start on the ranked catalog line.

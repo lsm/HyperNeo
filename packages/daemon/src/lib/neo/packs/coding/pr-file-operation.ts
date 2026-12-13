@@ -44,10 +44,10 @@ const refused = (reason: 'unavailable' | 'source_changed') => ({
 
 function planMarkdown(askId: string, url: string, sha: string, paths: readonly string[]) {
   const pr = parsePrUrl(url);
-  if (!pr || paths.length > 16) throw new Error('design_preview_unavailable');
+  if (!pr || pr.host.toLowerCase() !== 'github.com') return [];
   const repository = `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase();
   const context = { kind: 'ask' as const, id: askId };
-  return paths.map((path) => ({ repository, sha, path, context }));
+  return paths.slice(0, 16).map((path) => ({ repository, sha, path, context }));
 }
 
 async function registerMarkdown(
@@ -70,10 +70,9 @@ async function registerMarkdown(
       current
     );
     const saved = capturedFile.safeParse(result);
-    if (!saved.success) throw new Error('design_preview_unavailable');
-    artifacts.push(saved.data.artifact);
+    if (saved.success) artifacts.push(saved.data.artifact);
   }
-  return { artifacts };
+  return artifacts.length ? { artifacts } : {};
 }
 
 export const capturePlanMarkdown = (superpipe({})('neo.coding.plan.preview') as PipelineAPI)

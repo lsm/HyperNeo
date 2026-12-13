@@ -249,8 +249,7 @@ export function createCodingPack(deps: {
       );
     const revision = result.value.head;
     const ready: NeoPlanReadiness = { ready: true, revision, ...(manual ? { manual: true } : {}) };
-    if (purpose !== 'signoff') return ready;
-    if (!facts.files) return { reason: 'design_preview_unavailable' };
+    if (purpose !== 'signoff' || !facts.files) return ready;
     const paths = facts.files.filter(
       (path) => /\.(md|markdown)$/i.test(path) && !facts.deletedPaths.includes(path)
     );

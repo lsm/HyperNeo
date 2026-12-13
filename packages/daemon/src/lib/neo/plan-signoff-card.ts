@@ -27,7 +27,10 @@ export function createNeoPlanSignoffCard(
         const plan = store.getCheckable(todoId);
         if (!plan || plan.approvedAt === null || plan.blockedBy === 'failure') return;
         const subject = signoffSubject(store.planFacts(plan, store.listQuestions(plan.askId)));
-        const preview = subject?.revision === ready.revision ? await ready.preview?.() : undefined;
+        const preview =
+          subject?.revision === ready.revision
+            ? await ready.preview?.().catch(() => undefined)
+            : undefined;
         const now = Date.now();
         const inserted = store.inTransaction(() => {
           const todo = store.getCheckable(todoId);
@@ -37,7 +40,6 @@ export function createNeoPlanSignoffCard(
           for (const card of facts.cards)
             if (card.cause === NEO_PLAN_SIGNOFF && card.state === 'open')
               store.prunePlanSignoff(card, now);
-          if (ready.preview && !preview) return false;
           const policy = neoCardPolicy(packs(), {
             kind: 'planSignoff',
             todo,
