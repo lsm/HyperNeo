@@ -18,7 +18,9 @@ verified head. The separate repository sign-off gate remains in effect.
 A retry returns the same card. A new head replaces it, and a later push
 retires the replacement through the pack sweep. Neither records an answer.
 The driver also rejects explicit scope on an untracked approval and rejects a
-standalone answer once a todo tracks that PR. It checks that a push retires an
+standalone answer once a todo tracks that PR. When a plan takes ownership,
+an attempted answer retires the standalone card without consent.
+It checks that a push retires an
 old card without consent, asks and answers fail when the current head is
 unreadable, and a human discard records a reason and queues a reissue notice
 without an answer. Neo's normal retirement remains blocked.

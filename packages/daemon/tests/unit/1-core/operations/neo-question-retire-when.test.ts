@@ -815,6 +815,28 @@ test('standalone approvals follow one current revision per session and PR withou
         answeredAt: null,
       });
     }
+    const standalone = await ask('c');
+    store.addTodo(
+      'design',
+      'ask',
+      {
+        title: 'Design',
+        plan: true,
+        doneWhen: 'Merged',
+        instruction: null,
+        named: null,
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+      },
+      Date.now()
+    );
+    await sweep();
+    expect(store.getQuestion(standalone)).toMatchObject({
+      state: 'retired',
+      retiredReason: 'plan_signoff_is_daemon_owned',
+      answer: null,
+      answeredAt: null,
+    });
+    expect(store.getQuestion(unrelated)?.state).toBe('open');
   } finally {
     process.env.PATH = path;
     db.close();

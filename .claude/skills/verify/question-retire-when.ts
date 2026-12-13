@@ -186,6 +186,11 @@ exit 1
     assert.match((await ask(updated)).reason ?? '', /merge_card_untracked/);
     assert.match((await rpc('neo.question.answer', { ...answer, questionId: conflict.question.id })).reason ?? '', /merge_card_scope_conflict/);
     assert.equal((await rpc('neo.question.get', { questionId: conflict.question.id })).question?.answer, null);
+    store.addTodo('design', 'ask', {
+      title: 'Design', plan: true, doneWhen: 'Merged', check: updated.retireWhen, instruction: null, named: null,
+    }, Date.now());
+    assert.match((await rpc('neo.question.answer', { ...answer, questionId: conflict.question.id })).reason ?? '', /plan_signoff_is_daemon_owned/);
+    await checkRetired(conflict.question.id);
     console.log('PASS: standalone approval scoped to its Neo, current head verified, stale card retired, unreadable head refused, and discard records no answer.');
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
