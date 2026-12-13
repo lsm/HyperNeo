@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getConfig, parsePositiveInt } from '../../../../src/config';
+import { getConfig, getSdkAcpConfig, parsePositiveInt } from '../../../../src/config';
 
 describe('getConfig', () => {
   let originalEnv: NodeJS.ProcessEnv;
@@ -403,6 +403,41 @@ describe('getConfig', () => {
       summaryIntervalMs: 300_000,
       maxQueryGroups: 25,
       summaryQueryLimit: 3,
+    });
+  });
+});
+
+describe('getSdkAcpConfig', () => {
+  let dataDir: string;
+  let originalDataDir: string | undefined;
+
+  beforeEach(() => {
+    originalDataDir = process.env.HYPERNEO_DATA_DIR;
+    dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-'));
+    process.env.HYPERNEO_DATA_DIR = dataDir;
+  });
+
+  afterEach(() => {
+    process.env.HYPERNEO_DATA_DIR = originalDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test('config.json sets SDK startup and stream limits; env still beats it', () => {
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({
+        sdkAcp: {
+          sdkStreamSilenceTimeoutMs: 45_000,
+          sdkStartupMaxConcurrent: 2,
+        },
+      })
+    );
+    expect(getSdkAcpConfig({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '7' })).toEqual({
+      sdkStartupMaxConcurrent: 7,
+      sdkStartInactivityTimeoutMs: 600_000,
+      sdkStartupMaxHoldMs: 60_000,
+      sdkStreamSilenceTimeoutMs: 45_000,
+      sdkOpenToolStallTimeoutMs: 1_800_000,
     });
   });
 });

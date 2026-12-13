@@ -1,20 +1,13 @@
+import { getSdkAcpConfig } from '../../config.ts';
+
 export const STREAM_STALL_ERROR = 'Model stream stalled';
 
-const DEFAULT_STREAM_SILENCE_TIMEOUT_MS = 180_000;
-const DEFAULT_OPEN_TOOL_STALL_TIMEOUT_MS = 30 * 60_000;
-
 export function getStreamSilenceTimeoutMs(): number {
-  const raw = process.env.HYPERNEO_SDK_STREAM_SILENCE_TIMEOUT_MS;
-  if (!raw) return DEFAULT_STREAM_SILENCE_TIMEOUT_MS;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_STREAM_SILENCE_TIMEOUT_MS;
+  return getSdkAcpConfig().sdkStreamSilenceTimeoutMs;
 }
 
 export function getOpenToolStallTimeoutMs(): number {
-  const raw = process.env.HYPERNEO_SDK_OPEN_TOOL_STALL_TIMEOUT_MS;
-  if (!raw) return DEFAULT_OPEN_TOOL_STALL_TIMEOUT_MS;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_OPEN_TOOL_STALL_TIMEOUT_MS;
+  return getSdkAcpConfig().sdkOpenToolStallTimeoutMs;
 }
 
 export interface StreamSilenceState {

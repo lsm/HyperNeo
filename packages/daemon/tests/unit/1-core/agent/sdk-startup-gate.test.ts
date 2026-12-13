@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import {
-  DEFAULT_SDK_STARTUP_MAX_CONCURRENT,
-  DEFAULT_SDK_STARTUP_MAX_HOLD_MS,
   getSdkStartupMaxHoldMs,
   getSdkStartupMaxConcurrent,
   SdkStartupConcurrencyGate,
@@ -16,10 +14,8 @@ describe('getSdkStartupMaxConcurrent', () => {
   });
 
   it('returns the default when unset or empty', () => {
-    expect(getSdkStartupMaxConcurrent({})).toBe(DEFAULT_SDK_STARTUP_MAX_CONCURRENT);
-    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '' })).toBe(
-      DEFAULT_SDK_STARTUP_MAX_CONCURRENT
-    );
+    expect(getSdkStartupMaxConcurrent({})).toBe(3);
+    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '' })).toBe(3);
   });
 
   it('parses a positive integer override', () => {
@@ -28,32 +24,22 @@ describe('getSdkStartupMaxConcurrent', () => {
   });
 
   it('falls back to the default for 0, negative, or non-numeric values', () => {
-    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '0' })).toBe(
-      DEFAULT_SDK_STARTUP_MAX_CONCURRENT
-    );
-    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '-2' })).toBe(
-      DEFAULT_SDK_STARTUP_MAX_CONCURRENT
-    );
-    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: 'abc' })).toBe(
-      DEFAULT_SDK_STARTUP_MAX_CONCURRENT
-    );
+    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '0' })).toBe(3);
+    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '-2' })).toBe(3);
+    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: 'abc' })).toBe(3);
   });
 });
 
 describe('getSdkStartupMaxHoldMs', () => {
   it('defaults to the slow-start nudge threshold', () => {
     expect(getSdkStartupMaxHoldMs({})).toBe(60_000);
-    expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: '' })).toBe(
-      DEFAULT_SDK_STARTUP_MAX_HOLD_MS
-    );
+    expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: '' })).toBe(60_000);
   });
 
   it('parses positive overrides and rejects invalid durations', () => {
     expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: '120000' })).toBe(120_000);
     for (const value of ['0', '-1', 'abc']) {
-      expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: value })).toBe(
-        DEFAULT_SDK_STARTUP_MAX_HOLD_MS
-      );
+      expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: value })).toBe(60_000);
     }
   });
 });
