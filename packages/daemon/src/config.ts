@@ -1,14 +1,15 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
+import { DAEMON_CONFIG_KEY_CATALOG, loggerOverridesFor } from '@hyperneo/shared';
 import {
   configFilePath,
   isDeliverySetting,
   loadDaemonConfig,
   readConfigFileOnce,
+  type ResolvedConfig,
 } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 import { getDataDir } from './lib/data-dir.ts';
-import { Logger } from './lib/logger.ts';
+import { configureLogger, Logger } from './lib/logger.ts';
 import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 
 if (usesHumanLogin()) discoverCredentials();
@@ -55,6 +56,8 @@ const CONFIG_FILE_KEYS = new Set([
   'server.host',
   'server.maxSessions',
   'logging.logFile',
+  'logging.logLevel',
+  'logging.logFilter',
   'models.defaultModel',
   'models.maxTokens',
   'models.temperature',
@@ -79,9 +82,13 @@ const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
 );
 let configNoticesPublished = false;
 
-function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
+function publishConfigNotices(
+  notices: { warnings: string[]; overrides: string[] },
+  { config }: ResolvedConfig
+): void {
   if (configNoticesPublished) return;
   configNoticesPublished = true;
+  configureLogger(loggerOverridesFor(config.logging ?? {}));
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
 }
