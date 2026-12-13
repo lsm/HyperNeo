@@ -1,3 +1,4 @@
+import type { NeoLine, NeoLineRanking, NeoLineScope } from '@hyperneo/shared/usage-routing';
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
 import type {
   NeoAsk,
@@ -161,20 +162,12 @@ export interface NeoPackPreferenceDeclaration {
   askWhen?: { key: string; equals: unknown };
 }
 
-export const THIS_MACHINE = 'local';
-export type NeoLine = {
-  provider: string;
-  model: string;
-  harness?: string;
-  effort?: string;
-  daemon?: string;
-};
-export type NeoLineScope = { repo?: string; projectId?: string };
-export type NeoLineRanking = {
-  ranked: readonly { line: NeoLine; reason?: string }[];
-  skipped: readonly { line: NeoLine; reason: string }[];
-  exhausted: boolean;
-};
+export {
+  type NeoLine,
+  type NeoLineRanking,
+  type NeoLineScope,
+  THIS_MACHINE,
+} from '@hyperneo/shared/usage-routing';
 export type NeoWorkKind = {
   id: string;
   label: NeoPackPreferenceLabel;

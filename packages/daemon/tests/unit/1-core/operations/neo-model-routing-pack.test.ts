@@ -3,11 +3,7 @@ import type { Provider, ProviderUsageResult } from '@hyperneo/shared/provider';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
-import {
-  type RankInput,
-  rankLines,
-  USAGE_STALE_MS,
-} from '../../../../src/lib/neo/packs/model-routing/rank.ts';
+import { type RankInput, rankLines, USAGE_STALE_MS } from '@hyperneo/shared/usage-routing';
 
 const NOW = Date.parse('2026-11-16T12:00:00Z');
 const A = { provider: 'anthropic', model: 'opus', harness: 'hyperneo' };

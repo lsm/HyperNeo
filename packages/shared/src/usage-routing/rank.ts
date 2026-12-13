@@ -1,10 +1,19 @@
-import type { ProviderUsageResult } from '@hyperneo/shared/provider';
-import {
-  type NeoLine,
-  type NeoLineRanking,
-  type NeoLineScope,
-  THIS_MACHINE,
-} from '../../pack-contract.ts';
+import type { ProviderUsageResult } from '../provider/index.ts';
+
+export const THIS_MACHINE = 'local';
+export type NeoLine = {
+  provider: string;
+  model: string;
+  harness?: string;
+  effort?: string;
+  daemon?: string;
+};
+export type NeoLineScope = { repo?: string; projectId?: string };
+export type NeoLineRanking = {
+  ranked: readonly { line: NeoLine; reason?: string }[];
+  skipped: readonly { line: NeoLine; reason: string }[];
+  exhausted: boolean;
+};
 
 type LineFilter = { kinds?: string[]; repos?: string[]; projects?: string[] };
 export type RouteLine = NeoLine & { stopAtPercent?: number };

@@ -1,6 +1,6 @@
 import type { RateLimitHoldReason } from '@hyperneo/shared';
 import type { NeoLine, NeoLineRanking } from '../../pack-contract.ts';
-import { names } from './rank.ts';
+import { names } from '@hyperneo/shared/usage-routing';
 
 export type HoldRule = {
   reason: Exclude<RateLimitHoldReason, 'server_error'>;

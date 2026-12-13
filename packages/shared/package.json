@@ -10,6 +10,7 @@
     "./types": "./src/types.ts",
     "./types/*": "./src/types/*.ts",
     "./models": "./src/models.ts",
+    "./usage-routing": "./src/usage-routing/index.ts",
     "./thinking": "./src/thinking.ts",
     "./web-entry": "./src/web-entry.ts",
     "./provider": "./src/provider/index.ts",
