@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import {
   CONFIG_FILE_CATALOG,
@@ -15,6 +15,7 @@ import {
   type ResolvedConfig,
 } from '@hyperneo/daemon/lib/config-file';
 import { resolveDataDir } from '@hyperneo/daemon/lib/data-dir';
+import { secureDataRoot } from '@hyperneo/daemon/lib/data-root-private';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { parseArgs, type CliOptions } from './cli-utils.ts';
 
@@ -143,10 +144,14 @@ function migrationLines(plan: Migration, configPath: string): string[] {
 
 function writeConfig(configPath: string, plan: Migration, updated: Record<string, unknown>): void {
   if (!Object.keys(plan.patch).length) return;
-  mkdirSync(dirname(configPath), { recursive: true });
+  secureDataRoot(dirname(configPath), { log: (line) => console.error(line) });
   const temporary = `${configPath}.${process.pid}.tmp`;
-  writeFileSync(temporary, `${JSON.stringify(updated, null, 2)}\n`);
-  renameSync(temporary, configPath);
+  try {
+    writeFileSync(temporary, `${JSON.stringify(updated, null, 2)}\n`, { mode: 0o600 });
+    renameSync(temporary, configPath);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
 }
 
 const migrate = (superpipe({})('config-migrate') as PipelineAPI)
