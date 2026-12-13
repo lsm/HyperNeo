@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_DAEMON_CONFIG, type DaemonBehaviorConfig } from '@hyperneo/shared';
+import {
+  DAEMON_CONFIG_KEY_CATALOG,
+  DEFAULT_DAEMON_CONFIG,
+  type DaemonBehaviorConfig,
+} from '@hyperneo/shared';
 import {
   diffConfig,
   envOverlay,
@@ -23,8 +27,8 @@ describe('parseConfigText', () => {
     );
     expect(config).toEqual({ server: { port: 9000 } });
     expect(problems).toEqual([
-      'config.json: unknown key server.colour',
-      'config.json: unknown section nope',
+      'config.json: unsupported key server.colour',
+      'config.json: unsupported section nope',
       'config.json: section logging must be an object',
     ]);
   });
@@ -32,6 +36,18 @@ describe('parseConfigText', () => {
   test('never throws on bad JSON or a non-object root', () => {
     expect(parseConfigText('{ nope').problems[0]).toStartWith('config.json is not valid JSON');
     expect(parseConfigText('[1]').problems).toEqual(['config.json must hold a JSON object']);
+  });
+});
+
+describe('parseConfigText with a narrower catalog', () => {
+  test('keys outside the catalog are reported, not silently kept', () => {
+    const serverOnly = DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'server');
+    const { config, problems } = parseConfigText(
+      JSON.stringify({ server: { port: 9000 }, flags: { space: true } }),
+      serverOnly
+    );
+    expect(config).toEqual({ server: { port: 9000 } });
+    expect(problems).toEqual(['config.json: unsupported section flags']);
   });
 });
 
@@ -72,6 +88,16 @@ describe('resolveConfig', () => {
     ]);
   });
 
+  test('file values must have the JSON type of their key', () => {
+    const { config, warnings } = resolveConfig({
+      file: { server: { port: '9000' }, startup: { disableWorktrees: true } },
+      env: {},
+    });
+    expect(config.server?.port).toBe(9283);
+    expect(config.startup?.disableWorktrees).toBe(true);
+    expect(warnings).toEqual(['config.json: invalid value for server.port, using the default']);
+  });
+
   test('an invalid env value falls through to the file', () => {
     const { config, sourceOf } = resolveConfig({
       file: { models: { maxTokens: 4096 } },
@@ -105,6 +131,7 @@ describe('loadDaemonConfig', () => {
     const { config } = loadDaemonConfig(
       '/data/config.json',
       { HYPERNEO_PORT: '8080' },
+      DAEMON_CONFIG_KEY_CATALOG,
       (path) => {
         reads.push(path);
         return JSON.stringify({ server: { port: 9000, host: '0.0.0.0' }, extra: {} });
@@ -116,7 +143,7 @@ describe('loadDaemonConfig', () => {
     expect(config.server?.host).toBe('0.0.0.0');
     expect(published).toEqual([
       {
-        warnings: ['config.json: unknown section extra'],
+        warnings: ['config.json: unsupported section extra'],
         overrides: ['HYPERNEO_PORT overrides config server.port'],
       },
     ]);

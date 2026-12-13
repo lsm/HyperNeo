@@ -3,6 +3,7 @@ import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-obs
 import { getDataDir } from './lib/data-dir.ts';
 import { configFilePath, loadDaemonConfig, readConfigText } from './lib/config-file.ts';
 import { Logger } from './lib/logger.ts';
+import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
 
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 
@@ -45,6 +46,19 @@ export interface ConfigOverrides {
 }
 
 const logger = new Logger('config');
+const CONFIG_FILE_KEYS = new Set([
+  'server.port',
+  'server.host',
+  'server.maxSessions',
+  'server.githubDefaultFilter',
+  'logging.logFile',
+  'models.defaultModel',
+  'models.maxTokens',
+  'models.temperature',
+]);
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
+  (entry) => entry.family === 'startup' || CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+);
 let configNoticesPublished = false;
 
 function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
@@ -71,15 +85,16 @@ export function getConfig(overrides?: ConfigOverrides): Config {
   const { config: resolved, sourceOf } = loadDaemonConfig(
     configFilePath(getDataDir()),
     environment,
+    CONFIG_FILE_CATALOG,
     readConfigText,
     publishConfigNotices
   );
-  const { server, paths, logging, models, startup } = resolved as Required<typeof resolved>;
+  const { server, logging, models, startup } = resolved as Required<typeof resolved>;
   const s = startup as Required<typeof startup>;
 
   const defaultDbPath = join(getDataDir(), 'data', 'daemon.db');
   const normalizedLogPath = logging.logFile?.trim();
-  const resolvedDbPath = overrides?.dbPath ?? paths.dbPath ?? defaultDbPath;
+  const resolvedDbPath = overrides?.dbPath ?? (environment.DB_PATH || defaultDbPath);
   const isMemoryDb = resolvedDbPath === ':memory:';
   const absoluteDbPath = isMemoryDb ? resolvedDbPath : resolve(resolvedDbPath);
   const customDbIsolatable = absoluteDbPath !== defaultDbPath && dirname(absoluteDbPath) !== '.';
@@ -115,7 +130,10 @@ export function getConfig(overrides?: ConfigOverrides): Config {
     maxSessions: server.maxSessions as number,
     maxSubscriptionsPerClient: s.maxSubscriptionsPerClient,
     nodeEnv,
-    workspaceRoot: overrides?.workspaceRoot ?? paths.workspacePath ?? paths.workspaceRoot,
+    workspaceRoot:
+      overrides?.workspaceRoot ??
+      environment.HYPERNEO_WORKSPACE_PATH ??
+      environment.HYPERNEO_WORKSPACE_ROOT,
     disableWorktrees: s.disableWorktrees,
     disableGoalProcessing: s.disableGoalProcessing,
     githubWebhookSecret: environment.GITHUB_WEBHOOK_SECRET,

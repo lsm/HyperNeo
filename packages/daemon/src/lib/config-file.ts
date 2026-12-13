@@ -33,6 +33,11 @@ function entryPath(entry: DaemonConfigKeyEntry): string {
   return `${entry.family}.${entry.key}`;
 }
 
+function hasJsonType(raw: unknown, entry: DaemonConfigKeyEntry): boolean {
+  const expected = entry.type === 'int' || entry.type === 'float' ? 'number' : entry.type;
+  return typeof raw === expected;
+}
+
 export function parseConfigText(
   text: string | undefined,
   catalog: readonly DaemonConfigKeyEntry[] = DAEMON_CONFIG_KEY_CATALOG
@@ -56,7 +61,7 @@ export function parseConfigText(
   const problems: string[] = [];
   for (const [family, values] of Object.entries(parsed)) {
     if (!families.has(family)) {
-      problems.push(`${CONFIG_FILE_NAME}: unknown section ${family}`);
+      problems.push(`${CONFIG_FILE_NAME}: unsupported section ${family}`);
       continue;
     }
     if (!isPlainObject(values)) {
@@ -65,7 +70,7 @@ export function parseConfigText(
     }
     for (const [key, value] of Object.entries(values)) {
       if (!known.has(`${family}.${key}`)) {
-        problems.push(`${CONFIG_FILE_NAME}: unknown key ${family}.${key}`);
+        problems.push(`${CONFIG_FILE_NAME}: unsupported key ${family}.${key}`);
         continue;
       }
       (config[family] ??= {})[key] = value;
@@ -96,7 +101,9 @@ export function resolveConfig(
   for (const entry of catalog) {
     const envValue = parseDaemonConfigValue(layers.env[entry.family]?.[entry.key], entry);
     const fileRaw = layers.file[entry.family]?.[entry.key];
-    const fileValue = parseDaemonConfigValue(fileRaw, entry);
+    const fileValue = hasJsonType(fileRaw, entry)
+      ? parseDaemonConfigValue(fileRaw, entry)
+      : undefined;
     if (envValue === undefined && fileRaw !== undefined && fileValue === undefined) {
       warnings.push(
         `${CONFIG_FILE_NAME}: invalid value for ${entryPath(entry)}, using the default`
@@ -131,14 +138,22 @@ export function diffConfig(
   return { live, restart };
 }
 
-function resolveLayers(parsed: ParsedConfigText, envConfig: RawConfig): ResolvedConfig {
-  return resolveConfig({ file: parsed.config, env: envConfig });
+function resolveLayers(
+  parsed: ParsedConfigText,
+  envConfig: RawConfig,
+  catalog: readonly DaemonConfigKeyEntry[]
+): ResolvedConfig {
+  return resolveConfig({ file: parsed.config, env: envConfig }, catalog);
 }
 
-function startupNotices(parsed: ParsedConfigText, resolved: ResolvedConfig): ConfigNotices {
-  const overrides = DAEMON_CONFIG_KEY_CATALOG.filter(
-    (entry) => resolved.sourceOf[entryPath(entry)] === 'env'
-  ).map((entry) => `${entry.legacyEnvName} overrides config ${entryPath(entry)}`);
+function startupNotices(
+  parsed: ParsedConfigText,
+  resolved: ResolvedConfig,
+  catalog: readonly DaemonConfigKeyEntry[]
+): ConfigNotices {
+  const overrides = catalog
+    .filter((entry) => resolved.sourceOf[entryPath(entry)] === 'env')
+    .map((entry) => `${entry.legacyEnvName} overrides config ${entryPath(entry)}`);
   return { warnings: [...parsed.problems, ...resolved.warnings], overrides };
 }
 
@@ -148,16 +163,17 @@ export interface ConfigNotices {
 }
 
 export const loadDaemonConfig = (superpipe()('load-daemon-config') as PipelineAPI)
-  .input(['configPath', 'env', 'readText', 'publish'])
+  .input(['configPath', 'env', 'catalog', 'readText', 'publish'])
   .pipe('readText', 'configPath', 'text')
-  .pipe(parseConfigText, 'text', 'parsed')
-  .pipe(envOverlay, 'env', 'envConfig')
-  .pipe(resolveLayers, ['parsed', 'envConfig'], 'resolved')
-  .pipe(startupNotices, ['parsed', 'resolved'], 'notices')
+  .pipe(parseConfigText, ['text', 'catalog'], 'parsed')
+  .pipe(envOverlay, ['env', 'catalog'], 'envConfig')
+  .pipe(resolveLayers, ['parsed', 'envConfig', 'catalog'], 'resolved')
+  .pipe(startupNotices, ['parsed', 'resolved', 'catalog'], 'notices')
   .pipe('publish', 'notices')
   .end('resolved') as (
   configPath: string,
   env: Record<string, string | undefined>,
+  catalog: readonly DaemonConfigKeyEntry[],
   readText: (path: string) => string | undefined,
   publish: (notices: ConfigNotices) => void
 ) => ResolvedConfig;

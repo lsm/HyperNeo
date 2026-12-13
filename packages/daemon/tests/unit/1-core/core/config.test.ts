@@ -183,6 +183,14 @@ describe('getConfig', () => {
       process.env.HYPERNEO_PORT = '9200';
       expect(getConfig()).toMatchObject({ port: 9200, maxSessions: 3 });
       expect(getConfig({ port: 9300 }).port).toBe(9300);
+
+      process.env.HYPERNEO_WORKSPACE_ROOT = '/env/workspace';
+      delete process.env.HYPERNEO_WORKSPACE_PATH;
+      writeFileSync(
+        join(dataDir, 'config.json'),
+        JSON.stringify({ paths: { workspacePath: '/file/workspace' } })
+      );
+      expect(getConfig().workspaceRoot).toBe('/env/workspace');
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
