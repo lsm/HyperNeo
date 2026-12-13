@@ -1529,7 +1529,7 @@ export class NeoMatterRepository {
     const attached = this.listQuestionsForMatters(this.listOpenMatters().map((ask) => ask.id));
     const standalone = this.readAskQuestions(
       null,
-      "AND state = 'open' AND input_message_id IS NOT NULL"
+      "AND state = 'open' AND (input_message_id IS NOT NULL OR retire_when_json IS NOT NULL)"
     ).map(toQuestion);
     return [...attached, ...standalone]
       .filter((question) => question.state === 'open')

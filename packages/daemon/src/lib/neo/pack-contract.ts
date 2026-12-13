@@ -237,7 +237,11 @@ export type NeoCardPolicyDecision =
   | NeoPlanSignoffPolicy
   | { kind: 'scope'; askId: string; todoId: string }
   | { kind: 'verify'; key: string; verify: () => Promise<NeoCardPolicyRejection | null> }
-  | { kind: 'standalone'; verify: () => Promise<NeoCardPolicyRejection | null> }
+  | {
+      kind: 'standalone';
+      match: (question: NeoQuestion) => 'reuse' | 'retire' | null;
+      verify: (observations?: Map<string, unknown>) => Promise<NeoCardPolicyRejection | null>;
+    }
   | NeoCardPolicyRejection
   | { kind: 'discard' }
   | { kind: 'withdraw' };

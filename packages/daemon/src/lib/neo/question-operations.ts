@@ -764,6 +764,16 @@ const QuestionResult = z.union([
 ]);
 type StandaloneCardPolicy = Extract<NeoCardPolicyDecision, { kind: 'standalone' }>;
 
+function planStandaloneReplacement(
+  matching: readonly NeoQuestion[],
+  before: ReadonlySet<string>,
+  match: StandaloneCardPolicy['match']
+) {
+  const existing = matching.find((question) => match(question) === 'reuse');
+  const outdated = matching.filter((question) => question !== existing);
+  return outdated.some(({ id }) => !before.has(id)) ? null : { existing, outdated };
+}
+
 function planStandaloneCard(input: z.infer<typeof Ask>, caller: OperationCaller) {
   if (caller.source !== 'mcp' || caller.role !== 'neo' || !caller.sessionId)
     return fail('standalone_owner_required: only a Neo session can open this card.');
@@ -1145,13 +1155,30 @@ export function createNeoQuestionOperations(
     const { draft, sessionId } = plan.value;
     const card = requireHumanCard(draft, language());
     if ('reason' in card) return card;
+    const candidates = () =>
+      store
+        .standaloneQuestions()
+        .filter((question) => question.sessionId === sessionId && decision.match(question));
+    const before = new Set(candidates().map(({ id }) => id));
     const invalid = await decision.verify();
     if (invalid) return fail(invalid.reason);
     return store.inTransaction(() => {
       const current = cardScope(input);
       if (current?.kind !== 'standalone')
         return fail('card_scope_changed: retry with current tracking.');
-      const question = openHumanCard(store, crypto.randomUUID(), { sessionId }, draft, Date.now());
+      const replacement = planStandaloneReplacement(candidates(), before, decision.match);
+      if (!replacement) return fail('card_scope_changed: retry with the current card.');
+      const { existing, outdated } = replacement;
+      const now = Date.now();
+      for (const old of outdated)
+        store.retireCheckedQuestion(
+          old,
+          old.retireWhen ?? null,
+          'Superseded by the current card.',
+          now
+        );
+      const question =
+        existing ?? openHumanCard(store, crypto.randomUUID(), { sessionId }, draft, now);
       return { reason: { ok: true, question: projectNeoCardActions(question, policies()) } };
     });
   };

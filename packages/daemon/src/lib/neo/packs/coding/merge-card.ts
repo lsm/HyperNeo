@@ -87,29 +87,49 @@ const standaloneConflict = reject(
   'merge_card_scope_conflict: standalone approvals cannot use an explicit matter or todo, or bypass existing tracking. Resolve the scope and ask again.'
 );
 
-const PullRequestHead = codingMergeGithubSchemas.Head.extend({ url: z.string() });
+const PullRequestHead = codingMergeGithubSchemas.Head.extend({
+  url: z.string(),
+  state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
+});
+
+function matchApproval(identity: MergeConfirmation, question: NeoQuestion) {
+  if (question.cause !== NEO_BUTTON_ONLY && question.cause !== NEO_CARD_BUTTON_ONLY) return null;
+  const check = mergeCardCheck(question);
+  const previous = check && mergeConfirmation(check);
+  if (previous?.url !== identity.url) return null;
+  return previous.head === identity.head ? 'reuse' : 'retire';
+}
+
+function verifyApproval(identity: MergeConfirmation, answer: boolean, observation: unknown) {
+  const parsed = PullRequestHead.safeParse(observation);
+  if (!parsed.success || !fullHead.test(parsed.data.headRefOid))
+    return reject(
+      'merge_card_head_unreadable: the current pull request head could not be verified.'
+    );
+  if (codingPrKey(parsed.data.url) !== identity.url)
+    return reject('merge_card_scope_conflict: GitHub returned a different pull request.');
+  if (parsed.data.headRefOid !== identity.head || parsed.data.state !== 'OPEN')
+    return answer
+      ? superseded
+      : reject('merge_card_stale_head: ask only for an open pull request at its current head.');
+  return null;
+}
 
 function standalone(identity: MergeConfirmation, answer: boolean): NeoCardPolicyDecision {
   if (!codingApprovalUrl(identity.url)) return missingIdentity;
   return {
     kind: 'standalone',
-    verify: async () => {
+    match: (question) => matchApproval(identity, question),
+    verify: async (observations) => {
+      if (observations?.has(identity.url))
+        return verifyApproval(identity, answer, observations.get(identity.url));
       const result = await runCodingGh(
         ['gh', 'pr', 'view', identity.url, '--json', 'url,headRefOid,state'],
         'graphql'
       );
-      const parsed = PullRequestHead.safeParse(result.ok ? result.data : null);
-      if (!parsed.success || !fullHead.test(parsed.data.headRefOid))
-        return reject(
-          'merge_card_head_unreadable: the current pull request head could not be verified.'
-        );
-      if (codingPrKey(parsed.data.url) !== identity.url)
-        return reject('merge_card_scope_conflict: GitHub returned a different pull request.');
-      if (parsed.data.headRefOid !== identity.head || parsed.data.state !== 'OPEN')
-        return answer
-          ? superseded
-          : reject('merge_card_stale_head: ask only for an open pull request at its current head.');
-      return null;
+      const observation = result.ok ? result.data : null;
+      observations?.set(identity.url, observation);
+      return verifyApproval(identity, answer, observation);
     },
   };
 }
@@ -281,11 +301,9 @@ export function codingMergeCardPolicy(
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   if (question.sessionId !== undefined)
-    return request.kind === 'sweep'
-      ? null
-      : tracking.hasMergeCardTracking(identity.url)
-        ? standaloneConflict
-        : standalone(identity, true);
+    return request.kind !== 'sweep' && tracking.hasMergeCardTracking(identity.url)
+      ? standaloneConflict
+      : standalone(identity, true);
   const current = tracking.stageFacts.readHead(identity.url)?.head;
   if (current && fullHead.test(current) && current !== identity.head) return superseded;
   if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
