@@ -5,6 +5,27 @@ import {
 } from '../../../../src/lib/oxap/oxap-sdk-translator';
 
 describe('translateOxapEvent', () => {
+  it('marks only a successfully completed manual compaction', () => {
+    const start = translateOxapEvent(initialOxapTranslatorState('session-1'), {
+      type: 'run.compaction.started',
+      id: 'start',
+      payload: { reason: 'requested', compaction_id: 'manual' },
+    });
+    const end = (id: string, outcome: string) =>
+      translateOxapEvent(start.state, {
+        type: 'run.compaction.ended',
+        id: 'end',
+        payload: { compaction_id: id, outcome },
+      });
+    expect(start.messages).toEqual([]);
+    expect(end('manual', 'failed').messages).toEqual([]);
+    expect(end('manual', 'cancelled').messages).toEqual([]);
+    expect(end('other', 'completed').messages).toEqual([]);
+    expect(end('manual', 'completed').messages).toMatchObject([
+      { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual' } },
+    ]);
+  });
+
   it('translates text and emits exactly one terminal result', () => {
     const state = initialOxapTranslatorState('session-1');
     const text = translateOxapEvent(state, {

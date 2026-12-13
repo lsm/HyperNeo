@@ -705,7 +705,7 @@ function CompactBoundaryMessage({
   };
 
   const trigger = message.compact_metadata.trigger === 'manual' ? 'Manual' : 'Auto';
-  const preTokens = message.compact_metadata.pre_tokens.toLocaleString();
+  const preTokens = message.compact_metadata.pre_tokens;
 
   return (
     <div class="my-2">
@@ -733,7 +733,8 @@ function CompactBoundaryMessage({
             </svg>
             <span class={`font-semibold text-sm flex-shrink-0 ${colors.text}`}>Compact</span>
             <span class={`text-sm font-mono truncate ${colors.lightText}`}>
-              {trigger} • {preTokens} tokens
+              {trigger}
+              {preTokens > 0 && ` • ${preTokens.toLocaleString()} tokens`}
             </span>
           </div>
 

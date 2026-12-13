@@ -3,6 +3,7 @@ import { generateUUID } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import {
   type OxapHarnessId,
+  oxapCompactCommand,
   oxapHarness,
   oxapSupportsImages,
 } from '@hyperneo/shared/types/oxap-harnesses';
@@ -49,12 +50,14 @@ function messageContent(message: SDKUserMessage, images: boolean): string | Subm
     }
     throw invalidContent();
   });
-  return blocks.some((part) => part.type === 'image')
-    ? blocks
-    : blocks
-        .filter((part) => part.type === 'text')
-        .map((part) => part.text)
-        .join('');
+  return blocks.some((part) => part.type === 'image') ? blocks : textContent(blocks);
+}
+
+function textContent(blocks: SubmitBlock[]) {
+  return blocks
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('');
 }
 
 function envelope(
@@ -79,8 +82,20 @@ function submitParameters(
   id: string,
   content: ReturnType<typeof messageContent>,
   modelId: string | undefined,
-  choices: Record<string, unknown>
+  choices: Record<string, unknown>,
+  harness: OxapHarnessId | undefined
 ) {
+  if (harness === 'oxap-codex') {
+    const text = typeof content === 'string' ? content : textContent(content);
+    const command = oxapCompactCommand(text, Array.isArray(content));
+    if (command && !command.accepted)
+      throw new OxapHubRequestError('invalid_submission', command.reason);
+    if (command)
+      return {
+        session_id: sessionId,
+        request: envelope(id, 'session.compact.request', sessionId, { session_id: sessionId }),
+      };
+  }
   return {
     session_id: sessionId,
     request: envelope(id, 'session.message.submit.request', sessionId, {
@@ -94,16 +109,21 @@ function submitParameters(
 }
 
 const prepareSubmit = (superpipe({})('oap.query.submit') as PipelineAPI)
-  .input(['sessionId', 'id', 'message', 'modelId', 'images', 'choices'])
+  .input(['sessionId', 'id', 'message', 'modelId', 'images', 'choices', 'harness'])
   .pipe(messageContent, ['message', 'images'], 'content')
-  .pipe(submitParameters, ['sessionId', 'id', 'content', 'modelId', 'choices'], 'request')
+  .pipe(
+    submitParameters,
+    ['sessionId', 'id', 'content', 'modelId', 'choices', 'harness'],
+    'request'
+  )
   .end('request') as (
   sessionId: string,
   id: string,
   message: SDKUserMessage,
   modelId: string | undefined,
   images: boolean,
-  choices: Record<string, unknown>
+  choices: Record<string, unknown>,
+  harness: OxapHarnessId | undefined
 ) => ReturnType<typeof submitParameters>;
 
 export async function updateOxapReasoning(client: OxapHubClient, sessionId: string, level: string) {
@@ -167,14 +187,14 @@ function readEvent(frame: ListenerInput, sessionId: string): Event | Error | und
   return event as Event;
 }
 
-function runId(response: unknown, sessionId: string): string {
+function runId(response: unknown, sessionId: string, requestType: string): string {
   if (!response || typeof response !== 'object') throw new Error('Invalid OAP submit response');
   const value = response as {
     type?: unknown;
     payload?: { accepted?: unknown; session_id?: unknown; run_id?: unknown };
   };
   if (
-    value.type !== 'session.message.submit.response' ||
+    value.type !== requestType.replace(/\.request$/, '.response') ||
     value.payload?.accepted !== true ||
     value.payload?.session_id !== sessionId ||
     typeof value.payload.run_id !== 'string' ||
@@ -283,7 +303,8 @@ export function createOxapQueryHub(
           message,
           selects ? selectedModel : undefined,
           harness !== undefined && oxapSupportsImages(harness, boundModel),
-          model?.choices?.() ?? {}
+          model?.choices?.() ?? {},
+          harness
         );
         const emitter = new EventEmitter();
         const events = on(emitter, 'event') as AsyncIterableIterator<[Event | Error]>;
@@ -316,7 +337,11 @@ export function createOxapQueryHub(
         }
         active = stream;
         try {
-          stream.runId = runId(await client.request('submit', parameters), sessionId);
+          stream.runId = runId(
+            await client.request('submit', parameters),
+            sessionId,
+            parameters.request.type
+          );
           return { runId: stream.runId };
         } catch (error) {
           if (error instanceof OxapHubRequestError && error.code === 'timeout')
