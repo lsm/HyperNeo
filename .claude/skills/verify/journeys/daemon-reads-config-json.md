@@ -5,10 +5,20 @@
 .claude/skills/verify/with-run.sh .claude/skills/verify/config-file.sh 9311 empty
 ```
 
-The script writes `$RUN/data/config.json` before launch, then starts the
-isolated daemon with `VERIFY_LOG_LEVEL=info`. It passes when the daemon answers
-on the `--port` flag although the file sets `server.port`, the file's
-`logging.logFile` creates the structured log, and the file enables Space without an environment override. The fresh database
-must have an empty `space_goals` table. The second run sets `HYPERNEO_SPACE=` and requires that table to be absent. The daemon accepts `spaceEvents` and
-warns once about an unknown section. Use this after changing the loader or
-configuration precedence.
+Both runs use a fresh database. The CLI port overrides the file, the file
+sets the structured log path, and an unknown section warns once. The daemon
+accepts `spaceEvents`. With `flags.space` enabled in the file, the first run
+creates an empty `space_goals` table. The second sets `HYPERNEO_SPACE=` and
+requires that table to be absent.
+
+For provider settings, run both cases with a fresh absolute evidence directory per case.
+
+```sh
+for source in file env; do
+  bash .claude/skills/verify/proof-run.sh "$EVIDENCE-$source" .claude/skills/verify/provider-config.ts "$source" || exit 1
+done
+```
+
+Each isolated daemon calls a loopback Ollama server. Check `models.json` for
+`/file/api/tags` and the available model `qwen:file`. With `OLLAMA_BASE_URL`
+set, expect `/env/api/tags` and `qwen:env` through the same `models.list` RPC.

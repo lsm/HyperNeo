@@ -1,11 +1,10 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
-import { getDataDir } from './lib/data-dir.ts';
-import { configFilePath, loadDaemonConfig, readConfigFileOnce } from './lib/config-file.ts';
-import { Logger } from './lib/logger.ts';
 import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
-
+import { configFilePath, loadDaemonConfig, readConfigFileOnce } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
+import { getDataDir } from './lib/data-dir.ts';
+import { Logger } from './lib/logger.ts';
+import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 
 if (usesHumanLogin()) discoverCredentials();
 
@@ -67,11 +66,13 @@ const CONFIG_FILE_KEYS = new Set([
 ]);
 const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
   (entry) =>
+    entry.family === 'providers' ||
     entry.family === 'flags' ||
     entry.family === 'spaceEvents' ||
     CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
 let configNoticesPublished = false;
+
 function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
   if (configNoticesPublished) return;
   configNoticesPublished = true;
