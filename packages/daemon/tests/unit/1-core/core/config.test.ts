@@ -7,21 +7,21 @@ import { getDeliveryConfig } from '../../../../src/lib/config-file';
 import { computeCopilotBufferTokens } from '../../../../src/lib/providers/anthropic-copilot/context-usage';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 
+let originalEnv: NodeJS.ProcessEnv;
+let dataDir: string;
+
+beforeEach(() => {
+  originalEnv = { ...process.env };
+  dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-'));
+  process.env.HYPERNEO_DATA_DIR = dataDir;
+});
+
+afterEach(() => {
+  process.env = originalEnv;
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
 describe('getConfig', () => {
-  let originalEnv: NodeJS.ProcessEnv;
-  let dataDir: string;
-
-  beforeEach(() => {
-    originalEnv = { ...process.env };
-    dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-'));
-    process.env.HYPERNEO_DATA_DIR = dataDir;
-  });
-
-  afterEach(() => {
-    process.env = originalEnv;
-    rmSync(dataDir, { recursive: true, force: true });
-  });
-
   test('delivery settings come from the file with legacy env precedence', () => {
     writeFileSync(
       join(dataDir, 'config.json'),

@@ -1,3 +1,4 @@
+import { getDeliveryConfig } from '../../lib/config-file.ts';
 import { NEO_FRONT_INFERENCE } from '../../lib/job-queue-constants.ts';
 import { neoConversationAskPageReads } from './neo-conversation-ask-page-db.ts';
 import { NeoFrontInputRepository } from './neo-front-input-worker.ts';
@@ -141,6 +142,7 @@ export function persistNeoIntakeTransaction(
   ledger: NeoConversationAskRepository,
   sdkMessageRepo: SDKMessageRepository,
   jobQueue: JobQueueRepository,
+  maxRetries: number,
   deferPostSaveSideEffects: (effect: () => void) => void,
   liveVoice = false
 ): NeoConversationAskAppendResult {
@@ -180,6 +182,7 @@ export function persistNeoIntakeTransaction(
     if (new NeoFrontInputRepository(db).get(ask.conversationId, ask.requestId)?.eligible)
       return stored;
     const prompt = ensurePromptInTransaction({
+      maxRetries,
       db,
       sdkMessageRepo,
       jobQueue,
@@ -213,6 +216,7 @@ function commitNeoIntake(
     ledger,
     sdkMessageRepo,
     jobQueue,
+    getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
     (effect) => {
       effects.push(effect);
     }
@@ -364,6 +368,7 @@ export class NeoConversationAskRepository {
       throw new Error('Public ask intake must own its commit boundary');
     try {
       return await gatewayFor(this.db).run(sdkNeoIntake, {
+        maxRetries: getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
         ask: ask.value,
         message,
         hold,

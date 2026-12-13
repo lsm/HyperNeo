@@ -296,6 +296,7 @@ export class NeoFrontInputRepository {
     conversationId: string,
     messageIds: readonly string[],
     prompts: readonly Pick<PersistPromptArgs, 'sessionId' | 'message' | 'hold'>[],
+    maxRetries: number,
     saidThrough?: number
   ): 'reserved' | 'ineligible' | 'stale' {
     const changes = new ChangeRecorder();
@@ -336,6 +337,7 @@ export class NeoFrontInputRepository {
             throw new Error('front_handoff_replace_failed');
         } else if (status) continue;
         ensurePromptInTransaction({
+          maxRetries,
           sessionId: prompt.sessionId,
           message: prompt.message,
           db: this.db,

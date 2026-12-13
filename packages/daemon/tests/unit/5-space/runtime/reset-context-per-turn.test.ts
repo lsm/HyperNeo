@@ -216,6 +216,7 @@ describe('injectMessageIntoSession — v2 idempotent persist (Codex P1)', () => 
 
   function seedDeliveryRow(outbox: OutboxTestDb, uuid: string, text: string): string {
     const { dbMessageId } = ensurePrompt({
+      maxRetries: 8,
       db: outbox.db,
       sdkMessageRepo: outbox.sdkRepo,
       jobQueue: outbox.jobQueue,
