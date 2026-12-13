@@ -426,6 +426,7 @@ test("reads of other apps' records never hold up a status read", () =>
     const apps = [
       db.readCodexSnapshotAsync('/synthetic-state.db', true),
       db.readCodexApprovalReviewsAsync('/synthetic-state.db'),
+      db.readCodexThreadAsync('/synthetic-state.db', 'thread-1'),
       db.readClaudeRecordsAsync('/synthetic-records'),
       db.readCopilotDesktopAsync({} as never),
       db.readCursorDesktopAsync({} as never),

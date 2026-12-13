@@ -1,7 +1,7 @@
 import type { NeoCardSearchPage } from './neo-card-search.ts';
 import type { WorkDetail, WorkTurnFact } from '../lib/drivers/types.ts';
 import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
-import type { CodexSnapshot } from '../lib/drivers/codex-desktop-adapter.ts';
+import type { CodexSnapshot, CodexThreadDetail } from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
 import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
 import type { readAntigravityDesktop } from './antigravity-desktop-read.ts';
@@ -71,6 +71,7 @@ type SDKReadArgs =
   | { antigravitySteps: AntigravityStepsRead }
   | { cursorStore: CursorStoreRead }
   | { codexApprovalReviews: string }
+  | { codexThread: { statePath: string; id: string } }
   | {
       codexSnapshot: {
         statePath: string;
@@ -87,6 +88,7 @@ export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
   return (
     'codexSnapshot' in args ||
     'codexApprovalReviews' in args ||
+    'codexThread' in args ||
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
     'antigravityDesktop' in args ||
@@ -107,6 +109,7 @@ export type SDKReadResult =
   | number
   | CodexSnapshot
   | CodexApprovalReview[]
+  | CodexThreadDetail
   | ClaudeDesktopRecord[]
   | CopilotDesktopSession[]
   | CursorDesktopSession[]
@@ -307,6 +310,10 @@ export class SDKStatusReader {
     return this.enqueue({ codexApprovalReviews: statePath }) as Promise<CodexApprovalReview[]>;
   }
 
+  readCodexThread(statePath: string, id: string): Promise<CodexThreadDetail | null> {
+    return this.enqueue({ codexThread: { statePath, id } }) as Promise<CodexThreadDetail | null>;
+  }
+
   readCodexSnapshot(
     statePath: string,
     includeClosed: boolean,
@@ -419,25 +426,27 @@ export class SDKStatusReader {
                         ? 'claude-records'
                         : 'codexSnapshot' in args
                           ? 'codex-snapshot'
-                          : 'copilotDesktop' in args
-                            ? 'copilot-desktop'
-                            : 'cursorDesktop' in args
-                              ? 'cursor-desktop'
-                              : 'turnVectors' in args
-                                ? 'turn-vectors'
-                                : 'neoMessageStatus' in args
-                                  ? 'neo-message-status'
-                                  : 'feed' in args
-                                    ? 'message-feed'
-                                    : 'page' in args
-                                      ? 'sdk-page'
-                                      : 'antigravityDesktop' in args
-                                        ? 'antigravity-desktop'
-                                        : 'antigravitySteps' in args
-                                          ? 'antigravity-steps'
-                                          : 'cursorStore' in args
-                                            ? 'cursor-store'
-                                            : 'sdk-status'
+                          : 'codexThread' in args
+                            ? 'codex-thread'
+                            : 'copilotDesktop' in args
+                              ? 'copilot-desktop'
+                              : 'cursorDesktop' in args
+                                ? 'cursor-desktop'
+                                : 'turnVectors' in args
+                                  ? 'turn-vectors'
+                                  : 'neoMessageStatus' in args
+                                    ? 'neo-message-status'
+                                    : 'feed' in args
+                                      ? 'message-feed'
+                                      : 'page' in args
+                                        ? 'sdk-page'
+                                        : 'antigravityDesktop' in args
+                                          ? 'antigravity-desktop'
+                                          : 'antigravitySteps' in args
+                                            ? 'antigravity-steps'
+                                            : 'cursorStore' in args
+                                              ? 'cursor-store'
+                                              : 'sdk-status'
               : 'close',
             id,
             epoch,

@@ -7,6 +7,7 @@ import { readdir, stat } from 'node:fs/promises';
 import type {
   CodexSnapshot,
   CodexRootRow,
+  CodexThreadDetail,
   CodexFolderRow,
   CodexThreadRow,
 } from '../lib/drivers/codex-desktop-adapter.ts';
@@ -149,6 +150,49 @@ export function readCodexSnapshot(
           .all(includeClosed ? 1 : 0, idPrefix, JSON.stringify(indexedOpenIds)) as CodexThreadRow[]
     ),
   }));
+}
+
+export function readCodexThread(statePath: string, id: string): CodexThreadDetail | null {
+  return withCodexState(statePath, (db) => {
+    const thread = db
+      .prepare(
+        `SELECT ${THREAD_COLUMNS}, rollout_path AS rolloutPath, ${
+          db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'git_branch'").get()
+            ? 'git_branch'
+            : 'NULL'
+        } AS branch, ${
+          db
+            .prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'approval_mode'")
+            .get()
+            ? 'approval_mode'
+            : 'NULL'
+        } AS approvalMode FROM threads
+          WHERE id = ? AND ${OWN_THREADS}`
+      )
+      .get(id) as CodexThreadDetail['thread'] | null | undefined;
+    if (!thread) return null;
+    const roots = db
+      .prepare(
+        `SELECT COALESCE(p.name, '') AS name, r.path AS folder, 0 AS lastActiveAt
+           FROM projects p JOIN project_roots r ON r.project_id = p.id WHERE r.path IS NOT NULL`
+      )
+      .all() as CodexRootRow[];
+    const links = db
+      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'thread_attachments'")
+      .get()
+      ? (db
+          .prepare(
+            `SELECT json_extract(payload, '$.url') AS url FROM thread_attachments
+              WHERE thread_id = ? AND attachment_type = 'pull_request' ORDER BY created_at`
+          )
+          .all(id) as { url: string | null }[])
+      : null;
+    return {
+      thread,
+      roots,
+      ...(links ? { linkedPrs: links.flatMap((row) => (row.url ? [row.url] : [])) } : {}),
+    };
+  });
 }
 
 async function walSize(statePath: string): Promise<number> {

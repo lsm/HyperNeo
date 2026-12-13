@@ -100,9 +100,6 @@
   "packages/daemon/src/lib/drivers/codex-app-server.ts": {
     "io": 2
   },
-  "packages/daemon/src/lib/drivers/codex-desktop-adapter.ts": {
-    "db": 12
-  },
   "packages/daemon/src/lib/drivers/codex-desktop-project.ts": {
     "io": 1
   },
@@ -480,7 +477,7 @@
     "io": 5
   },
   "packages/daemon/src/storage/codex-desktop-read.ts": {
-    "db": 9,
+    "db": 21,
     "io": 1
   },
   "packages/daemon/src/storage/db-gateway/db-gateway.ts": {

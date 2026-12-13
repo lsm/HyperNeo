@@ -565,6 +565,10 @@ export class Database {
     return this.getAppReader().readCodexApprovalReviews(statePath);
   }
 
+  readCodexThreadAsync(statePath: string, id: string) {
+    return this.getAppReader().readCodexThread(statePath, id);
+  }
+
   readCodexSnapshotAsync(
     statePath: string,
     includeClosed: boolean,
