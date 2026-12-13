@@ -23,6 +23,7 @@ check "file value applies: structured log exists" "[ -s '$LOG' ]"
 check "unread key warns" "grep -q 'unsupported section flags' '$RUN/daemon.log'"
 check "unknown section warns once" "[ \$(grep -c 'unsupported section server2' '$RUN/daemon.log' || true) = 1 ]"
 check "delivery settings accepted" "! grep -q 'unsupported .*delivery' '$RUN/daemon.log'"
+echo '{"deliveryPolicy":{"messageDeliveryMaxRetries":17}}' > "$RUN/data/config.json"
 export VERIFY_PORT="$PORT" HYPERNEO_DATA_DIR="$RUN/data"
 mkdir -p "$RUN/workspace"
 bun "$HERE/rpc.ts" rpc:session.create \
@@ -31,5 +32,5 @@ session=$(jq -er '.reply.sessionId' "$RUN/evidence/open.json")
 bun "$HERE/rpc.ts" rpc:message.send "{\"sessionId\":\"$session\",\"content\":\"Check delivery policy\"}" 4 > "$RUN/evidence/send.json"
 retries=$(sqlite3 -readonly "$RUN/data/daemon.db" "SELECT max_retries FROM job_queue WHERE queue='message_delivery' AND json_extract(payload,'$.sessionId')='$session'")
 echo "Delivery retry limit: $retries"
-check "file sets the delivery retry limit" '[ "$retries" = 13 ]'
+check "delivery keeps the startup retry limit" '[ "$retries" = 13 ]'
 exit $fail
