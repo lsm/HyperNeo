@@ -34,8 +34,8 @@ function entryPath(entry: DaemonConfigKeyEntry): string {
 }
 
 function hasJsonType(raw: unknown, entry: DaemonConfigKeyEntry): boolean {
-  const expected = entry.type === 'int' || entry.type === 'float' ? 'number' : entry.type;
-  return typeof raw === expected;
+  if (entry.type === 'int') return Number.isInteger(raw);
+  return typeof raw === (entry.type === 'float' ? 'number' : entry.type);
 }
 
 export function parseConfigText(
@@ -152,7 +152,11 @@ function startupNotices(
   catalog: readonly DaemonConfigKeyEntry[]
 ): ConfigNotices {
   const overrides = catalog
-    .filter((entry) => resolved.sourceOf[entryPath(entry)] === 'env')
+    .filter(
+      (entry) =>
+        resolved.sourceOf[entryPath(entry)] === 'env' &&
+        parsed.config[entry.family]?.[entry.key] !== undefined
+    )
     .map((entry) => `${entry.legacyEnvName} overrides config ${entryPath(entry)}`);
   return { warnings: [...parsed.problems, ...resolved.warnings], overrides };
 }

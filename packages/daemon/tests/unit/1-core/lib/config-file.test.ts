@@ -112,6 +112,12 @@ describe('resolveConfig', () => {
     expect(sourceOf['server.port']).toBe('env');
   });
 
+  test('a fraction for an integer key warns instead of truncating', () => {
+    const { config, warnings } = resolveConfig({ file: { server: { port: 0.5 } }, env: {} });
+    expect(config.server?.port).toBe(9283);
+    expect(warnings).toEqual(['config.json: invalid value for server.port, using the default']);
+  });
+
   test('an invalid env value falls through to the file', () => {
     const { config, sourceOf } = resolveConfig({
       file: { models: { maxTokens: 4096 } },
@@ -159,7 +165,7 @@ describe('loadDaemonConfig', () => {
     const reads: string[] = [];
     const { config } = loadDaemonConfig(
       '/data/config.json',
-      { HYPERNEO_PORT: '8080' },
+      { HYPERNEO_PORT: '8080', HYPERNEO_LOG_FILE: '/env/log.jsonl' },
       DAEMON_CONFIG_KEY_CATALOG,
       (path) => {
         reads.push(path);

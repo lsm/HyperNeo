@@ -80,7 +80,7 @@ function publishConfigNotices(notices: { warnings: string[]; overrides: string[]
   if (configNoticesPublished) return;
   configNoticesPublished = true;
   for (const warning of notices.warnings) logger.warn(warning);
-  for (const line of notices.overrides) logger.info(line);
+  for (const line of notices.overrides) logger.warn(line);
 }
 
 export function parsePositiveInt(raw: string | undefined, fallback: number): number {
