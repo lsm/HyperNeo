@@ -910,6 +910,35 @@ describe('spoken replies separate from publications', () => {
     expect(messages.filter((m) => m.message.data.type === 'say')).toHaveLength(3);
   });
 
+  for (const failure of ['audio', 'end', 'synthesis'] as const) {
+    test(`stream failure during ${failure} only recovers interrupted transport`, async () => {
+      await call('listen', { sessionId, enabled: true, audio: true });
+      const saved = await say();
+      for (let i = 0; i < 100 && !synthesis; i++) await new Promise((done) => setTimeout(done, 1));
+      audioController.enqueue(new Uint8Array([1, 0, 2, 0]));
+      for (let i = 0; i < 100 && messages.at(-1)?.message.data.type !== 'audio'; i++)
+        await new Promise((done) => setTimeout(done, 1));
+      expect(messages.at(-1)?.message.data.type).toBe('audio');
+      const send = spyOn(router, 'sendToClient').mockReturnValueOnce(false);
+      try {
+        if (failure === 'synthesis') audioController.error(new Error('upstream'));
+        else if (failure === 'end') audioController.close();
+        else audioController.enqueue(new Uint8Array([3, 0, 4, 0]));
+        for (let i = 0; i < 100 && !send.mock.calls.length; i++)
+          await new Promise((done) => setTimeout(done, 1));
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(await say()).toMatchObject({ state: 'failed' });
+      } finally {
+        send.mockRestore();
+      }
+      disconnected('phone');
+      await listen(true, { ...human, clientId: 'replacement' });
+      expect(
+        messages.filter((m) => m.client === 'replacement').map((m) => m.message.data.id)
+      ).toEqual(failure === 'synthesis' ? [] : [saved.id]);
+    });
+  }
+
   test('failed socket sends do not consume the one successful replay', async () => {
     await listen();
     const send = spyOn(router, 'sendToClient')
