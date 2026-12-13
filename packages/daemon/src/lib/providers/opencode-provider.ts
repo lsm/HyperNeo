@@ -1,3 +1,4 @@
+import { getProviderConfig } from '../config-file.ts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type {
   ListRemoteModelsOptions,
@@ -57,7 +58,6 @@ export class OpencodeProvider implements Provider {
   static readonly BASE_URL = 'https://opencode.ai/zen/go';
   static readonly CHAT_BASE_URL = 'https://opencode.ai/zen/go/v1';
   static readonly MODEL_LIST_URL = 'https://opencode.ai/zen/go/v1/models';
-  static readonly CATALOG_URL = 'https://models.opencode.ai/api.json';
   static readonly CATALOG_CACHE_TTL_MS = 60 * 60 * 1000;
   static readonly CATALOG_FETCH_TIMEOUT_MS = 5_000;
   static readonly CLIENT_USER_AGENT = 'hyperneo/1.0';
@@ -171,7 +171,7 @@ export class OpencodeProvider implements Provider {
   }
 
   private catalogUrl(): string {
-    return this.env.OPENCODE_MODELS_URL || OpencodeProvider.CATALOG_URL;
+    return getProviderConfig(this.env).opencodeModelsUrl;
   }
 
   private catalogFresh(): boolean {

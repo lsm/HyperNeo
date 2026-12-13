@@ -1,3 +1,4 @@
+import { getProviderConfig } from '../../config-file.ts';
 import { getDataDir } from '../../data-dir.ts';
 import type {
   Provider,
@@ -747,7 +748,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
   }
 
   private getEnterpriseDomain(): string | undefined {
-    const apiUrl = this.env.GITHUB_API_URL;
+    const apiUrl = getProviderConfig(this.env).githubApiUrl;
     if (!apiUrl) return undefined;
     try {
       const url = new URL(apiUrl);
@@ -763,7 +764,7 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
   }
 
   private getClientId(): string {
-    return this.env.GITHUB_COPILOT_CLIENT_ID || 'Iv1.b507a08c87ecfe98';
+    return getProviderConfig(this.env).githubCopilotClientId;
   }
 
   private async startDeviceFlow(enterpriseDomain?: string): Promise<DeviceFlowResponse> {

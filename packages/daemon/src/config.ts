@@ -1,16 +1,14 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
-import { getDataDir } from './lib/data-dir.ts';
 import {
   CONFIG_FILE_CATALOG,
   configFilePath,
   loadDaemonConfig,
-  readConfigText,
-  type ConfigFileRead,
+  readConfigFileOnce,
 } from './lib/config-file.ts';
-import { Logger } from './lib/logger.ts';
-
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
+import { getDataDir } from './lib/data-dir.ts';
+import { Logger } from './lib/logger.ts';
+import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 
 if (usesHumanLogin()) discoverCredentials();
 
@@ -52,16 +50,6 @@ export interface ConfigOverrides {
 
 const logger = new Logger('config');
 let configNoticesPublished = false;
-const configFileReads = new Map<string, ConfigFileRead>();
-
-function readConfigFileOnce(path: string): ConfigFileRead {
-  let read = configFileReads.get(path);
-  if (read === undefined) {
-    read = readConfigText(path);
-    configFileReads.set(path, read);
-  }
-  return read;
-}
 
 function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
   if (configNoticesPublished) return;
