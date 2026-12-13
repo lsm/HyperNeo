@@ -21,6 +21,8 @@ describe('getSdkStartupMaxConcurrent', () => {
   it('parses a positive integer override', () => {
     expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '5' })).toBe(5);
     expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '1' })).toBe(1);
+    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '+4' })).toBe(4);
+    expect(getSdkStartupMaxConcurrent({ HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '2.5' })).toBe(2);
   });
 
   it('falls back to the default for 0, negative, or non-numeric values', () => {
@@ -38,6 +40,7 @@ describe('getSdkStartupMaxHoldMs', () => {
 
   it('parses positive overrides and rejects invalid durations', () => {
     expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: '120000' })).toBe(120_000);
+    expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: '90000ms' })).toBe(90_000);
     for (const value of ['0', '-1', 'abc']) {
       expect(getSdkStartupMaxHoldMs({ HYPERNEO_SDK_STARTUP_MAX_HOLD_MS: value })).toBe(60_000);
     }

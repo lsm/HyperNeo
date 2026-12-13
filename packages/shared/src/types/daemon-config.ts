@@ -285,6 +285,8 @@ const RANGE_OVERRIDES: Record<string, { min?: number; max?: number }> = {
 
 const CAPPED_AT_MAX = new Set(['logRetainedFiles']);
 
+const PARSE_INT_PREFIX_FAMILIES = new Set<DaemonConfigFamily>(['sdkAcp']);
+
 const BOOLEAN_LEGACY_STRINGS: Record<string, readonly [readonly string[], boolean, boolean?]> = {
   sqlQueryObservability: [['0', 'false', 'off'], false, true],
   pairingV2: [['on'], true],
@@ -338,6 +340,8 @@ export const DAEMON_CONFIG_KEY_CATALOG: readonly DaemonConfigKeyEntry[] = Object
 function parseNumericValue(raw: unknown, entry: DaemonConfigKeyEntry): number | undefined {
   let parsed: number;
   if (typeof raw === 'number') parsed = raw;
+  else if (typeof raw === 'string' && PARSE_INT_PREFIX_FAMILIES.has(entry.family))
+    parsed = Number.parseInt(raw, 10);
   else if (
     typeof raw === 'string' &&
     (entry.type === 'float'

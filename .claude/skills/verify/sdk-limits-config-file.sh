@@ -14,7 +14,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 [[ "$EVIDENCE" = /* ]] || { echo 'Evidence directory must be absolute'; exit 2; }
 if [[ "$(uname)" = Darwin ]]; then bash "$HERE/resource-check.sh"; fi
 mkdir "$EVIDENCE"
-RUN=$(mktemp -d "${TMPDIR:-/private/tmp}/hyperneo-sdk-config-XXXXXX")
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/hyperneo-sdk-config-XXXXXX")
 RUN=$(cd "$RUN" && pwd -P)
 finish() {
   STATUS=$?
