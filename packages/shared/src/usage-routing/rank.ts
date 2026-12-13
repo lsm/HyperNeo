@@ -8,7 +8,7 @@ export type NeoLine = {
   effort?: string;
   daemon?: string;
 };
-export type NeoLineScope = { repo?: string; projectId?: string };
+export type NeoLineScope = { repo?: string; projectId?: string; checked?: boolean };
 type RankedLine = NeoLine & { routedAs?: NeoLine; unsized?: boolean };
 export type NeoLineRanking = {
   ranked: readonly { line: RankedLine; reason?: string }[];

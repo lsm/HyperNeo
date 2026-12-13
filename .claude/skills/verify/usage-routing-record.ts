@@ -1,0 +1,145 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
+import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
+import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import type { Provider } from '../../../packages/shared/src/provider/index.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data')));
+for (const key of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'])
+  assert.equal(process.env[key], undefined, `${key} must be unset`);
+mkdirSync(join(run, 'evidence'), { recursive: true });
+const evidence: unknown[] = [];
+const sender = 'neo:10000000-0000-4000-8000-000000000031';
+globalThis.fetch = (() => {
+  throw new Error('External HTTP is disabled');
+}) as typeof fetch;
+
+const app = await createDaemonApp({
+  config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
+  verbose: false,
+});
+try {
+  await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  const db = app.db.getDatabase();
+  const store = new NeoAskTodoRepository(db);
+  await app.settingsManager.updateGlobalSettings({ neo: { packs: ['coding', 'model-routing'] } });
+  db.prepare(
+    "INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', '/tmp', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z', 'active', '{\"queryMode\":\"manual\"}', '{}')"
+  ).run(sender);
+  new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
+  const handler = createOperationMcpHandler(
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ sessionId: sender, role: 'neo' })
+  );
+  const call = async (name: string, input: unknown) => {
+    const reply = await handler({ name, input });
+    const result = JSON.parse(reply.content[0].text);
+    evidence.push({ name, input, isError: reply.isError ?? false, result });
+    return result;
+  };
+
+  getProviderRegistry().register({ id: 'anthropic', isAvailable: async () => true } as Provider);
+  const catalog = new AnthropicProvider({});
+  setModelsCache(
+    new Map([
+      [
+        'global',
+        catalog.convertSdkModels(
+          ['sonnet', 'opus'].map((value) => ({
+            value,
+            resolvedModel: `claude-${value}-5-5`,
+            displayName: value,
+            description: '',
+            supportsEffort: true,
+            supportedEffortLevels: ['low', 'medium', 'high'],
+          }))
+        ),
+      ],
+    ])
+  );
+
+  const matter = await approveStandaloneProposal(
+    store,
+    await call('neo.matter.propose', { title: 'Synthetic routing', sourcePlan: null, request: 'Synthetic request', todos: [] })
+  );
+  const first = await call('neo.todo.add', {
+    askId: matter.id,
+    title: 'Synthetic gate',
+    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/done.txt') } },
+    plan: false,
+        instruction: 'Synthetic gate step',
+    named: { workKind: 'general' },
+    estimate: { steps: 1, by: 'neo' },
+    after: [],
+  });
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const gate = first.todo.id;
+
+  const line = { harness: 'hyperneo', provider: 'anthropic', model: 'opus', effort: 'medium' };
+  const ranking = await call('neo.model.rank', {
+    kind: 'operate',
+    lines: [line],
+    estimate: { steps: 2, by: 'neo' },
+  });
+  assert.equal(ranking.size, 'small');
+  assert.ok(ranking.rankingId);
+  const sized = ranking.ranked[0].line;
+  const add = (title: string, rankingId?: string) =>
+    call('neo.todo.add', {
+      askId: matter.id,
+      title,
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/done.txt') } },
+      plan: false,
+      instruction: `${title} step`,
+      named: { workKind: 'operate' },
+      estimate: { steps: 2, by: 'neo' },
+      after: [gate],
+      target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: sized.model, effort: sized.effort },
+      ...(rankingId ? { rankingId } : {}),
+    });
+  const routed = await add('Synthetic routed', ranking.rankingId);
+  const unranked = await add('Synthetic unranked');
+  const refused = await handler({
+    name: 'neo.todo.add',
+    input: { askId: matter.id, title: 'Synthetic forged', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/done.txt') } }, plan: false, instruction: 'x', named: { workKind: 'operate', routing: {} }, estimate: { steps: 1, by: 'neo' }, after: [gate] },
+  });
+  assert.equal(routed.ok, true, JSON.stringify(routed));
+  assert.equal(unranked.ok, true, JSON.stringify(unranked));
+  assert.equal(refused.isError, true, 'Neo cannot write routing itself');
+
+  const stored = (id: string) => store.getTodo(id)?.named?.routing as Record<string, unknown> | undefined;
+  const observed = {
+    sized,
+    routed: stored(routed.todo.id),
+    unranked: stored(unranked.todo.id),
+    gate: stored(gate) ?? null,
+  };
+  evidence.push({ observed });
+  console.log(JSON.stringify(observed, null, 2));
+  assert.deepEqual({ model: sized.model, effort: sized.effort }, { model: 'claude-sonnet-5-5', effort: 'low' });
+  assert.equal(observed.routed?.size, 'small');
+  assert.equal(observed.routed?.login, 'anthropic');
+  assert.equal((observed.routed?.rankedFirst as { login: string }).login, 'anthropic');
+  assert.equal(observed.routed?.admitted, true);
+  assert.equal(observed.unranked?.size, 'small');
+  assert.equal(observed.unranked?.rankedFirst, null);
+  assert.equal(observed.unranked?.admitted, null);
+  assert.equal(observed.gate, null);
+} finally {
+  await app.cleanup();
+  writeFileSync(join(run, 'evidence/usage-routing-record.json'), JSON.stringify(evidence, null, 2));
+}
+console.log(`PASS: routing stored on add. Evidence: ${run}/evidence/usage-routing-record.json`);

@@ -38,7 +38,8 @@ export function driverCodingLines(
 ): CodingLines {
   const adapter = createHyperneoAdapter({
     sessions: {
-      resolveModel: (model: string) => resolveDriverModel(catalog, model),
+      resolveModel: (model: string, provider?: string) =>
+        resolveDriverModel(catalog, model, provider),
       resolveDefaultModel: async () => {
         const model = catalog[prefs.defaultIndex ?? 0];
         return { id: model.id, provider: model.provider };
@@ -54,6 +55,7 @@ export function driverCodingLines(
             place: { machine: 'fixture', name: 'Fixture' },
             title: '',
             message: '',
+            ...(target.provider ? { provider: target.provider } : {}),
             ...(target.model ? { model: target.model } : {}),
             ...(target.effort ? { effort: target.effort } : {}),
           })) ?? null)

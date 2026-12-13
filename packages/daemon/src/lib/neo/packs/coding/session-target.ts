@@ -45,10 +45,14 @@ export const decideCodingSessionTarget = (superpipe({})('coding.session-target')
       };
       const start = { ...target, ...(await usable('model')), ...(await usable('effort')) };
       if (!lines) return { value: start };
-      const scope = await gatewayFor(db).call(codingStageTargetReads, 'lineScope', {
+      const read = await gatewayFor(db).call(codingStageTargetReads, 'lineScope', {
         todoId: todo.id,
         ...(repo ? { repo } : {}),
       });
+      const routed = !!todo.named?.routing;
+      const scope = routed ? { ...read, checked: true } : read;
+      const alone = routed ? await rankCodingTargets(lines, workKind(todo), [start], scope) : null;
+      if (alone && 'value' in alone) return { value: alone.value[0] };
       const ranked = await rankCodingTargets(
         lines,
         workKind(todo),

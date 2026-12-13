@@ -20,6 +20,7 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { AdapterIdentity } from '../drivers/types.ts';
 import { canonicalNeoTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
+import { neoTodoRouting } from './pack-selection.ts';
 import { getDataDir } from '../data-dir.ts';
 import { planDesktopTodoTarget } from './todo-add-operation.ts';
 import { isNeoHelper } from './session-policy.ts';
@@ -43,10 +44,12 @@ type Input = Parameters<InstanceType<typeof neoTodoMutationReads.Repository>['pl
 type Plan = { todo: NeoTodo; patch: NeoTodoPatch; records?: string[] };
 type Result = ReturnType<typeof neoTodoMutations.run>;
 type Receipt = Extract<Result, { ok: true }>;
+type Routing = ReturnType<typeof neoTodoRouting>;
 interface Dependencies {
   gateway: DbGateway;
   write: RunDbOp;
   packs(): readonly NeoPack[];
+  enabledPacks?: NeoTodoControls['enabledPacks'];
   artifact: ArtifactRefReader;
   userFolder: string;
   stop(todo: NeoTodo): Promise<string | null>;
@@ -239,14 +242,28 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       'folder'
     )
     .pipe(
+      (plan: Plan, input: Input) =>
+        input.kind === 'edit' && input.target && !plan.todo.desktopApps?.length
+          ? neoTodoRouting(deps.enabledPacks?.() ?? [], {
+              rankingId: input.rankingId,
+              draft: plan.todo,
+              target: input.target,
+            })
+          : null,
+      ['outcome', 'input'],
+      'routing'
+    )
+    .pipe(
       (
         input: Input,
         plan: Plan,
         completion: NeoTodoCheckResult | null,
         registered: readonly (ArtifactRef | null)[],
-        folder: NeoWorkerFolder | null
+        folder: NeoWorkerFolder | null,
+        routing: Routing
       ) =>
         deps.write(neoTodoMutations, {
+          routing,
           input,
           checked: { check: plan.todo.check, result: completion },
           holdStartedAt:
@@ -257,7 +274,7 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
           registered,
           folder,
         }),
-      ['input', 'outcome', 'completion', 'registered', 'folder'],
+      ['input', 'outcome', 'completion', 'registered', 'folder', 'routing'],
       'outcome'
     )
     .pipe(

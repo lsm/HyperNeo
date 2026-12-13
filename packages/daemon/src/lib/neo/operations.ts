@@ -1115,6 +1115,7 @@ export function createNeoOperations(
         write: mutationGateway.run.bind(mutationGateway),
         userFolder: service.userFolder,
         packs: () => service.installedPacks(),
+        enabledPacks: todoControls.enabledPacks,
         artifact: createArtifactRefReader(() => service.db.getDatabase()),
         stop: (todo) => service.todoRunner.stop(todo),
         resolveTarget: todoControls.resolveTarget,

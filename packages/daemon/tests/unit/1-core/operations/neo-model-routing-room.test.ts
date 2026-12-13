@@ -111,6 +111,7 @@ describe('neo.model.rank', () => {
       ],
       skipped: [],
       exhausted: false,
+      rankingId: expect.any(String),
     });
   });
 

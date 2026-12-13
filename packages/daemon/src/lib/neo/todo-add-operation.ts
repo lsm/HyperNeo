@@ -18,6 +18,7 @@ import {
   resolveNeoInputMatter,
 } from './input-matter.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
+import { neoTodoRouting } from './pack-selection.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
 import { neoFollowUpMatter } from './todo-placement.ts';
 import { neoTodoWorkRefusal } from './todo-work.ts';
@@ -34,6 +35,7 @@ type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   topic?: string;
   sourcePlan?: string | null;
   desktopApps?: string[];
+  rankingId?: string;
 };
 type Result = { ok: false; reason: string } | { ok: true; todo?: NeoTodo; records?: string[] };
 
@@ -112,12 +114,20 @@ export async function planNeoTodoDestination(
 export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
-  controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity' | 'proceed'>,
+  controls: Pick<
+    NeoTodoControls,
+    'advance' | 'userFolder' | 'refreshIdentity' | 'proceed' | 'enabledPacks'
+  >,
   destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
-  packs: readonly NeoPack[]
+  packs: readonly NeoPack[],
+  rankingId?: string
 ): Promise<Result> {
-  const result = await admitNeoTodo(store, sessions, controls, destination, draft, packs);
+  const routing = draft.desktopScope?.length
+    ? null
+    : neoTodoRouting(controls.enabledPacks?.() ?? [], { rankingId, draft, target: draft.target });
+  const routed = routing ? { ...draft, named: { ...draft.named, routing } } : draft;
+  const result = await admitNeoTodo(store, sessions, controls, destination, routed, packs);
   if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
   await controls.refreshIdentity?.(result.todo.id);
   const sent = await controls.proceed(result.todo.id, draft.instruction);
@@ -314,16 +324,22 @@ export function wireNeoTodoAdd(
       'result:outcome'
     )
     .pipe(
-      (draft: ResolvedNeoTodoDraft, ask: NeoAsk, placement: NeoTodoPlacementWrite | null) =>
+      (
+        draft: ResolvedNeoTodoDraft,
+        ask: NeoAsk,
+        placement: NeoTodoPlacementWrite | null,
+        input: AddInput
+      ) =>
         recordNeoTodoAdmission(
           store,
           sessions,
           controls,
           placement ? { placement } : { ask },
           draft,
-          packs()
+          packs(),
+          input.rankingId
         ),
-      ['outcome', 'ask', 'placement'],
+      ['outcome', 'ask', 'placement', 'input'],
       'outcome'
     )
     .pipe(

@@ -6,6 +6,7 @@ import type { FallbackModelEntry } from '@hyperneo/shared';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type {
   NeoAsk,
+  NeoDesktopApp,
   NeoQuestion,
   NeoTodo,
   NeoTodoCheck,
@@ -135,6 +136,9 @@ const TodoDraft = z.object({
         'Only the daemon records worker requests, when a session messages Neo. Leave requestFrom out of named.',
     })
     .refine((named) => !('workEstimate' in named), { message: 'Pass estimate as a todo field.' })
+    .refine((named) => !('routing' in named), {
+      message: 'The daemon records routing; pass rankingId instead.',
+    })
     .nullable()
     .default(null),
   estimate: TodoEstimate.optional(),
@@ -176,6 +180,9 @@ const Add = TodoDraft.extend({
     .describe(
       'Required when input opens a new ask: a link or artifact for a plan written elsewhere that this ask carries out, or null when there is none. Leave it out when the ask exists.'
     ),
+  rankingId: Text.optional().describe(
+    'The rankingId neo.model.rank returned for this step, so the daemon records which ranking the start followed.'
+  ),
   desktopApps: DesktopAppsSchema.optional().describe(
     'Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Uses a new local HyperNeo worker with the Desktop Control Models setting. Leave provider, model and effort out of the target.'
   ),
@@ -227,6 +234,7 @@ export function planNeoTodoDraft<T extends Pick<NeoTodo, 'check' | 'instruction'
 
 export type ResolvedNeoTodoDraft = z.infer<typeof NeoTodoDraftSchema> & {
   workerRemotes?: readonly string[];
+  desktopScope?: NeoDesktopApp[];
 };
 
 export function neoTodoReaddRecords(
@@ -413,6 +421,9 @@ const Edit = z.object({
       'implementation makes a plan require a step after it before its ask settles. design is refused: only the human’s press on a neo.question.ask designScope:true card stops a plan at its design.'
     ),
   target: NeoTodoTargetSchema.optional(),
+  rankingId: Text.optional().describe(
+    'The rankingId neo.model.rank returned for this step, so the daemon records which ranking the start followed.'
+  ),
   hold: z
     .never({
       error: 'hold is its own operation: use neo.todo.hold {todoId, reason}; reason null releases.',

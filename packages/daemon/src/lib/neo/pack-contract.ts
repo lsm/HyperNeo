@@ -1,4 +1,10 @@
-import type { NeoLine, NeoLineRanking, NeoLineScope } from '@hyperneo/shared/usage-routing';
+import type {
+  NeoLine,
+  NeoLineRanking,
+  NeoLineScope,
+  RoutingDraft,
+  routingRecord,
+} from '@hyperneo/shared/usage-routing';
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
 import type {
   NeoAsk,
@@ -262,6 +268,11 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     scope: NeoLineScope
   ): NeoLineRanking | Promise<NeoLineRanking>;
   routeLines?(kind: string, scope: NeoLineScope): readonly NeoLine[];
+  routingFor?(input: {
+    rankingId?: string;
+    draft: RoutingDraft;
+    target: Parameters<typeof routingRecord>[1];
+  }): ReturnType<typeof routingRecord>;
   todos?: NeoTodoPack;
   matterKey?(matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
   tracker?: NeoTrackerAdapter;
