@@ -71,7 +71,7 @@ type SDKReadArgs =
   | { antigravitySteps: AntigravityStepsRead }
   | { cursorStore: CursorStoreRead }
   | { codexApprovalReviews: string }
-  | { codexThread: { statePath: string; id: string } }
+  | { codexThreads: { statePath: string; ids: string[] } }
   | {
       codexSnapshot: {
         statePath: string;
@@ -88,7 +88,7 @@ export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
   return (
     'codexSnapshot' in args ||
     'codexApprovalReviews' in args ||
-    'codexThread' in args ||
+    'codexThreads' in args ||
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
     'antigravityDesktop' in args ||
@@ -109,7 +109,7 @@ export type SDKReadResult =
   | number
   | CodexSnapshot
   | CodexApprovalReview[]
-  | CodexThreadDetail
+  | (CodexThreadDetail | null)[]
   | ClaudeDesktopRecord[]
   | CopilotDesktopSession[]
   | CursorDesktopSession[]
@@ -219,6 +219,11 @@ export class SDKStatusReader {
   private id = 0;
   private closing: Promise<void> | null = null;
   private rejectActive: ((error: Error) => void) | null = null;
+  private readonly threadBatches = new Map<
+    string,
+    { ids: string[]; read: Promise<(CodexThreadDetail | null)[]> }
+  >();
+  private readonly threadReads = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly dbPath: string,
@@ -311,7 +316,24 @@ export class SDKStatusReader {
   }
 
   readCodexThread(statePath: string, id: string): Promise<CodexThreadDetail | null> {
-    return this.enqueue({ codexThread: { statePath, id } }) as Promise<CodexThreadDetail | null>;
+    let next = this.threadBatches.get(statePath);
+    if (!next) {
+      const ids: string[] = [];
+      const read = (this.threadReads.get(statePath) ?? Promise.resolve())
+        .catch(() => {})
+        .then(() => {
+          this.threadBatches.delete(statePath);
+          return this.enqueue({ codexThreads: { statePath, ids } }) as Promise<
+            (CodexThreadDetail | null)[]
+          >;
+        });
+      this.threadReads.set(statePath, read);
+      next = { ids, read };
+      this.threadBatches.set(statePath, next);
+    }
+    const known = next.ids.indexOf(id);
+    const at = known >= 0 ? known : next.ids.push(id) - 1;
+    return next.read.then((details) => details[at] ?? null);
   }
 
   readCodexSnapshot(
@@ -426,8 +448,8 @@ export class SDKStatusReader {
                         ? 'claude-records'
                         : 'codexSnapshot' in args
                           ? 'codex-snapshot'
-                          : 'codexThread' in args
-                            ? 'codex-thread'
+                          : 'codexThreads' in args
+                            ? 'codex-threads'
                             : 'copilotDesktop' in args
                               ? 'copilot-desktop'
                               : 'cursorDesktop' in args
