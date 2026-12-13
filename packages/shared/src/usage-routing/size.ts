@@ -1,0 +1,146 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
+import type { ModelInfo } from '../models.ts';
+import { fitThinking, THINKING } from '../thinking.ts';
+import {
+  type NeoLine,
+  type NeoLineRanking,
+  names,
+  type RankInput,
+  rankLines,
+  routeFor,
+} from './rank.ts';
+
+const table = {
+  small: { tiers: ['cheap', 'standard', 'strong'], effort: 'low' },
+  medium: { tiers: ['standard', 'strong', 'cheap'], effort: 'medium' },
+  large: { tiers: ['strong', 'standard', 'cheap'], effort: 'high' },
+} as const;
+type Size = keyof typeof table;
+type Task = {
+  estimate?: { files: number; lines: number; testLines?: number } | { steps: number };
+  plan?: boolean;
+  producesFollowUp?: boolean;
+};
+export function taskSize(
+  kind: string,
+  estimate: Task['estimate'],
+  flags: Task
+): { size: Size; rule: string } {
+  const large = (rule: string) => ({ size: 'large' as const, rule });
+  if (kind === 'design' || kind === 'investigate') return large(kind);
+  if (flags.plan) return large('plan');
+  if (flags.producesFollowUp) return large('producesFollowUp');
+  if (estimate && 'files' in estimate) {
+    if (estimate.files >= 4) return large('files>=4');
+    if (estimate.lines > 150) return large('lines>150');
+    if (estimate.files <= 1 && estimate.lines <= 50)
+      return { size: 'small', rule: 'files<=1,lines<=50' };
+  } else if (estimate) {
+    if (estimate.steps >= 6) return large('steps>=6');
+    if (estimate.steps <= 2) return { size: 'small', rule: 'steps<=2' };
+  }
+  return { size: 'medium', rule: 'default' };
+}
+
+export type ModelTier = { provider: string; model: string; tier: NonNullable<ModelInfo['tier']> };
+type Model = Pick<ModelInfo, 'provider' | 'id' | 'tier' | 'effortLevels' | 'codexReasoning'> & {
+  alias?: string;
+  external?: boolean;
+  selector?: string;
+};
+export type Choice = RankInput &
+  Task & {
+    models: readonly Model[];
+    tiers?: readonly (ModelTier & { id?: string })[];
+    checks?: ReadonlyMap<string, boolean>;
+  };
+type Proposal = { line: NeoLine; catalogId: string; position: number; check?: string };
+
+function proposeLine(line: NeoLine, size: Size, input: Choice): Proposal[] {
+  if (line.daemon) return [];
+  const desktop = line.harness === 'codex-desktop';
+  const tiers = input.tiers?.filter((t) => t.provider === line.provider) ?? [];
+  const models: Model[] = input.models
+    .filter((m) => m.provider === line.provider)
+    .map((m) => {
+      const override = tiers.find((t) => (t.id ?? t.model) === m.id);
+      return override ? { ...m, tier: override.tier, selector: override.model } : m;
+    });
+  if (desktop)
+    for (const t of tiers)
+      if (!models.some((m) => m.id === (t.id ?? t.model)))
+        models.push({ provider: t.provider, id: t.model, tier: t.tier, external: true });
+  let original =
+    models.find((m) => m.id === line.model) ?? models.find((m) => m.alias === line.model);
+  if (!original && desktop) {
+    original = { provider: line.provider, id: line.model, external: true };
+    models.push(original);
+  }
+  if (models.length < 2 || !original) return [];
+  const row = table[size];
+  const target = row.tiers.map((tier) => models.find((m) => m.tier === tier)).find((m) => m);
+  if (
+    !target ||
+    (!target.external && !(target.effortLevels ?? target.codexReasoning?.levels)?.length)
+  )
+    return [];
+  const routes =
+    routeFor((input.catalogPrefs ?? input.prefs).routes, input.kind, input.scope)?.lines ?? [];
+  const match = (model: string) =>
+    routes.findIndex((entry) => names({ ...entry, effort: undefined }, { ...line, model }));
+  const before = match(original.id);
+  const position = before < 0 ? match(target.id) : before;
+  const saved = routes[position];
+  const proposals: Proposal[] = [];
+  function propose(model: Model, effort: string, exact: boolean) {
+    const levels = model.effortLevels ?? model.codexReasoning?.levels ?? [];
+    const fitted = model.external
+      ? effort
+      : exact
+        ? levels.find((level) => level === effort)
+        : fitThinking(
+            row.effort,
+            THINKING.filter((level) => levels.includes(level)),
+            'up'
+          );
+    if (!fitted) return;
+    const pair = { ...line, model: model.selector ?? model.id, effort: fitted };
+    proposals.push({
+      line: pair,
+      catalogId: model.id,
+      position,
+      check: model.external ? JSON.stringify(pair) : undefined,
+    });
+  }
+  if (saved?.effort) propose(before >= 0 ? original : target, saved.effort, true);
+  propose(target, row.effort, false);
+  return proposals;
+}
+
+const sizeOf = (input: Choice) => taskSize(input.kind, input.estimate, input);
+export const proposalsFor = (input: Choice, { size } = sizeOf(input)) =>
+  input.candidates.map((line) => proposeLine(line, size, input));
+
+function sizeLine(input: Choice, proposals: Proposal[][]) {
+  return input.candidates.map((line, i) => {
+    const chosen = proposals[i].find((p) => !p.check || input.checks?.get(p.check));
+    return chosen
+      ? { ...chosen.line, routedAs: line, catalogId: chosen.catalogId, position: chosen.position }
+      : { ...line, unsized: true };
+  });
+}
+
+export const chooseLines = (superpipe({})('choose-lines') as PipelineAPI)
+  .input(['input'])
+  .pipe(sizeOf, 'input', 'size')
+  .pipe(proposalsFor, ['input', 'size'], 'proposals')
+  .pipe(sizeLine, ['input', 'proposals'], 'candidates')
+  .pipe(
+    (input: Choice, candidates: ReturnType<typeof sizeLine>, size: ReturnType<typeof sizeOf>) => ({
+      ...rankLines({ ...input, candidates }),
+      ...size,
+    }),
+    ['input', 'candidates', 'size'],
+    'ranking'
+  )
+  .end('ranking') as (input: Choice) => NeoLineRanking & ReturnType<typeof sizeOf>;

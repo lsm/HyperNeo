@@ -1,3 +1,4 @@
+import type { ModelTier } from '@hyperneo/shared/usage-routing';
 import { type NeoLine, type NeoPackPreferenceDeclaration, THIS_MACHINE } from './pack-contract.ts';
 import type {
   PreferenceHoldRule,
@@ -101,6 +102,12 @@ export function preferenceValueText(
       return words.zh ? (value ? '开启' : '关闭') : value ? 'on' : 'off';
     case 'routes':
       return entries(value, routeText, words);
+    case 'modelTiers':
+      return entries<ModelTier>(
+        value,
+        (entry, w) => lineText(entry, w) + ' (' + entry.tier + ')',
+        words
+      );
     case 'lineRules':
       return entries(value, lineRuleText, words);
     case 'holdRules':

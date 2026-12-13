@@ -3,6 +3,7 @@ import type { NeoModelPreference } from './types/settings.js';
 export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'glm' | string;
 
 export interface ModelInfo {
+  tier?: 'cheap' | 'standard' | 'strong';
   id: string;
   name: string;
   alias: string;

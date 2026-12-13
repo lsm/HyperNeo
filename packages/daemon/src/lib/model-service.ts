@@ -70,6 +70,7 @@ const CACHE_TTL = 4 * 60 * 60 * 1000;
 const FALLBACK_MODELS: ModelInfo[] = [
   {
     id: 'sonnet',
+    tier: 'cheap',
     name: 'Claude Sonnet',
     alias: 'default',
     family: 'sonnet',
@@ -81,6 +82,7 @@ const FALLBACK_MODELS: ModelInfo[] = [
   },
   {
     id: 'opus',
+    tier: 'strong',
     name: 'Claude Opus',
     alias: 'opus',
     family: 'opus',

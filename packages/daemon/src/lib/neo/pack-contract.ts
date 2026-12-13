@@ -155,6 +155,7 @@ export interface NeoPackPreferenceDeclaration {
     | { kind: 'text' }
     | { kind: 'login' }
     | { kind: 'routes' }
+    | { kind: 'modelTiers' }
     | { kind: 'lineRules' }
     | { kind: 'holdRules' };
   default: unknown;

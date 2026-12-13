@@ -36169,6 +36169,66 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "estimate": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "design",
+                      "neo"
+                    ],
+                    "type": "string"
+                  },
+                  "files": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "lines": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "testLines": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "files",
+                  "lines",
+                  "testLines",
+                  "by"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "design",
+                      "neo"
+                    ],
+                    "type": "string"
+                  },
+                  "steps": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "steps",
+                  "by"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "kind": {
             "minLength": 1,
             "type": "string"
@@ -36215,6 +36275,12 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "plan": {
+            "type": "boolean"
+          },
+          "producesFollowUp": {
+            "type": "boolean"
           },
           "projectId": {
             "minLength": 1,
@@ -36267,6 +36333,39 @@
                         "provider": {
                           "minLength": 1,
                           "type": "string"
+                        },
+                        "routedAs": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "daemon": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "effort": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "harness": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "model": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "provider": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "model"
+                          ],
+                          "type": "object"
+                        },
+                        "unsized": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -36286,6 +36385,20 @@
                 },
                 "readOnly": true,
                 "type": "array"
+              },
+              "rankingId": {
+                "type": "string"
+              },
+              "rule": {
+                "type": "string"
+              },
+              "size": {
+                "enum": [
+                  "small",
+                  "medium",
+                  "large"
+                ],
+                "type": "string"
               },
               "skipped": {
                 "items": {
@@ -36313,6 +36426,39 @@
                         "provider": {
                           "minLength": 1,
                           "type": "string"
+                        },
+                        "routedAs": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "daemon": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "effort": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "harness": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "model": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "provider": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "provider",
+                            "model"
+                          ],
+                          "type": "object"
+                        },
+                        "unsized": {
+                          "type": "boolean"
                         }
                       },
                       "required": [

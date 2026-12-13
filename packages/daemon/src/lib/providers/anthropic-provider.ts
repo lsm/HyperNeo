@@ -524,6 +524,11 @@ export class AnthropicProvider implements Provider {
         id: sdkModel.value === 'default' ? 'default' : (sdkModel.resolvedModel ?? sdkModel.value),
         name: sdkModel.displayName || sdkModel.value,
         alias: sdkModel.value,
+        ...(/^(claude-)?sonnet(-|\[1m\]$|$)/i.test(sdkModel.value)
+          ? { tier: 'cheap' as const }
+          : /^(claude-)?opus(-|\[1m\]$|$)/i.test(sdkModel.value)
+            ? { tier: 'strong' as const }
+            : {}),
         family: anthropicFamily(
           `${sdkModel.resolvedModel ?? sdkModel.value} ${sdkModel.displayName}`
         ),
