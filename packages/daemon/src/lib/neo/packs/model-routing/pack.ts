@@ -28,13 +28,14 @@ import {
   type RankInput,
   type Route,
   names,
+  planReading,
   rankLines,
   routeFor,
   type UsageReading,
   USAGE_STALE_MS,
   usageCurrent,
   usesProviderLogin,
-} from './rank.ts';
+} from '@hyperneo/shared/usage-routing';
 
 const PACK = 'model-routing';
 const LINE_HELD = `${PACK}.line_held`;
@@ -130,19 +131,7 @@ function driverAccess(line: NeoLine, adapters: Adapters | null, readAt: number) 
         : 'ready';
   const usage = adapter?.usage;
   if (!usage) return { availability };
-  const windows = [
-    { label: '5 hours', window: usage.fiveHour },
-    { label: '7 days', window: usage.weekly },
-  ].flatMap(({ label, window }) =>
-    window === 'unknown'
-      ? []
-      : [{ label, used: window.usedPercent, limit: 100, resetAt: window.resetAt }]
-  );
-  const reading: UsageReading = {
-    readAt,
-    result: { supported: true, provider: line.provider, windows },
-    note: usage.reason,
-  };
+  const reading = planReading(line.provider, usage, readAt);
   return { availability, reading };
 }
 

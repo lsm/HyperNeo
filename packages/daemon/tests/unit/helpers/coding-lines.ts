@@ -3,8 +3,8 @@ import {
   createHyperneoAdapter,
   type HyperneoAdapterDeps,
 } from '../../../src/lib/drivers/hyperneo-adapter.ts';
-import type { LineHold, LineRule, Route } from '../../../src/lib/neo/packs/model-routing/rank.ts';
-import { rankLines } from '../../../src/lib/neo/packs/model-routing/rank.ts';
+import type { LineHold, LineRule, Route } from '@hyperneo/shared/usage-routing';
+import { rankLines } from '@hyperneo/shared/usage-routing';
 import type { CodingLines } from '../../../src/lib/neo/packs/coding/stage-lines.ts';
 import { resolveDriverModel } from '../../../src/lib/rpc-handlers/family-operations/drivers.ts';
 
