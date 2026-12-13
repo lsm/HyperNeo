@@ -12,7 +12,20 @@ provider credentials and external HTTP refused. Two real WebSocket clients call
 the operation door; Neo speaks through the real MCP adapter. Require delivery to
 every opted-in client in the session, stable-request retry deduplication, foreign-client ack
 refusal, separately saved playing/played states, cancellation on disconnect,
-no reconnect replay and zero extra publications. All writes use the real writer
+no replay on explicit opt-out and zero extra publications.
+
+On a paired socket, close after end before playback confirmation. Rebind the
+same device and session. Require one matching say, 40 PCM chunks and end,
+then silence on reconnect after played. Only the latest interrupted reply is
+eligible, once within two minutes of dispatch. Reuse the speech ID. Clients
+must forget discarded incomplete streams, keep ready or playing copies and
+suppress duplicates. Acknowledge a retained clip on the new socket.
+
+spokenDelivered means a listener socket accepted say. Only played confirms
+playback. Send optional lastAppliedPublicationSeq on neo.speech.listen and
+neo.speech.ack. Send ack state audio_end on valid end before playback.
+Require the device diagnostics for sequences 42 and 43 and audio_end with
+the matching speech ID. The receipt must still be queued until playback. All writes use the real writer
 worker. Inspect spoken-replies.json and the wrapper's exit status.
 
 Add `workers` after `verify` to exercise the composer's non-Neo session. The same

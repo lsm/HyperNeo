@@ -27,6 +27,7 @@ const Result = z.object({
 const Listen = z.object({
   sessionId: z.string().min(1).max(160),
   enabled: z.boolean(),
+  lastAppliedPublicationSeq: z.number().int().nonnegative().optional(),
   audio: z.boolean().optional(),
   voice: z
     .string()
@@ -41,12 +42,13 @@ export const NeoSpeechSay = z.object({
 const Ack = z.object({
   sessionId: z.string().min(1).max(160),
   id: z.uuid(),
-  state: z.enum(['playing', 'played', 'cancelled', 'failed']),
+  state: z.enum(['audio_end', 'playing', 'played', 'cancelled', 'failed']),
+  lastAppliedPublicationSeq: z.number().int().nonnegative().optional(),
 });
 type Input =
   | z.infer<typeof Listen>
   | z.infer<typeof NeoSpeechSay>
-  | z.infer<typeof Ack>
+  | (z.infer<typeof Ack> & { interrupted?: boolean })
   | z.infer<typeof Preview>;
 type SpeechState = 'queued' | 'playing' | 'played' | 'cancelled' | 'failed';
 type SpeechReceipt = {
@@ -65,14 +67,38 @@ type Entry = {
   text: string;
   state: SpeechState;
   endedAt?: number;
+  deviceId?: string;
+  replayUntil?: number;
+  interrupted?: boolean;
 };
 type Listener = {
   sessionId: string;
   clientId: string;
+  deviceId?: string;
   pending: Set<string>;
   audio: boolean;
   voice?: string;
 };
+
+function interruptedReply(
+  history: ReadonlyMap<string, Map<string, Entry>>,
+  listener: Listener,
+  now: number
+) {
+  if (!listener.deviceId) return;
+  for (const deliveries of [...history.values()].reverse()) {
+    const matches = [...deliveries.values()].filter(
+      (entry) => entry.deviceId === listener.deviceId && entry.sessionId === listener.sessionId
+    );
+    if (!matches.length) continue;
+    if (
+      deliveries.has(listener.clientId) ||
+      !matches.every((entry) => entry.interrupted && (entry.replayUntil ?? 0) > now)
+    )
+      return;
+    return matches[0];
+  }
+}
 
 function sharedVoice(listeners: readonly Listener[]): string | undefined {
   return listeners.map((listener) => listener.voice).sort()[0];
@@ -174,11 +200,11 @@ export class NeoSpeech {
   ) {
     this.audio = new NeoSpeechAudio(
       (client, data) => this.send(client, data),
-      (target) =>
+      (target, interrupted) =>
         this.enqueue(
           'ack',
           target.sessionId,
-          { sessionId: target.sessionId, id: target.id, state: 'failed' },
+          { sessionId: target.sessionId, id: target.id, state: 'failed', interrupted },
           { source: 'rpc', principal: 'local', clientId: target.clientId }
         ),
       audioBase,
@@ -189,7 +215,7 @@ export class NeoSpeech {
       hub.onClientDisconnect?.((id) => {
         const result = this.serial.then(async () => {
           const listener = this.listeners.get(id);
-          await this.disconnect(id);
+          await this.disconnect(id, true);
           if (listener) await this.notifyListening(listener.sessionId, true);
         });
         this.serial = result.catch(() =>
@@ -453,6 +479,9 @@ export class NeoSpeech {
       clientId: input.clientId,
       text: old?.text ?? input.text,
       state: input.state,
+      deviceId: old?.deviceId ?? input.deviceId,
+      replayUntil: old?.replayUntil ?? input.replayUntil,
+      interrupted: input.interrupted,
       ...(old?.state === 'playing' && input.state !== 'playing' ? { endedAt: Date.now() } : {}),
     };
     await this.write(recordOperationRefusal, {
@@ -466,6 +495,7 @@ export class NeoSpeech {
       sessionId: row.sessionId,
       speechId: row.id,
       clientId: row.clientId,
+      deviceId: row.deviceId,
       state: row.state,
       atMs: Date.now(),
     });
@@ -484,13 +514,13 @@ export class NeoSpeech {
     return { ok: true, id: row.id, state: row.state, created: input.action === 'reserve' };
   }
 
-  private async disconnect(clientId: string): Promise<void> {
+  private async disconnect(clientId: string, interrupted = false): Promise<void> {
     const prior = this.listeners.get(clientId);
     if (!prior) return;
     this.listeners.delete(clientId);
     for (const id of prior.pending) {
       const row = this.receipts.get(id)?.get(clientId);
-      if (row) await this.record({ ...row, action: 'ack', state: 'cancelled' });
+      if (row) await this.record({ ...row, action: 'ack', state: 'cancelled', interrupted });
     }
   }
 
@@ -512,17 +542,45 @@ export class NeoSpeech {
         await this.disconnect(clientId);
         if (prior.sessionId !== sessionId) await this.notifyListening(prior.sessionId, true);
       }
-      if (input.enabled && this.hub.getRouter()?.getClientById(clientId))
-        this.listeners.set(clientId, {
+      if (input.enabled && this.hub.getRouter()?.getClientById(clientId)) {
+        const listener: Listener = {
           sessionId,
           clientId,
+          deviceId: caller.device?.deviceId,
           pending: new Set(),
           audio: input.audio ?? false,
           voice: input.voice,
-        });
+        };
+        this.listeners.set(clientId, listener);
+        if (input.lastAppliedPublicationSeq !== undefined)
+          voiceDiagnostic('voice.speech.listen', {
+            sessionId,
+            clientId,
+            deviceId: listener.deviceId,
+            lastAppliedPublicationSeq: input.lastAppliedPublicationSeq,
+            atMs: Date.now(),
+          });
+        const reply = interruptedReply(this.receipts, listener, Date.now());
+        if (reply)
+          await this.deliver(reply.id, reply.text, [listener], [], false, reply.replayUntil);
+      }
       return { ok: true };
     }
     if (action === 'ack' && 'state' in input) {
+      const entry = this.receipts.get(input.id)?.get(clientId);
+      if (!entry || entry.sessionId !== sessionId)
+        return { ok: false, reason: 'speech_receipt_mismatch' };
+      if (input.state === 'audio_end' || input.lastAppliedPublicationSeq !== undefined)
+        voiceDiagnostic('voice.speech.client', {
+          sessionId,
+          clientId,
+          deviceId: entry.deviceId,
+          speechId: entry.id,
+          state: input.state,
+          lastAppliedPublicationSeq: input.lastAppliedPublicationSeq,
+          atMs: Date.now(),
+        });
+      if (input.state === 'audio_end') return { ok: true, id: entry.id, state: entry.state };
       return this.record({
         action: 'ack',
         sessionId,
@@ -530,6 +588,7 @@ export class NeoSpeech {
         id: input.id,
         text: '',
         state: input.state,
+        interrupted: input.interrupted,
       });
     }
     if (action === 'preview' && 'requestId' in input) {
@@ -564,11 +623,30 @@ export class NeoSpeech {
       target.pending.size < 4 ? 'available' : 'skipped'
     );
     if (!available.length) return { ok: false, reason: 'speech_queue_full' };
+    return this.deliver(id, input.text, available, skipped, action === 'say');
+  }
+
+  private async deliver(
+    id: string,
+    text: string,
+    available: Listener[],
+    skipped: Listener[],
+    replayable: boolean,
+    retryDeadline?: number
+  ): Promise<SpeechReceipt> {
+    const sessionId = available[0].sessionId;
     const audio: Listener[] = [];
     let delivered = false;
     try {
       for (const target of available) {
-        const entry = { id, sessionId, clientId: target.clientId, text: input.text };
+        const entry = {
+          id,
+          sessionId,
+          clientId: target.clientId,
+          text,
+          deviceId: target.deviceId,
+          replayUntil: replayable ? Date.now() + 120_000 : undefined,
+        };
         await this.record({ ...entry, action: 'reserve', state: 'queued' });
         target.pending.add(id);
         if (
@@ -576,11 +654,17 @@ export class NeoSpeech {
             type: 'say',
             id,
             sessionId,
-            text: input.text,
+            text,
             ...(target.audio ? { format: 'pcm16', sampleRate: 24000 } : {}),
           })
         ) {
-          await this.record({ ...entry, action: 'ack', state: 'failed' });
+          await this.record({
+            ...entry,
+            action: 'ack',
+            state: 'failed',
+            interrupted: true,
+            replayUntil: entry.replayUntil ?? retryDeadline,
+          });
           continue;
         }
         delivered = true;
@@ -591,14 +675,14 @@ export class NeoSpeech {
           id,
           sessionId,
           clientId: target.clientId,
-          text: input.text,
+          text,
           action: 'reserve',
           state: 'failed',
         });
     } finally {
       if (audio.length)
         this.audio.start(
-          { id, sessionId, clientId: audio[0].clientId, text: input.text },
+          { id, sessionId, clientId: audio[0].clientId, text },
           sharedVoice(audio),
           audio.map((target) => target.clientId)
         );

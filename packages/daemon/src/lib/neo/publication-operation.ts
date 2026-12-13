@@ -83,7 +83,12 @@ const Result = NeoPublicationResultSchema.and(
   z.object({
     guidance: z.string().optional(),
     listening: z.enum(['yes', 'no']).optional(),
-    spokenDelivered: z.boolean().optional(),
+    spokenDelivered: z
+      .boolean()
+      .optional()
+      .describe(
+        'A listener socket accepted the speech event. Playback requires a separate played receipt.'
+      ),
   })
 );
 type Rejection = { accepted: false; reason: string; detail?: string };

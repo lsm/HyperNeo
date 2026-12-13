@@ -67,7 +67,7 @@ describe('spoken replies separate from publications', () => {
     hub = new MessageHub();
     router = new MessageHubRouter({ logger: { log() {}, warn() {}, error() {} } });
     hub.registerRouter(router);
-    for (const id of ['phone', 'other'])
+    for (const id of ['phone', 'other', 'replacement'])
       router.registerConnection({
         id,
         isOpen: () => true,
@@ -824,6 +824,7 @@ describe('spoken replies separate from publications', () => {
               'speechId',
               'requestId',
               'clientId',
+              'deviceId',
               'state',
             ].includes(key)
           )
@@ -887,6 +888,106 @@ describe('spoken replies separate from publications', () => {
       state: 'played',
     });
   });
+  test('a new socket recovers only the latest interrupted reply once for its device', async () => {
+    await listen();
+    await say('older');
+    const latest = await say('latest');
+    disconnected('phone');
+    await listen(true, {
+      ...human,
+      clientId: 'other',
+      device: { deviceId: 'tablet', kind: 'human' },
+    });
+    expect(messages).toHaveLength(2);
+    await listen(true, { ...human, clientId: 'other' });
+    expect(
+      messages
+        .filter((m) => m.client === 'other' && m.message.data.type === 'say')
+        .map((m) => m.message.data.id)
+    ).toEqual([latest.id]);
+    disconnected('other');
+    await listen(true, { ...human, clientId: 'replacement' });
+    expect(messages.filter((m) => m.message.data.type === 'say')).toHaveLength(3);
+  });
+
+  for (const failure of ['audio', 'end', 'synthesis'] as const) {
+    test(`stream failure during ${failure} only recovers interrupted transport`, async () => {
+      await call('listen', { sessionId, enabled: true, audio: true });
+      const saved = await say();
+      for (let i = 0; i < 100 && !synthesis; i++) await new Promise((done) => setTimeout(done, 1));
+      audioController.enqueue(new Uint8Array([1, 0, 2, 0]));
+      for (let i = 0; i < 100 && messages.at(-1)?.message.data.type !== 'audio'; i++)
+        await new Promise((done) => setTimeout(done, 1));
+      expect(messages.at(-1)?.message.data.type).toBe('audio');
+      const send = spyOn(router, 'sendToClient').mockReturnValueOnce(false);
+      try {
+        if (failure === 'synthesis') audioController.error(new Error('upstream'));
+        else if (failure === 'end') audioController.close();
+        else audioController.enqueue(new Uint8Array([3, 0, 4, 0]));
+        for (let i = 0; i < 100 && !send.mock.calls.length; i++)
+          await new Promise((done) => setTimeout(done, 1));
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(await say()).toMatchObject({ state: 'failed' });
+      } finally {
+        send.mockRestore();
+      }
+      disconnected('phone');
+      await listen(true, { ...human, clientId: 'replacement' });
+      expect(
+        messages.filter((m) => m.client === 'replacement').map((m) => m.message.data.id)
+      ).toEqual(failure === 'synthesis' ? [] : [saved.id]);
+    });
+  }
+
+  test('failed socket sends do not consume the one successful replay', async () => {
+    await listen();
+    const send = spyOn(router, 'sendToClient')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(false);
+    try {
+      expect(await say('lost', 'Recover this reply')).toMatchObject({
+        ok: false,
+        reason: 'speech_client_disconnected',
+      });
+      disconnected('phone');
+      await listen(true, { ...human, clientId: 'other' });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(messages).toHaveLength(0);
+      disconnected('other');
+      await listen(true, { ...human, clientId: 'replacement' });
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        client: 'replacement',
+        message: { data: { type: 'say', text: 'Recover this reply' } },
+      });
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  test('a played reply does not uncover an older pending reply on reconnect', async () => {
+    await listen();
+    await say('older');
+    const latest = await say('latest');
+    await call('ack', { sessionId, id: latest.id, state: 'played' });
+    disconnected('phone');
+    await listen(true, { ...human, clientId: 'other' });
+    expect(messages).toHaveLength(2);
+  });
+
+  test('an interrupted reply expires two minutes after dispatch', async () => {
+    await listen();
+    await say();
+    disconnected('phone');
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    try {
+      await listen(true, { ...human, clientId: 'other' });
+      expect(messages).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   test('disable cancels pending speech and reconnect does not replay it', async () => {
     await listen();
     const saved = await say();

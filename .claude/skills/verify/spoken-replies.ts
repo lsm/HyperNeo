@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { reserveNeoConversation } from '../../../packages/daemon/src/storage/repositories/neo-conversation-reservation.ts';
+import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -252,7 +253,42 @@ try {
       assert.equal(eventsFor(workers[1]).find(event=>event.type==='say').text,'Current composer reply.');
       writeFileSync(join(run,'evidence/session-speech.json'),JSON.stringify({passed:true,realWebSocket:true,syntheticFinalResult:true,workerAudioChunks:40,oneListenedSession:true,oldComposerSilent:true,workers:workers.map(id=>({sessionId:id,events:eventsFor(id)}))},null,2));
     }
-    console.log(JSON.stringify({voiceMetadataShort:true, catalogTypedRejection:!upstream, catalogConnectionRefused:!upstream, serverAudioStreaming:true, upstream:upstream?.origin, audioBytes, chunks:frames.length, passed:true, realWebSocket:true, mcp:true, writerWorker:true, unrelatedClientSilent:true, noReplay:true, fullQueueRetry:true, ...evidence()}));
+    if(!upstream) {
+      await call('listen',{sessionId,enabled:false},1);
+      const repo=new DevicePairingRepository(app.db.getDatabase());
+      const code=repo.createCode('human',null,true,Date.now());
+      const phone=repo.redeem(code.code,'Synthetic phone',Date.now())!;
+      const bind=async()=>{
+        const hub=new MessageHub({defaultSessionId:'global'}), events:unknown[]=[];
+        const transport=new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,
+          createSocket:url=>new WebSocket(url,{headers:{authorization:'Bearer '+phone.credential}})});
+        hub.registerTransport(transport); hub.onEvent('neo.speech',event=>events.push(event));
+        await transport.initialize();
+        const index=clients.push({hub,transport,events})-1;
+        assert((await call('listen',{sessionId,enabled:true,audio:true,lastAppliedPublicationSeq:42},index)).ok);
+        return {events:events as {type:string;id:string}[],index,transport};
+      };
+      const first=await bind(), lost=await speak('interrupted');
+      assert(lost.ok);
+      await wait(()=>first.events.some(e=>e.id===lost.id && e.type==='end'));
+      await first.transport.close();
+      await wait(()=>evidence().speech.some(row=>row.id===lost.id && row.state==='cancelled'));
+      const next=await bind();
+      await call('catalog',{},next.index);
+      assert.equal(next.events.filter(e=>e.type==='say' && e.id===lost.id).length,1,'missing same-device replay');
+      await wait(()=>next.events.some(e=>e.id===lost.id && e.type==='end'));
+      assert.equal(next.events.filter(e=>e.type==='audio').length,40);
+      assert.equal((await call('ack',{sessionId,id:lost.id,state:'audio_end',lastAppliedPublicationSeq:43},next.index)).state,'queued');
+      assert(timingEvents.some(e=>e.stage==='voice.speech.listen' && e.metadata.deviceId===phone.device.id && e.metadata.lastAppliedPublicationSeq===42));
+      assert(timingEvents.some(e=>e.stage==='voice.speech.client' && e.metadata.deviceId===phone.device.id && e.metadata.speechId===lost.id && e.metadata.state==='audio_end' && e.metadata.lastAppliedPublicationSeq===43));
+      assert((await call('ack',{sessionId,id:lost.id,state:'played'},next.index)).ok);
+      await next.transport.close();
+      const last=await bind();
+      await call('catalog',{},last.index);
+      assert.equal(last.events.length,0);
+      console.log('same-device replay=1 chunks=40 after-played=0');
+    }
+    console.log(JSON.stringify({voiceMetadataShort:true, catalogTypedRejection:!upstream, catalogConnectionRefused:!upstream, serverAudioStreaming:true, upstream:upstream?.origin, audioBytes, chunks:frames.length, passed:true, realWebSocket:true, mcp:true, writerWorker:true, unrelatedClientSilent:true, noRequestRetryReplay:true, fullQueueRetry:true, ...evidence()}));
   }
 } finally {
   stopTiming();
