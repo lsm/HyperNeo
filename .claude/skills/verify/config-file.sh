@@ -15,12 +15,17 @@ LOG="$RUN/evidence/from-config-file.jsonl"
 cat > "$RUN/data/config.json" <<JSON
 { "server": { "port": 1 }, "logging": { "logFile": "$LOG" }, "flags": { "space": true }, "spaceEvents": { "externalEventDigestCountCap": 2 }, "server2": {} }
 JSON
-VERIFY_SPACE_FROM_CONFIG=1 VERIFY_LOG_LEVEL=info "$HERE/launch.sh" "$PORT" "$RUN"
+space_override=${2:-1}
+VERIFY_SPACE_FROM_CONFIG="$space_override" VERIFY_LOG_LEVEL=info "$HERE/launch.sh" "$PORT" "$RUN"
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 check "flag beats file: daemon answers on $PORT" "curl -fs -o /dev/null http://127.0.0.1:$PORT/"
 check "file value applies: structured log exists" "[ -s '$LOG' ]"
-check "file enables Space" "sqlite3 -readonly '$RUN/data/daemon.db' 'SELECT count(*) FROM space_goals' | grep -qx 0"
+if [ "$space_override" = empty ]; then
+  check "empty override disables Space" "sqlite3 -readonly '$RUN/data/daemon.db' \"SELECT count(*) FROM sqlite_schema WHERE name='space_goals'\" | grep -qx 0"
+else
+  check "file enables Space" "sqlite3 -readonly '$RUN/data/daemon.db' 'SELECT count(*) FROM space_goals' | grep -qx 0"
+fi
 check "flags and event settings accepted" "! grep -E '(unsupported|invalid).* (flags|spaceEvents)' '$RUN/daemon.log'"
 check "unknown section warns once" "[ \$(grep -c 'unsupported section server2' '$RUN/daemon.log' || true) = 1 ]"
 exit $fail

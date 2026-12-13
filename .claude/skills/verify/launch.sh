@@ -59,7 +59,11 @@ clean_env=(env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)")
   ${VERIFY_LOG_LEVEL:+LOG_LEVEL=$VERIFY_LOG_LEVEL}
   ${VERIFY_MOCK_PORT:+VERIFY_MOCK_PORT=$VERIFY_MOCK_PORT}
   ${VERIFY_COPILOT_CLI_PATH:+COPILOT_CLI_PATH=$VERIFY_COPILOT_CLI_PATH})
-if [ "${VERIFY_SPACE_FROM_CONFIG:-0}" != 1 ]; then clean_env+=(HYPERNEO_SPACE="${HYPERNEO_SPACE:-on}"); fi
+case "${VERIFY_SPACE_FROM_CONFIG:-0}" in
+  1) ;;
+  empty) clean_env+=(HYPERNEO_SPACE=) ;;
+  *) clean_env+=(HYPERNEO_SPACE="${HYPERNEO_SPACE:-on}") ;;
+esac
 cd "$REPO"
 # Monitor mode gives each background service its own process group.
 set -m

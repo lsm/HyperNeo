@@ -205,13 +205,19 @@ describe('getConfig', () => {
     writeFileSync(
       join(dataDir, 'config.json'),
       JSON.stringify({
-        flags: { space: true, workflowConnectors: false },
+        flags: { space: true, workflowConnectors: false, useDevProxy: true },
       })
     );
     getConfig();
     writeFileSync(join(dataDir, 'config.json'), '{}');
     expect(isSpaceEnabled()).toBe(true);
     expect(isConnectorsLayerEnabled()).toBe(false);
+    process.env.HYPERNEO_SPACE = '';
+    process.env.HYPERNEO_WORKFLOW_CONNECTORS = '';
+    expect(isSpaceEnabled()).toBe(false);
+    expect(isConnectorsLayerEnabled()).toBe(true);
+    expect(readConfigFamily('flags', {}).useDevProxy).toBe(true);
+    expect(readConfigFamily('flags', { HYPERNEO_USE_DEV_PROXY: '' }).useDevProxy).toBe(false);
     process.env.HYPERNEO_SPACE = '1';
     process.env.HYPERNEO_WORKFLOW_CONNECTORS = '1';
     expect(isSpaceEnabled()).toBe(false);
