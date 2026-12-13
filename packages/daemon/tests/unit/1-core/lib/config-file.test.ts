@@ -155,6 +155,17 @@ describe('planMigration', () => {
     expect(patch).toEqual({ server: { port: 9400 }, models: { maxTokens: 999 } });
   });
 
+  test('skips blank env values like the daemon does', () => {
+    expect(
+      planMigration(
+        { HYPERNEO_DISABLE_WORKTREES: '', HYPERNEO_PORT: '  ' },
+        {
+          startup: { disableWorktrees: true },
+        }
+      )
+    ).toEqual({});
+  });
+
   test('never copies env names outside the file catalog, such as secrets', () => {
     expect(planMigration({ ANTHROPIC_API_KEY: 'x', GITHUB_WEBHOOK_SECRET: 'y' }, {})).toEqual({});
   });

@@ -51,6 +51,15 @@ describe('hyperneo config', () => {
     expect((await run(['show'])).out).toContain('server.port = 9400  (file)');
   });
 
+  test('migrate replaces a section that is not an object instead of spreading it', async () => {
+    await writeFile(join(dir, 'config.json'), '{"server":"x","models":[1,2]}');
+    expect((await run(['migrate'], { HYPERNEO_PORT: '9400', MAX_TOKENS: '999' })).code).toBe(0);
+    expect(JSON.parse(await readFile(join(dir, 'config.json'), 'utf8'))).toEqual({
+      server: { port: 9400 },
+      models: { maxTokens: 999 },
+    });
+  });
+
   test('migrate leaves an unreadable config.json unchanged', async () => {
     await writeFile(join(dir, 'config.json'), '{bad');
     const { code, err } = await run(['migrate'], { HYPERNEO_PORT: '9400' });
