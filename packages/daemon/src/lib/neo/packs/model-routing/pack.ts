@@ -1,11 +1,12 @@
 import { neoToolDescription } from '@hyperneo/prompts';
 import { parseThinking } from '@hyperneo/shared/thinking';
-import { type RateLimitHoldReason } from '@hyperneo/shared';
+import type { ModelInfo, RateLimitHoldReason } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
+import { findInModels } from '../../../model-service.ts';
 import { defineOperation } from '../../../operations/registry.ts';
 import { readProviderUsage } from '../../../rpc-handlers/family-operations/settings.ts';
 import type { NeoAttentionEvent } from '../../attention/decide.ts';
@@ -19,9 +20,14 @@ import {
   THIS_MACHINE,
 } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
+import { TodoEstimate } from '../../todo-work.ts';
 import { DEFAULT_ON_HOLD, type HeldLine, type HoldRule, lineHeldText, onLineHeld } from './held.ts';
 import {
   type Availability,
+  type ModelTier,
+  type Choice,
+  chooseLines,
+  proposalsFor,
   type LineHold,
   type LineRule,
   loginOf,
@@ -41,7 +47,7 @@ const PACK = 'model-routing';
 const LINE_HELD = `${PACK}.line_held`;
 
 const listPreference = (
-  kind: 'routes' | 'lineRules' | 'holdRules',
+  kind: 'modelTiers' | 'routes' | 'lineRules' | 'holdRules',
   en: string,
   zh: string,
   value: readonly unknown[] = []
@@ -57,6 +63,7 @@ const listPreference = (
 });
 
 const preferences = {
+  modelTiers: listPreference('modelTiers', 'Which tier should each model use?', 'Model tiers'),
   routes: listPreference(
     'routes',
     'Which lines does each kind of work prefer?',
@@ -80,6 +87,8 @@ export const MODEL_ROUTING_PACK_BRIEF: NeoPackBrief = {
 export interface ModelRoutingDeps {
   database: () => Database;
   provider: (providerId: string) => Provider | undefined;
+  models?: () => readonly ModelInfo[];
+  check?: (line: NeoLine) => Promise<boolean>;
   workAdapters?: (daemon?: string) => Promise<unknown>;
   now?: () => number;
   readDeadlineMs?: number;
@@ -100,6 +109,9 @@ const Line = z.object({
 });
 const RankLinesInput = z.object({
   kind: z.string().min(1),
+  estimate: TodoEstimate.optional(),
+  plan: z.boolean().optional(),
+  producesFollowUp: z.boolean().optional(),
   lines: z
     .array(Line)
     .min(1)
@@ -109,11 +121,27 @@ const RankLinesInput = z.object({
   repo: z.string().min(1).optional(),
   projectId: z.string().min(1).optional(),
 });
+const ResultLine = Line.partial({ harness: true });
 const Places = z
-  .array(z.object({ line: Line.partial({ harness: true }), reason: z.string().optional() }))
+  .array(
+    z.object({
+      line: ResultLine.extend({
+        routedAs: ResultLine.optional(),
+        unsized: z.boolean().optional(),
+      }),
+      reason: z.string().optional(),
+    })
+  )
   .readonly();
 const RankLinesResult = z.union([
-  z.object({ ranked: Places, skipped: Places, exhausted: z.boolean() }),
+  z.object({
+    ranked: Places,
+    skipped: Places,
+    exhausted: z.boolean(),
+    size: z.enum(['small', 'medium', 'large']).optional(),
+    rule: z.string().optional(),
+    rankingId: z.string().optional(),
+  }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);
 
@@ -354,8 +382,41 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   };
   type Drivers = Awaited<ReturnType<typeof readDrivers>>;
 
+  const sizeRanking = async (
+    input: RankInput,
+    task: Pick<Choice, 'estimate' | 'plan' | 'producesFollowUp'> | undefined
+  ) => {
+    if (!task) return rankLines(input);
+    const models = deps.models?.() ?? [];
+    const tiers = readPreference(deps.database(), 'modelTiers') as ModelTier[];
+    const choice: Choice = {
+      ...input,
+      ...task,
+      models,
+      tiers: tiers.map((entry) => ({
+        ...entry,
+        id: findInModels(
+          models.filter((m) => m.provider === entry.provider),
+          entry.model
+        )?.id,
+      })),
+    };
+    const pending = new Map<string, NeoLine>();
+    for (const { line, check } of proposalsFor(choice).flat()) if (check) pending.set(check, line);
+    const checks = new Map(
+      await Promise.all(
+        Array.from(
+          pending,
+          async ([key, line]) =>
+            [key, (await deps.check?.(line).catch(() => false)) ?? false] as const
+        )
+      )
+    );
+    return { ...chooseLines({ ...choice, checks }), rankingId: crypto.randomUUID() };
+  };
+
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
-    .input(['kind', 'candidates', 'scope', 'byRoom'])
+    .input(['kind', 'candidates', 'scope', 'byRoom', 'task'])
     .pipe(() => readPrefs(deps.database()), 'kind', 'prefs')
     .pipe(() => readHolds(deps.database()), 'kind', 'holds')
     .pipe(
@@ -396,7 +457,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         at: number,
         byRoom: boolean
       ) =>
-        rankLines({
+        ({
           kind,
           candidates,
           scope,
@@ -406,15 +467,17 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           availability: available,
           now: at,
           byRoom,
-        }),
+        }) satisfies RankInput,
       ['kind', 'candidates', 'scope', 'prefs', 'holds', 'usage', 'availability', 'now', 'byRoom'],
-      'ranking'
+      'facts'
     )
+    .pipe(sizeRanking, ['facts', 'task'], 'ranking')
     .endAsync('ranking') as (
     kind: string,
     candidates: readonly NeoLine[],
     scope: NeoLineScope,
-    byRoom: boolean
+    byRoom: boolean,
+    task?: Parameters<typeof sizeRanking>[1]
   ) => Promise<NeoLineRanking>;
 
   const scan = (superpipe({})('model-routing.line-held') as PipelineAPI)
@@ -518,8 +581,14 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         inputSchema: RankLinesInput,
         resultSchema: RankLinesResult,
         policy: { safetyClass: 'read', roles: ['neo'] },
-        execute: ({ kind, lines, repo, projectId }) =>
-          rank(kind, lines.map(placedLine), { repo, projectId }, true),
+        execute: ({ kind, lines, repo, projectId, ...task }) =>
+          rank(
+            kind,
+            lines.map(placedLine),
+            { repo, projectId },
+            true,
+            Object.keys(task).length || kind === 'coding.review' ? task : undefined
+          ),
       }),
     ],
     attention: {

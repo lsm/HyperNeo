@@ -91,6 +91,12 @@ function valueSchema(type: NeoPackPreferenceDeclaration['type']): z.ZodType {
       return z.string().regex(/^[a-z\d](?:[a-z\d]|-(?=[a-z\d])){0,38}$/i);
     case 'routes':
       return Routes;
+    case 'modelTiers':
+      return z.array(
+        Line.pick({ provider: true, model: true }).extend({
+          tier: z.enum(['cheap', 'standard', 'strong']),
+        })
+      );
     case 'lineRules':
       return LineRules;
     case 'holdRules':

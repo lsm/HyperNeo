@@ -187,6 +187,9 @@ export function createNeoService(...args: NeoServiceArgs) {
         delegation,
         createVoicePack(),
         createModelRoutingPack({
+          models: lines.models,
+          check: async ({ harness, model, effort }) =>
+            (await lines.resolve({ adapter: harness ?? 'hyperneo', model, effort }))?.ok === true,
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),
           workAdapters: async (daemon) => {

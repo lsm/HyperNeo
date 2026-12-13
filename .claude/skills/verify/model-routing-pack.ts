@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import type { Provider } from '../../../packages/shared/src/provider/index.ts';
+import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
+import { fallbackModelsFor, findInModels, setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { createModelRoutingPack } from '../../../packages/daemon/src/lib/neo/packs/model-routing/pack.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -79,7 +82,48 @@ try {
     exhausted: true,
   });
   assert.deepEqual(observed.review.skipped, [{ line: opus, reason: 'not configured' }]);
-  console.log(JSON.stringify(observed, null, 2));
+  const provider = 'anthropic';
+  const catalog = new AnthropicProvider({});
+  const fallback = fallbackModelsFor(catalog);
+  assert.equal(findInModels(fallback, 'sonnet')?.tier, 'cheap');
+  assert.equal(findInModels(fallback, 'opus')?.tier, 'strong');
+  getProviderRegistry().register({ id: provider, isAvailable: async () => true } as Provider);
+  const line = { provider, model: 'opus', effort: 'medium', harness: 'hyperneo' };
+  const tiers = [{ provider, model: 'sonnet', tier: 'cheap' }, { provider, model: 'opus', tier: 'strong' }];
+  const save = (value: unknown) => invoke('pack.preferences.set', preference('modelTiers', value));
+  assert.equal((await save([{ ...tiers[0], tier: 'unknown' }])).ok, false);
+  assert.equal((await save(tiers)).ok, true);
+  assert.deepEqual((await invoke('pack.preferences.get', preference('modelTiers', undefined))).preference.value, tiers);
+  setModelsCache(new Map([['global', fallback]]));
+  const rank = (plan: boolean) => invoke('neo.model.rank', { kind: 'operate', lines: [line], estimate: { steps: 2, by: 'neo' }, plan });
+  const unsized = await rank(false);
+  assert.deepEqual(unsized.ranked[0].line, {...line,unsized:true});
+  const models = catalog.convertSdkModels(tiers.map(({model}) => ({
+    value:model, resolvedModel:'claude-'+model+'-5-5', displayName:model, description:'',
+    supportsEffort:true, supportedEffortLevels:['low','medium','high'],
+  })));
+  assert.deepEqual(models.map(m=>m.tier), ['cheap','strong']);
+  setModelsCache(new Map([['global', models]]));
+  const review = await invoke('neo.model.rank', { kind: 'coding.review', lines: [line] });
+  assert.equal(review.size, 'medium');
+  assert.deepEqual(review.ranked[0].line, {...line,routedAs:line});
+  const small = await rank(false);
+  const large = await rank(true);
+  console.log(JSON.stringify({small,review,large}));
+  assert.equal(small.size, 'small');
+  assert.equal(large.size, 'large');
+  assert.ok(small.rankingId && large.rankingId && small.rankingId !== large.rankingId);
+  assert.deepEqual(small.ranked[0].line, {...line,model:'sonnet',effort:'low',routedAs:line});
+  assert.deepEqual(large.ranked[0].line, {...line,effort:'high',routedAs:line});
+  setModelsCache(new Map([['global', [models[1]]]]));
+  const fixed = await rank(false);
+  assert.deepEqual(fixed.ranked[0].line, {...line,unsized:true});
+  setModelsCache(new Map([['global', models]]));
+  const rule = {line:{provider,model:'claude-sonnet-5-5'},never:{kinds:['operate']}};
+  assert.equal((await invoke('pack.preferences.set',preference('rules',[rule]))).ok,true);
+  const excluded = await rank(false);
+  assert.equal(excluded.skipped[0].reason,'excluded by a rule');
+  console.log(JSON.stringify({unsized,fixed,excluded}));
 } finally {
   ws?.close();
   await app.cleanup();

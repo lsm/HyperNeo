@@ -9,9 +9,10 @@ export type NeoLine = {
   daemon?: string;
 };
 export type NeoLineScope = { repo?: string; projectId?: string };
+type RankedLine = NeoLine & { routedAs?: NeoLine; unsized?: boolean };
 export type NeoLineRanking = {
-  ranked: readonly { line: NeoLine; reason?: string }[];
-  skipped: readonly { line: NeoLine; reason: string }[];
+  ranked: readonly { line: RankedLine; reason?: string }[];
+  skipped: readonly { line: RankedLine; reason: string }[];
   exhausted: boolean;
 };
 
@@ -44,7 +45,7 @@ const ORDINARY_PACE = 1;
 
 export interface RankInput {
   kind: string;
-  candidates: readonly NeoLine[];
+  candidates: readonly (RankedLine & { position?: number; catalogId?: string })[];
   scope: NeoLineScope;
   prefs: { routes: readonly Route[]; rules: readonly LineRule[] };
   holds: readonly LineHold[];
@@ -214,13 +215,17 @@ function roomReason({ room, position }: Place, next: Place | undefined): string 
 
 export function rankLines(input: RankInput): NeoLineRanking {
   const route = routeFor(input.prefs.routes, input.kind, input.scope);
-  const position = (line: NeoLine) => {
-    const index = route?.lines.findIndex((entry) => names(entry, line)) ?? -1;
+  const position = (line: NeoLine, saved?: number) => {
+    const index = saved ?? route?.lines.findIndex((entry) => names(entry, line)) ?? -1;
     return index === -1 ? Number.POSITIVE_INFINITY : index;
   };
-  const placed = input.candidates.map((line, index) => {
-    const at = position(line);
-    const skip = skipReason(line, route?.lines[at]?.stopAtPercent, input);
+  const placed = input.candidates.map(({ position: saved, catalogId, ...line }, index) => {
+    const at = position(line, saved);
+    const skip = skipReason(
+      catalogId ? { ...line, model: catalogId } : line,
+      route?.lines[at]?.stopAtPercent,
+      input
+    );
     return { line, index, position: at, skip, room: roomOf(input.usage[loginOf(line)], input.now) };
   });
   const score = ({ position, room }: Place) => {
