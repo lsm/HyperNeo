@@ -2,20 +2,21 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import {
   MessageHub,
   MessageHubRouter,
-  type StructuredLogEvent,
   subscribeToStructuredLogs,
+  type StructuredLogEvent,
 } from '@hyperneo/shared';
-import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { NeoSpeech } from '../../../../src/lib/neo/speech.ts';
+import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
 import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
-import { restartReservation } from '../../../../src/lib/system/restart-reservation.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { runDbOpOn } from '../../helpers/run-db-op.ts';
+
+import { restartReservation } from '../../../../src/lib/system/restart-reservation.ts';
 
 const sessionId = 'neo:10000000-0000-4000-8000-000000000001';
 const human: OperationCaller = {
@@ -66,7 +67,7 @@ describe('spoken replies separate from publications', () => {
     hub = new MessageHub();
     router = new MessageHubRouter({ logger: { log() {}, warn() {}, error() {} } });
     hub.registerRouter(router);
-    for (const id of ['phone', 'other'])
+    for (const id of ['phone', 'other', 'replacement'])
       router.registerConnection({
         id,
         isOpen: () => true,
@@ -823,6 +824,7 @@ describe('spoken replies separate from publications', () => {
               'speechId',
               'requestId',
               'clientId',
+              'deviceId',
               'state',
             ].includes(key)
           )
@@ -904,8 +906,31 @@ describe('spoken replies separate from publications', () => {
         .map((m) => m.message.data.id)
     ).toEqual([latest.id]);
     disconnected('other');
-    await listen();
+    await listen(true, { ...human, clientId: 'replacement' });
     expect(messages.filter((m) => m.message.data.type === 'say')).toHaveLength(3);
+  });
+
+  test('a played reply does not uncover an older pending reply on reconnect', async () => {
+    await listen();
+    await say('older');
+    const latest = await say('latest');
+    await call('ack', { sessionId, id: latest.id, state: 'played' });
+    disconnected('phone');
+    await listen(true, { ...human, clientId: 'other' });
+    expect(messages).toHaveLength(2);
+  });
+
+  test('an interrupted reply expires two minutes after dispatch', async () => {
+    await listen();
+    await say();
+    disconnected('phone');
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+    try {
+      await listen(true, { ...human, clientId: 'other' });
+      expect(messages).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test('disable cancels pending speech and reconnect does not replay it', async () => {

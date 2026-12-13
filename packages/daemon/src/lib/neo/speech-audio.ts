@@ -82,10 +82,11 @@ const authorization = (part?: SpeechPart): Record<string, string> =>
 const isDeepgram = (backend: SpeechBackend) => backend.part?.provider === 'deepgram';
 
 export class NeoSpeechAudio {
-  private readonly jobs = new Map<
-    string,
-    { controller: AbortController; recipients: Set<string> }
-  >();
+  private readonly jobs = new Set<{
+    id: string;
+    controller: AbortController;
+    recipients: Set<string>;
+  }>();
   private serial: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -244,7 +245,8 @@ export class NeoSpeechAudio {
     voiceDiagnostic('voice.tts.queued', { ...timing, atMs: Date.now() });
     const controller = new AbortController();
     const recipients = new Set(clients);
-    this.jobs.set(target.id, { controller, recipients });
+    const active = { id: target.id, controller, recipients };
+    this.jobs.add(active);
     const send = (event: ClientEventData<'neo.speech'>) => {
       for (const clientId of recipients) {
         if (this.send(clientId, event)) continue;
@@ -354,7 +356,7 @@ export class NeoSpeechAudio {
         }
       })
       .catch(async () => {
-        if (!this.jobs.has(target.id)) return;
+        if (!this.jobs.has(active)) return;
         if (controller.signal.aborted) fault.reason = 'deadline_exceeded';
         voiceDiagnostic('voice.tts.failed', { ...timing, ...fault, atMs: Date.now() });
         new Logger('NeoSpeechAudio').warn('Speech synthesis failed', { id: target.id, ...fault });
@@ -363,23 +365,22 @@ export class NeoSpeechAudio {
       })
       .finally(() => {
         clearTimeout(expires);
-        this.jobs.delete(target.id);
+        this.jobs.delete(active);
       });
     this.serial = job.catch(() => {});
   }
 
   cancelRecipient(id: string, clientId: string): void {
-    const job = this.jobs.get(id);
-    if (job?.recipients.delete(clientId) && !job.recipients.size) this.cancel(id);
-  }
-
-  private cancel(id: string): void {
-    this.jobs.get(id)?.controller.abort();
-    this.jobs.delete(id);
+    for (const job of this.jobs) {
+      if (job.id !== id || !job.recipients.delete(clientId) || job.recipients.size) continue;
+      this.jobs.delete(job);
+      job.controller.abort();
+    }
   }
 
   async dispose(): Promise<void> {
-    for (const id of this.jobs.keys()) this.cancel(id);
+    for (const job of this.jobs) job.controller.abort();
+    this.jobs.clear();
     await this.serial;
   }
 }

@@ -41489,6 +41489,7 @@
                 "type": "string"
               },
               "spokenDelivered": {
+                "description": "A listener socket accepted the speech event. Playback requires a separate played receipt.",
                 "type": "boolean"
               }
             },
@@ -42119,6 +42120,7 @@
                 "type": "object"
               },
               "spokenDelivered": {
+                "description": "A listener socket accepted the speech event. Playback requires a separate played receipt.",
                 "type": "boolean"
               }
             },
@@ -54237,6 +54239,11 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
+          "lastAppliedPublicationSeq": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "sessionId": {
             "maxLength": 160,
             "minLength": 1,
@@ -54244,6 +54251,7 @@
           },
           "state": {
             "enum": [
+              "audio_end",
               "playing",
               "played",
               "cancelled",
@@ -54333,6 +54341,11 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "lastAppliedPublicationSeq": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           },
           "sessionId": {
             "maxLength": 160,
