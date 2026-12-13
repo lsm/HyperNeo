@@ -1,3 +1,4 @@
+import { getDataDir } from './data-dir.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -91,6 +92,22 @@ export function envOverlay(
   return overlay;
 }
 
+export function isDeliverySetting(entry: DaemonConfigKeyEntry): boolean {
+  return entry.family === 'deliveryTiming' || entry.family === 'deliveryPolicy';
+}
+
+function parseEnvValue(raw: unknown, entry: DaemonConfigKeyEntry) {
+  if (
+    typeof raw === 'string' &&
+    (entry.family === 'deliveryTiming' || entry.key === 'messageDeliveryMaxRetries')
+  ) {
+    const value =
+      entry.key === 'deliveryConsumptionTimeoutMs' ? Number(raw) : Number.parseInt(raw, 10);
+    return Number.isFinite(value) && value > 0 ? value : undefined;
+  }
+  return parseDaemonConfigValue(raw, entry);
+}
+
 export function resolveConfig(
   layers: { file: RawConfig; env: RawConfig },
   catalog: readonly DaemonConfigKeyEntry[] = DAEMON_CONFIG_KEY_CATALOG
@@ -100,7 +117,7 @@ export function resolveConfig(
   const warnings: string[] = [];
   for (const entry of catalog) {
     const envRaw = layers.env[entry.family]?.[entry.key];
-    const envValue = parseDaemonConfigValue(envRaw, entry);
+    const envValue = parseEnvValue(envRaw, entry);
     if (envRaw !== undefined && envValue === undefined) {
       warnings.push(`${entry.legacyEnvName}: invalid value for ${entryPath(entry)}, ignoring it`);
     }
@@ -209,4 +226,42 @@ export function readConfigText(path: string): ConfigFileRead {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
     return { problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}` };
   }
+}
+
+const configFileReads = new Map<string, ConfigFileRead>();
+
+export function readConfigFileOnce(path: string): ConfigFileRead {
+  let read = configFileReads.get(path);
+  if (read === undefined) {
+    read = readConfigText(path);
+    configFileReads.set(path, read);
+  }
+  return read;
+}
+
+const deliveryCatalog = DAEMON_CONFIG_KEY_CATALOG.filter(isDeliverySetting);
+type DeliveryConfig = {
+  [K in 'deliveryTiming' | 'deliveryPolicy']: Required<NonNullable<DaemonBehaviorConfig[K]>>;
+};
+
+let deliverySnapshot:
+  | { path: string; values: (string | undefined)[]; config: DeliveryConfig }
+  | undefined;
+
+export function getDeliveryConfig(env: NodeJS.ProcessEnv = process.env): DeliveryConfig {
+  const path = configFilePath(getDataDir());
+  const snapshot = deliverySnapshot;
+  if (
+    snapshot?.path === path &&
+    deliveryCatalog.every((entry, i) => env[entry.legacyEnvName] === snapshot.values[i])
+  ) {
+    return snapshot.config;
+  }
+  const { config } = loadDaemonConfig(path, env, deliveryCatalog, readConfigFileOnce, () => {});
+  deliverySnapshot = {
+    path,
+    values: deliveryCatalog.map((entry) => env[entry.legacyEnvName]),
+    config: config as DeliveryConfig,
+  };
+  return deliverySnapshot.config;
 }

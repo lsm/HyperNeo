@@ -4,8 +4,8 @@ import { getDataDir } from './lib/data-dir.ts';
 import {
   configFilePath,
   loadDaemonConfig,
-  readConfigText,
-  type ConfigFileRead,
+  readConfigFileOnce,
+  isDeliverySetting,
 } from './lib/config-file.ts';
 import { Logger } from './lib/logger.ts';
 import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
@@ -70,33 +70,16 @@ const CONFIG_FILE_KEYS = new Set([
   'startup.sqlQueryMaxQueryGroups',
   'startup.sqlQuerySummaryLimit',
 ]);
-const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
-  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
+  (entry) => isDeliverySetting(entry) || CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
 let configNoticesPublished = false;
-const configFileReads = new Map<string, ConfigFileRead>();
-
-function readConfigFileOnce(path: string): ConfigFileRead {
-  let read = configFileReads.get(path);
-  if (read === undefined) {
-    read = readConfigText(path);
-    configFileReads.set(path, read);
-  }
-  return read;
-}
 
 function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
   if (configNoticesPublished) return;
   configNoticesPublished = true;
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
-}
-
-export function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) return fallback;
-  if (!/^[0-9]+$/.test(raw.trim())) return fallback;
-  const parsed = parseInt(raw, 10);
-  return parsed > 0 && Number.isSafeInteger(parsed) ? parsed : fallback;
 }
 
 function positiveOverride(value: number | undefined, fallback: number): number {

@@ -13,7 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$RUN/data" "$RUN/evidence"
 LOG="$RUN/evidence/from-config-file.jsonl"
 cat > "$RUN/data/config.json" <<JSON
-{ "server": { "port": 1 }, "logging": { "logFile": "$LOG" }, "flags": { "space": true }, "server2": {} }
+{ "deliveryPolicy": { "messageDeliveryMaxRetries": 13 }, "deliveryTiming": { "operationLockAcquireTimeoutMs": 4500 }, "server": { "port": 1 }, "logging": { "logFile": "$LOG" }, "flags": { "space": true }, "server2": {} }
 JSON
 VERIFY_LOG_LEVEL=info "$HERE/launch.sh" "$PORT" "$RUN"
 fail=0
@@ -22,4 +22,14 @@ check "flag beats file: daemon answers on $PORT" "curl -fs -o /dev/null http://1
 check "file value applies: structured log exists" "[ -s '$LOG' ]"
 check "unread key warns" "grep -q 'unsupported section flags' '$RUN/daemon.log'"
 check "unknown section warns once" "[ \$(grep -c 'unsupported section server2' '$RUN/daemon.log' || true) = 1 ]"
+check "delivery settings accepted" "! grep -q 'unsupported .*delivery' '$RUN/daemon.log'"
+export VERIFY_PORT="$PORT" HYPERNEO_DATA_DIR="$RUN/data"
+mkdir -p "$RUN/workspace"
+bun "$HERE/rpc.ts" rpc:session.create \
+  "{\"workspacePath\":\"$RUN/workspace\",\"worktreeMode\":\"direct\",\"title\":\"Delivery policy\",\"config\":{\"provider\":\"anthropic\",\"model\":\"sonnet\",\"thinkingLevel\":\"off\"}}" > "$RUN/evidence/open.json"
+session=$(jq -er '.reply.sessionId' "$RUN/evidence/open.json")
+bun "$HERE/rpc.ts" rpc:message.send "{\"sessionId\":\"$session\",\"content\":\"Check delivery policy\"}" 4 > "$RUN/evidence/send.json"
+retries=$(sqlite3 -readonly "$RUN/data/daemon.db" "SELECT max_retries FROM job_queue WHERE queue='message_delivery' AND json_extract(payload,'$.sessionId')='$session'")
+echo "Delivery retry limit: $retries"
+check "file sets the delivery retry limit" '[ "$retries" = 13 ]'
 exit $fail

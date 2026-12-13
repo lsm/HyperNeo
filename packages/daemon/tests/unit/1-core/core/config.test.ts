@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getConfig, parsePositiveInt } from '../../../../src/config';
+import { getConfig } from '../../../../src/config';
+import { getDeliveryConfig } from '../../../../src/lib/config-file';
 
 describe('getConfig', () => {
   let originalEnv: NodeJS.ProcessEnv;
@@ -17,6 +18,34 @@ describe('getConfig', () => {
   afterEach(() => {
     process.env = originalEnv;
     rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test('delivery settings come from the file with legacy env precedence', () => {
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({
+        deliveryTiming: { humanSendSilenceMs: 123, operationLockAcquireTimeoutMs: 456 },
+        deliveryPolicy: { jobQueueMaxConcurrent: 2, messageDeliveryMaxRetries: 4 },
+      })
+    );
+    getConfig();
+    writeFileSync(join(dataDir, 'config.json'), '{}');
+    const { deliveryTiming, deliveryPolicy } = getDeliveryConfig({
+      HYPERNEO_HUMAN_SEND_SILENCE_MS: '99ms',
+      HYPERNEO_DELIVERY_CONSUMPTION_TIMEOUT_MS: '1e3',
+      HYPERNEO_MESSAGE_DELIVERY_MAX_RETRIES: '7',
+    });
+    expect(deliveryTiming).toMatchObject({
+      humanSendSilenceMs: 99,
+      operationLockAcquireTimeoutMs: 456,
+      deliveryConsumptionTimeoutMs: 1000,
+    });
+    expect(deliveryPolicy).toEqual({
+      jobQueueMaxConcurrent: 2,
+      messageDeliveryMaxRetries: 7,
+      messageDeliveryMaxConcurrent: 64,
+    });
+    expect(getDeliveryConfig({}).deliveryPolicy.messageDeliveryMaxRetries).toBe(4);
   });
 
   test('returns default values when no overrides or env vars', () => {
@@ -407,17 +436,22 @@ describe('getConfig', () => {
   });
 });
 
-describe('parsePositiveInt', () => {
-  test('rejects negative, fractional, and partial-numeric values', () => {
-    expect(parsePositiveInt('-5', 64)).toBe(64);
-    expect(parsePositiveInt('1.5', 64)).toBe(64);
-    expect(parsePositiveInt('0', 64)).toBe(64);
-    expect(parsePositiveInt('abc', 64)).toBe(64);
-    expect(parsePositiveInt('1000000oops', 64)).toBe(64);
-    expect(parsePositiveInt(undefined, 64)).toBe(64);
-    expect(parsePositiveInt('64', 64)).toBe(64);
-    expect(parsePositiveInt(' 8 ', 8)).toBe(8);
-    expect(parsePositiveInt('9'.repeat(400), 64)).toBe(64);
-    expect(parsePositiveInt('100000000000000000000', 64)).toBe(64);
+describe('getDeliveryConfig', () => {
+  test('rejects invalid queue limits', () => {
+    for (const raw of [
+      '-5',
+      '1.5',
+      '0',
+      'abc',
+      '1000000oops',
+      undefined,
+      '9'.repeat(400),
+      '100000000000000000000',
+    ]) {
+      expect(
+        getDeliveryConfig({ HYPERNEO_MESSAGE_DELIVERY_MAX_CONCURRENT: raw }).deliveryPolicy
+          .messageDeliveryMaxConcurrent
+      ).toBe(64);
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { getDeliveryConfig } from '../config-file.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import {
   sdkPromptEnsure,
@@ -23,11 +24,7 @@ import {
 } from '../../storage/repositories/sdk-message-admission.ts';
 import { extractSdkUuid } from '../../storage/repositories/sdk-message-repository.ts';
 import { MESSAGE_DELIVERY } from '../job-queue-constants.ts';
-import {
-  MESSAGE_DELIVERY_MAX_RETRIES,
-  type MessageDeliveryOrigin,
-  type MessageDeliveryPayload,
-} from './message-delivery.ts';
+import { type MessageDeliveryOrigin, type MessageDeliveryPayload } from './message-delivery.ts';
 import {
   canonicalJson,
   normalizePromptForComparison,
@@ -171,8 +168,6 @@ type ActivatePromptsCommittedCtx = ActivatePromptsArgs & ActivatePromptsResult;
 type RetryPromptCtx = RetryPromptArgs & {
   retried: RetryPromptResult | null;
 };
-
-const DELIVERY_MAX_RETRIES = MESSAGE_DELIVERY_MAX_RETRIES;
 
 const ACTIVE_DELIVERY_JOBS_SQL = `SELECT id AS job_id, status AS job_status,
     COALESCE(json_extract(payload, '$.released'), 1) AS released
@@ -336,7 +331,7 @@ function enqueueDeliveryJob(
   jobQueue.enqueue({
     queue: MESSAGE_DELIVERY,
     payload: { ...basePayload },
-    maxRetries: DELIVERY_MAX_RETRIES,
+    maxRetries: getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
     ...(basePayload.priority ? { priority: basePayload.priority } : {}),
     ...(basePayload.admittedAt !== undefined ? { createdAt: basePayload.admittedAt } : {}),
   });
@@ -352,7 +347,7 @@ function reviveDeliveryJob(
     .prepare(REVIVE_DELIVERY_JOB_SQL)
     .run(
       Date.now(),
-      DELIVERY_MAX_RETRIES,
+      getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
       basePayload.origin,
       basePayload.parentToolUseId ?? null,
       basePayload.injectedMidTurn === true ? 1 : 0,
