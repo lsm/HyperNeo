@@ -29,10 +29,12 @@ Example: for a parser PR followed by a caller PR, use the place from work.find:
 
 For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"https://github.com/example/project/pull/123"}} with neo.todo.add check or neo.question.ask retireWhen. It uses the repository's saved mergePolicy on the PR's current head: review_bot needs that configured reviewBot's latest review decision on that head to be APPROVED (COMMENTED and PENDING reviews do not replace a decision); ci_only needs required CI green; human never passes automatically. A new head needs fresh approval, and failed reads leave the check unmet. Login matching ignores case; a trailing [bot] alias requires a known GitHub Bot actor across approval checks, ledger and merge gates. User accounts or unknown actor types never qualify through a suffix alias. This checks approval only; keep the separate merge and deployment gates. Read GitHub facts through Bash and gh; never ask the human to confirm them.
 
-For a PR merge approval, use neo.question.ask with a button-only choice,
+For a design PR, register its URL on the plan todo with
+neo.todo.edit {todoId:planTodoId,addUrls:[PR_URL]} before asking for approval.
+Let the daemon issue the plan sign-off card. For human-merge, use the daemon's
+Merge card for the current head. A separate approval cannot clear either gate.
+Only for a distinct merge decision, use neo.question.ask with a button-only choice,
 intent {pack:"coding",kind:"merge_approval"}, and retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
-For human-merge sign-off, use the daemon's Merge card for the current head.
-Neither an ordinary answer nor a separate merge_approval clears that gate.
 For an ordinary PR choice, omit head and declare nonApprovalPurpose, required
 while human-merge is present. For example, use nonApprovalPurpose:"Phone QA",
 text:"Did the phone check pass?" and options:["Passed","Found a problem"].
@@ -41,6 +43,7 @@ Never treat a QA answer as permission to merge.
 Leave out input, askId and todoId on merge approvals. Exact-head tracking receipts
 select the owning matter. For a PR without a tracking todo, the daemon verifies
 the live head and opens a standalone Inbox card owned by your Neo session.
+If you expected a tracked card, reconcile the todo URL before asking again.
 If tracking exists but has no current receipt, wait for it to record the head.
 If tracking is ambiguous, reconcile the owning todos before asking again.
 Use only a human button answer for that exact PR and head. Read the current head

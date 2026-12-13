@@ -74,9 +74,10 @@ export function createQuestionRetirement(
       'result:retired'
     )
     .pipe(
-      (question: NeoQuestion, now: number) =>
-        store.inTransaction(() => {
+      async (question: NeoQuestion, now: number) => {
+        const result = store.inTransaction(() => {
           const decision = neoCardPolicy(packs(), { kind: 'sweep', question });
+          if (decision?.kind === 'standalone') return decision;
           return decision?.kind === 'reject' && decision.retire
             ? {
                 reason: store.retireCheckedQuestion(
@@ -87,7 +88,21 @@ export function createQuestionRetirement(
                 ),
               }
             : { value: question };
-        }),
+        });
+        if (!('verify' in result)) return result;
+        const refusal = await result.verify();
+        return {
+          reason: refusal?.retire
+            ? await store.write(
+                'retireCheckedQuestion',
+                question,
+                question.retireWhen ?? null,
+                refusal.reason,
+                now
+              )
+            : null,
+        };
+      },
       ['question', 'now'],
       'result:retired'
     )

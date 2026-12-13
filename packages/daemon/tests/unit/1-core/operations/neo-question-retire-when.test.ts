@@ -726,6 +726,128 @@ test.each(['linked', 'unlinked', 'standalone'] as const)(
   }
 );
 
+test('standalone approvals follow one current revision per session and PR without consent', async () => {
+  const { db, store } = fixture();
+  const run = mkdtempSync(join(tmpdir(), 'approval-'));
+  const path = process.env.PATH;
+  try {
+    const tracking = new CodingTodoPrRepository(db);
+    const packs = createTodoCheckPacks(db).map((pack) => ({
+      ...pack,
+      ...(pack.id === 'coding' && {
+        cardPolicy: (request: Parameters<typeof codingMergeCardPolicy>[1]) =>
+          codingMergeCardPolicy(tracking, request),
+      }),
+    }));
+    const operation = createNeoQuestionOperations(
+      store,
+      async () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => packs
+    ).find((op) => op.name === 'neo.question.ask')!;
+    const url = 'https://github.com/example/project/pull/78';
+    writeFileSync(join(run, 'gh'), `#!/bin/sh\ncat "${run}/pr.json"\n`, { mode: 0o700 });
+    process.env.PATH = run + ':' + path;
+    const observe = (head: string, state = 'OPEN', key = url) =>
+      writeFileSync(
+        join(run, 'pr.json'),
+        JSON.stringify({ url: key, headRefOid: head.repeat(40), state })
+      );
+    const ask = async (head: string, sessionId = 'neo', key = url) => {
+      observe(head, 'OPEN', key);
+      const receipt = (await operation.execute(
+        operation.inputSchema.parse({
+          kind: 'choice',
+          text: 'Merge this change?',
+          options: ['Merge'],
+          buttonOnly: true,
+          intent: { pack: 'coding', kind: 'merge_approval' },
+          retireWhen: {
+            pack: 'coding',
+            kind: 'pr_merged',
+            params: { urls: [key], head: head.repeat(40) },
+          },
+        }),
+        { source: 'mcp', sessionId, role: 'neo' }
+      )) as { ok: boolean; question: { id: string } };
+      expect(receipt).toMatchObject({ ok: true });
+      return receipt.question.id;
+    };
+    const sweep = async (afterCard?: (id: string) => void) => {
+      const retire = createQuestionRetirement(store, () => packs);
+      for (const { question, todo } of store.openQuestionChecks()) {
+        await retire(question, todo, Date.now());
+        afterCard?.(question.id);
+      }
+    };
+    const other = await ask('a', 'other');
+    const unrelated = await ask('a', 'neo', url + '1');
+    const first = await ask('a');
+    const second = await ask('b');
+    const third = await ask('c');
+    expect(await ask('c', 'neo', url + '/files')).toBe(third);
+    for (const id of [first, second])
+      expect(store.getQuestion(id)).toMatchObject({
+        state: 'retired',
+        answer: null,
+        answeredBy: null,
+      });
+    for (const id of [other, unrelated, third]) expect(store.getQuestion(id)?.state).toBe('open');
+    observe('x');
+    await sweep();
+    expect(store.getQuestion(third)?.state).toBe('open');
+    observe('b');
+    await sweep((id) => {
+      if (id === other) observe('c');
+    });
+    expect(store.getQuestion(other)).toMatchObject({ state: 'retired', answer: null });
+    expect(store.getQuestion(third)?.state).toBe('open');
+    expect(store.getQuestion(unrelated)?.state).toBe('open');
+    for (const state of ['CLOSED', 'MERGED']) {
+      const id = await ask('c');
+      observe('c', state);
+      await sweep();
+      expect(store.getQuestion(id)).toMatchObject({
+        state: 'retired',
+        answer: null,
+        answeredAt: null,
+      });
+    }
+    const standalone = await ask('c');
+    store.addTodo(
+      'design',
+      'ask',
+      {
+        title: 'Design',
+        plan: true,
+        doneWhen: 'Merged',
+        instruction: null,
+        named: null,
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+      },
+      Date.now()
+    );
+    await sweep();
+    expect(store.getQuestion(standalone)).toMatchObject({
+      state: 'retired',
+      retiredReason: 'plan_signoff_is_daemon_owned',
+      answer: null,
+      answeredAt: null,
+    });
+    expect(store.getQuestion(unrelated)?.state).toBe('open');
+  } finally {
+    process.env.PATH = path;
+    db.close();
+    rmSync(run, { recursive: true, force: true });
+  }
+});
+
 test('merge approval operations enforce the tracked head and retire without consent', async () => {
   const { db, store, todo } = fixture();
   const neo = { source: 'mcp', sessionId: 'neo', role: 'neo' } as const;
