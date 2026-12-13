@@ -197,10 +197,11 @@ export function planMigration(
     const value = parseEnvValue(overlay[entry.family]?.[entry.key], entry);
     const section = file[entry.family];
     const current = isPlainObject(section) ? section[entry.key] : undefined;
-    if (value === undefined || value === current) continue;
-    if (urlCarriesCredentials(value)) withheld.push(entryPath(entry));
-    else if (!hasJsonType(value, entry) || parseDaemonConfigValue(value, entry) === undefined)
+    if (value === undefined) continue;
+    if (!hasJsonType(value, entry) || parseDaemonConfigValue(value, entry) === undefined)
       rejected.push(entryPath(entry));
+    else if (value === current) continue;
+    else if (urlCarriesCredentials(value)) withheld.push(entryPath(entry));
     else (patch[entry.family] ??= {})[entry.key] = value;
   }
   return { patch, withheld, rejected };
@@ -397,6 +398,13 @@ export function getProviderConfig(env: NodeJS.ProcessEnv = process.env) {
     opencodeModelsUrl: providers.opencodeModelsUrl as string,
     githubCopilotClientId: providers.githubCopilotClientId as string,
     copilotBufferExhaustionThreshold: providers.copilotBufferExhaustionThreshold as number,
-    kimiRegion: sourceOf['providers.kimiRegion'] === 'default' ? undefined : providers.kimiRegion,
+    kimiRegion: explicitKimiRegion({ config, sourceOf }),
   };
+}
+
+export function explicitKimiRegion({
+  config,
+  sourceOf,
+}: Pick<ResolvedConfig, 'config' | 'sourceOf'>): string | undefined {
+  return sourceOf['providers.kimiRegion'] === 'default' ? undefined : config.providers?.kimiRegion;
 }

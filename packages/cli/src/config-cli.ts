@@ -4,6 +4,7 @@ import {
   CONFIG_FILE_CATALOG,
   configFilePath,
   daemonDbPath,
+  explicitKimiRegion,
   loadDaemonConfig,
   planMigration,
   readConfigText,
@@ -48,6 +49,7 @@ function configLines(
       dbPath: flags.dbPath ?? daemonDbPath(dataDir, env.DB_PATH),
     }),
     'startup.sqlQueryObservability': sqlQueryObservabilityEnabled(resolved, nodeEnv),
+    'providers.kimiRegion': explicitKimiRegion(resolved),
   };
   const flagValues: Record<string, unknown> = {
     'server.port': flags.port,
@@ -64,7 +66,9 @@ function configLines(
     const source = flag !== undefined ? 'flag' : resolved.sourceOf[path];
     const shown =
       value === undefined
-        ? '(unset)'
+        ? path === 'providers.kimiRegion'
+          ? '(inferred by the Kimi provider)'
+          : '(unset)'
         : urlCarriesCredentials(value)
           ? '(hidden: the URL carries credentials)'
           : JSON.stringify(value);
