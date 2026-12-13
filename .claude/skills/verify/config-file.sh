@@ -41,4 +41,13 @@ bun "$HERE/rpc.ts" rpc:message.send "{\"sessionId\":\"$session\",\"content\":\"C
 retries=$(sqlite3 -readonly "$RUN/data/daemon.db" "SELECT max_retries FROM job_queue WHERE queue='message_delivery' AND json_extract(payload,'$.sessionId')='$session'")
 echo "Delivery retry limit: $retries"
 check "delivery keeps the startup retry limit" '[ "$retries" = 13 ]'
+db="$RUN/data/daemon.db"
+rows=$(sqlite3 -readonly "$db" 'SELECT count(*) FROM daemon_config')
+echo "Legacy config rows: $rows"
+[ "$rows" = 0 ] || exit 1
+"$HERE/stop.sh" "$RUN"
+sqlite3 "$db" "INSERT INTO daemon_config VALUES (1, '{ \"dummy\": true }', 42)"
+stored=$(sqlite3 -readonly "$db" 'SELECT * FROM daemon_config')
+VERIFY_SPACE_FROM_CONFIG="$space_override" "$HERE/launch.sh" "$PORT" "$RUN"
+check "restart preserves legacy config" '[ "$(sqlite3 -readonly "$db" "SELECT * FROM daemon_config")" = "$stored" ]'
 exit $fail

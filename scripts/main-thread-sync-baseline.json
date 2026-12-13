@@ -58,9 +58,6 @@
   "packages/daemon/src/lib/credentials/provider-credential-manager.ts": {
     "db": 4
   },
-  "packages/daemon/src/lib/daemon-config-service.ts": {
-    "db": 6
-  },
   "packages/daemon/src/lib/data-root-private.ts": {
     "io": 4
   },
