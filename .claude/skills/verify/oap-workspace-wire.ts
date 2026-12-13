@@ -414,7 +414,22 @@ try {
     Object.assign(evidence, { port: app.server.port, refusedWrongCli: true, automaticRetries: 0, manualRetryReplied: true, browserViewports: sessions ? 2 : 0, pass: true });
     console.log(`Verified ${usageFailureCount + 1} terminal deliveries with zero automatic retries and 1 successful manual retry after repair.`);
   } else if (mode === 'codex-turn-controls') {
-    await verifyInBrowser(app, { sessionId: firstId, text: '' });
+    const speech = Bun.serve({
+      hostname: '127.0.0.1', port: 0,
+      async fetch(request) {
+        const audio = await request.arrayBuffer();
+        assert(audio.byteLength > 0);
+        return Response.json({ text: 'spoken instructions' });
+      },
+    });
+    try {
+      await hub.request('settings.global.update', {
+        updates: { voice: { enabled: true, mode: 'batch', model: 'fixture', allowPrivateNetwork: true, endpoint: `http://127.0.0.1:${speech.port}/asr` } },
+      });
+      await verifyInBrowser(app, { sessionId: firstId, text: '' });
+    } finally {
+      await speech.stop(true);
+    }
     const methods = calls().map(({ request }) => request.method);
     const nativeTurns = methods.filter((method) => method === 'turn/start').length;
     assert.equal(nativeTurns, 2);
