@@ -779,10 +779,12 @@ test('standalone approvals follow one current revision per session and PR withou
       expect(receipt).toMatchObject({ ok: true });
       return receipt.question.id;
     };
-    const sweep = async () => {
+    const sweep = async (afterCard?: (id: string) => void) => {
       const retire = createQuestionRetirement(store, () => packs);
-      for (const { question, todo } of store.openQuestionChecks())
+      for (const { question, todo } of store.openQuestionChecks()) {
         await retire(question, todo, Date.now());
+        afterCard?.(question.id);
+      }
     };
     const other = await ask('a', 'other');
     const unrelated = await ask('a', 'neo', url + '1');
@@ -800,8 +802,10 @@ test('standalone approvals follow one current revision per session and PR withou
     observe('x');
     await sweep();
     expect(store.getQuestion(third)?.state).toBe('open');
-    observe('c');
-    await sweep();
+    observe('b');
+    await sweep((id) => {
+      if (id === other) observe('c');
+    });
     expect(store.getQuestion(other)).toMatchObject({ state: 'retired', answer: null });
     expect(store.getQuestion(third)?.state).toBe('open');
     expect(store.getQuestion(unrelated)?.state).toBe('open');

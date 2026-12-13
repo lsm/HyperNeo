@@ -142,8 +142,13 @@ exit 1
     writeFileSync(pr, JSON.stringify({ url: 'https://github.com/example/project/pull/89', headRefOid: pushedHead, state: 'OPEN' }));
     assert.match((await ask(updated)).reason ?? '', /merge_card_scope_conflict/);
     writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
-    const previous = await ask(updated);
+    const original = await ask(updated);
+    assert(original.question);
+    const revised = { ...updated, options: ['Merge', 'Wait'] };
+    const previous = await ask(revised);
     assert(previous.question);
+    assert.deepEqual(previous.question.options, revised.options);
+    assert.equal((await ask(revised)).question?.id, previous.question.id);
     writeFileSync(pr, JSON.stringify({ url, headRefOid: head, state: 'OPEN' }));
     const replacement = await ask();
     assert(replacement.question);
@@ -153,6 +158,7 @@ exit 1
       assert.equal(result.question.answer, null);
       assert.equal(result.answeredByHuman, false);
     };
+    await checkRetired(original.question.id);
     await checkRetired(previous.question.id);
     writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
     await service.sweepPacks();
