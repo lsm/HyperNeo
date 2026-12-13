@@ -61,6 +61,7 @@ let finish = () => {};
 const finished = new Promise<void>(done => { finish = done; });
 let sequence=0, asrActive=0, asrAccepted=0, asrRejected=0, catalogAvailable=true;
 const asrConnections = new Set<{send(data:string):unknown}>();
+const sharedVoices: string[] = [];
 const flightFrames: unknown[] = [];
 const fixture = createServer(async (request,response) => {
   try {
@@ -93,7 +94,9 @@ const fixture = createServer(async (request,response) => {
     }
     if (request.url === '/v1/audio/speech') {
       let body=''; for await (const part of request) body+=part;
-      const blocks=JSON.parse(body).input==='Public long voice comparison fixture.' ? 150 : 40;
+      const {input,voice}=JSON.parse(body);
+      if (input==='Shared voice check.') sharedVoices.push(voice);
+      const blocks=input==='Public long voice comparison fixture.' ? 150 : 40;
       response.setHeader('Content-Type','audio/pcm');
       const pcm=Buffer.alloc(3840);
       for(let i=0;i<1920;i++) pcm.writeInt16LE(Math.round(Math.sin(i*2*Math.PI*220/24000)*3000),i*2);
@@ -139,6 +142,26 @@ try {
     assert(!JSON.stringify(raw).includes('Briefly acknowledge'));
     const shown=JSON.stringify(app.db.getDatabase().prepare('SELECT payload_json FROM neo_conversation_asks').all());
     assert(shown.includes('Public short voice input')); assert(!shown.includes('[input:'));
+    if (!upstream) {
+      const voices=['vivian','ryan'];
+      for (const order of [[0,1],[1,0]]) {
+        for (const index of order)
+          assert((await call('listen',{sessionId,enabled:true,audio:true,voice:voices[index]},index)).ok);
+        const reply=await speak('order-'+order[0],'Shared voice check.');
+        assert(reply.created);
+        for (const index of order) {
+          const events=clients[index].events as {type:string;id?:string}[];
+          await wait(()=>events.some(event=>event.id===reply.id && event.type==='end'));
+          assert.equal(events.filter(event=>event.id===reply.id && event.type==='audio').length,40);
+          assert((await call('ack',{sessionId,id:reply.id,state:'played'},index)).ok);
+          assert((await call('listen',{sessionId,enabled:false},index)).ok);
+          await wait(()=>events.some(event=>event.type==='stop'));
+          events.length=0;
+        }
+      }
+      writeFileSync(join(run,'evidence/shared-voices.json'),JSON.stringify(sharedVoices));
+      assert.deepEqual(sharedVoices,['ryan','ryan']);
+    }
     assert((await call('listen',{sessionId,enabled:true},1)).ok);
     assert((await call('listen',{sessionId,enabled:true})).ok);
     const sharedText='Public shared reply.';

@@ -67,6 +67,10 @@ type Listener = {
   voice?: string;
 };
 
+function sharedVoice(listeners: readonly Listener[]): string | undefined {
+  return listeners.map((listener) => listener.voice).sort()[0];
+}
+
 function spokenReply(text: string): string {
   const plain = text
     .replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, ' ')
@@ -572,7 +576,7 @@ export class NeoSpeech {
       if (audio.length)
         this.audio.start(
           { id, sessionId, clientId: audio[0].clientId, text: input.text },
-          audio[0].voice,
+          sharedVoice(audio),
           audio.map((target) => target.clientId)
         );
     }

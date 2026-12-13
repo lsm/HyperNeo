@@ -34,9 +34,11 @@ events with their own sessionId and id through `neo.speech.ack`; the events keep
 the existing say/audio/end/stop protocol. Neo retains explicit say/publication
 speech; workers receive a short daemon-spoken final result and no say tool.
 A client switching sessions or registering again receives an ordinary stop.
-Other listeners keep their subscriptions and pending replies. A shared reply
-takes the voice of its first available audio listener. Preview stays local to
-the requesting device.
+Other listeners keep their subscriptions and pending replies. Shared replies use the lowest explicit voice ID in ASCII order among
+receiving audio clients, falling back to the backend default if none choose.
+Preview stays local to the requesting device. In synthetic verify mode, join
+Vivian and Ryan in both orders. Require one Ryan request per reply in
+shared-voices.json and 40 audio chunks on each device per reply.
 
 Successful speech receipts must also carry the one-sentence reminder to add no
 assistant text this turn except a requested transcript/record or the required
