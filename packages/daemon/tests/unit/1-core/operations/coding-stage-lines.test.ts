@@ -26,15 +26,16 @@ describe('codingCandidateLine', () => {
   const lines = driverCodingLines(catalog);
 
   test('a hyperneo candidate resolves to the canonical model and provider the driver starts', async () => {
-    expect((await codingCandidateLine(lines, hyperneo)).line).toEqual(opusLine);
+    const highLine = { ...opusLine, effort: 'high' };
+    expect((await codingCandidateLine(lines, hyperneo)).line).toEqual(highLine);
     for (const model of ['claude-opus-5-5-alias', 'CLAUDE-OPUS-5-5', 'Claude Opus 5.5'])
-      expect((await codingCandidateLine(lines, { ...hyperneo, model })).line).toEqual(opusLine);
+      expect((await codingCandidateLine(lines, { ...hyperneo, model })).line).toEqual(highLine);
     expect((await codingCandidateLine(lines, { ...glm, model: 'glm-6-alias' })).line.provider).toBe(
       'glm'
     );
   });
 
-  test('an omitted model resolves to the default line; effort is not part of the line and is kept as given', async () => {
+  test('an omitted model resolves to the default line; effort rides on the line as given', async () => {
     expect((await codingCandidateLine(lines, { adapter: 'hyperneo' })).line).toEqual(opusLine);
     for (const effort of ['High', 'high']) {
       const input: { adapter: string; model?: string; effort: string } = {
@@ -43,7 +44,7 @@ describe('codingCandidateLine', () => {
       };
       const offer = await codingCandidateLine(lines, input);
       expect(offer).toEqual({
-        line: opusLine,
+        line: { ...opusLine, effort },
         target: { adapter: 'hyperneo', model: 'claude-opus-5-5', effort },
       });
     }
@@ -52,7 +53,7 @@ describe('codingCandidateLine', () => {
   test('a retired HyperNeo effort leaves the candidate unconfigured', async () => {
     const target = { adapter: 'hyperneo', effort: 'think24k' };
     expect(await codingCandidateLine(lines, target)).toEqual({
-      line: { provider: '', model: '', harness: 'hyperneo' },
+      line: { provider: '', model: '', harness: 'hyperneo', effort: 'think24k' },
       target,
     });
   });
@@ -168,10 +169,8 @@ describe('rankCodingTargets', () => {
 
 describe('codingStartAlternatives', () => {
   test('a hyperneo start offers every usable catalog model after its own, at the same place', async () => {
-    expect(await codingStartAlternatives(hyperneo, driverCodingLines(catalog))).toEqual([
-      hyperneo,
-      { ...hyperneo, ...glm },
-    ]);
+    const offered: object[] = await codingStartAlternatives(hyperneo, driverCodingLines(catalog));
+    expect(offered).toEqual([hyperneo, { ...hyperneo, ...glm, provider: 'glm' }]);
     expect(await codingStartAlternatives(desktop, driverCodingLines(catalog))).toEqual([desktop]);
   });
 

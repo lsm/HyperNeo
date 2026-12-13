@@ -106,7 +106,15 @@ describe('coding session target decision', () => {
   const routed = (kinds: string[], held: boolean) =>
     driverCodingLines(catalog, held ? { holds: glmHold } : {}, kinds);
   const glm = { verb: 'start' as const, adapter: 'hyperneo', model: 'glm-6', name: 'backend' };
-  const opus = { ...glm, model: 'claude-opus-5-5' };
+  const opus = { ...glm, provider: 'anthropic', model: 'claude-opus-5-5' };
+
+  test('a held start that names its provider falls back with each model provider', async () => {
+    const { todo, decide } = setup();
+    const pinned = { ...glm, provider: 'glm' };
+    expect(await decide(todo(), pinned, routed([], true))).toMatchObject({
+      value: opus,
+    });
+  });
 
   test('a hyperneo start is ranked again as coding.write and moves off a held line', async () => {
     const { todo, decide } = setup();

@@ -49,6 +49,7 @@ interface Dependencies {
   gateway: DbGateway;
   write: RunDbOp;
   packs(): readonly NeoPack[];
+  enabledPacks?: NeoTodoControls['enabledPacks'];
   artifact: ArtifactRefReader;
   userFolder: string;
   stop(todo: NeoTodo): Promise<string | null>;
@@ -243,7 +244,7 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     .pipe(
       (plan: Plan, input: Input) =>
         input.kind === 'edit' && input.target && !plan.todo.desktopApps?.length
-          ? neoTodoRouting(deps.packs(), {
+          ? neoTodoRouting(deps.enabledPacks?.() ?? [], {
               rankingId: input.rankingId,
               draft: plan.todo,
               target: input.target,

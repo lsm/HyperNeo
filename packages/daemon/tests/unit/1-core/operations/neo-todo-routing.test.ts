@@ -44,7 +44,7 @@ const weekly = (used: number): Provider =>
     }),
   }) as unknown as Provider;
 
-function setup() {
+function setup(routingEnabled = true) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -69,7 +69,8 @@ function setup() {
     changed: () => {},
     invoke: async () => ({ kind: 'completed', value: { ok: true, value: {} } }),
   });
-  const controls = { ...runner, resolveTarget: existingTodoTarget };
+  const enabledPacks = () => (routingEnabled ? packs : packs.filter((pack) => pack !== routing));
+  const controls = { ...runner, resolveTarget: existingTodoTarget, enabledPacks };
   const gateway = gatewayFor(db);
   const operations = wireNeoTodoMutations(
     (writeHold) =>
@@ -87,6 +88,7 @@ function setup() {
       gateway,
       write: gateway.run.bind(gateway),
       packs: () => packs,
+      enabledPacks,
       artifact: () => null,
       userFolder: '/synthetic/user',
       stop: async () => null,
@@ -194,6 +196,26 @@ describe('named.routing on neo.todo.add', () => {
 });
 
 describe('named.routing on neo.todo.edit, written with the session target', () => {
+  test('with model-routing disabled, add and edit record nothing', async () => {
+    const { db, invoke, add, routingOf, sessions } = setup(false);
+    try {
+      const added = await add('Added', { target: startOn(roomy), rankingId: 'any' });
+      const later = await add('Later', {});
+      expect(
+        await invoke('neo.todo.edit', {
+          todoId: later.id,
+          instruction: 'Do it.',
+          target: startOn(roomy),
+        })
+      ).toMatchObject({ ok: true });
+      expect(sessions.get(later.id)).toMatchObject({ verb: 'start', provider: 'kimi' });
+      expect(routingOf(added.id)).toBeUndefined();
+      expect(routingOf(later.id)).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
   test('a targetless todo given a start target gets its routing, and a refused retarget keeps it', async () => {
     const { db, invoke, add, rank, routingOf, sessions } = setup();
     try {

@@ -84,15 +84,22 @@ export async function codingStartAlternatives<T extends Candidate>(
 ): Promise<T[]> {
   if (!rankedHere(target)) return [target];
   const selectors = await Promise.all(
-    usableModels(lines.models()).map((model) =>
-      pinnedModel(lines, target.adapter, model.provider, model.id)
-    )
+    usableModels(lines.models()).map(async (model) => ({
+      provider: model.provider,
+      model: await pinnedModel(lines, target.adapter, model.provider, model.id),
+    }))
   );
+  const seen = new Set<string>();
   return [
     target,
-    ...[...new Set(selectors)]
-      .filter((model): model is string => !!model && model !== target.model)
-      .map((model) => ({ ...target, model })),
+    ...selectors
+      .filter(({ provider, model }) => {
+        const key = `${provider}/${model}`;
+        if (!model || model === target.model || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map(({ provider, model }) => ({ ...target, provider, model: model ?? undefined })),
   ];
 }
 

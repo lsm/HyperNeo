@@ -114,7 +114,10 @@ export async function planNeoTodoDestination(
 export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
-  controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity' | 'proceed'>,
+  controls: Pick<
+    NeoTodoControls,
+    'advance' | 'userFolder' | 'refreshIdentity' | 'proceed' | 'enabledPacks'
+  >,
   destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[],
@@ -122,7 +125,7 @@ export async function recordNeoTodoAdmission(
 ): Promise<Result> {
   const routing = draft.desktopScope?.length
     ? null
-    : neoTodoRouting(packs, { rankingId, draft, target: draft.target });
+    : neoTodoRouting(controls.enabledPacks?.() ?? [], { rankingId, draft, target: draft.target });
   const routed = routing ? { ...draft, named: { ...draft.named, routing } } : draft;
   const result = await admitNeoTodo(store, sessions, controls, destination, routed, packs);
   if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
