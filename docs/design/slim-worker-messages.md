@@ -54,32 +54,44 @@ These are never dropped to meet a budget.
 - **The task**, verbatim.
 - **Check**: done-when, plus the owning pack's check instructions, plus the
   core line for a legacy evidence check (`workerBrief` today).
-- **Reply and blocker** (`neo/work/reply.md`), about 450 bytes:
+- **Reply and blocker** (`neo/work/reply.md`), about 750 bytes with the
+  todo ID filled in:
 
   ```text
   Report milestones with report {kind, text}; kind is done, blocked,
   question or failed. For a human decision use kind question with
   question {title (≤80 chars), options (2–6, ≤80 chars each),
   language: en | zh-Hans}, then stop and wait. Coordination questions
-  omit question. Never poll or sleep; end the turn while waiting.
+  omit question. If report is missing or cannot find your assignment,
+  send the same with message.send to the sending Neo and
+  todoId: "<todo id>" inside question. Never poll or sleep; end the
+  turn while waiting.
   When blocked, the last line is exactly one of:
   Blocked (environment): <what failed>
   Blocked (needs_human): <what only the human can do>
-  Blocked (waiting): <PR URL>
+  Blocked (waiting): <PR URL> [<PR URL> ...]
+  Waiting resumes the todo after every listed PR merges.
   ```
 
-  The schema matches `WorkerReport` (`operations/mcp-server.ts`); the three
-  lines match `parseNeoWorkerBlocker` (`neo/worker-blocker.ts`). When the
-  report tool is absent, the existing CLI suffix from `workReplyInput` stays
-  the one fallback route; it is not repeated in `reply.md`.
+  The schema matches `WorkerReport` (`operations/mcp-server.ts`); the
+  `message.send` fallback with `todoId` is the runner's current route
+  (`workerBrief`), which reaches Neo as a card on every adapter, including
+  HyperNeo and Space, which get no CLI suffix. `workReplyInput` still adds its
+  CLI line for command adapters only. The blocked lines match
+  `parseNeoWorkerBlocker` (`neo/worker-blocker.ts`); space-separated PR URLs
+  go to the coding pack's `fromWorkerReport` (`todo-prs.ts`).
 
-- **Preferences** (`neo/packs/delegation/worker.md`), about 450 bytes, for
-  every worker: the six current values with one line of meaning each, the
-  conservative default when unconfigured, CAPTCHAs belong to the human, and
-  payments, sends, bookings, account changes and outside deletions stop for
-  an action card or the human. Permission is never read from the task's
-  wording. Any worker can meet a sign-in or a form, so this reaches all of
-  them; only the desktop procedure is limited to desktop work.
+- **Preferences**, for every worker: the six current values with one line of
+  meaning each, the conservative default when unconfigured, CAPTCHAs belong
+  to the human, and payments, sends, bookings, account changes and outside
+  deletions stop for the human. Permission is never read from the task's
+  wording. Without desktop apps this is the short
+  `neo/packs/delegation/worker.md`, about 450 bytes: such a worker has no
+  desktop call to put in `question.action`, so it hands the final step to the
+  human. With desktop apps on any adapter, the worker gets today's full
+  delegation guide and the computer-use worker guidance, which carry the
+  `question.action` card procedure; only the local HyperNeo template path
+  swaps them for its own profile, as today.
 - **Memories**: recall is unchanged. The same query (title and
   instruction), the same three memories of up to 500 characters, on every new
   start including a redispatch to a new session. A send to an existing
@@ -92,8 +104,8 @@ These are never dropped to meet a budget.
 | Kind                  | Sections beyond the required ones                                                                                                 | Added-byte budget |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------: |
 | Ordinary              | ownership, artifact and folder note; attribution only when the owning pack publishes                                              |             2,000 |
-| Coding change         | one checkout-and-verify section, short coding rules, the writable repo's merge gate (`check.params.repo`), PR events, attribution |             3,500 |
-| Desktop               | the desktop profile's procedure and full delegation guide, as the template path does today                                        |             4,000 |
+| Coding change         | one checkout-and-verify section, short coding rules, the writable repo's merge gate (`check.params.repo`), PR events, attribution |             3,700 |
+| Desktop apps          | full delegation guide and computer-use worker guidance, or the template profile on local HyperNeo                                 |   today's, pinned |
 | Continue, relay, wake | marker, the delta or trigger, sender or receipt                                                                                   |         no growth |
 | Review, Verify        | exact PR and head, scope, acceptance, stage rules, verdict route, stale-head rule                                                 |             4,000 |
 | Plan check            | plan and step facts, coverage test, checks, receipt format                                                                        |             1,100 |
@@ -118,36 +130,43 @@ targets the PR 1 pin measures at each step.
 | Recalled memories                   |      1,086 |                1,086 |
 | Task                                |        718 |                  718 |
 | Operations and human-question prose |        851 |         merged below |
-| Blocker, milestones, no polling     |      1,950 |                  450 |
+| Blocker, milestones, no polling     |      1,950 |                  750 |
 | CLI reply route                     |        351 |                  351 |
 | Ownership, done-when, remaining     |        209 |                  150 |
-| Artifact sharing and folder rules   |        955 |                  200 |
+| Artifact sharing and folder rules   |        955 |                  150 |
 | Repo merge policies                 |        432 |                    0 |
-| **Total**                           | **13,597** |     **3,525 (−74%)** |
+| **Total**                           | **13,597** |     **3,775 (−72%)** |
 
 **Coding fix** (Codex):
 
-| Section                               |       Before |            After |
-| ------------------------------------- | -----------: | ---------------: |
-| Dispatch marker                       |           66 |               66 |
-| Attribution                           | not captured |              200 |
-| Checkout and verify, twice            |        1,889 |              400 |
-| Delegation and desktop                |        6,448 |              450 |
-| Recalled memories                     |        1,100 |            1,100 |
-| Task                                  |        1,040 |            1,040 |
-| Numbered coding rules                 |        3,408 |              550 |
-| Merge guidance and partial merge rule |        2,956 |              400 |
-| PR events                             |          398 |              200 |
-| Ownership, done-when, remaining       |          209 |              150 |
-| Artifact sharing and folder rules     |          953 |              200 |
-| Blocker, milestones, no polling       |        1,950 |              450 |
-| Codex driver addition                 |          739 |              400 |
-| **Total**                             |   **21,156** | **5,606 (−73%)** |
+| Section                               |          Before |            After |
+| ------------------------------------- | --------------: | ---------------: |
+| Dispatch marker                       |              66 |               66 |
+| Attribution                           | A, not captured |              200 |
+| Checkout and verify, twice            |           1,889 |              400 |
+| Delegation and desktop                |           6,448 |              450 |
+| Recalled memories                     |           1,100 |            1,100 |
+| Task                                  |           1,040 |            1,040 |
+| Numbered coding rules                 |           3,408 |              450 |
+| Merge guidance and partial merge rule |           2,956 |              400 |
+| PR events                             |             398 |              200 |
+| Ownership, done-when, remaining       |             209 |              150 |
+| Artifact sharing and folder rules     |             953 |              150 |
+| Blocker, milestones, no polling       |           1,950 |              750 |
+| Codex driver addition                 |             739 |              400 |
+| **Total**                             |  **21,156 + A** | **5,756 (−73%)** |
 
-Any uncaptured attribution only raises the "before". Ceilings, task plus
-memories plus budget: website 3,804 bytes (−72%), coding 5,640 bytes (−73%).
-Coding review: 1,122 bytes of facts plus 4,000, at most 5,122 against 62,190
-(−92%).
+A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
+the recorded row; PR 1 measures it, and it only raises the "before". The
+percentages use 21,156. Ceilings, task plus memories plus budget: website
+3,804 bytes (−72%), coding 5,840 bytes (−72%). Coding review: 1,122 bytes of
+facts plus 4,000, at most 5,122 against 62,190 (−92%).
+
+Per-step deltas below are the differences of these rows, so they sum to the
+totals: website 13,597 − 5,998 − 432 − 2,051 − 864 − 477 = 3,775; coding
+21,156 + A − 5,998 − 1,200 − 862 − (A − 200) − 7,201 − 339 = 5,756. Markdown
+sizes are estimates: each PR pins the measured value, and if it differs it
+updates these rows and the later pins in the same PR.
 
 ## Build steps
 
@@ -159,8 +178,10 @@ the bytes.
    Codex (with driver and attribution), desktop template, review, Verify,
    plan check, continue and wake run through the real dispatch and adapters.
    A script prints UTF-8 bytes per section and UTF-16 units against
-   `WORK_MESSAGE_MAX`. Estimate: 1 file, 60 lines, 250 test lines.
-   Measurement: the "before" columns.
+   `WORK_MESSAGE_MAX`. Also pins a desktop-app todo on Claude and on Codex,
+   a question report with a failed `report`, and a multi-PR waiting reply.
+   Estimate: 1 file, 60 lines, 280 test lines. Measurement: the "before"
+   columns, including A.
 2. **fix: never slice the task.** `withTail` and the slices in the runner
    (start, existing-target send and proceed) stop cutting text. A message
    over `WORK_MESSAGE_MAX` (20,000 UTF-16 units of reply body, as
@@ -173,10 +194,11 @@ the bytes.
    recall in today's order; the pure step only joins their strings.
    Estimate: 2 files, 150 lines, 40 test lines. Measurement: byte-identical.
 4. **feat: pack context follows the todo.** `workerContext(todo)` (one
-   caller, the runner). Computer use returns nothing without desktop apps;
-   delegation returns the short preferences section, and its full guide
-   stays on the desktop template path. Estimate: 4 files, 60 lines,
-   60 test lines. Measurement: website −6,000, coding −6,000.
+   caller, the runner). Without desktop apps, computer use
+   returns nothing and delegation the short preferences section; with them,
+   both return today's text unchanged on every adapter. Estimate: 4 files,
+   60 lines, 60 test lines. Measurement: website −5,998, coding −5,998,
+   desktop-app pins unchanged.
 5. **fix: merge context from the writable repo.** The coding pack's
    `workGoal` and `workerBrief` read policy for `check.params.repo` only and
    return core `withWorkGoal` for other todos. PR notifications keep their
@@ -184,21 +206,23 @@ the bytes.
    Measurement: website −432.
 6. **refactor: one reply section.** `reply.md` replaces the runner's inline
    report prose and the milestone and polling text of `blocker.md`. Tests
-   drive a blocked reply through `parseNeoWorkerBlocker`, a question
-   report, the CLI fallback and a legacy evidence check. Estimate: 3 files,
-   40 lines, 80 test lines. Measurement: website −2,351, coding −1,500.
+   drive each blocked form, two waiting PR URLs through the coding wait
+   parser, a question report, the `message.send` fallback after a failed
+   report on HyperNeo, Claude and Codex, the CLI line and a legacy evidence
+   check. Estimate: 3 files, 40 lines, 100 test lines. Measurement: website
+   −2,051, coding −1,200.
 7. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
    collapse into ownership plus one artifact and folder note. Estimate:
-   3 Markdown files, 20 lines, 20 test lines. Measurement: website −814,
-   coding −812.
+   3 Markdown files, 20 lines, 20 test lines. Measurement: website −864,
+   coding −862.
 8. **fix: attribution only when publishing.** The runner sets
    `provenance` from the owning pack instead of for every start; shorten the
    provenance fragments. Estimate: 4 files, 30 lines, 30 test lines.
-   Measurement: website −477; coding attribution as measured by PR 1, down to 200.
+   Measurement: website −477, coding −(A − 200).
 9. **refactor: one coding section.** Merge the worktree brief with the
    rules' checkout copy, shorten `worker-rules.md`, render only the writable
    repo's gate from `goal-merge.md`, shorten PR events. Estimate: 6 files,
-   120 lines, 60 test lines. Measurement: coding −7,101.
+   120 lines, 60 test lines. Measurement: coding −7,201.
 10. **refactor: shorten the Codex driver text.** Keep the shell-wait and
     wake lines, drop text `reply.md` now covers. Estimate: 1 Markdown file,
     10 lines, 10 test lines. Measurement: coding −339. The pin test then
