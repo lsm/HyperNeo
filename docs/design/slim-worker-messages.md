@@ -55,7 +55,8 @@ These are never dropped to meet a budget.
 - **Check**: done-when, plus the owning pack's check instructions, plus the
   core line for a legacy evidence check (`workerBrief` today).
 - **Reply and blocker** (`neo/work/reply.md`), about 750 bytes with the
-  todo ID filled in:
+  todo ID filled in. The route line follows one fact, `repliesByCommand`
+  for the adapter. A worker with `hyperneo-operations` gets:
 
   ```text
   Report milestones with report {kind, text}; kind is done, blocked,
@@ -64,8 +65,15 @@ These are never dropped to meet a budget.
   language: en | zh-Hans}, then stop and wait. Coordination questions
   omit question. If report is missing or cannot find your assignment,
   send the same with message.send to the sending Neo and
-  todoId: "<todo id>" inside question. Never poll or sleep; end the
-  turn while waiting.
+  todoId: "<todo id>" inside question.
+  ```
+
+  A command-adapter worker gets the same rules with the command instead:
+  `hyperneo send <Neo> --kind question --question '{"todoId":"<todo id>",
+"title":…,"options":[…],"language":"en"}' <text>`. Both add:
+
+  ```text
+  Never poll or sleep; end the turn while waiting.
   When blocked, the last line is exactly one of:
   Blocked (environment): <what failed>
   Blocked (needs_human): <what only the human can do>
@@ -73,11 +81,13 @@ These are never dropped to meet a budget.
   Waiting resumes the todo after every listed PR merges.
   ```
 
-  The schema matches `WorkerReport` (`operations/mcp-server.ts`); the
-  `message.send` fallback with `todoId` is the runner's current route
-  (`workerBrief`), which reaches Neo as a card on every adapter, including
-  HyperNeo and Space, which get no CLI suffix. `workReplyInput` still adds its
-  CLI line for command adapters only. The blocked lines match
+  The schema matches `WorkerReport` (`operations/mcp-server.ts`) and the
+  `question` field `message.send` already accepts with `todoId`
+  (`messaging/message-send.ts`); either route stages the question and holds
+  the todo. `hyperneo send` cannot carry `question` today
+  (`cli/src/session-cli.ts` only has `--remaining`), so step 6 adds
+  `--question`. `workReplyInput`'s CLI line stays as it is, since
+  `replyMessageBodyLength` parses it. The blocked lines match
   `parseNeoWorkerBlocker` (`neo/worker-blocker.ts`); space-separated PR URLs
   go to the coding pack's `fromWorkerReport` (`todo-prs.ts`).
 
@@ -101,14 +111,14 @@ These are never dropped to meet a budget.
 
 ## What each kind gets
 
-| Kind                  | Sections beyond the required ones                                                                                                 | Added-byte budget |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ----------------: |
-| Ordinary              | ownership, artifact and folder note; attribution only when the owning pack publishes                                              |             2,000 |
-| Coding change         | one checkout-and-verify section, short coding rules, the writable repo's merge gate (`check.params.repo`), PR events, attribution |             3,700 |
-| Desktop apps          | full delegation guide and computer-use worker guidance, or the template profile on local HyperNeo                                 |   today's, pinned |
-| Continue, relay, wake | marker, the delta or trigger, sender or receipt                                                                                   |         no growth |
-| Review, Verify        | exact PR and head, scope, acceptance, stage rules, verdict route, stale-head rule                                                 |             4,000 |
-| Plan check            | plan and step facts, coverage test, checks, receipt format                                                                        |             1,100 |
+| Kind                  | Sections beyond the required ones                                                                                                    | Added-byte budget |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------: |
+| Ordinary              | ownership, artifact and folder note; attribution only when the owning pack publishes                                                 |             2,000 |
+| Coding change         | one checkout-and-verify section, short coding rules, the writable repo's merge gate (`codingTodoRepository`), PR events, attribution |             3,700 |
+| Desktop apps          | full delegation guide and computer-use worker guidance, or the template profile on local HyperNeo                                    |   today's, pinned |
+| Continue, relay, wake | marker, the delta or trigger, sender or receipt                                                                                      |         no growth |
+| Review, Verify        | exact PR and head, scope, acceptance, stage rules, verdict route, stale-head rule                                                    |             4,000 |
+| Plan check            | plan and step facts, coverage test, checks, receipt format                                                                           |             1,100 |
 
 Budgets count every byte the worker receives except the task, memories and
 supplied facts (plan JSON, PR text, acceptance criteria), including adapter
@@ -187,8 +197,9 @@ the bytes.
    over `WORK_MESSAGE_MAX` (20,000 UTF-16 units of reply body, as
    `MessageSchema` checks it) fails the start with `message_too_large` and
    both counts, before any send. No section classes needed. Estimate:
-   2 files, 50 lines, 60 test lines. Measurement: a 20,001-unit task refuses,
-   a 19,000-unit CJK task arrives whole; samples unchanged.
+   2 files, 50 lines, 60 test lines. Measurement: sized against the
+   joined message, not the task: a CJK task that makes the reply body exactly
+   20,000 units arrives whole, one unit more refuses; samples unchanged.
 3. **refactor: one pipeline for the start message.** Wrap today's steps in
    `neo.todo.worker-message`: the effect step calls the existing hooks and
    recall in today's order; the pure step only joins their strings.
@@ -200,47 +211,57 @@ the bytes.
    60 lines, 60 test lines. Measurement: website −5,998, coding −5,998,
    desktop-app pins unchanged.
 5. **fix: merge context from the writable repo.** The coding pack's
-   `workGoal` and `workerBrief` read policy for `check.params.repo` only and
-   return core `withWorkGoal` for other todos. PR notifications keep their
-   own lookup. Estimate: 3 files, 40 lines, 60 test lines.
+   `workGoal` and `workerBrief` read policy for the repo
+   `codingTodoRepository` (`todo-prs.ts`) resolves from recorded facts: the
+   todo's or ask's project repo, an issue or PR in the check, a named
+   repository or the start place's remotes. Normal `pr_merged` checks start
+   with empty params, so the check alone is not enough. When nothing
+   resolves, one line tells the worker to ask Neo for the merge gate before
+   merging; task prose is never scanned. Non-coding todos get core
+   `withWorkGoal`. PR notifications keep their own lookup. Estimate: 3 files,
+   40 lines, 80 test lines, including a `pr_merged` todo with empty params.
    Measurement: website −432.
-6. **refactor: one reply section.** `reply.md` replaces the runner's inline
+6. **feat: `hyperneo send --question <json>`.** Mirrors `--remaining` and
+   maps to `message.send`'s existing `question` field, so a command-adapter
+   worker can stage a human question. Estimate: 2 files, 20 lines, 40 test
+   lines. Measurement: none; a CLI question holds the todo and wakes Neo.
+7. **refactor: one reply section.** `reply.md` replaces the runner's inline
    report prose and the milestone and polling text of `blocker.md`. Tests
    drive each blocked form, two waiting PR URLs through the coding wait
    parser, a question report, the `message.send` fallback after a failed
-   report on HyperNeo, Claude and Codex, the CLI line and a legacy evidence
+   report on HyperNeo, `--question` on Claude and Codex and a legacy evidence
    check. Estimate: 3 files, 40 lines, 100 test lines. Measurement: website
    −2,051, coding −1,200.
-7. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
+8. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
    collapse into ownership plus one artifact and folder note. Estimate:
    3 Markdown files, 20 lines, 20 test lines. Measurement: website −864,
    coding −862.
-8. **fix: attribution only when publishing.** The runner sets
+9. **fix: attribution only when publishing.** The runner sets
    `provenance` from the owning pack instead of for every start; shorten the
    provenance fragments. Estimate: 4 files, 30 lines, 30 test lines.
    Measurement: website −477, coding −(A − 200).
-9. **refactor: one coding section.** Merge the worktree brief with the
-   rules' checkout copy, shorten `worker-rules.md`, render only the writable
-   repo's gate from `goal-merge.md`, shorten PR events. Estimate: 6 files,
-   120 lines, 60 test lines. Measurement: coding −7,201.
-10. **refactor: shorten the Codex driver text.** Keep the shell-wait and
+10. **refactor: one coding section.** Merge the worktree brief with the
+    rules' checkout copy, shorten `worker-rules.md`, render only the writable
+    repo's gate from `goal-merge.md`, shorten PR events. Estimate: 6 files,
+    120 lines, 60 test lines. Measurement: coding −7,201.
+11. **refactor: shorten the Codex driver text.** Keep the shell-wait and
     wake lines, drop text `reply.md` now covers. Estimate: 1 Markdown file,
     10 lines, 10 test lines. Measurement: coding −339. The pin test then
     asserts the budgets, so growth fails CI.
 
 Other send paths, each justified by its caller:
 
-11. **feat: a review brief.** `neo.coding.assign` (`assign-operation.ts`)
+12. **feat: a review brief.** `neo.coding.assign` (`assign-operation.ts`)
     sends `REVIEWER_SYSTEM_CONTRACT` and inline overrides through
     `work.start`; a short `coding/review.md` replaces both. The full
     contract stays for its own agent. Estimate: 2 files, 80 lines,
     60 test lines. Measurement: 62,190 → ≤5,122.
-12. **feat: a Verify brief.** The same operation sends `QA_SYSTEM_CONTRACT`,
+13. **feat: a Verify brief.** The same operation sends `QA_SYSTEM_CONTRACT`,
     and `prepare-execution.ts` writes it with an inline override into the
     stage contract file; a short `coding/verify.md` replaces both. Estimate:
     3 files, 80 lines, 60 test lines. Measurement: ≤ facts + 4,000, and the
     stage file counted as a mandatory first read.
-13. **refactor: plan check text in Markdown.** `neo.plan.check` calls
+14. **refactor: plan check text in Markdown.** `neo.plan.check` calls
     `neoPlanCheckBrief` (`todo-follow-up.ts`), whose rubric, reporting and
     retry prose is inline. Byte-neutral; done for the Markdown rule.
     Estimate: 2 files, 40 lines, 20 test lines. Measurement: within ±50.
