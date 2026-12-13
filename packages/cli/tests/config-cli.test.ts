@@ -57,6 +57,7 @@ describe('hyperneo config', () => {
     });
     expect(code).toBe(0);
     expect(out.join('\n')).not.toContain('token=t');
+    expect(out[0]).toBe(`No values to write to ${join(dir, 'config.json')}.`);
     expect(out.join('\n')).toContain('providers.opencodeModelsUrl');
     expect(await readFile(join(dir, 'config.json'), 'utf8').catch(() => '')).not.toContain(
       'token=t'
@@ -74,7 +75,7 @@ describe('hyperneo config', () => {
       other: true,
     });
     const again = await run(['migrate'], env);
-    expect(again.out[0]).toMatch(/^Nothing to migrate/);
+    expect(again.out[0]).toBe(`No values to write to ${join(dir, 'config.json')}.`);
     expect((await run(['show'])).out).toContain('server.port = 9400  (file)');
   });
 
