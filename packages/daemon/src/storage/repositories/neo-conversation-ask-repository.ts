@@ -25,6 +25,7 @@ import type { JobQueueRepository } from './job-queue-repository.ts';
 import type { SDKMessageRepository } from './sdk-message-repository.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { PreparedVideo } from '../../lib/neo/staged-video.ts';
+import { sameLiveUtterance } from '../../lib/neo/live-voice-utterance.ts';
 
 const NEO_HUMAN_DELIVERY_PRIORITY = 1;
 
@@ -140,9 +141,22 @@ export function persistNeoIntakeTransaction(
   ledger: NeoConversationAskRepository,
   sdkMessageRepo: SDKMessageRepository,
   jobQueue: JobQueueRepository,
-  deferPostSaveSideEffects: (effect: () => void) => void
+  deferPostSaveSideEffects: (effect: () => void) => void,
+  liveVoice = false
 ): NeoConversationAskAppendResult {
   return db.transaction(() => {
+    const previous =
+      liveVoice && !ledger.find(ask.conversationId, ask.requestId)
+        ? ledger.newestFrom(ask.conversationId, ask.askOrigin.sessionId)
+        : null;
+    if (
+      previous &&
+      sameLiveUtterance(ask.content, {
+        content: previous.content,
+        ageMs: Date.now() - Date.parse(previous.createdAt),
+      })
+    )
+      return { accepted: true as const, created: false, ask: previous };
     const stored = ledger.append(ask);
     if (!stored.accepted) return stored;
     if (
@@ -341,14 +355,21 @@ export class NeoConversationAskRepository {
     hold: PromptHold,
     _sdkMessageRepo: SDKMessageRepository,
     _jobQueue: JobQueueRepository,
-    videos: PreparedVideo[] = []
+    videos: PreparedVideo[] = [],
+    liveVoice = false
   ): Promise<NeoConversationAskAppendResult> {
     const ask = prepareNeoIntakeAsk(conversationId, message);
     if ('reason' in ask) return ask.reason;
     if ('inTransaction' in this.db ? this.db.inTransaction : this.db.isTransaction)
       throw new Error('Public ask intake must own its commit boundary');
     try {
-      return await gatewayFor(this.db).run(sdkNeoIntake, { ask: ask.value, message, hold, videos });
+      return await gatewayFor(this.db).run(sdkNeoIntake, {
+        ask: ask.value,
+        message,
+        hold,
+        videos,
+        liveVoice,
+      });
     } catch (error) {
       if (error instanceof Error && error.message.endsWith('already exists with different content'))
         return { accepted: false, reason: 'ask_conflict' };
