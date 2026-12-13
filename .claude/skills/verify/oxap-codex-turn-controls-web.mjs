@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
@@ -44,37 +44,32 @@ try {
   await page.getByRole('button', { name: 'Stop generation' }).waitFor();
   await page.exposeFunction('sampling', () => existsSync(join(run, 'sampling')));
   await page.waitForFunction(() => window.sampling());
-  await composer.fill('Reply exactly TURN-CONTROLS-NEXT. Use no tools.');
-  const queue = page.getByRole('button', { name: 'Queue for next turn' });
-  await queue.waitFor();
-  const steerButtons = await page.getByRole('button', { name: 'Steer current turn' }).count();
+  await composer.fill('CHANGE-REPLY to STEERED after the tool.');
+  const steer = page.getByRole('button', { name: 'Steer current turn' });
   await screenshot('active-composer');
-  await queue.click();
+  const canSteer = await steer.isVisible();
+  if (canSteer) await steer.click();
+  else await composer.press('Enter');
   const remove = page.getByRole('button', { name: /Delete queued message:/ });
-  await remove.waitFor();
-  const promoteButtons = await page.getByRole('button', { name: /Move queued message to Steer/ }).count();
-  await screenshot('queued-message');
-  if (steerButtons === 0 && promoteButtons === 0) {
-    await remove.click();
-    await remove.waitFor({ state: 'hidden' });
+  if (canSteer) {
     await composer.fill('Reply exactly TURN-CONTROLS-NEXT. Use no tools.');
-    await queue.waitFor();
-    await composer.press('Enter');
+    await page.getByRole('button', { name: 'Queue for next turn' }).click();
     await remove.waitFor();
-    console.log('Enter placed the draft in the next-turn queue');
+    await page.getByRole('button', { name: /Move queued message to Steer/ }).waitFor();
   }
-  if (promoteButtons) await page.getByRole('button', { name: /Move queued message to Steer/ }).click();
-  writeFileSync(join(run, 'release-response'), '');
-  await page.getByText('TURN-CONTROLS-FIRST', { exact: true }).last().waitFor({ timeout: 30000 });
+  await screenshot('queued-message');
+  await page.getByText(/^(STEERED|ORIGINAL)$/).first().waitFor();
+  await screenshot('tool-answer');
+  assert.equal(await page.getByText('STEERED', { exact: true }).count(), 1);
   await page.getByText('TURN-CONTROLS-NEXT', { exact: true }).last().waitFor({ timeout: 30000 });
   await composer.fill('/compact');
   await send.click();
   const boundary = page.getByText('Manual', { exact: true });
   const compacted = await boundary.waitFor({ timeout: 8000 }).then(() => true, () => false);
   await screenshot('manual-compact');
-  console.log({ steerButtons, promoteButtons, compacted });
+  console.log({ compacted });
   assert(compacted);
-  assert.equal(steerButtons + promoteButtons, 0);
+
   await send.waitFor();
   await composer.fill('/compact keep my plan');
   await send.click();
