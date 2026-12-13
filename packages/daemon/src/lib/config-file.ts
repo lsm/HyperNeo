@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DAEMON_CONFIG_KEY_CATALOG,
-  parseDaemonConfigValue,
   type DaemonBehaviorConfig,
   type DaemonConfigKeyEntry,
+  parseDaemonConfigValue,
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { getDataDir } from './data-dir.ts';
 
 export type ConfigSource = 'default' | 'file' | 'env';
 
@@ -202,11 +203,44 @@ export function configFilePath(dataDir: string): string {
   return join(dataDir, CONFIG_FILE_NAME);
 }
 
-export function readConfigText(path: string): ConfigFileRead {
+function readConfigText(path: string): ConfigFileRead {
   try {
     return { text: readFileSync(path, 'utf8') };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
     return { problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}` };
   }
+}
+
+const configFileReads = new Map<string, ConfigFileRead>();
+
+export function readConfigFileOnce(path: string): ConfigFileRead {
+  let read = configFileReads.get(path);
+  if (read === undefined) {
+    read = readConfigText(path);
+    configFileReads.set(path, read);
+  }
+  return read;
+}
+
+const providerCatalog = DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'providers');
+
+export function getProviderConfig(env: NodeJS.ProcessEnv = process.env) {
+  const { config, sourceOf } = loadDaemonConfig(
+    configFilePath(getDataDir()),
+    env,
+    providerCatalog,
+    readConfigFileOnce,
+    () => {}
+  );
+  const providers = config.providers as NonNullable<DaemonBehaviorConfig['providers']>;
+  return {
+    ...providers,
+    ollamaBaseUrl: providers.ollamaBaseUrl as string,
+    ollamaCloudBaseUrl: providers.ollamaCloudBaseUrl as string,
+    opencodeModelsUrl: providers.opencodeModelsUrl as string,
+    githubCopilotClientId: providers.githubCopilotClientId as string,
+    copilotBufferExhaustionThreshold: providers.copilotBufferExhaustionThreshold as number,
+    kimiRegion: sourceOf['providers.kimiRegion'] === 'default' ? undefined : providers.kimiRegion,
+  };
 }

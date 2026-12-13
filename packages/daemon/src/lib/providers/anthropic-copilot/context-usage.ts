@@ -1,3 +1,4 @@
+import { getProviderConfig } from '../../config-file.ts';
 import { extractSystemText } from './prompt.js';
 import { estimateTokens } from './sse.js';
 import type { AnthropicRequest, AnthropicTool } from './types.js';
@@ -33,20 +34,12 @@ export interface BridgeCountTokensResponse {
 }
 
 const DEFAULT_CONTEXT_WINDOW = 128_000;
-const DEFAULT_BUFFER_EXHAUSTION_THRESHOLD = 0.95;
 const MAX_DEFAULT_OUTPUT_TOKENS = 32_000;
 const MAX_OPUS_1M_OUTPUT_TOKENS = 64_000;
 
 function positiveInt(value: unknown): number | undefined {
   if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
   return Math.max(0, Math.round(value));
-}
-
-function getBufferExhaustionThreshold(): number {
-  const raw = process.env.COPILOT_BUFFER_EXHAUSTION_THRESHOLD;
-  if (!raw) return DEFAULT_BUFFER_EXHAUSTION_THRESHOLD;
-  const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : DEFAULT_BUFFER_EXHAUSTION_THRESHOLD;
 }
 
 function outputTokenReserve(model: string, outputTokenLimit = 0): number {
@@ -62,7 +55,7 @@ export function computeCopilotBufferTokens(
 ): number {
   const outputReserve = outputTokenReserve(model, outputTokenLimit);
   const exhaustionReserve = Math.floor(
-    promptTokenLimit * Math.max(0, 1 - getBufferExhaustionThreshold())
+    promptTokenLimit * Math.max(0, 1 - getProviderConfig().copilotBufferExhaustionThreshold)
   );
   return outputReserve + exhaustionReserve;
 }
