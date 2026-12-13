@@ -87,7 +87,7 @@ export function envOverlay(
   const overlay: RawConfig = {};
   for (const entry of catalog) {
     const raw = env[entry.legacyEnvName];
-    if (!raw?.trim()) continue;
+    if (raw === undefined || (entry.family !== 'flags' && !raw.trim())) continue;
     const numeric = entry.family === 'spaceEvents' ? Number(raw) : undefined;
     (overlay[entry.family] ??= {})[entry.key] = Number.isInteger(numeric) ? numeric : raw;
   }
