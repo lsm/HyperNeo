@@ -136,7 +136,12 @@ export function admitNeoLiveVoice(
   root: IntakeTarget
 ): Gate<IntakeTarget> {
   return input.inputMode === 'live_voice' && !stored && echoesSpokenReply(input.content, spoken)
-    ? { reason: { ok: false, reason: "The microphone heard Neo's own spoken reply." } }
+    ? {
+        reason: {
+          ok: false,
+          reason: "live_voice_echo: The microphone heard Neo's own spoken reply.",
+        },
+      }
     : { value: root };
 }
 
