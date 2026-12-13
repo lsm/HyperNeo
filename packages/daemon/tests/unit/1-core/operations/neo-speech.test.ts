@@ -910,6 +910,32 @@ describe('spoken replies separate from publications', () => {
     expect(messages.filter((m) => m.message.data.type === 'say')).toHaveLength(3);
   });
 
+  test('failed socket sends do not consume the one successful replay', async () => {
+    await listen();
+    const send = spyOn(router, 'sendToClient')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(false);
+    try {
+      expect(await say('lost', 'Recover this reply')).toMatchObject({
+        ok: false,
+        reason: 'speech_client_disconnected',
+      });
+      disconnected('phone');
+      await listen(true, { ...human, clientId: 'other' });
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(messages).toHaveLength(0);
+      disconnected('other');
+      await listen(true, { ...human, clientId: 'replacement' });
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toMatchObject({
+        client: 'replacement',
+        message: { data: { type: 'say', text: 'Recover this reply' } },
+      });
+    } finally {
+      send.mockRestore();
+    }
+  });
+
   test('a played reply does not uncover an older pending reply on reconnect', async () => {
     await listen();
     await say('older');
