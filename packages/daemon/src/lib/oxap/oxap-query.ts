@@ -13,6 +13,9 @@ import { initialOxapTranslatorState, translateOxapEvent } from './oxap-sdk-trans
 export { createOxapQueryHub } from './oxap-query-hub.ts';
 export { createOxapRuntime } from './oxap-runtime.ts';
 
+type SteerOutcome = 'applied' | 'terminal' | 'unknown';
+type SteerAdmission = { submissionId: string } | { error: unknown };
+
 type OxapEvent = { type: string; [key: string]: unknown };
 
 export type OxapQueryHub = {
@@ -115,8 +118,8 @@ export class OxapQuery implements QueryLike {
   private readonly steers = new Map<
     string,
     {
-      admission: Promise<string>;
-      applied: ReturnType<typeof Promise.withResolvers<boolean>>;
+      admission: Promise<SteerAdmission>;
+      applied: ReturnType<typeof Promise.withResolvers<SteerOutcome>>;
     }
   >();
   private activeRun: string | undefined;
@@ -157,13 +160,18 @@ export class OxapQuery implements QueryLike {
     )
       return;
     const id = message.uuid;
-    const applied = Promise.withResolvers<boolean>();
+    const applied = Promise.withResolvers<SteerOutcome>();
     const admission = (async () => {
       await this.onSubmitted?.(message);
       await ready.promise;
       if (this.activeRun !== run || this.interrupted || this.closed || !this.isLive())
         throw new OxapHubRequestError('invalid_steer_target', 'The turn has ended');
-      return submit(this.sessionId, run, message, this.owner, id);
+      try {
+        return { submissionId: await submit(this.sessionId, run, message, this.owner, id) };
+      } catch (error) {
+        if (isDefiniteOxapRefusal(error)) throw error;
+        return { error };
+      }
     })();
     this.steers.set(id, { admission, applied });
     return this.confirmSteer(message, run, id, admission, applied.promise);
@@ -177,19 +185,27 @@ export class OxapQuery implements QueryLike {
     message: SDKUserMessage,
     run: string,
     id: string,
-    admission: Promise<string>,
-    applied: Promise<boolean>
+    admission: Promise<SteerAdmission>,
+    applied: Promise<SteerOutcome>
   ) {
     try {
-      await admission;
-      if (!(await applied)) throw new Error('The turn ended before applying this message');
-    } catch (error) {
-      await this.onRefused?.(message);
-      throw error;
+      const result = await admission.catch(async (error: unknown) => {
+        if (isDefiniteOxapRefusal(error)) await this.onRefused?.(message);
+        throw error;
+      });
+      const outcome = await applied;
+      if (outcome === 'unknown') {
+        if ('error' in result) throw result.error;
+        throw new Error('OAP stream ended before confirming steer delivery');
+      }
+      if (outcome === 'terminal') {
+        await this.onRefused?.(message);
+        throw new Error('The turn ended before applying this message');
+      }
+      await this.onAccepted?.(message, run);
     } finally {
       this.steers.delete(id);
     }
-    await this.onAccepted?.(message, run);
   }
 
   async *[Symbol.asyncIterator](): AsyncGenerator<SDKMessage> {
@@ -213,14 +229,14 @@ export class OxapQuery implements QueryLike {
         settle = resolve;
       });
       this.runSettled = settled;
-      const finishSteers = () => {
+      const finishSteers = (outcome: 'terminal' | 'unknown') => {
         if (!this.steerReady) return;
         this.steerReady?.resolve();
         this.steerReady = undefined;
-        for (const pending of this.steers.values()) pending.applied.resolve(false);
+        for (const pending of this.steers.values()) pending.applied.resolve(outcome);
       };
       const finish = () => {
-        finishSteers();
+        finishSteers('unknown');
         settle();
         if (this.runSettled === settled) this.runSettled = undefined;
       };
@@ -286,12 +302,11 @@ export class OxapQuery implements QueryLike {
           if (event.type === 'run.steer.applied') {
             const payload = event.payload as { request_id?: string; submission_id?: string };
             const pending = payload?.request_id && this.steers.get(payload.request_id);
-            if (
-              pending &&
-              payload.submission_id &&
-              payload.submission_id === (await pending.admission.catch(() => undefined))
-            )
-              pending.applied.resolve(true);
+            if (pending && typeof payload.submission_id === 'string' && payload.submission_id) {
+              const result = await pending.admission.catch(() => undefined);
+              if (result && ('error' in result || result.submissionId === payload.submission_id))
+                pending.applied.resolve('applied');
+            }
             continue;
           }
           if (this.interrupted && !isTerminal(event) && !this.translator.settlesTool?.(event))
@@ -318,7 +333,7 @@ export class OxapQuery implements QueryLike {
           }
           if (isTerminal(event)) {
             terminal = true;
-            finishSteers();
+            finishSteers('terminal');
             this.activeRun = undefined;
             this.hub.release?.(this.owner);
           }
