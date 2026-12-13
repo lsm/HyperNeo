@@ -1,4 +1,4 @@
-import type { NeoQuestion, NeoStatusCode, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
 import { neoStatusLine } from './status-codes.ts';
 
 export const NEO_PLAN_SIGN = 'Sign';
@@ -23,31 +23,23 @@ const code = (manual: boolean, design: boolean): Code =>
       ? 'question.planSignoffDesign'
       : 'question.planSignoff';
 
-export const neoPlanSignoffLine = (
-  manual: boolean,
-  design: boolean,
-  steps: readonly Pick<NeoTodo, 'title'>[]
-) =>
-  neoStatusLine(PLAN_SIGNOFF_EN, [
-    {
-      code: code(manual, design),
-      params: { steps: steps.map(({ title }) => '\n- ' + title).join('') },
-    },
-  ]);
+export const neoPlanSignoffLine = (manual: boolean, design: boolean) =>
+  neoStatusLine(PLAN_SIGNOFF_EN, [{ code: code(manual, design), params: { steps: '' } }]);
 
-export function neoPlanSignoffCodes(
-  { subject, ...question }: Pick<NeoQuestion, 'subject' | 'todos' | 'options'>,
-  family: readonly Pick<NeoTodo, 'id' | 'title'>[]
-): { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] } {
-  const steps = question.todos.flatMap((id) => family.filter((todo) => todo.id === id));
+export function neoPlanSignoffCodes({
+  subject,
+  options,
+}: Pick<NeoQuestion, 'subject' | 'options'>): {
+  textCodes?: NeoStatusCode[];
+  optionCodes?: NeoStatusCode[];
+} {
   return {
     ...(subject && 'revision' in subject && subject.manual !== undefined
       ? {
-          textCodes: neoPlanSignoffLine(subject.manual, subject.scope === 'design', steps)
-            .statusCodes,
+          textCodes: neoPlanSignoffLine(subject.manual, subject.scope === 'design').statusCodes,
         }
       : {}),
-    ...(question.options?.join('\n') === NEO_PLAN_SIGN
+    ...(options?.join('\n') === NEO_PLAN_SIGN
       ? { optionCodes: [{ code: 'question.planSign', params: {} }] }
       : {}),
   };

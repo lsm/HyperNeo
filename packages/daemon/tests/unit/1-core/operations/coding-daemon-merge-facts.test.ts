@@ -38,7 +38,10 @@ const spawn: SpawnFn = (args) => {
             headRefOid: head,
             baseRefOid: pageBase,
             files: {
-              nodes: paths.map((path) => ({ path })),
+              nodes: paths.map((path) => ({
+                path,
+                changeType: path === 'old.md' ? 'DELETED' : 'MODIFIED',
+              })),
               pageInfo: { hasNextPage: i < pages.length - 1, endCursor: String(i) },
             },
           },
@@ -257,6 +260,15 @@ describe('readCodingDaemonMergeFacts', () => {
       fileScopePaginated: false,
     });
   });
+  test('retains deleted files for merge policy but identifies them for preview', async () => {
+    files = [{ path: 'old.md' }, { path: 'design.md' }];
+    changedFiles = files.length;
+    expect(await readCodingDaemonMergeFacts(db, url, spawn)).toMatchObject({
+      ok: true,
+      files: ['old.md', 'design.md'],
+      deletedPaths: ['old.md'],
+    });
+  });
   test('reads every changed path when pr view truncates at 100 files', async () => {
     completeFiles = Array.from({ length: 171 }, (_, i) => `src/file-${i}.ts`);
     files = completeFiles.slice(0, 100).map((path) => ({ path }));
@@ -268,7 +280,7 @@ describe('readCodingDaemonMergeFacts', () => {
     });
     const fileCall = calls.find((args) => args.some((arg) => arg.includes('CodingMergeFiles')))!;
     const query = fileCall.find((arg) => arg.startsWith('query='))!;
-    expect(query).toMatch(/nodes\s*{\s*path\s*}/);
+    expect(query).toMatch(/nodes\s*{\s*path\s+changeType\s*}/);
     expect(query).not.toContain('patch');
     expect(fileCall).toEqual(
       expect.arrayContaining([

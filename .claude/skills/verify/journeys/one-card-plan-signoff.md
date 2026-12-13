@@ -11,12 +11,20 @@ The daemon binds an ephemeral loopback port. The journey uses synthetic GitHub
 responses, a controlled worker-start boundary, the real CLI breakdown report,
 and the human answer RPC. It verifies one design-only card with no steps.
 Changing scope retires it. A ready implementation plan drafts its steps and
-starts a checker before merge. A passing report opens one card containing the
-checked work. A chat answer is refused. Before signing, the daemon issues no
+starts a checker before merge. A passing report opens one card with at most 400 characters,
+even when one step title alone would overflow the prompt. Both steps appear
+only in details. Read the registered Markdown through `artifact.file.read`
+and compare every byte with the original. Check that the preview follows the
+new head after the design changes. A chat answer is refused. Before signing, the daemon issues no
 merge command and dispatches no implementation. After signing, mutations to
 the plan are refused, the daemon merges the signed head, and the first step
 starts while the dependent step waits. The plan completes even if a different
 check replaces the one recorded on the card during merge.
+
+Repeat with `incomplete-plan-files` or `missing-plan-blob` after `plan-signoff`
+and a fresh evidence directory. The design-only card still offers Sign and
+links to the checked head without a preview. The new head opens with its
+complete Markdown attachment.
 
 The worker-start boundary still runs the real provider, model and effort gate,
 so a start that names no line is refused. The breakdown worker and the first

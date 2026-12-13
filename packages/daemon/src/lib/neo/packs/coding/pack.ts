@@ -27,7 +27,7 @@ import { createCodingLinkExists } from './link-exists.ts';
 import { withCodingMergeContext } from './merge-context.ts';
 import { codingWatchedRepos, initializeCodingWatches } from './watched-repos.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
-import { createCodingPrFileOperation } from './pr-file-operation.ts';
+import { capturePlanMarkdown, createCodingPrFileOperation } from './pr-file-operation.ts';
 import { runCodingReview } from './review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
@@ -202,7 +202,7 @@ export function createCodingPack(deps: {
       facts: ReturnType<typeof readCodingDaemonMergeFacts>;
     }
   >();
-  const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
+  const planReady = async (todo: NeoTodo, purpose?: 'signoff'): Promise<NeoPlanReadiness> => {
     const plan = todo.check?.kind === 'pr_merged' ? await deps.todoPrs.readPlanFacts(todo) : null;
     if (!plan) return { reason: 'design_pr_missing' };
     const { url, merged, row, health, policy } = plan;
@@ -247,7 +247,25 @@ export function createCodingPack(deps: {
         facts.requiredCi.count,
         facts.requiredCi.hasOptionalChecks === true
       );
-    return { ready: true, revision: result.value.head, ...(manual ? { manual: true } : {}) };
+    const revision = result.value.head;
+    const ready: NeoPlanReadiness = { ready: true, revision, ...(manual ? { manual: true } : {}) };
+    if (purpose !== 'signoff' || !facts.files) return ready;
+    const paths = facts.files.filter(
+      (path) => /\.(md|markdown)$/i.test(path) && !facts.deletedPaths.includes(path)
+    );
+    if (!paths.length) return ready;
+    return {
+      ...ready,
+      preview: () =>
+        capturePlanMarkdown(
+          deps.database(),
+          todo.askId,
+          url,
+          revision,
+          paths,
+          async () => deps.todoPrs.planRevision(todo) === revision
+        ),
+    };
   };
   return {
     ...CODING_PACK_BRIEF,

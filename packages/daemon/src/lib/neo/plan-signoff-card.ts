@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { breakdownPolicy } from './plan-breakdown.ts';
 import { neoCardPolicy } from './card-policy.ts';
 import { openDaemonCard } from './daemon-card-write.ts';
-import { NEO_PLAN_SIGNOFF, planNeoSignoffCard } from './todo-follow-up.ts';
+import { NEO_PLAN_SIGNOFF, planNeoSignoffCard, signoffSubject } from './todo-follow-up.ts';
 import type { NeoTodoRunnerDeps } from './todo-runner.ts';
 import type { NeoPlanReadiness } from './pack-contract.ts';
 
@@ -16,14 +16,21 @@ export function createNeoPlanSignoffCard(
       async (todoId: string) => {
         const todo = store.getCheckable(todoId);
         const policy = todo && breakdownPolicy(todo, packs());
-        return todo && policy?.consentNeeded(todo) ? policy.ready(todo) : null;
+        return todo && policy?.consentNeeded(todo) ? policy.ready(todo, 'signoff') : null;
       },
       'todoId',
       'ready'
     )
     .pipe(
-      (todoId: string, ready: NeoPlanReadiness | null) => {
+      async (todoId: string, ready: NeoPlanReadiness | null) => {
         if (!ready || !('ready' in ready) || ready.merged) return;
+        const plan = store.getCheckable(todoId);
+        if (!plan || plan.approvedAt === null || plan.blockedBy === 'failure') return;
+        const subject = signoffSubject(store.planFacts(plan, store.listQuestions(plan.askId)));
+        const preview =
+          subject?.revision === ready.revision
+            ? await ready.preview?.().catch(() => undefined)
+            : undefined;
         const now = Date.now();
         const inserted = store.inTransaction(() => {
           const todo = store.getCheckable(todoId);
@@ -39,7 +46,7 @@ export function createNeoPlanSignoffCard(
             revision: ready.revision,
           });
           if (policy?.kind !== 'planSignoff') return false;
-          const draft = planNeoSignoffCard(facts, policy, ready.manual === true);
+          const draft = planNeoSignoffCard(facts, { ...policy, ...preview }, ready.manual === true);
           if (!draft) return false;
           openDaemonCard(store, crypto.randomUUID(), todo.askId, draft, now);
           return true;
