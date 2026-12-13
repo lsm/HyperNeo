@@ -2,21 +2,20 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import {
   MessageHub,
   MessageHubRouter,
-  subscribeToStructuredLogs,
   type StructuredLogEvent,
+  subscribeToStructuredLogs,
 } from '@hyperneo/shared';
-import { NeoSpeech } from '../../../../src/lib/neo/speech.ts';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
+import { NeoSpeech } from '../../../../src/lib/neo/speech.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
 import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
+import { restartReservation } from '../../../../src/lib/system/restart-reservation.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { runDbOpOn } from '../../helpers/run-db-op.ts';
-
-import { restartReservation } from '../../../../src/lib/system/restart-reservation.ts';
 
 const sessionId = 'neo:10000000-0000-4000-8000-000000000001';
 const human: OperationCaller = {
@@ -887,6 +886,28 @@ describe('spoken replies separate from publications', () => {
       state: 'played',
     });
   });
+  test('a new socket recovers only the latest interrupted reply once for its device', async () => {
+    await listen();
+    await say('older');
+    const latest = await say('latest');
+    disconnected('phone');
+    await listen(true, {
+      ...human,
+      clientId: 'other',
+      device: { deviceId: 'tablet', kind: 'human' },
+    });
+    expect(messages).toHaveLength(2);
+    await listen(true, { ...human, clientId: 'other' });
+    expect(
+      messages
+        .filter((m) => m.client === 'other' && m.message.data.type === 'say')
+        .map((m) => m.message.data.id)
+    ).toEqual([latest.id]);
+    disconnected('other');
+    await listen();
+    expect(messages.filter((m) => m.message.data.type === 'say')).toHaveLength(3);
+  });
+
   test('disable cancels pending speech and reconnect does not replay it', async () => {
     await listen();
     const saved = await say();
