@@ -126,12 +126,25 @@ if (mode === 'codex-turn-controls') {
       const { input } = await request.json();
       const prompt = JSON.stringify(input.at(-1));
       if (prompt.includes('/compact')) writeFileSync(join(run, 'literal-command'), '');
-      const first = prompt.includes('TURN-CONTROLS-FIRST');
-      if (first) {
-        writeFileSync(join(run, 'sampling'), '');
-        await waitFor(() => existsSync(join(run, 'release-response')), 'browser released first response');
+      if (prompt.includes('TURN-CONTROLS-FIRST')) {
+        const name = 'exec_command';
+        const args = { cmd: 'sleep 6 && echo TOOL-DONE', yield_time_ms: 10000 };
+        const item = { type: 'function_call', name, arguments: JSON.stringify(args), call_id: 'call_1', id: 'fc_1', status: 'completed' };
+        const events = [
+          { type: 'response.created', response: { id: 'resp_tool' } },
+          { type: 'response.output_item.added', output_index: 0, item: { ...item, arguments: '', status: 'in_progress' } },
+          { type: 'response.output_item.done', output_index: 0, item },
+          { type: 'response.completed', response: { id: 'resp_tool', status: 'completed', output: [item] } },
+        ];
+        return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
       }
-      const text = first ? 'TURN-CONTROLS-FIRST' : 'TURN-CONTROLS-NEXT';
+      const output = input.findIndex(item => item.type === 'function_call_output' && item.call_id === 'call_1' && item.output.includes('TOOL-DONE'));
+      const guidance = input.findIndex(item => item.role === 'user' && JSON.stringify(item).includes('CHANGE-REPLY'));
+      const queueCheck = prompt.includes('QUEUE-CHECK');
+      if (queueCheck) await waitFor(() => existsSync(join(run, 'release-response')), 'browser queued follow-up');
+      const text = queueCheck ? 'QUEUE-CHECK' : prompt.includes('TURN-CONTROLS-NEXT') ? 'TURN-CONTROLS-NEXT'
+        : output >= 0 && guidance === output + 1 ? 'STEERED' : 'ORIGINAL';
+      console.log('Loopback response', { output, guidance, text });
       const id = crypto.randomUUID();
       const item = { id, type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
       const response = { id: crypto.randomUUID(), status: 'completed', output: [item], usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12 } };
@@ -433,8 +446,8 @@ try {
     const methods = calls().map(({ request }) => request.method);
     const nativeTurns = methods.filter((method) => method === 'turn/start').length;
     assert(!existsSync(join(run, 'literal-command')), 'Sent /compact to the model');
-    assert.equal(nativeTurns, 2);
-    assert(!methods.includes('turn/steer'));
+    assert.equal(nativeTurns, 3);
+    assert.equal(methods.filter(method => method === 'turn/steer').length, 1);
     assert.equal(methods.filter(method => method === 'thread/compact/start').length, 1);
     Object.assign(evidence, { nativeTurns, pass: true });
   } else if (mode === 'image-wording') {

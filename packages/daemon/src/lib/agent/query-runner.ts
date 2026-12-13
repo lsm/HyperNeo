@@ -872,6 +872,7 @@ export class QueryRunner {
           sessionId: session.id,
           prompt,
           hub: oxapHub,
+          allowSteer: engine === 'oxap-codex',
           isLive: live,
           maySettleInterrupted,
           onSubmitted: async (message) => {

@@ -1,12 +1,115 @@
 import { describe, expect, mock, test } from 'bun:test';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
 import { ContextFetcher } from '../../../../src/lib/agent/context-fetcher';
+import { OxapHubRequestError } from '../../../../src/lib/oxap/oxap-hub-client';
 import { createOxapQuery, OxapQuery } from '../../../../src/lib/oxap/oxap-query';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('OxapQuery', () => {
+  test.each([
+    'matched',
+    'terminal',
+    'timeout-applied',
+    'drop',
+    'timeout-drop',
+    'invalid_steer_target',
+  ])('settles steering from delivery evidence: %s', async (scenario) => {
+    const matched = scenario === 'matched' || scenario === 'timeout-applied';
+    const dropped = scenario.endsWith('drop');
+    const timeout = scenario.startsWith('timeout');
+    const saving = Promise.withResolvers<void>();
+    const saved = Promise.withResolvers<void>();
+    const prompt = {
+      type: 'user',
+      session_id: 's1',
+      parent_tool_use_id: null,
+      message: { role: 'user', content: 'request' },
+    } as SDKUserMessage;
+    const guidance = {
+      ...prompt,
+      uuid: crypto.randomUUID(),
+      message: { role: 'user', content: 'change reply' },
+    } as SDKUserMessage;
+    const accepted: SDKUserMessage[] = [];
+    const refused: SDKUserMessage[] = [];
+    const started = Promise.withResolvers<void>();
+    const submit = Promise.withResolvers<string>();
+    const query = createOxapQuery({
+      sessionId: 's1',
+      allowSteer: true,
+      prompt: (async function* () {
+        yield prompt;
+      })(),
+      onAccepted: async (message) => {
+        if (message === guidance) {
+          saving.resolve();
+          await saved.promise;
+        }
+        accepted.push(message);
+      },
+      onRefused: async (message) => {
+        refused.push(message);
+      },
+      hub: {
+        submit: async () => ({ runId: 'r1' }),
+        cancel: async () => {},
+        steer: async (_session, run, _message, _owner, id) => {
+          expect(run).toBe('r1');
+          submit.resolve(id);
+          if (timeout) throw new OxapHubRequestError('timeout', 'No submit response');
+          if (scenario === 'invalid_steer_target')
+            throw new OxapHubRequestError(scenario, 'Turn ended');
+          return 'submission';
+        },
+        events: async function* () {
+          started.resolve();
+          yield { type: 'run.started', id: 'start', payload: {} };
+          const request = await submit.promise;
+          yield {
+            type: 'run.steer.applied',
+            id: 'other',
+            payload: { request_id: 'other', submission_id: 'submission' },
+          };
+          if (dropped) return;
+          if (!timeout)
+            yield {
+              type: 'run.steer.applied',
+              id: 'wrong',
+              payload: { request_id: request, submission_id: 'other' },
+            };
+          expect(accepted).toEqual([prompt]);
+          if (matched)
+            yield {
+              type: 'run.steer.applied',
+              id: 'right',
+              payload: { request_id: request, submission_id: 'submission' },
+            };
+          yield { type: 'run.completed', id: 'end', payload: {} };
+        },
+      },
+    });
+    const result = Array.fromAsync(query).catch((error: Error) => error.message);
+    await started.promise;
+    const applied = query.steer(guidance);
+    expect(applied).toBeDefined();
+    if (matched) {
+      await saving.promise;
+      expect(query.hasPendingSteer(guidance.uuid!)).toBe(true);
+      saved.resolve();
+      await applied;
+    } else {
+      await expect(applied).rejects.toThrow();
+    }
+    expect(query.hasPendingSteer(guidance.uuid!)).toBe(false);
+    if (dropped) expect(await result).toContain('before run terminal');
+    else expect(await result).toBeInstanceOf(Array);
+    expect(accepted).toEqual(matched ? [prompt, guidance] : [prompt]);
+    expect(refused).toEqual(matched || dropped ? [] : [guidance]);
+    expect(query.steer(guidance)).toBeUndefined();
+  });
+
   test('preserves accumulated text when a live query is closed', async () => {
     const prompt = {
       type: 'user',

@@ -222,6 +222,9 @@ export class MessagePersistence {
       const handoff = await handoffPromptToMailbox({
         to: renderAddress({ kind: 'session', sessionId }),
         message: {
+          ...(session.config.harness === 'oxap-codex' && isAgentBusy && shouldDispatchToQuery
+            ? { priority: 'now' as const }
+            : {}),
           type: 'user',
           parent_tool_use_id: null,
           message: {

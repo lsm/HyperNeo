@@ -937,7 +937,7 @@ export default function MessageInput({
   }, []);
 
   const agentWorking = isProcessing ?? isAgentWorking.value;
-  const queueOnly = agentWorking && isOxapCodex;
+  const queueOnly = agentWorking && isOxapCodex && !!oxapCompactCommand(content, false);
   const [queuedForNextTurn, setQueuedForNextTurn] = useState<QueuePreviewMessage[]>([]);
   const [queuedNextTurnTotal, setQueuedNextTurnTotal] = useState<number | undefined>();
 
@@ -1298,10 +1298,17 @@ export default function MessageInput({
               onCancelPendingModel={() => {
                 void handleCancelPendingModel();
               }}
-              nextTurnMessages={queuedForNextTurn}
+              nextTurnMessages={
+                isOxapCodex
+                  ? queuedForNextTurn.map((queued) => ({
+                      ...queued,
+                      queueOnly: !agentWorking || !!oxapCompactCommand(queued.text, false),
+                    }))
+                  : queuedForNextTurn
+              }
               nextTurnTotal={queuedNextTurnTotal}
               className="mb-2 sm:ml-[58px]"
-              onPromoteMessage={isOxapCodex ? undefined : handlePromoteQueuedMessage}
+              onPromoteMessage={handlePromoteQueuedMessage}
               onRemoveMessage={(queued) => {
                 void handleRemoveQueuedMessage(queued);
               }}

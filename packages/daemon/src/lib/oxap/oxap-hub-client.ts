@@ -48,6 +48,7 @@ export function isDefiniteOxapRefusal(error: unknown): error is OxapHubRequestEr
       'capability_degraded',
       'invalid_request',
       'invalid_submission',
+      'invalid_steer_target',
       'model_not_found',
       'request_too_large',
       'run_active',
