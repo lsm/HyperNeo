@@ -87,7 +87,9 @@ export function envOverlay(
   const overlay: RawConfig = {};
   for (const entry of catalog) {
     const raw = env[entry.legacyEnvName];
-    if (raw?.trim()) (overlay[entry.family] ??= {})[entry.key] = raw;
+    if (raw === undefined || (entry.family !== 'flags' && !raw.trim())) continue;
+    const numeric = entry.family === 'spaceEvents' ? Number(raw) : undefined;
+    (overlay[entry.family] ??= {})[entry.key] = Number.isInteger(numeric) ? numeric : raw;
   }
   return overlay;
 }
@@ -212,15 +214,33 @@ function readConfigText(path: string): ConfigFileRead {
   }
 }
 
-const configFileReads = new Map<string, ConfigFileRead>();
+type CachedFile = ConfigFileRead & { config?: RawConfig };
+const configFileReads = new Map<string, CachedFile>();
 
-export function readConfigFileOnce(path: string): ConfigFileRead {
+export function readConfigFileOnce(path: string): CachedFile {
   let read = configFileReads.get(path);
   if (read === undefined) {
     read = readConfigText(path);
     configFileReads.set(path, read);
   }
   return read;
+}
+
+const familyCatalog = {
+  flags: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'flags'),
+  spaceEvents: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'spaceEvents'),
+  sdkAcp: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'sdkAcp'),
+};
+
+export function readConfigFamily<F extends keyof typeof familyCatalog>(
+  family: F,
+  env: Record<string, string | undefined> = process.env
+) {
+  const read = readConfigFileOnce(configFilePath(getDataDir()));
+  const file = (read.config ??= parseConfigText(read.text).config);
+  const catalog = familyCatalog[family];
+  const { config } = resolveConfig({ file, env: envOverlay(env, catalog) }, catalog);
+  return config[family] as Required<NonNullable<DaemonBehaviorConfig[F]>>;
 }
 
 const providerCatalog = DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'providers');
@@ -243,17 +263,4 @@ export function getProviderConfig(env: NodeJS.ProcessEnv = process.env) {
     copilotBufferExhaustionThreshold: providers.copilotBufferExhaustionThreshold as number,
     kimiRegion: sourceOf['providers.kimiRegion'] === 'default' ? undefined : providers.kimiRegion,
   };
-}
-
-const sdkAcpCatalog = DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'sdkAcp');
-
-export function getSdkAcpConfig(env: NodeJS.ProcessEnv = process.env) {
-  const { config } = loadDaemonConfig(
-    configFilePath(getDataDir()),
-    env,
-    sdkAcpCatalog,
-    readConfigFileOnce,
-    () => {}
-  );
-  return config.sdkAcp as Required<NonNullable<DaemonBehaviorConfig['sdkAcp']>>;
 }

@@ -1,13 +1,13 @@
-import { getSdkAcpConfig } from '../config-file.ts';
+import { readConfigFamily } from '../config-file.ts';
 
 export const STREAM_STALL_ERROR = 'Model stream stalled';
 
 export function getStreamSilenceTimeoutMs(): number {
-  return getSdkAcpConfig().sdkStreamSilenceTimeoutMs;
+  return readConfigFamily('sdkAcp').sdkStreamSilenceTimeoutMs;
 }
 
 export function getOpenToolStallTimeoutMs(): number {
-  return getSdkAcpConfig().sdkOpenToolStallTimeoutMs;
+  return readConfigFamily('sdkAcp').sdkOpenToolStallTimeoutMs;
 }
 
 export interface StreamSilenceState {

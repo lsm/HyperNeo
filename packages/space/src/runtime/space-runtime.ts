@@ -1,3 +1,4 @@
+import { readConfigFamily } from '../../../daemon/src/lib/config-file.ts';
 import { sdkMessageBodyAt } from '../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
 import { isRecord } from '../../../daemon/src/lib/record.ts';
 import {
@@ -1864,10 +1865,7 @@ export class SpaceRuntime {
   private scheduleInterruptProbeForSession(sessionId: string, taskId?: string): void {
     if (this.isStopped || !sessionId) return;
     if (this.digestPullTriggers.has(sessionId)) return;
-    const idleMs = parsePositiveIntegerEnv(
-      'HYPERNEO_EXTERNAL_EVENT_DIGEST_IDLE_DEBOUNCE_MS',
-      30_000
-    );
+    const idleMs = readConfigFamily('spaceEvents').externalEventDigestIdleDebounceMs;
     this.digestPullTriggers.set(sessionId, {
       count: 0,
       taskId,
@@ -1901,7 +1899,8 @@ export class SpaceRuntime {
       clearTimeout(state.idleTimer);
       state.idleTimer = null;
     }
-    const cap = parsePositiveIntegerEnv('HYPERNEO_EXTERNAL_EVENT_DIGEST_COUNT_CAP', 50);
+    const events = readConfigFamily('spaceEvents');
+    const cap = events.externalEventDigestCountCap;
     if (state.count >= cap && !state.countTimer) {
       state.countTimer = setTimeout(
         () => this.triggerDigestPullForSession(sessionId, 'count_cap'),
@@ -1909,17 +1908,14 @@ export class SpaceRuntime {
       );
     }
     if (!state.safetyTimer) {
-      const safetyMs = parsePositiveIntegerEnv('HYPERNEO_EXTERNAL_EVENT_DIGEST_SAFETY_MS', 300_000);
+      const safetyMs = events.externalEventDigestSafetyMs;
       state.safetyTimer = setTimeout(
         () => this.triggerDigestPullForSession(sessionId, 'safety'),
         safetyMs
       );
     }
     if (state.count < cap) {
-      const idleMs = parsePositiveIntegerEnv(
-        'HYPERNEO_EXTERNAL_EVENT_DIGEST_IDLE_DEBOUNCE_MS',
-        30_000
-      );
+      const idleMs = events.externalEventDigestIdleDebounceMs;
       state.idleTimer = setTimeout(() => this.maybeFlushDigestOnIdle(sessionId), idleMs);
     }
   }
@@ -1940,10 +1936,7 @@ export class SpaceRuntime {
       return;
     }
     if (this.hasUnconsumedDigestForSession(sessionId)) {
-      const idleMs = parsePositiveIntegerEnv(
-        'HYPERNEO_EXTERNAL_EVENT_DIGEST_IDLE_DEBOUNCE_MS',
-        30_000
-      );
+      const idleMs = readConfigFamily('spaceEvents').externalEventDigestIdleDebounceMs;
       state.idleTimer = setTimeout(() => this.maybeFlushDigestOnIdle(sessionId), idleMs);
       return;
     }
@@ -3988,10 +3981,7 @@ export class SpaceRuntime {
     const stalePullTriggers = Array.from(this.digestPullTriggers.entries());
     const staleRateLimits = Array.from(this.externalEventRateLimits.entries());
     const pendingRenders = Array.from(this.renderPendingDigestQueues.values());
-    const renderDrainMs = parsePositiveIntegerEnv(
-      'HYPERNEO_EXTERNAL_EVENT_RENDER_DRAIN_MS',
-      30_000
-    );
+    const renderDrainMs = readConfigFamily('spaceEvents').externalEventRenderDrainMs;
     await new Promise<void>((resolve) => {
       const deadline = setTimeout(() => {
         log.warn(

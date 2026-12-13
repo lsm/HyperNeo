@@ -1,14 +1,14 @@
-import { getSdkAcpConfig } from '../config-file.ts';
+import { readConfigFamily } from '../config-file.ts';
 import { Logger } from '../logger.ts';
 
 const logger = new Logger('sdk-startup-gate');
 
 export function getSdkStartupMaxConcurrent(env: NodeJS.ProcessEnv = process.env): number {
-  return getSdkAcpConfig(env).sdkStartupMaxConcurrent;
+  return readConfigFamily('sdkAcp', env).sdkStartupMaxConcurrent;
 }
 
 export function getSdkStartupMaxHoldMs(env: NodeJS.ProcessEnv = process.env): number {
-  return getSdkAcpConfig(env).sdkStartupMaxHoldMs;
+  return readConfigFamily('sdkAcp', env).sdkStartupMaxHoldMs;
 }
 
 function createGateAbortError(): Error {
