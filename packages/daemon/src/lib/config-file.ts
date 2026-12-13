@@ -157,6 +157,20 @@ function startupNotices(
   return { warnings: [...parsed.problems, ...resolved.warnings], overrides };
 }
 
+export interface ConfigFileRead {
+  text?: string;
+  problem?: string;
+}
+
+function parseConfigFile(
+  read: ConfigFileRead,
+  catalog: readonly DaemonConfigKeyEntry[]
+): ParsedConfigText {
+  return read.problem === undefined
+    ? parseConfigText(read.text, catalog)
+    : { config: {}, problems: [read.problem] };
+}
+
 export interface ConfigNotices {
   warnings: string[];
   overrides: string[];
@@ -164,8 +178,8 @@ export interface ConfigNotices {
 
 export const loadDaemonConfig = (superpipe()('load-daemon-config') as PipelineAPI)
   .input(['configPath', 'env', 'catalog', 'readText', 'publish'])
-  .pipe('readText', 'configPath', 'text')
-  .pipe(parseConfigText, ['text', 'catalog'], 'parsed')
+  .pipe('readText', 'configPath', 'read')
+  .pipe(parseConfigFile, ['read', 'catalog'], 'parsed')
   .pipe(envOverlay, ['env', 'catalog'], 'envConfig')
   .pipe(resolveLayers, ['parsed', 'envConfig', 'catalog'], 'resolved')
   .pipe(startupNotices, ['parsed', 'resolved', 'catalog'], 'notices')
@@ -174,7 +188,7 @@ export const loadDaemonConfig = (superpipe()('load-daemon-config') as PipelineAP
   configPath: string,
   env: Record<string, string | undefined>,
   catalog: readonly DaemonConfigKeyEntry[],
-  readText: (path: string) => string | undefined,
+  readText: (path: string) => ConfigFileRead,
   publish: (notices: ConfigNotices) => void
 ) => ResolvedConfig;
 
@@ -182,11 +196,11 @@ export function configFilePath(dataDir: string): string {
   return join(dataDir, CONFIG_FILE_NAME);
 }
 
-export function readConfigText(path: string): string | undefined {
+export function readConfigText(path: string): ConfigFileRead {
   try {
-    return readFileSync(path, 'utf8');
+    return { text: readFileSync(path, 'utf8') };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    return { problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}` };
   }
 }

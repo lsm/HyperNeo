@@ -5,6 +5,7 @@ import {
   type DaemonBehaviorConfig,
 } from '@hyperneo/shared';
 import {
+  type ConfigNotices,
   diffConfig,
   envOverlay,
   loadDaemonConfig,
@@ -134,6 +135,21 @@ describe('diffConfig', () => {
 });
 
 describe('loadDaemonConfig', () => {
+  test('an unreadable file warns and the defaults apply', () => {
+    const published: ConfigNotices[] = [];
+    const { config } = loadDaemonConfig(
+      '/data/config.json',
+      {},
+      DAEMON_CONFIG_KEY_CATALOG,
+      () => ({ problem: 'config.json could not be read: EACCES' }),
+      (notices) => published.push(notices)
+    );
+    expect(config.server?.port).toBe(9283);
+    expect(published).toEqual([
+      { warnings: ['config.json could not be read: EACCES'], overrides: [] },
+    ]);
+  });
+
   test('reads the file, overlays env and publishes warnings and env overrides', () => {
     const published: unknown[] = [];
     const reads: string[] = [];
@@ -143,7 +159,7 @@ describe('loadDaemonConfig', () => {
       DAEMON_CONFIG_KEY_CATALOG,
       (path) => {
         reads.push(path);
-        return JSON.stringify({ server: { port: 9000, host: '0.0.0.0' }, extra: {} });
+        return { text: JSON.stringify({ server: { port: 9000, host: '0.0.0.0' }, extra: {} }) };
       },
       (notices) => published.push(notices)
     );

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getConfig, parsePositiveInt } from '../../../../src/config';
@@ -192,6 +192,12 @@ describe('getConfig', () => {
       JSON.stringify({ paths: { workspacePath: '/file/workspace' } })
     );
     expect(getConfig().workspaceRoot).toBe('/env/workspace');
+  });
+
+  test('an unreadable config.json does not stop getConfig', () => {
+    delete process.env.HYPERNEO_PORT;
+    mkdirSync(join(dataDir, 'config.json'));
+    expect(getConfig().port).toBe(9283);
   });
 
   test('HYPERNEO_PORT sets the port', () => {
