@@ -142,7 +142,6 @@ import {
 import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
 import {
   createCodexDesktopAdapter,
-  readCodexThread,
   type CodexDesktopAdapterDeps,
   type CodexSnapshot,
 } from '../../drivers/codex-desktop-adapter.ts';
@@ -662,6 +661,7 @@ function codexDesktopAdapters(
     reconcileIndexed?: boolean
   ) => Promise<CodexSnapshot>,
   readApprovalReviews: FamilyOperationContext['deps']['db']['readCodexApprovalReviewsAsync'],
+  readThread: FamilyOperationContext['deps']['db']['readCodexThreadAsync'],
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
@@ -678,6 +678,7 @@ function codexDesktopAdapters(
       liveRequests: startLiveRequests(statePath),
       readSnapshot,
       readApprovalReviews: () => readApprovalReviews(statePath),
+      readThread,
       desktopSocketPath: join(codexHome, 'ipc', 'ipc.sock'),
       prepareExecution,
       admitWork,
@@ -711,7 +712,8 @@ function codexDesktopAdapters(
 
 function startCodexLiveRequests(
   statePath: string,
-  recoverAppServer: () => Promise<boolean>
+  recoverAppServer: () => Promise<boolean>,
+  readThread: FamilyOperationContext['deps']['db']['readCodexThreadAsync']
 ): CodexLiveRequests {
   const socketPath = codexAppServerSocketPath(codexWorkerHome());
   return createCodexLiveRequests({
@@ -722,7 +724,7 @@ function startCodexLiveRequests(
         signal
       ),
     readOpenThread: async (threadId) => {
-      const detail = readCodexThread(statePath, threadId);
+      const detail = await readThread(statePath, threadId);
       return detail ? readCodexOpenThread(threadId, detail.thread.rolloutPath) : null;
     },
   });
@@ -850,12 +852,16 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           reconcileIndexed
         ),
       (statePath) => context.deps.db.readCodexApprovalReviewsAsync(statePath),
+      (statePath, id) => context.deps.db.readCodexThreadAsync(statePath, id),
       searchChats,
       prepareExecution,
       context.deps.admitCodexWork,
       recoverCodexAppServer,
       () => syncSessions('codex-desktop'),
-      (statePath) => (codexLive = startCodexLiveRequests(statePath, recoverCodexAppServer)),
+      (statePath) =>
+        (codexLive = startCodexLiveRequests(statePath, recoverCodexAppServer, (path, id) =>
+          context.deps.db.readCodexThreadAsync(path, id)
+        )),
       {
         read: (id, clientMessageIds) =>
           gatewayFor(db()).run(readQueuedDeliveries, {

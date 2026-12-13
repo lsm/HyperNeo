@@ -5,11 +5,9 @@ import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import {
-  OWN_THREADS,
   readCodexSnapshot,
+  readCodexThread,
   readCompleteCodexSnapshot,
-  THREAD_COLUMNS,
-  withCodexState,
 } from '../../storage/codex-desktop-read.ts';
 import type { CodexApprovalReview } from '../../storage/sdk-status-reader.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
@@ -33,7 +31,11 @@ import {
   workerWritableRoots,
 } from './worker-sandbox.ts';
 
-export { readCodexSnapshot, withCodexState } from '../../storage/codex-desktop-read.ts';
+export {
+  readCodexSnapshot,
+  readCodexThread,
+  withCodexState,
+} from '../../storage/codex-desktop-read.ts';
 
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
@@ -172,6 +174,7 @@ export interface CodexDesktopAdapterDeps {
     reconcileIndexed?: boolean
   ) => Promise<CodexSnapshot>;
   readApprovalReviews?: () => Promise<CodexApprovalReview[]>;
+  readThread?: (statePath: string, id: string) => Promise<CodexThreadDetail | null>;
   desktopSocketPath?: string;
   desktopRunning?: () => Promise<boolean>;
   worktreesDir: string;
@@ -404,49 +407,6 @@ const runCodexFind = (superpipe({})('codex-find-work') as PipelineAPI)
   list: CodexListThread
 ) => Promise<PlaceGroup[]>;
 
-export function readCodexThread(statePath: string, id: string): CodexThreadDetail | null {
-  return withCodexState(statePath, (db) => {
-    const thread = db
-      .prepare(
-        `SELECT ${THREAD_COLUMNS}, rollout_path AS rolloutPath, ${
-          db.prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'git_branch'").get()
-            ? 'git_branch'
-            : 'NULL'
-        } AS branch, ${
-          db
-            .prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'approval_mode'")
-            .get()
-            ? 'approval_mode'
-            : 'NULL'
-        } AS approvalMode FROM threads
-          WHERE id = ? AND ${OWN_THREADS}`
-      )
-      .get(id) as CodexThreadDetail['thread'] | null | undefined;
-    if (!thread) return null;
-    const roots = db
-      .prepare(
-        `SELECT COALESCE(p.name, '') AS name, r.path AS folder, 0 AS lastActiveAt
-           FROM projects p JOIN project_roots r ON r.project_id = p.id WHERE r.path IS NOT NULL`
-      )
-      .all() as CodexRootRow[];
-    const links = db
-      .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'thread_attachments'")
-      .get()
-      ? (db
-          .prepare(
-            `SELECT json_extract(payload, '$.url') AS url FROM thread_attachments
-              WHERE thread_id = ? AND attachment_type = 'pull_request' ORDER BY created_at`
-          )
-          .all(id) as { url: string | null }[])
-      : null;
-    return {
-      thread,
-      roots,
-      ...(links ? { linkedPrs: links.flatMap((row) => (row.url ? [row.url] : [])) } : {}),
-    };
-  });
-}
-
 export async function readRolloutTail(path: string, bytes = ROLLOUT_TAIL_BYTES): Promise<string[]> {
   return (await readTailLines(path, bytes)).lines;
 }
@@ -668,11 +628,11 @@ function turnStatus(thread: CodexThreadRow, state: CodexTurnState, now: number):
   return state.outcome === 'asked' ? 'needs_you' : 'done';
 }
 
-export function requireCodexThread(
+export async function requireCodexThread(
   ref: WorkRef,
   deps: CodexDesktopAdapterDeps
-): Gate<CodexThreadDetail> {
-  const detail = readCodexThread(deps.statePath, ref.id);
+): Promise<Gate<CodexThreadDetail>> {
+  const detail = await (deps.readThread ?? readCodexThread)(deps.statePath, ref.id);
   return detail ? { value: detail } : { reason: reject('not_found', `No Codex thread ${ref.id}.`) };
 }
 
@@ -2386,7 +2346,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       }
     },
     cacheUntil: async (ref) => {
-      const found = requireCodexThread(ref, deps);
+      const found = await requireCodexThread(ref, deps);
       const at = 'reason' in found ? 0 : found.value.thread.updatedAt;
       return at ? at + CODEX_CACHE_MS : null;
     },

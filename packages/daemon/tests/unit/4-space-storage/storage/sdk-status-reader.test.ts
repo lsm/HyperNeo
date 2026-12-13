@@ -71,6 +71,38 @@ function fixture(timeoutMs = 1000) {
   return { reader, workers };
 }
 
+test('concurrent Codex thread reads share worker requests instead of filling the queue', async () => {
+  const { reader, workers } = fixture();
+  const statePath = '/synthetic-state.db';
+  const detail = (id: string) => ({
+    thread: { id, title: id, folder: '/synthetic', archived: 0, updatedAt: 1, rolloutPath: '' },
+    roots: [],
+  });
+  const first = Array.from({ length: 30 }, (_, index) =>
+    reader.readCodexThread(statePath, `thread-${index % 20}`)
+  );
+  await tick();
+  const worker = workers[0];
+  const ids = Array.from({ length: 20 }, (_, index) => `thread-${index}`);
+  expect(worker.requests.map((request) => request.args)).toEqual([
+    { codexThreads: { statePath, ids } },
+  ]);
+  const later = reader.readCodexThread(statePath, 'thread-later');
+  await tick();
+  expect(worker.requests).toHaveLength(1);
+  worker.reply(worker.requests[0], [...ids.map(detail).slice(0, 19), null]);
+  expect((await Promise.all(first)).map((found) => found?.thread.id ?? null)).toEqual(
+    Array.from({ length: 30 }, (_, index) => (index % 20 === 19 ? null : `thread-${index % 20}`))
+  );
+  await tick();
+  expect(worker.requests[1].args).toEqual({ codexThreads: { statePath, ids: ['thread-later'] } });
+  worker.reply(worker.requests[1], [detail('thread-later')]);
+  expect((await later)?.thread.id).toBe('thread-later');
+  await tick();
+  expect((reader as unknown as { threadReads: Map<string, unknown> }).threadReads.size).toBe(0);
+  await reader.close();
+});
+
 test('serial status pages retain complete output and drain before close', async () => {
   const { reader, workers } = fixture();
   const first = reader.read(args),
@@ -426,6 +458,7 @@ test("reads of other apps' records never hold up a status read", () =>
     const apps = [
       db.readCodexSnapshotAsync('/synthetic-state.db', true),
       db.readCodexApprovalReviewsAsync('/synthetic-state.db'),
+      db.readCodexThreadAsync('/synthetic-state.db', 'thread-1'),
       db.readClaudeRecordsAsync('/synthetic-records'),
       db.readCopilotDesktopAsync({} as never),
       db.readCursorDesktopAsync({} as never),

@@ -451,3 +451,43 @@ describe('readCodexThread linked PRs', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+describe('createCodexDesktopAdapter', () => {
+  test('reads a thread through the given reader, never the state file on the main thread', async () => {
+    const reads: unknown[] = [];
+    const found = await createCodexDesktopAdapter({
+      bootstrapServer: () => Promise.reject(new Error('not used')),
+      prepareDesktopProject: async () => 'project-1',
+      startDesktopTurn: async () => {
+        throw new Error('not used');
+      },
+      statePath: '/synthetic/missing/state_5.sqlite',
+      readThread: async (path, id) => {
+        reads.push({ path, id });
+        return {
+          thread: {
+            id,
+            title: 'Synthetic',
+            folder: '/synthetic/project',
+            archived: 0,
+            updatedAt: NOW,
+            rolloutPath: '/synthetic/rollout.jsonl',
+          },
+          roots: [],
+        };
+      },
+      worktreesDir: '/synthetic/worktrees',
+      machine: 'laptop',
+      now: () => NOW,
+      spawn: unusedSpawn,
+      appServer: () => Promise.reject(new Error('not used')),
+      folderExists: () => true,
+      makeFolder: () => {},
+      homeDir: '/Users/test',
+      gitCheckout: async () => null,
+      newId: () => 'abcd1234-0000',
+    }).cacheUntil?.({ adapter: 'codex-desktop', id: 'thread-1' });
+    expect(found).toBe(NOW + 30 * 60_000);
+    expect(reads).toEqual([{ path: '/synthetic/missing/state_5.sqlite', id: 'thread-1' }]);
+  });
+});

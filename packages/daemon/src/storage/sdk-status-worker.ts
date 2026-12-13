@@ -2,7 +2,7 @@ import { searchNeoCards } from './neo-card-search.ts';
 import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
 import { readClaudeDesktopRecordFiles } from './claude-desktop-read.ts';
-import { readCodexSnapshot, withCodexState } from './codex-desktop-read.ts';
+import { readCodexSnapshot, readCodexThreads, withCodexState } from './codex-desktop-read.ts';
 import { cursorWorkspaceFolder } from './cursor-desktop-path.ts';
 import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
 import { readMessageFacts } from '../lib/neo/message-status.ts';
@@ -159,25 +159,27 @@ worker.onmessage = ({ data }) => {
               ? 'claude-records'
               : 'codexSnapshot' in args
                 ? 'codex-snapshot'
-                : 'copilotDesktop' in args
-                  ? 'copilot-desktop'
-                  : 'cursorDesktop' in args
-                    ? 'cursor-desktop'
-                    : 'turnVectors' in args
-                      ? 'turn-vectors'
-                      : 'neoMessageStatus' in args
-                        ? 'neo-message-status'
-                        : 'feed' in args
-                          ? 'message-feed'
-                          : 'page' in args
-                            ? 'sdk-page'
-                            : 'antigravityDesktop' in args
-                              ? 'antigravity-desktop'
-                              : 'antigravitySteps' in args
-                                ? 'antigravity-steps'
-                                : 'cursorStore' in args
-                                  ? 'cursor-store'
-                                  : 'sdk-status'
+                : 'codexThreads' in args
+                  ? 'codex-threads'
+                  : 'copilotDesktop' in args
+                    ? 'copilot-desktop'
+                    : 'cursorDesktop' in args
+                      ? 'cursor-desktop'
+                      : 'turnVectors' in args
+                        ? 'turn-vectors'
+                        : 'neoMessageStatus' in args
+                          ? 'neo-message-status'
+                          : 'feed' in args
+                            ? 'message-feed'
+                            : 'page' in args
+                              ? 'sdk-page'
+                              : 'antigravityDesktop' in args
+                                ? 'antigravity-desktop'
+                                : 'antigravitySteps' in args
+                                  ? 'antigravity-steps'
+                                  : 'cursorStore' in args
+                                    ? 'cursor-store'
+                                    : 'sdk-status'
     : 'close';
   try {
     let result: SDKReadResult | null = null;
@@ -199,6 +201,8 @@ worker.onmessage = ({ data }) => {
       result = readCursorStore(args.cursorStore);
     } else if ('codexApprovalReviews' in args) {
       result = readCodexApprovalReviews(args.codexApprovalReviews);
+    } else if ('codexThreads' in args) {
+      result = readCodexThreads(args.codexThreads.statePath, args.codexThreads.ids);
     } else if ('codexSnapshot' in args) {
       const { statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed } =
         args.codexSnapshot;

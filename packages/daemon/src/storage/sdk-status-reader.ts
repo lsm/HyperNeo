@@ -1,7 +1,7 @@
 import type { NeoCardSearchPage } from './neo-card-search.ts';
 import type { WorkDetail, WorkTurnFact } from '../lib/drivers/types.ts';
 import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
-import type { CodexSnapshot } from '../lib/drivers/codex-desktop-adapter.ts';
+import type { CodexSnapshot, CodexThreadDetail } from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
 import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
 import type { readAntigravityDesktop } from './antigravity-desktop-read.ts';
@@ -71,6 +71,7 @@ type SDKReadArgs =
   | { antigravitySteps: AntigravityStepsRead }
   | { cursorStore: CursorStoreRead }
   | { codexApprovalReviews: string }
+  | { codexThreads: { statePath: string; ids: string[] } }
   | {
       codexSnapshot: {
         statePath: string;
@@ -87,6 +88,7 @@ export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
   return (
     'codexSnapshot' in args ||
     'codexApprovalReviews' in args ||
+    'codexThreads' in args ||
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
     'antigravityDesktop' in args ||
@@ -107,6 +109,7 @@ export type SDKReadResult =
   | number
   | CodexSnapshot
   | CodexApprovalReview[]
+  | (CodexThreadDetail | null)[]
   | ClaudeDesktopRecord[]
   | CopilotDesktopSession[]
   | CursorDesktopSession[]
@@ -216,6 +219,11 @@ export class SDKStatusReader {
   private id = 0;
   private closing: Promise<void> | null = null;
   private rejectActive: ((error: Error) => void) | null = null;
+  private readonly threadBatches = new Map<
+    string,
+    { ids: string[]; read: Promise<(CodexThreadDetail | null)[]> }
+  >();
+  private readonly threadReads = new Map<string, Promise<void>>();
 
   constructor(
     private readonly dbPath: string,
@@ -305,6 +313,33 @@ export class SDKStatusReader {
 
   readCodexApprovalReviews(statePath: string): Promise<CodexApprovalReview[]> {
     return this.enqueue({ codexApprovalReviews: statePath }) as Promise<CodexApprovalReview[]>;
+  }
+
+  private forgetThreadRead(statePath: string, settled: Promise<void>) {
+    if (this.threadReads.get(statePath) === settled) this.threadReads.delete(statePath);
+  }
+
+  readCodexThread(statePath: string, id: string): Promise<CodexThreadDetail | null> {
+    let next = this.threadBatches.get(statePath);
+    if (!next) {
+      const ids: string[] = [];
+      const read = (this.threadReads.get(statePath) ?? Promise.resolve()).then(() => {
+        this.threadBatches.delete(statePath);
+        return this.enqueue({ codexThreads: { statePath, ids } }) as Promise<
+          (CodexThreadDetail | null)[]
+        >;
+      });
+      const settled: Promise<void> = read.then(
+        () => this.forgetThreadRead(statePath, settled),
+        () => this.forgetThreadRead(statePath, settled)
+      );
+      this.threadReads.set(statePath, settled);
+      next = { ids, read };
+      this.threadBatches.set(statePath, next);
+    }
+    const known = next.ids.indexOf(id);
+    const at = known >= 0 ? known : next.ids.push(id) - 1;
+    return next.read.then((details) => details[at] ?? null);
   }
 
   readCodexSnapshot(
@@ -419,25 +454,27 @@ export class SDKStatusReader {
                         ? 'claude-records'
                         : 'codexSnapshot' in args
                           ? 'codex-snapshot'
-                          : 'copilotDesktop' in args
-                            ? 'copilot-desktop'
-                            : 'cursorDesktop' in args
-                              ? 'cursor-desktop'
-                              : 'turnVectors' in args
-                                ? 'turn-vectors'
-                                : 'neoMessageStatus' in args
-                                  ? 'neo-message-status'
-                                  : 'feed' in args
-                                    ? 'message-feed'
-                                    : 'page' in args
-                                      ? 'sdk-page'
-                                      : 'antigravityDesktop' in args
-                                        ? 'antigravity-desktop'
-                                        : 'antigravitySteps' in args
-                                          ? 'antigravity-steps'
-                                          : 'cursorStore' in args
-                                            ? 'cursor-store'
-                                            : 'sdk-status'
+                          : 'codexThreads' in args
+                            ? 'codex-threads'
+                            : 'copilotDesktop' in args
+                              ? 'copilot-desktop'
+                              : 'cursorDesktop' in args
+                                ? 'cursor-desktop'
+                                : 'turnVectors' in args
+                                  ? 'turn-vectors'
+                                  : 'neoMessageStatus' in args
+                                    ? 'neo-message-status'
+                                    : 'feed' in args
+                                      ? 'message-feed'
+                                      : 'page' in args
+                                        ? 'sdk-page'
+                                        : 'antigravityDesktop' in args
+                                          ? 'antigravity-desktop'
+                                          : 'antigravitySteps' in args
+                                            ? 'antigravity-steps'
+                                            : 'cursorStore' in args
+                                              ? 'cursor-store'
+                                              : 'sdk-status'
               : 'close',
             id,
             epoch,
