@@ -1,3 +1,4 @@
+import { readConfigFamily } from './config-file.ts';
 import { availableParallelism, loadavg } from 'node:os';
 import { createLagSamplingProfiler, type LagSamplingTick } from './event-loop-sampling.ts';
 import { loadRuntimeSamplingProfiler } from './runtime-sampling-profiler.ts';
@@ -210,7 +211,7 @@ export function startDaemonLagDiagnostics(
   const offStarts = nameProcessStarts();
   let stopped = false;
   let sampleStacks: LagSamplingTick | undefined;
-  if (process.env.HYPERNEO_LAG_PROFILE === '1') {
+  if (readConfigFamily('flags').lagProfile) {
     sampleStacks = () => ({ status: 'starting' });
     void loadRuntimeSamplingProfiler(() => !stopped).then(
       (read) => {

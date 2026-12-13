@@ -1,3 +1,4 @@
+import { readConfigFamily } from './config-file.ts';
 import { Worker } from 'node:worker_threads';
 import { Logger } from './logger.ts';
 
@@ -75,14 +76,13 @@ async function resolveWorkerUrl(): Promise<string | URL> {
 export async function startEventLoopWatchdog(
   options: EventLoopWatchdogOptions = {}
 ): Promise<EventLoopWatchdogHandle | null> {
-  if (process.env.HYPERNEO_DISABLE_EVENT_LOOP_WATCHDOG === '1') {
+  const flags = readConfigFamily('flags');
+  if (flags.disableEventLoopWatchdog) {
     return null;
   }
   const stallMs = options.stallMs ?? EVENT_LOOP_WATCHDOG_STALL_MS;
   const nativeProfileMs =
-    process.platform === 'darwin' && process.env.HYPERNEO_NATIVE_LAG_PROFILE === '1'
-      ? 1000
-      : undefined;
+    process.platform === 'darwin' && flags.nativeLagProfile ? 1000 : undefined;
   const heartbeatMs =
     options.heartbeatMs ?? (nativeProfileMs ? 100 : EVENT_LOOP_WATCHDOG_HEARTBEAT_MS);
   const shutdownFuseMs = options.shutdownFuseMs ?? EVENT_LOOP_WATCHDOG_SHUTDOWN_FUSE_MS;

@@ -2,16 +2,16 @@
 
 ```sh
 .claude/skills/verify/with-run.sh .claude/skills/verify/config-file.sh 9311
+.claude/skills/verify/with-run.sh .claude/skills/verify/config-file.sh 9311 empty
 ```
 
-The script writes `$RUN/data/config.json` before launch, then starts the
-isolated daemon without `VERIFY_LOG_LEVEL`. It passes when the daemon answers
-on the `--port` flag although the file sets `server.port`, the file's
-`logging.logFile` creates the structured log, the file's `logging.logLevel`
-makes the test-mode daemon print its warnings, and both a section `getConfig()`
-does not read yet (`flags`) and an unknown section log one warning each without
-stopping startup. Env-over-file order is covered by the loader's unit tests. Use it after changing the
-config loader or the order in which values win.
+Both runs use a fresh database. The CLI port overrides the file, the file
+sets the structured log path, and an unknown section warns once. No
+`VERIFY_LOG_LEVEL` is set: that warning shows only because the file sets
+`logging.logLevel`. The daemon
+accepts `spaceEvents`. With `flags.space` enabled in the file, the first run
+creates an empty `space_goals` table. The second sets `HYPERNEO_SPACE=` and
+requires that table to be absent.
 
 For provider settings, run both cases with a fresh absolute evidence directory per case.
 

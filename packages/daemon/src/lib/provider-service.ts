@@ -1,3 +1,4 @@
+import { readConfigFamily } from './config-file.ts';
 import type { Provider, ProviderInfo, Session } from '@hyperneo/shared';
 import type {
   ProviderInfo as NewProviderInfo,
@@ -373,7 +374,7 @@ export class ProviderService {
 
     await this.ensureProviderBridges(provider, modelId);
     const sdkConfig = await buildSdkConfigWithDiscovery(provider, modelId);
-    if (provider.id === 'anthropic' && process.env.HYPERNEO_USE_DEV_PROXY === '1') {
+    if (provider.id === 'anthropic' && isDevProxyActive()) {
       sdkConfig.envVars = {
         ...sdkConfig.envVars,
         ANTHROPIC_BASE_URL: devProxyBaseUrl(),
@@ -434,7 +435,7 @@ export class ProviderService {
     sessionConfig: ProviderSessionConfig
   ): ProviderEnvVars {
     const sdkConfig = provider.buildSdkConfig(modelId, sessionConfig);
-    if (provider.id === 'anthropic' && process.env.HYPERNEO_USE_DEV_PROXY === '1') {
+    if (provider.id === 'anthropic' && isDevProxyActive()) {
       sdkConfig.envVars = {
         ...sdkConfig.envVars,
         ANTHROPIC_BASE_URL: devProxyBaseUrl(),
@@ -474,7 +475,7 @@ export class ProviderService {
 const PROVIDER_SERVICE_KEY = Symbol.for('hyperneo:providerServiceInstance');
 
 function isDevProxyActive(): boolean {
-  return process.env.HYPERNEO_USE_DEV_PROXY === '1';
+  return readConfigFamily('flags').useDevProxy;
 }
 
 function isLocalDevProxyUrl(url: string | undefined): boolean {

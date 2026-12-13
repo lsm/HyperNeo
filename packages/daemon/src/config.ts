@@ -72,7 +72,11 @@ const CONFIG_FILE_KEYS = new Set([
   'startup.sqlQuerySummaryLimit',
 ]);
 const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
-  (entry) => entry.family === 'providers' || CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+  (entry) =>
+    entry.family === 'providers' ||
+    entry.family === 'flags' ||
+    entry.family === 'spaceEvents' ||
+    CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
 let configNoticesPublished = false;
 
