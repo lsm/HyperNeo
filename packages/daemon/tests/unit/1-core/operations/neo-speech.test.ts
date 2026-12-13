@@ -38,6 +38,7 @@ describe('spoken replies separate from publications', () => {
   let audioController: ReadableStreamDefaultController<Uint8Array>;
   let audioSignal: AbortSignal | null | undefined;
   let synthesis: number;
+  let requestedVoice: string | undefined;
   let listeningStates: boolean[];
   let writeGate: (() => Promise<void>) | undefined;
   const call = async (name: string, input: unknown, caller = human) => {
@@ -89,6 +90,7 @@ describe('spoken replies separate from publications', () => {
       'http://127.0.0.1:18555',
       (async (_url, init) => {
         synthesis++;
+        requestedVoice = JSON.parse(String(init?.body)).voice;
         audioSignal = init?.signal;
         return new Response(
           new ReadableStream<Uint8Array>({
@@ -906,8 +908,8 @@ describe('spoken replies separate from publications', () => {
   test('both listening devices receive the same reply and can stop independently', async () => {
     const other = { ...human, clientId: 'other' };
     const input = { sessionId, enabled: true, audio: true };
-    await call('listen', input);
-    await call('listen', input, other);
+    await call('listen', { ...input, voice: 'vivian' });
+    await call('listen', { ...input, voice: 'ryan' }, other);
     const saved = await say();
     expect(messages.map(({ client, message }) => [client, message.data.type])).toEqual([
       ['phone', 'say'],
@@ -915,6 +917,7 @@ describe('spoken replies separate from publications', () => {
     ]);
     for (let i = 0; i < 100 && !synthesis; i++) await new Promise((done) => setTimeout(done, 1));
     expect(synthesis).toBe(1);
+    expect(requestedVoice).toBe('ryan');
     audioController.enqueue(new Uint8Array(4));
     for (let i = 0; i < 100 && messages.at(-1)?.message.data.type !== 'audio'; i++)
       await new Promise((done) => setTimeout(done, 1));
