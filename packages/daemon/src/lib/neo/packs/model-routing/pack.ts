@@ -421,7 +421,10 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         )
       )
     );
-    const ranking = chooseLines({ ...choice, checks });
+    return chooseLines({ ...choice, checks });
+  };
+
+  const remember = <T extends NeoLineRanking>(ranking: T) => {
     const rankingId = crypto.randomUUID();
     for (const [id, kept] of rankings) if (now() - kept.at > USAGE_STALE_MS) rankings.delete(id);
     rankings.set(rankingId, { ranking, at: now() });
@@ -599,13 +602,15 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         inputSchema: RankLinesInput,
         resultSchema: RankLinesResult,
         policy: { safetyClass: 'read', roles: ['neo'] },
-        execute: ({ kind, lines, repo, projectId, ...task }) =>
-          rank(
-            kind,
-            lines.map(placedLine),
-            { repo, projectId },
-            true,
-            Object.keys(task).length || kind === 'coding.review' ? task : undefined
+        execute: async ({ kind, lines, repo, projectId, ...task }) =>
+          remember(
+            await rank(
+              kind,
+              lines.map(placedLine),
+              { repo, projectId },
+              true,
+              Object.keys(task).length || kind === 'coding.review' ? task : undefined
+            )
           ),
       }),
     ],

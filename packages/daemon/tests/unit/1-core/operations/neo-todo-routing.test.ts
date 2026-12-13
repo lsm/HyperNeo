@@ -152,6 +152,21 @@ describe('named.routing on neo.todo.add', () => {
     }
   });
 
+  test('a ranking without sizing inputs still has an id the add records', async () => {
+    const { db, invoke, add, routingOf } = setup();
+    try {
+      const { rankingId } = await invoke('neo.model.rank', {
+        kind: 'general',
+        lines: [tight, roomy],
+      });
+      expect(rankingId).toEqual(expect.any(String));
+      const todo = await add('Unsized', { target: startOn(roomy), rankingId });
+      expect(routingOf(todo.id)).toMatchObject({ rankedFirst: { login: 'kimi' }, admitted: true });
+    } finally {
+      db.close();
+    }
+  });
+
   test('no or unknown ranking id still records the size, with rankedFirst and admitted unknown', async () => {
     const { db, add, routingOf } = setup();
     try {
