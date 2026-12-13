@@ -106,8 +106,7 @@ function getDefaultLevel(): LogLevel {
   }
 }
 
-function parseFilter(): { include: string[]; exclude: string[] } {
-  const filterStr = getEnv('LOG_FILTER');
+function parseFilter(filterStr: string | undefined): { include: string[]; exclude: string[] } {
   const include: string[] = [];
   const exclude: string[] = [];
 
@@ -131,6 +130,18 @@ function parseFilter(): { include: string[]; exclude: string[] } {
   }
 
   return { include, exclude };
+}
+
+export function loggerOverridesFor(settings: {
+  logLevel?: string;
+  logFilter?: string;
+}): Partial<LoggerConfig> {
+  const name = settings.logLevel?.toLowerCase();
+  const { include, exclude } = parseFilter(settings.logFilter);
+  return {
+    ...(name && Object.hasOwn(LOG_LEVEL_MAP, name) ? { level: LOG_LEVEL_MAP[name] } : {}),
+    ...(settings.logFilter ? { filter: include, excludeFilter: exclude } : {}),
+  };
 }
 
 function matchesPattern(namespace: string, pattern: string): boolean {
@@ -162,9 +173,9 @@ function shouldLog(namespace: string, include: string[], exclude: string[]): boo
 
 let globalConfig: LoggerConfig = {
   level: getDefaultLevel(),
-  ...parseFilter(),
-  filter: parseFilter().include,
-  excludeFilter: parseFilter().exclude,
+  ...parseFilter(getEnv('LOG_FILTER')),
+  filter: parseFilter(getEnv('LOG_FILTER')).include,
+  excludeFilter: parseFilter(getEnv('LOG_FILTER')).exclude,
   timestamps: true,
 };
 

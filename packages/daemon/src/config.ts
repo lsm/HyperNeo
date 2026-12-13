@@ -1,3 +1,4 @@
+import { loggerOverridesFor } from '@hyperneo/shared';
 import {
   CONFIG_FILE_CATALOG,
   configFilePath,
@@ -6,10 +7,11 @@ import {
   readConfigFileOnce,
   sqlQueryObservabilityEnabled,
   structuredLogPath,
+  type ResolvedConfig,
 } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 import { getDataDir } from './lib/data-dir.ts';
-import { Logger } from './lib/logger.ts';
+import { configureLogger, Logger } from './lib/logger.ts';
 import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 
 if (usesHumanLogin()) discoverCredentials();
@@ -53,9 +55,13 @@ export interface ConfigOverrides {
 const logger = new Logger('config');
 let configNoticesPublished = false;
 
-function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
+function publishConfigNotices(
+  notices: { warnings: string[]; overrides: string[] },
+  { config }: ResolvedConfig
+): void {
   if (configNoticesPublished) return;
   configNoticesPublished = true;
+  configureLogger(loggerOverridesFor(config.logging ?? {}));
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
 }

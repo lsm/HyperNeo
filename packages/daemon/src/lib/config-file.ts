@@ -30,6 +30,8 @@ const CONFIG_FILE_KEYS = new Set([
   'server.host',
   'server.maxSessions',
   'logging.logFile',
+  'logging.logLevel',
+  'logging.logFilter',
   'models.defaultModel',
   'models.maxTokens',
   'models.temperature',
@@ -298,13 +300,13 @@ export const loadDaemonConfig = (superpipe()('load-daemon-config') as PipelineAP
   .pipe(envOverlay, ['env', 'catalog'], 'envConfig')
   .pipe(resolveLayers, ['parsed', 'envConfig', 'catalog'], 'resolved')
   .pipe(startupNotices, ['parsed', 'resolved', 'catalog'], 'notices')
-  .pipe('publish', 'notices')
+  .pipe('publish', ['notices', 'resolved'])
   .end('resolved') as (
   configPath: string,
   env: Record<string, string | undefined>,
   catalog: readonly DaemonConfigKeyEntry[],
   readText: (path: string) => ConfigFileRead,
-  publish: (notices: ConfigNotices) => void
+  publish: (notices: ConfigNotices, resolved: ResolvedConfig) => void
 ) => ResolvedConfig;
 
 export function configFilePath(dataDir: string): string {

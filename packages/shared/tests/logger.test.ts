@@ -5,6 +5,7 @@ import {
   configureLogger,
   getLoggerConfig,
   LogLevel,
+  loggerOverridesFor,
   clearStructuredLogSubscribers,
   installConsoleLogCapture,
   subscribeToStructuredLogs,
@@ -649,6 +650,26 @@ describe('Logger', () => {
     test('should return the logger namespace', () => {
       const logger = createLogger('my:app:module');
       expect(logger.getNamespace()).toBe('my:app:module');
+    });
+  });
+});
+
+describe('loggerOverridesFor', () => {
+  test('a named level overrides, an unknown or missing one leaves the level alone', () => {
+    expect(loggerOverridesFor({ logLevel: 'DEBUG' })).toEqual({ level: LogLevel.DEBUG });
+    expect(loggerOverridesFor({ logLevel: 'loud' })).toEqual({});
+    expect(loggerOverridesFor({ logLevel: 'constructor' })).toEqual({});
+    expect(loggerOverridesFor({})).toEqual({});
+  });
+
+  test('a filter splits into include and exclude patterns', () => {
+    expect(loggerOverridesFor({ logFilter: 'a:*, -a:noisy' })).toEqual({
+      filter: ['a:*'],
+      excludeFilter: ['a:noisy'],
+    });
+    expect(loggerOverridesFor({ logFilter: '-a:noisy' })).toEqual({
+      filter: ['*'],
+      excludeFilter: ['a:noisy'],
     });
   });
 });
