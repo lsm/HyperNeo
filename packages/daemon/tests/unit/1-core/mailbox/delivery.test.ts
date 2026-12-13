@@ -772,6 +772,7 @@ describe('createMailboxDeliveryHandler', () => {
       const { handler } = makeHandler();
       const messageUuid = '00000000-0000-4000-8000-000000000005';
       ensurePrompt({
+        maxRetries: 8,
         sessionId: SESSION_ID,
         message: {
           type: 'user',
@@ -1257,6 +1258,7 @@ describe('cross-lane per-session ordering (mailbox vs direct message_delivery)',
 
   function persistChatPrompt(messageUuid: string, text: string) {
     return ensurePrompt({
+      maxRetries: 8,
       db: mailbox.db as never,
       sdkMessageRepo: mailbox.sdkMessageRepo,
       jobQueue: mailbox.jobQueue,

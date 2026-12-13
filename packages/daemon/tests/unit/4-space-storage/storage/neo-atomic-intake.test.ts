@@ -52,6 +52,7 @@ describe('atomic public ask intake primitive', () => {
   ) => ledger.acceptPromptSync(id, message, hold, mailbox.sdkMessageRepo, mailbox.jobQueue);
   const legacy = (message = prompt()) =>
     ensurePrompt({
+      maxRetries: 8,
       db: mailbox.db,
       sdkMessageRepo: mailbox.sdkMessageRepo,
       jobQueue: mailbox.jobQueue,
@@ -77,6 +78,7 @@ describe('atomic public ask intake primitive', () => {
             ledger,
             mailbox.sdkMessageRepo,
             mailbox.jobQueue,
+            8,
             (effect) => {
               publish = effect;
             }
@@ -324,6 +326,7 @@ describe('atomic public ask intake primitive', () => {
     expect(notify).toHaveBeenCalledTimes(1);
     let publish = () => {};
     ensurePrompt({
+      maxRetries: 8,
       db: mailbox.db,
       sdkMessageRepo: mailbox.sdkMessageRepo,
       jobQueue: mailbox.jobQueue,

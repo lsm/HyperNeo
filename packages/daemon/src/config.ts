@@ -2,6 +2,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { DAEMON_CONFIG_KEY_CATALOG, loggerOverridesFor } from '@hyperneo/shared';
 import {
   configFilePath,
+  isDeliverySetting,
   loadDaemonConfig,
   readConfigFileOnce,
   type ResolvedConfig,
@@ -74,6 +75,7 @@ const CONFIG_FILE_KEYS = new Set([
 const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
   (entry) =>
     entry.family === 'providers' ||
+    isDeliverySetting(entry) ||
     entry.family === 'flags' ||
     entry.family === 'spaceEvents' ||
     CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
@@ -89,13 +91,6 @@ function publishConfigNotices(
   configureLogger(loggerOverridesFor(config.logging ?? {}));
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
-}
-
-export function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) return fallback;
-  if (!/^[0-9]+$/.test(raw.trim())) return fallback;
-  const parsed = parseInt(raw, 10);
-  return parsed > 0 && Number.isSafeInteger(parsed) ? parsed : fallback;
 }
 
 function positiveOverride(value: number | undefined, fallback: number): number {

@@ -12,6 +12,8 @@ sets the structured log path, and an unknown section warns once. No
 accepts `spaceEvents`. With `flags.space` enabled in the file, the first run
 creates an empty `space_goals` table. The second sets `HYPERNEO_SPACE=` and
 requires that table to be absent.
+After startup each run changes the retry limit from 13 to 17, sends a
+session message and checks that the queued delivery still uses 13.
 
 For provider settings, run both cases with a fresh absolute evidence directory per case.
 

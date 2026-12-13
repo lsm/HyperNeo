@@ -14,7 +14,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$RUN/data" "$RUN/evidence"
 LOG="$RUN/evidence/from-config-file.jsonl"
 cat > "$RUN/data/config.json" <<JSON
-{ "server": { "port": 1 }, "logging": { "logFile": "$LOG", "logLevel": "info" }, "flags": { "space": true }, "spaceEvents": { "externalEventDigestCountCap": 2 }, "server2": {} }
+{ "deliveryPolicy": { "messageDeliveryMaxRetries": 13 }, "deliveryTiming": { "operationLockAcquireTimeoutMs": 4500 }, "server": { "port": 1 }, "logging": { "logFile": "$LOG", "logLevel": "info" }, "flags": { "space": true }, "spaceEvents": { "externalEventDigestCountCap": 2 }, "server2": {} }
 JSON
 space_override=${2:-1}
 VERIFY_SPACE_FROM_CONFIG="$space_override" "$HERE/launch.sh" "$PORT" "$RUN"
@@ -29,4 +29,16 @@ else
 fi
 check "flags and event settings accepted" "! grep -E '(unsupported|invalid).* (flags|spaceEvents)' '$RUN/daemon.log'"
 check "unknown section warns once" "[ \$(grep -c 'unsupported section server2' '$RUN/daemon.log' || true) = 1 ]"
+check "delivery settings accepted" "! grep -q 'unsupported .*delivery' '$RUN/daemon.log'"
+sed 's/"messageDeliveryMaxRetries": 13/"messageDeliveryMaxRetries": 17/' "$RUN/data/config.json" > "$RUN/data/updated.json"
+mv "$RUN/data/updated.json" "$RUN/data/config.json"
+export VERIFY_PORT="$PORT" HYPERNEO_DATA_DIR="$RUN/data"
+mkdir -p "$RUN/workspace"
+bun "$HERE/rpc.ts" rpc:session.create \
+  "{\"workspacePath\":\"$RUN/workspace\",\"worktreeMode\":\"direct\",\"title\":\"Delivery policy\",\"config\":{\"provider\":\"anthropic\",\"model\":\"sonnet\",\"thinkingLevel\":\"off\"}}" > "$RUN/evidence/open.json"
+session=$(jq -er '.reply.sessionId' "$RUN/evidence/open.json")
+bun "$HERE/rpc.ts" rpc:message.send "{\"sessionId\":\"$session\",\"content\":\"Check delivery policy\"}" 4 > "$RUN/evidence/send.json"
+retries=$(sqlite3 -readonly "$RUN/data/daemon.db" "SELECT max_retries FROM job_queue WHERE queue='message_delivery' AND json_extract(payload,'$.sessionId')='$session'")
+echo "Delivery retry limit: $retries"
+check "delivery keeps the startup retry limit" '[ "$retries" = 13 ]'
 exit $fail

@@ -1916,7 +1916,7 @@ test('a hand-off that lands before settlement is not handed off twice', async ()
     if (!raced && args[1] === 'get' && args[3] === second.id) {
       raced = true;
       expect(
-        new NeoFrontInputRepository(db.getDatabase()).reserve(conversationId, [second.id], [])
+        new NeoFrontInputRepository(db.getDatabase()).reserve(conversationId, [second.id], [], 8)
       ).toBe('reserved');
     }
     return (call as (...rest: unknown[]) => unknown)(...args);
@@ -2422,13 +2422,13 @@ test('a failed enqueue leaves the failed Neo row retryable and unowned', async (
   const enqueue = vi.spyOn(JobQueueRepository.prototype, 'enqueue').mockImplementationOnce(() => {
     throw new Error('enqueue failed');
   });
-  expect(() => inputs.reserve(conversationId, [id], [{ sessionId: root, message }])).toThrow(
+  expect(() => inputs.reserve(conversationId, [id], [{ sessionId: root, message }], 8)).toThrow(
     'enqueue failed'
   );
   enqueue.mockRestore();
   expect(db.getSDKMessageRepo().getUserSendStatus(root, id)).toBe('failed');
   expect(inputs.get(conversationId, id)?.owner).not.toBe('neo');
-  expect(inputs.reserve(conversationId, [id], [{ sessionId: root, message }])).toBe('reserved');
+  expect(inputs.reserve(conversationId, [id], [{ sessionId: root, message }], 8)).toBe('reserved');
   expect(db.getSDKMessageRepo().getUserSendStatus(root, id)).toBe('enqueued');
   expect(inputs.get(conversationId, id)?.owner).toBe('neo');
 });
@@ -2711,9 +2711,9 @@ test('a hand-off landing after the open set is read is not handed off twice', as
   vi.spyOn(service.db.gateway, 'call').mockImplementation((async (...args: unknown[]) => {
     if (!raced && args[1] === 'frontSaid') {
       raced = true;
-      expect(new NeoFrontInputRepository(db.getDatabase()).reserve(conversationId, [id], [])).toBe(
-        'reserved'
-      );
+      expect(
+        new NeoFrontInputRepository(db.getDatabase()).reserve(conversationId, [id], [], 8)
+      ).toBe('reserved');
     }
     return (call as (...rest: unknown[]) => unknown)(...args);
   }) as never);
@@ -2753,7 +2753,8 @@ test('a hand-off after settlement adds no second row', async () => {
         sessionId: root,
         message: neoIntakeMessage({ sessionId: root, requestId: id, content: 'Hello' }),
       },
-    ]
+    ],
+    8
   );
 
   expect(reserved).toBe('reserved');
