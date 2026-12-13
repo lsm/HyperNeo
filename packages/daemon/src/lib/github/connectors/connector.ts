@@ -1,3 +1,4 @@
+import { readConfigFamily } from '../../config-file.ts';
 export type ConnectorOutcome =
   | { ok: true; data: unknown }
   | {
@@ -56,5 +57,5 @@ export function clearConnectorRegistry(): void {
 }
 
 export function isConnectorsLayerEnabled(): boolean {
-  return process.env.HYPERNEO_WORKFLOW_CONNECTORS !== '0';
+  return readConfigFamily('flags').workflowConnectors;
 }

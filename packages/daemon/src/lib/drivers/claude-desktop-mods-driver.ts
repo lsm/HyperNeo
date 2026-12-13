@@ -1,3 +1,4 @@
+import { readConfigFamily } from '../config-file.ts';
 import { createClaudeDesktopModsControl } from './claude-desktop-mods-control.ts';
 import { createClaudeDesktopModsRuntime } from './claude-desktop-mods-runtime.ts';
 
@@ -6,7 +7,7 @@ type Deps = Omit<Parameters<typeof createClaudeDesktopModsRuntime>[0], 'onExchan
 };
 
 export function createClaudeDesktopModsDriver(deps: Deps) {
-  if (deps.env.HYPERNEO_CLAUDE_DESKTOP_MODS !== '1') return undefined;
+  if (!readConfigFamily('flags', deps.env).claudeDesktopMods) return undefined;
   let runtime: Awaited<ReturnType<typeof createClaudeDesktopModsRuntime>>;
   const ready: Promise<ReturnType<typeof createClaudeDesktopModsControl> | undefined> =
     createClaudeDesktopModsRuntime({

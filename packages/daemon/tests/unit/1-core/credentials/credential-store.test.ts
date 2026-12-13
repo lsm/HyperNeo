@@ -20,7 +20,6 @@ import {
 } from '../../../../src/lib/credentials/credential-store';
 
 const osOverrides = vi.hoisted(() => ({
-  homedir: null as string | null,
   platform: null as NodeJS.Platform | null,
 }));
 
@@ -28,7 +27,6 @@ vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:os')>();
   return {
     ...actual,
-    homedir: () => osOverrides.homedir ?? actual.homedir(),
     platform: () => osOverrides.platform ?? actual.platform(),
   };
 });
@@ -107,7 +105,7 @@ describe('DatabaseCredentialStore', () => {
 
   it('generates and persists a random key when no secret is provided', async () => {
     const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hyperneo-cred-test-'));
-    osOverrides.homedir = tmpHome;
+    vi.stubEnv('HOME', tmpHome);
     const prevEnv = process.env.HYPERNEO_PROVIDER_CREDENTIAL_KEY;
     delete process.env.HYPERNEO_PROVIDER_CREDENTIAL_KEY;
     let db: Database | undefined;
@@ -127,7 +125,7 @@ describe('DatabaseCredentialStore', () => {
       expect(await store2.get('neokai.provider.test', 'default')).toBe('secret-data');
     } finally {
       db?.close();
-      osOverrides.homedir = null;
+      vi.unstubAllEnvs();
       if (prevEnv === undefined) {
         delete process.env.HYPERNEO_PROVIDER_CREDENTIAL_KEY;
       } else {
@@ -154,7 +152,7 @@ describe('createCredentialStore', () => {
   it('uses the Keychain only for the live daemon database on darwin outside tests', () => {
     osOverrides.platform = 'darwin';
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'credential-home-'));
-    osOverrides.homedir = home;
+    vi.stubEnv('HOME', home);
     const prev = { nodeEnv: process.env.NODE_ENV, dataDir: process.env.HYPERNEO_DATA_DIR };
     process.env.NODE_ENV = 'production';
     delete process.env.HYPERNEO_DATA_DIR;
@@ -171,7 +169,7 @@ describe('createCredentialStore', () => {
     } finally {
       for (const db of [live, isolated, memory]) db.close();
       osOverrides.platform = null;
-      osOverrides.homedir = null;
+      vi.unstubAllEnvs();
       fs.rmSync(home, { recursive: true, force: true });
       for (const [key, value] of [
         ['NODE_ENV', prev.nodeEnv],
