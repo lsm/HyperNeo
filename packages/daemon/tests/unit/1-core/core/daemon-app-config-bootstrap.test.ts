@@ -3,21 +3,13 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
-import { createDaemonApp, type DaemonAppContext } from '../../../../src/app';
+import { createDaemonApp } from '../../../../src/app';
 import type { Config } from '../../../../src/config';
 
 if (typeof (globalThis as { Bun?: unknown }).Bun === 'undefined') {
   (globalThis as { Bun?: unknown }).Bun = {
     serve: () => ({ stop() {} }),
   };
-}
-
-function readConfigOverlay(ctx: DaemonAppContext): Record<string, unknown> {
-  const row = ctx.db
-    .getDatabase()
-    .prepare(`SELECT config_json FROM daemon_config WHERE id = 1`)
-    .get() as { config_json: string } | null | undefined;
-  return row ? (JSON.parse(row.config_json) as Record<string, unknown>) : {};
 }
 
 describe('Daemon App daemon-config bootstrap', () => {
@@ -76,28 +68,7 @@ describe('Daemon App daemon-config bootstrap', () => {
     }
   });
 
-  test('seeds a set legacy env var into the daemon_config row at boot', {
-    timeout: 20_000,
-  }, async () => {
-    process.env.HYPERNEO_MESSAGE_DELIVERY_MAX_CONCURRENT = '7';
-    const daemonContext = await createDaemonApp({
-      config,
-      verbose: false,
-      standalone: false,
-    });
-    try {
-      expect(readConfigOverlay(daemonContext)).toEqual({
-        deliveryPolicy: { messageDeliveryMaxConcurrent: 7 },
-      });
-      expect(
-        daemonContext.daemonConfigService.getConfig().deliveryPolicy?.messageDeliveryMaxConcurrent
-      ).toBe(7);
-    } finally {
-      await daemonContext.cleanup();
-    }
-  });
-
-  test('seeds exactly once across restarts against a persistent DB', {
+  test('leaves the legacy table empty and preserves existing data on restart', {
     timeout: 40_000,
   }, async () => {
     const tmpDir = join(
@@ -113,7 +84,16 @@ describe('Daemon App daemon-config bootstrap', () => {
         verbose: false,
         standalone: false,
       });
-      await firstBoot.cleanup();
+      const stored = '{ "deliveryPolicy": { "messageDeliveryMaxConcurrent": 3 }, "unknown": true }';
+      try {
+        const db = firstBoot.db.getDatabase();
+        expect(db.prepare('SELECT * FROM daemon_config').all()).toEqual([]);
+        db.prepare('INSERT INTO daemon_config (id, config_json, updated_at) VALUES (1, ?, 42)').run(
+          stored
+        );
+      } finally {
+        await firstBoot.cleanup();
+      }
 
       process.env.HYPERNEO_MESSAGE_DELIVERY_MAX_CONCURRENT = '11';
       const secondBoot = await createDaemonApp({
@@ -122,35 +102,14 @@ describe('Daemon App daemon-config bootstrap', () => {
         standalone: false,
       });
       try {
-        expect(readConfigOverlay(secondBoot)).toEqual({
-          deliveryPolicy: { messageDeliveryMaxConcurrent: 7 },
-        });
-        expect(
-          secondBoot.daemonConfigService.getConfig().deliveryPolicy?.messageDeliveryMaxConcurrent
-        ).toBe(7);
+        expect(secondBoot.db.getDatabase().prepare('SELECT * FROM daemon_config').all()).toEqual([
+          { id: 1, config_json: stored, updated_at: 42 },
+        ]);
       } finally {
         await secondBoot.cleanup();
       }
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  test('boots without legacy env vars and serves catalog defaults', {
-    timeout: 20_000,
-  }, async () => {
-    const daemonContext = await createDaemonApp({
-      config,
-      verbose: false,
-      standalone: false,
-    });
-    try {
-      expect(readConfigOverlay(daemonContext)).toEqual({});
-      expect(
-        daemonContext.daemonConfigService.getConfig().deliveryPolicy?.messageDeliveryMaxConcurrent
-      ).toBe(64);
-    } finally {
-      await daemonContext.cleanup();
     }
   });
 });

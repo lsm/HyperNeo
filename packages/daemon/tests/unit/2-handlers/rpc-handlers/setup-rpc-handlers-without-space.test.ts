@@ -82,7 +82,6 @@ describe('setupRPCHandlers without a Space factory', () => {
       }),
       authManager: noopProxy(),
       settingsManager: noopProxy(),
-      daemonConfigService: noopProxy(),
       config: {
         host: 'localhost',
         port: 8484,

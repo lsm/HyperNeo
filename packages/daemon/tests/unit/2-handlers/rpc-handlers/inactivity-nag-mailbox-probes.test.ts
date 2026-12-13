@@ -95,7 +95,6 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
       sessionManager: noopProxy({ getCachedSession: () => null }),
       authManager: noopProxy(),
       settingsManager: noopProxy(),
-      daemonConfigService: noopProxy(),
       config: {
         host: 'localhost',
         port: 8484,
