@@ -55,14 +55,23 @@ const CONFIG_FILE_KEYS = new Set([
   'server.port',
   'server.host',
   'server.maxSessions',
-  'server.githubDefaultFilter',
   'logging.logFile',
   'models.defaultModel',
   'models.maxTokens',
   'models.temperature',
+  'startup.maxSubscriptionsPerClient',
+  'startup.disableWorktrees',
+  'startup.logMaxBytes',
+  'startup.logRetainedFiles',
+  'startup.logMaxPendingBytes',
+  'startup.sqlQueryObservability',
+  'startup.sqlQuerySlowThresholdMs',
+  'startup.sqlQuerySummaryIntervalMs',
+  'startup.sqlQueryMaxQueryGroups',
+  'startup.sqlQuerySummaryLimit',
 ]);
-const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
-  (entry) => entry.family === 'startup' || CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
+  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
 let configNoticesPublished = false;
 const configFileReads = new Map<string, ConfigFileRead>();
@@ -150,9 +159,9 @@ export function getConfig(overrides?: ConfigOverrides): Config {
       environment.HYPERNEO_WORKSPACE_PATH ??
       environment.HYPERNEO_WORKSPACE_ROOT,
     disableWorktrees: s.disableWorktrees,
-    disableGoalProcessing: s.disableGoalProcessing,
+    disableGoalProcessing: environment.HYPERNEO_DISABLE_GOAL_PROCESSING === '1',
     githubWebhookSecret: environment.GITHUB_WEBHOOK_SECRET,
-    githubDefaultFilter: server.githubDefaultFilter,
+    githubDefaultFilter: environment.GITHUB_DEFAULT_FILTER,
     structuredLogFilePath,
     structuredLogMaxBytes: positiveOverride(overrides?.structuredLogMaxBytes, s.logMaxBytes),
     structuredLogRetainedFiles: Math.min(

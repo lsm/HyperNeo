@@ -196,6 +196,15 @@ describe('getConfig', () => {
     expect(getConfig().workspaceRoot).toBe('/env/workspace');
   });
 
+  test('config.json ignores settings nothing reads yet', () => {
+    delete process.env.HYPERNEO_DISABLE_GOAL_PROCESSING;
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({ startup: { disableGoalProcessing: true, disableWorktrees: true } })
+    );
+    expect(getConfig()).toMatchObject({ disableGoalProcessing: false, disableWorktrees: true });
+  });
+
   test('an unreadable config.json does not stop getConfig', () => {
     delete process.env.HYPERNEO_PORT;
     mkdirSync(join(dataDir, 'config.json'));
