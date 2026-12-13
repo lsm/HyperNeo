@@ -99,7 +99,11 @@ export function resolveConfig(
   const sourceOf: Record<string, ConfigSource> = {};
   const warnings: string[] = [];
   for (const entry of catalog) {
-    const envValue = parseDaemonConfigValue(layers.env[entry.family]?.[entry.key], entry);
+    const envRaw = layers.env[entry.family]?.[entry.key];
+    const envValue = parseDaemonConfigValue(envRaw, entry);
+    if (envRaw !== undefined && envValue === undefined) {
+      warnings.push(`${entry.legacyEnvName}: invalid value for ${entryPath(entry)}, ignoring it`);
+    }
     const fileRaw = layers.file[entry.family]?.[entry.key];
     const fileValue = hasJsonType(fileRaw, entry)
       ? parseDaemonConfigValue(fileRaw, entry)

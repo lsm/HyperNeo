@@ -119,12 +119,13 @@ describe('resolveConfig', () => {
   });
 
   test('an invalid env value falls through to the file', () => {
-    const { config, sourceOf } = resolveConfig({
+    const { config, sourceOf, warnings } = resolveConfig({
       file: { models: { maxTokens: 4096 } },
       env: { models: { maxTokens: 'lots' } },
     });
     expect(config.models?.maxTokens).toBe(4096);
     expect(sourceOf['models.maxTokens']).toBe('file');
+    expect(warnings).toEqual(['MAX_TOKENS: invalid value for models.maxTokens, ignoring it']);
   });
 });
 
