@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   DAEMON_CONFIG_KEY_CATALOG,
   type DaemonBehaviorConfig,
@@ -155,20 +155,61 @@ export function resolveConfig(
   return { config: config as DaemonBehaviorConfig, sourceOf, warnings };
 }
 
+export function urlCarriesCredentials(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return Boolean(url.username || url.password || url.search);
+  } catch {
+    return false;
+  }
+}
+
 export function planMigration(
   env: Record<string, string | undefined>,
   file: Record<string, unknown>,
   catalog: readonly DaemonConfigKeyEntry[] = CONFIG_FILE_CATALOG
-): RawConfig {
+): { patch: RawConfig; withheld: string[] } {
   const overlay = envOverlay(env, catalog);
   const patch: RawConfig = {};
+  const withheld: string[] = [];
   for (const entry of catalog) {
     const value = parseDaemonConfigValue(overlay[entry.family]?.[entry.key], entry);
     const section = file[entry.family];
     const current = isPlainObject(section) ? section[entry.key] : undefined;
-    if (value !== undefined && value !== current) (patch[entry.family] ??= {})[entry.key] = value;
+    if (value === undefined || value === current) continue;
+    if (urlCarriesCredentials(value)) withheld.push(entryPath(entry));
+    else (patch[entry.family] ??= {})[entry.key] = value;
   }
-  return patch;
+  return { patch, withheld };
+}
+
+export function daemonDbPath(dataDir: string, dbPath?: string): string {
+  return dbPath || join(dataDir, 'data', 'daemon.db');
+}
+
+export function structuredLogPath(input: {
+  logFile: string | undefined;
+  nodeEnv: string;
+  dataDir: string;
+  dbPath: string;
+}): string | undefined {
+  const logFile = input.logFile?.trim();
+  if (logFile === '0' || logFile?.toLowerCase() === 'off') return undefined;
+  if (logFile) return logFile;
+  if (input.nodeEnv === 'test') return undefined;
+  const defaultDbPath = daemonDbPath(input.dataDir);
+  const absoluteDbPath = input.dbPath === ':memory:' ? input.dbPath : resolve(input.dbPath);
+  const isolatable = absoluteDbPath !== defaultDbPath && dirname(absoluteDbPath) !== '.';
+  return isolatable
+    ? join(dirname(absoluteDbPath), 'logs', `${basename(absoluteDbPath) || 'daemon'}.jsonl`)
+    : join(input.dataDir, 'logs', 'daemon.jsonl');
+}
+
+export function sqlQueryObservabilityEnabled(resolved: ResolvedConfig, nodeEnv: string): boolean {
+  return resolved.sourceOf['startup.sqlQueryObservability'] === 'default'
+    ? nodeEnv !== 'test'
+    : resolved.config.startup?.sqlQueryObservability === true;
 }
 
 /** @public */

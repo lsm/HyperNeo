@@ -3,9 +3,13 @@ import { dirname } from 'node:path';
 import {
   CONFIG_FILE_CATALOG,
   configFilePath,
+  daemonDbPath,
   loadDaemonConfig,
   planMigration,
   readConfigText,
+  sqlQueryObservabilityEnabled,
+  structuredLogPath,
+  urlCarriesCredentials,
   type ConfigFileRead,
   type ConfigNotices,
   type ResolvedConfig,
@@ -16,18 +20,34 @@ import { parseArgs, type CliOptions } from './cli-utils.ts';
 
 type Env = Record<string, string | undefined>;
 type Patch = Record<string, Record<string, unknown>>;
+type Migration = ReturnType<typeof planMigration>;
 
 const USAGE =
-  'Usage: hyperneo config show [--port <port>] [--host <host>] | hyperneo config migrate';
+  'Usage: hyperneo config show [--port <port>] [--host <host>] [--db-path <path>] | hyperneo config migrate';
 
 function showFlags(args: string[]): CliOptions {
   const { options, error } = parseArgs(args);
-  const { port, host, ...rest } = options;
+  const { port, host, dbPath, ...rest } = options;
   if (error || Object.keys(rest).length) throw new Error(error ?? USAGE);
-  return { port, host };
+  return { port, host, dbPath };
 }
 
-function configLines(resolved: ResolvedConfig, flags: CliOptions): string[] {
+function configLines(
+  resolved: ResolvedConfig,
+  flags: CliOptions,
+  env: Env,
+  dataDir: string
+): string[] {
+  const nodeEnv = env.NODE_ENV || 'development';
+  const derived: Record<string, unknown> = {
+    'logging.logFile': structuredLogPath({
+      logFile: resolved.config.logging?.logFile,
+      nodeEnv,
+      dataDir,
+      dbPath: flags.dbPath ?? daemonDbPath(dataDir, env.DB_PATH),
+    }),
+    'startup.sqlQueryObservability': sqlQueryObservabilityEnabled(resolved, nodeEnv),
+  };
   const flagValues: Record<string, unknown> = {
     'server.port': flags.port,
     'server.host': flags.host,
@@ -36,9 +56,17 @@ function configLines(resolved: ResolvedConfig, flags: CliOptions): string[] {
     const path = `${entry.family}.${entry.key}`;
     const flag = flagValues[path];
     const value =
-      flag ?? (resolved.config[entry.family] as Record<string, unknown> | undefined)?.[entry.key];
+      flag ??
+      (path in derived
+        ? derived[path]
+        : (resolved.config[entry.family] as Record<string, unknown> | undefined)?.[entry.key]);
     const source = flag !== undefined ? 'flag' : resolved.sourceOf[path];
-    const shown = value === undefined ? '(unset)' : JSON.stringify(value);
+    const shown =
+      value === undefined
+        ? '(unset)'
+        : urlCarriesCredentials(value)
+          ? '(hidden: the URL carries credentials)'
+          : JSON.stringify(value);
     return `${path} = ${shown}  (${source}${source === 'env' ? ` ${entry.legacyEnvName}` : ''})`;
   });
 }
@@ -48,16 +76,22 @@ function printWarnings(notices: ConfigNotices): void {
 }
 
 const show = (superpipe({})('config-show') as PipelineAPI)
-  .input(['args', 'configPath', 'env'])
+  .input(['args', 'dataDir', 'env'])
   .pipe(showFlags, 'args', 'flags')
   .pipe(
-    (configPath: string, env: Env) =>
-      loadDaemonConfig(configPath, env, CONFIG_FILE_CATALOG, readConfigText, printWarnings),
-    ['configPath', 'env'],
+    (dataDir: string, env: Env) =>
+      loadDaemonConfig(
+        configFilePath(dataDir),
+        env,
+        CONFIG_FILE_CATALOG,
+        readConfigText,
+        printWarnings
+      ),
+    ['dataDir', 'env'],
     'resolved'
   )
-  .pipe(configLines, ['resolved', 'flags'], 'lines')
-  .end('lines') as (args: string[], configPath: string, env: Env) => string[];
+  .pipe(configLines, ['resolved', 'flags', 'env', 'dataDir'], 'lines')
+  .end('lines') as (args: string[], dataDir: string, env: Env) => string[];
 
 function fileObject(read: ConfigFileRead): Record<string, unknown> {
   if (read.problem) throw new Error(read.problem);
@@ -81,24 +115,29 @@ function mergePatch(file: Record<string, unknown>, patch: Patch): Record<string,
   return next;
 }
 
-function migrationLines(patch: Patch, configPath: string): string[] {
+function migrationLines(plan: Migration, configPath: string): string[] {
+  const { patch, withheld } = plan;
   const written = CONFIG_FILE_CATALOG.filter(
     (entry) => patch[entry.family]?.[entry.key] !== undefined
   ).map(
     (entry) =>
       `${entry.family}.${entry.key} = ${JSON.stringify(patch[entry.family][entry.key])}  (from ${entry.legacyEnvName})`
   );
-  return written.length
+  const skipped = withheld.length
+    ? [`Not copied, because the URL carries credentials; set it by hand: ${withheld.join(', ')}`]
+    : [];
+  const lines = written.length
     ? [
         `Wrote ${written.length} value(s) to ${configPath}:`,
         ...written,
         'Env vars still win over the file; remove them from your launch environment when ready.',
       ]
     : [`Nothing to migrate: ${configPath} already holds every env value.`];
+  return [...lines, ...skipped];
 }
 
-function writeConfig(configPath: string, patch: Patch, updated: Record<string, unknown>): void {
-  if (!Object.keys(patch).length) return;
+function writeConfig(configPath: string, plan: Migration, updated: Record<string, unknown>): void {
+  if (!Object.keys(plan.patch).length) return;
   mkdirSync(dirname(configPath), { recursive: true });
   const temporary = `${configPath}.${process.pid}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(updated, null, 2)}\n`);
@@ -106,7 +145,8 @@ function writeConfig(configPath: string, patch: Patch, updated: Record<string, u
 }
 
 const migrate = (superpipe({})('config-migrate') as PipelineAPI)
-  .input(['args', 'configPath', 'env'])
+  .input(['args', 'dataDir', 'env'])
+  .pipe(configFilePath, 'dataDir', 'configPath')
   .pipe((args: string[]) => {
     if (args.length) throw new Error(USAGE);
   }, 'args')
@@ -115,12 +155,16 @@ const migrate = (superpipe({})('config-migrate') as PipelineAPI)
   .pipe(
     (env: Env, file: Record<string, unknown>) => planMigration(env, file),
     ['env', 'file'],
-    'patch'
+    'plan'
   )
-  .pipe(mergePatch, ['file', 'patch'], 'updated')
-  .pipe(writeConfig, ['configPath', 'patch', 'updated'])
-  .pipe(migrationLines, ['patch', 'configPath'], 'lines')
-  .end('lines') as (args: string[], configPath: string, env: Env) => string[];
+  .pipe(
+    (file: Record<string, unknown>, plan: Migration) => mergePatch(file, plan.patch),
+    ['file', 'plan'],
+    'updated'
+  )
+  .pipe(writeConfig, ['configPath', 'plan', 'updated'])
+  .pipe(migrationLines, ['plan', 'configPath'], 'lines')
+  .end('lines') as (args: string[], dataDir: string, env: Env) => string[];
 
 export function runConfigCommand(args: string[], env: Env): number {
   const run = args[0] === 'show' ? show : args[0] === 'migrate' ? migrate : undefined;
@@ -129,8 +173,8 @@ export function runConfigCommand(args: string[], env: Env): number {
     return 1;
   }
   try {
-    const configPath = configFilePath(env.HYPERNEO_DATA_DIR || resolveDataDir());
-    for (const line of run(args.slice(1), configPath, env)) console.log(line);
+    for (const line of run(args.slice(1), env.HYPERNEO_DATA_DIR || resolveDataDir(), env))
+      console.log(line);
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

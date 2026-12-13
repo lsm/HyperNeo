@@ -1,9 +1,11 @@
-import { basename, dirname, join, resolve } from 'node:path';
 import {
   CONFIG_FILE_CATALOG,
   configFilePath,
+  daemonDbPath,
   loadDaemonConfig,
   readConfigFileOnce,
+  sqlQueryObservabilityEnabled,
+  structuredLogPath,
 } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 import { getDataDir } from './lib/data-dir.ts';
@@ -72,40 +74,27 @@ function positiveOverride(value: number | undefined, fallback: number): number {
 export function getConfig(overrides?: ConfigOverrides): Config {
   const environment = process.env;
   const nodeEnv = environment.NODE_ENV || 'development';
-  const { config: resolved, sourceOf } = loadDaemonConfig(
+  const loaded = loadDaemonConfig(
     configFilePath(getDataDir()),
     environment,
     CONFIG_FILE_CATALOG,
     readConfigFileOnce,
     publishConfigNotices
   );
-  const { server, logging, models, startup } = resolved as Required<typeof resolved>;
+  const { server, logging, models, startup } = loaded.config as Required<typeof loaded.config>;
   const s = startup as Required<typeof startup>;
 
-  const defaultDbPath = join(getDataDir(), 'data', 'daemon.db');
-  const normalizedLogPath = logging.logFile?.trim();
-  const resolvedDbPath = overrides?.dbPath ?? (environment.DB_PATH || defaultDbPath);
-  const isMemoryDb = resolvedDbPath === ':memory:';
-  const absoluteDbPath = isMemoryDb ? resolvedDbPath : resolve(resolvedDbPath);
-  const customDbIsolatable = absoluteDbPath !== defaultDbPath && dirname(absoluteDbPath) !== '.';
-  const dbLogComponent = (customDbIsolatable && basename(absoluteDbPath)) || 'daemon';
-  const defaultLogPath =
-    nodeEnv === 'test'
-      ? undefined
-      : customDbIsolatable
-        ? join(dirname(absoluteDbPath), 'logs', `${dbLogComponent}.jsonl`)
-        : join(getDataDir(), 'logs', 'daemon.jsonl');
+  const resolvedDbPath = overrides?.dbPath ?? daemonDbPath(getDataDir(), environment.DB_PATH);
   const structuredLogFilePath =
     overrides?.structuredLogFilePath === null
       ? undefined
       : (overrides?.structuredLogFilePath ??
-        (normalizedLogPath === '0' || normalizedLogPath?.toLowerCase() === 'off'
-          ? undefined
-          : normalizedLogPath || defaultLogPath));
-  const sqlQueryObservabilityEnabled =
-    sourceOf['startup.sqlQueryObservability'] === 'default'
-      ? nodeEnv !== 'test'
-      : s.sqlQueryObservability;
+        structuredLogPath({
+          logFile: logging.logFile as string | undefined,
+          nodeEnv,
+          dataDir: getDataDir(),
+          dbPath: resolvedDbPath,
+        }));
 
   return {
     port: overrides?.port ?? (server.port as number),
@@ -138,7 +127,7 @@ export function getConfig(overrides?: ConfigOverrides): Config {
       overrides?.structuredLogMaxPendingBytes,
       s.logMaxPendingBytes
     ),
-    ...(sqlQueryObservabilityEnabled
+    ...(sqlQueryObservabilityEnabled(loaded, nodeEnv)
       ? {
           sqlQueryObservability: {
             slowThresholdMs: s.sqlQuerySlowThresholdMs,

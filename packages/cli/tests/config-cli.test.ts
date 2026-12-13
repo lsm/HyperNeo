@@ -97,6 +97,6 @@ describe('hyperneo config', () => {
 
   test('rejects an unknown subcommand or flag', async () => {
     expect((await run(['edit'])).code).toBe(1);
-    expect((await run(['show', '--db-path', 'x'])).code).toBe(1);
+    expect((await run(['show', '--workspace', 'x'])).code).toBe(1);
   });
 });
