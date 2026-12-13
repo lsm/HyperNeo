@@ -1,3 +1,4 @@
+import { getProviderConfig } from '../config-file.ts';
 import type {
   ListRemoteModelsOptions,
   ModelTier,
@@ -139,12 +140,8 @@ export class OllamaProvider implements Provider {
   }
 
   getBaseUrl(): string {
-    const envUrl =
-      this.kind === 'cloud' ? this.env.OLLAMA_CLOUD_BASE_URL : this.env.OLLAMA_BASE_URL;
-    return normalizeBaseUrl(
-      envUrl ||
-        (this.kind === 'cloud' ? OllamaProvider.CLOUD_BASE_URL : OllamaProvider.LOCAL_BASE_URL)
-    );
+    const { ollamaBaseUrl, ollamaCloudBaseUrl } = getProviderConfig(this.env);
+    return normalizeBaseUrl(this.kind === 'cloud' ? ollamaCloudBaseUrl : ollamaBaseUrl);
   }
 
   clearModelCache(): void {

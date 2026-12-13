@@ -1,3 +1,4 @@
+import { getProviderConfig } from '../config-file.ts';
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
 import type {
@@ -528,9 +529,10 @@ export class KimiProvider implements Provider {
   }
 
   private resolveEffectiveRegion(): KimiRegion {
-    const explicitRegion = this.env.KIMI_REGION;
+    const { kimiRegion: explicitRegion, kimiBaseUrl: configuredBaseUrl } = getProviderConfig(
+      this.env
+    );
     if (explicitRegion) return resolveKimiRegion(explicitRegion);
-    const configuredBaseUrl = this.env.KIMI_BASE_URL;
     if (configuredBaseUrl) {
       return (
         KimiProvider.resolveRegionFromBaseUrl(normalizeBaseUrl(configuredBaseUrl)) ??
@@ -543,11 +545,11 @@ export class KimiProvider implements Provider {
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return [];
-    const explicitRegion = this.env.KIMI_REGION;
+    const { kimiRegion: explicitRegion, kimiBaseUrl } = getProviderConfig(this.env);
     const regionBaseUrl = KimiProvider.getBaseUrlForRegion(
       explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion
     );
-    const baseUrl = normalizeBaseUrl(this.env.KIMI_BASE_URL || regionBaseUrl);
+    const baseUrl = normalizeBaseUrl(kimiBaseUrl || regionBaseUrl);
     const region = this.resolveEffectiveRegion();
     const probeModelId = KimiProvider.resolveUpstreamModelId(
       KimiProvider.getModelIdForRegion(region),
@@ -657,19 +659,17 @@ export class KimiProvider implements Provider {
   }
 
   getDiscoveryEndpointFingerprint(discoveryBaseUrl?: string): string {
-    const envBaseUrl = this.env.KIMI_BASE_URL;
-    const explicitBaseUrl = discoveryBaseUrl ?? envBaseUrl;
+    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
+    const explicitBaseUrl = discoveryBaseUrl ?? kimiBaseUrl;
     return providerDiscoveryFingerprint({
-      ...(explicitBaseUrl === undefined
-        ? { region: this.env.KIMI_REGION ?? this.defaultRegion }
-        : {}),
+      ...(explicitBaseUrl === undefined ? { region: kimiRegion ?? this.defaultRegion } : {}),
       baseUrl: this.resolveModelListBaseUrl(discoveryBaseUrl),
     });
   }
 
   private discoveryFingerprint(): string {
     return providerDiscoveryFingerprint({
-      region: this.env.KIMI_REGION ?? this.defaultRegion,
+      region: getProviderConfig(this.env).kimiRegion ?? this.defaultRegion,
       baseUrl: this.resolveModelListBaseUrl(),
       credentialKey: this.getApiKey(),
     });
@@ -738,10 +738,11 @@ export class KimiProvider implements Provider {
 
   getRoutedModelId(modelId: string, sessionConfig?: ProviderSessionConfig): string {
     if (!this.ownsModel(modelId)) return modelId;
-    const explicitRegion = sessionConfig?.region ?? this.env.KIMI_REGION;
+    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
+    const explicitRegion = sessionConfig?.region ?? kimiRegion;
     const region = explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion;
     const baseUrl = normalizeBaseUrl(
-      sessionConfig?.baseUrl || this.env.KIMI_BASE_URL || KimiProvider.getBaseUrlForRegion(region)
+      sessionConfig?.baseUrl || kimiBaseUrl || KimiProvider.getBaseUrlForRegion(region)
     );
     return KimiProvider.resolveUpstreamModelId(modelId, baseUrl, region);
   }
@@ -923,13 +924,12 @@ export class KimiProvider implements Provider {
       throw new Error('Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.');
     }
 
-    const explicitRegion = sessionConfig?.region ?? this.env.KIMI_REGION;
+    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
+    const explicitRegion = sessionConfig?.region ?? kimiRegion;
     const regionBaseUrl = KimiProvider.getBaseUrlForRegion(
       explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion
     );
-    const baseUrl = normalizeBaseUrl(
-      sessionConfig?.baseUrl || this.env.KIMI_BASE_URL || regionBaseUrl
-    );
+    const baseUrl = normalizeBaseUrl(sessionConfig?.baseUrl || kimiBaseUrl || regionBaseUrl);
 
     if (baseUrl.endsWith('/v1')) {
       throw new Error(
@@ -975,7 +975,8 @@ export class KimiProvider implements Provider {
   }
 
   private resolveModelListBaseUrl(baseUrl?: string): string {
-    const configuredBaseUrl = baseUrl ?? this.env.KIMI_BASE_URL;
+    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
+    const configuredBaseUrl = baseUrl ?? kimiBaseUrl;
     if (configuredBaseUrl) {
       const normalizedBaseUrl = normalizeBaseUrl(configuredBaseUrl).toLowerCase();
       if (normalizedBaseUrl === 'https://api.moonshot.cn/anthropic') {
@@ -991,8 +992,7 @@ export class KimiProvider implements Provider {
       }
       return configuredBaseUrl;
     }
-    const explicitRegion = this.env.KIMI_REGION;
-    const region = explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion;
+    const region = kimiRegion ? resolveKimiRegion(kimiRegion) : this.defaultRegion;
     return KimiProvider.getOpenAiBaseUrlForRegion(region);
   }
 

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { LogLevel } from '@hyperneo/shared';
+import { computeCopilotBufferTokens } from '../../../../src/lib/providers/anthropic-copilot/context-usage';
+import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 import { getConfig, parsePositiveInt } from '../../../../src/config';
 
 describe('getConfig', () => {
@@ -186,6 +188,25 @@ describe('getConfig', () => {
     process.env.HYPERNEO_PORT = '9200';
     expect(getConfig()).toMatchObject({ port: 9200, maxSessions: 3 });
     expect(getConfig({ port: 9300 }).port).toBe(9300);
+  });
+
+  test('applies provider defaults from the file below environment and session choices', () => {
+    delete process.env.COPILOT_BUFFER_EXHAUSTION_THRESHOLD;
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({
+        providers: { kimiRegion: 'global', copilotBufferExhaustionThreshold: 0.75 },
+      })
+    );
+    getConfig();
+    const kimi = new KimiProvider({});
+    expect(kimi.getRoutedModelId('kimi-for-coding')).toBe('kimi-k2.7-code');
+    expect(kimi.getRoutedModelId('kimi-for-coding', { region: 'china' })).toBe('kimi-for-coding');
+    const china = new KimiProvider({ KIMI_REGION: 'china' });
+    expect(china.getRoutedModelId('kimi-for-coding')).toBe('kimi-for-coding');
+    expect(computeCopilotBufferTokens('model', 1000)).toBe(250);
+    process.env.COPILOT_BUFFER_EXHAUSTION_THRESHOLD = '0.5';
+    expect(computeCopilotBufferTokens('model', 1000)).toBe(500);
   });
 
   test('config.json does not set the workspace; env keeps choosing it', () => {
