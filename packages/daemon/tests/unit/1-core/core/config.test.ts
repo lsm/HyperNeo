@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readConfigFamily } from '../../../../src/lib/config-file';
+import { isSpaceEnabled } from '../../../../src/storage/schema/extensions';
+import { isConnectorsLayerEnabled } from '../../../../src/lib/github/connectors/connector';
 import { getConfig, parsePositiveInt } from '../../../../src/config';
 
 describe('getConfig', () => {
@@ -194,6 +197,47 @@ describe('getConfig', () => {
       JSON.stringify({ paths: { workspacePath: '/file/workspace' } })
     );
     expect(getConfig().workspaceRoot).toBe('/env/workspace');
+  });
+
+  test('file flags apply until overridden by the legacy switches', () => {
+    delete process.env.HYPERNEO_SPACE;
+    delete process.env.HYPERNEO_WORKFLOW_CONNECTORS;
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({
+        flags: { space: true, workflowConnectors: false },
+      })
+    );
+    getConfig();
+    writeFileSync(join(dataDir, 'config.json'), '{}');
+    expect(isSpaceEnabled()).toBe(true);
+    expect(isConnectorsLayerEnabled()).toBe(false);
+    process.env.HYPERNEO_SPACE = '1';
+    process.env.HYPERNEO_WORKFLOW_CONNECTORS = '1';
+    expect(isSpaceEnabled()).toBe(false);
+    expect(isConnectorsLayerEnabled()).toBe(true);
+  });
+
+  test('Space event settings keep file values, defaults and legacy numeric overrides', () => {
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({
+        spaceEvents: { externalEventDigestCountCap: 2, externalEventDigestSafetyMs: 500 },
+      })
+    );
+    getConfig();
+    writeFileSync(join(dataDir, 'config.json'), '{}');
+    expect(
+      readConfigFamily('spaceEvents', {
+        HYPERNEO_EXTERNAL_EVENT_DIGEST_SAFETY_MS: '1e3',
+        HYPERNEO_EXTERNAL_EVENT_RENDER_DRAIN_MS: '0',
+      })
+    ).toEqual({
+      externalEventDigestIdleDebounceMs: 30000,
+      externalEventDigestCountCap: 2,
+      externalEventDigestSafetyMs: 1000,
+      externalEventRenderDrainMs: 30000,
+    });
   });
 
   test('config.json ignores settings nothing reads yet', () => {

@@ -55,10 +55,11 @@ done
 mkdir -p "$RUN/home" "$RUN/data" "$RUN/bin" "$RUN/evidence"
 cp "$REPO/.claude/skills/verify/${VERIFY_GH_STUB:-gh-stub.sh}" "$RUN/bin/gh"
 clean_env=(env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin"
-  TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test HYPERNEO_USE_DEV_PROXY=1 HYPERNEO_SPACE="${HYPERNEO_SPACE:-on}"
+  TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test HYPERNEO_USE_DEV_PROXY=1
   ${VERIFY_LOG_LEVEL:+LOG_LEVEL=$VERIFY_LOG_LEVEL}
   ${VERIFY_MOCK_PORT:+VERIFY_MOCK_PORT=$VERIFY_MOCK_PORT}
   ${VERIFY_COPILOT_CLI_PATH:+COPILOT_CLI_PATH=$VERIFY_COPILOT_CLI_PATH})
+if [ "${VERIFY_SPACE_FROM_CONFIG:-0}" != 1 ]; then clean_env+=(HYPERNEO_SPACE="${HYPERNEO_SPACE:-on}"); fi
 cd "$REPO"
 # Monitor mode gives each background service its own process group.
 set -m

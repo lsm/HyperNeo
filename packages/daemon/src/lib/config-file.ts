@@ -1,3 +1,4 @@
+import { getDataDir } from './data-dir.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -86,7 +87,9 @@ export function envOverlay(
   const overlay: RawConfig = {};
   for (const entry of catalog) {
     const raw = env[entry.legacyEnvName];
-    if (raw?.trim()) (overlay[entry.family] ??= {})[entry.key] = raw;
+    if (!raw?.trim()) continue;
+    const numeric = entry.family === 'spaceEvents' ? Number(raw) : undefined;
+    (overlay[entry.family] ??= {})[entry.key] = Number.isInteger(numeric) ? numeric : raw;
   }
   return overlay;
 }
@@ -202,11 +205,39 @@ export function configFilePath(dataDir: string): string {
   return join(dataDir, CONFIG_FILE_NAME);
 }
 
-export function readConfigText(path: string): ConfigFileRead {
+function readConfigText(path: string): ConfigFileRead {
   try {
     return { text: readFileSync(path, 'utf8') };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
     return { problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}` };
   }
+}
+
+type CachedFile = ConfigFileRead & { config?: RawConfig };
+const configFileReads = new Map<string, CachedFile>();
+
+export function readConfigFileOnce(path: string): CachedFile {
+  let read = configFileReads.get(path);
+  if (read === undefined) {
+    read = readConfigText(path);
+    configFileReads.set(path, read);
+  }
+  return read;
+}
+
+const familyCatalog = {
+  flags: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'flags'),
+  spaceEvents: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'spaceEvents'),
+};
+
+export function readConfigFamily<F extends keyof typeof familyCatalog>(
+  family: F,
+  env: Record<string, string | undefined> = process.env
+) {
+  const read = readConfigFileOnce(configFilePath(getDataDir()));
+  const file = (read.config ??= parseConfigText(read.text).config);
+  const catalog = familyCatalog[family];
+  const { config } = resolveConfig({ file, env: envOverlay(env, catalog) }, catalog);
+  return config[family] as Required<NonNullable<DaemonBehaviorConfig[F]>>;
 }
