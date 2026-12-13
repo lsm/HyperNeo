@@ -45,7 +45,7 @@ export {
   createLogger,
   configureLogger,
   getLoggerConfig,
-  loggerConfigFor,
+  loggerOverridesFor,
   subscribeToStructuredLogs,
   clearStructuredLogSubscribers,
   emitStructuredLogEvent,

@@ -87,14 +87,10 @@ function getEnv(name: string): string | undefined {
   return undefined;
 }
 
-interface LoggerSettings {
-  nodeEnv?: string;
-  logLevel?: string;
-  logFilter?: string;
-}
+function getDefaultLevel(): LogLevel {
+  const nodeEnv = getEnv('NODE_ENV');
 
-function levelFor({ nodeEnv, logLevel }: LoggerSettings): LogLevel {
-  const logLevelStr = logLevel?.toLowerCase();
+  const logLevelStr = getEnv('LOG_LEVEL')?.toLowerCase();
   if (logLevelStr && logLevelStr in LOG_LEVEL_MAP) {
     return LOG_LEVEL_MAP[logLevelStr];
   }
@@ -136,11 +132,16 @@ function parseFilter(filterStr: string | undefined): { include: string[]; exclud
   return { include, exclude };
 }
 
-export function loggerConfigFor(
-  settings: LoggerSettings
-): Pick<LoggerConfig, 'level' | 'filter' | 'excludeFilter'> {
+export function loggerOverridesFor(settings: {
+  logLevel?: string;
+  logFilter?: string;
+}): Partial<LoggerConfig> {
+  const name = settings.logLevel?.toLowerCase();
   const { include, exclude } = parseFilter(settings.logFilter);
-  return { level: levelFor(settings), filter: include, excludeFilter: exclude };
+  return {
+    ...(name && Object.hasOwn(LOG_LEVEL_MAP, name) ? { level: LOG_LEVEL_MAP[name] } : {}),
+    ...(settings.logFilter ? { filter: include, excludeFilter: exclude } : {}),
+  };
 }
 
 function matchesPattern(namespace: string, pattern: string): boolean {
@@ -171,7 +172,10 @@ function shouldLog(namespace: string, include: string[], exclude: string[]): boo
 }
 
 let globalConfig: LoggerConfig = {
-  ...loggerConfigFor({ nodeEnv: getEnv('NODE_ENV') }),
+  level: getDefaultLevel(),
+  ...parseFilter(getEnv('LOG_FILTER')),
+  filter: parseFilter(getEnv('LOG_FILTER')).include,
+  excludeFilter: parseFilter(getEnv('LOG_FILTER')).exclude,
   timestamps: true,
 };
 

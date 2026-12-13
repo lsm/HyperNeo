@@ -433,13 +433,18 @@ describe('getConfig', () => {
 describe('getConfig logger settings', () => {
   const configModule = join(import.meta.dir, '../../../../src/config.ts');
 
-  function loggerAfterGetConfig(dataDir: string, env: Record<string, string>) {
+  function loggerAfterGetConfig(
+    dataDir: string,
+    env: Record<string, string>,
+    nodeEnvBeforeGetConfig?: string
+  ) {
     const child = spawnSync(
       'bun',
       [
         '-e',
         `const { getConfig } = await import(${JSON.stringify(configModule)});
          const { getLoggerConfig } = await import('@hyperneo/shared');
+         ${nodeEnvBeforeGetConfig ? `process.env.NODE_ENV = ${JSON.stringify(nodeEnvBeforeGetConfig)};` : ''}
          getConfig();
          const { level, filter, excludeFilter } = getLoggerConfig();
          console.log(JSON.stringify({ level, filter, excludeFilter }));`,
@@ -450,7 +455,6 @@ describe('getConfig logger settings', () => {
         env: {
           PATH: process.env.PATH,
           HOME: dataDir,
-          NODE_ENV: 'test',
           HYPERNEO_DATA_DIR: dataDir,
           ...env,
         },
@@ -467,12 +471,14 @@ describe('getConfig logger settings', () => {
         join(dataDir, 'config.json'),
         JSON.stringify({ logging: { logLevel: 'debug', logFilter: 'hyperneo:*,-hyperneo:noisy' } })
       );
-      expect(loggerAfterGetConfig(dataDir, {})).toEqual({
+      expect(loggerAfterGetConfig(dataDir, { NODE_ENV: 'test' })).toEqual({
         level: LogLevel.DEBUG,
         filter: ['hyperneo:*'],
         excludeFilter: ['hyperneo:noisy'],
       });
-      expect(loggerAfterGetConfig(dataDir, { LOG_LEVEL: 'error', LOG_FILTER: 'a' })).toEqual({
+      expect(
+        loggerAfterGetConfig(dataDir, { NODE_ENV: 'test', LOG_LEVEL: 'error', LOG_FILTER: 'a' })
+      ).toEqual({
         level: LogLevel.ERROR,
         filter: ['a'],
         excludeFilter: [],
@@ -482,11 +488,16 @@ describe('getConfig logger settings', () => {
     }
   });
 
-  test('without settings the level follows NODE_ENV', () => {
+  test('without settings getConfig keeps the level the logger started with', () => {
     const dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-logger-'));
     try {
-      expect(loggerAfterGetConfig(dataDir, {})).toEqual({
+      expect(loggerAfterGetConfig(dataDir, { NODE_ENV: 'test' })).toEqual({
         level: LogLevel.SILENT,
+        filter: ['*'],
+        excludeFilter: [],
+      });
+      expect(loggerAfterGetConfig(dataDir, {}, 'production')).toEqual({
+        level: LogLevel.INFO,
         filter: ['*'],
         excludeFilter: [],
       });

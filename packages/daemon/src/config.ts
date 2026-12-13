@@ -1,5 +1,5 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import { DAEMON_CONFIG_KEY_CATALOG, loggerConfigFor } from '@hyperneo/shared';
+import { DAEMON_CONFIG_KEY_CATALOG, loggerOverridesFor } from '@hyperneo/shared';
 import {
   configFilePath,
   loadDaemonConfig,
@@ -82,13 +82,7 @@ function publishConfigNotices(
 ): void {
   if (configNoticesPublished) return;
   configNoticesPublished = true;
-  configureLogger(
-    loggerConfigFor({
-      nodeEnv: process.env.NODE_ENV,
-      logLevel: config.logging?.logLevel,
-      logFilter: config.logging?.logFilter,
-    })
-  );
+  configureLogger(loggerOverridesFor(config.logging ?? {}));
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
 }

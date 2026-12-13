@@ -5,7 +5,7 @@ import {
   configureLogger,
   getLoggerConfig,
   LogLevel,
-  loggerConfigFor,
+  loggerOverridesFor,
   clearStructuredLogSubscribers,
   installConsoleLogCapture,
   subscribeToStructuredLogs,
@@ -654,26 +654,22 @@ describe('Logger', () => {
   });
 });
 
-describe('loggerConfigFor', () => {
-  test('a named level wins over the environment default', () => {
-    expect(loggerConfigFor({ nodeEnv: 'test', logLevel: 'DEBUG' }).level).toBe(LogLevel.DEBUG);
-  });
-
-  test('an unknown or missing level falls back by environment', () => {
-    expect(loggerConfigFor({ nodeEnv: 'test', logLevel: 'loud' }).level).toBe(LogLevel.SILENT);
-    expect(loggerConfigFor({ nodeEnv: 'production' }).level).toBe(LogLevel.WARN);
-    expect(loggerConfigFor({}).level).toBe(LogLevel.INFO);
+describe('loggerOverridesFor', () => {
+  test('a named level overrides, an unknown or missing one leaves the level alone', () => {
+    expect(loggerOverridesFor({ logLevel: 'DEBUG' })).toEqual({ level: LogLevel.DEBUG });
+    expect(loggerOverridesFor({ logLevel: 'loud' })).toEqual({});
+    expect(loggerOverridesFor({ logLevel: 'constructor' })).toEqual({});
+    expect(loggerOverridesFor({})).toEqual({});
   });
 
   test('a filter splits into include and exclude patterns', () => {
-    expect(loggerConfigFor({ logFilter: 'a:*, -a:noisy' })).toMatchObject({
+    expect(loggerOverridesFor({ logFilter: 'a:*, -a:noisy' })).toEqual({
       filter: ['a:*'],
       excludeFilter: ['a:noisy'],
     });
-    expect(loggerConfigFor({ logFilter: '-a:noisy' })).toMatchObject({
+    expect(loggerOverridesFor({ logFilter: '-a:noisy' })).toEqual({
       filter: ['*'],
       excludeFilter: ['a:noisy'],
     });
-    expect(loggerConfigFor({})).toMatchObject({ filter: ['*'], excludeFilter: [] });
   });
 });
