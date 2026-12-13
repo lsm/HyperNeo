@@ -38,6 +38,7 @@ describe('retryPrompt', () => {
     const jobQueue = new JobQueueRepository(db);
     const sdkMessageRepo = new SDKMessageRepository(db);
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       jobQueue,
       sdkMessageRepo,

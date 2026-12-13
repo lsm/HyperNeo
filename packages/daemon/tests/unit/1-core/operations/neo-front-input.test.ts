@@ -208,17 +208,18 @@ test('a hand-off reserves its inputs and enqueues the human message together, or
     inputs.reserve(
       'conversation',
       ['handed'],
-      [{ sessionId: 'missing-session', message: message('a') }]
+      [{ sessionId: 'missing-session', message: message('a') }],
+      8
     )
   ).toThrow();
   expect(inputs.get('conversation', 'handed')?.owner).toBeNull();
   const uuid = crypto.randomUUID();
-  expect(inputs.reserve('conversation', ['handed'], [{ sessionId, message: message(uuid) }])).toBe(
-    'reserved'
-  );
+  expect(
+    inputs.reserve('conversation', ['handed'], [{ sessionId, message: message(uuid) }], 8)
+  ).toBe('reserved');
   expect(inputs.get('conversation', 'handed')?.owner).toBe('neo');
   expect(db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(sessionId, [uuid])).toHaveLength(1);
-  expect(inputs.reserve('conversation', ['handed'], [])).toBe('reserved');
+  expect(inputs.reserve('conversation', ['handed'], [], 8)).toBe('reserved');
   expect(inputs.get('conversation', 'handed')?.owner).toBe('neo');
   expect(inputs.claim('conversation', ['handed'], 'front')).toBe('claimed');
   expect(inputs.get('conversation', 'handed')?.owner).toBe('neo');
@@ -236,7 +237,7 @@ test('a failed Neo delivery is reopened when the input is reserved', async () =>
     message: { role: 'user', content: 'Check the build.' },
   } as never;
   await db.saveUserMessage(sessionId, message, 'failed');
-  expect(inputs.reserve('conversation', ['failed'], [{ sessionId, message }])).toBe('reserved');
+  expect(inputs.reserve('conversation', ['failed'], [{ sessionId, message }], 8)).toBe('reserved');
   expect(inputs.get('conversation', 'failed')?.owner).toBe('neo');
   expect(db.getSDKMessageRepo().getUserSendStatus(sessionId, uuid)).toBe('enqueued');
   expect(db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(sessionId, [uuid])).toHaveLength(1);

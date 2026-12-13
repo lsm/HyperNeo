@@ -114,8 +114,9 @@ describe('transactional outbox (ensurePrompt)', () => {
         sessionId: SESSION,
         delivery: { origin: 'chat' as const },
       };
-      const first = ensurePrompt({ ...args, message: userMessage('report-retry') });
+      const first = ensurePrompt({ maxRetries: 8, ...args, message: userMessage('report-retry') });
       const replay = ensurePrompt({
+        maxRetries: 8,
         ...args,
         message: Object.assign(userMessage('report-retry'), { workerReportKind: kind }),
       });
@@ -130,6 +131,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
   it('synchronous activation commits the row and job without publishing', () => {
     const { dbMessageId } = ensurePrompt({
+      maxRetries: 8,
       db,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -140,6 +142,7 @@ describe('transactional outbox (ensurePrompt)', () => {
     });
     let published = false;
     const result = activatePromptsInTransaction({
+      maxRetries: 8,
       db,
       jobQueue,
       sessionId: SESSION,
@@ -158,6 +161,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
   it('synchronous retry rolls the row and revived job back with its outer transaction', () => {
     const { dbMessageId } = ensurePrompt({
+      maxRetries: 8,
       db,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -173,6 +177,7 @@ describe('transactional outbox (ensurePrompt)', () => {
     expect(() =>
       db.transaction(() => {
         const result = retryPromptInTransaction({
+          maxRetries: 8,
           db,
           sdkMessageRepo: sdkRepo,
           jobQueue,
@@ -236,6 +241,7 @@ describe('transactional outbox (ensurePrompt)', () => {
   it('saves the user message AND enqueues a turn delivery job atomically', () => {
     const uuid = 'msg-1';
     const { dbMessageId } = ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -255,6 +261,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
   it('enqueues a second FIFO sibling when a delivery job already owns the session', () => {
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -263,6 +270,7 @@ describe('transactional outbox (ensurePrompt)', () => {
       delivery: { origin: 'chat' },
     });
     const { dbMessageId } = ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -289,6 +297,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     expect(() =>
       ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue: failingQueue,
@@ -321,6 +330,7 @@ describe('transactional outbox (ensurePrompt)', () => {
     }) as typeof sdkRepo;
 
     const result = ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo,
       jobQueue,
@@ -341,6 +351,7 @@ describe('transactional outbox (ensurePrompt)', () => {
     const noUuid = { type: 'user', message: { role: 'user', content: [] } } as SDKMessage;
     expect(() =>
       ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -358,6 +369,7 @@ describe('transactional outbox (ensurePrompt)', () => {
         payload: { sessionId: SESSION, messageUuid: 'anchor', origin: 'chat' },
       });
       const { dbMessageId } = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -386,6 +398,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
       expect(() =>
         ensurePrompt({
+          maxRetries: 8,
           db: db as never,
           sdkMessageRepo: sdkRepo,
           jobQueue: failingQueue,
@@ -409,6 +422,7 @@ describe('transactional outbox (ensurePrompt)', () => {
       const viaWrapper = setup();
 
       const { dbMessageId: outboxId } = ensurePrompt({
+        maxRetries: 8,
         db: viaOutbox.db as never,
         sdkMessageRepo: viaOutbox.sdkRepo,
         jobQueue: viaOutbox.jobQueue,
@@ -435,6 +449,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('carries delivery.parentToolUseId and origin into the enqueued job payload', () => {
       ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -461,6 +476,7 @@ describe('transactional outbox (ensurePrompt)', () => {
       }) as typeof sdkRepo;
 
       const { dbMessageId } = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: spyRepo,
         jobQueue,
@@ -537,6 +553,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('ensurePrompt immediate saves an enqueued row with a released turn job', () => {
       const result = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -554,6 +571,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('ensurePrompt manual hold saves a deferred row with an unreleased job', () => {
       const result = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -572,6 +590,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('ensurePrompt replays the same content onto the existing row and revives its job', () => {
       const first = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -584,6 +603,7 @@ describe('transactional outbox (ensurePrompt)', () => {
       );
 
       const replay = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -606,6 +626,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('ensurePrompt errors on conflicting content without touching state', () => {
       ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -616,6 +637,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
       expect(() =>
         ensurePrompt({
+          maxRetries: 8,
           db: db as never,
           sdkMessageRepo: sdkRepo,
           jobQueue,
@@ -633,6 +655,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('ensurePrompt creates the row and job when nothing exists', () => {
       const outcome = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -653,6 +676,7 @@ describe('transactional outbox (ensurePrompt)', () => {
       insertStatusRow('ensure-consumed', 'consumed');
 
       const outcome = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -1380,6 +1404,7 @@ describe('transactional outbox (ensurePrompt)', () => {
 
     it('ensurePrompt replays equivalent content whose object keys were built in a different order', () => {
       ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -1396,6 +1421,7 @@ describe('transactional outbox (ensurePrompt)', () => {
       });
 
       const replay = ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -1507,6 +1533,7 @@ describe('prompt content verification (verifyPromptContent)', () => {
 
   function seedRow(uuid: string, text: string): void {
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1586,6 +1613,7 @@ describe('prompt content verification (verifyPromptContent)', () => {
     seedRow('verify-ensure', 'original');
     expect(() =>
       ensurePrompt({
+        maxRetries: 8,
         db: db as never,
         sdkMessageRepo: sdkRepo,
         jobQueue,
@@ -1644,6 +1672,7 @@ describe('retryPrompt consumption-evidence guard', () => {
 
   function failedRowWithEvidence(uuid: string): string {
     const { dbMessageId } = ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1797,6 +1826,7 @@ describe('admission-stamped delivery enqueue (admittedAt)', () => {
   it('ensurePrompt stamps the delivery job created_at with delivery.admittedAt', () => {
     const before = Date.now();
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1813,6 +1843,7 @@ describe('admission-stamped delivery enqueue (admittedAt)', () => {
 
   it('ensurePrompt carries delivery.admissionRowid into the delivery payload', () => {
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1828,6 +1859,7 @@ describe('admission-stamped delivery enqueue (admittedAt)', () => {
   it('ensurePrompt without admittedAt keeps created_at as the physical insert time', () => {
     const before = Date.now();
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1843,6 +1875,7 @@ describe('admission-stamped delivery enqueue (admittedAt)', () => {
 
   it('ensurePrompt stamps the minted job on the created path', () => {
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1857,6 +1890,7 @@ describe('admission-stamped delivery enqueue (admittedAt)', () => {
   it('an admittedAt-stamped job sorts ahead of a later direct sibling in the session FIFO', () => {
     const before = Date.now();
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,
@@ -1865,6 +1899,7 @@ describe('admission-stamped delivery enqueue (admittedAt)', () => {
       delivery: { origin: 'space_agent', admittedAt: before - 60_000 },
     });
     ensurePrompt({
+      maxRetries: 8,
       db: db as never,
       sdkMessageRepo: sdkRepo,
       jobQueue,

@@ -1,3 +1,4 @@
+import { getDeliveryConfig } from '../config-file.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import {
   sdkPromptEnsure,
@@ -23,11 +24,7 @@ import {
 } from '../../storage/repositories/sdk-message-admission.ts';
 import { extractSdkUuid } from '../../storage/repositories/sdk-message-repository.ts';
 import { MESSAGE_DELIVERY } from '../job-queue-constants.ts';
-import {
-  MESSAGE_DELIVERY_MAX_RETRIES,
-  type MessageDeliveryOrigin,
-  type MessageDeliveryPayload,
-} from './message-delivery.ts';
+import { type MessageDeliveryOrigin, type MessageDeliveryPayload } from './message-delivery.ts';
 import {
   canonicalJson,
   normalizePromptForComparison,
@@ -36,7 +33,15 @@ import {
 
 export type PromptHold = 'immediate' | 'manual';
 
-type ReleasedDeliveryPayload = MessageDeliveryPayload & { released: boolean };
+export type DeliveryLimit = { maxRetries: number };
+type ReleasedDeliveryPayload = MessageDeliveryPayload & DeliveryLimit & { released: boolean };
+
+function promptArgs<T extends object>(args: T) {
+  return {
+    ...sdkTransactionArgs(args),
+    maxRetries: getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
+  };
+}
 
 export type OutboxStatusPublisher = (messageIds: string[], status: 'enqueued') => unknown;
 
@@ -126,6 +131,7 @@ interface PromptDeps {
 }
 
 type PromptCtx = PromptInput & {
+  maxRetries: number;
   deps: PromptDeps;
 };
 
@@ -162,6 +168,7 @@ type EnsurePromptAppliedCtx = EnsurePromptSettledCtx & {
 };
 
 type ActivatePromptsCtx = ActivatePromptsArgs & {
+  maxRetries: number;
   uuids: string[];
   rowIds: Array<string | undefined>;
 };
@@ -171,8 +178,6 @@ type ActivatePromptsCommittedCtx = ActivatePromptsArgs & ActivatePromptsResult;
 type RetryPromptCtx = RetryPromptArgs & {
   retried: RetryPromptResult | null;
 };
-
-const DELIVERY_MAX_RETRIES = MESSAGE_DELIVERY_MAX_RETRIES;
 
 const ACTIVE_DELIVERY_JOBS_SQL = `SELECT id AS job_id, status AS job_status,
     COALESCE(json_extract(payload, '$.released'), 1) AS released
@@ -333,10 +338,11 @@ function enqueueDeliveryJob(
   jobQueue: JobQueueRepository,
   basePayload: ReleasedDeliveryPayload
 ): void {
+  const { maxRetries, ...payload } = basePayload;
   jobQueue.enqueue({
     queue: MESSAGE_DELIVERY,
-    payload: { ...basePayload },
-    maxRetries: DELIVERY_MAX_RETRIES,
+    payload,
+    maxRetries,
     ...(basePayload.priority ? { priority: basePayload.priority } : {}),
     ...(basePayload.admittedAt !== undefined ? { createdAt: basePayload.admittedAt } : {}),
   });
@@ -352,7 +358,7 @@ function reviveDeliveryJob(
     .prepare(REVIVE_DELIVERY_JOB_SQL)
     .run(
       Date.now(),
-      DELIVERY_MAX_RETRIES,
+      basePayload.maxRetries,
       basePayload.origin,
       basePayload.parentToolUseId ?? null,
       basePayload.injectedMidTurn === true ? 1 : 0,
@@ -431,6 +437,7 @@ function rePendingDeliveryJob(
 }
 
 function buildReleasedPayload(args: {
+  maxRetries: number;
   sessionId: string;
   messageUuid: string;
   origin: MessageDeliveryOrigin;
@@ -442,6 +449,7 @@ function buildReleasedPayload(args: {
   priority?: number;
 }): ReleasedDeliveryPayload {
   return {
+    maxRetries: args.maxRetries,
     sessionId: args.sessionId,
     messageUuid: args.messageUuid,
     origin: args.origin,
@@ -561,6 +569,7 @@ function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx 
         enqueueDeliveryJob(
           ctx.jobQueue,
           buildReleasedPayload({
+            maxRetries: ctx.maxRetries,
             sessionId: ctx.sessionId,
             messageUuid: ctx.messageUuid,
             origin: ctx.delivery.origin,
@@ -586,6 +595,7 @@ function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx 
         ctx.db,
         ctx.jobQueue,
         buildReleasedPayload({
+          maxRetries: ctx.maxRetries,
           sessionId: ctx.sessionId,
           messageUuid: ctx.messageUuid,
           origin: ctx.delivery.origin,
@@ -617,6 +627,7 @@ function applyEnsurePrompt(ctx: EnsurePromptSettledCtx): EnsurePromptAppliedCtx 
       enqueueDeliveryJob(
         ctx.jobQueue,
         buildReleasedPayload({
+          maxRetries: ctx.maxRetries,
           sessionId: ctx.sessionId,
           messageUuid: ctx.messageUuid,
           origin: ctx.delivery.origin,
@@ -668,7 +679,7 @@ const runEnsurePrompt = (superpipe({})('ensure-prompt') as PipelineAPI)
 
 export async function ensurePrompt(args: PersistPromptArgs): Promise<EnsurePromptResult> {
   try {
-    return await gatewayFor(args.db).run(sdkPromptEnsure, sdkTransactionArgs(args));
+    return await gatewayFor(args.db).run(sdkPromptEnsure, promptArgs(args));
   } catch (error) {
     if (error instanceof Error && error.message.endsWith('already exists with different content'))
       throw new PromptContentConflictError(error.message);
@@ -676,7 +687,9 @@ export async function ensurePrompt(args: PersistPromptArgs): Promise<EnsurePromp
   }
 }
 
-export function ensurePromptInTransaction(args: PersistPromptArgs): EnsurePromptResult {
+export function ensurePromptInTransaction(
+  args: PersistPromptArgs & DeliveryLimit
+): EnsurePromptResult {
   const deps: PromptDeps = {
     runPostSaveSideEffects: (sessionId, id, countsTowardsBadge) =>
       args.sdkMessageRepo.runPostSaveSideEffects(sessionId, id, countsTowardsBadge),
@@ -693,7 +706,7 @@ export function ensurePromptInTransaction(args: PersistPromptArgs): EnsurePrompt
   };
 }
 
-function normalizeActivateUuids(ctx: ActivatePromptsArgs): ActivatePromptsCtx {
+function normalizeActivateUuids(ctx: ActivatePromptsArgs & DeliveryLimit): ActivatePromptsCtx {
   const seen = new Set<string>();
   const uuids: string[] = [];
   const rowIds: Array<string | undefined> = [];
@@ -736,6 +749,7 @@ function commitActivatePrompts(ctx: ActivatePromptsCtx): ActivatePromptsCommitte
         ctx.db,
         ctx.jobQueue,
         buildReleasedPayload({
+          maxRetries: ctx.maxRetries,
           sessionId: ctx.sessionId,
           messageUuid,
           origin: ctx.origin,
@@ -752,7 +766,9 @@ function commitActivatePrompts(ctx: ActivatePromptsCtx): ActivatePromptsCommitte
   return { ...ctx, activated };
 }
 
-export function activatePromptsInTransaction(args: ActivatePromptsArgs): ActivatePromptsResult {
+export function activatePromptsInTransaction(
+  args: ActivatePromptsArgs & DeliveryLimit
+): ActivatePromptsResult {
   const ctx = commitActivatePrompts(normalizeActivateUuids(args));
   return { activated: ctx.activated };
 }
@@ -762,7 +778,7 @@ async function applyActivatePrompts(
 ): Promise<ActivatePromptsCommittedCtx> {
   const result = !admitsDeliveryClaim(args)
     ? { activated: [] }
-    : await gatewayFor(args.db).run(sdkPromptActivate, sdkTransactionArgs(args));
+    : await gatewayFor(args.db).run(sdkPromptActivate, promptArgs(args));
   return { ...args, ...result };
 }
 
@@ -790,14 +806,14 @@ export async function activatePrompts(args: ActivatePromptsArgs): Promise<Activa
   return { activated: ctx.activated };
 }
 
-function validateRetryPromptUuid(ctx: RetryPromptArgs): RetryPromptCtx {
+function validateRetryPromptUuid<T extends RetryPromptArgs>(ctx: T): T & RetryPromptCtx {
   if (typeof ctx.messageUuid !== 'string' || ctx.messageUuid.length === 0) {
     throw new Error('retryPrompt: messageUuid is required');
   }
   return { ...ctx, retried: null };
 }
 
-function commitRetryPrompt(ctx: RetryPromptCtx): RetryPromptCtx {
+function commitRetryPrompt(ctx: RetryPromptCtx & DeliveryLimit): RetryPromptCtx {
   if (!admitsDeliveryClaim(ctx)) return { ...ctx, retried: null };
   const retried = withBusyRetry(() =>
     ctx.db.transaction(() => {
@@ -819,6 +835,7 @@ function commitRetryPrompt(ctx: RetryPromptCtx): RetryPromptCtx {
         ctx.db,
         ctx.jobQueue,
         buildReleasedPayload({
+          maxRetries: ctx.maxRetries,
           sessionId: ctx.sessionId,
           messageUuid: ctx.messageUuid,
           origin: ctx.origin,
@@ -840,7 +857,9 @@ function commitRetryPrompt(ctx: RetryPromptCtx): RetryPromptCtx {
   return { ...ctx, retried };
 }
 
-export function retryPromptInTransaction(args: RetryPromptArgs): RetryPromptResult | null {
+export function retryPromptInTransaction(
+  args: RetryPromptArgs & DeliveryLimit
+): RetryPromptResult | null {
   return commitRetryPrompt(validateRetryPromptUuid(args)).retried;
 }
 
@@ -848,7 +867,7 @@ async function applyRetryPrompt(args: RetryPromptArgs): Promise<RetryPromptCtx> 
   validateRetryPromptUuid(args);
   const retried = !admitsDeliveryClaim(args)
     ? null
-    : await gatewayFor(args.db).run(sdkPromptRetry, sdkTransactionArgs(args));
+    : await gatewayFor(args.db).run(sdkPromptRetry, promptArgs(args));
   return { ...args, retried };
 }
 
