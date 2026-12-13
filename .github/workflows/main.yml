@@ -1,11 +1,7 @@
 # CI - Build, test, and quality checks
 #
-# A full automatic run schedules 9 unit legs (shared + 8 balanced daemon),
-# 3 online legs and 1 web leg, plus quality checks, path filtering. The balance report follows the tests. This can exceed the
-# account's 20 shared concurrent runners; jobs may queue, especially when PRs
-# overlap, so a PR's new head cancels its old run and the path filter skips
-# legs a PR cannot affect. Smaller unit buckets shorten the longest leg, not
-# the queue.
+# A full PR can use all 20 shared runners. Let superseded PR jobs stop
+# on cancellation so the next head can start its path filter promptly.
 # Coverage instrumentation is REMOVED from CI entirely (owner directive
 # 2026-08-23):
 # no per-job --coverage, no lcov artifacts, no coverage gate, baseline, or
@@ -18,7 +14,7 @@
 #
 # | Trigger                               | Tests Run                                       |
 # |---------------------------------------|-------------------------------------------------|
-# | PR to dev (mixed code changes)        | check + 9 unit shards + 3 online shards + web   |
+# | PR to dev (mixed code changes)        | check + 13 unit shards + 3 online shards + web   |
 # | PR to dev (daemon-only, per changes)  | check + unit + online (web skipped)             |
 # | PR to dev (prompts/daemon unit tests) | check + unit (online + web skipped)             |
 # | PR to dev (web-only, per changes)     | check + web (unit + online skipped)             |
@@ -61,7 +57,7 @@ jobs:
     name: Desktop runtime paths
     runs-on: macos-latest
     needs: [changes]
-    if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true')
+    if: needs.changes.result != 'failure' && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true')
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -141,7 +137,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     needs: [changes]
-    if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true')
+    if: needs.changes.result != 'failure' && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code == 'true')
 
     steps:
       # Tag and pull request ratchets compare with the commit's first parent.
@@ -371,7 +367,7 @@ jobs:
     name: Daemon Online (${{ matrix.module }})
     runs-on: ubuntu-latest
     needs: [changes]
-    if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.online == 'true') && (github.ref_type != 'tag' || github.event_name == 'push')
+    if: needs.changes.result != 'failure' && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.online == 'true') && (github.ref_type != 'tag' || github.event_name == 'push')
     timeout-minutes: 15
 
     strategy:
@@ -482,7 +478,7 @@ jobs:
   # ============================================
   # DAEMON + SHARED UNIT TESTS
   # Run on: PR to dev (daemon paths), push to dev
-  # Shared plus eight duration-balanced daemon buckets. Definitions and
+  # Shared plus twelve duration-balanced daemon buckets. Definitions and
   # generated timing weights live in scripts/test-daemon.sh; the matrix guard
   # verifies that every unit-test file belongs to exactly one bucket.
   # ============================================
@@ -491,12 +487,14 @@ jobs:
     name: Daemon Unit Tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
     needs: [changes]
-    if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.daemon == 'true')
+    if: needs.changes.result != 'failure' && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.daemon == 'true')
     timeout-minutes: 47
     strategy:
       fail-fast: false
+      # Leave room for PRs during dev builds. Run the 13 unit jobs in two waves.
+      max-parallel: ${{ github.event_name == 'push' && 7 || 13 }}
       matrix:
-        shard: [shared, daemon-a, daemon-b, daemon-c, daemon-d, daemon-e, daemon-f, daemon-g, daemon-h]
+        shard: [shared, daemon-a, daemon-b, daemon-c, daemon-d, daemon-e, daemon-f, daemon-g, daemon-h, daemon-i, daemon-j, daemon-k, daemon-l]
 
     steps:
       - uses: actions/checkout@v6
@@ -619,7 +617,7 @@ jobs:
     name: Web Tests
     runs-on: ubuntu-latest
     needs: [changes]
-    if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') && (github.event_name == 'pull_request' && github.base_ref == 'dev' || github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref_type == 'tag') || github.event_name == 'workflow_dispatch')
+    if: needs.changes.result != 'failure' && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.web == 'true') && (github.event_name == 'pull_request' && github.base_ref == 'dev' || github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref_type == 'tag') || github.event_name == 'workflow_dispatch')
     timeout-minutes: 9
 
     steps:
@@ -789,7 +787,7 @@ jobs:
     name: Windows Compiled Worker Smoke
     runs-on: windows-latest
     needs: [changes]
-    if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.online == 'true')
+    if: needs.changes.result != 'failure' && !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.online == 'true')
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v6

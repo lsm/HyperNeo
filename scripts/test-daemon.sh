@@ -21,11 +21,8 @@ cd "$REPO_ROOT"
 
 export HYPERNEO_ALLOW_ROOT_TEST=1
 
-# All daemon unit files are duration-packed into eight buckets; shared stays
-# separate. CI run 38484640994 measured 1503s across the five old daemon legs,
-# with 590s in core alone (765s wall). Eight buckets target ~188s of test time
-# each without multiplying runners for each former directory group.
-SHARDS=(shared daemon-a daemon-b daemon-c daemon-d daemon-e daemon-f daemon-g daemon-h)
+# Keep shared separate from the duration-balanced daemon buckets.
+SHARDS=(shared daemon-a daemon-b daemon-c daemon-d daemon-e daemon-f daemon-g daemon-h daemon-i daemon-j daemon-k daemon-l)
 RESULTS_DIR="$REPO_ROOT/test-results/daemon"
 FAILURES_FILE="$RESULTS_DIR/failures.txt"
 LOCK_DIR="$RESULTS_DIR/.run-lock"
@@ -72,7 +69,7 @@ DAEMON_UNIT_GLOBS=$(find "$TEST_ROOT" -type d | LC_ALL=C sort | while IFS= read 
 	printf '%s*.test.ts;%s*_test.ts;' "${relative:+$relative/}" "${relative:+$relative/}"
 done)
 HASH_SPLIT_SPECS=(
-	"daemon|8|$DAEMON_UNIT_GLOBS|scripts/shard-weights.tsv"
+	"daemon|12|$DAEMON_UNIT_GLOBS|scripts/shard-weights.tsv"
 )
 
 # Map a hash-split shard's suffix letter to a 0-based bucket index (a→0 … z→25).
@@ -324,7 +321,7 @@ shard_timeout_flags() {
 
 # Map shard name to one or more test paths. Shards are balanced by CI wall time.
 shard_paths() {
-	# Hash-split shards (daemon-a through daemon-h) are resolved dynamically by
+	# Hash-split shards (daemon-a through daemon-l) are resolved dynamically by
 	# stable hash — no hand-listed files. See HASH_SPLIT_SPECS above.
 	local resolved
 	if resolved=$(hash_split_resolve "$1"); then
@@ -573,7 +570,7 @@ run_shard() {
 	# parallel load — a different file flakes on different runs. Give the whole
 	# shard a generous budget instead of hardening each file one-by-one.
 	# Every daemon bucket can contain migration-chain or Space database tests,
-	# so all eight buckets retain the same timeout allowance.
+	# so all buckets retain the same timeout allowance.
 	local timeout_flags
 	timeout_flags=$(shard_timeout_flags "$shard")
 
