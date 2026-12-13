@@ -561,7 +561,8 @@ export class NeoSpeech {
             atMs: Date.now(),
           });
         const reply = interruptedReply(this.receipts, listener, Date.now());
-        if (reply) await this.deliver(reply.id, reply.text, [listener], [], false);
+        if (reply)
+          await this.deliver(reply.id, reply.text, [listener], [], false, reply.replayUntil);
       }
       return { ok: true };
     }
@@ -629,7 +630,8 @@ export class NeoSpeech {
     text: string,
     available: Listener[],
     skipped: Listener[],
-    replayable: boolean
+    replayable: boolean,
+    retryDeadline?: number
   ): Promise<SpeechReceipt> {
     const sessionId = available[0].sessionId;
     const audio: Listener[] = [];
@@ -655,7 +657,13 @@ export class NeoSpeech {
             ...(target.audio ? { format: 'pcm16', sampleRate: 24000 } : {}),
           })
         ) {
-          await this.record({ ...entry, action: 'ack', state: 'failed' });
+          await this.record({
+            ...entry,
+            action: 'ack',
+            state: 'failed',
+            interrupted: true,
+            replayUntil: entry.replayUntil ?? retryDeadline,
+          });
           continue;
         }
         delivered = true;
