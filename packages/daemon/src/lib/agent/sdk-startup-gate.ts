@@ -1,22 +1,14 @@
+import { readConfigFamily } from '../config-file.ts';
 import { Logger } from '../logger.ts';
 
 const logger = new Logger('sdk-startup-gate');
-export const DEFAULT_SDK_STARTUP_MAX_HOLD_MS = 60_000;
-
-export const DEFAULT_SDK_STARTUP_MAX_CONCURRENT = 3;
 
 export function getSdkStartupMaxConcurrent(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.HYPERNEO_SDK_STARTUP_MAX_CONCURRENT;
-  if (!raw) return DEFAULT_SDK_STARTUP_MAX_CONCURRENT;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SDK_STARTUP_MAX_CONCURRENT;
+  return readConfigFamily('sdkAcp', env).sdkStartupMaxConcurrent;
 }
 
 export function getSdkStartupMaxHoldMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.HYPERNEO_SDK_STARTUP_MAX_HOLD_MS;
-  if (!raw) return DEFAULT_SDK_STARTUP_MAX_HOLD_MS;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SDK_STARTUP_MAX_HOLD_MS;
+  return readConfigFamily('sdkAcp', env).sdkStartupMaxHoldMs;
 }
 
 function createGateAbortError(): Error {

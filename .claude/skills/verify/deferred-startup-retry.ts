@@ -4,7 +4,9 @@ import { spawn } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
+import NodeWebSocket from 'ws';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { createMockApiServer } from '../../../packages/daemon/tests/helpers/mock-api-server.ts';
 
 const run = resolve(process.argv[2]);
@@ -61,8 +63,17 @@ const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true },
   verbose: false,
 });
+const { code } = new DevicePairingRepository(app.db.getDatabase()).createCode('human', 'Proof client', true, Date.now());
+const paired = await fetch(`http://127.0.0.1:${app.server.port}/pair`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Proof client' }),
+});
+assert.equal(paired.status, 200);
+const { credential } = (await paired.json()) as { credential: string };
 const hub = new MessageHub({ defaultSessionId: 'global' });
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false,
+  createSocket: (url) => new NodeWebSocket(url, { headers: { authorization: `Bearer ${credential}` } }) as unknown as WebSocket,
+});
 hub.registerTransport(transport);
 async function until(check: () => boolean | Promise<boolean>, label: string) {
   const deadline = Date.now() + 20000;

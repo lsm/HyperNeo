@@ -1,5 +1,6 @@
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { readConfigFamily } from '../config-file.ts';
 import type {
   SdkStartClassification,
   SdkStartExitInfo,
@@ -11,13 +12,9 @@ import { classifySdkStartOutcome } from './sdk-start-terminal.ts';
 export type { SdkStartExitInfo, SdkStartInactivity } from './sdk-start-terminal.ts';
 
 export const DEFAULT_SDK_STARTUP_NUDGE_THRESHOLD_MS = 60_000;
-export const DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS = 600_000;
 
 export function getSdkStartInactivityBackstopMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = env.HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS;
-  if (!raw) return DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS;
+  return readConfigFamily('sdkAcp', env).sdkStartInactivityTimeoutMs;
 }
 
 export type StartupWatchEvent = {

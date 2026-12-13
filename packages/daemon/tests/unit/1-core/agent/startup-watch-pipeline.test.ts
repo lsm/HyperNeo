@@ -7,7 +7,6 @@ import type {
 } from '../../../../src/lib/agent/sdk-start-terminal';
 import {
   classifyStartupWatch,
-  DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS,
   DEFAULT_SDK_STARTUP_NUDGE_THRESHOLD_MS,
   decideStartupWatchAction,
   emitStartupWatchOutcome,
@@ -66,10 +65,10 @@ function decideCtx(
 
 describe('getSdkStartInactivityBackstopMs', () => {
   const rows: Array<[Record<string, string>, number]> = [
-    [{}, DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS],
+    [{}, 600_000],
     [{ HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS: '900000' }, 900_000],
-    [{ HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS: 'abc' }, DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS],
-    [{ HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS: '0' }, DEFAULT_SDK_START_INACTIVITY_BACKSTOP_MS],
+    [{ HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS: 'abc' }, 600_000],
+    [{ HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS: '0' }, 600_000],
   ];
   for (const [env, expected] of rows) {
     it(`resolves ${JSON.stringify(env)} to ${expected}`, () => {

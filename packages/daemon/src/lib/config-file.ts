@@ -49,6 +49,7 @@ const CONFIG_FILE_KEYS = new Set([
 export const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
   (entry) =>
     entry.family === 'providers' ||
+    entry.family === 'sdkAcp' ||
     isDeliverySetting(entry) ||
     entry.family === 'flags' ||
     entry.family === 'spaceEvents' ||
@@ -368,6 +369,7 @@ export function getDeliveryConfig(env: NodeJS.ProcessEnv = process.env): Deliver
 const familyCatalog = {
   flags: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'flags'),
   spaceEvents: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'spaceEvents'),
+  sdkAcp: DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'sdkAcp'),
 };
 
 export function readConfigFamily<F extends keyof typeof familyCatalog>(
