@@ -3,7 +3,7 @@ import type { NeoConversationAskInput } from '@hyperneo/shared/types/neo-convers
 const WINDOW_MS = 2000;
 const LONG = 12;
 
-const words = (content: NeoConversationAskInput['content']): string | null => {
+const terms = (content: NeoConversationAskInput['content']): string | null => {
   const blocks: readonly { type: string; text?: string }[] =
     typeof content === 'string' ? [{ type: 'text', text: content }] : content;
   if (blocks.some((block) => block.type !== 'text')) return null;
@@ -12,8 +12,12 @@ const words = (content: NeoConversationAskInput['content']): string | null => {
     .join(' ')
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[\p{P}\p{S}\s]+/gu, '');
+    .replace(/[\p{P}\p{S}\s]+/gu, ' ')
+    .trim();
 };
+
+const words = (content: NeoConversationAskInput['content']): string | null =>
+  terms(content)?.replaceAll(' ', '') ?? null;
 
 const bigrams = (text: string): string[] => {
   const characters = Array.from(text);
@@ -45,4 +49,22 @@ export function sameLiveUtterance(
     Array.from(before).length >= LONG &&
     similarity(current, before) >= 0.9
   );
+}
+
+export function echoesSpokenReply(
+  content: NeoConversationAskInput['content'],
+  spoken: readonly { text: string; endedAgoMs: number | null }[]
+): boolean {
+  const heard = terms(content);
+  if (!heard) return false;
+  const compact = heard.replaceAll(' ', '');
+  return spoken.some(({ text, endedAgoMs }) => {
+    if (endedAgoMs !== null && (endedAgoMs < 0 || endedAgoMs > WINDOW_MS)) return false;
+    const said = terms(text) ?? '';
+    return (
+      compact === said.replaceAll(' ', '') ||
+      (heard.includes(' ') && ` ${said} `.includes(` ${heard} `)) ||
+      (Array.from(compact).length >= LONG && said.replaceAll(' ', '').includes(compact))
+    );
+  });
 }

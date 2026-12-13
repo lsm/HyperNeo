@@ -42,6 +42,7 @@ import {
 } from './staged-video.ts';
 import { stagedVideoText } from './staged-video-text.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
+import { echoesSpokenReply } from './live-voice-utterance.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
 import { neoImageSize } from './image-size.ts';
@@ -119,8 +120,25 @@ type Gate<T> = { value: T } | { reason: Extract<IntakeResult, { ok: false }> };
 type Target = Pick<Session, 'id' | 'status' | 'config' | 'workspacePath'>;
 type NeoIntakeNotifier = (sessionId: string) => void;
 
+type SpokenReplies = (
+  sessionId: string,
+  now: number
+) => { text: string; endedAgoMs: number | null }[];
+
 const MAX_VIDEOS_PER_MESSAGE = 6;
 const noNotification: NeoIntakeNotifier = () => {};
+const nothingSpoken: SpokenReplies = () => [];
+
+export function admitNeoLiveVoice(
+  input: IntakeInput,
+  stored: NeoConversationAsk | null,
+  spoken: ReturnType<SpokenReplies>,
+  root: IntakeTarget
+): Gate<IntakeTarget> {
+  return input.inputMode === 'live_voice' && !stored && echoesSpokenReply(input.content, spoken)
+    ? { reason: { ok: false, reason: "The microphone heard Neo's own spoken reply." } }
+    : { value: root };
+}
 
 export function admitNeoIntake(input: IntakeInput, caller: OperationCaller): Gate<IntakeInput> {
   return caller.source === 'rpc' && caller.principal === 'local'
@@ -572,7 +590,7 @@ function admitNeoIntakeTarget(
 }
 
 const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
-  .input(['input', 'caller', 'db', 'repo', 'notify', 'images', 'staging'])
+  .input(['input', 'caller', 'db', 'repo', 'notify', 'images', 'staging', 'spoken'])
   .pipe(admitNeoIntake, ['input', 'caller'], 'result:receipt')
   .pipe(admitNeoIntakeTarget, ['input', 'db', 'repo'], 'result:receipt')
   .pipe((db: Database) => db.getDatabase(), 'db', 'database')
@@ -621,6 +639,13 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   )
   .pipe((root: IntakeTarget) => root, 'receipt', 'root')
   .pipe((asks: { stored: NeoConversationAsk | null }) => asks.stored, 'asks', 'storedAsk')
+  .pipe(
+    (root: IntakeTarget, spoken: SpokenReplies = nothingSpoken) =>
+      spoken(root.target.id, Date.now()),
+    ['root', 'spoken'],
+    'spokenReplies'
+  )
+  .pipe(admitNeoLiveVoice, ['input', 'storedAsk', 'spokenReplies', 'root'], 'result:receipt')
   .pipe(
     resolveNeoIntakeAttachments,
     ['input', 'storedAsk', 'images', 'staging', 'root', 'database'],
@@ -711,7 +736,8 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   repo: NeoRepository,
   notify: NeoIntakeNotifier,
   images?: StagedImages,
-  staging?: string
+  staging?: string,
+  spoken?: SpokenReplies
 ) => Promise<IntakeResult>;
 
 export const retryNeoIntake = runIntake;
@@ -721,7 +747,8 @@ export function createNeoIntakeOperation(
   repo: NeoRepository,
   notify: NeoIntakeNotifier = noNotification,
   images?: StagedImages,
-  staging?: string
+  staging?: string,
+  spoken?: SpokenReplies
 ) {
   return defineOperation({
     name: 'neo.message.send',
@@ -729,6 +756,6 @@ export function createNeoIntakeOperation(
     inputSchema: Input,
     resultSchema: Result,
     policy: { safetyClass: 'human_only' },
-    execute: (input, caller) => runIntake(input, caller, db, repo, notify, images, staging),
+    execute: (input, caller) => runIntake(input, caller, db, repo, notify, images, staging, spoken),
   });
 }
