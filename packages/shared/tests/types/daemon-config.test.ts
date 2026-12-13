@@ -383,7 +383,7 @@ describe('daemon environment settings', () => {
       maxTokens: 8192,
       temperature: 1,
     });
-    expect(entryByKey('port')).toMatchObject({ min: 1, max: 65535 });
+    expect(entryByKey('port')).toMatchObject({ min: 0, max: 65535 });
     expect(entryByKey('copilotBufferExhaustionThreshold')).toMatchObject({
       type: 'float',
       default: 0.95,

@@ -98,6 +98,15 @@ describe('resolveConfig', () => {
     expect(warnings).toEqual(['config.json: invalid value for server.port, using the default']);
   });
 
+  test('port 0 from env asks for an ephemeral port', () => {
+    const { config, sourceOf } = resolveConfig({
+      file: { server: { port: 9000 } },
+      env: { server: { port: '0' } },
+    });
+    expect(config.server?.port).toBe(0);
+    expect(sourceOf['server.port']).toBe('env');
+  });
+
   test('an invalid env value falls through to the file', () => {
     const { config, sourceOf } = resolveConfig({
       file: { models: { maxTokens: 4096 } },
