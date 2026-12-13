@@ -1,16 +1,10 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
-import { getDataDir } from './lib/data-dir.ts';
-import {
-  configFilePath,
-  loadDaemonConfig,
-  readConfigText,
-  type ConfigFileRead,
-} from './lib/config-file.ts';
-import { Logger } from './lib/logger.ts';
 import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
-
+import { configFilePath, loadDaemonConfig, readConfigFileOnce } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
+import { getDataDir } from './lib/data-dir.ts';
+import { Logger } from './lib/logger.ts';
+import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 
 if (usesHumanLogin()) discoverCredentials();
 
@@ -70,20 +64,10 @@ const CONFIG_FILE_KEYS = new Set([
   'startup.sqlQueryMaxQueryGroups',
   'startup.sqlQuerySummaryLimit',
 ]);
-const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
-  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
+  (entry) => entry.family === 'providers' || CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
 let configNoticesPublished = false;
-const configFileReads = new Map<string, ConfigFileRead>();
-
-function readConfigFileOnce(path: string): ConfigFileRead {
-  let read = configFileReads.get(path);
-  if (read === undefined) {
-    read = readConfigText(path);
-    configFileReads.set(path, read);
-  }
-  return read;
-}
 
 function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
   if (configNoticesPublished) return;
