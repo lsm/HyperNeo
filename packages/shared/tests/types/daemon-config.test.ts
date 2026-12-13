@@ -13,13 +13,20 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'HYPERNEO_OPERATION_LOCK_ACQUIRE_TIMEOUT_MS',
     'HYPERNEO_OPERATION_LOCK_LEAK_CEILING_MS',
     'HYPERNEO_INTERRUPT_CONTROL_TIMEOUT_MS',
+    'HYPERNEO_HUMAN_SEND_SILENCE_MS',
   ],
   deliveryPolicy: [
     'HYPERNEO_MESSAGE_DELIVERY_MAX_RETRIES',
     'HYPERNEO_MESSAGE_DELIVERY_MAX_CONCURRENT',
     'HYPERNEO_JOB_QUEUE_MAX_CONCURRENT',
   ],
-  sdkAcp: ['HYPERNEO_SDK_STARTUP_MAX_CONCURRENT', 'HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS'],
+  sdkAcp: [
+    'HYPERNEO_SDK_STARTUP_MAX_CONCURRENT',
+    'HYPERNEO_SDK_START_INACTIVITY_TIMEOUT_MS',
+    'HYPERNEO_SDK_STARTUP_MAX_HOLD_MS',
+    'HYPERNEO_SDK_STREAM_SILENCE_TIMEOUT_MS',
+    'HYPERNEO_SDK_OPEN_TOOL_STALL_TIMEOUT_MS',
+  ],
   providersMisc: [
     'HYPERNEO_PROVIDER_MAX_RETRIES',
     'HYPERNEO_PROVIDER_RETRY_BASE_DELAY_MS',
@@ -45,7 +52,54 @@ const EXPECTED_ENV_BY_FAMILY: Record<string, string[]> = {
     'HYPERNEO_SQL_QUERY_MAX_QUERY_GROUPS',
     'HYPERNEO_SQL_QUERY_SUMMARY_LIMIT',
   ],
-  flags: ['HYPERNEO_WORKFLOW_CONNECTORS'],
+  server: [
+    'HYPERNEO_PORT',
+    'HOST',
+    'HYPERNEO_PUBLIC_URL',
+    'PUBLIC_URL',
+    'HYPERNEO_SPEECH_URL',
+    'MAX_SESSIONS',
+    'GITHUB_DEFAULT_FILTER',
+  ],
+  paths: [
+    'HYPERNEO_DATA_DIR',
+    'DB_PATH',
+    'HYPERNEO_WORKSPACE_PATH',
+    'HYPERNEO_WORKSPACE_ROOT',
+    'COPILOT_CLI_PATH',
+    'CODEX_CLI_PATH',
+    'HYPERNEO_CLAUDE_DESKTOP_MODS_CONNECTION_FILE',
+  ],
+  logging: ['HYPERNEO_LOG_FILE', 'LOG_LEVEL', 'LOG_FILTER'],
+  models: [
+    'DEFAULT_MODEL',
+    'MAX_TOKENS',
+    'TEMPERATURE',
+    'DEFAULT_PROVIDER',
+    'HYPERNEO_PROVIDER_MODEL_ALLOWLISTS',
+    'OPENROUTER_ALLOWED_MODELS',
+    'OPENROUTER_MODEL_ALLOWLIST',
+  ],
+  providers: [
+    'KIMI_REGION',
+    'KIMI_BASE_URL',
+    'OLLAMA_BASE_URL',
+    'OLLAMA_CLOUD_BASE_URL',
+    'OPENCODE_MODELS_URL',
+    'GITHUB_API_URL',
+    'GITHUB_COPILOT_CLIENT_ID',
+    'COPILOT_BUFFER_EXHAUSTION_THRESHOLD',
+  ],
+  flags: [
+    'HYPERNEO_WORKFLOW_CONNECTORS',
+    'HYPERNEO_PAIRING_V2',
+    'HYPERNEO_SPACE',
+    'HYPERNEO_CLAUDE_DESKTOP_MODS',
+    'HYPERNEO_USE_DEV_PROXY',
+    'HYPERNEO_LAG_PROFILE',
+    'HYPERNEO_NATIVE_LAG_PROFILE',
+    'HYPERNEO_DISABLE_EVENT_LOOP_WATCHDOG',
+  ],
 };
 
 const EXPECTED_RESTART_KEYS = [
@@ -62,6 +116,46 @@ const EXPECTED_RESTART_KEYS = [
   'sqlQuerySummaryIntervalMs',
   'sqlQueryMaxQueryGroups',
   'sqlQuerySummaryLimit',
+  'port',
+  'host',
+  'publicUrl',
+  'legacyPublicUrl',
+  'speechUrl',
+  'maxSessions',
+  'githubDefaultFilter',
+  'dataDir',
+  'dbPath',
+  'workspacePath',
+  'workspaceRoot',
+  'copilotCliPath',
+  'codexCliPath',
+  'claudeDesktopModsConnectionFile',
+  'logFile',
+  'logLevel',
+  'logFilter',
+  'defaultModel',
+  'maxTokens',
+  'temperature',
+  'defaultProvider',
+  'providerModelAllowlists',
+  'openrouterAllowedModels',
+  'openrouterModelAllowlist',
+  'kimiRegion',
+  'kimiBaseUrl',
+  'ollamaBaseUrl',
+  'ollamaCloudBaseUrl',
+  'opencodeModelsUrl',
+  'githubApiUrl',
+  'githubCopilotClientId',
+  'copilotBufferExhaustionThreshold',
+  'sdkStartupMaxHoldMs',
+  'pairingV2',
+  'space',
+  'claudeDesktopMods',
+  'useDevProxy',
+  'lagProfile',
+  'nativeLagProfile',
+  'disableEventLoopWatchdog',
   'workflowConnectors',
 ];
 
@@ -77,15 +171,20 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
     for (const entry of DAEMON_CONFIG_KEY_CATALOG)
       counts[entry.family] = (counts[entry.family] ?? 0) + 1;
     expect(counts).toEqual({
-      deliveryTiming: 5,
+      deliveryTiming: 6,
       deliveryPolicy: 3,
-      sdkAcp: 2,
+      sdkAcp: 5,
       providersMisc: 4,
       spaceEvents: 4,
       startup: 11,
-      flags: 1,
+      server: 7,
+      paths: 7,
+      logging: 3,
+      models: 7,
+      providers: 8,
+      flags: 8,
     });
-    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(30);
+    expect(DAEMON_CONFIG_KEY_CATALOG).toHaveLength(73);
   });
 
   it('has globally unique keys and legacy env names', () => {
@@ -93,7 +192,7 @@ describe('DAEMON_CONFIG_KEY_CATALOG', () => {
     const envs = DAEMON_CONFIG_KEY_CATALOG.map((e) => e.legacyEnvName);
     expect(new Set(keys).size).toBe(keys.length);
     expect(new Set(envs).size).toBe(envs.length);
-    for (const env of envs) expect(env).toMatch(/^HYPERNEO_[A-Z0-9_]+$/);
+    for (const env of envs) expect(env).toMatch(/^[A-Z][A-Z0-9_]+$/);
   });
 
   it('carries each key historical legacy env name in family order', () => {
@@ -138,6 +237,13 @@ describe('DEFAULT_DAEMON_CONFIG', () => {
       jobQueueMaxConcurrent: 5,
     });
     expect(DEFAULT_DAEMON_CONFIG.flags).toEqual({
+      pairingV2: false,
+      space: false,
+      claudeDesktopMods: false,
+      useDevProxy: false,
+      lagProfile: false,
+      nativeLagProfile: false,
+      disableEventLoopWatchdog: false,
       workflowConnectors: true,
     });
     for (const entry of DAEMON_CONFIG_KEY_CATALOG) {
@@ -261,5 +367,76 @@ describe('resolveDaemonConfig', () => {
     });
     expect(exactMatch.flags?.workflowConnectors).toBe(true);
     expect(exactMatch.startup?.sqlQueryObservability).toBe(false);
+  });
+});
+
+describe('daemon environment settings', () => {
+  it('leaves runtime paths unset and keeps the loopback and model defaults', () => {
+    expect(DEFAULT_DAEMON_CONFIG.paths?.workspacePath).toBeUndefined();
+    expect(DEFAULT_DAEMON_CONFIG.server).toMatchObject({
+      host: '127.0.0.1',
+      port: 9283,
+      maxSessions: 10,
+    });
+    expect(DEFAULT_DAEMON_CONFIG.models).toMatchObject({
+      defaultModel: 'default',
+      maxTokens: 8192,
+      temperature: 1,
+    });
+    expect(entryByKey('port')).toMatchObject({ min: 1, max: 65535 });
+    expect(entryByKey('copilotBufferExhaustionThreshold')).toMatchObject({
+      type: 'float',
+      default: 0.95,
+      min: 0,
+      max: 1,
+    });
+  });
+
+  it('keeps decimal values and string overrides without conflating aliases', () => {
+    const result = resolveDaemonConfig({
+      server: {
+        host: ' ',
+        publicUrl: 'https://primary.example',
+        legacyPublicUrl: 'https://fallback.example',
+      },
+      logging: { logFile: '0' },
+      models: { temperature: '0.25' as unknown as number },
+      providers: { copilotBufferExhaustionThreshold: 0.8 },
+    });
+    expect(result.server).toMatchObject({
+      host: '127.0.0.1',
+      publicUrl: 'https://primary.example',
+      legacyPublicUrl: 'https://fallback.example',
+    });
+    expect(result.logging?.logFile).toBe('0');
+    expect(result.models?.temperature).toBe(0.25);
+    expect(result.providers?.copilotBufferExhaustionThreshold).toBe(0.8);
+    expect(resolveDaemonConfig({ models: { temperature: 0 } }).models?.temperature).toBe(0);
+    expect(
+      resolveDaemonConfig({ providers: { copilotBufferExhaustionThreshold: 1.1 } }).providers
+        ?.copilotBufferExhaustionThreshold
+    ).toBe(0.95);
+  });
+
+  it('preserves legacy temperatures above one', () => {
+    const result = resolveDaemonConfig({ models: { temperature: '1.5' as unknown as number } });
+    expect(result.models?.temperature).toBe(1.5);
+  });
+
+  it('distinguishes on switches from digit switches', () => {
+    const result = resolveDaemonConfig({
+      flags: {
+        space: 'on',
+        pairingV2: '1',
+        useDevProxy: '1',
+        lagProfile: 'on',
+      } as unknown as { space: boolean },
+    });
+    expect(result.flags).toMatchObject({
+      space: true,
+      pairingV2: false,
+      useDevProxy: true,
+      lagProfile: false,
+    });
   });
 });
