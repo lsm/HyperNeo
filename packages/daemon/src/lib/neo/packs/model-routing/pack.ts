@@ -36,6 +36,7 @@ import {
   names,
   planReading,
   rankLines,
+  routingRecord,
   routeFor,
   type UsageReading,
   USAGE_STALE_MS,
@@ -304,6 +305,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const now = deps.now ?? Date.now;
   const deadline = deps.readDeadlineMs ?? READ_DEADLINE_MS;
   const readings = new Map<string, UsageReading>();
+  const rankings = new Map<string, { ranking: NeoLineRanking; at: number }>();
   const providers = (candidates: readonly NeoLine[]) => [
     ...new Set(candidates.map((line) => line.provider)),
   ];
@@ -419,7 +421,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         )
       )
     );
-    return { ...chooseLines({ ...choice, checks }), rankingId: crypto.randomUUID() };
+    const ranking = chooseLines({ ...choice, checks });
+    const rankingId = crypto.randomUUID();
+    for (const [id, kept] of rankings) if (now() - kept.at > USAGE_STALE_MS) rankings.delete(id);
+    rankings.set(rankingId, { ranking, at: now() });
+    return { ...ranking, rankingId };
   };
 
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
@@ -577,9 +583,14 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [],
     rankLines: (kind, candidates, scope) => {
       const { routes, rules } = readPrefs(deps.database());
-      return routes.length || rules.length
+      return routes.length || rules.length || scope.checked
         ? rank(kind, candidates, scope, true)
         : { ranked: candidates.map((line) => ({ line })), skipped: [], exhausted: false };
+    },
+    routingFor: ({ rankingId, draft, target }) => {
+      const kept = rankingId ? rankings.get(rankingId) : undefined;
+      const current = kept && now() - kept.at <= USAGE_STALE_MS ? kept.ranking : null;
+      return routingRecord(draft, target, current);
     },
     operations: [
       defineOperation({

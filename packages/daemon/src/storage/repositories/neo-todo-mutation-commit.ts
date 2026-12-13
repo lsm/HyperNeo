@@ -27,6 +27,7 @@ type Input = {
   now: number;
   holdStartedAt?: number | null;
   registered?: readonly (ArtifactRef | null)[];
+  routing?: Record<string, unknown> | null;
 };
 type Outcome =
   | { ok: false; reason: string }
@@ -106,6 +107,19 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
     },
     ['db', 'outcome', 'args'],
     'result:outcome'
+  )
+  .pipe(
+    (plan: Plan, args: Input): Plan => {
+      if (args.input.kind !== 'edit' || !args.input.target) return plan;
+      const routing = plan.desktopTarget ? null : (args.routing ?? null);
+      if (!routing && !plan.todo.named?.routing) return plan;
+      const named = Object.fromEntries(
+        Object.entries(plan.todo.named ?? {}).filter(([key]) => key !== 'routing')
+      );
+      return { ...plan, patch: { ...plan.patch, named: routing ? { ...named, routing } : named } };
+    },
+    ['outcome', 'args'],
+    'outcome'
   )
   .pipe(
     (db: Database, changes: ChangeRecorder) =>

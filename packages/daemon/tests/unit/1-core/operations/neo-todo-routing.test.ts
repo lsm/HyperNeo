@@ -1,0 +1,287 @@
+import { describe, expect, test } from 'bun:test';
+import type { Provider } from '@hyperneo/shared/provider';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
+import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
+import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
+import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
+import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { historicalAsk } from '../../helpers/accepted-ask.ts';
+import {
+  createTodoCheckPacks,
+  existingTodoTarget,
+  pendingTodoCheck,
+} from '../../helpers/todo-check-packs.ts';
+
+const caller: OperationCaller = { source: 'mcp', sessionId: 'synthetic-neo', role: 'neo' };
+const NOW = Date.now();
+const place = { machine: 'synthetic-machine', folder: '/synthetic/repo', name: 'repo' };
+const tight = { harness: 'hyperneo', provider: 'anthropic', model: 'opus' };
+const roomy = { harness: 'hyperneo', provider: 'kimi', model: 'k2' };
+const startOn = (line: typeof tight) => ({
+  verb: 'start' as const,
+  adapter: 'hyperneo',
+  provider: line.provider,
+  model: line.model,
+  effort: 'low',
+  place,
+});
+const work = { named: { workKind: 'operate' }, estimate: { steps: 2, by: 'neo' } };
+
+const weekly = (used: number): Provider =>
+  ({
+    isAvailable: async () => true,
+    getAuthStatus: async () => ({ isAuthenticated: true }),
+    getUsage: async () => ({
+      supported: true,
+      provider: 'x',
+      windows: [{ label: 'week', used, limit: 100, resetAt: null }],
+    }),
+  }) as unknown as Provider;
+
+function setup() {
+  const db = new Database(':memory:');
+  runMigrations(db, () => {});
+  createTables(db);
+  const store = new NeoAskTodoRepository(db);
+  const ask = historicalAsk(store, caller.sessionId!, 'Plan');
+  const sessions = new NeoTodoSessionRepository(db);
+  const providers: Record<string, Provider> = { anthropic: weekly(80), kimi: weekly(10) };
+  const routing = createModelRoutingPack({
+    database: () => db,
+    provider: (id) => providers[id],
+    now: () => NOW,
+  });
+  const packs = [...createTodoCheckPacks(db), routing];
+  const runner = createNeoTodoRunner({
+    limits: () => ({ running: 0, perGroup: 0 }),
+    write: gatewayFor(db).run.bind(gatewayFor(db)),
+    store,
+    sessions,
+    packs: () => packs,
+    tell: async () => {},
+    attend: async () => {},
+    changed: () => {},
+    invoke: async () => ({ kind: 'completed', value: { ok: true, value: {} } }),
+  });
+  const controls = { ...runner, resolveTarget: existingTodoTarget };
+  const gateway = gatewayFor(db);
+  const operations = wireNeoTodoMutations(
+    (writeHold) =>
+      createNeoTodoOperations(
+        store,
+        sessions,
+        controls,
+        () => packs,
+        () => null,
+        undefined,
+        undefined,
+        writeHold
+      ),
+    {
+      gateway,
+      write: gateway.run.bind(gateway),
+      packs: () => packs,
+      artifact: () => null,
+      userFolder: '/synthetic/user',
+      stop: async () => null,
+      resolveTarget: existingTodoTarget,
+      advance: async () => {},
+      changed: () => {},
+      project: async (todos) => [...todos],
+    }
+  );
+  const invoke = async (name: string, input: unknown) => {
+    const op = [...operations, ...(routing.operations ?? [])].find((o) => o.name === name)!;
+    return (await op.execute(op.inputSchema.parse(input), caller)) as {
+      ok?: boolean;
+      reason?: string;
+      todo: NeoTodo;
+      rankingId?: string;
+    };
+  };
+  const rank = async (lines: (typeof tight)[]) =>
+    (await invoke('neo.model.rank', { kind: 'operate', ...work, plan: false, lines })).rankingId!;
+  const add = async (title: string, extra: Record<string, unknown>) =>
+    (
+      await invoke('neo.todo.add', {
+        askId: ask.id,
+        title,
+        check: pendingTodoCheck,
+        instruction: `Do ${title}.`,
+        plan: false,
+        after: [],
+        ...work,
+        ...extra,
+      })
+    ).todo;
+  const routingOf = (id: string) => store.getTodo(id)?.named?.routing;
+  return { db, store, sessions, ask, invoke, rank, add, routingOf };
+}
+
+describe('named.routing on neo.todo.add', () => {
+  test('two rankings before one add record the one whose id was passed', async () => {
+    const { db, rank, add, routingOf } = setup();
+    try {
+      const both = await rank([tight, roomy]);
+      const alone = await rank([tight]);
+      const followed = await add('Followed', { target: startOn(roomy), rankingId: both });
+      const other = await add('Other', { target: startOn(roomy), rankingId: alone });
+      expect(routingOf(followed.id)).toMatchObject({
+        size: 'small',
+        rule: 'steps<=2',
+        line: { harness: 'hyperneo', provider: 'kimi', model: 'k2', effort: 'low' },
+        login: 'kimi',
+        table: { effort: 'low' },
+        rankedFirst: { login: 'kimi' },
+        admitted: true,
+      });
+      expect(routingOf(other.id)).toMatchObject({
+        rankedFirst: { login: 'anthropic' },
+        admitted: false,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('no or unknown ranking id still records the size, with rankedFirst and admitted unknown', async () => {
+    const { db, add, routingOf } = setup();
+    try {
+      const plain = await add('Plain', { target: startOn(roomy) });
+      const stale = await add('Stale', { target: startOn(roomy), rankingId: 'gone' });
+      for (const todo of [plain, stale])
+        expect(routingOf(todo.id)).toMatchObject({
+          size: 'small',
+          rankedFirst: null,
+          admitted: null,
+        });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a send, or no target, records nothing; Neo cannot write routing itself', async () => {
+    const { db, add, routingOf, invoke, ask } = setup();
+    try {
+      const send = await add('Send', {
+        target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
+      });
+      const none = await add('None', {});
+      expect(routingOf(send.id)).toBeUndefined();
+      expect(routingOf(none.id)).toBeUndefined();
+      await expect(
+        invoke('neo.todo.add', {
+          askId: ask.id,
+          title: 'Forged',
+          check: pendingTodoCheck,
+          instruction: 'Do it.',
+          plan: false,
+          after: [],
+          ...work,
+          named: { workKind: 'operate', routing: { size: 'small' } },
+        })
+      ).rejects.toThrow();
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('named.routing on neo.todo.edit, written with the session target', () => {
+  test('a targetless todo given a start target gets its routing, and a refused retarget keeps it', async () => {
+    const { db, invoke, add, rank, routingOf, sessions } = setup();
+    try {
+      const todo = await add('Later', {});
+      const id = await rank([tight, roomy]);
+      expect(
+        await invoke('neo.todo.edit', {
+          todoId: todo.id,
+          instruction: 'Do it.',
+          target: startOn(roomy),
+          rankingId: id,
+        })
+      ).toMatchObject({ ok: true });
+      expect(sessions.get(todo.id)).toMatchObject({ verb: 'start', provider: 'kimi' });
+      const routed = routingOf(todo.id);
+      expect(routed).toMatchObject({ login: 'kimi', admitted: true });
+      expect(
+        await invoke('neo.todo.edit', {
+          todoId: todo.id,
+          instruction: 'Do it.',
+          target: startOn(tight),
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('has_work') });
+      expect(routingOf(todo.id)).toEqual(routed);
+      expect(sessions.get(todo.id)).toMatchObject({ provider: 'kimi' });
+    } finally {
+      db.close();
+    }
+  });
+
+  const removedWithRouting = async (world: ReturnType<typeof setup>, title: string) => {
+    const todo = await world.add(title, { target: startOn(tight) });
+    expect(world.routingOf(todo.id)).toMatchObject({ login: 'anthropic' });
+    world.db.prepare('DELETE FROM neo_todo_sessions WHERE todo_id = ?').run(todo.id);
+    world.store.updateTodo(world.store.getTodo(todo.id)!, { state: 'removed', reason: 'x' }, NOW);
+    return todo;
+  };
+
+  test('a removed todo with stale routing gets a new record on a start and none on a send', async () => {
+    const world = setup();
+    const { db, store, sessions, invoke, routingOf } = world;
+    try {
+      const started = await removedWithRouting(world, 'Restart');
+      expect(
+        await invoke('neo.todo.edit', {
+          todoId: started.id,
+          instruction: 'Again.',
+          target: startOn(roomy),
+        })
+      ).toMatchObject({ ok: true });
+      expect(sessions.get(started.id)).toMatchObject({ provider: 'kimi' });
+      expect(routingOf(started.id)).toMatchObject({ login: 'kimi', rankedFirst: null });
+      const sent = await removedWithRouting(world, 'Resend');
+      expect(
+        await invoke('neo.todo.edit', {
+          todoId: sent.id,
+          instruction: 'Again.',
+          target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
+        })
+      ).toMatchObject({ ok: true });
+      expect(sessions.get(sent.id)).toMatchObject({ verb: 'send' });
+      expect(routingOf(sent.id)).toBeUndefined();
+      expect(store.getTodo(sent.id)?.named).toMatchObject({ workKind: 'operate' });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a desktop-control todo restored with a start is left unrouted', async () => {
+    const world = setup();
+    const { db, sessions, invoke, routingOf } = world;
+    try {
+      const todo = await removedWithRouting(world, 'Desktop');
+      db.prepare('UPDATE neo_todos SET desktop_apps = ? WHERE id = ?').run(
+        '[{"bundleId":"com.apple.finder","name":"Finder"}]',
+        todo.id
+      );
+      expect(
+        await invoke('neo.todo.edit', {
+          todoId: todo.id,
+          instruction: 'Again.',
+          target: { verb: 'start', adapter: 'hyperneo', place },
+        })
+      ).toMatchObject({ ok: true });
+      expect(sessions.get(todo.id)).toMatchObject({ verb: 'start' });
+      expect(routingOf(todo.id)).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+});

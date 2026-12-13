@@ -61,3 +61,8 @@ export async function chooseLine(
   if (ranker?.rankLines) return ranker.rankLines(kind, candidates, scope);
   return { ranked: candidates.map((line) => ({ line })), skipped: [], exhausted: false };
 }
+
+export const neoTodoRouting = (
+  packs: readonly NeoPack[],
+  input: Parameters<NonNullable<NeoPack['routingFor']>>[0]
+) => packs.find((pack) => pack.routingFor)?.routingFor?.(input) ?? null;

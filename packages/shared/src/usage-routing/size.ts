@@ -16,7 +16,8 @@ const table = {
   large: { tiers: ['strong', 'standard', 'cheap'], effort: 'high' },
 } as const;
 type Size = keyof typeof table;
-type Task = {
+export const sizeEffort = (size: Size) => table[size].effort;
+export type Task = {
   estimate?: { files: number; lines: number; testLines?: number } | { steps: number };
   plan?: boolean;
   producesFollowUp?: boolean;

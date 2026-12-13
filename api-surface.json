@@ -55087,6 +55087,11 @@
             "description": "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
             "type": "boolean"
           },
+          "rankingId": {
+            "description": "The rankingId neo.model.rank returned for this step, so the daemon records which ranking the start followed.",
+            "minLength": 1,
+            "type": "string"
+          },
           "sourcePlan": {
             "anyOf": [
               {
@@ -56880,6 +56885,11 @@
               "high",
               "urgent"
             ],
+            "type": "string"
+          },
+          "rankingId": {
+            "description": "The rankingId neo.model.rank returned for this step, so the daemon records which ranking the start followed.",
+            "minLength": 1,
             "type": "string"
           },
           "target": {

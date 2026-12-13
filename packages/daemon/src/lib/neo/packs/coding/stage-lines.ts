@@ -69,6 +69,7 @@ export async function codingCandidateLine<T extends Candidate>(
       provider: (pinned && value?.provider) || '',
       model: model ?? '',
       harness: target.adapter,
+      ...(target.effort ? { effort: target.effort } : {}),
     },
     target: pinned ? { ...target, model: pinned } : target,
   };
@@ -96,7 +97,10 @@ export async function codingStartAlternatives<T extends Candidate>(
 }
 
 const sameLine = (a: NeoLine, b: NeoLine) =>
-  a.provider === b.provider && a.model === b.model && a.harness === b.harness;
+  a.provider === b.provider &&
+  a.model === b.model &&
+  a.harness === b.harness &&
+  a.effort === b.effort;
 
 export const lineText = (line: NeoLine) =>
   `${[line.provider, line.model].filter(Boolean).join('/')} via ${line.harness}`;

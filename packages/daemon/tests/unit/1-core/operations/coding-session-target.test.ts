@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import type { Provider } from '@hyperneo/shared/provider';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { chooseLine } from '../../../../src/lib/neo/pack-selection.ts';
+import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { decideCodingSessionTarget } from '../../../../src/lib/neo/packs/coding/session-target.ts';
 import {
   CodingTodoPrRepository,
@@ -223,6 +226,66 @@ describe('coding session target decision', () => {
         'coding.stageTarget.reads.lineScope',
       ])
     );
+  });
+
+  const withRouting = (db: ReturnType<typeof setup>['db'], item: NeoTodo): NeoTodo => {
+    db.prepare('UPDATE neo_todos SET named = ? WHERE id = ?').run(
+      JSON.stringify({ routing: { size: 'small' } }),
+      item.id
+    );
+    return { ...item, named: { routing: { size: 'small' } } };
+  };
+
+  test('a routed start keeps its sized line even when a saved route prefers another', async () => {
+    const { db, todo, decide } = setup();
+    const routes = [
+      { kind: 'coding.write', lines: [{ provider: 'anthropic', model: 'claude-opus-5-5' }] },
+    ];
+    expect(
+      await decide(withRouting(db, todo()), glm, driverCodingLines(catalog, { routes }))
+    ).toEqual({ value: glm });
+  });
+
+  test('a held routed start falls back with its effort, past a line a rule forbids at that effort', async () => {
+    const { db, todo, decide } = setup();
+    const kimi = catalogModel('k2', 'kimi');
+    const lines = driverCodingLines([...catalog, kimi], {
+      holds: glmHold,
+      rules: [
+        {
+          line: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'high' },
+          never: { kinds: ['coding.write'] },
+        },
+      ],
+    });
+    const high = { ...glm, effort: 'high' };
+    expect(await decide(withRouting(db, todo()), high, lines)).toMatchObject({
+      value: { ...high, model: 'k2' },
+    });
+  });
+
+  test('with no routes or rules, a routed start held after admission is skipped through the pack hook', async () => {
+    const { db, todo, decide } = setup();
+    db.prepare(
+      `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata, processing_state)
+       VALUES ('held', 't', '/w', '2026-11-16', '2026-11-16', 'active', ?, '{}', ?)`
+    ).run(
+      JSON.stringify({ provider: 'glm', model: 'glm-6' }),
+      JSON.stringify({ status: 'rate_limit_cooldown', retryAt: 4e12, reason: 'rate_limit' })
+    );
+    const signedIn = {
+      isAvailable: async () => true,
+      getAuthStatus: async () => ({ isAuthenticated: true }),
+    } as unknown as Provider;
+    const pack = createModelRoutingPack({ database: () => db, provider: () => signedIn });
+    const lines: CodingLines = {
+      ...driverCodingLines(catalog),
+      rank: (kind, candidates, scope) => chooseLine([pack], kind, candidates, scope),
+    };
+    expect(await decide(todo(), glm, lines)).toEqual({ value: glm });
+    expect(await decide(withRouting(db, todo('other')), glm, lines)).toMatchObject({
+      value: opus,
+    });
   });
 
   test('a send to an existing session is not ranked', async () => {
