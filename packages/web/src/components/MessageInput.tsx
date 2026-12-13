@@ -131,6 +131,12 @@ interface VoiceSubmitFollowUp {
   resendOf?: string;
 }
 
+function submissionRefusal(isOxapCodex: boolean, content: string) {
+  if (isOxapCodex && /^\/compact(?:\s|$)/i.test(content.trimStart())) {
+    return 'Manual compaction is unavailable in OXAP Codex.';
+  }
+}
+
 function buildTranscriptInsertion(
   before: string,
   after: string,
@@ -596,6 +602,17 @@ export default function MessageInput({
           'Composer draft is full — voice transcript saved to the session draft'
         );
       }
+      const refusal = submissionRefusal(isOxapCodex, content);
+      if (refusal) {
+        if (
+          mountedRef.current &&
+          sessionIdRef.current === targetSessionId &&
+          insertTranscript(transcript)
+        ) {
+          return { ok: true, message: refusal, outboxId };
+        }
+        return stageFallback(refusal);
+      }
       const deliveryMode: MessageDeliveryMode = mode === 'queue' ? 'defer' : 'immediate';
       let sent: void | boolean;
       try {
@@ -618,7 +635,7 @@ export default function MessageInput({
           mode === 'queue' ? 'Voice transcript queued for the next turn' : 'Voice transcript sent',
       };
     },
-    [clearSubmitted]
+    [clearSubmitted, insertTranscript, isOxapCodex]
   );
 
   const interpretVoiceSubmit = useCallback(
@@ -1121,8 +1138,9 @@ export default function MessageInput({
       if (!outgoing) return;
 
       const savedContent = outgoing.content;
-      if (isOxapCodex && /^\/compact(?:\s|$)/i.test(savedContent.trimStart())) {
-        toast.info('Manual compaction is unavailable in OXAP Codex.');
+      const refusal = submissionRefusal(isOxapCodex, savedContent);
+      if (refusal) {
+        toast.info(refusal);
         return;
       }
       const savedAttachments = attachments;
