@@ -98,6 +98,8 @@ test('concurrent Codex thread reads share worker requests instead of filling the
   expect(worker.requests[1].args).toEqual({ codexThreads: { statePath, ids: ['thread-later'] } });
   worker.reply(worker.requests[1], [detail('thread-later')]);
   expect((await later)?.thread.id).toBe('thread-later');
+  await tick();
+  expect((reader as unknown as { threadReads: Map<string, unknown> }).threadReads.size).toBe(0);
   await reader.close();
 });
 

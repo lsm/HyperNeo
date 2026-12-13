@@ -223,7 +223,7 @@ export class SDKStatusReader {
     string,
     { ids: string[]; read: Promise<(CodexThreadDetail | null)[]> }
   >();
-  private readonly threadReads = new Map<string, Promise<unknown>>();
+  private readonly threadReads = new Map<string, Promise<void>>();
 
   constructor(
     private readonly dbPath: string,
@@ -315,19 +315,25 @@ export class SDKStatusReader {
     return this.enqueue({ codexApprovalReviews: statePath }) as Promise<CodexApprovalReview[]>;
   }
 
+  private forgetThreadRead(statePath: string, settled: Promise<void>) {
+    if (this.threadReads.get(statePath) === settled) this.threadReads.delete(statePath);
+  }
+
   readCodexThread(statePath: string, id: string): Promise<CodexThreadDetail | null> {
     let next = this.threadBatches.get(statePath);
     if (!next) {
       const ids: string[] = [];
-      const read = (this.threadReads.get(statePath) ?? Promise.resolve())
-        .catch(() => {})
-        .then(() => {
-          this.threadBatches.delete(statePath);
-          return this.enqueue({ codexThreads: { statePath, ids } }) as Promise<
-            (CodexThreadDetail | null)[]
-          >;
-        });
-      this.threadReads.set(statePath, read);
+      const read = (this.threadReads.get(statePath) ?? Promise.resolve()).then(() => {
+        this.threadBatches.delete(statePath);
+        return this.enqueue({ codexThreads: { statePath, ids } }) as Promise<
+          (CodexThreadDetail | null)[]
+        >;
+      });
+      const settled: Promise<void> = read.then(
+        () => this.forgetThreadRead(statePath, settled),
+        () => this.forgetThreadRead(statePath, settled)
+      );
+      this.threadReads.set(statePath, settled);
       next = { ids, read };
       this.threadBatches.set(statePath, next);
     }
