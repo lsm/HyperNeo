@@ -60,13 +60,6 @@ function publishConfigNotices(notices: { warnings: string[]; overrides: string[]
   for (const line of notices.overrides) logger.warn(line);
 }
 
-export function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) return fallback;
-  if (!/^[0-9]+$/.test(raw.trim())) return fallback;
-  const parsed = parseInt(raw, 10);
-  return parsed > 0 && Number.isSafeInteger(parsed) ? parsed : fallback;
-}
-
 function positiveOverride(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }

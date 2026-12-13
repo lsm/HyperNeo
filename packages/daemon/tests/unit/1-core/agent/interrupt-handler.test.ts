@@ -9,10 +9,7 @@ import type { Query } from '@anthropic-ai/claude-agent-sdk';
 import type { Session, MessageHub } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { MessageQueue } from '../../../../src/lib/agent/message-queue';
-import {
-  MESSAGE_DELIVERY,
-  MESSAGE_DELIVERY_MAX_RETRIES,
-} from '../../../../src/lib/agent/message-delivery';
+import { MESSAGE_DELIVERY } from '../../../../src/lib/agent/message-delivery';
 import type { ProcessingStateManager } from '../../../../src/lib/agent/processing-state-manager';
 import type { Logger } from '../../../../src/lib/logger';
 import { createTestDb, createTestSession } from '../../../helpers/database';
@@ -996,7 +993,7 @@ describe('InterruptHandler', () => {
         const job = jobs.enqueue({
           queue: MESSAGE_DELIVERY,
           payload: { sessionId: 'sess-int-preserve', messageUuid: 'queued', origin: 'chat' },
-          maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+          maxRetries: 8,
         });
         await f.handler.handleInterrupt();
         expect(f.sendStatusOf('active')).toBe('consumed');
@@ -1065,7 +1062,7 @@ describe('InterruptHandler', () => {
               origin: 'chat',
               parentToolUseId: null,
             },
-            maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+            maxRetries: 8,
           });
         }
 

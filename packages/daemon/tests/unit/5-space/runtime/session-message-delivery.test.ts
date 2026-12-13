@@ -128,6 +128,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('short-circuits matching consumed content without touching the mailbox', async () => {
     const h = makeHarness();
     const persisted = ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,
@@ -155,6 +156,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('does not dead-letter a conflicting consumed row', async () => {
     const h = makeHarness();
     const persisted = ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,
@@ -177,6 +179,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('rejects conflicting content against an unconsumed row before the mailbox handoff', async () => {
     const h = makeHarness();
     ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,
@@ -279,6 +282,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('short-circuits consumption evidence on a failed row without waking the session', async () => {
     const h = makeHarness();
     const persisted = ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,
@@ -308,6 +312,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('does not fire late failure while a failed row awaits mailbox retry admission', async () => {
     const h = makeHarness();
     const persisted = ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,
@@ -346,6 +351,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('treats a retried row as terminally failed once no mailbox or delivery work remains', async () => {
     const h = makeHarness();
     const persisted = ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,
@@ -385,6 +391,7 @@ describe('deliverSpaceAgentMessage', () => {
   it('rechecks settlement while awaiting admission and settles without waking', async () => {
     const h = makeHarness();
     const persisted = ensurePrompt({
+      maxRetries: 8,
       db: h.db,
       sdkMessageRepo: h.sdkRepo,
       jobQueue: h.jobQueue,

@@ -174,6 +174,7 @@ function seedMailboxRow(
   text: string
 ): string {
   const { dbMessageId } = ensurePrompt({
+    maxRetries: 8,
     db: h.db,
     sdkMessageRepo: h.sdkRepo,
     jobQueue: h.jobQueue,

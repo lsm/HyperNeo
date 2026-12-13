@@ -1,3 +1,4 @@
+import { getDeliveryConfig } from '../config-file.ts';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import {
   neoFrontInputReads,
@@ -58,6 +59,7 @@ export async function handOffToNeo(
           ),
         },
       ],
+      getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
       through
     );
     if (reserved !== 'stale' || attempt >= 4) return reserved;

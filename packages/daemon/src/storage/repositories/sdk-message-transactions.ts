@@ -5,6 +5,7 @@ import {
   ensurePromptInTransaction,
   activatePromptsInTransaction,
   retryPromptInTransaction,
+  type DeliveryLimit,
   type PersistPromptArgs,
   type ActivatePromptsArgs,
   type RetryPromptArgs,
@@ -70,7 +71,7 @@ function sdkDependencies(db: Database, changes: ChangeRecorder): Dependencies {
 export const sdkPromptEnsure = defineDbOp({
   name: 'sdk_messages.ensurePrompt',
   mode: 'write',
-  run: (db: Database, args: Input<PersistPromptArgs>, changes: ChangeRecorder) => {
+  run: (db: Database, args: Input<PersistPromptArgs> & DeliveryLimit, changes: ChangeRecorder) => {
     applySdkBodyWriteMode(db, args);
     const deps = sdkDependencies(db, changes);
     return ensurePromptInTransaction({ ...sdkTransactionArgs(args), ...deps });
@@ -79,7 +80,11 @@ export const sdkPromptEnsure = defineDbOp({
 export const sdkPromptActivate = defineDbOp({
   name: 'sdk_messages.activatePrompts',
   mode: 'write',
-  run: (db: Database, args: Input<ActivatePromptsArgs>, changes: ChangeRecorder) => {
+  run: (
+    db: Database,
+    args: Input<ActivatePromptsArgs> & DeliveryLimit,
+    changes: ChangeRecorder
+  ) => {
     applySdkBodyWriteMode(db, args);
     const deps = sdkDependencies(db, changes);
     const result = activatePromptsInTransaction({ ...sdkTransactionArgs(args), ...deps });
@@ -91,7 +96,7 @@ export const sdkPromptActivate = defineDbOp({
 export const sdkPromptRetry = defineDbOp({
   name: 'sdk_messages.retryPrompt',
   mode: 'write',
-  run: (db: Database, args: Input<RetryPromptArgs>, changes: ChangeRecorder) => {
+  run: (db: Database, args: Input<RetryPromptArgs> & DeliveryLimit, changes: ChangeRecorder) => {
     applySdkBodyWriteMode(db, args);
     const deps = sdkDependencies(db, changes);
     return retryPromptInTransaction({ ...sdkTransactionArgs(args), ...deps });
@@ -103,6 +108,7 @@ export const sdkNeoIntake = defineDbOp({
   run: (
     db: Database,
     args: {
+      maxRetries: number;
       ask: NeoConversationAskInput;
       message: Parameters<NeoConversationAskRepository['acceptPrompt']>[1];
       hold: PromptHold;
@@ -121,6 +127,7 @@ export const sdkNeoIntake = defineDbOp({
       new NeoConversationAskRepository(deps.db),
       deps.sdkMessageRepo,
       deps.jobQueue,
+      args.maxRetries,
       (publish) => publish(),
       args.liveVoice
     );

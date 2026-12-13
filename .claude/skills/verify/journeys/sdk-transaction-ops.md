@@ -16,6 +16,7 @@ it sets the main connection to `query_only=ON` and invokes outbox ensure/activat
 retry, joint Neo intake, mailbox failure, session teardown, bounded column
 backfill/completion and a claim-fenced status transition. New side-only messages
 must retain their body in the side table and leave the legacy body column empty.
+The retried delivery must retain the supplied retry limit of 13.
 A synthetic insert fault must roll the entire teardown back, retaining its mailbox
 job. Missing sessions must not acquire delivery-turn-end rows. The main connection
 must remain read-only throughout these ops. The helper closes its workers in
