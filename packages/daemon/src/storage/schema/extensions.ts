@@ -1,3 +1,4 @@
+import { readConfigFamily } from '../../lib/config-file.ts';
 import type { PromptProvenanceInit } from '../../lib/agent/agent-session.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 
@@ -50,7 +51,7 @@ export function extensionWorkspaceSources(db: BunDatabase): { path: string; labe
 }
 
 export function isSpaceEnabled(): boolean {
-  return process.env.HYPERNEO_SPACE === 'on';
+  return readConfigFamily('flags').space;
 }
 
 export function schemaTableExists(db: BunDatabase, table: string): boolean {

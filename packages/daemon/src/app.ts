@@ -1,3 +1,4 @@
+import { readConfigFamily } from './lib/config-file.ts';
 import { scheduleUniqueJob } from './storage/repositories/job-enqueue-writes.ts';
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
@@ -1430,15 +1431,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       db: () => db.gateway,
       now: Date.now,
     });
-    const handlePair2 =
-      process.env.HYPERNEO_PAIRING_V2 === 'on'
-        ? createPair2Route({
-            db: db.gateway,
-            limiter: daemonPairingLimiter,
-            now: Date.now,
-            authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
-          })
-        : null;
+    const handlePair2 = readConfigFamily('flags').pairingV2
+      ? createPair2Route({
+          db: db.gateway,
+          limiter: daemonPairingLimiter,
+          now: Date.now,
+          authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+        })
+      : null;
     const handleJoin = createJoinRoute({
       db: db.gateway,
       now: Date.now,
