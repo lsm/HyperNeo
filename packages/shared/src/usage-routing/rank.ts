@@ -39,7 +39,8 @@ const FIVE_HOUR_FULL_PERCENT = 90;
 const WEEKLY_FULL_PERCENT = 95;
 const RESET_SOON_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ORDINARY_PERCENT_PER_DAY = 100 / 7;
+const HOUR_MS = 60 * 60 * 1000;
+const ORDINARY_PACE = 1;
 
 export interface RankInput {
   kind: string;
@@ -119,12 +120,18 @@ function daysLeft(window: UsedWindow, now: number): number | null {
 const percentPerDay = (window: UsedWindow, now: number) =>
   (100 - window.percent) / (daysLeft(window, now) ?? 7);
 
+function pace(window: UsedWindow, now: number): number {
+  if (isWeekly(window)) return percentPerDay(window, now) / (100 / 7);
+  const hours = (Date.parse(window.resetAt ?? '') - now) / HOUR_MS;
+  return (100 - window.percent) / (hours > 0 ? Math.max(hours, 0.5) : 5) / (100 / 5);
+}
+
 function roomOf(reading: UsageReading | undefined, now: number) {
   const windows = usedWindows(reading, now);
   if (!windows.length)
     return {
       known: false,
-      perDay: null,
+      score: null,
       behind: null,
       figures: reading?.note ? `usage unknown: ${reading.note}` : 'usage unknown',
     };
@@ -154,10 +161,9 @@ function roomOf(reading: UsageReading | undefined, now: number) {
       (window) => `${window.label} ${Math.round(window.percent)}% used${reset(window)}`
     ),
   ].join(', ');
-  const perDay = weekly.length
-    ? Math.min(...weekly.map((window) => percentPerDay(window, now)))
-    : null;
-  return { known: true, perDay, behind, figures };
+  const paced = windows.filter((window) => isWeekly(window) || isFiveHour(window));
+  const score = paced.length ? Math.min(...paced.map((window) => pace(window, now))) : null;
+  return { known: true, score, behind, figures };
 }
 
 function skipReason(line: NeoLine, stopAt: number | undefined, input: RankInput): string | null {
@@ -203,7 +209,7 @@ function roomReason({ room, position }: Place, next: Place | undefined): string 
   if (!next) return room.figures;
   if (next.room.behind) return `leads, the only line not behind: ${room.figures}`;
   if (position < next.position) return `leads by the saved route order: ${room.figures}`;
-  return room.perDay === null ? room.figures : `leads, most weekly room per day: ${room.figures}`;
+  return room.score === null ? room.figures : `leads, most room until reset: ${room.figures}`;
 }
 
 export function rankLines(input: RankInput): NeoLineRanking {
@@ -217,21 +223,18 @@ export function rankLines(input: RankInput): NeoLineRanking {
     const skip = skipReason(line, route?.lines[at]?.stopAtPercent, input);
     return { line, index, position: at, skip, room: roomOf(input.usage[loginOf(line)], input.now) };
   });
-  const perDay = ({ position, room }: Place) => {
+  const score = ({ position, room }: Place) => {
     const known = placed.flatMap((peer) =>
-      peer.position === position && !peer.skip && !peer.room.behind ? (peer.room.perDay ?? []) : []
+      peer.position === position && !peer.skip && !peer.room.behind ? (peer.room.score ?? []) : []
     );
-    return (
-      room.perDay ??
-      Math.min(ORDINARY_PERCENT_PER_DAY, ...(known.length ? [Math.max(...known)] : []))
-    );
+    return room.score ?? Math.min(ORDINARY_PACE, ...(known.length ? [Math.max(...known)] : []));
   };
   placed.sort(
     (a, b) =>
       (input.byRoom ? Number(!!a.room.behind) - Number(!!b.room.behind) : 0) ||
       (a.position === b.position ? 0 : a.position - b.position) ||
       (input.byRoom
-        ? perDay(b) - perDay(a) || Number(a.room.perDay === null) - Number(b.room.perDay === null)
+        ? score(b) - score(a) || Number(a.room.score === null) - Number(b.room.score === null)
         : 0) ||
       a.index - b.index
   );

@@ -56,21 +56,45 @@ const reasons = (ranking: ReturnType<typeof rank>) => ranking.ranked.map((entry)
 const weekly = (percent: number, days: number | null) => used(null, percent, 180, days);
 
 describe('rankLines by room', () => {
-  test('leads with the most weekly room per day left until the reset, and says why', () => {
+  test('leads with the most room left for the time until the reset, and says why', () => {
     const ranking = rank({ a: weekly(73, 3.4), b: weekly(40, 5.8), c: weekly(63, 1.6) });
     expect(order(ranking)).toEqual(['c', 'b', 'a']);
     expect(reasons(ranking)).toEqual([
-      'leads, most weekly room per day: 5 hours unknown, 7 days 63% used (23% a day for 1.6 days)',
+      'leads, most room until reset: 5 hours unknown, 7 days 63% used (23% a day for 1.6 days)',
       '5 hours unknown, 7 days 40% used (10% a day for 5.8 days)',
       '5 hours unknown, 7 days 73% used (8% a day for 3.4 days)',
     ]);
   });
 
-  test('the 5-hour figure does not reorder lines under 90 percent', () => {
-    expect(order(rank({ a: used(89, 20), b: used(1, 40) }, { candidates: [B, A] }))).toEqual([
-      'a',
+  test('keeps the weekly order when no 5-hour window is known', () => {
+    const ranking = rank({ a: weekly(82, 4), b: weekly(15, 7), c: weekly(50, 2) });
+    expect(order(ranking)).toEqual(['c', 'b', 'a']);
+  });
+
+  test('scores a plan with only a 5-hour window by that window', () => {
+    const ranking = rank({ a: used(70, null, 60), b: weekly(15, 7) }, { candidates: [B, A] });
+    expect(order(ranking)).toEqual(['a', 'b']);
+    expect(ranking.ranked[0].reason).toStartWith('leads, most room until reset: 7 days unknown');
+  });
+
+  test('scores a line by the tighter of its 5-hour and weekly windows', () => {
+    const weeklyTight = used(40, 82, 120, 4);
+    expect(order(rank({ a: weeklyTight, b: weekly(15, 7) }, { candidates: [A, B] }))).toEqual([
       'b',
+      'a',
     ]);
+    const fiveHourTight = used(89, 20, 180);
+    expect(order(rank({ a: fiveHourTight, b: used(1, 40) }, { candidates: [A, B] }))).toEqual([
+      'b',
+      'a',
+    ]);
+  });
+
+  test('counts a 5-hour window seconds from its reset as half an hour left', () => {
+    const resetting = { ...used(80, null), readAt: NOW };
+    resetting.result.windows[0].resetAt = new Date(NOW + 1000).toISOString();
+    const ranking = rank({ a: resetting, b: weekly(0, 0.25) }, { candidates: [A, B] });
+    expect(order(ranking)).toEqual(['b', 'a']);
   });
 
   test('keeps the route order over weekly room', () => {
@@ -92,10 +116,12 @@ describe('rankLines by room', () => {
     expect(ranking.skipped).toEqual([]);
   });
 
-  test('a nearly full 5-hour window that resets within 30 minutes does not push work away', () => {
+  test('a nearly full 5-hour window that resets within 30 minutes is not put behind', () => {
     const ranking = rank({ a: used(95, 10, 30), b: used(30, 30) }, { candidates: [B, A] });
-    expect(order(ranking)).toEqual(['a', 'b']);
-    expect(ranking.ranked[0].reason).toContain(`5 hours 95% used (resets ${at(30)})`);
+    expect(order(ranking)).toEqual(['b', 'a']);
+    expect(ranking.ranked[1].reason).toBe(
+      `5 hours 95% used (resets ${at(30)}), 7 days 10% used (18% a day for 5.0 days)`
+    );
     expect(order(rank({ a: used(95, 10, 31), b: used(30, 30) }))).toEqual(['b', 'c', 'a']);
   });
 
@@ -113,8 +139,8 @@ describe('rankLines by room', () => {
 
   test('never puts a line first because its usage is unknown', () => {
     expect(order(rank({ b: weekly(73, 3.4), c: weekly(40, 5.8) }))).toEqual(['c', 'a', 'b']);
-    const fiveHourOnly = rank({ a: used(0, null), b: weekly(80, 6) }, { candidates: [A, B] });
-    expect(order(fiveHourOnly)).toEqual(['b', 'a']);
+    const fiveHourPeer = rank({ b: used(85, null, 60) }, { candidates: [A, B] });
+    expect(order(fiveHourPeer)).toEqual(['b', 'a']);
   });
 
   test('a line that cannot take work does not lift unknown usage above a usable one', () => {

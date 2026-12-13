@@ -240,9 +240,9 @@ describe('createModelRoutingPack', () => {
       ranked: [],
       skipped: [
         { line: C, reason: 'not signed in' },
-        { line: B, reason: 'usage exhausted' },
-        { line: A, reason: 'held (limit) until 2026-11-16T12:01:00.000Z' },
         { line: gone, reason: 'not configured' },
+        { line: A, reason: 'held (limit) until 2026-11-16T12:01:00.000Z' },
+        { line: B, reason: 'usage exhausted' },
       ],
       exhausted: true,
     });
@@ -266,7 +266,13 @@ describe('createModelRoutingPack', () => {
       readDeadlineMs: 20,
     });
     expect(await pack.rankLines!('coding.write', [A, B, C], {})).toEqual({
-      ranked: [{ line: A, reason: 'usage unknown' }, { line: B }],
+      ranked: [
+        {
+          line: B,
+          reason: 'leads, most room until reset: 5 hours unknown, week 10% used (reset unknown)',
+        },
+        { line: A, reason: 'usage unknown' },
+      ],
       skipped: [{ line: C, reason: 'availability unknown' }],
       exhausted: false,
     });
@@ -455,7 +461,9 @@ describe('createModelRoutingPack', () => {
       { line: A, reason: 'usage exhausted' },
     ]);
     current = reading(0, 'first@example.com');
-    expect((await pack.rankLines!('coding.write', [A], {})).ranked).toEqual([{ line: A }]);
+    expect((await pack.rankLines!('coding.write', [A], {})).ranked).toEqual([
+      { line: A, reason: '5 hours unknown, week 0% used (reset unknown)' },
+    ]);
     const account = current as unknown as { getAuthStatus: () => Promise<unknown> };
     const exhausted = reading(100, 'second@example.com') as unknown as {
       getUsage: () => Promise<unknown>;
@@ -487,14 +495,18 @@ describe('createModelRoutingPack', () => {
     });
     await pack.rankLines!('coding.write', [A], {});
     current = fresh;
-    expect((await pack.rankLines!('coding.write', [A], {})).ranked).toEqual([{ line: A }]);
+    expect((await pack.rankLines!('coding.write', [A], {})).ranked).toEqual([
+      { line: A, reason: '5 hours unknown, week 0% used (reset unknown)' },
+    ]);
     settleOld({
       supported: true,
       provider: 'x',
       windows: [{ label: 'week', used: 100, limit: 100, resetAt: null }],
     });
     await new Promise((resolve) => setTimeout(resolve, 5));
-    expect((await pack.rankLines!('coding.write', [A], {})).ranked).toEqual([{ line: A }]);
+    expect((await pack.rankLines!('coding.write', [A], {})).ranked).toEqual([
+      { line: A, reason: '5 hours unknown, week 0% used (reset unknown)' },
+    ]);
   });
 
   test('ignores holds left on archived and ended sessions', async () => {
@@ -519,7 +531,7 @@ describe('createModelRoutingPack', () => {
     });
 
     expect(await pack.rankLines!('coding.write', [A], {})).toEqual({
-      ranked: [{ line: A }],
+      ranked: [{ line: A, reason: '5 hours unknown, week 10% used (reset unknown)' }],
       skipped: [],
       exhausted: false,
     });
