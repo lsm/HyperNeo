@@ -275,7 +275,7 @@ const APPLIES_AT_RESTART = new Set([
 
 const RANGE_OVERRIDES: Record<string, { min?: number; max?: number }> = {
   port: { max: 65_535 },
-  temperature: { min: 0, max: 1 },
+  temperature: { min: 0 },
   copilotBufferExhaustionThreshold: { min: 0, max: 1 },
   providerMaxRetries: { min: 0 },
   providerRetryBaseDelayMs: { min: 0 },
