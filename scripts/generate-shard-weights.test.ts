@@ -182,7 +182,7 @@ describe('listSplitSpecs', () => {
     const space = specs.find((spec) => spec.prefix === 'daemon');
 
     expect(space).toBeDefined();
-    expect(space?.splitCount).toBe(8);
+    expect(space?.splitCount).toBe(12);
     expect(space?.weights).toBe('scripts/shard-weights.tsv');
     expect(space?.testRoot).toBe('packages/daemon/tests/unit');
     expect(space?.globs).toContain('5-space/runtime/*.test.ts');
@@ -222,7 +222,7 @@ describe('main', () => {
       `would write ${outPath}: 1 entry (1 updated, 0 kept, 0 stale-dropped)`
     );
     expect(out.join('\n')).toMatch(
-      /preview daemon 8-way split, \d+ files \(1 weighted, \d+ hash-fallback\)/
+      /preview daemon 12-way split, \d+ files \(1 weighted, \d+ hash-fallback\)/
     );
     expect(out.join('\n')).toContain('hash today:');
     expect(out.join('\n')).toContain('packed:');
