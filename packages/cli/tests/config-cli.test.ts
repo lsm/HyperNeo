@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runSessionCommand } from '../src/session-cli.ts';
@@ -86,6 +86,17 @@ describe('hyperneo config', () => {
       server: { port: 9400 },
       models: { maxTokens: 999 },
     });
+  });
+
+  test('migrate keeps the data directory and config.json private', async () => {
+    const fresh = join(dir, 'fresh');
+    const code = await runSessionCommand(['config', 'migrate'], {
+      HYPERNEO_DATA_DIR: fresh,
+      HYPERNEO_PORT: '9400',
+    });
+    expect(code).toBe(0);
+    expect((await stat(fresh)).mode & 0o777).toBe(0o700);
+    expect((await stat(join(fresh, 'config.json'))).mode & 0o777).toBe(0o600);
   });
 
   test('migrate leaves an unreadable config.json unchanged', async () => {
