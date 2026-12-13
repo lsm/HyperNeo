@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   mkdirSync: vi.fn(),
   writeFileSync: vi.fn(),
   readFileSync: vi.fn(),
-  homedir: vi.fn(),
 }));
 
 function passthrough<Args extends unknown[], R>(
@@ -33,21 +32,12 @@ vi.mock('node:fs', async (importOriginal) => {
   };
 });
 
-vi.mock('node:os', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:os')>();
-  return {
-    ...actual,
-    homedir: passthrough(mocks.homedir, actual.homedir),
-  };
-});
-
 describe('worktree-path-utils', () => {
   let existsSyncResults: Map<string, boolean>;
   const existsSyncSpy = mocks.existsSync;
   const mkdirSyncSpy = mocks.mkdirSync;
   const writeFileSyncSpy = mocks.writeFileSync;
   const readFileSyncSpy = mocks.readFileSync;
-  const homedirSpy = mocks.homedir;
 
   beforeEach(() => {
     existsSyncResults = new Map();
@@ -59,7 +49,7 @@ describe('worktree-path-utils', () => {
     mkdirSyncSpy.mockImplementation(() => undefined as unknown as string);
     writeFileSyncSpy.mockImplementation(() => undefined);
     readFileSyncSpy.mockImplementation((): string => '/test/repo');
-    homedirSpy.mockReturnValue('/home/testuser');
+    vi.stubEnv('HOME', '/home/testuser');
   });
 
   afterEach(() => {
@@ -67,7 +57,7 @@ describe('worktree-path-utils', () => {
     mkdirSyncSpy.mockReset();
     writeFileSyncSpy.mockReset();
     readFileSyncSpy.mockReset();
-    homedirSpy.mockReset();
+    vi.unstubAllEnvs();
   });
 
   describe('encodeRepoPath', () => {
