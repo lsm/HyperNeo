@@ -186,19 +186,22 @@ export function planMigration(
   env: Record<string, string | undefined>,
   file: Record<string, unknown>,
   catalog: readonly DaemonConfigKeyEntry[] = CONFIG_FILE_CATALOG
-): { patch: RawConfig; withheld: string[] } {
+): { patch: RawConfig; withheld: string[]; rejected: string[] } {
   const overlay = envOverlay(env, catalog);
   const patch: RawConfig = {};
   const withheld: string[] = [];
+  const rejected: string[] = [];
   for (const entry of catalog) {
-    const value = parseDaemonConfigValue(overlay[entry.family]?.[entry.key], entry);
+    const value = parseEnvValue(overlay[entry.family]?.[entry.key], entry);
     const section = file[entry.family];
     const current = isPlainObject(section) ? section[entry.key] : undefined;
     if (value === undefined || value === current) continue;
     if (urlCarriesCredentials(value)) withheld.push(entryPath(entry));
+    else if (!hasJsonType(value, entry) || parseDaemonConfigValue(value, entry) === undefined)
+      rejected.push(entryPath(entry));
     else (patch[entry.family] ??= {})[entry.key] = value;
   }
-  return { patch, withheld };
+  return { patch, withheld, rejected };
 }
 
 export function daemonDbPath(dataDir: string, dbPath?: string): string {

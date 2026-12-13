@@ -116,16 +116,21 @@ function mergePatch(file: Record<string, unknown>, patch: Patch): Record<string,
 }
 
 function migrationLines(plan: Migration, configPath: string): string[] {
-  const { patch, withheld } = plan;
+  const { patch, withheld, rejected } = plan;
   const written = CONFIG_FILE_CATALOG.filter(
     (entry) => patch[entry.family]?.[entry.key] !== undefined
   ).map(
     (entry) =>
       `${entry.family}.${entry.key} = ${JSON.stringify(patch[entry.family][entry.key])}  (from ${entry.legacyEnvName})`
   );
-  const skipped = withheld.length
-    ? [`Not copied, because the URL carries credentials; set it by hand: ${withheld.join(', ')}`]
-    : [];
+  const skipped = [
+    ...(withheld.length
+      ? [`Not copied, because the URL carries credentials; set it by hand: ${withheld.join(', ')}`]
+      : []),
+    ...(rejected.length
+      ? [`Not copied, because config.json would not accept the value: ${rejected.join(', ')}`]
+      : []),
+  ];
   const lines = written.length
     ? [
         `Wrote ${written.length} value(s) to ${configPath}:`,
