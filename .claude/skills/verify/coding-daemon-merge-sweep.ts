@@ -76,7 +76,10 @@ process.env.PATH=`${join(run,'bin')}:${process.env.PATH}`;
 writeFileSync(join(run,'evidence/gh.jsonl'),'');
 const pr={url,closingIssuesReferences:[] as {url:string}[],body:'',state:'OPEN',headRefOid:head,baseRefOid:'d'.repeat(40),isDraft:false,mergeable:'MERGEABLE',mergeStateStatus:'CLEAN',statusCheckRollup:noChecks?[]:[{__typename:'CheckRun',name:'Fixture CI'}],author:{login:'author'},changedFiles:1,files:[{path:'src/app.ts'}],labels:[],mergeCommit:null};
 const markdown = '# Expiry design\n\n' + 'Keep the entire original. '.repeat(30);
-if (planSignoff) pr.files = [{ path: 'design.md' }];
+const incompleteFiles = process.argv.includes('incomplete-plan-files');
+const missingBlob = process.argv.includes('missing-plan-blob');
+if (planSignoff) pr.files = [{ path: missingBlob ? 'missing.md' : 'design.md' }];
+if (incompleteFiles) pr.changedFiles = 2;
 if(largeFiles){pr.changedFiles=allPaths.length;pr.files=allPaths.slice(0,100).map(path=>({path}));}
 const review={state:'APPROVED',commit_id:head,user:{login:'fixture-bot',type:'Bot'},html_url:url+'#review'};
 let published=0;const publish=(extra={})=>writeFileSync(join(run,'fixture.json'),JSON.stringify({pr,reviews:[[review]],labels:[[{name:'bug'}],[{name:'human-merge'}]],updatedAt:new Date(Date.UTC(2026,0,1)+1000*published++).toISOString(),...extra}));publish();
@@ -489,7 +492,14 @@ try{
      const designCard = neo.todos.listQuestions('breakdown-ask').find(({ state }) => state === 'open');
      assert(designCard?.subject?.scope === 'design', JSON.stringify(designCard));
      assert.deepEqual(designCard.todos, []);
-     assert.equal(designCard.artifacts?.[0]?.kind, 'markdown');
+     if (incompleteFiles || missingBlob) {
+       assert.equal(designCard.artifacts?.length ?? 0, 0);
+       assert.deepEqual(designCard.options, ['Sign']);
+       assert(designCard.document?.includes(head));
+       console.log('Signable without preview', { incompleteFiles, missingBlob });
+       pr.changedFiles = 1;
+       pr.files = [{ path: 'design.md' }];
+     } else assert.equal(designCard.artifacts?.[0]?.kind, 'markdown');
      assert.match(designCard.text, /No implementation follows/);
    }
    db.prepare("UPDATE neo_todos SET delivery_scope='implementation' WHERE id='breakdown-plan'").run();
