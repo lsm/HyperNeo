@@ -431,7 +431,7 @@ describe('getConfig', () => {
 });
 
 describe('getConfig logger settings', () => {
-  const configModule = join(import.meta.dir, '../../../../src/config.ts');
+  const configModule = join(import.meta.dirname, '../../../../src/config.ts');
 
   function loggerAfterGetConfig(
     dataDir: string,
