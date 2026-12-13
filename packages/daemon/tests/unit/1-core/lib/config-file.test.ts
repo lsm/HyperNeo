@@ -170,6 +170,23 @@ describe('planMigration', () => {
     expect(planMigration({ ANTHROPIC_API_KEY: 'x', GITHUB_WEBHOOK_SECRET: 'y' }, {})).toEqual({
       patch: {},
       withheld: [],
+      rejected: [],
+    });
+  });
+
+  test('reads env the way the daemon does and names values the file would reject', () => {
+    expect(
+      planMigration(
+        {
+          HYPERNEO_OPERATION_LOCK_ACQUIRE_TIMEOUT_MS: '2500ms',
+          HYPERNEO_DELIVERY_CONSUMPTION_TIMEOUT_MS: '1.5',
+        },
+        {}
+      )
+    ).toEqual({
+      patch: { deliveryTiming: { operationLockAcquireTimeoutMs: 2500 } },
+      withheld: [],
+      rejected: ['deliveryTiming.deliveryConsumptionTimeoutMs'],
     });
   });
 
@@ -186,6 +203,7 @@ describe('planMigration', () => {
     ).toEqual({
       patch: { providers: { kimiBaseUrl: 'https://example.com/v1' } },
       withheld: ['providers.ollamaBaseUrl', 'providers.opencodeModelsUrl'],
+      rejected: [],
     });
   });
 });
