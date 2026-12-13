@@ -50,6 +50,13 @@ describe('echoesSpokenReply', () => {
   test.each<[string, string, string, number | null, boolean]>([
     ['one sentence of a playing reply', 'the build passed', reply, null, true],
     ['a short reply heard whole', 'Done.', 'Done.', null, true],
+    [
+      'a short phrase of a playing reply',
+      'Hello there',
+      'Hello there. How can I help?',
+      null,
+      true,
+    ],
     ['a short word that is only part of the reply', 'merged', reply, null, false],
     ['the human speaking over the reply', 'Stop and open the logs.', reply, null, false],
     ['part of the reply just after it ended', 'I merged the second branch', reply, 1500, true],
