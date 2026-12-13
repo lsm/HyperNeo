@@ -44,6 +44,9 @@ describe('hyperneo config', () => {
     expect(test.out).toContain('startup.sqlQueryObservability = false  (default)');
     expect(test.out).toContain('logging.logFile = (unset)  (default)');
     expect(test.out.join('\n')).not.toContain('token=t');
+    const path = await run(['show'], { OPENCODE_MODELS_URL: 'https://example.com/t0ken/models' });
+    expect(path.out.join('\n')).not.toContain('t0ken');
+    expect(path.out.join('\n')).toContain('https://example.com/…');
     const production = await run(['show'], { NODE_ENV: 'production' });
     expect(production.out).toContain('startup.sqlQueryObservability = true  (default)');
     expect(production.out).toContain(

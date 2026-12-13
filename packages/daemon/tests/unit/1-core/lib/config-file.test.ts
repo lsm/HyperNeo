@@ -209,13 +209,14 @@ describe('planMigration', () => {
         {
           OPENCODE_MODELS_URL: 'https://example.com/catalog?token=t',
           OLLAMA_BASE_URL: 'https://user:pw@example.com',
-          KIMI_BASE_URL: 'https://example.com/v1',
+          KIMI_BASE_URL: 'https://example.com/t0ken/anthropic',
+          OLLAMA_CLOUD_BASE_URL: 'https://cloud.example.com',
         },
         {}
       )
     ).toEqual({
-      patch: { providers: { kimiBaseUrl: 'https://example.com/v1' } },
-      withheld: ['providers.ollamaBaseUrl', 'providers.opencodeModelsUrl'],
+      patch: { providers: { ollamaCloudBaseUrl: 'https://cloud.example.com' } },
+      withheld: ['providers.kimiBaseUrl', 'providers.ollamaBaseUrl', 'providers.opencodeModelsUrl'],
       rejected: [],
     });
   });
