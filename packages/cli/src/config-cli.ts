@@ -132,7 +132,7 @@ function migrationLines(plan: Migration, configPath: string): string[] {
         ...written,
         'Env vars still win over the file; remove them from your launch environment when ready.',
       ]
-    : [`Nothing to migrate: ${configPath} already holds every env value.`];
+    : [`No values to write to ${configPath}.`];
   return [...lines, ...skipped];
 }
 
