@@ -21,8 +21,9 @@ End state:
 - A's plan has no 5-hour window: both drivers show `unknown` beside weekly 40.
 - `daemon: "b"` shows B's 5-hour 72 and weekly 63.
 - With no pack setting saved, `model-routing` is on: `neo.model.rank` over a
-  `claude-code` line on each machine lists B first although this one was named
-  first and has used less: B's week resets in 1.6 days with 37 percent left.
+  `claude-code` line on each machine lists this one first. B's week alone would
+  lead (37 percent left for 1.6 days), but its 5-hour window, 28 percent left
+  for about 2.4 hours, is the tighter pace and scores.
 - A saved route whose line names `daemon: "local"` puts this machine first, and a
   saved `never` rule naming it leaves only B.
 - Once B's newest Desktop session belongs to another organization, `claude-desktop`

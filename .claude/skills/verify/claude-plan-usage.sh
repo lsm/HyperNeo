@@ -79,8 +79,8 @@ for place in json.load(sys.stdin)["reply"]["ranked"]:
 }
 HERE="5 hours unknown, 7 days 40% used (10% a day for 5.8 days)"
 THERE="5 hours 72% used, 7 days 63% used (23% a day for 1.6 days)"
-expect "ranking, the plan about to reset with room left first" "$(rank)" "b: leads, most weekly room per day: $THERE
-here: $HERE"
+expect "ranking, the tighter 5-hour window scores" "$(rank)" "here: leads, most room until reset: $HERE
+b: $THERE"
 prefer() {
   on_a pack.preferences.set "{\"pack\":\"model-routing\",\"scope\":{\"kind\":\"global\",\"key\":\"\"},\"key\":\"$1\",\"value\":$2}" >> "$RUN/replies.json"
 }
