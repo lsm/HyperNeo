@@ -13,3 +13,15 @@ stopping startup. The script also sends a session message and checks that its
 queued delivery has the file's retry limit of 13. Env-over-file order is covered
 by the loader's unit tests. Use it after changing the
 config loader or the order in which values win.
+
+For provider settings, run both cases with a fresh absolute evidence directory per case.
+
+```sh
+for source in file env; do
+  bash .claude/skills/verify/proof-run.sh "$EVIDENCE-$source" .claude/skills/verify/provider-config.ts "$source" || exit 1
+done
+```
+
+Each isolated daemon calls a loopback Ollama server. Check `models.json` for
+`/file/api/tags` and the available model `qwen:file`. With `OLLAMA_BASE_URL`
+set, expect `/env/api/tags` and `qwen:env` through the same `models.list` RPC.

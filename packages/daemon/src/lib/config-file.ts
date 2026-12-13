@@ -1,13 +1,13 @@
-import { getDataDir } from './data-dir.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   DAEMON_CONFIG_KEY_CATALOG,
-  parseDaemonConfigValue,
   type DaemonBehaviorConfig,
   type DaemonConfigKeyEntry,
+  parseDaemonConfigValue,
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { getDataDir } from './data-dir.ts';
 
 export type ConfigSource = 'default' | 'file' | 'env';
 
@@ -219,7 +219,7 @@ export function configFilePath(dataDir: string): string {
   return join(dataDir, CONFIG_FILE_NAME);
 }
 
-export function readConfigText(path: string): ConfigFileRead {
+function readConfigText(path: string): ConfigFileRead {
   try {
     return { text: readFileSync(path, 'utf8') };
   } catch (error) {
@@ -264,4 +264,26 @@ export function getDeliveryConfig(env: NodeJS.ProcessEnv = process.env): Deliver
     config: config as DeliveryConfig,
   };
   return deliverySnapshot.config;
+}
+
+const providerCatalog = DAEMON_CONFIG_KEY_CATALOG.filter((entry) => entry.family === 'providers');
+
+export function getProviderConfig(env: NodeJS.ProcessEnv = process.env) {
+  const { config, sourceOf } = loadDaemonConfig(
+    configFilePath(getDataDir()),
+    env,
+    providerCatalog,
+    readConfigFileOnce,
+    () => {}
+  );
+  const providers = config.providers as NonNullable<DaemonBehaviorConfig['providers']>;
+  return {
+    ...providers,
+    ollamaBaseUrl: providers.ollamaBaseUrl as string,
+    ollamaCloudBaseUrl: providers.ollamaCloudBaseUrl as string,
+    opencodeModelsUrl: providers.opencodeModelsUrl as string,
+    githubCopilotClientId: providers.githubCopilotClientId as string,
+    copilotBufferExhaustionThreshold: providers.copilotBufferExhaustionThreshold as number,
+    kimiRegion: sourceOf['providers.kimiRegion'] === 'default' ? undefined : providers.kimiRegion,
+  };
 }
