@@ -143,6 +143,20 @@ describe('durable Neo intake operation', () => {
       unsubscribe();
     }
   });
+  test('live voice identifies a spoken echo without storing a message', async () => {
+    const spoken = () => [{ text: input.content, endedAgoMs: null }];
+    const operation = createNeoIntakeOperation(db, repo, undefined, undefined, undefined, spoken);
+    const result = await invokeOperation(
+      createOperationRegistry([operation]),
+      'neo.message.send',
+      { ...input, inputMode: 'live_voice' },
+      human
+    );
+    expect(result).toMatchObject({
+      value: { ok: false, reason: "live_voice_echo: The microphone heard Neo's own spoken reply." },
+    });
+    expect(mailbox.sdkRows()).toHaveLength(0);
+  });
   test('two microphones sending the same live words store one human message', async () => {
     const second = '7d0f2a54-1c3b-4e8e-9b51-2f6a0c9d4e11';
     const voice = { ...input, inputMode: 'live_voice', speech: true };
