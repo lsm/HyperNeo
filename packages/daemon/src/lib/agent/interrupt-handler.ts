@@ -1,3 +1,4 @@
+import { getDeliveryConfig } from '../config-file.ts';
 import type { MessageHub, Session } from '@hyperneo/shared';
 import type { Database } from '../../storage/database.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -9,14 +10,10 @@ import type { ProcessingStateManager } from './processing-state-manager.ts';
 import type { QueryAttemptRegistry } from './query-attempt-token.ts';
 import type { QueryLike } from './query-like.ts';
 
-const DEFAULT_INTERRUPT_CONTROL_TIMEOUT_MS = 2000;
 const INTERRUPT_CONTROL_TIMED_OUT = 'interrupt-control-timed-out';
 
 function getInterruptControlTimeoutMs(): number {
-  const raw = process.env.HYPERNEO_INTERRUPT_CONTROL_TIMEOUT_MS;
-  if (!raw) return DEFAULT_INTERRUPT_CONTROL_TIMEOUT_MS;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_INTERRUPT_CONTROL_TIMEOUT_MS;
+  return getDeliveryConfig().deliveryTiming.interruptControlTimeoutMs;
 }
 
 export interface InterruptHandlerContext {

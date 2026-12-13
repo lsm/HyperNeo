@@ -112,6 +112,7 @@ describe('accepted public ask notification', () => {
   const receipt = async (value: unknown = input) => (await send(value)).value;
   const legacyPrompt = () =>
     ensurePrompt({
+      maxRetries: 8,
       db: writer,
       sdkMessageRepo: sdk,
       jobQueue: jobs,

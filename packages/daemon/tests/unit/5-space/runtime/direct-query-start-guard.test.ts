@@ -69,6 +69,7 @@ function materialize() {
     to: { kind: 'session', sessionId: input.sessionId },
   });
   ensurePrompt({
+    maxRetries: 8,
     ...plan,
     db,
     sdkMessageRepo: new SDKMessageRepository(db),

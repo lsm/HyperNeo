@@ -1,16 +1,15 @@
+import { getDeliveryConfig } from '../config-file.ts';
 import { type AgentProcessingState, createLogger, type ProcessingWaiting } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { getStreamSilenceTimeoutMs } from './stream-silence-watch.ts';
 
-const DEFAULT_HUMAN_SEND_SILENCE_MS = 60_000;
 const log = createLogger('hyperneo:daemon:human-send-recovery');
 export const HUMAN_SEND_RESEND_LIMIT = 3;
 export const HUMAN_SEND_GAVE_UP_NOTICE =
   "The model provider isn't answering. Your message was not lost; send it again to retry.";
 
 export function getHumanSendSilenceMs(): number {
-  const parsed = Number.parseInt(process.env.HYPERNEO_HUMAN_SEND_SILENCE_MS ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_HUMAN_SEND_SILENCE_MS;
+  return getDeliveryConfig().deliveryTiming.humanSendSilenceMs;
 }
 
 export interface HumanSendFacts {

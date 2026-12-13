@@ -1,3 +1,4 @@
+import { getDeliveryConfig } from '../config-file.ts';
 import { createLogger, type MessageContent } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -39,11 +40,6 @@ export type MessageDeliveryPayload = {
   admissionRowid?: number;
   priority?: number;
 };
-
-export const MESSAGE_DELIVERY_MAX_RETRIES = (() => {
-  const raw = Number.parseInt(process.env.HYPERNEO_MESSAGE_DELIVERY_MAX_RETRIES ?? '', 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : 8;
-})();
 
 export class MessageDeliveryRecoverableTurnError extends Error {
   constructor(
@@ -105,7 +101,7 @@ export async function deliverMessage(
       parentToolUseId: options.parentToolUseId ?? null,
       ...(admissionRowid !== undefined ? { admissionRowid } : {}),
     },
-    maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+    maxRetries: getDeliveryConfig().deliveryPolicy.messageDeliveryMaxRetries,
     ...(placeOf ? { createdAt: placeOf.createdAt, priority: placeOf.priority } : {}),
   });
   try {
@@ -248,7 +244,7 @@ export function signalDeliveryConsumed(sessionId: string, messageUuid: string): 
 }
 
 export function deliveryConsumptionTimeoutOrDefault(timeoutMs?: number): number {
-  const explicit = timeoutMs ?? Number(process.env.HYPERNEO_DELIVERY_CONSUMPTION_TIMEOUT_MS);
+  const explicit = timeoutMs ?? getDeliveryConfig().deliveryTiming.deliveryConsumptionTimeoutMs;
   if (Number.isFinite(explicit) && explicit > 0) return explicit;
   return 30_000;
 }
@@ -306,11 +302,8 @@ export async function withSessionLock<T>(
   }
 }
 
-const COORDINATION_ACQUIRE_TIMEOUT_MS = 8_000;
-
-export function getCoordinationAcquireTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
-  const raw = Number.parseInt(env.HYPERNEO_DELIVERY_COORDINATION_ACQUIRE_TIMEOUT_MS ?? '', 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : COORDINATION_ACQUIRE_TIMEOUT_MS;
+export function getCoordinationAcquireTimeoutMs(env?: NodeJS.ProcessEnv): number {
+  return getDeliveryConfig(env).deliveryTiming.deliveryCoordinationAcquireTimeoutMs;
 }
 
 export class SessionCoordinationStallError extends Error {
@@ -584,18 +577,14 @@ const sessionOperationLockArmedAt = new Map<string, number>();
 
 const operationLockLog = createLogger('hyperneo:daemon:message-delivery.operation-lock');
 
-const OPERATION_LOCK_ACQUIRE_TIMEOUT_MS = 8_000;
-const OPERATION_LOCK_LEAK_CEILING_MS = 900_000;
 const OPERATION_LOCK_HOLD_WARN_MS = 30_000;
 
 function getSessionOperationLockAcquireTimeoutMs(): number {
-  const raw = Number.parseInt(process.env.HYPERNEO_OPERATION_LOCK_ACQUIRE_TIMEOUT_MS ?? '', 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : OPERATION_LOCK_ACQUIRE_TIMEOUT_MS;
+  return getDeliveryConfig().deliveryTiming.operationLockAcquireTimeoutMs;
 }
 
 function getSessionOperationLockLeakCeilingMs(): number {
-  const raw = Number.parseInt(process.env.HYPERNEO_OPERATION_LOCK_LEAK_CEILING_MS ?? '', 10);
-  return Number.isFinite(raw) && raw > 0 ? raw : OPERATION_LOCK_LEAK_CEILING_MS;
+  return getDeliveryConfig().deliveryTiming.operationLockLeakCeilingMs;
 }
 
 type OperationLockCtx = {

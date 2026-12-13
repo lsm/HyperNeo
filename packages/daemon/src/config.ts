@@ -1,6 +1,11 @@
 import { basename, dirname, join, resolve } from 'node:path';
 import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
-import { configFilePath, loadDaemonConfig, readConfigFileOnce } from './lib/config-file.ts';
+import {
+  configFilePath,
+  isDeliverySetting,
+  loadDaemonConfig,
+  readConfigFileOnce,
+} from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 import { getDataDir } from './lib/data-dir.ts';
 import { Logger } from './lib/logger.ts';
@@ -68,6 +73,7 @@ const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
   (entry) =>
     entry.family === 'providers' ||
     entry.family === 'sdkAcp' ||
+    isDeliverySetting(entry) ||
     entry.family === 'flags' ||
     entry.family === 'spaceEvents' ||
     CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
@@ -79,13 +85,6 @@ function publishConfigNotices(notices: { warnings: string[]; overrides: string[]
   configNoticesPublished = true;
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
-}
-
-export function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (raw === undefined) return fallback;
-  if (!/^[0-9]+$/.test(raw.trim())) return fallback;
-  const parsed = parseInt(raw, 10);
-  return parsed > 0 && Number.isSafeInteger(parsed) ? parsed : fallback;
 }
 
 function positiveOverride(value: number | undefined, fallback: number): number {

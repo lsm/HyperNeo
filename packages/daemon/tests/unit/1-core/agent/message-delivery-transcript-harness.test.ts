@@ -6,7 +6,6 @@ import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
   MESSAGE_DELIVERY,
-  MESSAGE_DELIVERY_MAX_RETRIES,
   MESSAGE_DELIVERY_PARK_MS,
   type DeliveryLoadResult,
   type MessageDeliveryAttemptObserver,
@@ -743,7 +742,7 @@ describe('delivery transcript parity harness (A1a)', () => {
             origin: 'chat',
             parentToolUseId: null,
           },
-          maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+          maxRetries: 8,
         });
         const [job] = jobRepo.dequeue(MESSAGE_DELIVERY, 1) as [Job | undefined];
         if (!job) throw new Error('job not claimed');
@@ -830,7 +829,7 @@ describe('delivery transcript parity harness (A1a)', () => {
             origin: 'chat',
             parentToolUseId: null,
           },
-          maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+          maxRetries: 8,
         });
         const [job] = jobRepo.dequeue(MESSAGE_DELIVERY, 1) as [Job | undefined];
         if (!job) throw new Error('job not claimed');
@@ -920,7 +919,7 @@ describe('delivery transcript parity harness (A1a)', () => {
             origin: 'chat',
             parentToolUseId: null,
           },
-          maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+          maxRetries: 8,
         });
         const [job] = jobRepo.dequeue(MESSAGE_DELIVERY, 1) as [Job | undefined];
         if (!job) throw new Error('job not claimed');
@@ -981,7 +980,7 @@ describe('delivery transcript parity harness (A1a)', () => {
             origin: 'chat',
             parentToolUseId: null,
           },
-          maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+          maxRetries: 8,
         });
         const [job] = jobRepo.dequeue(MESSAGE_DELIVERY, 1) as [Job | undefined];
         if (!job) throw new Error('job not claimed');
@@ -1044,7 +1043,7 @@ describe('delivery transcript parity harness (A1a)', () => {
             origin: 'chat',
             parentToolUseId: null,
           },
-          maxRetries: MESSAGE_DELIVERY_MAX_RETRIES,
+          maxRetries: 8,
         });
         const [job] = jobRepo.dequeue(MESSAGE_DELIVERY, 1) as [Job | undefined];
         if (!job) throw new Error('job not claimed');

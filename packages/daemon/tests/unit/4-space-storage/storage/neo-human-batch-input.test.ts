@@ -93,6 +93,7 @@ describe('human intake with held worker progress', () => {
           ledger,
           db.getSDKMessageRepo(),
           db.getJobQueueRepo(),
+          8,
           () => {}
         );
         throw new Error('rollback');

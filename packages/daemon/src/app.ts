@@ -1,4 +1,4 @@
-import { readConfigFamily } from './lib/config-file.ts';
+import { getDeliveryConfig, readConfigFamily } from './lib/config-file.ts';
 import { scheduleUniqueJob } from './storage/repositories/job-enqueue-writes.ts';
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
@@ -36,7 +36,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { codexStatePath } from './storage/codex-desktop-read.ts';
-import { parsePositiveInt, type Config } from './config.ts';
+import type { Config } from './config.ts';
 import type { WebSocketData } from './types/websocket.ts';
 import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/index.ts';
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
@@ -612,11 +612,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const jobQueue = new JobQueueRepository(db.getDatabase());
     const workflowHookStateRepository = new WorkflowHookStateRepository(db.getDatabase());
     const workflowHookRuntimeService = new WorkflowHookRuntimeService();
-    const maxConcurrent = parsePositiveInt(process.env.HYPERNEO_JOB_QUEUE_MAX_CONCURRENT, 5);
+    const { jobQueueMaxConcurrent, messageDeliveryMaxConcurrent } =
+      getDeliveryConfig().deliveryPolicy;
     const jobProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,
-      maxConcurrent,
+      maxConcurrent: jobQueueMaxConcurrent,
       staleThresholdMs: 5 * 60 * 1000,
     });
     const usageIngestStop = new AbortController();
@@ -632,10 +633,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       maxConcurrent: 1,
       staleThresholdMs: 5 * 60 * 1000,
     });
-    const messageDeliveryMaxConcurrent = parsePositiveInt(
-      process.env.HYPERNEO_MESSAGE_DELIVERY_MAX_CONCURRENT,
-      64
-    );
     const messageDeliveryProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,

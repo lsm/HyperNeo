@@ -165,6 +165,7 @@ describe('SDK transaction ops', () => {
   });
   test('ensures, activates and retries the same row with its job', async () => {
     const ensured = await gateway.run(sdkPromptEnsure, {
+      maxRetries: 13,
       sessionId: sid,
       message: user('outbox'),
       hold: 'manual',
@@ -177,6 +178,7 @@ describe('SDK transaction ops', () => {
     expect(messages.getDeliveryContent(sid, 'outbox')?.sendStatus).toBe('deferred');
     expect(
       await gateway.run(sdkPromptActivate, {
+        maxRetries: 13,
         sessionId: sid,
         messageUuids: ['outbox'],
         origin: 'chat',
@@ -184,9 +186,21 @@ describe('SDK transaction ops', () => {
     ).toEqual({ activated: [{ dbId: ensured.dbMessageId, messageUuid: 'outbox' }] });
     messages.markDeliveryFailedByUuid(sid, 'outbox');
     expect(
-      await gateway.run(sdkPromptRetry, { sessionId: sid, messageUuid: 'outbox', origin: 'chat' })
+      await gateway.run(sdkPromptRetry, {
+        maxRetries: 13,
+        sessionId: sid,
+        messageUuid: 'outbox',
+        origin: 'chat',
+      })
     ).toEqual({ dbId: ensured.dbMessageId, messageUuid: 'outbox' });
     expect(messages.getDeliveryContent(sid, 'outbox')?.sendStatus).toBe('enqueued');
+    expect(
+      db
+        .prepare(
+          "SELECT max_retries FROM job_queue WHERE queue='message_delivery' AND json_extract(payload,'$.messageUuid')='outbox'"
+        )
+        .all()
+    ).toEqual([{ max_retries: 13 }]);
   });
   test('rolls Neo ledger, prompt and job back together on insert failure', async () => {
     const message = user('20000000-0000-4000-8000-000000000001', neoId);
@@ -196,14 +210,19 @@ describe('SDK transaction ops', () => {
       "CREATE TRIGGER fail_job BEFORE INSERT ON job_queue BEGIN SELECT RAISE(ABORT,'synthetic job fault'); END"
     );
     await expect(
-      gateway.run(sdkNeoIntake, { ask: prepared.value, message, hold: 'immediate' })
+      gateway.run(sdkNeoIntake, { maxRetries: 13, ask: prepared.value, message, hold: 'immediate' })
     ).rejects.toThrow('synthetic job fault');
     expect(new NeoConversationAskRepository(db).list(conversationId)).toEqual([]);
     expect(messages.getStoredPromptsByUuid(neoId, message.uuid!)).toEqual([]);
     expect(changes).toEqual([]);
     db.exec('DROP TRIGGER fail_job');
     expect(
-      await gateway.run(sdkNeoIntake, { ask: prepared.value, message, hold: 'immediate' })
+      await gateway.run(sdkNeoIntake, {
+        maxRetries: 13,
+        ask: prepared.value,
+        message,
+        hold: 'immediate',
+      })
     ).toMatchObject({ accepted: true, created: true });
   });
   test('rolls teardown cancellation back when failed-row materialization fails', async () => {
@@ -290,6 +309,7 @@ describe('SDK transaction ops', () => {
     );
     expect(await selectSdkBodyWriteMode(db)).toEqual({ mode: 'side-only', reason: null });
     const saved = await gateway.run(sdkPromptEnsure, {
+      maxRetries: 13,
       sessionId: sid,
       message: user('side-only'),
       delivery: { origin: 'chat' },

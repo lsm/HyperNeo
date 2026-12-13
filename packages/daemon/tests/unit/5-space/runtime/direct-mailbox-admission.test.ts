@@ -69,6 +69,7 @@ function materialize() {
     to: { kind: 'session', sessionId: input.sessionId },
   });
   ensurePrompt({
+    maxRetries: 8,
     ...plan,
     db,
     sdkMessageRepo: new SDKMessageRepository(db),
@@ -195,6 +196,7 @@ test.each(['valid', 'stopped', 'settled'] as const)(
       if (change === 'stopped') attempts.requestStop(input.attemptId, input.sessionId, 'cancelled');
       if (change === 'settled') {
         ensurePrompt({
+          maxRetries: 8,
           ...planMailboxAdmission({
             ...entry,
             to: { kind: 'session', sessionId: input.sessionId },
