@@ -8,11 +8,14 @@ import type {
   SDKControlInterruptResponse,
   SDKControlSetPermissionModeResponse,
   SDKMessage,
+  SDKUserMessage,
   SlashCommand,
 } from '@hyperneo/shared/sdk';
 
 export type QueryLike = AsyncIterable<SDKMessage> & {
   interrupt(): Promise<SDKControlInterruptResponse | undefined>;
+  hasPendingSteer?(id: string): boolean;
+  steer?(message: SDKUserMessage): Promise<void> | undefined;
   prepareInterrupt?(): void;
   cancelAsyncMessage?(messageUuid: string): Promise<boolean>;
   close(): void;

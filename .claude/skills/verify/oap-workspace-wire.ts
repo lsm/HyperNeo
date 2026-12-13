@@ -136,12 +136,13 @@ if (mode === 'codex-turn-controls') {
           { type: 'response.output_item.done', output_index: 0, item },
           { type: 'response.completed', response: { id: 'resp_tool', status: 'completed', output: [item] } },
         ];
-        writeFileSync(join(run, 'sampling'), '');
         return new Response(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''), { headers: { 'Content-Type': 'text/event-stream' } });
       }
       const output = input.findIndex(item => item.type === 'function_call_output' && item.call_id === 'call_1' && item.output.includes('TOOL-DONE'));
       const guidance = input.findIndex(item => item.role === 'user' && JSON.stringify(item).includes('CHANGE-REPLY'));
-      const text = prompt.includes('TURN-CONTROLS-NEXT') ? 'TURN-CONTROLS-NEXT'
+      const queueCheck = prompt.includes('QUEUE-CHECK');
+      if (queueCheck) await waitFor(() => existsSync(join(run, 'release-response')), 'browser queued follow-up');
+      const text = queueCheck ? 'QUEUE-CHECK' : prompt.includes('TURN-CONTROLS-NEXT') ? 'TURN-CONTROLS-NEXT'
         : output >= 0 && guidance === output + 1 ? 'STEERED' : 'ORIGINAL';
       console.log('Loopback response', { output, guidance, text });
       const id = crypto.randomUUID();
@@ -445,7 +446,7 @@ try {
     const methods = calls().map(({ request }) => request.method);
     const nativeTurns = methods.filter((method) => method === 'turn/start').length;
     assert(!existsSync(join(run, 'literal-command')), 'Sent /compact to the model');
-    assert.equal(nativeTurns, 2);
+    assert.equal(nativeTurns, 3);
     assert.equal(methods.filter(method => method === 'turn/steer').length, 1);
     assert.equal(methods.filter(method => method === 'thread/compact/start').length, 1);
     Object.assign(evidence, { nativeTurns, pass: true });

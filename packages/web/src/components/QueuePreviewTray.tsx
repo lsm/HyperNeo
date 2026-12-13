@@ -12,6 +12,7 @@ export interface QueuePreviewMessage {
   timestamp: number;
   status: 'enqueued' | 'deferred' | 'consumed';
   text: string;
+  queueOnly?: boolean;
 }
 
 const MAX_PREVIEW_ROWS = 3;
@@ -65,7 +66,7 @@ function QueuePreviewRow({
           key={queued.dbId}
           class="flex min-h-8 min-w-0 items-center gap-2 rounded-lg px-1.5 py-1 transition-colors hover:bg-fill-soft"
         >
-          {onPromoteMessage ? (
+          {onPromoteMessage && !queued.queueOnly ? (
             <button
               type="button"
               class={`inline-flex h-8 min-w-[5.1rem] shrink-0 items-center justify-center gap-1.5 rounded-full border px-2 text-[10px] font-medium uppercase tracking-wide transition-colors focus-visible:outline-none focus-visible:ring-2 ${toneClasses.pill} ${toneClasses.pillAction}`}

@@ -27,6 +27,7 @@ export interface MailboxAdmissionPlan {
   materializeOnly?: true;
   delivery: {
     origin: MessageDeliveryOrigin;
+    injectedMidTurn?: true;
     parentToolUseId: null;
     admittedAt: number;
     admissionRowid?: number;
@@ -68,6 +69,9 @@ export function projectAdmissionDelivery(
       origin === 'recovery'
         ? origin
         : 'space_inject',
+    ...(origin === 'chat' && entry.deliveryMode === 'immediate' && entry.message.priority === 'now'
+      ? { injectedMidTurn: true as const }
+      : {}),
     parentToolUseId: null,
     admittedAt: decodeUlidTimestamp(entry.id),
     ...(admissionRowid !== undefined ? { admissionRowid } : {}),

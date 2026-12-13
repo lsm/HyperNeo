@@ -77,6 +77,47 @@ function envelope(
   };
 }
 
+function steerParameters(sessionId: string, id: string, run: string, content: string) {
+  return {
+    session_id: sessionId,
+    request: envelope(id, 'session.message.submit.request', sessionId, {
+      session_id: sessionId,
+      delivery: 'steer',
+      target_run_id: run,
+      messages: [{ role: 'user', content }],
+    }),
+  };
+}
+
+function steerAdmission(response: unknown, sessionId: string, run: string) {
+  const { payload } = response as { payload?: { admission?: string; submission_id?: string } };
+  if (
+    runId(response, sessionId, 'session.message.submit.request') !== run ||
+    payload?.admission !== 'steered' ||
+    !payload.submission_id
+  )
+    throw new Error('OAP did not confirm steering the current turn');
+  return payload.submission_id;
+}
+
+function sendSteer(client: OxapHubClient, request: ReturnType<typeof steerParameters>) {
+  return client.request('submit', request);
+}
+
+const submitSteer = (superpipe({})('oap.query.steer') as PipelineAPI)
+  .input(['client', 'sessionId', 'id', 'run', 'message'])
+  .pipe((message: SDKUserMessage) => messageContent(message, false), 'message', 'content')
+  .pipe(steerParameters, ['sessionId', 'id', 'run', 'content'], 'request')
+  .pipe(sendSteer, ['client', 'request'], 'response')
+  .pipe(steerAdmission, ['response', 'sessionId', 'run'], 'submission')
+  .endAsync('submission') as (
+  client: OxapHubClient,
+  sessionId: string,
+  id: string,
+  run: string,
+  message: SDKUserMessage
+) => Promise<string>;
+
 function submitParameters(
   sessionId: string,
   id: string,
@@ -352,6 +393,11 @@ export function createOxapQueryHub(
       } finally {
         if (starting === submission) starting = undefined;
       }
+    },
+    async steer(sessionId, run, message, owner, id) {
+      if (active?.owner !== owner || active.sessionId !== sessionId || active.runId !== run)
+        throw new OxapHubRequestError('invalid_steer_target', 'The turn has ended');
+      return submitSteer(client, sessionId, id, run, message);
     },
     async *events(sessionId, expectedRunId, signal) {
       const stream = active;

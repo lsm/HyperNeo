@@ -7,6 +7,82 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('OxapQuery', () => {
+  test.each([true, false])(
+    'only acknowledges matching applied guidance (matched: %s)',
+    async (matched) => {
+      const prompt = {
+        type: 'user',
+        session_id: 's1',
+        parent_tool_use_id: null,
+        message: { role: 'user', content: 'request' },
+      } as SDKUserMessage;
+      const guidance = {
+        ...prompt,
+        uuid: crypto.randomUUID(),
+        message: { role: 'user', content: 'change reply' },
+      } as SDKUserMessage;
+      const accepted: SDKUserMessage[] = [];
+      const refused: SDKUserMessage[] = [];
+      const started = Promise.withResolvers<void>();
+      const submit = Promise.withResolvers<string>();
+      const query = createOxapQuery({
+        sessionId: 's1',
+        allowSteer: true,
+        prompt: (async function* () {
+          yield prompt;
+        })(),
+        onAccepted: async (message) => {
+          accepted.push(message);
+        },
+        onRefused: async (message) => {
+          refused.push(message);
+        },
+        hub: {
+          submit: async () => ({ runId: 'r1' }),
+          cancel: async () => {},
+          steer: async (_session, run, _message, _owner, id) => {
+            expect(run).toBe('r1');
+            submit.resolve(id);
+            return 'submission';
+          },
+          events: async function* () {
+            started.resolve();
+            yield { type: 'run.started', id: 'start', payload: {} };
+            const request = await submit.promise;
+            yield {
+              type: 'run.steer.applied',
+              id: 'other',
+              payload: { request_id: 'other', submission_id: 'submission' },
+            };
+            yield {
+              type: 'run.steer.applied',
+              id: 'wrong',
+              payload: { request_id: request, submission_id: 'other' },
+            };
+            expect(accepted).toEqual([prompt]);
+            if (matched)
+              yield {
+                type: 'run.steer.applied',
+                id: 'right',
+                payload: { request_id: request, submission_id: 'submission' },
+              };
+            yield { type: 'run.completed', id: 'end', payload: {} };
+          },
+        },
+      });
+      const result = Array.fromAsync(query);
+      await started.promise;
+      const applied = query.steer(guidance);
+      expect(applied).toBeDefined();
+      if (matched) await applied;
+      else await expect(applied).rejects.toThrow('ended before applying');
+      await result;
+      expect(accepted).toEqual(matched ? [prompt, guidance] : [prompt]);
+      expect(refused).toEqual(matched ? [] : [guidance]);
+      expect(query.steer(guidance)).toBeUndefined();
+    }
+  );
+
   test('preserves accumulated text when a live query is closed', async () => {
     const prompt = {
       type: 'user',

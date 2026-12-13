@@ -41,7 +41,7 @@ import type {
 import { generateUUID, DEFAULT_WORKER_FEATURES as WORKER_FEATURES } from '@hyperneo/shared';
 import type { McpSetServersResult, SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
-import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { isOxapHarness, oxapCompactCommand } from '@hyperneo/shared/types/oxap-harnesses';
 import { savedOxapCodexReasoning, sdkFallbackProviders } from './session-engine.ts';
 import type { Database } from '../../storage/database.ts';
 import type { SDKTranscriptCheck } from '../sdk-session-file-manager.ts';
@@ -267,6 +267,7 @@ import {
   DeliveryEnqueueRejectedError,
   deliverMessage,
   deliveryConsumptionTimeoutOrDefault,
+  flattenDeliveryText,
   LOGIN_HOLD_PARK_MS,
   MANUAL_RECOVERY_PARK_MS,
   MESSAGE_DELIVERY_PARK_MS,
@@ -3540,7 +3541,8 @@ export class AgentSession
     _alreadyConsumed = false,
     claimGuard?: () => boolean,
     signal?: AbortSignal,
-    observer?: MessageDeliveryAttemptObserver
+    observer?: MessageDeliveryAttemptObserver,
+    steer?: boolean
   ): Promise<DriveTurnOutcome> {
     return this.admitDelivery({
       messageUuid,
@@ -3548,6 +3550,7 @@ export class AgentSession
       claimGuard,
       signal,
       observer,
+      steer,
     });
   }
 
@@ -3604,10 +3607,16 @@ export class AgentSession
     claimGuard?: () => boolean;
     signal?: AbortSignal;
     observer?: MessageDeliveryAttemptObserver;
+    steer?: boolean;
   }): Promise<DeliveryOutcome> {
     type DeliveryAdmissionResult =
       | DeliveryOutcome
-      | { outcome: 'driving'; acknowledgment: Promise<void>; consumedUuids: string[] };
+      | {
+          outcome: 'driving';
+          acknowledgment: Promise<void>;
+          consumedUuids: string[];
+          steering?: true;
+        };
 
     const { messageUuid, content, claimGuard, signal, observer } = args;
 
@@ -3625,6 +3634,7 @@ export class AgentSession
               .getDeliveryContent(this.session.id, messageUuid);
             if (
               delivery?.sendStatus === 'submitted' &&
+              !this.queryObject?.hasPendingSteer?.(messageUuid) &&
               !this.messageQueue.hasYielded(messageUuid)
             ) {
               const reason =
@@ -3755,6 +3765,28 @@ export class AgentSession
             return { outcome: 'aborted' };
           }
 
+          if (this.queryObject?.hasPendingSteer?.(messageUuid))
+            return { outcome: 'blocked', retryAt: Date.now() + MESSAGE_DELIVERY_PARK_MS };
+          const steerText = args.steer && !existing ? flattenDeliveryText(content) : null;
+          if (steerText && !oxapCompactCommand(steerText, false)) {
+            const acknowledgment = this.queryObject?.steer?.({
+              type: 'user',
+              uuid: messageUuid as SDKUserMessage['uuid'],
+              session_id: this.session.id,
+              parent_tool_use_id: null,
+              message: {
+                role: 'user',
+                content: typeof content === 'string' ? [{ type: 'text', text: content }] : content,
+              },
+            });
+            if (acknowledgment)
+              return {
+                outcome: 'driving',
+                acknowledgment,
+                consumedUuids: [messageUuid],
+                steering: true,
+              };
+          }
           let acknowledgment: Promise<void>;
           if (existing && this.deliveryContentMatches(existing.content, content)) {
             acknowledgment = existing.acknowledgment;
@@ -3811,7 +3843,11 @@ export class AgentSession
         }, timeoutMs);
       });
     try {
-      await Promise.race([admission.acknowledgment, admissionTimeout(), aborted.promise]);
+      await Promise.race([
+        admission.acknowledgment,
+        ...(admission.steering ? [] : [admissionTimeout()]),
+        aborted.promise,
+      ]);
       deliveryMetrics.recordAckWait(Date.now() - ackWaitStartedAt, 'acknowledged');
     } catch (error) {
       if (ackTimedOut) {

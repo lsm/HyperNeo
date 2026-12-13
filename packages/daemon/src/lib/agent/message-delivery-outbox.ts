@@ -86,6 +86,7 @@ export interface ActivatePromptsArgs {
   sessionId: string;
   messageUuids: string[];
   dbIds?: Array<string | undefined>;
+  injectedMidTurn?: boolean;
   origin: MessageDeliveryOrigin;
   parentToolUseId?: string | null;
   admittedAt?: number;
@@ -752,6 +753,7 @@ function commitActivatePrompts(ctx: ActivatePromptsCtx): ActivatePromptsCommitte
           maxRetries: ctx.maxRetries,
           sessionId: ctx.sessionId,
           messageUuid,
+          injectedMidTurn: ctx.injectedMidTurn,
           origin: ctx.origin,
           parentToolUseId: ctx.parentToolUseId,
           released: true,

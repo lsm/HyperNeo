@@ -1160,6 +1160,7 @@ export function setupSessionHandlers(
       sessionId: targetSessionId,
       messageUuids: [messageUuid],
       dbIds: [message.dbId],
+      injectedMidTurn: true,
       origin: 'chat',
       publishStatusChanged: (messageIds) =>
         internalEventBus.publish('messages.statusChanged', {

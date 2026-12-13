@@ -196,7 +196,8 @@ export interface MessageDeliverySession {
     alreadyConsumed?: boolean,
     claimGuard?: () => boolean,
     signal?: AbortSignal,
-    observer?: MessageDeliveryAttemptObserver
+    observer?: MessageDeliveryAttemptObserver,
+    steer?: boolean
   ): Promise<DriveTurnOutcome>;
   isWaitingForInput?(): boolean;
   settleSkippedDelivery?(messageUuid: string): Promise<void>;
