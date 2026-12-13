@@ -185,7 +185,7 @@ describe('chooseLines', () => {
 
   test('a saved effort wins even if the candidate omits effort', () => {
     const high = { ...line, effort: 'high' };
-    for (const candidate of [line, { provider, model: 'big' }]) {
+    for (const candidate of [line, { provider, model: 'big', harness: line.harness }]) {
       expect(
         chooseLines(factsFor({ candidates: [candidate], prefs: prefs(high) })).ranked[0].line
       ).toEqual({

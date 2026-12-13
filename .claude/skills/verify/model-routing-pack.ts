@@ -123,7 +123,17 @@ try {
   assert.equal((await invoke('pack.preferences.set',preference('rules',[rule]))).ok,true);
   const excluded = await rank(false);
   assert.equal(excluded.skipped[0].reason,'excluded by a rule');
-  console.log(JSON.stringify({unsized,fixed,excluded}));
+  const alias = {provider,model:'sonnet'};
+  assert.equal((await invoke('pack.preferences.set',preference('rules',[{...rule,line:alias}]))).ok,true);
+  const blocked = await rank(false);
+  assert.equal((await invoke('pack.preferences.set',preference('rules',[]))).ok,true);
+  const route = {kind:'operate',lines:[{...alias,effort:'high'}]};
+  assert.equal((await invoke('pack.preferences.set',preference('routes',[route]))).ok,true);
+  const routed = await rank(false);
+  const qualified = catalog.convertSdkModels(['sonnet[1m]','opus[1m]'].map(value=>({value,displayName:value,description:''})));
+  const observedAliases = [blocked.skipped[0]?.reason,routed.ranked[0]?.line.effort,...qualified.map(m=>m.tier)];
+  console.log(JSON.stringify({unsized,fixed,excluded,observedAliases}));
+  assert.deepEqual(observedAliases,['excluded by a rule','high','cheap','strong']);
 } finally {
   ws?.close();
   await app.cleanup();
