@@ -1043,7 +1043,8 @@ export function createNeoOperations(
       service.repo,
       () => service.notifyChanged(),
       stagedImages,
-      stagedDirectory
+      stagedDirectory,
+      (sessionId, now) => service.speech.spokenReplies(sessionId, now)
     ),
     createNeoReorganizeOperation(neoReorganizeRuntime(service, identity)),
     createNeoProjectListOperation(service.repo, hostname),

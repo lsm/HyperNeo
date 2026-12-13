@@ -58,7 +58,14 @@ type SpeechReceipt = {
   retryable?: boolean;
   guidance?: string;
 };
-type Entry = { id: string; sessionId: string; clientId: string; text: string; state: SpeechState };
+type Entry = {
+  id: string;
+  sessionId: string;
+  clientId: string;
+  text: string;
+  state: SpeechState;
+  endedAt?: number;
+};
 type Listener = {
   sessionId: string;
   clientId: string;
@@ -334,6 +341,21 @@ export class NeoSpeech {
       );
   }
 
+  spokenReplies(sessionId: string, now: number) {
+    return [...this.receipts.values()].flatMap((entries) =>
+      [...entries.values()]
+        .filter(
+          (entry) =>
+            entry.sessionId === sessionId &&
+            (entry.state === 'playing' || entry.endedAt !== undefined)
+        )
+        .map((entry) => ({
+          text: entry.text,
+          endedAgoMs: entry.state === 'playing' ? null : now - (entry.endedAt ?? now),
+        }))
+    );
+  }
+
   isListening(sessionId: string): boolean {
     return [...this.listeners.values()].some((listener) => listener.sessionId === sessionId);
   }
@@ -431,6 +453,7 @@ export class NeoSpeech {
       clientId: input.clientId,
       text: old?.text ?? input.text,
       state: input.state,
+      ...(old?.state === 'playing' && input.state !== 'playing' ? { endedAt: Date.now() } : {}),
     };
     await this.write(recordOperationRefusal, {
       refusal: { operation: 'neo.speech', reason: JSON.stringify(row), accepted: true },

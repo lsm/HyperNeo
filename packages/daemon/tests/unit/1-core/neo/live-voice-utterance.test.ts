@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { sameLiveUtterance } from '../../../../src/lib/neo/live-voice-utterance.ts';
+import {
+  echoesSpokenReply,
+  sameLiveUtterance,
+} from '../../../../src/lib/neo/live-voice-utterance.ts';
 
 const sentence = 'Please check the build on the second branch';
 
@@ -39,5 +42,19 @@ describe('sameLiveUtterance', () => {
 
   test('keeps the first message of a conversation', () => {
     expect(sameLiveUtterance(sentence, null)).toBe(false);
+  });
+});
+
+describe('echoesSpokenReply', () => {
+  const reply = 'The build passed. I merged the second branch.';
+  test.each<[string, string, string, number | null, boolean]>([
+    ['one sentence of a playing reply', 'the build passed', reply, null, true],
+    ['a short reply heard whole', 'Done.', 'Done.', null, true],
+    ['a short word that is only part of the reply', 'merged', reply, null, false],
+    ['the human speaking over the reply', 'Stop and open the logs.', reply, null, false],
+    ['part of the reply just after it ended', 'I merged the second branch', reply, 1500, true],
+    ['the same words after the window', 'The build passed.', reply, 2500, false],
+  ])('%s', (_name, text, spoken, endedAgoMs, echo) => {
+    expect(echoesSpokenReply(text, [{ text: spoken, endedAgoMs }])).toBe(echo);
   });
 });

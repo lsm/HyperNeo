@@ -46,3 +46,16 @@ export function sameLiveUtterance(
     similarity(current, before) >= 0.9
   );
 }
+
+export function echoesSpokenReply(
+  content: NeoConversationAskInput['content'],
+  spoken: readonly { text: string; endedAgoMs: number | null }[]
+): boolean {
+  const heard = words(content);
+  if (!heard) return false;
+  return spoken.some(({ text, endedAgoMs }) => {
+    if (endedAgoMs !== null && (endedAgoMs < 0 || endedAgoMs > WINDOW_MS)) return false;
+    const said = words(text);
+    return !!said && (heard === said || (Array.from(heard).length >= LONG && said.includes(heard)));
+  });
+}
