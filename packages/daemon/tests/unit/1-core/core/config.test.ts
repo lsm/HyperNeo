@@ -508,6 +508,41 @@ describe('getConfig', () => {
   });
 });
 
+describe('readConfigFamily', () => {
+  let dataDir: string;
+  let originalDataDir: string | undefined;
+
+  beforeEach(() => {
+    originalDataDir = process.env.HYPERNEO_DATA_DIR;
+    dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-'));
+    process.env.HYPERNEO_DATA_DIR = dataDir;
+  });
+
+  afterEach(() => {
+    process.env.HYPERNEO_DATA_DIR = originalDataDir;
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  test('config.json sets SDK startup and stream limits; env still beats it', () => {
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({
+        sdkAcp: {
+          sdkStreamSilenceTimeoutMs: 45_000,
+          sdkStartupMaxConcurrent: 2,
+        },
+      })
+    );
+    expect(readConfigFamily('sdkAcp', { HYPERNEO_SDK_STARTUP_MAX_CONCURRENT: '7' })).toEqual({
+      sdkStartupMaxConcurrent: 7,
+      sdkStartInactivityTimeoutMs: 600_000,
+      sdkStartupMaxHoldMs: 60_000,
+      sdkStreamSilenceTimeoutMs: 45_000,
+      sdkOpenToolStallTimeoutMs: 1_800_000,
+    });
+  });
+});
+
 describe('getConfig logger settings', () => {
   const configModule = join(import.meta.dirname, '../../../../src/config.ts');
 

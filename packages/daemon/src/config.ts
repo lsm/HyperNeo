@@ -75,6 +75,7 @@ const CONFIG_FILE_KEYS = new Set([
 const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
   (entry) =>
     entry.family === 'providers' ||
+    entry.family === 'sdkAcp' ||
     isDeliverySetting(entry) ||
     entry.family === 'flags' ||
     entry.family === 'spaceEvents' ||
