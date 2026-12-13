@@ -383,13 +383,14 @@ async function persistNeoIntake(
       session.config.queryMode === 'manual' ? 'manual' : 'immediate',
       db.getSDKMessageRepo(),
       db.getJobQueueRepo(),
-      videos
+      videos,
+      liveVoice
     );
     return receipt.accepted
       ? {
           ok: true,
           requestId: message.uuid,
-          messageId: message.uuid,
+          messageId: receipt.ask.requestId,
           created: receipt.created,
           ...(receipt.ask.previewContext ? { previewContext: receipt.ask.previewContext } : {}),
         }

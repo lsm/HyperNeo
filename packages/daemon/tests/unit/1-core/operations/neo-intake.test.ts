@@ -143,6 +143,26 @@ describe('durable Neo intake operation', () => {
       unsubscribe();
     }
   });
+  test('two microphones sending the same live words store one human message', async () => {
+    const second = '7d0f2a54-1c3b-4e8e-9b51-2f6a0c9d4e11';
+    const voice = { ...input, inputMode: 'live_voice', speech: true };
+    const [first, other] = await Promise.all([
+      invoke(voice),
+      invoke({ ...voice, requestId: second, content: 'what is happening with project a' }),
+    ]);
+    expect(first).toMatchObject({ value: { ok: true, created: true } });
+    expect(other).toMatchObject({
+      value: { ok: true, created: false, requestId: second, messageId: input.requestId },
+    });
+    expect(mailbox.sdkRows()).toHaveLength(1);
+  });
+  test('different live words and repeated typed words are separate messages', async () => {
+    const ids = ['7d0f2a54-1c3b-4e8e-9b51-2f6a0c9d4e11', '8e1a3b65-2d4c-4f9f-8c62-3a7b1dae5f22'];
+    await invoke({ ...input, inputMode: 'live_voice' });
+    await invoke({ ...input, requestId: ids[0], inputMode: 'live_voice', content: 'Yes.' });
+    await invoke({ ...input, requestId: ids[1], inputMode: 'text', content: 'Yes.' });
+    expect(mailbox.sdkRows()).toHaveLength(3);
+  });
   test('an archived root session rejects the ask before any write', async () => {
     sessions.set(input.sessionId, { ...target, status: 'archived' as never });
     const registry = createOperationRegistry([createNeoIntakeOperation(db, repo)]);

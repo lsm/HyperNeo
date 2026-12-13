@@ -107,6 +107,7 @@ export const sdkNeoIntake = defineDbOp({
       message: Parameters<NeoConversationAskRepository['acceptPrompt']>[1];
       hold: PromptHold;
       videos?: PreparedVideo[];
+      liveVoice?: boolean;
     },
     changes: ChangeRecorder
   ) => {
@@ -120,7 +121,8 @@ export const sdkNeoIntake = defineDbOp({
       new NeoConversationAskRepository(deps.db),
       deps.sdkMessageRepo,
       deps.jobQueue,
-      (publish) => publish()
+      (publish) => publish(),
+      args.liveVoice
     );
     if (receipt.accepted && receipt.created && args.videos?.length) {
       const daemonId = ensureArtifactFileIdentity(db);
