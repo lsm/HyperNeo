@@ -51,6 +51,13 @@ describe('hyperneo config', () => {
     );
   });
 
+  test('show does not report the catalog Kimi region when the provider infers it', async () => {
+    const { out } = await run(['show'], { KIMI_BASE_URL: 'https://api.moonshot.ai/anthropic' });
+    expect(out).toContain('providers.kimiRegion = (inferred by the Kimi provider)  (default)');
+    const set = await run(['show'], { KIMI_REGION: 'global' });
+    expect(set.out).toContain('providers.kimiRegion = "global"  (env KIMI_REGION)');
+  });
+
   test('migrate does not copy a URL that carries credentials', async () => {
     const { code, out } = await run(['migrate'], {
       OPENCODE_MODELS_URL: 'https://example.com/catalog?token=t',

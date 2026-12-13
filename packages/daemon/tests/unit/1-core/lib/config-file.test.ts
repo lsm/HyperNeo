@@ -190,6 +190,19 @@ describe('planMigration', () => {
     });
   });
 
+  test('names a value the file holds but would reject, even when env matches it', () => {
+    expect(
+      planMigration(
+        { HYPERNEO_DELIVERY_CONSUMPTION_TIMEOUT_MS: '1.5' },
+        { deliveryTiming: { deliveryConsumptionTimeoutMs: 1.5 } }
+      )
+    ).toEqual({
+      patch: {},
+      withheld: [],
+      rejected: ['deliveryTiming.deliveryConsumptionTimeoutMs'],
+    });
+  });
+
   test('withholds URLs that carry credentials', () => {
     expect(
       planMigration(
