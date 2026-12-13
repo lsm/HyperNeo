@@ -340,7 +340,10 @@ function parseNumericValue(raw: unknown, entry: DaemonConfigKeyEntry): number | 
   if (typeof raw === 'number') parsed = raw;
   else if (
     typeof raw === 'string' &&
-    (entry.type === 'float' ? /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)$/ : /^[0-9]+$/).test(raw.trim())
+    (entry.type === 'float'
+      ? /^(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/
+      : /^[0-9]+$/
+    ).test(raw.trim())
   )
     parsed = Number(raw.trim());
   else return undefined;

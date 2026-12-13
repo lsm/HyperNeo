@@ -88,8 +88,8 @@ describe('resolveConfig', () => {
     expect(config.startup?.disableWorktrees).toBe(false);
     expect(sourceOf['server.port']).toBe('default');
     expect(warnings).toEqual([
-      'config.json: invalid value for startup.disableWorktrees, using the default',
-      'config.json: invalid value for server.port, using the default',
+      'config.json: invalid value for startup.disableWorktrees, ignoring it',
+      'config.json: invalid value for server.port, ignoring it',
     ]);
   });
 
@@ -100,7 +100,7 @@ describe('resolveConfig', () => {
     });
     expect(config.server?.port).toBe(9283);
     expect(config.startup?.disableWorktrees).toBe(true);
-    expect(warnings).toEqual(['config.json: invalid value for server.port, using the default']);
+    expect(warnings).toEqual(['config.json: invalid value for server.port, ignoring it']);
   });
 
   test('port 0 from env asks for an ephemeral port', () => {
@@ -115,7 +115,23 @@ describe('resolveConfig', () => {
   test('a fraction for an integer key warns instead of truncating', () => {
     const { config, warnings } = resolveConfig({ file: { server: { port: 0.5 } }, env: {} });
     expect(config.server?.port).toBe(9283);
-    expect(warnings).toEqual(['config.json: invalid value for server.port, using the default']);
+    expect(warnings).toEqual(['config.json: invalid value for server.port, ignoring it']);
+  });
+
+  test('a bad file value warns even when env overrides it', () => {
+    const { config, warnings } = resolveConfig({
+      file: { server: { port: 'high' } },
+      env: { server: { port: '8080' } },
+    });
+    expect(config.server?.port).toBe(8080);
+    expect(warnings).toEqual(['config.json: invalid value for server.port, ignoring it']);
+  });
+
+  test('a float env value may use scientific notation', () => {
+    expect(
+      resolveConfig({ file: {}, env: { models: { temperature: '1e-1' } } }).config.models
+        ?.temperature
+    ).toBe(0.1);
   });
 
   test('an invalid env value falls through to the file', () => {

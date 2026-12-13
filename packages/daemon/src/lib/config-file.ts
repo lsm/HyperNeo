@@ -108,10 +108,8 @@ export function resolveConfig(
     const fileValue = hasJsonType(fileRaw, entry)
       ? parseDaemonConfigValue(fileRaw, entry)
       : undefined;
-    if (envValue === undefined && fileRaw !== undefined && fileValue === undefined) {
-      warnings.push(
-        `${CONFIG_FILE_NAME}: invalid value for ${entryPath(entry)}, using the default`
-      );
+    if (fileRaw !== undefined && fileValue === undefined) {
+      warnings.push(`${CONFIG_FILE_NAME}: invalid value for ${entryPath(entry)}, ignoring it`);
     }
     const [value, source]: [unknown, ConfigSource] =
       envValue !== undefined
