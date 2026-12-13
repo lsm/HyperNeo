@@ -5,6 +5,7 @@ import {
   configureLogger,
   getLoggerConfig,
   LogLevel,
+  loggerConfigFor,
   clearStructuredLogSubscribers,
   installConsoleLogCapture,
   subscribeToStructuredLogs,
@@ -650,5 +651,29 @@ describe('Logger', () => {
       const logger = createLogger('my:app:module');
       expect(logger.getNamespace()).toBe('my:app:module');
     });
+  });
+});
+
+describe('loggerConfigFor', () => {
+  test('a named level wins over the environment default', () => {
+    expect(loggerConfigFor({ nodeEnv: 'test', logLevel: 'DEBUG' }).level).toBe(LogLevel.DEBUG);
+  });
+
+  test('an unknown or missing level falls back by environment', () => {
+    expect(loggerConfigFor({ nodeEnv: 'test', logLevel: 'loud' }).level).toBe(LogLevel.SILENT);
+    expect(loggerConfigFor({ nodeEnv: 'production' }).level).toBe(LogLevel.WARN);
+    expect(loggerConfigFor({}).level).toBe(LogLevel.INFO);
+  });
+
+  test('a filter splits into include and exclude patterns', () => {
+    expect(loggerConfigFor({ logFilter: 'a:*, -a:noisy' })).toMatchObject({
+      filter: ['a:*'],
+      excludeFilter: ['a:noisy'],
+    });
+    expect(loggerConfigFor({ logFilter: '-a:noisy' })).toMatchObject({
+      filter: ['*'],
+      excludeFilter: ['a:noisy'],
+    });
+    expect(loggerConfigFor({})).toMatchObject({ filter: ['*'], excludeFilter: [] });
   });
 });

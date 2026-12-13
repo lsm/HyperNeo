@@ -6,9 +6,10 @@ import {
   loadDaemonConfig,
   readConfigText,
   type ConfigFileRead,
+  type ResolvedConfig,
 } from './lib/config-file.ts';
-import { Logger } from './lib/logger.ts';
-import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
+import { configureLogger, Logger } from './lib/logger.ts';
+import { DAEMON_CONFIG_KEY_CATALOG, loggerConfigFor } from '@hyperneo/shared';
 
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 
@@ -56,6 +57,8 @@ const CONFIG_FILE_KEYS = new Set([
   'server.host',
   'server.maxSessions',
   'logging.logFile',
+  'logging.logLevel',
+  'logging.logFilter',
   'models.defaultModel',
   'models.maxTokens',
   'models.temperature',
@@ -85,9 +88,19 @@ function readConfigFileOnce(path: string): ConfigFileRead {
   return read;
 }
 
-function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
+function publishConfigNotices(
+  notices: { warnings: string[]; overrides: string[] },
+  { config }: ResolvedConfig
+): void {
   if (configNoticesPublished) return;
   configNoticesPublished = true;
+  configureLogger(
+    loggerConfigFor({
+      nodeEnv: process.env.NODE_ENV,
+      logLevel: config.logging?.logLevel,
+      logFilter: config.logging?.logFilter,
+    })
+  );
   for (const warning of notices.warnings) logger.warn(warning);
   for (const line of notices.overrides) logger.warn(line);
 }

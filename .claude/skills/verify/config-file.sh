@@ -3,7 +3,8 @@
 #
 # Usage: with-run.sh .claude/skills/verify/config-file.sh <port>
 # Writes a config.json into the fresh run, launches the isolated daemon and
-# checks: a file value applies (logging.logFile creates the structured log),
+# checks: file values apply (logging.logFile creates the structured log and
+# logging.logLevel makes the test-mode daemon print its warnings),
 # a CLI flag beats the file (server.port), and a key getConfig does not read yet
 # (flags) or an unknown section warns without stopping startup.
 set -euo pipefail
@@ -13,9 +14,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$RUN/data" "$RUN/evidence"
 LOG="$RUN/evidence/from-config-file.jsonl"
 cat > "$RUN/data/config.json" <<JSON
-{ "server": { "port": 1 }, "logging": { "logFile": "$LOG" }, "flags": { "space": true }, "server2": {} }
+{ "server": { "port": 1 }, "logging": { "logFile": "$LOG", "logLevel": "info" }, "flags": { "space": true }, "server2": {} }
 JSON
-VERIFY_LOG_LEVEL=info "$HERE/launch.sh" "$PORT" "$RUN"
+"$HERE/launch.sh" "$PORT" "$RUN"
 fail=0
 check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=1; fi; }
 check "flag beats file: daemon answers on $PORT" "curl -fs -o /dev/null http://127.0.0.1:$PORT/"

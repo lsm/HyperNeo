@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { LogLevel } from '@hyperneo/shared';
 import { getConfig, parsePositiveInt } from '../../../../src/config';
 
 describe('getConfig', () => {
@@ -404,6 +406,72 @@ describe('getConfig', () => {
       maxQueryGroups: 25,
       summaryQueryLimit: 3,
     });
+  });
+});
+
+describe('getConfig logger settings', () => {
+  const configModule = join(import.meta.dir, '../../../../src/config.ts');
+
+  function loggerAfterGetConfig(dataDir: string, env: Record<string, string>) {
+    const child = spawnSync(
+      'bun',
+      [
+        '-e',
+        `const { getConfig } = await import(${JSON.stringify(configModule)});
+         const { getLoggerConfig } = await import('@hyperneo/shared');
+         getConfig();
+         const { level, filter, excludeFilter } = getLoggerConfig();
+         console.log(JSON.stringify({ level, filter, excludeFilter }));`,
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 20_000,
+        env: {
+          PATH: process.env.PATH,
+          HOME: dataDir,
+          NODE_ENV: 'test',
+          HYPERNEO_DATA_DIR: dataDir,
+          ...env,
+        },
+      }
+    );
+    expect(child.status).toBe(0);
+    return JSON.parse(child.stdout.trim().split('\n').at(-1) ?? '');
+  }
+
+  test('config.json sets the log level and filter; env still beats the file', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-logger-'));
+    try {
+      writeFileSync(
+        join(dataDir, 'config.json'),
+        JSON.stringify({ logging: { logLevel: 'debug', logFilter: 'hyperneo:*,-hyperneo:noisy' } })
+      );
+      expect(loggerAfterGetConfig(dataDir, {})).toEqual({
+        level: LogLevel.DEBUG,
+        filter: ['hyperneo:*'],
+        excludeFilter: ['hyperneo:noisy'],
+      });
+      expect(loggerAfterGetConfig(dataDir, { LOG_LEVEL: 'error', LOG_FILTER: 'a' })).toEqual({
+        level: LogLevel.ERROR,
+        filter: ['a'],
+        excludeFilter: [],
+      });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('without settings the level follows NODE_ENV', () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-logger-'));
+    try {
+      expect(loggerAfterGetConfig(dataDir, {})).toEqual({
+        level: LogLevel.SILENT,
+        filter: ['*'],
+        excludeFilter: [],
+      });
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 });
 
