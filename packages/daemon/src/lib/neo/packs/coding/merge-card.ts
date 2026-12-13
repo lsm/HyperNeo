@@ -300,14 +300,14 @@ export function codingMergeCardPolicy(
       : { kind: 'discard' };
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
+  if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
+    return { ...reject('plan_signoff_is_daemon_owned'), retire: true };
   if (question.sessionId !== undefined)
     return request.kind !== 'sweep' && tracking.hasMergeCardTracking(identity.url)
       ? standaloneConflict
       : standalone(identity, true);
   const current = tracking.stageFacts.readHead(identity.url)?.head;
   if (current && fullHead.test(current) && current !== identity.head) return superseded;
-  if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
-    return { ...reject('plan_signoff_is_daemon_owned'), retire: true };
   if (question.cause === NEO_PLAN_SIGNOFF)
     return tracking.planPrMerged?.(identity.url, question.todoId) ? superseded : null;
   if (request.kind === 'sweep') return null;
