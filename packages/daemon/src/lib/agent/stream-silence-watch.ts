@@ -1,4 +1,4 @@
-import { getSdkAcpConfig } from '../../config.ts';
+import { getSdkAcpConfig } from '../config-file.ts';
 
 export const STREAM_STALL_ERROR = 'Model stream stalled';
 

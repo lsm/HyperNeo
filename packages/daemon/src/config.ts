@@ -1,16 +1,10 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
-import { getDataDir } from './lib/data-dir.ts';
-import {
-  configFilePath,
-  loadDaemonConfig,
-  readConfigText,
-  type ConfigFileRead,
-} from './lib/config-file.ts';
-import { Logger } from './lib/logger.ts';
-import { DAEMON_CONFIG_KEY_CATALOG, type DaemonBehaviorConfig } from '@hyperneo/shared';
-
+import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
+import { configFilePath, loadDaemonConfig, readConfigFileOnce } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
+import { getDataDir } from './lib/data-dir.ts';
+import { Logger } from './lib/logger.ts';
+import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
 
 if (usesHumanLogin()) discoverCredentials();
 
@@ -69,26 +63,14 @@ const CONFIG_FILE_KEYS = new Set([
   'startup.sqlQuerySummaryIntervalMs',
   'startup.sqlQueryMaxQueryGroups',
   'startup.sqlQuerySummaryLimit',
-  'sdkAcp.sdkStartupMaxConcurrent',
-  'sdkAcp.sdkStartInactivityTimeoutMs',
-  'sdkAcp.sdkStartupMaxHoldMs',
-  'sdkAcp.sdkStreamSilenceTimeoutMs',
-  'sdkAcp.sdkOpenToolStallTimeoutMs',
 ]);
-const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
-  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
+  (entry) =>
+    entry.family === 'providers' ||
+    entry.family === 'sdkAcp' ||
+    CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
 );
 let configNoticesPublished = false;
-const configFileReads = new Map<string, ConfigFileRead>();
-
-function readConfigFileOnce(path: string): ConfigFileRead {
-  let read = configFileReads.get(path);
-  if (read === undefined) {
-    read = readConfigText(path);
-    configFileReads.set(path, read);
-  }
-  return read;
-}
 
 function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
   if (configNoticesPublished) return;
@@ -108,28 +90,16 @@ function positiveOverride(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-function resolveDaemonSettings(environment: Record<string, string | undefined>) {
-  return loadDaemonConfig(
+export function getConfig(overrides?: ConfigOverrides): Config {
+  const environment = process.env;
+  const nodeEnv = environment.NODE_ENV || 'development';
+  const { config: resolved, sourceOf } = loadDaemonConfig(
     configFilePath(getDataDir()),
     environment,
     CONFIG_FILE_CATALOG,
     readConfigFileOnce,
     publishConfigNotices
   );
-}
-
-export function getSdkAcpConfig(
-  environment: Record<string, string | undefined> = process.env
-): Required<NonNullable<DaemonBehaviorConfig['sdkAcp']>> {
-  return resolveDaemonSettings(environment).config.sdkAcp as Required<
-    NonNullable<DaemonBehaviorConfig['sdkAcp']>
-  >;
-}
-
-export function getConfig(overrides?: ConfigOverrides): Config {
-  const environment = process.env;
-  const nodeEnv = environment.NODE_ENV || 'development';
-  const { config: resolved, sourceOf } = resolveDaemonSettings(environment);
   const { server, logging, models, startup } = resolved as Required<typeof resolved>;
   const s = startup as Required<typeof startup>;
 

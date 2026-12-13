@@ -1,4 +1,4 @@
-import { getSdkAcpConfig } from '../../config.ts';
+import { getSdkAcpConfig } from '../config-file.ts';
 import { Logger } from '../logger.ts';
 
 const logger = new Logger('sdk-startup-gate');

@@ -1,6 +1,6 @@
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { getSdkAcpConfig } from '../../config.ts';
+import { getSdkAcpConfig } from '../config-file.ts';
 import type {
   SdkStartClassification,
   SdkStartExitInfo,
