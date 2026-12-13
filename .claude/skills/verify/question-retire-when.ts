@@ -113,6 +113,7 @@ exit 1
     assert.equal(opened.question.todoId, undefined);
     assert.equal(opened.question.sessionId, owner);
     assert.equal(opened.question.discardAction, true);
+    assert.equal((await ask()).question?.id, opened.question.id);
     const retire = await mcp({ name: 'neo.question.retire', input: { questionId: opened.question.id, reason: 'Agent request' } });
     assert.match(JSON.stringify(retire), /human_decision_required/);
     const answer = { questionId: opened.question.id, answer: 'Merge' };
@@ -141,6 +142,21 @@ exit 1
     writeFileSync(pr, JSON.stringify({ url: 'https://github.com/example/project/pull/89', headRefOid: pushedHead, state: 'OPEN' }));
     assert.match((await ask(updated)).reason ?? '', /merge_card_scope_conflict/);
     writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
+    const previous = await ask(updated);
+    assert(previous.question);
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: head, state: 'OPEN' }));
+    const replacement = await ask();
+    assert(replacement.question);
+    const checkRetired = async (questionId: string) => {
+      const result = await rpc('neo.question.get', { questionId });
+      assert.equal(result.question?.state, 'retired');
+      assert.equal(result.question.answer, null);
+      assert.equal(result.answeredByHuman, false);
+    };
+    await checkRetired(previous.question.id);
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
+    await service.sweepPacks();
+    await checkRetired(replacement.question.id);
     const current = await ask(updated);
     assert(current.ok && current.question);
     const gate = () => decideCodingDaemonMerge({

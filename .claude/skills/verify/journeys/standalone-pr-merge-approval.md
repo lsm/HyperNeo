@@ -15,6 +15,8 @@ button and the server-declared removal action. The browser presses Merge and
 the card leaves the open queue. The human reader returns the answer and the
 verified head. The separate repository sign-off gate remains in effect.
 
+A retry returns the same card. A new head replaces it, and a later push
+retires the replacement through the pack sweep. Neither records an answer.
 The driver also rejects explicit scope on an untracked approval and rejects a
 standalone answer once a todo tracks that PR. It checks that a push retires an
 old card without consent, asks and answers fail when the current head is
