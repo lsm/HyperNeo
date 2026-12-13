@@ -1,3 +1,4 @@
+import { getDeliveryConfig, readConfigFamily } from './lib/config-file.ts';
 import { scheduleUniqueJob } from './storage/repositories/job-enqueue-writes.ts';
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
@@ -36,7 +37,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { codexStatePath } from './storage/codex-desktop-read.ts';
 import type { Config } from './config.ts';
-import { getDeliveryConfig } from './lib/config-file.ts';
 import type { WebSocketData } from './types/websocket.ts';
 import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/index.ts';
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
@@ -1428,15 +1428,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       db: () => db.gateway,
       now: Date.now,
     });
-    const handlePair2 =
-      process.env.HYPERNEO_PAIRING_V2 === 'on'
-        ? createPair2Route({
-            db: db.gateway,
-            limiter: daemonPairingLimiter,
-            now: Date.now,
-            authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
-          })
-        : null;
+    const handlePair2 = readConfigFamily('flags').pairingV2
+      ? createPair2Route({
+          db: db.gateway,
+          limiter: daemonPairingLimiter,
+          now: Date.now,
+          authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+        })
+      : null;
     const handleJoin = createJoinRoute({
       db: db.gateway,
       now: Date.now,

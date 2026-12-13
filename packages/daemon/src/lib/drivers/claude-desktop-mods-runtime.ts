@@ -1,3 +1,4 @@
+import { readConfigFamily } from '../config-file.ts';
 import type { Stats } from 'node:fs';
 import { lstat, mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,8 +20,8 @@ interface Deps {
   socketDirectory?: string;
 }
 const activeFiles = new Set<string>();
-function configuration(env: Deps['env']) {
-  if (env.HYPERNEO_CLAUDE_DESKTOP_MODS !== '1') return { reason: undefined };
+function configuration(enabled: boolean, env: Deps['env']) {
+  if (!enabled) return { reason: undefined };
   const file = env.HYPERNEO_CLAUDE_DESKTOP_MODS_CONNECTION_FILE;
   if (!file || !isAbsolute(file))
     throw new Error(
@@ -119,13 +120,18 @@ async function startRuntime(file: string, deps: Deps) {
   };
 }
 const startEnabledRuntime = (superpipe({})('start-claude-desktop-mods-runtime') as PipelineAPI)
-  .input('deps')
-  .pipe((deps: Deps) => configuration(deps.env), 'deps', 'result:runtime')
+  .input(['deps', 'enabled'])
+  .pipe(
+    (enabled: boolean, deps: Deps) => configuration(enabled, deps.env),
+    ['enabled', 'deps'],
+    'result:runtime'
+  )
   .pipe(startRuntime, ['runtime', 'deps'], 'runtime')
   .endAsync('runtime') as (
-  deps: Deps
+  deps: Deps,
+  enabled: boolean
 ) => Promise<Awaited<ReturnType<typeof startRuntime>> | undefined>;
 
 export function createClaudeDesktopModsRuntime(deps: Deps) {
-  return startEnabledRuntime(deps);
+  return startEnabledRuntime(deps, readConfigFamily('flags', deps.env).claudeDesktopMods);
 }
