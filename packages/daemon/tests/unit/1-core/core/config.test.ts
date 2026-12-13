@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { homedir } from 'node:os';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getConfig, parsePositiveInt } from '../../../../src/config';
 
 describe('getConfig', () => {
   let originalEnv: NodeJS.ProcessEnv;
+  let dataDir: string;
 
   beforeEach(() => {
     originalEnv = { ...process.env };
+    dataDir = mkdtempSync(join(tmpdir(), 'hyperneo-config-'));
+    process.env.HYPERNEO_DATA_DIR = dataDir;
   });
 
   afterEach(() => {
     process.env = originalEnv;
+    rmSync(dataDir, { recursive: true, force: true });
   });
 
   test('returns default values when no overrides or env vars', () => {
@@ -33,14 +38,14 @@ describe('getConfig', () => {
 
     expect(config.port).toBe(9283);
     expect(config.host).toBe('127.0.0.1');
-    expect(config.dbPath).toBe(join(homedir(), '.hyperneo', 'data', 'daemon.db'));
+    expect(config.dbPath).toBe(join(dataDir, 'data', 'daemon.db'));
     expect(config.defaultModel).toBe('default');
     expect(config.maxTokens).toBe(8192);
     expect(config.temperature).toBe(1.0);
     expect(config.maxSessions).toBe(10);
     expect(config.maxSubscriptionsPerClient).toBe(128);
     expect(config.nodeEnv).toBe('production');
-    expect(config.structuredLogFilePath).toBe(join(homedir(), '.hyperneo', 'logs', 'daemon.jsonl'));
+    expect(config.structuredLogFilePath).toBe(join(dataDir, 'logs', 'daemon.jsonl'));
     expect(config.structuredLogMaxBytes).toBe(10 * 1024 * 1024);
     expect(config.structuredLogRetainedFiles).toBe(5);
     expect(config.structuredLogMaxPendingBytes).toBe(2 * 1024 * 1024);
@@ -167,6 +172,45 @@ describe('getConfig', () => {
     });
   });
 
+  test('reads config.json from the data dir; env beats the file and a CLI flag beats env', () => {
+    delete process.env.HYPERNEO_PORT;
+    delete process.env.MAX_SESSIONS;
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({ server: { port: 9100, maxSessions: 3 } })
+    );
+    expect(getConfig()).toMatchObject({ port: 9100, maxSessions: 3 });
+
+    process.env.HYPERNEO_PORT = '9200';
+    expect(getConfig()).toMatchObject({ port: 9200, maxSessions: 3 });
+    expect(getConfig({ port: 9300 }).port).toBe(9300);
+  });
+
+  test('config.json does not set the workspace; env keeps choosing it', () => {
+    process.env.HYPERNEO_WORKSPACE_ROOT = '/env/workspace';
+    delete process.env.HYPERNEO_WORKSPACE_PATH;
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({ paths: { workspacePath: '/file/workspace' } })
+    );
+    expect(getConfig().workspaceRoot).toBe('/env/workspace');
+  });
+
+  test('config.json ignores settings nothing reads yet', () => {
+    delete process.env.HYPERNEO_DISABLE_GOAL_PROCESSING;
+    writeFileSync(
+      join(dataDir, 'config.json'),
+      JSON.stringify({ startup: { disableGoalProcessing: true, disableWorktrees: true } })
+    );
+    expect(getConfig()).toMatchObject({ disableGoalProcessing: false, disableWorktrees: true });
+  });
+
+  test('an unreadable config.json does not stop getConfig', () => {
+    delete process.env.HYPERNEO_PORT;
+    mkdirSync(join(dataDir, 'config.json'));
+    expect(getConfig().port).toBe(9283);
+  });
+
   test('HYPERNEO_PORT sets the port', () => {
     process.env.HYPERNEO_PORT = '9983';
 
@@ -278,13 +322,13 @@ describe('getConfig', () => {
     expect(config.structuredLogRetainedFiles).toBe(1_000);
   });
 
-  test('default database path is ~/.hyperneo/data/daemon.db', () => {
+  test('default database path is data/daemon.db in the data directory', () => {
     delete process.env.DB_PATH;
     process.env.NODE_ENV = 'production';
 
     const config = getConfig();
 
-    expect(config.dbPath).toBe(join(homedir(), '.hyperneo', 'data', 'daemon.db'));
+    expect(config.dbPath).toBe(join(dataDir, 'data', 'daemon.db'));
   });
 
   test('reads API key from env var', () => {

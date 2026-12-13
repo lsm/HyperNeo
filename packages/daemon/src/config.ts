@@ -1,13 +1,14 @@
 import { basename, dirname, join, resolve } from 'node:path';
-import { DEFAULT_MAX_SUBSCRIPTIONS_PER_CLIENT } from '@hyperneo/shared';
 import type { SQLiteQueryObservabilityOptions } from './storage/sqlite-query-observability.ts';
-import {
-  DEFAULT_SQL_QUERY_MAX_QUERY_GROUPS,
-  DEFAULT_SQL_QUERY_SLOW_THRESHOLD_MS,
-  DEFAULT_SQL_QUERY_SUMMARY_INTERVAL_MS,
-  DEFAULT_SQL_QUERY_SUMMARY_LIMIT,
-} from './storage/sqlite-query-observability.ts';
 import { getDataDir } from './lib/data-dir.ts';
+import {
+  configFilePath,
+  loadDaemonConfig,
+  readConfigText,
+  type ConfigFileRead,
+} from './lib/config-file.ts';
+import { Logger } from './lib/logger.ts';
+import { DAEMON_CONFIG_KEY_CATALOG } from '@hyperneo/shared';
 
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
 
@@ -49,8 +50,46 @@ export interface ConfigOverrides {
   structuredLogMaxPendingBytes?: number;
 }
 
-function hyperneoEnv(name: string): string | undefined {
-  return process.env[`HYPERNEO_${name}`];
+const logger = new Logger('config');
+const CONFIG_FILE_KEYS = new Set([
+  'server.port',
+  'server.host',
+  'server.maxSessions',
+  'logging.logFile',
+  'models.defaultModel',
+  'models.maxTokens',
+  'models.temperature',
+  'startup.maxSubscriptionsPerClient',
+  'startup.disableWorktrees',
+  'startup.logMaxBytes',
+  'startup.logRetainedFiles',
+  'startup.logMaxPendingBytes',
+  'startup.sqlQueryObservability',
+  'startup.sqlQuerySlowThresholdMs',
+  'startup.sqlQuerySummaryIntervalMs',
+  'startup.sqlQueryMaxQueryGroups',
+  'startup.sqlQuerySummaryLimit',
+]);
+const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter((entry) =>
+  CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+);
+let configNoticesPublished = false;
+const configFileReads = new Map<string, ConfigFileRead>();
+
+function readConfigFileOnce(path: string): ConfigFileRead {
+  let read = configFileReads.get(path);
+  if (read === undefined) {
+    read = readConfigText(path);
+    configFileReads.set(path, read);
+  }
+  return read;
+}
+
+function publishConfigNotices(notices: { warnings: string[]; overrides: string[] }): void {
+  if (configNoticesPublished) return;
+  configNoticesPublished = true;
+  for (const warning of notices.warnings) logger.warn(warning);
+  for (const line of notices.overrides) logger.warn(line);
 }
 
 export function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -64,18 +103,22 @@ function positiveOverride(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
-function isExplicitlyDisabled(raw: string | undefined): boolean {
-  return ['0', 'false', 'off'].includes((raw ?? '').trim().toLowerCase());
-}
-
 export function getConfig(overrides?: ConfigOverrides): Config {
   const environment = process.env;
   const nodeEnv = environment.NODE_ENV || 'development';
+  const { config: resolved, sourceOf } = loadDaemonConfig(
+    configFilePath(getDataDir()),
+    environment,
+    CONFIG_FILE_CATALOG,
+    readConfigFileOnce,
+    publishConfigNotices
+  );
+  const { server, logging, models, startup } = resolved as Required<typeof resolved>;
+  const s = startup as Required<typeof startup>;
 
   const defaultDbPath = join(getDataDir(), 'data', 'daemon.db');
-  const configuredLogPath = hyperneoEnv('LOG_FILE');
-  const normalizedLogPath = configuredLogPath?.trim();
-  const resolvedDbPath = overrides?.dbPath ?? process.env.DB_PATH ?? defaultDbPath;
+  const normalizedLogPath = logging.logFile?.trim();
+  const resolvedDbPath = overrides?.dbPath ?? (environment.DB_PATH || defaultDbPath);
   const isMemoryDb = resolvedDbPath === ':memory:';
   const absoluteDbPath = isMemoryDb ? resolvedDbPath : resolve(resolvedDbPath);
   const customDbIsolatable = absoluteDbPath !== defaultDbPath && dirname(absoluteDbPath) !== '.';
@@ -93,71 +136,49 @@ export function getConfig(overrides?: ConfigOverrides): Config {
         (normalizedLogPath === '0' || normalizedLogPath?.toLowerCase() === 'off'
           ? undefined
           : normalizedLogPath || defaultLogPath));
-  const defaultLogMaxBytes = 10 * 1024 * 1024;
-  const defaultLogRetainedFiles = 5;
-  const defaultLogMaxPendingBytes = 2 * 1024 * 1024;
-  const sqlQueryObservabilityExplicit = hyperneoEnv('SQL_QUERY_OBSERVABILITY');
-  const sqlQueryObservabilityEnabled = sqlQueryObservabilityExplicit
-    ? !isExplicitlyDisabled(sqlQueryObservabilityExplicit)
-    : nodeEnv !== 'test';
+  const sqlQueryObservabilityEnabled =
+    sourceOf['startup.sqlQueryObservability'] === 'default'
+      ? nodeEnv !== 'test'
+      : s.sqlQueryObservability;
 
   return {
-    port: overrides?.port ?? parseInt(hyperneoEnv('PORT') || '9283', 10),
-    host: overrides?.host ?? (process.env.HOST || '127.0.0.1'),
-    dbPath: overrides?.dbPath ?? (process.env.DB_PATH || defaultDbPath),
-    anthropicApiKey: process.env.ANTHROPIC_API_KEY,
-    claudeCodeOAuthToken: process.env.CLAUDE_CODE_OAUTH_TOKEN,
-    anthropicAuthToken: process.env.ANTHROPIC_AUTH_TOKEN,
-    defaultModel: process.env.DEFAULT_MODEL || 'default',
-    maxTokens: parseInt(process.env.MAX_TOKENS || '8192', 10),
-    temperature: parseFloat(process.env.TEMPERATURE || '1.0'),
-    maxSessions: parseInt(process.env.MAX_SESSIONS || '10', 10),
-    maxSubscriptionsPerClient: parsePositiveInt(
-      hyperneoEnv('MAX_SUBSCRIPTIONS_PER_CLIENT'),
-      DEFAULT_MAX_SUBSCRIPTIONS_PER_CLIENT
-    ),
+    port: overrides?.port ?? (server.port as number),
+    host: overrides?.host ?? (server.host as string),
+    dbPath: resolvedDbPath,
+    anthropicApiKey: environment.ANTHROPIC_API_KEY,
+    claudeCodeOAuthToken: environment.CLAUDE_CODE_OAUTH_TOKEN,
+    anthropicAuthToken: environment.ANTHROPIC_AUTH_TOKEN,
+    defaultModel: models.defaultModel as string,
+    maxTokens: models.maxTokens as number,
+    temperature: models.temperature as number,
+    maxSessions: server.maxSessions as number,
+    maxSubscriptionsPerClient: s.maxSubscriptionsPerClient,
     nodeEnv,
     workspaceRoot:
-      overrides?.workspaceRoot ?? hyperneoEnv('WORKSPACE_PATH') ?? hyperneoEnv('WORKSPACE_ROOT'),
-    disableWorktrees: hyperneoEnv('DISABLE_WORKTREES') === '1',
-    disableGoalProcessing: hyperneoEnv('DISABLE_GOAL_PROCESSING') === '1',
-    githubWebhookSecret: process.env.GITHUB_WEBHOOK_SECRET,
-    githubDefaultFilter: process.env.GITHUB_DEFAULT_FILTER,
+      overrides?.workspaceRoot ??
+      environment.HYPERNEO_WORKSPACE_PATH ??
+      environment.HYPERNEO_WORKSPACE_ROOT,
+    disableWorktrees: s.disableWorktrees,
+    disableGoalProcessing: environment.HYPERNEO_DISABLE_GOAL_PROCESSING === '1',
+    githubWebhookSecret: environment.GITHUB_WEBHOOK_SECRET,
+    githubDefaultFilter: environment.GITHUB_DEFAULT_FILTER,
     structuredLogFilePath,
-    structuredLogMaxBytes: positiveOverride(
-      overrides?.structuredLogMaxBytes,
-      parsePositiveInt(hyperneoEnv('LOG_MAX_BYTES'), defaultLogMaxBytes)
-    ),
+    structuredLogMaxBytes: positiveOverride(overrides?.structuredLogMaxBytes, s.logMaxBytes),
     structuredLogRetainedFiles: Math.min(
-      positiveOverride(
-        overrides?.structuredLogRetainedFiles,
-        parsePositiveInt(hyperneoEnv('LOG_RETAINED_FILES'), defaultLogRetainedFiles)
-      ),
+      positiveOverride(overrides?.structuredLogRetainedFiles, s.logRetainedFiles),
       1_000
     ),
     structuredLogMaxPendingBytes: positiveOverride(
       overrides?.structuredLogMaxPendingBytes,
-      parsePositiveInt(hyperneoEnv('LOG_MAX_PENDING_BYTES'), defaultLogMaxPendingBytes)
+      s.logMaxPendingBytes
     ),
     ...(sqlQueryObservabilityEnabled
       ? {
           sqlQueryObservability: {
-            slowThresholdMs: parsePositiveInt(
-              hyperneoEnv('SQL_QUERY_SLOW_THRESHOLD_MS'),
-              DEFAULT_SQL_QUERY_SLOW_THRESHOLD_MS
-            ),
-            summaryIntervalMs: parsePositiveInt(
-              hyperneoEnv('SQL_QUERY_SUMMARY_INTERVAL_MS'),
-              DEFAULT_SQL_QUERY_SUMMARY_INTERVAL_MS
-            ),
-            maxQueryGroups: parsePositiveInt(
-              hyperneoEnv('SQL_QUERY_MAX_QUERY_GROUPS'),
-              DEFAULT_SQL_QUERY_MAX_QUERY_GROUPS
-            ),
-            summaryQueryLimit: parsePositiveInt(
-              hyperneoEnv('SQL_QUERY_SUMMARY_LIMIT'),
-              DEFAULT_SQL_QUERY_SUMMARY_LIMIT
-            ),
+            slowThresholdMs: s.sqlQuerySlowThresholdMs,
+            summaryIntervalMs: s.sqlQuerySummaryIntervalMs,
+            maxQueryGroups: s.sqlQueryMaxQueryGroups,
+            summaryQueryLimit: s.sqlQuerySummaryLimit,
           } satisfies SQLiteQueryObservabilityOptions,
         }
       : {}),
