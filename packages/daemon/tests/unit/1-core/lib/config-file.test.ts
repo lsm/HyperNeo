@@ -148,7 +148,7 @@ describe('resolveConfig', () => {
 
 describe('planMigration', () => {
   test('copies valid env values the file does not already hold', () => {
-    const patch = planMigration(
+    const { patch } = planMigration(
       { HYPERNEO_PORT: '9400', MAX_TOKENS: '999', HOST: '0.0.0.0', MAX_SESSIONS: 'lots' },
       { server: { host: '0.0.0.0' } }
     );
@@ -162,12 +162,31 @@ describe('planMigration', () => {
         {
           startup: { disableWorktrees: true },
         }
-      )
+      ).patch
     ).toEqual({});
   });
 
   test('never copies env names outside the file catalog, such as secrets', () => {
-    expect(planMigration({ ANTHROPIC_API_KEY: 'x', GITHUB_WEBHOOK_SECRET: 'y' }, {})).toEqual({});
+    expect(planMigration({ ANTHROPIC_API_KEY: 'x', GITHUB_WEBHOOK_SECRET: 'y' }, {})).toEqual({
+      patch: {},
+      withheld: [],
+    });
+  });
+
+  test('withholds URLs that carry credentials', () => {
+    expect(
+      planMigration(
+        {
+          OPENCODE_MODELS_URL: 'https://example.com/catalog?token=t',
+          OLLAMA_BASE_URL: 'https://user:pw@example.com',
+          KIMI_BASE_URL: 'https://example.com/v1',
+        },
+        {}
+      )
+    ).toEqual({
+      patch: { providers: { kimiBaseUrl: 'https://example.com/v1' } },
+      withheld: ['providers.ollamaBaseUrl', 'providers.opencodeModelsUrl'],
+    });
   });
 });
 

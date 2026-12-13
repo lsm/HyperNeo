@@ -36,6 +36,33 @@ describe('hyperneo config', () => {
     expect(out).toContain('models.temperature = 1  (default)');
   });
 
+  test('show reports the values the daemon derives and hides URL credentials', async () => {
+    const test = await run(['show'], {
+      NODE_ENV: 'test',
+      OPENCODE_MODELS_URL: 'https://example.com/catalog?token=t',
+    });
+    expect(test.out).toContain('startup.sqlQueryObservability = false  (default)');
+    expect(test.out).toContain('logging.logFile = (unset)  (default)');
+    expect(test.out.join('\n')).not.toContain('token=t');
+    const production = await run(['show'], { NODE_ENV: 'production' });
+    expect(production.out).toContain('startup.sqlQueryObservability = true  (default)');
+    expect(production.out).toContain(
+      `logging.logFile = ${JSON.stringify(join(dir, 'logs', 'daemon.jsonl'))}  (default)`
+    );
+  });
+
+  test('migrate does not copy a URL that carries credentials', async () => {
+    const { code, out } = await run(['migrate'], {
+      OPENCODE_MODELS_URL: 'https://example.com/catalog?token=t',
+    });
+    expect(code).toBe(0);
+    expect(out.join('\n')).not.toContain('token=t');
+    expect(out.join('\n')).toContain('providers.opencodeModelsUrl');
+    expect(await readFile(join(dir, 'config.json'), 'utf8').catch(() => '')).not.toContain(
+      'token=t'
+    );
+  });
+
   test('migrate writes env values into config.json and keeps other content', async () => {
     await writeFile(join(dir, 'config.json'), '{"server":{"maxSessions":4},"other":true}');
     const env = { HYPERNEO_PORT: '9400', ANTHROPIC_API_KEY: 'not-a-setting' };
