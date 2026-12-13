@@ -10,7 +10,7 @@ import {
   readConfigText,
   sqlQueryObservabilityEnabled,
   structuredLogPath,
-  urlCarriesCredentials,
+  urlMayCarryCredentials,
   type ConfigFileRead,
   type ConfigNotices,
   type ResolvedConfig,
@@ -69,8 +69,8 @@ function configLines(
         ? path === 'providers.kimiRegion'
           ? '(inferred by the Kimi provider)'
           : '(unset)'
-        : urlCarriesCredentials(value)
-          ? '(hidden: the URL carries credentials)'
+        : urlMayCarryCredentials(value)
+          ? `${JSON.stringify(`${new URL(value as string).origin}/…`)} (rest hidden: it may carry credentials)`
           : JSON.stringify(value);
     return `${path} = ${shown}  (${source}${source === 'env' ? ` ${entry.legacyEnvName}` : ''})`;
   });
@@ -130,7 +130,9 @@ function migrationLines(plan: Migration, configPath: string): string[] {
   );
   const skipped = [
     ...(withheld.length
-      ? [`Not copied, because the URL carries credentials; set it by hand: ${withheld.join(', ')}`]
+      ? [
+          `Not copied, because the URL may carry credentials; set it by hand: ${withheld.join(', ')}`,
+        ]
       : []),
     ...(rejected.length
       ? [`Not copied, because config.json would not accept the value: ${rejected.join(', ')}`]
@@ -146,12 +148,21 @@ function migrationLines(plan: Migration, configPath: string): string[] {
   return [...lines, ...skipped];
 }
 
-function writeConfig(configPath: string, plan: Migration, updated: Record<string, unknown>): void {
+function writeConfig(
+  configPath: string,
+  read: ConfigFileRead,
+  plan: Migration,
+  updated: Record<string, unknown>
+): void {
   if (!Object.keys(plan.patch).length) return;
   secureDataRoot(dirname(configPath), { log: (line) => console.error(line) });
   const temporary = `${configPath}.${process.pid}.tmp`;
   try {
     writeFileSync(temporary, `${JSON.stringify(updated, null, 2)}\n`, { mode: 0o600 });
+    if (readConfigText(configPath).text !== read.text)
+      throw new Error(
+        'config.json changed while migrating; it was left unchanged, run migrate again'
+      );
     renameSync(temporary, configPath);
   } finally {
     rmSync(temporary, { force: true });
@@ -176,7 +187,7 @@ const migrate = (superpipe({})('config-migrate') as PipelineAPI)
     ['file', 'plan'],
     'updated'
   )
-  .pipe(writeConfig, ['configPath', 'plan', 'updated'])
+  .pipe(writeConfig, ['configPath', 'read', 'plan', 'updated'])
   .pipe(migrationLines, ['plan', 'configPath'], 'lines')
   .end('lines') as (args: string[], dataDir: string, env: Env) => string[];
 

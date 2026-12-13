@@ -174,11 +174,12 @@ export function resolveConfig(
   return { config: config as DaemonBehaviorConfig, sourceOf, warnings };
 }
 
-export function urlCarriesCredentials(value: unknown): boolean {
+export function urlMayCarryCredentials(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   try {
     const url = new URL(value);
-    return Boolean(url.username || url.password || url.search);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    return Boolean(url.username || url.password || url.search || url.hash || url.pathname !== '/');
   } catch {
     return false;
   }
@@ -201,7 +202,7 @@ export function planMigration(
     if (!hasJsonType(value, entry) || parseDaemonConfigValue(value, entry) === undefined)
       rejected.push(entryPath(entry));
     else if (value === current) continue;
-    else if (urlCarriesCredentials(value)) withheld.push(entryPath(entry));
+    else if (urlMayCarryCredentials(value)) withheld.push(entryPath(entry));
     else (patch[entry.family] ??= {})[entry.key] = value;
   }
   return { patch, withheld, rejected };
