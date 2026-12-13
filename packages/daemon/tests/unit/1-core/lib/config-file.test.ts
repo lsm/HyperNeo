@@ -58,6 +58,10 @@ describe('envOverlay', () => {
       server: { port: '8080', host: '0.0.0.0' },
     });
   });
+
+  test('an empty env var is treated as unset', () => {
+    expect(envOverlay({ HYPERNEO_DISABLE_WORKTREES: '', HYPERNEO_PORT: ' ' })).toEqual({});
+  });
 });
 
 describe('resolveConfig', () => {

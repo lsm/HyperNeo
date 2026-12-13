@@ -86,7 +86,7 @@ export function envOverlay(
   const overlay: RawConfig = {};
   for (const entry of catalog) {
     const raw = env[entry.legacyEnvName];
-    if (raw !== undefined) (overlay[entry.family] ??= {})[entry.key] = raw;
+    if (raw?.trim()) (overlay[entry.family] ??= {})[entry.key] = raw;
   }
   return overlay;
 }

@@ -184,7 +184,9 @@ describe('getConfig', () => {
     process.env.HYPERNEO_PORT = '9200';
     expect(getConfig()).toMatchObject({ port: 9200, maxSessions: 3 });
     expect(getConfig({ port: 9300 }).port).toBe(9300);
+  });
 
+  test('config.json does not set the workspace; env keeps choosing it', () => {
     process.env.HYPERNEO_WORKSPACE_ROOT = '/env/workspace';
     delete process.env.HYPERNEO_WORKSPACE_PATH;
     writeFileSync(

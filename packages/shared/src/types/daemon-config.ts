@@ -283,6 +283,8 @@ const RANGE_OVERRIDES: Record<string, { min?: number; max?: number }> = {
   logRetainedFiles: { max: 1000 },
 };
 
+const CAPPED_AT_MAX = new Set(['logRetainedFiles']);
+
 const BOOLEAN_LEGACY_STRINGS: Record<string, readonly [readonly string[], boolean, boolean?]> = {
   sqlQueryObservability: [['0', 'false', 'off'], false, true],
   pairingV2: [['on'], true],
@@ -352,8 +354,8 @@ function parseNumericValue(raw: unknown, entry: DaemonConfigKeyEntry): number | 
   let value = Math.trunc(parsed);
   if (!Number.isSafeInteger(value)) return undefined;
   if (value < (entry.min ?? 0)) return undefined;
-  if (entry.max !== undefined && value > entry.max) value = entry.max;
-  return value;
+  if (entry.max === undefined || value <= entry.max) return value;
+  return CAPPED_AT_MAX.has(entry.key) ? entry.max : undefined;
 }
 
 function parseBooleanValue(raw: unknown, entry: DaemonConfigKeyEntry): boolean | undefined {

@@ -305,6 +305,10 @@ describe('resolveDaemonConfig', () => {
     expect(resolved.startup?.logRetainedFiles).toBe(1000);
   });
 
+  it('rejects a port above 65535 instead of capping it', () => {
+    expect(resolveDaemonConfig({ server: { port: 70000 } }).server?.port).toBe(9283);
+  });
+
   it('rejects unsafe integer values', () => {
     const resolved = resolveDaemonConfig({
       startup: {
