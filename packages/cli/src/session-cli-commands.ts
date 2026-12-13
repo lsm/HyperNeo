@@ -7,6 +7,8 @@ const commands = {
     '  hyperneo reserve-restart            Reserve an idle daemon restart for 15 seconds on the paired local session socket',
   'desktop-mcp':
     '  hyperneo desktop-mcp --worker <id>   Serve bounded desktop tools over stdio MCP',
+  config: `  hyperneo config show [--port <port>] [--host <host>]  Print each setting and where it came from: flag, env, file or default
+  hyperneo config migrate             Copy settings now set by env vars into config.json in the data directory (never secrets)`,
   read: '  hyperneo read <link>                Read a card Markdown page with the read-only agent credential',
   send: `  hyperneo send <session-id> [--from <your-session-id>] [--kind done|blocked|question|failed] <text>
   hyperneo send <session-id> [--from <your-session-id>] --check pass|fail --steps <id,id,…> [--attempt <id>] <text>

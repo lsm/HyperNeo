@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   DAEMON_CONFIG_KEY_CATALOG,
   type DaemonBehaviorConfig,
@@ -25,6 +25,36 @@ export interface ResolvedConfig {
 }
 
 const CONFIG_FILE_NAME = 'config.json';
+const CONFIG_FILE_KEYS = new Set([
+  'server.port',
+  'server.host',
+  'server.maxSessions',
+  'logging.logFile',
+  'logging.logLevel',
+  'logging.logFilter',
+  'models.defaultModel',
+  'models.maxTokens',
+  'models.temperature',
+  'startup.maxSubscriptionsPerClient',
+  'startup.disableWorktrees',
+  'startup.logMaxBytes',
+  'startup.logRetainedFiles',
+  'startup.logMaxPendingBytes',
+  'startup.sqlQueryObservability',
+  'startup.sqlQuerySlowThresholdMs',
+  'startup.sqlQuerySummaryIntervalMs',
+  'startup.sqlQueryMaxQueryGroups',
+  'startup.sqlQuerySummaryLimit',
+]);
+export const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
+  (entry) =>
+    entry.family === 'providers' ||
+    entry.family === 'sdkAcp' ||
+    isDeliverySetting(entry) ||
+    entry.family === 'flags' ||
+    entry.family === 'spaceEvents' ||
+    CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
+);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -54,7 +84,10 @@ export function parseConfigText(
     };
   }
   if (!isPlainObject(parsed)) {
-    return { config: {}, problems: [`${CONFIG_FILE_NAME} must hold a JSON object`] };
+    return {
+      config: {},
+      problems: [`${CONFIG_FILE_NAME} must hold a JSON object`],
+    };
   }
   const known = new Set(catalog.map(entryPath));
   const families = new Set(catalog.map((entry) => entry.family as string));
@@ -142,6 +175,68 @@ export function resolveConfig(
   return { config: config as DaemonBehaviorConfig, sourceOf, warnings };
 }
 
+export function urlMayCarryCredentials(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    return Boolean(url.username || url.password || url.search || url.hash || url.pathname !== '/');
+  } catch {
+    return false;
+  }
+}
+
+export function planMigration(
+  env: Record<string, string | undefined>,
+  file: Record<string, unknown>,
+  catalog: readonly DaemonConfigKeyEntry[] = CONFIG_FILE_CATALOG
+): { patch: RawConfig; withheld: string[]; rejected: string[] } {
+  const overlay = envOverlay(env, catalog);
+  const patch: RawConfig = {};
+  const withheld: string[] = [];
+  const rejected: string[] = [];
+  for (const entry of catalog) {
+    const value = parseEnvValue(overlay[entry.family]?.[entry.key], entry);
+    const section = file[entry.family];
+    const current = isPlainObject(section) ? section[entry.key] : undefined;
+    if (value === undefined) continue;
+    if (!hasJsonType(value, entry) || parseDaemonConfigValue(value, entry) === undefined)
+      rejected.push(entryPath(entry));
+    else if (value === current) continue;
+    else if (urlMayCarryCredentials(value)) withheld.push(entryPath(entry));
+    else (patch[entry.family] ??= {})[entry.key] = value;
+  }
+  return { patch, withheld, rejected };
+}
+
+export function daemonDbPath(dataDir: string, dbPath?: string): string {
+  return dbPath || join(dataDir, 'data', 'daemon.db');
+}
+
+export function structuredLogPath(input: {
+  logFile: string | undefined;
+  nodeEnv: string;
+  dataDir: string;
+  dbPath: string;
+}): string | undefined {
+  const logFile = input.logFile?.trim();
+  if (logFile === '0' || logFile?.toLowerCase() === 'off') return undefined;
+  if (logFile) return logFile;
+  if (input.nodeEnv === 'test') return undefined;
+  const defaultDbPath = daemonDbPath(input.dataDir);
+  const absoluteDbPath = input.dbPath === ':memory:' ? input.dbPath : resolve(input.dbPath);
+  const isolatable = absoluteDbPath !== defaultDbPath && dirname(absoluteDbPath) !== '.';
+  return isolatable
+    ? join(dirname(absoluteDbPath), 'logs', `${basename(absoluteDbPath) || 'daemon'}.jsonl`)
+    : join(input.dataDir, 'logs', 'daemon.jsonl');
+}
+
+export function sqlQueryObservabilityEnabled(resolved: ResolvedConfig, nodeEnv: string): boolean {
+  return resolved.sourceOf['startup.sqlQueryObservability'] === 'default'
+    ? nodeEnv !== 'test'
+    : resolved.config.startup?.sqlQueryObservability === true;
+}
+
 /** @public */
 export function diffConfig(
   before: DaemonBehaviorConfig,
@@ -221,12 +316,14 @@ export function configFilePath(dataDir: string): string {
   return join(dataDir, CONFIG_FILE_NAME);
 }
 
-function readConfigText(path: string): ConfigFileRead {
+export function readConfigText(path: string): ConfigFileRead {
   try {
     return { text: readFileSync(path, 'utf8') };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
-    return { problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}` };
+    return {
+      problem: `${CONFIG_FILE_NAME} could not be read: ${(error as Error).message}`,
+    };
   }
 }
 
@@ -304,6 +401,13 @@ export function getProviderConfig(env: NodeJS.ProcessEnv = process.env) {
     opencodeModelsUrl: providers.opencodeModelsUrl as string,
     githubCopilotClientId: providers.githubCopilotClientId as string,
     copilotBufferExhaustionThreshold: providers.copilotBufferExhaustionThreshold as number,
-    kimiRegion: sourceOf['providers.kimiRegion'] === 'default' ? undefined : providers.kimiRegion,
+    kimiRegion: explicitKimiRegion({ config, sourceOf }),
   };
+}
+
+export function explicitKimiRegion({
+  config,
+  sourceOf,
+}: Pick<ResolvedConfig, 'config' | 'sourceOf'>): string | undefined {
+  return sourceOf['providers.kimiRegion'] === 'default' ? undefined : config.providers?.kimiRegion;
 }

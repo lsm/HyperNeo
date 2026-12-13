@@ -10,6 +10,7 @@ import {
   envOverlay,
   loadDaemonConfig,
   parseConfigText,
+  planMigration,
   resolveConfig,
 } from '../../../../src/lib/config-file';
 
@@ -142,6 +143,82 @@ describe('resolveConfig', () => {
     expect(config.models?.maxTokens).toBe(4096);
     expect(sourceOf['models.maxTokens']).toBe('file');
     expect(warnings).toEqual(['MAX_TOKENS: invalid value for models.maxTokens, ignoring it']);
+  });
+});
+
+describe('planMigration', () => {
+  test('copies valid env values the file does not already hold', () => {
+    const { patch } = planMigration(
+      { HYPERNEO_PORT: '9400', MAX_TOKENS: '999', HOST: '0.0.0.0', MAX_SESSIONS: 'lots' },
+      { server: { host: '0.0.0.0' } }
+    );
+    expect(patch).toEqual({ server: { port: 9400 }, models: { maxTokens: 999 } });
+  });
+
+  test('skips blank env values like the daemon does', () => {
+    expect(
+      planMigration(
+        { HYPERNEO_DISABLE_WORKTREES: '', HYPERNEO_PORT: '  ' },
+        {
+          startup: { disableWorktrees: true },
+        }
+      ).patch
+    ).toEqual({});
+  });
+
+  test('never copies env names outside the file catalog, such as secrets', () => {
+    expect(planMigration({ ANTHROPIC_API_KEY: 'x', GITHUB_WEBHOOK_SECRET: 'y' }, {})).toEqual({
+      patch: {},
+      withheld: [],
+      rejected: [],
+    });
+  });
+
+  test('reads env the way the daemon does and names values the file would reject', () => {
+    expect(
+      planMigration(
+        {
+          HYPERNEO_OPERATION_LOCK_ACQUIRE_TIMEOUT_MS: '2500ms',
+          HYPERNEO_DELIVERY_CONSUMPTION_TIMEOUT_MS: '1.5',
+        },
+        {}
+      )
+    ).toEqual({
+      patch: { deliveryTiming: { operationLockAcquireTimeoutMs: 2500 } },
+      withheld: [],
+      rejected: ['deliveryTiming.deliveryConsumptionTimeoutMs'],
+    });
+  });
+
+  test('names a value the file holds but would reject, even when env matches it', () => {
+    expect(
+      planMigration(
+        { HYPERNEO_DELIVERY_CONSUMPTION_TIMEOUT_MS: '1.5' },
+        { deliveryTiming: { deliveryConsumptionTimeoutMs: 1.5 } }
+      )
+    ).toEqual({
+      patch: {},
+      withheld: [],
+      rejected: ['deliveryTiming.deliveryConsumptionTimeoutMs'],
+    });
+  });
+
+  test('withholds URLs that carry credentials', () => {
+    expect(
+      planMigration(
+        {
+          OPENCODE_MODELS_URL: 'https://example.com/catalog?token=t',
+          OLLAMA_BASE_URL: 'https://user:pw@example.com',
+          KIMI_BASE_URL: 'https://example.com/t0ken/anthropic',
+          OLLAMA_CLOUD_BASE_URL: 'https://cloud.example.com',
+        },
+        {}
+      )
+    ).toEqual({
+      patch: { providers: { ollamaCloudBaseUrl: 'https://cloud.example.com' } },
+      withheld: ['providers.kimiBaseUrl', 'providers.ollamaBaseUrl', 'providers.opencodeModelsUrl'],
+      rejected: [],
+    });
   });
 });
 

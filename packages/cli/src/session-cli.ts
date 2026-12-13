@@ -281,6 +281,10 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
     return 0;
   }
   if (args[0] === 'read') return readCard(args.slice(1), env.HYPERNEO_DATA_DIR);
+  if (args[0] === 'config') {
+    const { runConfigCommand } = await import('./config-cli.ts');
+    return runConfigCommand(args.slice(1), env);
+  }
   if (args[0] === 'service') {
     if (process.platform !== 'darwin') {
       console.error('hyperneo service requires macOS.');

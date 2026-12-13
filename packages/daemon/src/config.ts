@@ -1,10 +1,12 @@
-import { basename, dirname, join, resolve } from 'node:path';
-import { DAEMON_CONFIG_KEY_CATALOG, loggerOverridesFor } from '@hyperneo/shared';
+import { loggerOverridesFor } from '@hyperneo/shared';
 import {
+  CONFIG_FILE_CATALOG,
   configFilePath,
-  isDeliverySetting,
+  daemonDbPath,
   loadDaemonConfig,
   readConfigFileOnce,
+  sqlQueryObservabilityEnabled,
+  structuredLogPath,
   type ResolvedConfig,
 } from './lib/config-file.ts';
 import { discoverCredentials, usesHumanLogin } from './lib/credential-discovery.ts';
@@ -51,36 +53,6 @@ export interface ConfigOverrides {
 }
 
 const logger = new Logger('config');
-const CONFIG_FILE_KEYS = new Set([
-  'server.port',
-  'server.host',
-  'server.maxSessions',
-  'logging.logFile',
-  'logging.logLevel',
-  'logging.logFilter',
-  'models.defaultModel',
-  'models.maxTokens',
-  'models.temperature',
-  'startup.maxSubscriptionsPerClient',
-  'startup.disableWorktrees',
-  'startup.logMaxBytes',
-  'startup.logRetainedFiles',
-  'startup.logMaxPendingBytes',
-  'startup.sqlQueryObservability',
-  'startup.sqlQuerySlowThresholdMs',
-  'startup.sqlQuerySummaryIntervalMs',
-  'startup.sqlQueryMaxQueryGroups',
-  'startup.sqlQuerySummaryLimit',
-]);
-const CONFIG_FILE_CATALOG = DAEMON_CONFIG_KEY_CATALOG.filter(
-  (entry) =>
-    entry.family === 'providers' ||
-    entry.family === 'sdkAcp' ||
-    isDeliverySetting(entry) ||
-    entry.family === 'flags' ||
-    entry.family === 'spaceEvents' ||
-    CONFIG_FILE_KEYS.has(`${entry.family}.${entry.key}`)
-);
 let configNoticesPublished = false;
 
 function publishConfigNotices(
@@ -101,40 +73,27 @@ function positiveOverride(value: number | undefined, fallback: number): number {
 export function getConfig(overrides?: ConfigOverrides): Config {
   const environment = process.env;
   const nodeEnv = environment.NODE_ENV || 'development';
-  const { config: resolved, sourceOf } = loadDaemonConfig(
+  const loaded = loadDaemonConfig(
     configFilePath(getDataDir()),
     environment,
     CONFIG_FILE_CATALOG,
     readConfigFileOnce,
     publishConfigNotices
   );
-  const { server, logging, models, startup } = resolved as Required<typeof resolved>;
+  const { server, logging, models, startup } = loaded.config as Required<typeof loaded.config>;
   const s = startup as Required<typeof startup>;
 
-  const defaultDbPath = join(getDataDir(), 'data', 'daemon.db');
-  const normalizedLogPath = logging.logFile?.trim();
-  const resolvedDbPath = overrides?.dbPath ?? (environment.DB_PATH || defaultDbPath);
-  const isMemoryDb = resolvedDbPath === ':memory:';
-  const absoluteDbPath = isMemoryDb ? resolvedDbPath : resolve(resolvedDbPath);
-  const customDbIsolatable = absoluteDbPath !== defaultDbPath && dirname(absoluteDbPath) !== '.';
-  const dbLogComponent = (customDbIsolatable && basename(absoluteDbPath)) || 'daemon';
-  const defaultLogPath =
-    nodeEnv === 'test'
-      ? undefined
-      : customDbIsolatable
-        ? join(dirname(absoluteDbPath), 'logs', `${dbLogComponent}.jsonl`)
-        : join(getDataDir(), 'logs', 'daemon.jsonl');
+  const resolvedDbPath = overrides?.dbPath ?? daemonDbPath(getDataDir(), environment.DB_PATH);
   const structuredLogFilePath =
     overrides?.structuredLogFilePath === null
       ? undefined
       : (overrides?.structuredLogFilePath ??
-        (normalizedLogPath === '0' || normalizedLogPath?.toLowerCase() === 'off'
-          ? undefined
-          : normalizedLogPath || defaultLogPath));
-  const sqlQueryObservabilityEnabled =
-    sourceOf['startup.sqlQueryObservability'] === 'default'
-      ? nodeEnv !== 'test'
-      : s.sqlQueryObservability;
+        structuredLogPath({
+          logFile: logging.logFile as string | undefined,
+          nodeEnv,
+          dataDir: getDataDir(),
+          dbPath: resolvedDbPath,
+        }));
 
   return {
     port: overrides?.port ?? (server.port as number),
@@ -167,7 +126,7 @@ export function getConfig(overrides?: ConfigOverrides): Config {
       overrides?.structuredLogMaxPendingBytes,
       s.logMaxPendingBytes
     ),
-    ...(sqlQueryObservabilityEnabled
+    ...(sqlQueryObservabilityEnabled(loaded, nodeEnv)
       ? {
           sqlQueryObservability: {
             slowThresholdMs: s.sqlQuerySlowThresholdMs,
