@@ -17,7 +17,7 @@ try {
   await context.addCookies([{ name: 'hyperneo_device', value: credential, url: base }]);
   const page = await context.newPage();
   const screenshot = (name) =>
-    page.screenshot({ path: join(run, 'evidence', `${name}.png`), animations: 'disabled' });
+    page.screenshot({ path: join(run, 'evidence', `${name}.png`), animations: 'disabled', clip: { x: 280, y: 56, width: 1000, height: 844 } });
   await page.goto(`${base}/session/${sessionId}`);
   await page.getByText('Ready', { exact: true }).waitFor();
   const composer = page.locator('textarea').first();
@@ -69,13 +69,19 @@ try {
   await page.getByText('TURN-CONTROLS-NEXT', { exact: true }).last().waitFor({ timeout: 30000 });
   await composer.fill('/compact');
   await send.click();
-  const boundary = page.getByText(/^Manual • /);
+  const boundary = page.getByText('Manual', { exact: true });
   const compacted = await boundary.waitFor({ timeout: 8000 }).then(() => true, () => false);
   await screenshot('manual-compact');
   console.log({ steerButtons, promoteButtons, compacted });
   assert(compacted);
   assert.equal(steerButtons + promoteButtons, 0);
   await send.waitFor();
+  await composer.fill('/compact keep my plan');
+  await send.click();
+  const warning = page.getByText('Codex accepts /compact without instructions or attachments.', { exact: true });
+  await warning.waitFor();
+  assert.equal(await composer.inputValue(), '/compact keep my plan');
+  await warning.waitFor({ state: 'hidden' });
   await voiceCompact('send');
 } finally {
   await browser.close();

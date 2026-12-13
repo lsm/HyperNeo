@@ -43,6 +43,17 @@ export type OxapHarness = {
   nativeId: (link: string) => string | undefined;
 };
 
+export function oxapCompactCommand(text: string, hasImages: boolean) {
+  const command = text.trim();
+  if (!/^\/compact(?:\s|$)/i.test(command)) return;
+  return !hasImages && command.toLowerCase() === '/compact'
+    ? { accepted: true as const }
+    : {
+        accepted: false as const,
+        reason: 'Codex accepts /compact without instructions or attachments.',
+      };
+}
+
 const CODEX_APPROVAL_POLICY = 'on-request';
 const DEEPSEEK_SESSION_PREFIX = 'deepseek://sessions/';
 export const OPENCODE_DSH_OVERLAY = 'opencode-go.dsh.json';

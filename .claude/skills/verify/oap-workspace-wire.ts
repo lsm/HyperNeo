@@ -125,7 +125,7 @@ if (mode === 'codex-turn-controls') {
       if (new URL(request.url).pathname !== '/v1/responses') return new Response(null, { status: 404 });
       const { input } = await request.json();
       const prompt = JSON.stringify(input.at(-1));
-      console.log('Received compact as model text:', prompt.includes('/compact'));
+      if (prompt.includes('/compact')) writeFileSync(join(run, 'literal-command'), '');
       const first = prompt.includes('TURN-CONTROLS-FIRST');
       if (first) {
         writeFileSync(join(run, 'sampling'), '');
@@ -432,6 +432,7 @@ try {
     }
     const methods = calls().map(({ request }) => request.method);
     const nativeTurns = methods.filter((method) => method === 'turn/start').length;
+    assert(!existsSync(join(run, 'literal-command')), 'Sent /compact to the model');
     assert.equal(nativeTurns, 2);
     assert(!methods.includes('turn/steer'));
     assert.equal(methods.filter(method => method === 'thread/compact/start').length, 1);

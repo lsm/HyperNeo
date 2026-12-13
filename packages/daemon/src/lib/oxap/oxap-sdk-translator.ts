@@ -12,6 +12,7 @@ export interface OxapTranslatorState {
   terminal: boolean;
   model?: string;
   startedAtMs?: number;
+  requestedCompaction?: string;
   tools: ReadonlyArray<{ id: string; settled: boolean }>;
   pending: ReadonlyArray<PendingMessage>;
   segments: ReadonlyArray<{ key: string | null; next: number }>;
@@ -296,6 +297,34 @@ function translate(state: OxapTranslatorState, event: OxapTranslatorEvent): Oxap
         startedAtMs: count(event.payload.started_at_ms) || count(event.timestamp_ms) || undefined,
       },
       messages: [],
+    };
+  }
+  if (
+    event.type === 'run.compaction.started' &&
+    event.payload.reason === 'requested' &&
+    typeof event.payload.compaction_id === 'string'
+  ) {
+    return { state: { ...state, requestedCompaction: event.payload.compaction_id }, messages: [] };
+  }
+  if (
+    event.type === 'run.compaction.ended' &&
+    state.requestedCompaction &&
+    event.payload.compaction_id === state.requestedCompaction
+  ) {
+    return {
+      state: { ...state, requestedCompaction: undefined },
+      messages:
+        event.payload.outcome === 'completed'
+          ? [
+              {
+                type: 'system',
+                subtype: 'compact_boundary',
+                uuid: eventUuid(state.sessionId, event.id),
+                session_id: state.sessionId,
+                compact_metadata: { trigger: 'manual', pre_tokens: 0 },
+              },
+            ]
+          : [],
     };
   }
   if (event.type === 'content.delta') {

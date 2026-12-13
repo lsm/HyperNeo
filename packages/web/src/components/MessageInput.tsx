@@ -1,6 +1,10 @@
 import { useSignal } from '@preact/signals';
 import { generateUUID } from '@hyperneo/shared';
-import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  isOxapHarness,
+  oxapHarness,
+  oxapCompactCommand,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import type {
   MessageDeliveryMode,
   MessageImage,
@@ -359,6 +363,7 @@ export default function MessageInput({
     [setContent]
   );
 
+  const isOxapCodex = harness === 'oxap-codex';
   const commandAutocomplete = useCommandAutocomplete({
     content,
     onSelect: handleCommandSelect,
@@ -594,6 +599,17 @@ export default function MessageInput({
           'Composer draft is full — voice transcript saved to the session draft'
         );
       }
+      const command = isOxapCodex && oxapCompactCommand(content, !!payload.images?.length);
+      if (command && !command.accepted) {
+        if (
+          mountedRef.current &&
+          sessionIdRef.current === targetSessionId &&
+          insertTranscript(transcript)
+        ) {
+          return { ok: true, message: command.reason, outboxId };
+        }
+        return stageFallback(command.reason);
+      }
       const deliveryMode: MessageDeliveryMode = mode === 'queue' ? 'defer' : 'immediate';
       let sent: void | boolean;
       try {
@@ -616,7 +632,7 @@ export default function MessageInput({
           mode === 'queue' ? 'Voice transcript queued for the next turn' : 'Voice transcript sent',
       };
     },
-    [clearSubmitted]
+    [clearSubmitted, insertTranscript, isOxapCodex]
   );
 
   const interpretVoiceSubmit = useCallback(
@@ -921,6 +937,7 @@ export default function MessageInput({
   }, []);
 
   const agentWorking = isProcessing ?? isAgentWorking.value;
+  const queueOnly = agentWorking && isOxapCodex;
   const [queuedForNextTurn, setQueuedForNextTurn] = useState<QueuePreviewMessage[]>([]);
   const [queuedNextTurnTotal, setQueuedNextTurnTotal] = useState<number | undefined>();
 
@@ -1118,7 +1135,13 @@ export default function MessageInput({
       if (!outgoing) return;
 
       const savedContent = outgoing.content;
+      const command = isOxapCodex && oxapCompactCommand(savedContent, !!outgoing.images?.length);
+      if (command && !command.accepted) {
+        toast.info(command.reason);
+        return;
+      }
       const savedAttachments = attachments;
+      const effectiveDelivery = queueOnly ? 'defer' : deliveryMode;
 
       submittingRef.current = true;
 
@@ -1131,7 +1154,7 @@ export default function MessageInput({
         }
 
         try {
-          const result = await onSend(savedContent, outgoing.images, deliveryMode);
+          const result = await onSend(savedContent, outgoing.images, effectiveDelivery);
 
           if (result === false) {
             setContent(savedContent);
@@ -1141,7 +1164,7 @@ export default function MessageInput({
             return;
           }
 
-          if (agentWorking || deliveryMode === 'defer' || queuedForNextTurn.length > 0) {
+          if (agentWorking || effectiveDelivery === 'defer' || queuedForNextTurn.length > 0) {
             await refreshQueuedMessages();
           }
         } finally {
@@ -1152,6 +1175,8 @@ export default function MessageInput({
     [
       disabled,
       textOnly,
+      isOxapCodex,
+      queueOnly,
       extractOutgoingMessage,
       attachments,
       clearDraft,
@@ -1276,9 +1301,7 @@ export default function MessageInput({
               nextTurnMessages={queuedForNextTurn}
               nextTurnTotal={queuedNextTurnTotal}
               className="mb-2 sm:ml-[58px]"
-              onPromoteMessage={(queued) => {
-                void handlePromoteQueuedMessage(queued);
-              }}
+              onPromoteMessage={isOxapCodex ? undefined : handlePromoteQueuedMessage}
               onRemoveMessage={(queued) => {
                 void handleRemoveQueuedMessage(queued);
               }}
@@ -1358,9 +1381,7 @@ export default function MessageInput({
               onContentChange={handleContentChange}
               onSelect={handleSelect}
               onKeyDown={handleKeyDown}
-              onSubmit={() => {
-                void handleSubmit('immediate');
-              }}
+              onSubmit={queueOnly ? undefined : () => void handleSubmit('immediate')}
               disabled={disabled || voiceRecorder.isStarting}
               submitDisabled={(transcribing.value?.mode ?? 'stay') !== 'stay'}
               placeholder={placeholderProp ?? getPlaceholderForSessionType(sessionType)}
@@ -1473,29 +1494,31 @@ export default function MessageInput({
                             </svg>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void stopAndTranscribe('send');
-                          }}
-                          aria-label="Stop, transcribe and steer"
-                          title="Stop, transcribe and steer the current turn"
-                          class="grid h-9 w-9 place-items-center rounded-full bg-warning text-on-warning hover:bg-warning active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <svg
-                            class="h-4.5 w-4.5"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width={2.5}
+                        {!queueOnly && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void stopAndTranscribe('send');
+                            }}
+                            aria-label="Stop, transcribe and steer"
+                            title="Stop, transcribe and steer the current turn"
+                            class="grid h-9 w-9 place-items-center rounded-full bg-warning text-on-warning hover:bg-warning active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            <path
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                              d="M5 10l7-7m0 0l7 7m-7-7v18"
-                            />
-                          </svg>
-                        </button>
+                            <svg
+                              class="h-4.5 w-4.5"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width={2.5}
+                            >
+                              <path
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                d="M5 10l7-7m0 0l7 7m-7-7v18"
+                              />
+                            </svg>
+                          </button>
+                        )}
                       </>
                     ) : (
                       <button
