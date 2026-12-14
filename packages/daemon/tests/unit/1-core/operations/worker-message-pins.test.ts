@@ -1,0 +1,313 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts';
+import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
+import {
+  addWorkerTodo,
+  createWorkerDispatchHarness,
+  measurePlanCheckSample,
+  measureQuestionFallback,
+  measureStageAssignments,
+  measureWaitingReply,
+  measureWakeSample,
+  measureWorkerMessage,
+  sampleMemories,
+  sizedText,
+  WORKER_FIXTURE_HEAD,
+  WORKER_FIXTURE_PR,
+  type WorkerDispatchHarness,
+} from '../../helpers/worker-message-fixtures.ts';
+
+const websiteTask = sizedText(
+  'Build a responsive landing page for the garden club with a hero section, an event schedule, and a contact form. Match the existing color palette and verify the layout on desktop and mobile viewports.',
+  718
+);
+const codingTask = sizedText(
+  `Fix the session loader in ${WORKER_FIXTURE_PR} so a stale cache entry cannot replace the fresh session row. Add a regression test for the race and verify the merge gate.`,
+  1040
+);
+const continuation = sizedText(
+  'Continue with the next slice: wire the verified loader fix into the release branch, keep the regression test, and report the pull request URL when it is open.',
+  367
+);
+const releaseNotesTask = 'Move the downloaded release notes PDF into the project documents folder.';
+const desktopApp = { bundleId: 'com.apple.finder', name: 'Finder' };
+const snapshotDir = join(import.meta.dirname, '__snapshots__', 'worker-message-pins');
+
+const normalizeMessage = (message: string) =>
+  message
+    .replace(/^(Todo dispatch: [0-9a-f-]+\/)\d+$/m, '$1<claimed-at>')
+    .replace(/^Worker delivery: [0-9a-f-]{36}$/m, 'Worker delivery: <uuid>');
+
+function expectMessageSnapshot(name: string, message: string): void {
+  const path = join(snapshotDir, `${name}.txt`);
+  const actual = normalizeMessage(message);
+  if (process.env.UPDATE_WORKER_SNAPSHOTS === '1') {
+    mkdirSync(snapshotDir, { recursive: true });
+    writeFileSync(path, actual);
+  }
+  expect(existsSync(path), `Missing worker message snapshot ${name}.txt`).toBe(true);
+  expect(actual).toBe(readFileSync(path, 'utf8'));
+}
+
+const sumSections = (measurement: ReturnType<typeof measureWorkerMessage>) =>
+  measurement.sections.reduce((sum, section) => sum + section.utf8, 0);
+
+const sectionBytes = (measurement: ReturnType<typeof measureWorkerMessage>, name: string) =>
+  measurement.sections.find((section) => section.name === name)?.utf8 ?? 0;
+
+let harness: WorkerDispatchHarness | undefined;
+afterEach(() => {
+  harness?.cleanup();
+  harness = undefined;
+});
+
+const openHarness = () =>
+  (harness = createWorkerDispatchHarness({ memories: sampleMemories(1086) }));
+
+describe('worker message start pins', () => {
+  test('website start delivers the whole task with measured sections summing to the 12,867-byte baseline', async () => {
+    const h = openHarness();
+    const message = await h.start(
+      addWorkerTodo(h, {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'Garden club website',
+        instruction: websiteTask,
+      })
+    );
+    const measured = measureWorkerMessage(message, { task: websiteTask });
+    expect(sumSections(measured)).toBe(Buffer.byteLength(message));
+    expect(measured.totalUtf8).toBe(12867);
+    expect(measured.utf16).toBe(12853);
+    expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
+    expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(3925);
+    expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2517);
+    expect(sectionBytes(measured, 'Repository merge policies')).toBe(0);
+    expect(message).toContain(websiteTask);
+    expectMessageSnapshot('website', message);
+  });
+
+  test('Codex coding start pins the delivered message including driver and attribution A', async () => {
+    const h = openHarness();
+    const message = await h.start(
+      addWorkerTodo(h, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'Fix the session loader',
+        instruction: codingTask,
+        adapter: 'codex-desktop',
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+      })
+    );
+    const measured = measureWorkerMessage(message, { task: codingTask });
+    expect(sumSections(measured)).toBe(Buffer.byteLength(message));
+    expect(measured.totalUtf8).toBe(21666);
+    expect(measured.utf16).toBe(21648);
+    expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(470);
+    expect(sectionBytes(measured, 'Codex driver instructions')).toBe(738);
+    expect(sectionBytes(measured, 'Coding rules and prose (cut at WORK_MESSAGE_MAX)')).toBe(5094);
+    expect(message).toContain('Agent: gpt-6.1-sol (effort: high) via Codex');
+    expect(message).toContain(WORKER_FIXTURE_PR);
+    expectMessageSnapshot('coding-codex', message);
+  });
+
+  test('desktop-app todos on Claude and Codex keep the full desktop guide', async () => {
+    const h = openHarness();
+    const claude = await h.start(
+      addWorkerTodo(h, {
+        id: '55555555-5555-4555-8555-555555555555',
+        title: 'Organize release notes on Claude',
+        instruction: releaseNotesTask,
+        adapter: 'claude-code',
+        desktopApps: [desktopApp],
+      })
+    );
+    const codex = await h.start(
+      addWorkerTodo(h, {
+        id: '66666666-6666-4666-8666-666666666666',
+        title: 'Organize release notes on Codex',
+        instruction: releaseNotesTask,
+        adapter: 'codex-desktop',
+        desktopApps: [desktopApp],
+      })
+    );
+    const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
+    const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
+    expect(claudeMeasured.totalUtf8).toBe(12278);
+    expect(codexMeasured.totalUtf8).toBe(12893);
+    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
+    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
+    for (const measured of [claudeMeasured, codexMeasured]) {
+      expect(sumSections(measured)).toBe(measured.totalUtf8);
+      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2517);
+      expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
+    }
+    expectMessageSnapshot('desktop-app-claude', claude);
+    expectMessageSnapshot('desktop-app-codex', codex);
+  });
+
+  test('local HyperNeo desktop template uses the short preference guide without provenance or folder notes', async () => {
+    const h = openHarness();
+    const templateTask = `Finish when The requested result is verified\n\n${releaseNotesTask}`;
+    const message = await h.start(
+      addWorkerTodo(h, {
+        id: '44444444-4444-4444-8444-444444444444',
+        title: 'Sort the Downloads folder',
+        instruction: releaseNotesTask,
+        adapter: 'hyperneo',
+        desktopApps: [desktopApp],
+      })
+    );
+    const measured = measureWorkerMessage(message, { task: templateTask });
+    expect(sumSections(measured)).toBe(Buffer.byteLength(message));
+    expect(measured.totalUtf8).toBe(1538);
+    expect(sectionBytes(measured, 'Delegation preferences')).toBe(1354);
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
+    expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(0);
+    expect(sectionBytes(measured, 'Folder and artifact rules')).toBe(0);
+    expect(h.calls.find((call) => call.name === 'work.start')?.workerTemplate).toBe(
+      'worker.desktop'
+    );
+    expectMessageSnapshot('desktop-template', message);
+  });
+
+  test('review and Verify assignments pin the delivered stage contracts and exact PR head', async () => {
+    const h = openHarness();
+    const stages = await measureStageAssignments(h);
+    const review = measureWorkerMessage(stages[0]!.message, { contract: REVIEWER_SYSTEM_CONTRACT });
+    const verify = measureWorkerMessage(stages[1]!.message, { contract: QA_SYSTEM_CONTRACT });
+    expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
+    expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
+    expect(review.totalUtf8).toBe(61908);
+    expect(verify.totalUtf8).toBe(45895);
+    expect(sectionBytes(review, 'Stage contract')).toBe(58518);
+    expect(sectionBytes(verify, 'Stage contract')).toBe(41717);
+    expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
+    expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
+    expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
+    for (const stage of stages) {
+      expect(stage.message).toContain(WORKER_FIXTURE_HEAD);
+      expect(stage.message).toContain('A new PR head requires a new assignment and verdict.');
+    }
+    expectMessageSnapshot('review', stages[0]!.message);
+    expectMessageSnapshot('verify', stages[1]!.message);
+  });
+});
+
+describe('measurePlanCheckSample', () => {
+  test('plan check brief keeps the plan JSON and reporting contract whole', () => {
+    const sample = measurePlanCheckSample();
+    const measured = measureWorkerMessage(sample.message, { plan: sample.plan });
+    expect(sumSections(measured)).toBe(Buffer.byteLength(sample.message));
+    expect(measured.totalUtf8).toBe(1321);
+    expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
+    expect(sectionBytes(measured, 'Plan and step facts')).toBe(Buffer.byteLength(sample.plan));
+    expect(sample.message).toContain('--check pass|fail');
+    expectMessageSnapshot('plan-check', sample.message);
+  });
+});
+
+describe('measureWakeSample', () => {
+  test('scheduled wake wraps the escaped note in a daemon-note tag', async () => {
+    const message = await measureWakeSample();
+    const measured = measureWorkerMessage(message);
+    expect(message).toBe(
+      '<daemon-note kind="scheduled_wake">\nCheck the release PR\n</daemon-note>'
+    );
+    expect(measured.totalUtf8).toBe(71);
+    expect(sumSections(measured)).toBe(71);
+    expectMessageSnapshot('wake', message);
+  });
+});
+
+describe('continue and reply pins', () => {
+  test('continue delivers only the delivery marker and Neo continuation text', async () => {
+    const h = openHarness();
+    const todo = addWorkerTodo(h, {
+      id: '44444444-4444-4444-8444-444444444444',
+      title: 'Sort the Downloads folder',
+      instruction: releaseNotesTask,
+      adapter: 'hyperneo',
+      desktopApps: [desktopApp],
+    });
+    await h.start(todo);
+    const before = h.calls.length;
+    const outcome = await h.runner.proceed(todo.id, continuation);
+    expect(outcome).toMatchObject({ ok: true, sent: { delivered: true } });
+    const sent = h.calls.slice(before).find((call) => call.name === 'work.send');
+    const message = String(sent!.input.message);
+    const measured = measureWorkerMessage(message, { task: continuation });
+    expect(message).toMatch(/^Worker delivery: [0-9a-f-]{36}\n/);
+    expect(measured.totalUtf8).toBe(379);
+    expect(sectionBytes(measured, 'Delivery marker')).toBe(54);
+    expect(sectionBytes(measured, 'Task')).toBe(325);
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
+    expectMessageSnapshot('continue', message);
+  });
+
+  test('a failed report call falls back to a question report holding the assigned todo', async () => {
+    const h = openHarness();
+    const todo = addWorkerTodo(h, {
+      id: '77777777-7777-4777-8777-777777777777',
+      title: 'Deploy the release',
+      instruction: 'Deploy the release once approved.',
+      adapter: 'hyperneo',
+    });
+    await h.start(todo);
+    const tools = new Map<
+      string,
+      (args: unknown) => Promise<{ isError?: boolean; content: { text: string }[] }>
+    >();
+    registerOperationMcpTools(
+      (name, _description, _schema, handler) => tools.set(name, handler as never),
+      createOperationRegistry([]),
+      () => ({ sessionId: 'worker-1' }),
+      undefined,
+      'worker',
+      () => undefined
+    );
+    const failed = await tools.get('report')!({
+      kind: 'question',
+      text: 'The deployment is ready to start.',
+      question: {
+        title: 'Should the rollout wait for the staging check?',
+        options: ['Wait for staging', 'Roll out now'],
+        language: 'en',
+      },
+    });
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0]!.text).toContain('Report needs an active task');
+    const fallback = await measureQuestionFallback(h, todo);
+    expect(fallback.staged).toBe(true);
+    expect(fallback.workerQuestion).toMatchObject({
+      kind: 'question',
+      title: 'Should the rollout wait for the staging check?',
+      options: ['Wait for staging', 'Roll out now'],
+      language: 'en',
+    });
+    expect(h.sessions.readNudge(todo.id)?.blockerReport?.triagedAt).toBeDefined();
+  });
+
+  test('multi-PR waiting reply resolves every listed pull request through the coding pack', () => {
+    const h = openHarness();
+    const waiting = measureWaitingReply(h);
+    expect(waiting.parsed).toEqual({
+      kind: 'waiting',
+      reason:
+        'https://github.com/example/project/pull/11 https://github.com/example/project/pull/12',
+      until: {
+        pack: 'coding',
+        kind: 'pr_merged',
+        params: {
+          urls: [
+            'https://github.com/example/project/pull/11',
+            'https://github.com/example/project/pull/12',
+          ],
+        },
+      },
+    });
+  });
+});

@@ -1,0 +1,2 @@
+Worker delivery: <uuid>
+Continue with the next slice: wire the verified loader fix into the release branch, keep the regression test, and report the pull request URL when it is open. Keep the change scoped to the named surface, preserve existing behavior for other callers, and record the exact command and observed result for each acceptance check.

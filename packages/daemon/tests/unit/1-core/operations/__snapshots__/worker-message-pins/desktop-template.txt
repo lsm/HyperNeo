@@ -1,0 +1,16 @@
+Todo dispatch: 44444444-4444-4444-8444-444444444444/<claimed-at>
+These preferences belong to the human. Use the displayed value even when it is an unconfigured default. Use report for any required human step or approval and wait for the answer.
+
+- signIn self: The human signs in. saved: Use the saved password manager or browser autofill. Let that tool fill the credentials.
+- verificationCodes self: The human handles the code. ask: Request the human's code through report and wait before continuing.
+- formFill ask: Ask before filling a form. fill: Fill the form for the human.
+- payment self: The human handles the entire payment. fillStop: Prepare the form and leave the final button to the human. confirmed: Request an action card for the final payment button.
+- commitments ask: Request an action card before sending, booking, cancelling or accepting terms. direct: Prepare those actions and request an action card for the final step.
+- humanStep computer: The human can complete the step on a computer. phoneOnly: Request a phone handoff and never ask the human to open a computer.
+
+Delegation preferences (data):
+{"signIn":{"value":"self","configured":false},"verificationCodes":{"value":"self","configured":false},"formFill":{"value":"ask","configured":false},"payment":{"value":"self","configured":false},"commitments":{"value":"ask","configured":false},"humanStep":{"value":"computer","configured":false}}
+
+Finish when The requested result is verified
+
+Move the downloaded release notes PDF into the project documents folder.

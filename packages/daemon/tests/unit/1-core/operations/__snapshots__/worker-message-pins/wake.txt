@@ -1,0 +1,3 @@
+<daemon-note kind="scheduled_wake">
+Check the release PR
+</daemon-note>
