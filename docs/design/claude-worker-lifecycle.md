@@ -1,6 +1,8 @@
 # Run automated Claude workers in the background by default
 
-**Proposal.** Start each automated Claude worker with HyperNeo’s Agent SDK driver. It needs no Claude Desktop conversation, slot or helper. The human can ask for Claude Desktop when starting that worker or choose **Move to Claude Desktop** while it runs. Neither choice changes the default for the next worker.
+**Proposal.** Keep the [model-routing pack’s `routes` preference](../../packages/daemon/src/lib/neo/packs/model-routing/pack.ts) as the only default. Use `hyperneo` for automated Claude lines, the existing fallback when a line omits its harness. The Agent SDK runs in the background without a Desktop conversation, slot or helper.
+
+At start, the human can request a `claude-desktop` line for this todo through the same ranking. While the worker runs, they can choose **Move to Claude Desktop**. Neither choice changes the saved routes.
 
 ## One conversation per worker
 
@@ -14,15 +16,19 @@ Use the existing worker binding to choose the driver for `work.send` and archive
 
 ### Move a running worker to Desktop
 
-1. Hold new messages and archive requests for this worker. Let the current turn finish, then close the background SDK session without archiving it or releasing its folder. Confirm the writer has stopped.
-2. In the same workspace, use the Desktop driver's `claude --desktop --resume` with the persisted Claude session ID. A successful launch alone proves nothing. Confirm Desktop owns that conversation before replacing the worker's driver reference.
-3. Deliver held requests once through the current driver, rechecking archive eligibility against new input. If Desktop refused the resume, reopen the same session in the SDK and report the failed move. If ownership is uncertain, keep requests pending until it is clear. Never start a second writer or copy the transcript into a new conversation.
+One proposed pipeline, `work.move`, owns the handoff. Leave incoming messages and archive requests in the existing [mailbox](../../packages/daemon/src/lib/mailbox/enqueue.ts) during the move.
+
+1. Let the current turn finish. Close the SDK session without archiving it or releasing its folder. If the writer has not stopped, do not launch Desktop.
+2. In the same workspace, run `claude --desktop --resume` with the persisted Claude session ID. If Desktop refuses, reopen that session in the SDK and report the failed move.
+3. Once Desktop confirms ownership of that conversation, only `work.move` writes the new worker reference, once, in `neo_todo_sessions`. If the write fails, retry the binding without launching another session.
+
+Keep [mailbox replay](../../packages/daemon/src/lib/mailbox/deferred-replay-scheduler.ts) paused whenever ownership is uncertain or disagrees with the stored binding. Once they match, deliver each request once through the bound driver and recheck archive eligibility against new input.
 
 ## Before rollout
 
 First prove Desktop can resume a real SDK transcript. Send a distinctive message, request the move mid-turn and send another during the move. Check that Desktop shows the original exchange and exactly one follow-up, then restart HyperNeo and send again. Repeat with Desktop at capacity and verify recovery without a duplicate. If the transcript cannot be resumed, the move is blocked.
 
-Start separate disposable workers in both modes. From web and a paired phone, open, send, finish, archive, restart and reopen each. Check history, usage attribution and durable archive state. Run the default path with Desktop closed and at capacity. Expect zero Desktop activity from that worker. Keep the Desktop lifecycle tools for opted-in workers. Rollback changes only the default for new starts.
+Start separate disposable workers in both modes. From web and a paired phone, open, send, finish, archive, restart and reopen each. Check history, usage attribution and durable archive state. Run the default path with Desktop closed and at capacity. Expect zero Desktop activity from that worker. Keep the Desktop lifecycle tools for opted-in workers. To roll back, restore the previous `routes` preference for new starts.
 
 ## Why the fixes alternate
 
