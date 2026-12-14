@@ -17,11 +17,13 @@ env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test \
 Observe `evidence/actor-checkouts.json`: Review and Verify each prepare the literal
 PR head from `refs/pull/7/head`, which differs from the base branch, while preserving
 the source's older HEAD and dirty file. Actual Git status remains clean because
-the complete trusted role contract lives in the clone's Git directory. Evidence
-records its byte count and SHA-256 (both contracts exceed the work-start message
-limit) rather than truncating it into a kickoff message. Verify retains the shared
-contract plus a two-sentence override applying only to coding-pack Verify runs:
-head-only validation, CI for base integration, and a new head reruns Verify.
+the stage contract lives in the clone's Git directory. Review keeps the full
+trusted `REVIEWER_SYSTEM_CONTRACT` there; Verify receives the short
+`## Coding-pack Verify brief` (within the 4,000-byte brief budget) naming the
+repository's verify skill, `.git/hyperneo-stage-contract.md` as a mandatory first
+read, head-only validation with CI covering base integration, and the rule that a
+rebase or new head reruns Verify. Evidence records each contract's byte count and
+SHA-256 rather than truncating the Review contract into a kickoff message.
 Ordinary preparation still uses the base and writes no role contract.
 
 A moved PR ref refuses before creating a worker checkout. Each successful clone

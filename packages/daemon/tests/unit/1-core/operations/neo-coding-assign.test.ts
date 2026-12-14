@@ -442,9 +442,12 @@ describe('coding actor assignments', () => {
       assignment: { ref: { adapter: author.adapter, id: 'fresh-1' } },
     });
     expect(f.starts[0].title).toContain('Verify');
-    expect(f.starts[0].message).toContain("repository's .claude/skills/verify/SKILL.md");
+    expect(f.starts[0].message).toContain("repository's `.claude/skills/verify/SKILL.md`");
     expect(f.starts[0].preparation).toBeUndefined();
-    expect(f.starts[0].message).toContain(QA_SYSTEM_CONTRACT);
+    expect(f.starts[0].message).toContain('## Coding-pack Verify brief');
+    expect(f.starts[0].message).not.toContain(QA_SYSTEM_CONTRACT);
+    expect(f.starts[0].message).toContain('.git/hyperneo-stage-contract.md');
+    expect(f.starts[0].message).toContain('mandatory first read');
     expect(f.starts[0].message).toContain(head);
     expect(f.starts[0]).toMatchObject({ role: 'verify', provenance: true });
   });
@@ -487,6 +490,12 @@ describe('coding actor assignments', () => {
     );
     await f.assign({ stage: 'verify', candidates: [author] });
     expect(f.starts[1]).toMatchObject({ role: 'verify' });
+    expect(f.starts[1].message).toContain('## Coding-pack Verify brief');
+    expect(f.starts[1].message).toContain('- **Acceptance contract**: `artifact:contract`');
+    expect(f.starts[1].message).toContain(`- **Exact head**: ${head}`);
+    expect(f.starts[1].message).not.toContain(QA_SYSTEM_CONTRACT);
+    expect(f.starts[1].message).not.toContain('{{');
+    expect(Buffer.byteLength(f.starts[1].message)).toBeLessThanOrEqual(6000);
   });
   test('one todo keeps its author and linked fresh reviewer/Verify; repeated calls reuse exact-head assignments', async () => {
     const f = fixture();

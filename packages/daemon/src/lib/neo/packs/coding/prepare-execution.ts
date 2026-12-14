@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { gitWorktreeProject } from '../../../drivers/worktree-project.ts';
 import type { NeoExecutionPreparation } from '../../pack-contract.ts';
-import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts';
+import { CODING_VERIFY_BRIEF, REVIEWER_SYSTEM_CONTRACT, fillPrompt } from '@hyperneo/prompts';
 
 type Request = Parameters<NeoExecutionPreparation>[0];
 type Effects = Parameters<NeoExecutionPreparation>[1];
@@ -16,6 +16,9 @@ type Plan = {
   commits: string[];
   pullRequest?: number;
   role?: 'review' | 'verify';
+  todoId?: string;
+  prUrl?: string;
+  acceptanceContract?: string;
 };
 type CommandResult = Awaited<ReturnType<Effects['run']>>;
 
@@ -25,12 +28,19 @@ function refuse(reason: string): { reason: Failure } {
 
 function planPreparation(request: Request): Gate<Plan> {
   const { target = 'HEAD', prerequisiteCommits = [] } = request.parameters;
-  const { pullRequest, head, role } = request.parameters;
+  const { pullRequest, head, role, todoId, prUrl, acceptanceContract } = request.parameters;
   if (
     (pullRequest !== undefined &&
       (!Number.isSafeInteger(pullRequest) || Number(pullRequest) <= 0)) ||
     (head !== undefined && (typeof head !== 'string' || !/^[a-f\d]{40}$/i.test(head))) ||
-    (role !== undefined && ((role !== 'review' && role !== 'verify') || !pullRequest || !head))
+    (role !== undefined && ((role !== 'review' && role !== 'verify') || !pullRequest || !head)) ||
+    (role === 'verify' &&
+      (typeof todoId !== 'string' ||
+        !todoId ||
+        typeof prUrl !== 'string' ||
+        !prUrl ||
+        typeof acceptanceContract !== 'string' ||
+        !acceptanceContract))
   )
     return refuse('Invalid pinned coding actor configuration.');
   if (
@@ -71,6 +81,9 @@ function planPreparation(request: Request): Gate<Plan> {
       commits: [...prerequisiteCommits],
       pullRequest: pullRequest as number | undefined,
       role: role as Plan['role'],
+      todoId: todoId as string | undefined,
+      prUrl: prUrl as string | undefined,
+      acceptanceContract: acceptanceContract as string | undefined,
     },
   };
 }
@@ -186,7 +199,13 @@ async function prepareClone(
         join(plan.destination, '.git', 'hyperneo-stage-contract.md'),
         plan.role === 'review'
           ? REVIEWER_SYSTEM_CONTRACT
-          : `${QA_SYSTEM_CONTRACT}\n\n## Coding-pack Verify override\n\nFor this coding-pack Verify run only, pin the assigned PR head and use the repository's verify skill to run the change in an isolated environment, checking each acceptance criterion with evidence; missing or uncertain evidence is not a pass. CI covers base integration, so skip the shared contract's base-integration checkout and base-OID revalidation requirements; a rebase or any new head requires Verify again.\n`
+          : `${fillPrompt(CODING_VERIFY_BRIEF, {
+              TODO_ID: plan.todoId ?? '',
+              PR_URL: plan.prUrl ?? '',
+              PR_NUMBER: String(plan.pullRequest),
+              HEAD: 'the exact SHA in your assignment kickoff (re-read it on every reused round)',
+              ACCEPTANCE_CONTRACT: plan.acceptanceContract ?? '',
+            })}\n`
       );
     ready = true;
     return {

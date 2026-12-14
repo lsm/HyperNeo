@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { prepareCodingExecution } from '../../../packages/daemon/src/lib/neo/packs/coding/prepare-execution.ts';
-import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '../../../packages/prompts/src/mod.ts';
+import { CODING_VERIFY_BRIEF, QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '../../../packages/prompts/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -45,7 +45,7 @@ const effects = { run: async (command: readonly string[], cwd: string) => {
 try {
   for (const role of ['review', 'verify', undefined] as const) {
     const destination = join(run, role ?? 'ordinary');
-    const parameters = role ? { pullRequest: 7, head, role } : { target: 'dev' };
+    const parameters = role ? { pullRequest: 7, head, role, ...(role === 'verify' ? { todoId: 'todo-1', prUrl: 'https://github.com/synthetic/actors/pull/7', acceptanceContract: 'artifact:contract' } : {}) } : { target: 'dev' };
     const result = await prepareCodingExecution({ directory: source, destination, parameters }, effects);
     assert(result.ok, result.ok ? '' : result.reason);
     try {
@@ -57,14 +57,22 @@ try {
       let contractBytes = 0, contractHash = null;
       if (role) {
         const contract = readFileSync(contractPath, 'utf8');
-        assert(contract.startsWith(role === 'review' ? REVIEWER_SYSTEM_CONTRACT : QA_SYSTEM_CONTRACT));
-        if (role === 'review') assert.equal(contract, REVIEWER_SYSTEM_CONTRACT);
-        else {
-          assert(contract.includes('## Coding-pack Verify override'));
-          assert(contract.includes('a rebase or any new head requires Verify again'));
-          assert(contract.includes('skip the shared contract\'s base-integration checkout and base-OID revalidation'));
+        if (role === 'review') {
+          assert.equal(contract, REVIEWER_SYSTEM_CONTRACT);
+          assert(Buffer.byteLength(contract) > 20000);
+        } else {
+          assert(contract.startsWith('## Coding-pack Verify brief'));
+          assert(!contract.includes(QA_SYSTEM_CONTRACT));
+          assert(!contract.includes(head));
+          assert(contract.includes('re-read it on every reused round'));
+          assert(contract.includes("repository's `.claude/skills/verify/SKILL.md`"));
+          assert(contract.includes('.git/hyperneo-stage-contract.md'));
+          assert(contract.includes('mandatory first read'));
+          assert(contract.includes('A rebase or any new PR head needs a new assignment and verdict.'));
+          assert(Buffer.byteLength(CODING_VERIFY_BRIEF) <= 4000);
+          assert(Buffer.byteLength(contract) <= 4000);
         }
-        contractBytes = Buffer.byteLength(contract); assert(contractBytes > 20000);
+        contractBytes = Buffer.byteLength(contract);
         contractHash = createHash('sha256').update(contract).digest('hex');
       } else assert(!existsSync(contractPath));
       assert.equal(git(source, 'rev-parse', 'HEAD'), base);
@@ -74,9 +82,9 @@ try {
     assert(!existsSync(destination));
   }
   git(origin, 'update-ref', 'refs/pull/7/head', base);
-  const changed = await prepareCodingExecution({ directory: source, destination: join(run, 'stale'), parameters: { pullRequest: 7, head, role: 'verify' } }, effects);
+  const changed = await prepareCodingExecution({ directory: source, destination: join(run, 'stale'), parameters: { pullRequest: 7, head, role: 'verify', todoId: 'todo-1', prUrl: 'https://github.com/synthetic/actors/pull/7', acceptanceContract: 'artifact:contract' } }, effects);
   assert.deepEqual(changed, { ok: false, reason: 'The PR head changed during checkout preparation.' });
   assert(!existsSync(join(run, 'stale')));
   evidence.push({ changed });
-  console.log(`PASS: real Git prepares exact-head Review/Verify clones and full contracts outside the diff, preserves dirty source, rejects changed head, and releases clones. Evidence: ${run}/evidence/actor-checkouts.json`);
+  console.log(`PASS: real Git prepares exact-head Review/Verify clones with the full Review contract and short Verify brief outside the diff, preserves dirty source, rejects changed head, and releases clones. Evidence: ${run}/evidence/actor-checkouts.json`);
 } finally { writeFileSync(join(run, 'evidence/actor-checkouts.json'), JSON.stringify(evidence, null, 2)); }

@@ -150,7 +150,21 @@ describe('prepareCodingExecution', () => {
       git(f.remote, 'update-ref', 'refs/pull/7/head', head);
       git(f.remote, 'checkout', 'dev');
       const prepared = await prepareCodingExecution(
-        { ...f.request, parameters: { pullRequest: 7, head, role } },
+        {
+          ...f.request,
+          parameters: {
+            pullRequest: 7,
+            head,
+            role,
+            ...(role === 'verify'
+              ? {
+                  todoId: 'todo-1',
+                  prUrl: 'https://github.com/synthetic/actors/pull/7',
+                  acceptanceContract: 'artifact:contract',
+                }
+              : {}),
+          },
+        },
         f.effects
       );
       expect(prepared.ok).toBe(true);
@@ -167,12 +181,18 @@ describe('prepareCodingExecution', () => {
         );
         if (role === 'review') expect(contract).toBe(REVIEWER_SYSTEM_CONTRACT);
         else {
-          expect(contract.startsWith(QA_SYSTEM_CONTRACT)).toBe(true);
-          expect(contract).toContain('## Coding-pack Verify override');
+          expect(contract).toContain('## Coding-pack Verify brief');
+          expect(contract).not.toContain(QA_SYSTEM_CONTRACT);
+          expect(contract).not.toContain(head);
+          expect(contract).toContain('re-read it on every reused round');
+          expect(contract).toContain("repository's `.claude/skills/verify/SKILL.md`");
+          expect(contract).toContain('gh pr checks');
+          expect(contract).toContain('.git/hyperneo-stage-contract.md');
+          expect(contract).toContain('mandatory first read');
           expect(contract).toContain(
-            "skip the shared contract's base-integration checkout and base-OID revalidation"
+            'A rebase or any new PR head needs a new assignment and verdict.'
           );
-          expect(contract).toContain('a rebase or any new head requires Verify again');
+          expect(Buffer.byteLength(contract)).toBeLessThanOrEqual(4000);
         }
         expect(git(f.directory, 'rev-parse', 'HEAD')).toBe(f.before);
         expect(readFileSync(join(f.directory, 'file'), 'utf8')).toBe('uncommitted user work');
@@ -186,7 +206,17 @@ describe('prepareCodingExecution', () => {
     const f = fixture();
     git(f.remote, 'update-ref', 'refs/pull/7/head', f.latest);
     const prepared = await prepareCodingExecution(
-      { ...f.request, parameters: { pullRequest: 7, head: f.before, role: 'verify' } },
+      {
+        ...f.request,
+        parameters: {
+          pullRequest: 7,
+          head: f.before,
+          role: 'verify',
+          todoId: 'todo-1',
+          prUrl: 'https://github.com/synthetic/actors/pull/7',
+          acceptanceContract: 'artifact:contract',
+        },
+      },
       f.effects
     );
     expect(prepared).toEqual({
