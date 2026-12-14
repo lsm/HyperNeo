@@ -11,6 +11,7 @@ import type {
 } from '@hyperneo/shared/types/neo-ask';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { workerEngine } from '@hyperneo/shared/types/worker-identity';
+import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
 import { FileReferenceCards } from '../components/artifacts/FileReferenceCards.tsx';
@@ -248,7 +249,27 @@ const PRIORITY_LABELS: Record<NeoTodoPriority, MessageKey> = {
   low: 'todo.priority.low',
 };
 
-function TodoRow({
+type TodoRowProps = {
+  activity?: MessageKey;
+  todo: NeoTodoEntry;
+  onControl?: (todo: NeoTodoEntry, control: NeoTodoControl) => Promise<void>;
+  disabled?: boolean;
+  onDesktopControl?: (todoId: string, on: boolean) => void;
+  expanded?: boolean;
+  anchorPrefix?: string;
+  onToggle?: (todoId: string) => void;
+  number?: number;
+  onOpen?: (link: string, title: string) => void;
+};
+
+const sameTodoRow = (prev: TodoRowProps, next: TodoRowProps) =>
+  [...new Set([...Object.keys(prev), ...Object.keys(next)])].every((key) =>
+    key === 'todo'
+      ? prev.todo === next.todo || JSON.stringify(prev.todo) === JSON.stringify(next.todo)
+      : prev[key as keyof TodoRowProps] === next[key as keyof TodoRowProps]
+  );
+
+const TodoRow = memo(function TodoRow({
   todo,
   number,
   onOpen,
@@ -258,19 +279,8 @@ function TodoRow({
   onControl,
   disabled,
   onDesktopControl,
-  workerActivity,
-}: {
-  workerActivity?: WorkerActivity;
-  todo: NeoTodoEntry;
-  onControl?: (control: NeoTodoControl) => Promise<void>;
-  disabled?: boolean;
-  onDesktopControl?: (todoId: string, on: boolean) => void;
-  expanded?: boolean;
-  anchorPrefix?: string;
-  onToggle?: () => void;
-  number?: number;
-  onOpen?: (link: string, title: string) => void;
-}) {
+  activity,
+}: TodoRowProps) {
   const [mark, color] = todo.statusCodes?.some((code) => code.code === 'todo.held')
     ? (['‖', 'text-warning'] as const)
     : todo.state === 'blocked' && todo.blockedBy === 'failure'
@@ -287,7 +297,7 @@ function TodoRow({
   const [confirmArchive, setConfirmArchive] = useState(false);
   const control = (choice: NeoTodoControl) => {
     setControlError(null);
-    void onControl?.(choice).catch((cause: unknown) =>
+    void onControl?.(todo, choice).catch((cause: unknown) =>
       setControlError(cause instanceof Error ? cause.message : t('todo.controlFailed'))
     );
   };
@@ -370,7 +380,6 @@ function TodoRow({
         ]
       : []),
   ];
-  const activity = todo.worker && workerActivityLabel(workerActivity, todo.worker);
   const head = (
     <>
       <span
@@ -452,7 +461,7 @@ function TodoRow({
               aria-label={t(expanded ? 'todo.hideDetails' : 'todo.showDetails', {
                 title: todo.title,
               })}
-              onClick={onToggle}
+              onClick={() => onToggle(todo.id)}
               class="absolute inset-0 block w-full rounded text-left focus-visible:outline-accent"
             />
             <div data-todo-head class="pointer-events-none relative min-w-0">
@@ -586,7 +595,7 @@ function TodoRow({
       )}
     </div>
   );
-}
+}, sameTodoRow);
 
 function QuestionMarkdown({ question, content }: { question: NeoQuestionEntry; content: string }) {
   const references = useMemo(
@@ -993,6 +1002,24 @@ export function NeoAskTodos({
   const { ask, todos } = entry;
   const topicLabel = neoTopicLabel(ask);
   const { expanded, setExpanded } = useExpandedTodos(ask.sessionId, ask.id);
+  const latest = useRef({ onControl, onOpen, onDesktopControl, expanded, setExpanded });
+  const rowHandlers = useMemo(
+    () => ({
+      control: (todo: NeoTodoEntry, control: NeoTodoControl) =>
+        latest.current.onControl!(todo, control),
+      open: (link: string, title: string) => latest.current.onOpen!(link, title),
+      openFromAll: (link: string, title: string) => {
+        setOpen(false);
+        latest.current.onOpen!(link, title);
+      },
+      desktop: (todoId: string, on: boolean) => latest.current.onDesktopControl!(todoId, on),
+      toggle: (todoId: string) => {
+        const { expanded: ids, setExpanded: save } = latest.current;
+        save(ids.includes(todoId) ? ids.filter((id) => id !== todoId) : [...ids, todoId]);
+      },
+    }),
+    []
+  );
   const readingDetails =
     open ||
     !!focusedItem ||
@@ -1160,33 +1187,19 @@ export function NeoAskTodos({
     setOpen(false);
     requestAnimationFrame(() => allButton.current?.focus());
   };
-  const renderTodo = (todo: NeoTodoEntry, anchorPrefix = '') => (
+  latest.current = { onControl, onOpen, onDesktopControl, expanded, setExpanded };
+  const renderTodo = (todo: NeoTodoEntry, anchorPrefix = '', inAll = false) => (
     <TodoRow
       key={todo.id}
       todo={todo}
-      workerActivity={workerActivity}
+      activity={todo.worker ? workerActivityLabel(workerActivity, todo.worker) : undefined}
       anchorPrefix={anchorPrefix}
       disabled={disabled}
-      onControl={onControl && ((control) => onControl(todo, control))}
-      onOpen={
-        onOpen &&
-        ((link, title) => {
-          setOpen(false);
-          onOpen(link, title);
-        })
-      }
+      onControl={onControl && rowHandlers.control}
+      onOpen={onOpen && (inAll ? rowHandlers.openFromAll : rowHandlers.open)}
       expanded={expanded.includes(todo.id)}
-      onDesktopControl={onDesktopControl}
-      onToggle={
-        entry.summary || neoTodoHasMore(todo)
-          ? () =>
-              setExpanded(
-                expanded.includes(todo.id)
-                  ? expanded.filter((id) => id !== todo.id)
-                  : [...expanded, todo.id]
-              )
-          : undefined
-      }
+      onDesktopControl={onDesktopControl && rowHandlers.desktop}
+      onToggle={entry.summary || neoTodoHasMore(todo) ? rowHandlers.toggle : undefined}
     />
   );
   const [label, tone, weight] = states[entry.state];
@@ -1306,28 +1319,7 @@ export function NeoAskTodos({
       ))}
       {listed.length > 0 && (
         <div class="mt-3" aria-label={t('ask.todos')}>
-          {listed.map((todo) => (
-            <TodoRow
-              key={todo.id}
-              todo={todo}
-              workerActivity={workerActivity}
-              onOpen={onOpen}
-              disabled={disabled}
-              onControl={onControl && ((control) => onControl(todo, control))}
-              expanded={expanded.includes(todo.id)}
-              onDesktopControl={onDesktopControl}
-              onToggle={
-                entry.summary || neoTodoHasMore(todo)
-                  ? () =>
-                      setExpanded(
-                        expanded.includes(todo.id)
-                          ? expanded.filter((id) => id !== todo.id)
-                          : [...expanded, todo.id]
-                      )
-                  : undefined
-              }
-            />
-          ))}
+          {listed.map((todo) => renderTodo(todo))}
         </div>
       )}
       {focusedFallback && onOpen && (
@@ -1369,7 +1361,7 @@ export function NeoAskTodos({
                   <h3 class="mb-1 text-xs font-medium text-fg-muted">
                     {group.label} · {group.count}
                   </h3>
-                  {group.todos.map((todo) => renderTodo(todo, group.prefix))}
+                  {group.todos.map((todo) => renderTodo(todo, group.prefix, true))}
                 </section>
               )
           )}
