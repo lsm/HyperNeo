@@ -2,7 +2,7 @@ const formats = new Map<string, Intl.DateTimeFormat>();
 let zone = '';
 let zoneCheckedAt = -Infinity;
 
-export function cachedDateFormat(locale: string, options: Intl.DateTimeFormatOptions) {
+export function cachedDateFormat(locale: string | undefined, options: Intl.DateTimeFormatOptions) {
   const checkedAt = Date.now();
   if (Math.abs(checkedAt - zoneCheckedAt) >= 1000) {
     zoneCheckedAt = checkedAt;
