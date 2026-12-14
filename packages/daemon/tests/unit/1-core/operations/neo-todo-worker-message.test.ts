@@ -116,8 +116,19 @@ describe('neo.todo.worker-message', () => {
     ].map((part) => built.message.indexOf(part));
     expect(positions.every((at) => at >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(built.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
+    expect(built.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
     expect(built.utf8).toBe(Buffer.byteLength(built.message));
     expect(built.utf16).toBe(built.message.length);
+  });
+
+  test('start brief delivers the live owning-daemon file guidance instead of registration', async () => {
+    const build = createNeoTodoWorkerMessage(deps([]));
+    const built = await build(todo(), work, startTarget);
+    expect(built.message).toContain('absolute path on the owning daemon');
+    expect(built.message).toContain('Removing its worktree makes the reference unavailable');
+    expect(built.message).not.toContain('artifact.file.register');
+    expect(built.message).toContain('owner_unavailable');
   });
 
   test('local template brief skips memory recall and the full desktop context', async () => {
@@ -155,6 +166,7 @@ describe('neo.todo.worker-message', () => {
     expect(built.message).toBe(
       'Todo dispatch: todo-1/1700000000000\nShort preferences\n\nTemplate task brief'
     );
+    expect(built.message).not.toContain(NEO_NON_CODING_FILES);
   });
 
   test('localNeoWorkerTemplate selects only a single local HyperNeo template', () => {

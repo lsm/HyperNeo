@@ -194,8 +194,7 @@ async function readNeoWorkerMessage(
         : target.preparationParameters
     );
   }
-  const fileNote =
-    target.verb === 'send' && workerTemplate === undefined ? NEO_NON_CODING_FILES : '';
+  const fileNote = workerTemplate === undefined ? NEO_NON_CODING_FILES : '';
   return {
     marker: todoDispatchMarker(todo.id, todo.startedAt!),
     body:

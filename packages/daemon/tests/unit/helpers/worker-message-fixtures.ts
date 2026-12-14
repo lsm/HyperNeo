@@ -121,7 +121,7 @@ export function createWorkerDispatchHarness(
     db,
     machine: hostname(),
     workspaceRoot: join(root, 'home', 'HyperNeo'),
-    policy: () => 'shared-home',
+    policy: createCodingStartPlacePolicy(db),
   });
   const codex = createCodexDesktopAdapter({
     statePath: join(root, 'codex-state.sqlite'),
@@ -601,9 +601,14 @@ export function addWorkerTodo(
     harness.db
       .prepare('UPDATE neo_todos SET desktop_apps = ? WHERE id = ?')
       .run(JSON.stringify(options.desktopApps), todo.id);
+  const repoPlace =
+    options.check?.pack === 'coding'
+      ? { machine: hostname(), folder: join(harness.root, 'repo'), name: 'Repo' }
+      : undefined;
   harness.sessions.create(todo.id, {
     verb: 'start',
     adapter: options.adapter ?? 'claude-code',
+    ...(repoPlace ? { place: repoPlace, createFolder: true } : {}),
   });
   return harness.store.getTodo(todo.id)!;
 }
