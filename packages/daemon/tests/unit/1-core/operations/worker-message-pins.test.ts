@@ -78,7 +78,7 @@ const openHarness = () =>
   (harness = createWorkerDispatchHarness({ memories: sampleMemories(1086) }));
 
 describe('worker message start pins', () => {
-  test('website start delivers the whole task with measured sections summing to the 7,445-byte slim baseline', async () => {
+  test('website start delivers the whole task with measured sections summing to the 6,797-byte slim baseline', async () => {
     const h = openHarness();
     const message = await h.start(
       addWorkerTodo(h, {
@@ -89,8 +89,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: websiteTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(7445);
-    expect(measured.utf16).toBe(7431);
+    expect(measured.totalUtf8).toBe(6797);
+    expect(measured.utf16).toBe(6783);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
@@ -108,8 +108,8 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 15541,
-      'codex-desktop': 16156,
+      'claude-code': 15301,
+      'codex-desktop': 15941,
       hyperneo: 14893,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
@@ -145,8 +145,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(17316);
-    expect(measured.utf16).toBe(17296);
+    expect(measured.totalUtf8).toBe(17101);
+    expect(measured.utf16).toBe(17081);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
@@ -185,8 +185,8 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(11760);
-    expect(codexMeasured.totalUtf8).toBe(12375);
+    expect(claudeMeasured.totalUtf8).toBe(11112);
+    expect(codexMeasured.totalUtf8).toBe(11851);
     expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
     expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
     for (const measured of [claudeMeasured, codexMeasured]) {
@@ -230,14 +230,14 @@ describe('worker message start pins', () => {
     const verify = measureWorkerMessage(stages[1]!.message, { contract: QA_SYSTEM_CONTRACT });
     expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
     expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
-    expect(review.totalUtf8).toBe(5556);
-    expect(review.utf16).toBe(5554);
-    expect(verify.totalUtf8).toBe(45895);
+    expect(review.totalUtf8).toBe(5316);
+    expect(review.utf16).toBe(5314);
+    expect(verify.totalUtf8).toBe(45680);
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
     expect(sectionBytes(verify, 'Stage contract')).toBe(41717);
-    expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
-    expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
+    expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(354);
+    expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(255);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
     expect(stages[0]!.message).not.toContain(REVIEWER_SYSTEM_CONTRACT);
     expect(stages[0]!.message).not.toContain('{{');

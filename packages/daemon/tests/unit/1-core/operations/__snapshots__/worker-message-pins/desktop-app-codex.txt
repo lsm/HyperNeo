@@ -1,12 +1,4 @@
 Todo dispatch: 66666666-6666-4666-8666-666666666666/<claimed-at>
-Worker delivery: <uuid>
-Worker provenance (last observed runtime identity):
-Agent: gpt-6.1-sol (effort: high) via Codex
-Copy this line exactly: the daemon recorded this model and effort for this worker session.
-Use the exact model id, including its variant, and thinking effort. A family name such as GPT-6 is insufficient.
-This Agent line records the worker runtime for the team. Preserve any required Claude Code attribution at the end.
-Repair only open PRs; never rewrite a merged PR body.
-
 If desktop.call returns desktop_permissions_required, the app opened a permissions guide for the human; wait for them and do not retry, as a dismissed guide may reopen and steal focus. If it returns app_action_not_authorized, waiting_for_owner, owner_declined or target_unverified, report it to Neo with the app and stop; other arguments will not help.
 
 A locked Mac is not a blocker. If desktop.call returns screen_locked, call it again: where Locked Use is supported, HyperNeo Desktop unlocks the Mac behind its cover for you and the next call works. Only if screen_locked comes back on that retry is Locked Use unsupported on this Mac or interrupted, for example by the human using it; then report the blocker to Neo and pause desktop actions until the human confirms the Mac is unlocked. Then take a fresh window snapshot before acting.

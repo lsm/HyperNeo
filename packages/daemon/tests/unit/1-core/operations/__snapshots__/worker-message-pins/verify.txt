@@ -1,10 +1,9 @@
 Worker delivery: <uuid>
-Worker provenance (last observed runtime identity):
+Worker provenance (copy verbatim):
 Agent: gpt-6.1-sol (effort: high) via Codex
-Copy this line exactly: the daemon recorded this model and effort for this worker session.
-Use the exact model id, including its variant, and thinking effort. A family name such as GPT-6 is insufficient.
-This Agent line records the worker runtime for the team. Preserve any required Claude Code attribution at the end.
-Repair only open PRs; never rewrite a merged PR body.
+Use the exact model variant and effort; never a family name or guess.
+Team runtime record; keep Claude Code attribution last.
+Repair open PRs only; never rewrite merged ones.
 
 ## QA System Contract
 

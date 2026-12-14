@@ -150,6 +150,8 @@ proof: try {
     assert.equal(started.value.receipt?.inputId, initialFrames[0].uuid);
     assert(!events().some(e => e.kind === 'target-relay'), 'Initial task must not spawn a relay');
     assert(initialFrames[0].message.content.includes('Agent: claude-opus-5-5 (effort: medium) via Claude'));
+    const provenanceBlock = `Worker provenance${initialFrames[0].message.content.split('Worker provenance')[1].split('\n\n')[0]}`;
+    assert(Buffer.byteLength(provenanceBlock) <= 270, 'provenance block stays compact');
     if (checkPlan) {
       const signoff = () => asNeo('neo.question.ask', {
         askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'],

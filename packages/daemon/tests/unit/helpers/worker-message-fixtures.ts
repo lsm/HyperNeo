@@ -658,7 +658,7 @@ export function measureWorkerMessage(
       take('Separators', end);
     } else if (rest().startsWith('Todo dispatch: ')) take('Dispatch marker', line());
     else if (rest().startsWith('Worker delivery: ')) take('Delivery marker', line());
-    else if (rest().startsWith('Worker provenance (last observed runtime identity):'))
+    else if (rest().startsWith('Worker provenance'))
       take('Runtime identity and PR copy rules', paragraph());
     else if (rest().startsWith(NEO_PACK_DELEGATION_INSTRUCTIONS))
       take(
