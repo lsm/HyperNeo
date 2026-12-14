@@ -57,6 +57,7 @@ import type {
   WorkSummary,
   WorkWithdrawal,
   ArchiveAdmission,
+  ArchiveInputCheck,
 } from './types.ts';
 import { REMOTE_CONTROL_ON } from './types.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
@@ -185,6 +186,10 @@ export interface ClaudeDesktopAdapterDeps {
   now: () => number;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   permissionMode?: () => string;
+  archiveInApp?: (
+    target: { sessionId: string; title: string },
+    checkInput?: ArchiveInputCheck
+  ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   startedIdentity?: (sessionId: string) => Promise<{ model?: string; effort?: string } | null>;
@@ -2243,8 +2248,8 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         ? { ok: true, value: { turns: await readClaudeTurnFacts(path, cursor, limit) } }
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
-    archive: (ref, admit, protection, _admitRelated, _checkInput, byHuman) =>
-      archiveClaudeSession(ref, admit, deps, protection, byHuman),
+    archive: (ref, admit, protection, _admitRelated, checkInput, byHuman) =>
+      archiveClaudeSession(ref, admit, deps, protection, checkInput, byHuman),
     unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
 }
@@ -2273,6 +2278,7 @@ async function archiveClaudeSession(
   admit: ArchiveAdmission,
   deps: ClaudeDesktopAdapterDeps,
   protection?: WorktreeProtection,
+  checkInput?: ArchiveInputCheck,
   byHuman = false
 ): Promise<Result<WorkArchived>> {
   const records: ClaudeRecordCache = new Map();
@@ -2310,6 +2316,8 @@ async function archiveClaudeSession(
     const worktree = await cleanup();
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
+  if (!deps.archiveInApp)
+    return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
   if (
     !byHuman &&
     remoteControlKeptOn(record) &&
@@ -2319,6 +2327,18 @@ async function archiveClaudeSession(
       REMOTE_CONTROL_ON,
       `Remote Control is on for ${record.title}, and only a person can turn it off. Close the session in Claude Desktop, or turn Remote Control off there and ask again.`
     );
-  return reject('unsupported', 'Archive this session in Claude Desktop.');
+  const target = { sessionId: record.sessionId, title: record.title };
+  const archived = await deps.archiveInApp(target, checkInput);
+  if (!archived.ok) return archived;
+  const resumed = await checkInput?.();
+  if (resumed) {
+    if (resumed.reason === 'human_input' && deps.unarchiveInApp) {
+      const restored = await deps.unarchiveInApp(target);
+      if (!restored.ok) return restored;
+    }
+    return resumed;
+  }
+  const worktree = await cleanup();
+  return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
 }
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';

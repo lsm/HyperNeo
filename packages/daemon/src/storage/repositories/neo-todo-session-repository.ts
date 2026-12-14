@@ -917,7 +917,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE t.state IN ('done', 'removed') AND s.ref IS NOT NULL
                 AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
                   OR EXISTS (SELECT 1 FROM pack_facts f
-                    WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key IN ('release_kept', 'release_pending')))
+                    WHERE f.todo_id = s.todo_id AND f.pack = 'core'
+                      AND (f.key IN ('release_kept', 'release_pending')
+                        OR (f.key = 'released' AND json_extract(f.value_json, '$.kept') = 'manual_archive'))))
               UNION ALL
               SELECT w.todo_id, s.target, json_object('adapter', w.adapter, 'id', w.id),
                 ':' || json_array(w.adapter, w.id), 1, w.archived_at
@@ -943,7 +945,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                AND pending.key = 'release_pending' || COALESCE(s.releaseScope, '')
             WHERE NOT EXISTS (SELECT 1 FROM pack_facts f
               WHERE f.todo_id = s.todo_id AND f.pack = 'core'
-                AND f.key = 'released' || COALESCE(s.releaseScope, ''))`
+                AND f.key = 'released' || COALESCE(s.releaseScope, '')
+                AND (json_extract(s.ref, '$.adapter') IS NOT 'claude-desktop'
+                  OR json_extract(f.value_json, '$.kept') IS NOT 'manual_archive'))`
       )
       .all(since, JSON.stringify(LIVE_TODO_STATES)) as {
       todoId: string;

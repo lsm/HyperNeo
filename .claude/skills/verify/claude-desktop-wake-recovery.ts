@@ -170,8 +170,8 @@ try {
   const archiveRef = { adapter: 'claude-desktop', id: `local_${lifecycle}` };
   const start = readEvents().length;
   stopSession(helperId);
-  const unsupported = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
-  assert(!unsupported.ok && unsupported.reason === 'unsupported', JSON.stringify(unsupported));
+  const archiveUnavailable = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
+  assert(!archiveUnavailable.ok && archiveUnavailable.reason === 'not_delivered', JSON.stringify(archiveUnavailable));
   assert(!record(lifecycle).isArchived);
   const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
   assert(!stalled.ok && stalled.detail.includes('Open the existing helper'), JSON.stringify(stalled));
@@ -251,8 +251,8 @@ try {
   const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
   console.log(JSON.stringify({ keptOn, archivedReleased }));
   assert(!keptOn.ok && keptOn.reason === 'remote_control_on');
-  assert(!archivedReleased.ok && archivedReleased.reason === 'unsupported');
-  assert(!record(released).isArchived);
+  assert(archivedReleased.ok, JSON.stringify(archivedReleased));
+  assert(record(released).isArchived);
 
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
@@ -282,7 +282,7 @@ try {
   writeFileSync(join(evidence, 'fault'), 'count-approval-probes');
   setSession(helperId, { status: 'waiting', waitingFor: 'archive_session approval' });
   const archiveBlocked = await rpc<Result<unknown>>('neo.session.archive', pendingRef);
-  assert(!archiveBlocked.ok && archiveBlocked.reason === 'unsupported');
+  assert(!archiveBlocked.ok && archiveBlocked.detail.includes('archive_session approval'));
   await Bun.sleep(2_250);
   const beforeIdleWait = readEvents().length;
   await Bun.sleep(4_250);
@@ -379,7 +379,23 @@ try {
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 
-  assert(!readEvents().some(event => event.kind === 'relay' && event.text?.startsWith('Please archive')));
+  const heldWorker = seed('Worker needing archive approval', 'Synthetic worker', 'stopped');
+  const heldRef = { ...ref, id: `local_${heldWorker}` };
+  app.db.getDatabase().prepare(
+    `INSERT INTO work_started_sessions (adapter, id, started_at, released_at, kind)
+     VALUES ('claude-desktop', ?, 1, 2, 'worker')`
+  ).run(heldRef.id);
+  const rulesPath = join(home, '.claude', 'settings.json');
+  assert(!existsSync(rulesPath));
+  writeFileSync(rulesPath, JSON.stringify({ permissions: { ask: ['mcp__ccd_session_mgmt__archive_session'] } }));
+  const held = await invokeOperation(app.sessionManager.getOperationRegistry(),
+    'neo.session.archive', { ref: heldRef }, { source: 'internal', role: 'neo', principal: 'neo.todo.release' });
+  assert(held.kind === 'completed', JSON.stringify(held));
+  assert.match(JSON.stringify(held.value), /ask rule for mcp__ccd_session_mgmt__archive_session/);
+  assert(!record(heldWorker).isArchived);
+  writeFileSync(rulesPath, '{}');
+  console.log('Automatic archive requiring approval: worker open, no additional archive relay.');
+  assert.deepEqual(readEvents().filter(event => event.kind === 'relay' && event.text?.startsWith('Please archive')).map(event => event.helper), [helperId]);
   stopSession(pinned);
   const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
   const shutdownRef = { ...ref, id: `local_${shuttingDown}` };

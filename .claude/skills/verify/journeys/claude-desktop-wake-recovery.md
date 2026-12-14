@@ -32,7 +32,7 @@ that it could not be restored, with the approval named.
 As the bound Neo session, try to archive a worker whose Remote Control is on.
 Expect a `remote_control_on` result, zero helper requests, and the existing link
 still on. Do the same for a released worker and expect the same result. Then
-turn its Remote Control off as a person would and archive it again. Expect an unsupported archive result and an open worker.
+turn its Remote Control off as a person would and archive it again. Expect one archive relay through the saved helper and an archived worker.
 
 Put the current helper in a waiting state with a named approval. A
 standalone archive refusal triggers no background helper probe. A Remote
@@ -44,6 +44,10 @@ wait. Its link refresh reports the archive reason once replay finishes.
 A linked worker starts an outside turn during the approval. Replay reports
 that reason with state `connecting`. Restore Desktop ownership and expect the
 normal linked retry to turn Remote Control on without another Follow.
+
+With the helper idle, set an archive approval rule in the synthetic home.
+Request archive as the todo release runner. Expect the rule in the refusal,
+an open worker and no additional archive relay.
 
 Hold a native read after the helper starts replaying a queued request. Stop the
 isolated daemon while the read is pending. Expect shutdown to finish within

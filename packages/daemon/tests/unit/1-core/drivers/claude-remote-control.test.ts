@@ -19,6 +19,7 @@ import {
   findRcToggle,
   desktopHelperTitle,
   openCurrentDesktopHelper,
+  runClaudeHelperArchive,
   runClaudeHelperUnarchive,
   requireDisconnectedTarget,
   runClaudeDesktopWake,
@@ -41,9 +42,13 @@ function record(id: string, fields: Record<string, unknown> = {}) {
   };
 }
 
-const HELPER_TOOLS = ['get_session', 'send_message', 'set_remote_control', 'unarchive_session'].map(
-  (name) => `mcp__ccd_session_mgmt__${name}`
-);
+const HELPER_TOOLS = [
+  'archive_session',
+  'get_session',
+  'send_message',
+  'set_remote_control',
+  'unarchive_session',
+].map((name) => `mcp__ccd_session_mgmt__${name}`);
 
 const target = { sessionId: 'local_t1', title: 'Fix the parser' };
 const idleDeps = {
@@ -329,6 +334,91 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     writeFileSync(transcript, '');
     return transcript;
   }
+
+  test('overlapping archives relay once and wait for the app record', async () => {
+    const transcript = helperTranscript();
+    write(record('t1'));
+    let now = 0;
+    const base = deps();
+    const shared: ClaudeDesktopAdapterDeps = {
+      ...base,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+        if (now >= 6_000) write(record('t1', { isArchived: true, archiveSetAtMs: now }));
+      },
+      spawn: (args, options) => {
+        const child = base.spawn(args, options);
+        if (args.includes('HyperNeo relay')) {
+          writeFileSync(
+            transcript,
+            JSON.stringify({
+              type: 'user',
+              uuid: 'archive-request',
+              content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
+            }) + '\n'
+          );
+        }
+        return child;
+      },
+    };
+    const [result, duplicate] = await Promise.all([
+      runClaudeHelperArchive(target, shared, async () => null),
+      runClaudeHelperArchive(target, shared),
+    ]);
+    expect(duplicate).toMatchObject({ ok: false, reason: 'busy' });
+    expect(spawned.filter((call) => call.args.includes('HyperNeo relay'))).toHaveLength(1);
+    expect(result).toEqual({ ok: true, value: { archived: true } });
+    expect(relayed()).toContain('Please archive the Claude Code session local_t1 (Fix the parser)');
+  });
+
+  test.each(['ask', 'deny'])(
+    'does not queue an automatic archive behind an %s rule',
+    async (kind) => {
+      helperTranscript();
+      write(record('t1'));
+      const shared = deps();
+      const folder = join(shared.helperDir, '.claude');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(
+        join(folder, 'settings.local.json'),
+        JSON.stringify({ permissions: { [kind]: ['mcp__ccd_session_mgmt__archive_session'] } })
+      );
+      expect(await runClaudeHelperArchive(target, shared, async () => null)).toMatchObject({
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining('archive_session'),
+      });
+      expect(spawned).toEqual([]);
+    }
+  );
+
+  test('the helper cannot archive itself', async () => {
+    helperTranscript();
+    const self = { sessionId: 'local_cli-rc', title: desktopHelperTitle('cli-rc') };
+    expect(await runClaudeHelperArchive(self, deps())).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+    });
+    expect(spawned).toEqual([]);
+  });
+
+  test('archive never starts or replaces a stopped helper', async () => {
+    helperTranscript();
+    live = [];
+    expect(await runClaudeHelperArchive(target, deps())).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+    });
+    expect(spawned).toEqual([]);
+  });
+
+  test('a new human message stops archive before delivery', async () => {
+    helperTranscript();
+    const refusal = { ok: false as const, reason: 'human_input' as const, detail: 'New input' };
+    expect(await runClaudeHelperArchive(target, deps(), async () => refusal)).toEqual(refusal);
+    expect(spawned).toEqual([]);
+  });
 
   test.each([
     ['waits for the open app record', false],

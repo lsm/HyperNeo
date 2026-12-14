@@ -1,5 +1,6 @@
 import { withWorkerProvenance } from './worker-provenance.ts';
 import {
+  CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,
   CLAUDE_DESKTOP_HELPER_UNARCHIVE_REQUEST,
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
@@ -33,6 +34,7 @@ import {
   withRemoteControl,
 } from './claude-desktop-adapter.ts';
 import type {
+  ArchiveInputCheck,
   Rejected,
   Result,
   WorkAdapter,
@@ -79,11 +81,12 @@ function reportHelperProblem(deps: ClaudeDesktopAdapterDeps, id: string, detail:
     .catch((error) => log.warn('Could not report the Claude Desktop helper problem', error));
 }
 
-async function checkHelperRules(deps: ClaudeDesktopAdapterDeps) {
-  const problem = await ensureClaudeHelperRules(deps.helperDir, deps.homeDir);
+async function checkHelperRules(deps: ClaudeDesktopAdapterDeps, archiveOnly = false) {
+  const problem = await ensureClaudeHelperRules(deps.helperDir, deps.homeDir, archiveOnly);
   if (problem && reportedRules.get(deps) !== problem)
     reportHelperProblem(deps, 'allow-rules', problem);
   reportedRules.set(deps, problem);
+  return problem;
 }
 
 async function readPendingTool(
@@ -1112,6 +1115,118 @@ export const runClaudeRemoteControlRequest = (
   cache: ClaudeRecordCache,
   context?: WorkCallContext
 ) => Promise<Result<{ delivered: boolean }>>;
+
+const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
+const archiveRequests = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
+
+async function liveArchiveHelper(
+  deps: ClaudeDesktopAdapterDeps,
+  checkInput?: ArchiveInputCheck
+): Promise<OpenHelper> {
+  const records = await loadClaudeDesktopRecords(deps, new Map());
+  const live = await probeLiveClaudeSessions(deps);
+  if ('reason' in live) return live;
+  const idle = findIdleHelper(records, live.value);
+  if (idle) {
+    const problem = await checkHelperRules(deps, !!checkInput);
+    if (checkInput && problem) return { reason: reject('not_delivered', problem) };
+    return useIdleLifecycleHelper(idle, live.value, deps);
+  }
+  const saved = findRcToggle(records, live.value);
+  if (saved?.live) {
+    const ready = readyHelper(saved.record, live.value, deps);
+    if ('reason' in ready) return ready;
+  }
+  return {
+    reason: reject('not_delivered', 'The saved Claude Desktop helper is not idle in Desktop.'),
+  };
+}
+
+function admitArchiveRequest(
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps
+): Gate<RemoteControlTarget> {
+  if (
+    isDesktopHelper({ title: target.title, cliSessionId: target.sessionId.slice('local_'.length) })
+  )
+    return {
+      reason: reject('unsupported', `${HELPER_NAME} never archives itself.`),
+    };
+  const at = archiveRequests.get(deps)?.get(target.sessionId);
+  return at !== undefined && deps.now() - at < HELPER_ARCHIVE_RESEND_MS
+    ? {
+        reason: reject(
+          'not_delivered',
+          `${HELPER_NAME} was asked to archive ${target.title}; waiting for Claude Desktop to archive it.`
+        ),
+      }
+    : { value: target };
+}
+
+function sendHelperArchiveRequest(
+  helper: ReadyHelper,
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<WorkDelivery>> {
+  const message = fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, {
+    sessionId: target.sessionId,
+    title: target.title,
+  });
+  return sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
+}
+
+async function awaitAppArchive(
+  sent: Result<WorkDelivery>,
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<Result<{ archived: true }>> {
+  if (!sent.ok) return sent;
+  const requests = archiveRequests.get(deps) ?? new Map<string, number>();
+  archiveRequests.set(deps, requests.set(target.sessionId, deps.now()));
+  const archived = await awaitRecord(target.sessionId, (record) => !!record.isArchived, deps);
+  if (archived) {
+    requests.delete(target.sessionId);
+    return { ok: true, value: { archived: true } };
+  }
+  return reject(
+    'not_delivered',
+    `${HELPER_NAME} was asked to archive ${target.title}; Claude Desktop did not confirm it in time.`
+  );
+}
+
+const archiveThroughHelper = (superpipe({})('claude-desktop-helper-archive') as PipelineAPI)
+  .input(['target', 'deps', 'checkInput'])
+  .pipe(admitArchiveRequest, ['target', 'deps'], 'result:outcome')
+  .pipe(liveArchiveHelper, ['deps', 'checkInput'], 'result:outcome')
+  .pipe(
+    async (helper: ReadyHelper, checkInput?: ArchiveInputCheck) => {
+      const refused = await checkInput?.();
+      return refused ? { reason: refused } : { value: helper };
+    },
+    ['outcome', 'checkInput'],
+    'result:outcome'
+  )
+  .pipe(sendHelperArchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
+  .pipe(awaitAppArchive, ['outcome', 'target', 'deps'], 'outcome')
+  .endAsync('outcome') as typeof runClaudeHelperArchive;
+
+const pendingArchives = new WeakMap<ClaudeDesktopAdapterDeps, Set<string>>();
+
+export async function runClaudeHelperArchive(
+  target: RemoteControlTarget,
+  deps: ClaudeDesktopAdapterDeps,
+  checkInput?: ArchiveInputCheck
+): Promise<Result<{ archived: true }>> {
+  const pending = pendingArchives.get(deps) ?? new Set<string>();
+  if (pending.has(target.sessionId))
+    return reject('busy', `An archive request for ${target.title} is already in progress.`);
+  pendingArchives.set(deps, pending.add(target.sessionId));
+  try {
+    return await archiveThroughHelper(target, deps, checkInput);
+  } finally {
+    pending.delete(target.sessionId);
+  }
+}
 
 export function sendHelperUnarchiveRequest(
   helper: {

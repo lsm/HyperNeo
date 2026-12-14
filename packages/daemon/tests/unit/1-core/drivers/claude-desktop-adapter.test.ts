@@ -165,6 +165,14 @@ describe('claude-desktop adapter against the app session records', () => {
     clock = 0;
     appUnarchives = [];
     return createClaudeDesktopAdapter({
+      archiveInApp: async (target) => {
+        const path = join(dir, 'acct-a/scope-1', target.sessionId + '.json');
+        writeFileSync(
+          path,
+          JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), isArchived: true })
+        );
+        return { ok: true as const, value: { archived: true } };
+      },
       unarchiveInApp: unarchiveLikeTheApp,
       sendInbox,
       readInput,
@@ -626,14 +634,14 @@ describe('claude-desktop adapter against the app session records', () => {
 
   test.each([
     { name: 'turned on and running', enabled: true, running: true, reason: 'remote_control_on' },
-    { name: 'turned on but stopped', enabled: true, running: false, reason: 'unsupported' },
-    { name: 'started by Desktop itself', enabled: undefined, running: true, reason: 'unsupported' },
-    { name: 'turned off', enabled: false, running: true, reason: 'unsupported' },
+    { name: 'turned on but stopped', enabled: true, running: false, reason: null },
+    { name: 'started by Desktop itself', enabled: undefined, running: true, reason: null },
+    { name: 'turned off', enabled: false, running: true, reason: null },
     {
       name: 'on and running, by the human',
       enabled: true,
       running: true,
-      reason: 'unsupported',
+      reason: null,
       human: true,
     },
   ])('reports the archive outcome when Remote Control is $name', async (given) => {
@@ -652,7 +660,27 @@ describe('claude-desktop adapter against the app session records', () => {
     );
     expect(
       await driver.archive!(ref, () => null, undefined, undefined, undefined, given.human)
-    ).toMatchObject({ ok: false, reason: given.reason });
+    ).toMatchObject(
+      given.reason ? { ok: false, reason: given.reason } : { ok: true, value: { archived: true } }
+    );
+    expect(!!JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(!given.reason);
+  });
+
+  test('restores a worker resumed while Desktop was processing automatic archive', async () => {
+    const driver = adapter([]);
+    const ref = { adapter: driver.id, id: 'local_a1' };
+    const path = join(dir, 'acct-a/scope-1/local_a1.json');
+    const refusal = { ok: false as const, reason: 'human_input' as const, detail: 'New message' };
+    const result = await driver.archive!(
+      ref,
+      () => null,
+      undefined,
+      undefined,
+      async () => (JSON.parse(readFileSync(path, 'utf8')).isArchived ? refusal : null)
+    );
+    expect(result).toEqual(refusal);
+    expect(appUnarchives).toEqual([ref.id]);
+    expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(false);
   });
 
   test('unarchives through the app and leaves an open session alone', async () => {
