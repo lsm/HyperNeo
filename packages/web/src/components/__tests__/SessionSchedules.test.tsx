@@ -258,4 +258,28 @@ describe('SessionSchedules', () => {
     expect(screen.queryByText(/次提醒/)).toBeNull();
     expect(screen.getByRole('button', { name: '暂停', hidden: true })).toBeTruthy();
   });
+  it('builds date formatters once for a long list instead of once per row', async () => {
+    rows = Array.from({ length: 200 }, (_, index) => ({
+      ...row,
+      id: `s${index}`,
+      sourceLabel: `Schedule ${index}`,
+      cadence:
+        index % 2
+          ? { kind: 'cron' as const, cron: '30 9 * * *', timezone: 'UTC' }
+          : { kind: 'once' as const, at: 1792580400000 + index * 60000 },
+    }));
+    const perRow = vi.spyOn(Date.prototype, 'toLocaleString');
+    const perTime = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    const { container } = render(<SessionSchedules sessionId="root" inline />);
+    await screen.findByText('Schedule 199');
+    expect(container.querySelectorAll('[data-schedule]')).toHaveLength(200);
+    expect(container.textContent).toContain('Daily 9:30 AM · UTC');
+    expect(
+      perRow.mock.calls.length + perTime.mock.calls.length + built.mock.calls.length
+    ).toBeLessThan(10);
+    perRow.mockRestore();
+    perTime.mockRestore();
+    built.mockRestore();
+  });
 });
