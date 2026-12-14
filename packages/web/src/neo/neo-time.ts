@@ -26,7 +26,18 @@ export const neoNow = signal(Date.now(), {
 
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
+let zone = '';
+let zoneCheckedAt = -Infinity;
 const dateFormat = (locale: Locale, options: Intl.DateTimeFormatOptions) => {
+  const checkedAt = Date.now();
+  if (Math.abs(checkedAt - zoneCheckedAt) >= 1000) {
+    zoneCheckedAt = checkedAt;
+    const current = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (current !== zone) {
+      zone = current;
+      dateFormats.clear();
+    }
+  }
   const key = JSON.stringify([locale, options]);
   let format = dateFormats.get(key);
   if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(locale, options)));
