@@ -72,11 +72,10 @@ export async function readArtifactChunk(
     )
       return unavailable;
     const video = JSON.parse(row.receipt).artifact.kind === 'video';
-    const uploaded = row.context_kind === 'message' && video;
     if (video && length > VIDEO_MAX_BYTES)
       return { accepted: false as const, reason: 'size_limit' as const };
     const before = stamp(initial);
-    const key = uploaded && (initial.mode & 0o222n) === 0n ? `${root}\0${row.sha256}` : null;
+    const key = video && (initial.mode & 0o222n) === 0n ? `${root}\0${row.sha256}` : null;
     const chunk = Buffer.alloc(Math.min(maxBytes, length - offset));
     const read =
       key && verifiedUploads.get(key) === before
