@@ -6,6 +6,7 @@ import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   createNeoTodoWorkerMessage,
   joinNeoWorkerMessage,
+  localNeoWorkerTemplate,
   type NeoWorkerMessageDeps,
 } from '../../../../src/lib/neo/todo-worker-message.ts';
 
@@ -154,6 +155,25 @@ describe('neo.todo.worker-message', () => {
     expect(built.message).toBe(
       'Todo dispatch: todo-1/1700000000000\nShort preferences\n\nTemplate task brief'
     );
+  });
+
+  test('localNeoWorkerTemplate selects only a single local HyperNeo template', () => {
+    const desktop: NeoPack = {
+      id: 'computer-use',
+      describe: 'desktop',
+      instructions: () => null,
+      workerTemplate: () => 'worker.desktop',
+    };
+    const other: NeoPack = {
+      id: 'other',
+      describe: 'other',
+      instructions: () => null,
+      workerTemplate: () => 'worker.other',
+    };
+    expect(localNeoWorkerTemplate([desktop], todo(), 'hyperneo')).toBe('worker.desktop');
+    expect(localNeoWorkerTemplate([desktop], todo(), 'hyperneo', 'remote')).toBeUndefined();
+    expect(localNeoWorkerTemplate([desktop], todo(), 'claude-code')).toBeUndefined();
+    expect(localNeoWorkerTemplate([desktop, other], todo(), 'hyperneo')).toBeUndefined();
   });
 
   test('follow-up send reads the recorded identity and wraps provenance after the marker', async () => {

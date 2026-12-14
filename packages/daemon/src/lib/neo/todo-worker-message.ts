@@ -111,23 +111,30 @@ function workerBrief(
   );
 }
 
+export function localNeoWorkerTemplate(
+  packs: readonly NeoPack[],
+  todo: NeoTodo,
+  adapter: string,
+  daemon?: string
+): string | undefined {
+  if (adapter !== 'hyperneo' || daemon) return undefined;
+  const templates = new Set(
+    packs.flatMap((pack) => {
+      const key = pack.workerTemplate?.(todo);
+      return key ? [key] : [];
+    })
+  );
+  return templates.size === 1 ? templates.values().next().value : undefined;
+}
+
 async function readNeoWorkerMessage(
   deps: NeoWorkerMessageDeps,
   { todo, work, target, replaced }: NeoWorkerMessageInput
 ): Promise<NeoWorkerMessageSections> {
   const enabledPacks = () => deps.enabledPacks?.() ?? deps.packs();
-  const templates = new Set(
-    enabledPacks().flatMap((pack) => {
-      const key = pack.workerTemplate?.(todo);
-      return key ? [key] : [];
-    })
-  );
-  const template = templates.size === 1 ? templates.values().next().value : undefined;
-  const localTemplate = (adapter: string, daemon?: string) =>
-    adapter === 'hyperneo' && !daemon ? template : undefined;
   const workerTemplate =
     target.verb === 'start'
-      ? localTemplate(target.adapter, target.place?.daemon)
+      ? localNeoWorkerTemplate(enabledPacks(), todo, target.adapter, target.place?.daemon)
       : deps.workerTemplate?.(target.ref);
   const templateBrief = workerTemplate
     ? enabledPacks()

@@ -114,7 +114,7 @@ import { neoTurnOrigin } from './turn-origin.ts';
 import { deliverNeoTurnReport } from './turn-report.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { createNeoTodoRetarget } from './todo-retarget.ts';
-import { createNeoTodoWorkerMessage } from './todo-worker-message.ts';
+import { createNeoTodoWorkerMessage, localNeoWorkerTemplate } from './todo-worker-message.ts';
 
 const log = new Logger('neo-todo-runner');
 
@@ -625,19 +625,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   };
 
   const dispatch = async ({ todo, ask, target, moved, replaced }: Startable) => {
-    const templates = new Set(
-      enabledPacks().flatMap((pack) => {
-        const key = pack.workerTemplate?.(todo);
-        return key ? [key] : [];
-      })
-    );
-    const template = templates.size === 1 ? templates.values().next().value : undefined;
-    const localTemplate = (adapter: string, daemon?: string) =>
-      adapter === 'hyperneo' && !daemon ? template : undefined;
     let excluded: WorkRef | undefined;
     if (target.verb === 'send') {
       if (
-        deps.workerTemplate?.(target.ref) !== localTemplate(target.ref.adapter, target.ref.daemon)
+        deps.workerTemplate?.(target.ref) !==
+        localNeoWorkerTemplate(enabledPacks(), todo, target.ref.adapter, target.ref.daemon)
       )
         return startFailed(
           todo,
