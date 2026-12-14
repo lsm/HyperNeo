@@ -71,12 +71,12 @@ function harness(adapter: string) {
 }
 
 describe('Neo external worker reply instructions', () => {
-  test('generated worker briefs restrict reporting even without a goal', () => {
+  test('generated worker briefs name the reply route and blocker forms even without a goal', () => {
     for (const goal of [null, { goal: 'Ship it', doneWhen: 'Merged' }]) {
       const brief = withWorkGoal('Build it.', goal);
-      expect(brief).toContain('Message Neo only at milestones');
-      expect(brief).toContain('PR opened, merged or closed; blocked; a question; done; failed');
-      expect(brief).toContain('no acknowledgments and no progress pings');
+      expect(brief).toContain('Report milestones with report {kind, text}');
+      expect(brief).toContain('Blocked (needs_human): <what only the human can do>');
+      expect(brief).toContain('Blocked (waiting): <PR URL> [<PR URL> ...]');
     }
   });
 

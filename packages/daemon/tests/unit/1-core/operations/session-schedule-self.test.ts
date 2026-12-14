@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import { DESKTOP_WORKER_TOOLS } from '../../../../src/lib/desktop/worker-profile';
+import { neoWorkerReply } from '../../../../src/lib/neo/driver-work';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server';
 import {
@@ -207,9 +207,10 @@ describe('worker self-wake schedules', () => {
   });
 
   test('worker guidance names self-wake right after the no-polling rule', () => {
-    const paragraphs = NEO_WORK_BLOCKER.split('\n\n');
-    const polling = paragraphs.findIndex((p) => p.includes('do not poll'));
-    expect(paragraphs[polling + 1]).toContain('schedule.self.create');
-    expect(paragraphs[polling + 1]).toContain('schedule_self_create');
+    const paragraphs = neoWorkerReply().split('\n\n');
+    const polling = paragraphs.findIndex((p) => p.includes('Never poll or sleep'));
+    expect(polling).toBeGreaterThanOrEqual(0);
+    expect(paragraphs[polling]).toContain('schedule.self.create');
+    expect(paragraphs[polling]).toContain('schedule_self_create');
   });
 });

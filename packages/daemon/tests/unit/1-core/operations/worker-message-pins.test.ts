@@ -4,13 +4,13 @@ import { join } from 'node:path';
 import {
   CODING_VERIFY_BRIEF,
   NEO_NON_CODING_FILES,
-  NEO_WORK_BLOCKER,
   NEO_WORK_GOAL,
   NEO_WORK_GOAL_MERGE,
   NEO_WORK_GOAL_PR_EVENTS,
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
 } from '@hyperneo/prompts';
+import { neoWorkerReply } from '../../../../src/lib/neo/driver-work.ts';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
@@ -79,7 +79,7 @@ const openHarness = () =>
   (harness = createWorkerDispatchHarness({ memories: sampleMemories(1086) }));
 
 describe('worker message start pins', () => {
-  test('website start delivers the whole task with measured sections summing to the 6,797-byte slim baseline', async () => {
+  test('website start delivers the whole task with measured sections summing to the 4,996-byte slim baseline', async () => {
     const h = openHarness();
     const message = await h.start(
       addWorkerTodo(h, {
@@ -90,8 +90,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: websiteTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(6797);
-    expect(measured.utf16).toBe(6783);
+    expect(measured.totalUtf8).toBe(4996);
+    expect(measured.utf16).toBe(4978);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
@@ -101,6 +101,7 @@ describe('worker message start pins', () => {
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
     expect(message.split(NEO_WORK_GOAL)).toHaveLength(2);
     expect(message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
+    expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
     expect(message).toContain(websiteTask);
     expectMessageSnapshot('website', message);
   });
@@ -109,9 +110,9 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 15517,
-      'codex-desktop': 16157,
-      hyperneo: 15109,
+      'claude-code': 13712,
+      'codex-desktop': 14352,
+      hyperneo: 13196,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
       const message = await h.start(
@@ -136,19 +137,18 @@ describe('worker message start pins', () => {
 
   test('Codex coding start delivers the whole brief under the 20,000-unit limit', async () => {
     const h = openHarness();
-    const message = await h.start(
-      addWorkerTodo(h, {
-        id: '22222222-2222-4222-8222-222222222222',
-        title: 'Fix the session loader',
-        instruction: codingTask,
-        adapter: 'codex-desktop',
-        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
-      })
-    );
+    const todo = addWorkerTodo(h, {
+      id: '22222222-2222-4222-8222-222222222222',
+      title: 'Fix the session loader',
+      instruction: codingTask,
+      adapter: 'codex-desktop',
+      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+    });
+    const message = await h.start(todo);
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(17101);
-    expect(measured.utf16).toBe(17081);
+    expect(measured.totalUtf8).toBe(15300);
+    expect(measured.utf16).toBe(15276);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
@@ -158,11 +158,11 @@ describe('worker message start pins', () => {
     expect(message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
     expect(sectionBytes(measured, 'Coding rules')).toBe(5098);
     expect(sectionBytes(measured, 'Merge guidance')).toBe(2259);
-    expect(sectionBytes(measured, 'Blocker and no-polling rules')).toBe(1948);
+    expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
     expect(message).toContain(codingTask);
     expect(message).toContain(NEO_WORK_GOAL_MERGE);
     expect(message).toContain(NEO_WORK_GOAL_PR_EVENTS);
-    expect(message).toContain(NEO_WORK_BLOCKER);
+    expect(message).toContain(neoWorkerReply(todo.id, 'codex-desktop'));
   });
 
   test('desktop-app todos on Claude and Codex keep the full desktop guide', async () => {
@@ -187,8 +187,8 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(11112);
-    expect(codexMeasured.totalUtf8).toBe(11851);
+    expect(claudeMeasured.totalUtf8).toBe(9311);
+    expect(codexMeasured.totalUtf8).toBe(10050);
     expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
     expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
     for (const measured of [claudeMeasured, codexMeasured]) {
@@ -431,6 +431,10 @@ describe('continue and reply pins', () => {
     });
     expect(failed.isError).toBe(true);
     expect(failed.content[0]!.text).toContain('Report needs an active task');
+    const started = h.calls.find((call) => call.name === 'work.start')?.input.message;
+    expect(String(started)).toContain(
+      `If report fails or cannot find your assignment, send the same via message.send to the sending Neo with todoId: "${todo.id}" inside question.`
+    );
     const fallback = await measureQuestionFallback(h, todo);
     expect(fallback.staged).toBe(true);
     expect(fallback.workerQuestion).toMatchObject({
@@ -444,6 +448,9 @@ describe('continue and reply pins', () => {
 
   test('multi-PR waiting reply resolves every listed pull request through the coding pack', () => {
     const h = openHarness();
+    expect(neoWorkerReply('todo-1', 'claude-code')).toContain(
+      'Blocked (waiting): <PR URL> [<PR URL> ...]\nSeparate multiple PR URLs with spaces'
+    );
     const waiting = measureWaitingReply(h);
     expect(waiting.parsed).toEqual({
       kind: 'waiting',

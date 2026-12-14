@@ -62,25 +62,19 @@ Neo's saved memories that may apply to this task:
 
 Move the downloaded release notes PDF into the project documents folder.
 
-When available on hyperneo-operations, use report {kind, text} for milestones (done, blocked, question or failed). It uses your assigned todo and sending Neo automatically. Use operations_list to find operations, operations_describe {name} for their schemas, and invoke {name, input} to run them.
-
-Even when told to stay quiet, report questions or blockers requiring a human decision with kind question or blocked and question: {title: short question, options: 2–6 short options, language: en or zh-Hans} in the human's configured language. For coordination questions, omit the question field. If report is unavailable or cannot find your assignment, use message.send with to: the sending Neo and include todoId: "66666666-6666-4666-8666-666666666666" inside the question field when present. Do not keep working while waiting for a human decision.
-
 Neo routed this to you: do it here, not by handing it to another session or chat.
 Done when:
 The requested result is verified
 If you stop before this is done, say what remains and why.
-If something blocks you, end with one line, `Blocked (environment): <what failed>` when your own machine or tools failed (network, DNS, credentials, a missing tool), or `Blocked (needs_human): <what>` when only the human can decide or act.
+Report milestones with hyperneo send <Neo> --kind <done|blocked|question|failed> "<text>". For a human decision use --kind question --question '{"todoId":"66666666-6666-4666-8666-666666666666","title":"…","options":["…","…"],"language":"en"}' "<text>" (2–6 options, ≤80 chars each, en | zh-Hans) and stop and wait; coordination questions omit --question. If the send fails or finds no assignment, send the same via message.send to the sending Neo with todoId: "66666666-6666-4666-8666-666666666666" inside question.
 
-If you can continue only after another pull request merges, end with `Blocked (waiting): <PR URL>`. Separate multiple prerequisite PR URLs with spaces. The daemon continues your todo after all of them merge.
+Never poll or sleep; end the turn while waiting. For recurring checks no event reports, call schedule.self.create (schedule_self_create on desktop), 60s+ cadence; delete when done.
 
-Use that exact form as the final line, without a quote, bullet or later commentary. The daemon records needs_human as a blocker and wakes Neo to answer you or ask the human with a linked confirm, choice or reply question. Your words never reach the human directly: only Neo opens a card. The daemon records environment as a blocker for Neo to resolve; other prose does not change the todo’s blocker kind.
-
-Message Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings.
-
-When Neo is coordinating and the work was assigned by Neo, do not poll, do not wait, do not sleep or loop to check on external progress, and start no background watch loops: finish the step, report once at a milestone (PR opened, merged, blocked, question, done) and end the turn — events (CI results, bot reviews, Neo messages) arrive on their own as new input.
-
-If the task itself needs a regular look at something no event reports, such as a queue, call `schedule.self.create` (the `schedule_self_create` tool on a desktop worker) with a cadence of at least 60 seconds and a note saying what to check. Each due time wakes you with that note while you are idle; do the check, act on what changed, and end the turn. Delete the schedule with `schedule.self.delete` (`schedule_self_delete`) when the task no longer needs it. Use this instead of sleep loops, background watchers or the SDK's cron tools, and never to wait for CI, reviews or Neo.
+When blocked, end with one final line (no quote, bullet or later text):
+Blocked (environment): <what failed>
+Blocked (needs_human): <what only the human can do>
+Blocked (waiting): <PR URL> [<PR URL> ...]
+Separate multiple PR URLs with spaces; the todo resumes after every listed PR merges.
 
 Most non-coding tasks write nothing. Save kept files in this session's folder (subfolder per matter, `旅行/2026圣诞`), never the home root or an unrequested path. Share a file by its absolute path on the owning daemon with one sentence; previews require the receiving Neo to own it (`owner_unavailable` if remote). Removing its worktree makes the reference unavailable, so keep retained files in the requested persistent directory.
 To trim this thread's PR links, call mcp__codex_app__list_artifacts, check each PR's GitHub state, then call mcp__codex_app__remove_artifact({artifact_type:"pull_request", url}) for merged/closed PRs; own thread only; never edit ~/.codex state files directly.

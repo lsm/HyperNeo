@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { NEO_NON_CODING_FILES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
+import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { neoWorkerReply } from '../../../../src/lib/neo/driver-work.ts';
+import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { withCodingWorkerProvenance } from '../../../../src/lib/neo/packs/coding/worker-provenance.ts';
 import {
@@ -79,9 +81,9 @@ describe('neo.todo.worker-message', () => {
         order.push('context');
         return 'Pack context';
       },
-      workGoal: (instruction) => {
+      workGoal: (instruction, _goal, _todo, reply) => {
         order.push('goal');
-        return `${instruction}\n\nDone when: PR merged\n\n${NEO_WORK_BLOCKER}`;
+        return `${instruction}\n\nDone when: PR merged\n\n${reply}`;
       },
     };
     const build = createNeoTodoWorkerMessage(
@@ -113,7 +115,7 @@ describe('neo.todo.worker-message', () => {
       "Neo's saved memories that may apply to this task:",
       'Repair the stale cache entry.',
       'Done when: PR merged',
-      NEO_WORK_BLOCKER,
+      neoWorkerReply('todo-1', 'claude-code'),
     ].map((part) => built.message.indexOf(part));
     expect(positions.every((at) => at >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
@@ -167,7 +169,7 @@ describe('neo.todo.worker-message', () => {
       target
     );
     expect(core.message).not.toContain('Coding goal');
-    expect(core.message).toContain(NEO_WORK_BLOCKER);
+    expect(core.message).toContain(neoWorkerReply('todo-1', 'hyperneo'));
     expect(seen).toHaveLength(1);
   });
 
@@ -253,7 +255,7 @@ describe('neo.todo.worker-message', () => {
       /^Todo dispatch: todo-1\/1700000000000\nWorker delivery: [0-9a-f-]{36}\nWorker provenance/
     );
     expect(withPublisher.message).toContain('Agent: claude-opus-5-5 (effort: high) via Claude');
-    expect(withPublisher.message).toContain(NEO_WORK_BLOCKER);
+    expect(withPublisher.message).toContain(neoWorkerReply('todo-1', 'claude-code'));
     expect(withPublisher.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
     expect(withPublisher.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
 
@@ -267,5 +269,58 @@ describe('neo.todo.worker-message', () => {
     expect(withoutPublisher.message).not.toContain('Agent:');
     expect(withoutPublisher.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
     expect(withoutPublisher.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
+  });
+
+  test('fills done-when, pack check guidance, the legacy evidence line and the adapter reply route', async () => {
+    const pack: NeoPack = {
+      id: 'coding',
+      describe: 'coding',
+      instructions: () => null,
+      workGoal: (instruction, goal, _todo, reply) =>
+        `${instruction}\n\nDone when:\n${goal?.doneWhen}\nPack check: gh pr checks 7\n${reply}`,
+    };
+    const build = createNeoTodoWorkerMessage(deps([pack]));
+    for (const adapter of ['claude-code', 'codex-desktop', 'hyperneo']) {
+      const target = { verb: 'start' as const, adapter };
+      const legacy = await build(
+        todo({
+          check: { pack: 'core', kind: 'evidence', params: { path: todoEvidenceFile('todo-1') } },
+        }),
+        work,
+        target
+      );
+      expect(legacy.message).toContain(`This legacy check requires ${todoEvidenceFile('todo-1')}.`);
+      expect(legacy.message).toContain(neoWorkerReply('todo-1', adapter));
+      expect(legacy.message).not.toContain('{{');
+
+      const coding = await build(
+        todo({ check: { pack: 'coding', kind: 'pr_merged', params: {} } }),
+        work,
+        target
+      );
+      expect(coding.message).toContain('Done when:\nPR merged');
+      expect(coding.message).toContain('Pack check: gh pr checks 7');
+      expect(coding.message).toContain(neoWorkerReply('todo-1', adapter));
+      if (adapter === 'hyperneo') {
+        expect(coding.message).toContain('Report milestones with report {kind, text}');
+        expect(coding.message).toContain(
+          'via message.send to the sending Neo with todoId: "todo-1" inside question.'
+        );
+        expect(coding.message).not.toContain('--question');
+      } else {
+        expect(coding.message).toContain(
+          'hyperneo send <Neo> --kind <done|blocked|question|failed>'
+        );
+        expect(coding.message).toContain(`--kind question --question '{"todoId":"todo-1"`);
+        expect(coding.message).not.toContain('Report milestones with report');
+      }
+      for (const form of [
+        'Blocked (environment): <what failed>',
+        'Blocked (needs_human): <what only the human can do>',
+        'Blocked (waiting): <PR URL> [<PR URL> ...]',
+      ]) {
+        expect(coding.message).toContain(form);
+      }
+    }
   });
 });

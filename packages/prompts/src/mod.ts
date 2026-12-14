@@ -94,7 +94,9 @@ import mdneoPacksComputerUseWorkerGuidance from './neo/packs/computer-use/worker
   type: 'text',
 };
 import mdneoWorkGoalRemaining from './neo/work/goal-remaining.md' with { type: 'text' };
-import mdneoWorkBlocker from './neo/work/blocker.md' with { type: 'text' };
+import mdneoWorkReply from './neo/work/reply.md' with { type: 'text' };
+import mdneoWorkReplyReport from './neo/work/reply-report.md' with { type: 'text' };
+import mdneoWorkReplyCommand from './neo/work/reply-command.md' with { type: 'text' };
 import mdneoWorkPreferenceChanged from './neo/work/preference-changed.md' with { type: 'text' };
 import mdneoWorkPlanCheck from './neo/work/plan-check.md' with { type: 'text' };
 import mdneoWorkPlanCheckAttempt from './neo/work/plan-check-attempt.md' with { type: 'text' };
@@ -456,7 +458,9 @@ const registry: Record<string, string> = {
   'neo/work/goal-remaining.md': mdneoWorkGoalRemaining,
   'neo/work/files.md': mdneoWorkFiles,
   'neo/work/goal.md': mdneoWorkGoal,
-  'neo/work/blocker.md': mdneoWorkBlocker,
+  'neo/work/reply.md': mdneoWorkReply,
+  'neo/work/reply-report.md': mdneoWorkReplyReport,
+  'neo/work/reply-command.md': mdneoWorkReplyCommand,
   'neo/work/preference-changed.md': mdneoWorkPreferenceChanged,
   'neo/work/plan-check.md': mdneoWorkPlanCheck,
   'neo/work/plan-check-attempt.md': mdneoWorkPlanCheckAttempt,
@@ -613,7 +617,9 @@ export const {
   NEO_WORK_GOAL_PR_SUBSCRIBE,
   NEO_WORK_GOAL_REMAINING,
   NEO_WORK_GOAL,
-  NEO_WORK_BLOCKER,
+  NEO_WORK_REPLY,
+  NEO_WORK_REPLY_REPORT,
+  NEO_WORK_REPLY_COMMAND,
   NEO_PREFERENCE_CHANGED,
   NEO_WORK_PLAN_CHECK,
   NEO_WORK_PLAN_CHECK_ATTEMPT,

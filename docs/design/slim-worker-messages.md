@@ -140,12 +140,12 @@ targets the PR 1 pin measures at each step.
 | Recalled memories                   |      1,086 |                1,086 |
 | Task                                |        718 |                  718 |
 | Operations and human-question prose |        851 |         merged below |
-| Blocker, milestones, no polling     |      1,950 |                  750 |
+| Blocker, milestones, no polling     |      1,950 |    1,000 (888 HyperNeo) |
 | CLI reply route                     |        351 |                  351 |
 | Ownership, done-when, remaining     |        209 |                  209 |
 | Artifact sharing and folder rules   |        955 |                  437 |
 | Repo merge policies                 |        432 |                    0 |
-| **Total**                           | **13,597** |     **4,121 (−70%)** |
+| **Total**                           | **13,597** |     **4,371 (−68%)** |
 
 **Coding fix** (Codex):
 
@@ -162,9 +162,9 @@ targets the PR 1 pin measures at each step.
 | PR events                             |             398 |              200 |
 | Ownership, done-when, remaining       |             209 |              209 |
 | Artifact sharing and folder rules     |             953 |              435 |
-| Blocker, milestones, no polling       |           1,950 |              750 |
+| Blocker, milestones, no polling       |           1,950 |            1,000 |
 | Codex driver addition                 |             739 |              400 |
-| **Total**                             |  **21,156 + A** | **6,100 (−71%)** |
+| **Total**                             |  **21,156 + A** | **6,350 (−70%)** |
 
 A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
 the recorded row; PR 1 measures it, and it only raises the "before". The
@@ -179,8 +179,8 @@ per-round kickoff, so a reused sandboxed clone's stage contract file never
 pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
-totals: website 13,597 − 5,998 − 432 − 2,051 − 518 − 477 = 4,121; coding
-21,156 + A − 5,998 − 1,200 − 518 − (A − 200) − 7,201 − 339 = 6,100. Markdown
+totals: website 13,597 − 5,998 − 432 − 1,801 − 518 − 477 = 4,371; coding
+21,156 + A − 5,998 − 950 − 518 − (A − 200) − 7,201 − 339 = 6,350. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
@@ -236,8 +236,9 @@ the bytes.
    drive each blocked form, two waiting PR URLs through the coding wait
    parser, a question report, the `message.send` fallback after a failed
    report on HyperNeo, `--question` on Claude and Codex and a legacy evidence
-   check. Estimate: 3 files, 40 lines, 100 test lines. Measurement: website
-   −2,051, coding −1,200.
+   check. Estimate: 3 files, 40 lines, 100 test lines. Measurement (step 7):
+   website −1,801 (7,315 → 5,514 B), coding −1,801 (17,619 → 15,818 B);
+   the reply section measures 1,000 B on Claude/Codex and 888 B on HyperNeo.
 8. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
    collapse into ownership plus one artifact and folder note. Estimate:
    3 Markdown files, 20 lines, 20 test lines. Measurement (step 8): website
