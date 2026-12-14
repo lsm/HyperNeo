@@ -18,7 +18,7 @@ import {
 } from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
-import { NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
+import { NEO_PACK_CODING_WORKER_RULES, NEO_PACK_DELEGATION_WORKER } from '@hyperneo/prompts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
 import { driverExchangeReport, readDriverLanded } from '../../../../src/lib/neo/driver-work.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -353,7 +353,7 @@ test.each([
       expect(/\bNeo\b|HyperNeo|message\.send/i.test(brief)).toBe(!templated);
       expect(brief).toContain('Delegation preferences');
       expect(brief).toContain('PR merged');
-      expect(brief.includes('desktop_permissions_required')).toBe(!templated);
+      expect(brief.includes('desktop_permissions_required')).toBe(desktop === true && !templated);
       expect(brief).toContain('Build the rows.');
     } finally {
       h.db.close();
@@ -464,7 +464,7 @@ describe('neo todo runner', () => {
       expect(messages[0]).toContain('"payment":{"value":"self","configured":false}');
       expect(messages[1]).toContain('"payment":{"value":"fillStop","configured":true}');
       for (const message of messages) {
-        expect(message).toContain('the saved password manager or browser autofill');
+        expect(message).toContain(NEO_PACK_DELEGATION_WORKER);
         expect(message).toContain('Rules for this work');
       }
     } finally {
