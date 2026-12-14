@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { fstatSync, read, type BigIntStats } from 'node:fs';
 import { promisify } from 'node:util';
 import type { ArtifactReadResult } from '@hyperneo/shared/types/artifact-file';
-import { UPLOADED_VIDEO_MAX_BYTES, VIDEO_MAX_BYTES } from '@hyperneo/shared/types/video-container';
+import { VIDEO_MAX_BYTES } from '@hyperneo/shared/types/video-container';
 import type { StoredArtifactFile } from '../../storage/repositories/artifact-file-read-repository.ts';
 import { withStoredArtifactDescriptor } from '../runtime-artifact-open.ts';
 
@@ -73,7 +73,7 @@ export async function readArtifactChunk(
       return unavailable;
     const video = JSON.parse(row.receipt).artifact.kind === 'video';
     const uploaded = row.context_kind === 'message' && video;
-    if (video && length > (uploaded ? UPLOADED_VIDEO_MAX_BYTES : VIDEO_MAX_BYTES))
+    if (video && length > VIDEO_MAX_BYTES)
       return { accepted: false as const, reason: 'size_limit' as const };
     const before = stamp(initial);
     const key = uploaded && (initial.mode & 0o222n) === 0n ? `${root}\0${row.sha256}` : null;

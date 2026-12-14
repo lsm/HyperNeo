@@ -674,7 +674,7 @@ export const en = {
   'artifact.revoked': 'This file is no longer available to you.',
   'artifact.forbidden': 'This reference points outside what the preview may open.',
   'artifact.videoError': 'This video cannot play here. Try H.264/AAC MP4.',
-  'artifact.videoLimit': 'Video previews support files up to 16 MiB.',
+  'artifact.videoLimit': 'Video previews support files up to 100 MiB.',
   'artifact.unsupported': 'This format has no preview yet.',
   'artifact.limit': 'This file is larger than the {limit} preview limit.',
   'artifact.commit': 'commit {sha}',

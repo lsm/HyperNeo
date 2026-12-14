@@ -14,7 +14,7 @@ import { NeoConversationAskRepository } from '../../../packages/daemon/src/stora
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { ARTIFACT_DEFAULT_LIMITS } from '../../../packages/shared/src/types/artifact-file.ts';
-import { UPLOADED_VIDEO_MAX_BYTES } from '../../../packages/shared/src/types/video-container.ts';
+import { VIDEO_MAX_BYTES } from '../../../packages/shared/src/types/video-container.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -227,7 +227,7 @@ try {
   const oversizedHash = 'e'.repeat(64);
   const oversizedStaged = join(data, 'staged-attachments', oversizedHash);
   writeFileSync(oversizedStaged, video.subarray(0, 1024));
-  truncateSync(oversizedStaged, UPLOADED_VIDEO_MAX_BYTES + 1);
+  truncateSync(oversizedStaged, VIDEO_MAX_BYTES + 1);
   const oversized = await neo([{ ...file, source: { ...file.source, sha256: oversizedHash } }]);
   assert.deepEqual([oversized.ok, oversized.reason], [false, 'An attached video exceeds the 100 MiB limit.']);
   receipt.videoRefusals = [missingVideo.reason, oversized.reason, quota.reason];

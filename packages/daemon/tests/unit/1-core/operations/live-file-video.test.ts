@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { liveFileByteLimit } from '../../../../src/lib/artifacts/live-file-content.ts';
 
-test('caps live MP4 and QuickTime reads at 16 MiB', () => {
-  expect(liveFileByteLimit('mp4')).toBe(16 * 1024 * 1024);
-  expect(liveFileByteLimit('mov')).toBe(16 * 1024 * 1024);
+test('caps live MP4 and QuickTime reads at 100 MiB', () => {
+  expect(liveFileByteLimit('mp4')).toBe(100 * 1024 * 1024);
+  expect(liveFileByteLimit('mov')).toBe(100 * 1024 * 1024);
 });
 
 test('isolated live video reads retain anchored ranges and source authority', () => {
@@ -43,7 +43,7 @@ test('isolated live video reads retain anchored ranges and source authority', ()
       quickTime: true,
       exactBytes: true,
       anchoredRange: true,
-      byteLimit: 16777216,
+      byteLimit: 104857600,
       sourceChangeRefused: true,
       authorityRechecked: true,
       privatePathsRefused: true,

@@ -4,7 +4,7 @@ import { generateUUID } from '@hyperneo/shared';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import {
-  UPLOADED_VIDEO_MAX_BYTES,
+  VIDEO_MAX_BYTES,
   VIDEO_HEADER_BYTES,
   videoContainerType,
 } from '@hyperneo/shared/types/video-container';
@@ -26,7 +26,7 @@ const isVideo = (file: File) => file.type.startsWith('video/') || /\.(mp4|mov)$/
 
 function admitFile(file: File, videos = false): { value: File } | { reason: string } {
   if (videos && isVideo(file))
-    return file.size > 0 && file.size <= UPLOADED_VIDEO_MAX_BYTES
+    return file.size > 0 && file.size <= VIDEO_MAX_BYTES
       ? { value: file }
       : { reason: 'Videos must be non-empty and at most 100 MiB.' };
   if (file.type.startsWith('image/')) {

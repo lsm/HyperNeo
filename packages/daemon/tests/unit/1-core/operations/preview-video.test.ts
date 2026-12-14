@@ -23,7 +23,7 @@ describe('registered video classification', () => {
     expect([...ARTIFACT_KINDS]).toContain('video');
     for (const extension of ['mp4', 'mov']) {
       expect(PREVIEWABLE_FILE_EXTENSIONS.has(extension)).toBe(true);
-      expect(liveFileByteLimit(extension)).toBe(16 * 1024 * 1024);
+      expect(liveFileByteLimit(extension)).toBe(100 * 1024 * 1024);
     }
   });
   test('types MP4 and modern QuickTime files from their bytes under either extension', () => {

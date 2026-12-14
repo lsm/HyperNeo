@@ -4,7 +4,7 @@ import { mkdir, open, opendir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ImageContent } from '@hyperneo/shared';
 import {
-  UPLOADED_VIDEO_MAX_BYTES,
+  VIDEO_MAX_BYTES,
   VIDEO_HEADER_BYTES,
   videoContainerType,
 } from '@hyperneo/shared/types/video-container';
@@ -145,7 +145,7 @@ export function createAttachmentUpload(
       : IMAGE_SIGNATURES.get(type);
     if (!signature) return response('Unsupported image media type', 415);
     const label = video ? 'Video' : 'Image';
-    const limit = video ? UPLOADED_VIDEO_MAX_BYTES : MAX_IMAGE_BYTES;
+    const limit = video ? VIDEO_MAX_BYTES : MAX_IMAGE_BYTES;
     if (Number(req.headers.get('content-length')) > limit)
       return response(`${label} exceeds size limit`, 413);
 
