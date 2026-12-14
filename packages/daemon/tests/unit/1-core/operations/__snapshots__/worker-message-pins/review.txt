@@ -1,10 +1,10 @@
 Worker delivery: <uuid>
-Worker provenance (last observed runtime identity):
+Worker provenance (copy verbatim):
 Agent: unknown (effort: unknown) via Claude
-The daemon has not recorded every identity field yet. Keep supplied values; obtain missing fields from the session runtime before publishing. Never guess or publish placeholders; report unavailable metadata to Neo.
-Use the exact model id, including its variant, and thinking effort. A family name such as GPT-6 is insufficient.
-This Agent line records the worker runtime for the team. Preserve any required Claude Code attribution at the end.
-Repair only open PRs; never rewrite a merged PR body.
+Missing identity: obtain from the session runtime before publishing or report to Neo; never guess.
+Use the exact model variant and effort; never a family name or guess.
+Team runtime record; keep Claude Code attribution last.
+Repair open PRs only; never rewrite merged ones.
 
 ## Coding-pack Review brief
 

@@ -11,12 +11,13 @@ synthetic Claude CLI and Desktop registrations, bootstrap transcripts and privat
 inbox sockets. No real provider, credentials, desktop process or live DB is used.
 The synthetic CLI records Opus 5.5/medium in the bootstrap assistant envelope.
 
-Public WebSocket work.start must deliver that observed Agent line in the first
-task input after import, matched to its native inbox receipt. Then the real todo
-runner for a core.evidence file-check task calls public work.status and work.send:
+Public WebSocket work.start must deliver that observed Agent line in a provenance
+block of at most 270 bytes in the first task input after import, matched to its
+native inbox receipt. Then the real todo runner for a core.evidence file-check
+task (whose pack publishes no workerBrief) calls public work.status and work.send:
 stale row values are replaced with Opus 5.5/medium, then Sonnet 5/high, then Sonnet
 5/unknown. The native transcript follow-ups contain a delivery ID and the
-requested instruction. The observed model and effort are stored on the todo.
+requested instruction, with no provenance or PR-attribution block. The observed model and effort are stored on the todo.
 Same-ref bind preserves identity; replacement clears it. observed.json retains
 RPC replies, native frames and delivered text; run-status.json confirms cleanup.
 

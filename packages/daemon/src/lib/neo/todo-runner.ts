@@ -742,7 +742,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       call.input.todoId = todo.id;
       if (target.verb === 'start') {
         call.input.role = 'do';
-        call.input.provenance = built.templateBrief === undefined;
+        call.input.provenance = built.templateBrief === undefined && !!prepare?.workerBrief;
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
