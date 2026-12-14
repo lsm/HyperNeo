@@ -963,7 +963,8 @@ describe('neo todo runner', () => {
       await h.runner.start(todo.id);
       const message = h.calls.findLast((call) => call.name === 'work.send')!.input
         .message as string;
-      expect(message).toContain('Agent: claude-opus-5-5 (effort: medium) via Claude');
+      expect(message).not.toContain('Agent:');
+      expect(message).not.toContain('Worker provenance');
       expect(h.sessions.readCard(todo.id)).toMatchObject({
         model: 'claude-opus-5-5',
         effort: 'medium',
