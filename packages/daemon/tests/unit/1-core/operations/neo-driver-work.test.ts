@@ -218,7 +218,7 @@ describe('withWorkGoal', () => {
       checkKind: 'pr_merged',
     };
     expect(withWorkGoal('Fix it.', merged)).toContain(
-      'Run `gh pr merge <number> --squash --match-head-commit <head_sha>` as a command of its own'
+      'run `gh pr merge <number> --squash --match-head-commit <head_sha>` alone'
     );
     expect(
       withWorkGoal('Fix it.', { ...merged, doneWhen: '- runs in the simulator', checkKind: null })
@@ -235,15 +235,19 @@ describe('withWorkGoal', () => {
         checkKind: 'pr_merged',
       };
       const brief = withWorkGoal('Fix it.', goal, eventsDelivered);
-      expect(brief).toContain("Follow the repository's review requirements");
+      expect(brief).toContain("Follow the writable repo's gate in Repository merge preferences");
+      expect(brief).toContain('if none resolved, ask Neo before merging');
+      expect(brief).toContain(
+        'Without required checks or a review-bot gate, hand the merge to the human unless `allowNoChecksMerge: true`'
+      );
       expect(brief).toContain('Never enable GitHub auto-merge');
-      expect(brief).toContain('review approval of the latest head commit');
-      expect(brief).toContain("using the repository's own ready signal");
-      expect(brief).toContain('all required checks to pass before manually merging');
-      expect(brief).toContain('When review is required, a new commit needs fresh review approval');
-      expect(brief).toContain('If another actor owns the merge, leave it to them');
-      expect(brief).toContain('review and check requirements above to be met on the latest head');
-      expect(brief).toContain('then try the merge again if you own it');
+      expect(brief).toContain(
+        'configured approval (if any) and required checks on the latest head'
+      );
+      expect(brief).toContain('leave `merge by: daemon` PRs to the daemon');
+      expect(brief).toContain(
+        'complete all required merge gates first, including any recorded Verify and repository sign-off'
+      );
       expect(
         withWorkGoal(
           'Fix it.',

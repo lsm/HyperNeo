@@ -39,10 +39,12 @@ def verify(output):
         "bun", "--eval",
         "import { NEO_PACK_CODING_WORKER_RULES as workerRules, NEO_PACK_CODING_INSTRUCTIONS as instructions } from './packages/prompts/src/mod.ts'; console.log(JSON.stringify({ workerRules, instructions }));",
     ], cwd=skill.parents[2], check=True, capture_output=True, text=True).stdout)
-    for name, text in prompts.items():
-        for required in [".claude/skills/verify/journeys/", "shared setup", "never edit an index"]:
-            if required not in text:
-                missing.append(f"Coding {name} omits authoring guidance: {required}")
+    for required in [".claude/skills/verify/journeys/", "shared setup", "never edit an index"]:
+        if required not in prompts["instructions"]:
+            missing.append(f"Coding instructions omit authoring guidance: {required}")
+    for required in ["journeys/", "new journey file", "never an index"]:
+        if required not in prompts["workerRules"]:
+            missing.append(f"Coding workerRules omit authoring guidance: {required}")
     evidence = {"checkedJourneyRoutes": len(routes), "design": str(design), "codingPrompts": prompts, "missing": missing}
     encoded = json.dumps(evidence, indent=2) + "\n"
     if output:

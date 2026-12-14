@@ -314,7 +314,7 @@ describe('root Neo system prompt', () => {
 describe('coding worker rules', () => {
   test('keeps simulator slots and coordination with workers and Neo', () => {
     for (const phrase of [
-      'at most 2 booted machine-wide',
+      'at most 2 booted simulators machine-wide',
       'wait and retry yourself',
       'never ask the human for a slot',
       'coordination questions',
@@ -324,18 +324,12 @@ describe('coding worker rules', () => {
       expect(NEO_PACK_CODING_WORKER_RULES).toContain(phrase);
   });
 
-  test('requires concise public PR descriptions and issues while retaining full reports to Neo', () => {
-    expect(
-      NEO_PACK_CODING_WORKER_RULES
-    ).toContain(`10. Write PR descriptions and issues for a person to read in 30 seconds.
-    - First, 2–3 sentences: what this is (bug fix, feature, cleanup) and why. For a bug, say what was wrong as a user sees it. Link the issue if there is one (keep \`Closes #N\`).
-    - Then how, in a few short bullets: the change, not the search that found it.
-    - Then \`Verified:\` in one or two lines: what you ran and what you saw.
-    - Nothing else: no file-by-file audits, test counts, lists of what you didn't touch, or merge instructions. Your full report (rule 9) goes to Neo, not into the PR.
-    - In a public repo: no local paths, machine names, session ids or private repo names.
-    An issue states the problem and what done looks like, in a few sentences.
-    In every pull request and every issue you file, include
-    \`Agent: <exact model id> (effort: <effort>) via <harness>\`, for example`);
+  test('requires concise public PR descriptions and issues without repeating provenance', () => {
+    expect(NEO_PACK_CODING_WORKER_RULES).toContain(
+      '2. PRs and issues: 2–3 sentences, bullets for the change, and a one-line `Verified:`. Public repos: no local paths, machine names, session IDs or private repo names.'
+    );
+    expect(NEO_PACK_CODING_WORKER_RULES).not.toContain('Agent:');
+    expect(NEO_PACK_CODING_WORKER_RULES).not.toContain('Your folder is your own worktree');
   });
 
   test('tells Neo when to save, update and delete memories', () => {

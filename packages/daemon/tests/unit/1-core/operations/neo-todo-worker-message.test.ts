@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
+import { NEO_NON_CODING_FILES, NEO_PACK_CODING_WORKTREE_BRIEF } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoWorkerReply } from '../../../../src/lib/neo/driver-work.ts';
 import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { withCodingWorkerProvenance } from '../../../../src/lib/neo/packs/coding/worker-provenance.ts';
+import { withCodingWorkerStartBrief } from '../../../../src/lib/neo/packs/coding/worker-worktree-brief.ts';
 import {
   createNeoTodoWorkerMessage,
   joinNeoWorkerMessage,
@@ -269,6 +270,23 @@ describe('neo.todo.worker-message', () => {
     expect(withoutPublisher.message).not.toContain('Agent:');
     expect(withoutPublisher.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
     expect(withoutPublisher.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
+  });
+
+  test('follow-up send keeps the owning pack checkout and verify-skill brief', async () => {
+    const publishing: NeoPack = {
+      id: 'coding',
+      describe: 'coding',
+      instructions: () => null,
+      workerStartBrief: withCodingWorkerStartBrief,
+    };
+    const target = { verb: 'send' as const, ref: { adapter: 'claude-code', id: 'worker-1' } };
+    const built = await createNeoTodoWorkerMessage(deps([publishing]))(
+      todo({ check: { pack: 'coding', kind: 'pr_merged', params: {} } }),
+      work,
+      target
+    );
+    expect(built.message).toContain(NEO_PACK_CODING_WORKTREE_BRIEF);
+    expect(built.message).toContain('Before app edits, find');
   });
 
   test('fills done-when, pack check guidance, the legacy evidence line and the adapter reply route', async () => {

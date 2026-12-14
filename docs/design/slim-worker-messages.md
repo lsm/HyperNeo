@@ -170,17 +170,17 @@ A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
 the recorded row; PR 1 measures it, and it only raises the "before". The
 percentages use 21,156. Ceilings, task plus memories plus budget: website
 3,804 bytes (−72%), coding 5,840 bytes (−72%). Coding review (measured in
-step 12): 1,747 bytes of delivery, provenance and worktree facts plus a
-3,809-byte brief, 5,556 bytes against the 61,908-byte baseline (−91%).
-Coding Verify (measured in step 13): 2,147 bytes of delivery, provenance,
-worktree facts and Codex driver text plus a 3,876-byte brief, 6,023 bytes
-against the 45,895-byte baseline (−87%). The brief's head lives only in the
-per-round kickoff, so a reused sandboxed clone's stage contract file never
-pins a stale round's SHA.
+step 12, shortened in step 10): 1,093 bytes of delivery, provenance and
+worktree facts plus a 3,809-byte brief, 4,902 bytes against the 61,908-byte
+baseline (−92%). Coding Verify (measured in step 13, shortened in step 10):
+1,733 bytes of delivery, provenance, worktree facts and Codex driver text
+plus a 3,876-byte brief, 5,609 bytes against the 45,895-byte baseline (−88%).
+The brief's head lives only in the per-round kickoff, so a reused sandboxed
+clone's stage contract file never pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
 totals: website 13,597 − 5,998 − 432 − 1,801 − 518 − 477 = 4,371; coding
-21,156 + A − 5,998 − 950 − 518 − (A − 200) − 7,201 − 339 = 6,350. Markdown
+21,156 + A − 5,998 − 950 − 518 − (A − 200) − 5,992 − 339 = 7,559. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
@@ -250,7 +250,11 @@ the bytes.
 10. **refactor: one coding section.** Merge the worktree brief with the
     rules' checkout copy, shorten `worker-rules.md`, render only the writable
     repo's gate from `goal-merge.md`, shorten PR events. Estimate: 6 files,
-    120 lines, 60 test lines. Measurement: coding −7,201.
+    120 lines, 60 test lines. Measurement (step 10): coding −5,992
+    (15,300 → 9,308 B after step 8); the four coding sections total 2,717 B
+    (541 brief, 889 rules, 1,040 merge, 247 PR events); review 5,316 → 4,902 B
+    and Verify 6,023 → 5,609 B. Follow-up sends prepend the same worktree
+    brief so a reused worker keeps the checkout and verify-skill gate.
 11. **refactor: shorten the Codex driver text.** Keep the shell-wait and
     wake lines, drop text `reply.md` now covers. Estimate: 1 Markdown file,
     10 lines, 10 test lines. Measurement: coding −339. The pin test then

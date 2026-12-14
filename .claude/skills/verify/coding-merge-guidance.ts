@@ -26,6 +26,7 @@ try {
   await app.jobProcessor.stop(); assert.notEqual(app.server.port, 8399);
   const db = app.db.getDatabase(), ledger = new CodingPrLedgerRepository(db);
   const repo = 'synthetic/guidance', url = `https://github.com/${repo}/pull/7`, now = Date.now();
+  db.prepare("INSERT OR REPLACE INTO neo_pack_preferences VALUES ('coding','global','','watchedRepos',?,'verify',1)").run(JSON.stringify([repo]));
   const row = { repo, number: 7, title: 'Guidance', branch: 'guidance', head: 'a'.repeat(40), closedAt: null };
   await ledger.write('replace', repo, [{ ...row, state: 'waiting_review' }], now);
   seedPrOwner(db, repo, { adapter: 'codex', id: 'synthetic-owner' });
@@ -55,8 +56,8 @@ try {
   assert(prompt.includes('remaining recorded deployment or Verify smoke condition'));
   const briefing = neoPrompt(neoSettingsPackBriefs());
   evidence.push({ surface: 'production root Neo coding pack briefing', prompt: briefing });
-  assert(briefing.includes('neo.coding.merge.prepare'));
-  assert(briefing.includes('neo.coding.smoke'));
+  assert(briefing.includes('coding-pack'));
+  assert(briefing.includes('pr_merged'));
   assert(!/holder|consult|forward|dispatch/i.test(briefing.replace(NEO_FOCUSED_DISCUSSION, '')));
   evidence.push({ verified: true });
   console.log('PASS: review/CI notifications require merge gates; worker prompt requires a freshly read SHA-pinned manual command. No merge executed.');
