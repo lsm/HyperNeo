@@ -142,10 +142,10 @@ targets the PR 1 pin measures at each step.
 | Operations and human-question prose |        851 |         merged below |
 | Blocker, milestones, no polling     |      1,950 |    1,000 (888 HyperNeo) |
 | CLI reply route                     |        351 |                  351 |
-| Ownership, done-when, remaining     |        209 |                  150 |
-| Artifact sharing and folder rules   |        955 |                  150 |
+| Ownership, done-when, remaining     |        209 |                  209 |
+| Artifact sharing and folder rules   |        955 |                  437 |
 | Repo merge policies                 |        432 |                    0 |
-| **Total**                           | **13,597** |     **4,025 (−70%)** |
+| **Total**                           | **13,597** |     **4,371 (−68%)** |
 
 **Coding fix** (Codex):
 
@@ -160,11 +160,11 @@ targets the PR 1 pin measures at each step.
 | Numbered coding rules                 |           3,408 |              450 |
 | Merge guidance and partial merge rule |           2,956 |              400 |
 | PR events                             |             398 |              200 |
-| Ownership, done-when, remaining       |             209 |              150 |
-| Artifact sharing and folder rules     |             953 |              150 |
+| Ownership, done-when, remaining       |             209 |              209 |
+| Artifact sharing and folder rules     |             953 |              435 |
 | Blocker, milestones, no polling       |           1,950 |            1,000 |
 | Codex driver addition                 |             739 |              400 |
-| **Total**                             |  **21,156 + A** | **6,006 (−72%)** |
+| **Total**                             |  **21,156 + A** | **6,350 (−70%)** |
 
 A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
 the recorded row; PR 1 measures it, and it only raises the "before". The
@@ -179,8 +179,8 @@ per-round kickoff, so a reused sandboxed clone's stage contract file never
 pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
-totals: website 13,597 − 5,998 − 432 − 1,801 − 864 − 477 = 4,025; coding
-21,156 + A − 5,998 − 950 − 862 − (A − 200) − 7,201 − 339 = 6,006. Markdown
+totals: website 13,597 − 5,998 − 432 − 1,801 − 518 − 477 = 4,371; coding
+21,156 + A − 5,998 − 950 − 518 − (A − 200) − 7,201 − 339 = 6,350. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
@@ -241,8 +241,8 @@ the bytes.
    the reply section measures 1,000 B on Claude/Codex and 888 B on HyperNeo.
 8. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
    collapse into ownership plus one artifact and folder note. Estimate:
-   3 Markdown files, 20 lines, 20 test lines. Measurement: website −864,
-   coding −862.
+   3 Markdown files, 20 lines, 20 test lines. Measurement (step 8): website
+   −518 (5,514 → 4,996 B), coding −518 (15,818 → 15,300 B).
 9. **fix: attribution only when publishing.** The runner sets
    `provenance` from the owning pack instead of for every start; shorten the
    provenance fragments. Estimate: 4 files, 30 lines, 30 test lines.

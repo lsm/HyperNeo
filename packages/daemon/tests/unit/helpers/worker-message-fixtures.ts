@@ -120,7 +120,7 @@ export function createWorkerDispatchHarness(
     db,
     machine: hostname(),
     workspaceRoot: join(root, 'home', 'HyperNeo'),
-    policy: () => 'shared-home',
+    policy: createCodingStartPlacePolicy(db),
   });
   const codex = createCodexDesktopAdapter({
     statePath: join(root, 'codex-state.sqlite'),
@@ -600,9 +600,14 @@ export function addWorkerTodo(
     harness.db
       .prepare('UPDATE neo_todos SET desktop_apps = ? WHERE id = ?')
       .run(JSON.stringify(options.desktopApps), todo.id);
+  const repoPlace =
+    options.check?.pack === 'coding'
+      ? { machine: hostname(), folder: join(harness.root, 'repo'), name: 'Repo' }
+      : undefined;
   harness.sessions.create(todo.id, {
     verb: 'start',
     adapter: options.adapter ?? 'claude-code',
+    ...(repoPlace ? { place: repoPlace, createFolder: true } : {}),
   });
   return harness.store.getTodo(todo.id)!;
 }
@@ -706,8 +711,7 @@ export function measureWorkerMessage(
       take('Reply and blocker rules', paragraphFrom(paragraphFrom(paragraphFrom(pos))));
     else if (rest().startsWith('Repository merge preferences (data):'))
       take('Repository merge policies', paragraph());
-    else if (rest().startsWith(NEO_WORK_GOAL))
-      take('Ownership and artifact note', pos + NEO_WORK_GOAL.length);
+    else if (rest().startsWith(NEO_WORK_GOAL)) take('Ownership', pos + NEO_WORK_GOAL.length);
     else if (rest().startsWith('Done when:\n'))
       take('Done-when condition', lineFrom(lineFrom(pos)));
     else if (rest().startsWith(NEO_WORK_GOAL_MERGE))
@@ -717,7 +721,7 @@ export function measureWorkerMessage(
     else if (rest().startsWith(NEO_WORK_GOAL_REMAINING))
       take('Remaining-work rule', pos + NEO_WORK_GOAL_REMAINING.length);
     else if (rest().startsWith(NEO_NON_CODING_FILES))
-      take('Folder and artifact rules', pos + NEO_NON_CODING_FILES.length);
+      take('Artifact and folder note', pos + NEO_NON_CODING_FILES.length);
     else if (rest().startsWith(CODEX_WORKER_INSTRUCTIONS))
       take('Codex driver instructions', pos + CODEX_WORKER_INSTRUCTIONS.length);
     else if (facts.plan && rest().startsWith(facts.plan))

@@ -47,17 +47,6 @@ import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 const place = { machine: 'laptop', folder: '/focus/dolmen', name: 'dolmen' };
 const startTarget: NeoDriverTarget = { verb: 'start', adapter: 'codex-desktop', place };
 
-test('worker delivery guidance uses a live owning-daemon path instead of requiring registration', () => {
-  const message = withWorkGoal('Write the report.', {
-    goal: 'Prepare a report',
-    doneWhen: 'File exists',
-  });
-  expect(message).toContain('absolute path on the owning daemon');
-  expect(message).toContain('Removing its worktree makes the reference unavailable');
-  expect(message).not.toContain('artifact.file.register');
-  expect(message).toContain('owner_unavailable');
-});
-
 test('work guidance tells Neo-assigned workers not to poll for external progress', () => {
   const message = withWorkGoal('Ship the fix.', {
     workId: 'w1',

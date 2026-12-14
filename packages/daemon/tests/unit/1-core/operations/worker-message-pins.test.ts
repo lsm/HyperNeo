@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CODING_VERIFY_BRIEF,
+  NEO_NON_CODING_FILES,
+  NEO_WORK_GOAL,
   NEO_WORK_GOAL_MERGE,
   NEO_WORK_GOAL_PR_EVENTS,
   QA_SYSTEM_CONTRACT,
@@ -77,7 +79,7 @@ const openHarness = () =>
   (harness = createWorkerDispatchHarness({ memories: sampleMemories(1086) }));
 
 describe('worker message start pins', () => {
-  test('website start delivers the whole task with measured sections summing to the 5,514-byte slim baseline', async () => {
+  test('website start delivers the whole task with measured sections summing to the 4,996-byte slim baseline', async () => {
     const h = openHarness();
     const message = await h.start(
       addWorkerTodo(h, {
@@ -88,13 +90,17 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: websiteTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(5514);
-    expect(measured.utf16).toBe(5496);
+    expect(measured.totalUtf8).toBe(4996);
+    expect(measured.utf16).toBe(4978);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
     expect(sectionBytes(measured, 'Repository merge policies')).toBe(0);
+    expect(sectionBytes(measured, 'Ownership')).toBe(81);
+    expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
+    expect(message.split(NEO_WORK_GOAL)).toHaveLength(2);
+    expect(message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
     expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
     expect(message).toContain(websiteTask);
     expectMessageSnapshot('website', message);
@@ -104,9 +110,9 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 14230,
-      'codex-desktop': 14870,
-      hyperneo: 13714,
+      'claude-code': 13712,
+      'codex-desktop': 14352,
+      hyperneo: 13196,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
       const message = await h.start(
@@ -141,11 +147,15 @@ describe('worker message start pins', () => {
     const message = await h.start(todo);
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(15818);
-    expect(measured.utf16).toBe(15794);
+    expect(measured.totalUtf8).toBe(15300);
+    expect(measured.utf16).toBe(15276);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+    expect(sectionBytes(measured, 'Ownership')).toBe(81);
+    expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
+    expect(message.split(NEO_WORK_GOAL)).toHaveLength(2);
+    expect(message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
     expect(sectionBytes(measured, 'Coding rules')).toBe(5098);
     expect(sectionBytes(measured, 'Merge guidance')).toBe(2259);
     expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
@@ -177,8 +187,8 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(9829);
-    expect(codexMeasured.totalUtf8).toBe(10568);
+    expect(claudeMeasured.totalUtf8).toBe(9311);
+    expect(codexMeasured.totalUtf8).toBe(10050);
     expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
     expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
     for (const measured of [claudeMeasured, codexMeasured]) {
@@ -208,7 +218,7 @@ describe('worker message start pins', () => {
     expect(sectionBytes(measured, 'Delegation preferences')).toBe(1354);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(0);
-    expect(sectionBytes(measured, 'Folder and artifact rules')).toBe(0);
+    expect(sectionBytes(measured, 'Artifact and folder note')).toBe(0);
     expect(h.calls.find((call) => call.name === 'work.start')?.workerTemplate).toBe(
       'worker.desktop'
     );
