@@ -20,25 +20,19 @@ Neo's saved memories that may apply to this task:
 
 Build a responsive landing page for the garden club with a hero section, an event schedule, and a contact form. Match the existing color palette and verify the layout on desktop and mobile viewports. Keep the change scoped to the named surface, preserve existing behavior for other callers, and record the exact command and observed result for each acceptance check. Keep the change scoped to the named surface, preserve existing behavior for other callers, and record the exact command and observed result for each acceptance check. Verify the affected flows end to end and keep the diff focused. Verify the affected flows end to end and keep the diff focused.
 
-When available on hyperneo-operations, use report {kind, text} for milestones (done, blocked, question or failed). It uses your assigned todo and sending Neo automatically. Use operations_list to find operations, operations_describe {name} for their schemas, and invoke {name, input} to run them.
-
-Even when told to stay quiet, report questions or blockers requiring a human decision with kind question or blocked and question: {title: short question, options: 2–6 short options, language: en or zh-Hans} in the human's configured language. For coordination questions, omit the question field. If report is unavailable or cannot find your assignment, use message.send with to: the sending Neo and include todoId: "11111111-1111-4111-8111-111111111111" inside the question field when present. Do not keep working while waiting for a human decision.
-
 Neo routed this to you: do it here, not by handing it to another session or chat.
 When you produce a document or evidence file for the human, give its absolute path on the owning daemon with one sentence about it, instead of pasting the document. Current previews require the receiving Neo to own the file. Remote previews return owner_unavailable; report the owner without promising a preview or re-publishing a remote path as local. Removing its worktree makes the reference unavailable; keep files the human needs to retain in the requested persistent directory. Existing saved attachments and fixed-head Git previews keep their references.
 Done when:
 The requested result is verified
 If you stop before this is done, say what remains and why.
-If something blocks you, end with one line, `Blocked (environment): <what failed>` when your own machine or tools failed (network, DNS, credentials, a missing tool), or `Blocked (needs_human): <what>` when only the human can decide or act.
+Report milestones with hyperneo send <Neo> --kind <done|blocked|question|failed> "<text>". For a human decision use --kind question --question '{"todoId":"11111111-1111-4111-8111-111111111111","title":"…","options":["…","…"],"language":"en"}' "<text>" (2–6 options, ≤80 chars each, en | zh-Hans) and stop and wait; coordination questions omit --question. If the send fails or finds no assignment, send the same via message.send to the sending Neo with todoId: "11111111-1111-4111-8111-111111111111" inside question.
 
-If you can continue only after another pull request merges, end with `Blocked (waiting): <PR URL>`. Separate multiple prerequisite PR URLs with spaces. The daemon continues your todo after all of them merge.
+Never poll or sleep; end the turn while waiting. For recurring checks no event reports, call schedule.self.create (schedule_self_create on desktop), 60s+ cadence; delete when done.
 
-Use that exact form as the final line, without a quote, bullet or later commentary. The daemon records needs_human as a blocker and wakes Neo to answer you or ask the human with a linked confirm, choice or reply question. Your words never reach the human directly: only Neo opens a card. The daemon records environment as a blocker for Neo to resolve; other prose does not change the todo’s blocker kind.
-
-Message Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings.
-
-When Neo is coordinating and the work was assigned by Neo, do not poll, do not wait, do not sleep or loop to check on external progress, and start no background watch loops: finish the step, report once at a milestone (PR opened, merged, blocked, question, done) and end the turn — events (CI results, bot reviews, Neo messages) arrive on their own as new input.
-
-If the task itself needs a regular look at something no event reports, such as a queue, call `schedule.self.create` (the `schedule_self_create` tool on a desktop worker) with a cadence of at least 60 seconds and a note saying what to check. Each due time wakes you with that note while you are idle; do the check, act on what changed, and end the turn. Delete the schedule with `schedule.self.delete` (`schedule_self_delete`) when the task no longer needs it. Use this instead of sleep loops, background watchers or the SDK's cron tools, and never to wait for CI, reviews or Neo.
+When blocked, end with one final line (no quote, bullet or later text):
+Blocked (environment): <what failed>
+Blocked (needs_human): <what only the human can do>
+Blocked (waiting): <PR URL> [<PR URL> ...]
+Separate multiple PR URLs with spaces; the todo resumes after every listed PR merges.
 
 Most non-coding tasks write nothing. When something is worth keeping, such as an itinerary, a filled form or a table, save it in this session's current folder. Make a subfolder only when one matter has several files, for example `旅行/2026圣诞`. Never write directly in the user's home root or invent folders elsewhere. A different place requires a path named in the human's own message.

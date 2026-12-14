@@ -594,7 +594,7 @@ export function createCodingPack(deps: {
     workerStartBrief: withCodingWorkerStartBrief,
     workerBrief: (instruction, identity, todo) =>
       withCodingWorkerProvenance(workerContext(instruction, todo), identity),
-    workGoal: (instruction, goal, todo) =>
-      workerContext(withCodingWorkGoal(instruction, goal), todo),
+    workGoal: (instruction, goal, todo, reply) =>
+      workerContext(withCodingWorkGoal(instruction, goal, true, reply), todo),
   };
 }

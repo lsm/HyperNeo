@@ -14,7 +14,6 @@ import {
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
   NEO_PACK_DELEGATION_INSTRUCTIONS,
   NEO_PACK_DELEGATION_WORKER,
-  NEO_WORK_BLOCKER,
   NEO_WORK_GOAL,
   NEO_WORK_GOAL_MERGE,
   NEO_WORK_GOAL_PR_EVENTS,
@@ -703,10 +702,8 @@ export function measureWorkerMessage(
       }
     } else if (rest().startsWith(NEO_PACK_CODING_WORKER_RULES))
       take('Coding rules', pos + NEO_PACK_CODING_WORKER_RULES.length);
-    else if (rest().startsWith('When available on hyperneo-operations'))
-      take('Operations and human-question prose', paragraph());
-    else if (rest().startsWith('Even when told to stay quiet,'))
-      take('Operations and human-question prose', paragraph());
+    else if (rest().startsWith('Report milestones with '))
+      take('Reply and blocker rules', paragraphFrom(paragraphFrom(paragraphFrom(pos))));
     else if (rest().startsWith('Repository merge preferences (data):'))
       take('Repository merge policies', paragraph());
     else if (rest().startsWith(NEO_WORK_GOAL))
@@ -719,8 +716,6 @@ export function measureWorkerMessage(
       take('PR events', pos + NEO_WORK_GOAL_PR_EVENTS.length);
     else if (rest().startsWith(NEO_WORK_GOAL_REMAINING))
       take('Remaining-work rule', pos + NEO_WORK_GOAL_REMAINING.length);
-    else if (rest().startsWith(NEO_WORK_BLOCKER))
-      take('Blocker and no-polling rules', pos + NEO_WORK_BLOCKER.length);
     else if (rest().startsWith(NEO_NON_CODING_FILES))
       take('Folder and artifact rules', pos + NEO_NON_CODING_FILES.length);
     else if (rest().startsWith(CODEX_WORKER_INSTRUCTIONS))

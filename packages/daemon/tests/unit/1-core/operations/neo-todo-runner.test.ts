@@ -868,9 +868,9 @@ describe('neo todo runner', () => {
       const opening = h.calls.find((call) => call.name === 'work.start')!.input.message as string;
       expect(opening).not.toContain('<exact model id>');
       expect(h.calls.find((call) => call.name === 'work.start')!.input.provenance).toBe(true);
-      expect(opening).toContain('Even when told to stay quiet');
-      expect(opening).toContain(`todoId: "${todo.id}"`);
-      expect(opening).toContain('2–6 short options');
+      expect(opening).toContain('Report milestones with report {kind, text}');
+      expect(opening).toContain(`todoId: "${todo.id}" inside question`);
+      expect(opening).toContain('2–6 of ≤80 chars');
       h.sessions.recordRef(todo.id, ref, 1_000, undefined, {
         model: 'gpt-6.1-sol',
         effort: 'high',
