@@ -174,24 +174,29 @@ describe('worker message start pins', () => {
     expectMessageSnapshot('desktop-template', message);
   });
 
-  test('review and Verify assignments pin the delivered stage contracts and exact PR head', async () => {
+  test('review brief and Verify assignments pin the delivered stage prompts and exact PR head', async () => {
     const h = openHarness();
     const stages = await measureStageAssignments(h);
-    const review = measureWorkerMessage(stages[0]!.message, { contract: REVIEWER_SYSTEM_CONTRACT });
+    const review = measureWorkerMessage(stages[0]!.message);
     const verify = measureWorkerMessage(stages[1]!.message, { contract: QA_SYSTEM_CONTRACT });
     expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
     expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
-    expect(review.totalUtf8).toBe(61908);
+    expect(review.totalUtf8).toBe(5556);
+    expect(review.utf16).toBe(5554);
     expect(verify.totalUtf8).toBe(45895);
-    expect(sectionBytes(review, 'Stage contract')).toBe(58518);
+    expect(sectionBytes(review, 'Review brief')).toBe(3809);
+    expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
     expect(sectionBytes(verify, 'Stage contract')).toBe(41717);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
+    expect(stages[0]!.message).not.toContain(REVIEWER_SYSTEM_CONTRACT);
+    expect(stages[0]!.message).not.toContain('{{');
+    expect(stages[0]!.message).toContain('A new PR head needs a new assignment and verdict.');
     for (const stage of stages) {
       expect(stage.message).toContain(WORKER_FIXTURE_HEAD);
-      expect(stage.message).toContain('A new PR head requires a new assignment and verdict.');
     }
+    expect(stages[1]!.message).toContain('A new PR head requires a new assignment and verdict.');
     expectMessageSnapshot('review', stages[0]!.message);
     expectMessageSnapshot('verify', stages[1]!.message);
   });

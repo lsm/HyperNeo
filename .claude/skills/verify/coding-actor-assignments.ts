@@ -25,7 +25,7 @@ assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
 assert(!existsSync(join(run, 'data')));
 mkdirSync(join(run, 'bin'), { recursive: true }); mkdirSync(join(run, 'evidence'), { recursive: true });
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-const commands: unknown[] = [], evidence: unknown[] = [], starts: { role: string; ref: { adapter: string; id: string }; head: string; model: string; contractBytes: number; message: string; folder?: string }[] = [];
+const commands: unknown[] = [], evidence: unknown[] = [], starts: { role: string; ref: { adapter: string; id: string }; head: string; model: string; contractBytes: number; messageBytes: number; message: string; folder?: string }[] = [];
 function command(args: readonly string[], cwd: string) {
   const result = spawnSync(args[0], args.slice(1), { cwd, encoding: 'utf8', env });
   const observed = { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
@@ -51,10 +51,10 @@ const publish = () => writeFileSync(metadataFile, JSON.stringify(metadata));
 writeFileSync(join(run, 'bin/gh'), `#!${process.execPath}\nimport{readFileSync,appendFileSync}from'node:fs';appendFileSync(${JSON.stringify(join(run, 'evidence/gh.jsonl'))},JSON.stringify(process.argv.slice(2))+'\\n');if(process.argv[2]!=='pr'||process.argv[3]!=='view')process.exit(1);const row=JSON.parse(readFileSync(${JSON.stringify(metadataFile)},'utf8'))[process.argv[4]];if(!row)process.exit(1);console.log(JSON.stringify(row));`, { mode: 0o700 });
 assert.equal(Bun.which('gh'), join(run, 'bin/gh'));
 const place = { machine: 'fixture', name: 'Fixture', folder: source };
-const defaultTarget = { adapter: 'fixture-reviewer', place, model: 'claude-opus-5-5' };
+const defaultTarget = { adapter: 'fixture-reviewer', place, model: 'claude-opus-5-5', effort: 'high' };
 const preferredTarget = { adapter: 'fixture-preferred', place, model: 'claude-sonnet-5-5', effort: 'high' };
 const verifyTarget = { adapter: 'fixture-verifier', place, model: 'gpt-6', effort: 'medium' };
-const authorModel = { adapter: 'fixture-author', place, model: 'gpt-6' };
+const authorModel = { adapter: 'fixture-author', place, model: 'gpt-6', effort: 'high' };
 const releases: (() => Promise<void>)[] = [];
 let attempts = 0, rejectPreferred = false;
 const network = globalThis.fetch;
@@ -82,10 +82,11 @@ try {
           assert.equal(git(prepared.value.directory, 'status', '--porcelain'), '');
           const contract = readFileSync(join(prepared.value.directory, '.git/hyperneo-stage-contract.md'), 'utf8');
           assert(contract.startsWith(role === 'review' ? REVIEWER_SYSTEM_CONTRACT : QA_SYSTEM_CONTRACT));
-          if (role === 'verify') { assert(contract.includes('## Coding-pack Verify override')); assert(input.message.includes('verify/SKILL.md')); }
-          assert(input.message.includes(role === 'review' ? REVIEWER_SYSTEM_CONTRACT : QA_SYSTEM_CONTRACT)); assert(input.message.includes(expected)); assert(input.message.length < 100000);
+          if (role === 'verify') { assert(contract.includes('## Coding-pack Verify override')); assert(input.message.includes('verify/SKILL.md')); assert(input.message.includes(QA_SYSTEM_CONTRACT)); }
+          else { assert(input.message.includes('## Coding-pack Review brief')); assert(!input.message.includes(REVIEWER_SYSTEM_CONTRACT)); assert(Buffer.byteLength(input.message) <= 6000); }
+          assert(input.message.includes(expected)); assert(input.message.length < 100000);
           const ref = { adapter: input.adapter, id: `worker-${attempts}` };
-          starts.push({ role, ref, head: expected, model: input.model!, contractBytes: Buffer.byteLength(contract), message: input.message, folder: input.place?.folder });
+          starts.push({ role, ref, head: expected, model: input.model!, contractBytes: Buffer.byteLength(contract), messageBytes: Buffer.byteLength(input.message), message: input.message, folder: input.place?.folder });
           return { ok: true as const, value: { ref, title: input.title, place: input.place!, status: 'running' as const, lastActivityAt: Date.now(), model: input.model, effort: input.effort } };
         },
       });

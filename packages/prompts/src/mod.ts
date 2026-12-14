@@ -24,6 +24,7 @@ import mdagentsSystemContractsReviewerSystemContract from './agents/system-contr
   type: 'text',
 };
 import mdcommandsMergeSession from './commands/merge-session.md' with { type: 'text' };
+import mdcodingReview from './coding/review.md' with { type: 'text' };
 import mdcoordinatorCoder from './coordinator/coder.md' with { type: 'text' };
 import mdcoordinatorCoordinator from './coordinator/coordinator.md' with { type: 'text' };
 import mdcoordinatorDebugger from './coordinator/debugger.md' with { type: 'text' };
@@ -404,6 +405,7 @@ const registry: Record<string, string> = {
   'agents/system-contracts/reviewer-system-contract.md':
     mdagentsSystemContractsReviewerSystemContract,
   'commands/merge-session.md': mdcommandsMergeSession,
+  'coding/review.md': mdcodingReview,
   'coordinator/coder.md': mdcoordinatorCoder,
   'coordinator/coordinator.md': mdcoordinatorCoordinator,
   'coordinator/debugger.md': mdcoordinatorDebugger,
@@ -555,6 +557,7 @@ export const {
   PRESET_RESEARCH_PROMPT,
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
+  CODING_REVIEW_BRIEF,
   MERGE_SESSION_COMMAND_PROMPT,
   SUBAGENT_CODER_PROMPT,
   COORDINATOR_PROMPT,
