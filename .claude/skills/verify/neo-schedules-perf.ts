@@ -77,9 +77,13 @@ try {
     hostname: '127.0.0.1',
     port: 0,
     async fetch(request, server) {
+      const refusal = await app.guardRequest(request);
+      if (refusal) return refusal;
       const path = new URL(request.url).pathname;
       if (path === '/ws') {
-        if (server.upgrade(request, { data: { connectionSessionId: 'global', device: await app.authenticateUpgrade(request, '127.0.0.1') } })) return;
+        const device = await app.authenticateUpgrade(request, '127.0.0.1');
+        if (!device) return new Response('Unauthorized', { status: 401 });
+        if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
         return new Response('Upgrade failed', { status: 500 });
       }
       const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
@@ -122,6 +126,7 @@ try {
   }
   await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Scheduled$/ }).first().click();
   await cards.first().waitFor({ timeout: 30_000 });
+  await page.waitForFunction((n) => [...document.querySelectorAll('[data-schedule]')].filter((row) => row.checkVisibility()).length >= n, count, { timeout: 60_000 });
   await page.waitForTimeout(1500);
   const openEnd = await metrics();
   if (label.includes('-openprofile')) {
@@ -130,6 +135,7 @@ try {
   }
   evidence.openTaskMs = +(openEnd.task - openStart.task).toFixed(1);
   evidence.rowsAtOpen = await cards.count();
+  assert.equal(evidence.rowsAtOpen, count);
   const before = await metrics();
   for (let i = 0; i < refreshes; i++) {
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
