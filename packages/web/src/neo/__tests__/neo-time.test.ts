@@ -29,17 +29,16 @@ describe('neoRelativeTime', () => {
     );
   });
   it('follows a time zone change while the page stays open', () => {
-    const zone = process.env.TZ;
     const at = Date.UTC(2026, 10, 9, 12, 0);
     vi.useFakeTimers({ now: at });
     try {
-      process.env.TZ = 'UTC';
+      vi.stubEnv('TZ', 'UTC');
       expect(neoRelativeTime(at, at, 'en')?.full).toContain('12:00');
-      process.env.TZ = 'Asia/Tokyo';
+      vi.stubEnv('TZ', 'Asia/Tokyo');
       vi.advanceTimersByTime(1000);
       expect(neoRelativeTime(at, at, 'en')?.full).toContain('21:00');
     } finally {
-      process.env.TZ = zone;
+      vi.unstubAllEnvs();
       vi.useRealTimers();
     }
   });
