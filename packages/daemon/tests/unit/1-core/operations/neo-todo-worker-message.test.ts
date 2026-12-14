@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NEO_WORK_BLOCKER } from '@hyperneo/prompts';
+import { NEO_NON_CODING_FILES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
@@ -202,5 +202,7 @@ describe('neo.todo.worker-message', () => {
     );
     expect(built.message).toContain('Agent: claude-opus-5-5 (effort: high) via Claude');
     expect(built.message).toContain(NEO_WORK_BLOCKER);
+    expect(built.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
+    expect(built.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
   });
 });

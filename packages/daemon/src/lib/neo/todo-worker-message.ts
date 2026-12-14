@@ -1,3 +1,4 @@
+import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
@@ -193,16 +194,23 @@ async function readNeoWorkerMessage(
         : target.preparationParameters
     );
   }
+  const fileNote =
+    target.verb === 'send' && workerTemplate === undefined ? NEO_NON_CODING_FILES : '';
   return {
     marker: todoDispatchMarker(todo.id, todo.startedAt!),
     body:
       templateBrief === undefined
-        ? formatWorkerGoal(deps, instruction, {
-            workId: todo.id,
-            goal: null,
-            doneWhen: todo.doneWhen,
-            checkKind: todo.check?.kind ?? null,
-          })
+        ? [
+            formatWorkerGoal(deps, instruction, {
+              workId: todo.id,
+              goal: null,
+              doneWhen: todo.doneWhen,
+              checkKind: todo.check?.kind ?? null,
+            }),
+            fileNote,
+          ]
+            .filter(Boolean)
+            .join('\n\n')
         : instruction,
     workerTemplate,
     templateBrief,
