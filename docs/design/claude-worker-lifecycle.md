@@ -16,13 +16,14 @@ Use the existing worker binding to choose the driver for `work.send` and archive
 
 ### Move a running worker to Desktop
 
-One proposed pipeline, `work.move`, owns the handoff. Leave incoming messages and archive requests in the existing [mailbox](../../packages/daemon/src/lib/mailbox/enqueue.ts) during the move.
+One proposed pipeline, `work.move`, owns the handoff. Keep incoming messages in the existing [mailbox](../../packages/daemon/src/lib/mailbox/enqueue.ts) during the move. Defer archive until the handoff settles.
 
 1. Let the current turn finish. Close the SDK session without archiving it or releasing its folder. If the writer has not stopped, do not launch Desktop.
 2. In the same workspace, run `claude --desktop --resume` with the persisted Claude session ID. If Desktop refuses, reopen that session in the SDK and report the failed move.
 3. Once Desktop confirms ownership, `work.move` uses the same [`recordStarted` call as `work.start`](../../packages/daemon/src/lib/drivers/work-operations.ts) to register the Desktop reference as a worker in `work_started_sessions`. Preserve the original sender, todo, workspace, provider, model and effort. Only then does `work.move` update the binding once in `neo_todo_sessions`. If either write fails, retry from that write with the same Desktop reference without launching another session.
+4. After the rebind, `work.move` passes each pending message to `work.send` with the new Desktop reference and original sender. Retire each mailbox entry only after acceptance. Recheck archive eligibility against the new input.
 
-Keep [mailbox replay](../../packages/daemon/src/lib/mailbox/deferred-replay-scheduler.ts) paused whenever ownership is uncertain or disagrees with the stored binding. Once they match, deliver each request once through the bound driver and recheck archive eligibility against new input.
+[Mailbox replay](../../packages/daemon/src/lib/mailbox/deferred-replay-scheduler.ts) requires a cached SDK session. Use it only if the move fails and the SDK resumes ownership. Desktop delivery goes through `work.send`.
 
 ## Before rollout
 
