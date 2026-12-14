@@ -1139,6 +1139,38 @@ describe('neo todo runner refresh on Linux', () => {
 });
 
 describe('neo todo runner refresh reports a pending release', () => {
+  test('recovers old manual archive decisions once for current and superseded Desktop workers', async () => {
+    const h = setup();
+    try {
+      const ref = { adapter: 'claude-desktop', id: 'local_finished' };
+      const previous = { ...ref, id: 'local_previous' };
+      h.startNext(ref);
+      const todo = h.add({ ...started, adapter: ref.adapter });
+      await h.finishTodo(todo);
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'claude-desktop',
+      });
+      const manual = { kept: 'manual_archive' };
+      h.sessions.recordReleased(todo.id, manual);
+      h.sessions.recordReleased(
+        todo.id,
+        manual,
+        ':' + JSON.stringify([previous.adapter, previous.id])
+      );
+      const later = Date.now() + 8 * 24 * 60 * 60 * 1000;
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {}, later);
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {}, later + 1);
+      expect(h.archived).toHaveLength(2);
+      expect(h.archived).toContainEqual(ref);
+      expect(h.archived).toContainEqual(previous);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('retries a finished Desktop worker when app archive becomes available', async () => {
     const h = setup();
     try {
