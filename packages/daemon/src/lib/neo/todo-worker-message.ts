@@ -13,6 +13,7 @@ import { todoEvidenceFile } from '../work-locations.ts';
 import {
   driverWorkCaller,
   type NeoDriverTarget,
+  neoWorkerReply,
   readDriverFolder,
   withWorkGoal,
 } from './driver-work.ts';
@@ -72,7 +73,11 @@ function formatWorkerGoal(
   const pack = todo.check?.pack
     ? deps.packs().find((candidate) => candidate.id === todo.check?.pack && candidate.workGoal)
     : undefined;
-  return pack?.workGoal ? pack.workGoal(instruction, goal, todo) : withWorkGoal(instruction, goal);
+  const adapter = todo.target.verb === 'start' ? todo.target.adapter : todo.target.ref.adapter;
+  const reply = neoWorkerReply(todo.id, adapter);
+  return pack?.workGoal
+    ? pack.workGoal(instruction, goal, todo, reply)
+    : withWorkGoal(instruction, goal, [], reply);
 }
 
 function workerBrief(
@@ -92,7 +97,6 @@ function workerBrief(
   ) {
     instruction += `\n\nThis legacy check requires ${todoEvidenceFile(todo.id)}. Satisfy it privately; if it is outside your sandbox, report blocked until authorized access is available.`;
   }
-  instruction += `\n\nWhen available on hyperneo-operations, use report {kind, text} for milestones (done, blocked, question or failed). It uses your assigned todo and sending Neo automatically. Use operations_list to find operations, operations_describe {name} for their schemas, and invoke {name, input} to run them.\n\nEven when told to stay quiet, report questions or blockers requiring a human decision with kind question or blocked and question: {title: short question, options: 2–6 short options, language: en or zh-Hans} in the human's configured language. For coordination questions, omit the question field. If report is unavailable or cannot find your assignment, use message.send with to: the sending Neo and include todoId: "${todo.id}" inside the question field when present. Do not keep working while waiting for a human decision.`;
   instruction = [
     ...enabledPacks().map((pack) =>
       template && pack.workerTemplate?.(todo) === template ? null : pack.workerContext?.(todo)

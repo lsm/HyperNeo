@@ -3,11 +3,13 @@ import { parseThinking } from '@hyperneo/shared/thinking';
 import { planNeoWorkerName } from './worker-name.ts';
 import {
   fillPrompt,
-  NEO_WORK_BLOCKER,
   NEO_WORK_GOAL,
   NEO_WORK_GOAL_ASKED,
   NEO_WORK_GOAL_DONE_WHEN,
   NEO_WORK_GOAL_REMAINING,
+  NEO_WORK_REPLY,
+  NEO_WORK_REPLY_COMMAND,
+  NEO_WORK_REPLY_REPORT,
 } from '@hyperneo/prompts';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import { type NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
@@ -35,6 +37,7 @@ import {
   WorkTurnQuestionSchema,
 } from '../drivers/types.ts';
 import { isBusyWork } from '../drivers/work-operations.ts';
+import { repliesByCommand } from '../messaging/session-reply.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { NeoReadWorkTarget } from './read-work.ts';
@@ -160,12 +163,20 @@ const DriverReplySchema = z.discriminatedUnion('ok', [
   }),
 ]);
 
+export function neoWorkerReply(todoId = '', adapter = 'hyperneo'): string {
+  const route = repliesByCommand(adapter) ? NEO_WORK_REPLY_COMMAND : NEO_WORK_REPLY_REPORT;
+  return fillPrompt(NEO_WORK_REPLY, {
+    REPLY_ROUTE: fillPrompt(route, { TODO_ID: todoId }),
+  });
+}
+
 export function withWorkGoal(
   instruction: string,
   goal: NeoWorkGoal | null,
-  guidance: readonly string[] = []
+  guidance: readonly string[] = [],
+  reply = neoWorkerReply()
 ): string {
-  if (!goal?.goal && !goal?.doneWhen) return withTail(instruction, ['', NEO_WORK_BLOCKER]);
+  if (!goal?.goal && !goal?.doneWhen) return withTail(instruction, ['', reply]);
   return withTail(instruction, [
     '',
     NEO_WORK_GOAL,
@@ -173,7 +184,7 @@ export function withWorkGoal(
     ...(goal.doneWhen ? [fillPrompt(NEO_WORK_GOAL_DONE_WHEN, { done_when: goal.doneWhen })] : []),
     ...guidance,
     NEO_WORK_GOAL_REMAINING,
-    NEO_WORK_BLOCKER,
+    reply,
   ]);
 }
 

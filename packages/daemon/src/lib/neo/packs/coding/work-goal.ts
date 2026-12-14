@@ -9,7 +9,8 @@ import { withWorkGoal } from '../../driver-work.ts';
 export function withCodingWorkGoal(
   instruction: string,
   goal: NeoWorkGoal | null,
-  eventsDelivered = true
+  eventsDelivered = true,
+  reply?: string
 ): string {
   return withWorkGoal(
     instruction,
@@ -20,6 +21,7 @@ export function withCodingWorkGoal(
           NEO_WORK_GOAL_MERGE,
           eventsDelivered ? NEO_WORK_GOAL_PR_EVENTS : NEO_WORK_GOAL_PR_SUBSCRIBE,
         ]
-      : []
+      : [],
+    reply
   );
 }

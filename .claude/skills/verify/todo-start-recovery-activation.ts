@@ -13,7 +13,7 @@ import { withWorkerProvenance } from '../../../packages/daemon/src/lib/drivers/w
 import { createFindWorkOperation } from '../../../packages/daemon/src/lib/drivers/find-operation.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
-import { NEO_WORK_BLOCKER } from '../../../packages/prompts/src/mod.ts';
+import { neoWorkerReply } from '../../../packages/daemon/src/lib/neo/driver-work.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createNeoTodoRunner } from '../../../packages/daemon/src/lib/neo/todo-runner.ts';
@@ -216,7 +216,7 @@ try {
     return name==='work.start' && operation ? {...operation,execute:async(input)=>{
       const {message}=input as {message:string};
       assert.match(message,/^Todo dispatch:/); assert(message.length<=20_000);
-      assert(message.includes(NEO_WORK_BLOCKER));
+      assert(message.includes(neoWorkerReply()));
       result.cappedDispatchKeptFooter=true;
       starts++; entered.resolve(); await release.promise;
       return {ok:true,value:{...work,ref:{adapter:'hyperneo',id:'drained-worker'}}};

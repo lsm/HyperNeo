@@ -2,7 +2,7 @@ import { StartWorkInputSchema } from '../../../../src/lib/drivers/work-operation
 import { NeoTodoTargetSchema } from '../../../../src/lib/neo/driver-work';
 import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { hostname } from 'node:os';
-import { NEO_WORK_BLOCKER, NEO_WORK_GOAL, NEO_WORK_GOAL_REMAINING } from '@hyperneo/prompts';
+import { NEO_WORK_GOAL, NEO_WORK_GOAL_REMAINING } from '@hyperneo/prompts';
 import type { MessageHub } from '@hyperneo/shared';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import type { NeoAsk, NeoWorkPr } from '@hyperneo/shared/types/neo-snapshot';
@@ -23,6 +23,7 @@ import {
   type NeoDriverTarget,
   NeoDriverTargetSchema,
   neoCardSent,
+  neoWorkerReply,
   readDriverLanded,
   readDriverOutcome,
   readDriverSendBaseline,
@@ -63,9 +64,8 @@ test('work guidance tells Neo-assigned workers not to poll for external progress
     goal: 'Fix the bug',
     doneWhen: 'The fix is released',
   });
-  expect(message).toContain('do not poll');
-  expect(message).toContain('end the turn');
-  expect(message).toContain('arrive on their own as new input');
+  expect(message).toContain('Never poll or sleep; end the turn while waiting.');
+  expect(message).toContain('Blocked (waiting): <PR URL> [<PR URL> ...]');
 });
 const sendTarget: NeoDriverTarget = {
   verb: 'send',
@@ -164,7 +164,7 @@ describe('driverWorkCall', () => {
         adapter: 'codex-desktop',
         place,
         title: 'Codex dolmen 1',
-        message: `Raise the body font to 16px.\n\n${NEO_WORK_BLOCKER}`,
+        message: `Raise the body font to 16px.\n\n${neoWorkerReply()}`,
       },
     });
     expect(driverWorkCall({ ...startTarget, createFolder: true }, work)).toEqual({
@@ -173,7 +173,7 @@ describe('driverWorkCall', () => {
         adapter: 'codex-desktop',
         place,
         title: 'Codex dolmen 1',
-        message: `Raise the body font to 16px.\n\n${NEO_WORK_BLOCKER}`,
+        message: `Raise the body font to 16px.\n\n${neoWorkerReply()}`,
         createFolder: true,
       },
     });
@@ -181,7 +181,7 @@ describe('driverWorkCall', () => {
       name: 'work.send',
       input: {
         ref: { adapter: 'hyperneo', id: 's1' },
-        message: `Raise the body font to 16px.\n\n${NEO_WORK_BLOCKER}`,
+        message: `Raise the body font to 16px.\n\n${neoWorkerReply()}`,
       },
     });
     expect(
@@ -194,10 +194,10 @@ describe('withWorkGoal', () => {
   test('appends the goal and checklist, and gives every brief the blocker line', () => {
     const goal = { workId: 'w1', goal: 'A full iOS app', doneWhen: '- runs in the simulator' };
     expect(withWorkGoal('Build the chat screen.', goal)).toBe(
-      `Build the chat screen.\n\n${NEO_WORK_GOAL}\nWhat the human asked: A full iOS app\nDone when:\n- runs in the simulator\n${NEO_WORK_GOAL_REMAINING}\n${NEO_WORK_BLOCKER}`
+      `Build the chat screen.\n\n${NEO_WORK_GOAL}\nWhat the human asked: A full iOS app\nDone when:\n- runs in the simulator\n${NEO_WORK_GOAL_REMAINING}\n${neoWorkerReply()}`
     );
     expect(withWorkGoal('Build the chat screen.', null)).toBe(
-      `Build the chat screen.\n\n${NEO_WORK_BLOCKER}`
+      `Build the chat screen.\n\n${neoWorkerReply()}`
     );
     const longest = withWorkGoal('i'.repeat(16000), {
       workId: 'w1',
@@ -215,9 +215,9 @@ describe('withWorkGoal', () => {
     expect(merging).toContain('i'.repeat(16000));
     expect(merging.length).toBeGreaterThan(20000);
     expect(merging).toContain('mergeStateStatus,mergeable');
-    expect(merging.endsWith(`${NEO_WORK_GOAL_REMAINING}\n${NEO_WORK_BLOCKER}`)).toBe(true);
+    expect(merging.endsWith(`${NEO_WORK_GOAL_REMAINING}\n${neoWorkerReply()}`)).toBe(true);
     expect(withWorkGoal('Build it.', { workId: 'w1', goal: null, doneWhen: null })).toBe(
-      `Build it.\n\n${NEO_WORK_BLOCKER}`
+      `Build it.\n\n${neoWorkerReply()}`
     );
   });
 
