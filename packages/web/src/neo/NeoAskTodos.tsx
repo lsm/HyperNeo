@@ -242,6 +242,8 @@ function NeoDesktopIcon() {
   );
 }
 
+const TODO_ROW_PAGE = 50;
+
 const PRIORITY_LABELS: Record<NeoTodoPriority, MessageKey> = {
   urgent: 'todo.priority.urgent',
   high: 'todo.priority.high',
@@ -305,13 +307,15 @@ const TodoRow = memo(function TodoRow({
   const detailId = `${anchorPrefix}neo-todo-detail-${todo.id}`;
   const detail = neoTodoDetail(todo);
   const nextAction = neoTodoNextAction(todo);
-  const lifecycle = (
-    [
-      { at: todo.finishedAt, label: 'time.finished' },
-      { at: todo.startedAt, label: 'time.started' },
-      { at: todo.createdAt, label: 'time.created' },
-    ] satisfies { at: number | null; label: MessageKey }[]
-  ).find(({ at }) => neoRelativeTime(at, neoNow.peek(), locale.peek()));
+  const lifecycle =
+    expanded &&
+    (
+      [
+        { at: todo.finishedAt, label: 'time.finished' },
+        { at: todo.startedAt, label: 'time.started' },
+        { at: todo.createdAt, label: 'time.created' },
+      ] satisfies { at: number | null; label: MessageKey }[]
+    ).find(({ at }) => neoRelativeTime(at, neoNow.peek(), locale.peek()));
   const plainStatus =
     number === undefined &&
     todo.statusCodes?.length === 1 &&
@@ -1153,6 +1157,26 @@ export function NeoAskTodos({
     };
   }, [open, focusedItem, focusedQuestionState, focusedTodoState, knownDone.length]);
   const listed = live;
+  const [rowLimit, setRowLimit] = useState(TODO_ROW_PAGE);
+  const moreRows = useRef<HTMLButtonElement>(null);
+  const shownRows = listed.slice(
+    0,
+    Math.max(rowLimit, listed.findIndex((todo) => todo.id === focusedTodoId) + 1)
+  );
+  const hiddenRows = listed.length - shownRows.length;
+  useEffect(() => {
+    const element = moreRows.current;
+    if (!element || typeof IntersectionObserver !== 'function') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting))
+          setRowLimit((limit) => limit + TODO_ROW_PAGE);
+      },
+      { rootMargin: '800px' }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hiddenRows > 0, rowLimit]);
   const focused = ask.focusedSession;
   const focusedDesktop = focused?.adapter === 'claude-desktop';
   const isFocusedDesktopWorker = (worker: NeoTodoEntry['worker']) =>
@@ -1319,7 +1343,18 @@ export function NeoAskTodos({
       ))}
       {listed.length > 0 && (
         <div class="mt-3" aria-label={t('ask.todos')}>
-          {listed.map((todo) => renderTodo(todo))}
+          {shownRows.map((todo) => renderTodo(todo))}
+          {hiddenRows > 0 && (
+            <button
+              ref={moreRows}
+              type="button"
+              data-ask-more-todos
+              class="mt-2 text-xs font-medium text-fg-muted hover:text-fg-soft"
+              onClick={() => setRowLimit((limit) => limit + TODO_ROW_PAGE)}
+            >
+              {t('ask.moreTodos', { count: hiddenRows })}
+            </button>
+          )}
         </div>
       )}
       {focusedFallback && onOpen && (

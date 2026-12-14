@@ -123,6 +123,7 @@ export function previewReferenceCandidates(text: string): PreviewReferenceCandid
 }
 
 export function previewLinkedReferenceCandidates(text: string): PreviewReferenceCandidate[] {
+  if (!text.includes('/')) return [];
   return previewReferenceCandidates(text).filter(
     (item) =>
       item.kind !== 'local' ||
