@@ -185,7 +185,7 @@ async function readNeoWorkerMessage(
           .filter(Boolean)
           .join('\n\n');
   const prepare = deps.packs().find((pack) => pack.id === todo.check?.pack);
-  if (target.verb === 'start' && templateBrief === undefined && prepare?.workerStartBrief) {
+  if (templateBrief === undefined && prepare?.workerStartBrief) {
     const oldStatus =
       replaced && !replaced.daemon
         ? await deps

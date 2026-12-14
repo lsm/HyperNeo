@@ -252,8 +252,13 @@ describe('withWorkGoal', () => {
         'Without required checks or a review-bot gate, hand the merge to the human unless `allowNoChecksMerge: true`'
       );
       expect(brief).toContain('Never enable GitHub auto-merge');
-      expect(brief).toContain('latest-head approval and required checks');
+      expect(brief).toContain(
+        'configured approval (if any) and required checks on the latest head'
+      );
       expect(brief).toContain('leave `merge by: daemon` PRs to the daemon');
+      expect(brief).toContain(
+        'complete all required merge gates first, including any recorded Verify and repository sign-off'
+      );
       expect(
         withWorkGoal(
           'Fix it.',

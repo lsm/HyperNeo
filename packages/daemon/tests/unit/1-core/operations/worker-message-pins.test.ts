@@ -104,9 +104,9 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 8069,
-      'codex-desktop': 8709,
-      hyperneo: 7553,
+      'claude-code': 8240,
+      'codex-desktop': 8880,
+      hyperneo: 7724,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
       const message = await h.start(
@@ -141,14 +141,14 @@ describe('worker message start pins', () => {
     const message = await h.start(todo);
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(9655);
-    expect(measured.utf16).toBe(9633);
+    expect(measured.totalUtf8).toBe(9826);
+    expect(measured.utf16).toBe(9804);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
     expect(sectionBytes(measured, 'Checkout and worktree brief')).toBe(541);
     expect(sectionBytes(measured, 'Coding rules')).toBe(889);
-    expect(sectionBytes(measured, 'Merge guidance')).toBe(869);
+    expect(sectionBytes(measured, 'Merge guidance')).toBe(1040);
     expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
     expect(message).toContain(codingTask);
     expect(message).toContain(NEO_WORK_GOAL_MERGE);
