@@ -300,7 +300,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     openTodoIds: readonly string[]
   ): NeoPackRow[] | Promise<NeoPackRow[]>;
   workerRules?: string;
-  workerContext?(): string | null;
+  workerContext?(todo: NeoTodo): string | null;
   workerTemplate?(todo: NeoTodo): string | undefined;
   workerTemplateBrief?(todo: NeoTodo): string;
   workerTemplateContext?(template: string): string | null;

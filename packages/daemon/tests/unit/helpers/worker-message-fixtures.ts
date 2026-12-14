@@ -12,6 +12,7 @@ import {
   NEO_PACK_CODING_WORKTREE_BRIEF,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
   NEO_PACK_DELEGATION_INSTRUCTIONS,
+  NEO_PACK_DELEGATION_WORKER,
   NEO_WORK_BLOCKER,
   NEO_WORK_GOAL,
   NEO_WORK_GOAL_MERGE,
@@ -657,6 +658,11 @@ export function measureWorkerMessage(
     else if (rest().startsWith(NEO_PACK_DELEGATION_INSTRUCTIONS))
       take(
         'Delegation manual and preferences',
+        paragraphFrom(after('Delegation preferences (data):\n', pos))
+      );
+    else if (rest().startsWith(NEO_PACK_DELEGATION_WORKER))
+      take(
+        'Delegation worker preferences',
         paragraphFrom(after('Delegation preferences (data):\n', pos))
       );
     else if (rest().startsWith('These preferences belong to the human.'))
