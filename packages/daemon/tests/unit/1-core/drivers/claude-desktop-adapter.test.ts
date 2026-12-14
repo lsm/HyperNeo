@@ -666,6 +666,23 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(!!JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(!given.reason);
   });
 
+  test('restores a worker resumed while Desktop was processing automatic archive', async () => {
+    const driver = adapter([]);
+    const ref = { adapter: driver.id, id: 'local_a1' };
+    const path = join(dir, 'acct-a/scope-1/local_a1.json');
+    const refusal = { ok: false as const, reason: 'human_input' as const, detail: 'New message' };
+    const result = await driver.archive!(
+      ref,
+      () => null,
+      undefined,
+      undefined,
+      async () => (JSON.parse(readFileSync(path, 'utf8')).isArchived ? refusal : null)
+    );
+    expect(result).toEqual(refusal);
+    expect(appUnarchives).toEqual([ref.id]);
+    expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(false);
+  });
+
   test('unarchives through the app and leaves an open session alone', async () => {
     const driver = adapter([]);
     const ref = { adapter: driver.id, id: 'local_a1' };

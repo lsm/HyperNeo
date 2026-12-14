@@ -372,6 +372,27 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(relayed()).toContain('Please archive the Claude Code session local_t1 (Fix the parser)');
   });
 
+  test.each(['ask', 'deny'])(
+    'does not queue an automatic archive behind an %s rule',
+    async (kind) => {
+      helperTranscript();
+      write(record('t1'));
+      const shared = deps();
+      const folder = join(shared.helperDir, '.claude');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(
+        join(folder, 'settings.local.json'),
+        JSON.stringify({ permissions: { [kind]: ['mcp__ccd_session_mgmt__archive_session'] } })
+      );
+      expect(await runClaudeHelperArchive(target, shared, async () => null)).toMatchObject({
+        ok: false,
+        reason: 'not_delivered',
+        detail: expect.stringContaining('archive_session'),
+      });
+      expect(spawned).toEqual([]);
+    }
+  );
+
   test('the helper cannot archive itself', async () => {
     helperTranscript();
     const self = { sessionId: 'local_cli-rc', title: desktopHelperTitle('cli-rc') };
