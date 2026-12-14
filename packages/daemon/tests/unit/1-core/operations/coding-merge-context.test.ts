@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createCodingPack } from '../../../../src/lib/neo/packs/coding/pack.ts';
@@ -7,12 +8,27 @@ import { CodingPrEventRepository } from '../../../../src/lib/neo/packs/coding/pr
 import { CodingPrSweepRepository } from '../../../../src/lib/neo/packs/coding/pr-sweep.ts';
 import { CodingTodoPrRepository } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoTodoRepositoryDraft } from '../../../../src/lib/neo/pack-contract.ts';
 
 const repo = 'synthetic/reviewed';
 const url = `https://github.com/${repo}/pull/78`;
 const identity = { model: 'gpt-6.1-sol', effort: 'high', harness: 'codex-desktop' };
 const facts = `${repo} merge policy: review_bot; review bot: hyperneo-ai-test; human sign-off: docs/design/**; merge by: owner`;
 const owner = { adapter: 'hyperneo', id: 'worker' };
+const todo = (
+  overrides: Partial<NeoTodo> & Pick<NeoTodoRepositoryDraft, 'target'> = {}
+): NeoTodo & Pick<NeoTodoRepositoryDraft, 'target'> =>
+  ({
+    id: 'todo-1',
+    askId: 'ask-1',
+    title: 'Review and merge',
+    doneWhen: `${url} merged`,
+    instruction: 'Continue.',
+    check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+    named: null,
+    ...overrides,
+  }) as NeoTodo & Pick<NeoTodoRepositoryDraft, 'target'>;
 
 function fixture(saved = true) {
   const db = new Database(':memory:');
@@ -102,13 +118,42 @@ function fixture(saved = true) {
     db.prepare('UPDATE pack_coding_pr_ledger SET owner = ?').run(JSON.stringify(owner));
     told.length = woken.length = 0;
   };
-  return { db, pack, preference, state, told, woken, own };
+  const record = (check: NeoTodo['check'], recordedRepo: string | null = `github.com/${repo}`) => {
+    const store = new NeoAskTodoRepository(db);
+    if (!store.getMatter('ask-1'))
+      store.openMatter({
+        id: 'ask-1',
+        projectId: null,
+        sessionId: 'neo',
+        originMessageId: null,
+        title: 'Synthetic ask',
+        sourcePlan: null,
+        request: 'Synthetic ask',
+        createdAt: 1,
+      });
+    return store.addTodo(
+      'todo-1',
+      'ask-1',
+      {
+        approvedAt: 1,
+        dependsOn: [],
+        title: 'Rows',
+        doneWhen: 'PR merged',
+        check,
+        instruction: 'Continue.',
+        named: null,
+      },
+      1,
+      recordedRepo
+    );
+  };
+  return { db, pack, preference, state, told, woken, own, record };
 }
 
 test('worker PR context includes saved reviewed merge facts and keeps observed provenance', () => {
   const f = fixture();
   try {
-    const brief = f.pack.workerBrief!(`Continue ${url}.`, identity);
+    const brief = f.pack.workerBrief!(`Continue ${url}.`, identity, todo());
     expect(brief).toContain(facts);
     expect(brief).toMatch(/^Worker delivery: /);
     expect(brief).toContain('Agent: gpt-6.1-sol (effort: high) via Codex');
@@ -118,19 +163,56 @@ test('worker PR context includes saved reviewed merge facts and keeps observed p
   }
 });
 
-test('briefs identify named repositories and deduplicate case, URL and shorthand references', () => {
+test('empty pr_merged params use the recorded todo repo and never scan task prose', () => {
   const f = fixture();
   try {
     f.preference('mergePolicy', 'human', 'other/project');
+    const recorded = f.record({ pack: 'coding', kind: 'pr_merged', params: {} });
     const brief = f.pack.workerBrief!(
-      `Work in SYNTHETIC/REVIEWED; ${url}, synthetic/reviewed#79 and other/project#1.`,
-      identity
+      `Continue ${url}; also see other/project#1 and synthetic/reviewed-extra.`,
+      identity,
+      recorded
     );
     expect(brief.split(facts)).toHaveLength(2);
-    expect(brief).toContain('other/project merge policy: human');
-    expect(f.pack.workerBrief!('Work in SYNTHETIC/REVIEWED.', identity)).toContain(facts);
-    expect(f.pack.workerBrief!('Work in synthetic/reviewed-extra.', identity)).not.toContain(facts);
-    expect(f.pack.workerBrief!('Work in synthetic/reviewed.md.', identity)).not.toContain(facts);
+    expect(brief).not.toContain('other/project merge policy');
+    const goal = f.pack.workGoal!(
+      brief,
+      { workId: recorded.id, goal: null, doneWhen: 'PR merged', checkKind: 'pr_merged' },
+      recorded
+    );
+    expect(goal.split(facts)).toHaveLength(2);
+    expect(goal).not.toContain('other/project merge policy');
+  } finally {
+    f.db.close();
+  }
+});
+
+test('empty pr_merged params resolve start-place remotes or ask Neo before merging', () => {
+  const f = fixture();
+  try {
+    const started = todo({
+      check: { pack: 'coding', kind: 'pr_merged', params: {} },
+      target: {
+        verb: 'start',
+        adapter: 'hyperneo',
+        place: {
+          machine: 'laptop',
+          name: 'repo',
+          folder: '/repo',
+          remotes: ['git@github.com:synthetic/reviewed.git'],
+        },
+      },
+    });
+    expect(f.pack.workerBrief!('Continue.', identity, started)).toContain(facts);
+    const unresolved = f.pack.workerBrief!(
+      `Continue ${url}.`,
+      identity,
+      todo({ check: { pack: 'coding', kind: 'pr_merged', params: {} } })
+    );
+    expect(unresolved).not.toContain('merge policy:');
+    expect(unresolved).toContain(
+      'No repository resolved for this task; ask Neo for the merge gate before merging.'
+    );
   } finally {
     f.db.close();
   }
@@ -139,20 +221,21 @@ test('briefs identify named repositories and deduplicate case, URL and shorthand
 test('PR goals carry facts when a short follow-up does not name the repository', () => {
   const f = fixture();
   try {
-    const brief = f.pack.workerBrief!('Continue.', identity);
-    const goal = f.pack.workGoal!(brief, {
-      workId: 'todo',
-      goal: null,
-      doneWhen: `${url} approved`,
-      checkKind: 'pr_approved',
+    const approved = todo({
+      check: { pack: 'coding', kind: 'pr_approved', params: { url } },
     });
+    const brief = f.pack.workerBrief!('Continue.', identity, approved);
+    const goal = f.pack.workGoal!(
+      brief,
+      { workId: 'todo-1', goal: null, doneWhen: `${url} approved`, checkKind: 'pr_approved' },
+      approved
+    );
     expect(goal).toContain(facts);
-    const named = f.pack.workGoal!(f.pack.workerBrief!(`Continue ${url}.`, identity), {
-      workId: 'todo',
-      goal: null,
-      doneWhen: `${url} approved`,
-      checkKind: 'pr_approved',
-    });
+    const named = f.pack.workGoal!(
+      f.pack.workerBrief!(`Continue ${url}.`, identity, approved),
+      { workId: 'todo-1', goal: null, doneWhen: `${url} approved`, checkKind: 'pr_approved' },
+      approved
+    );
     expect(named.split(facts)).toHaveLength(2);
   } finally {
     f.db.close();
@@ -163,7 +246,7 @@ test('missing settings are explicit and reading context never saves defaults', (
   const f = fixture(false);
   try {
     const before = f.db.prepare('SELECT * FROM neo_pack_preferences').all();
-    const brief = f.pack.workerBrief!(`Continue ${url}.`, identity);
+    const brief = f.pack.workerBrief!(`Continue ${url}.`, identity, todo());
     expect(brief).toContain('merge policy: not configured; review bot: not configured');
     expect(brief).toContain('human sign-off: none; merge by: owner');
     expect(f.db.prepare('SELECT * FROM neo_pack_preferences').all()).toEqual(before);
@@ -186,7 +269,7 @@ test('owned PR events and retried deliveries include the current saved facts', a
     await f.pack.sweep!(300);
     expect(f.told[1].key).toBe(f.told[0].key);
     expect(f.told[1].text).toContain('merge by: daemon');
-    const brief = f.pack.workerBrief!(`Continue ${url}.`, identity);
+    const brief = f.pack.workerBrief!(`Continue ${url}.`, identity, todo());
     expect(brief).toContain('merge by: daemon');
   } finally {
     f.db.close();

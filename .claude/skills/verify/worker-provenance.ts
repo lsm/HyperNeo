@@ -10,7 +10,7 @@ import { readWorkspaceIdentity } from '../../../packages/daemon/src/lib/drivers/
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { strict as assert } from 'node:assert';
 import { createServer } from 'node:net';
-import { EventEmitter, once } from 'node:events';
+import { EventEmitter } from 'node:events';
 import { chmodSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -201,6 +201,19 @@ proof: try {
   const transcript = join(run, 'home/.claude/projects', record.cwd.replace(/[/.]/g, '-'), `${target.id}.jsonl`);
   let changeMode: string | undefined;
   const nativeDelivery = new EventEmitter();
+  const waitForInput = (expected: string) => new Promise<string>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      nativeDelivery.off('input', onInput);
+      reject(new Error(`Timed out waiting for native input: ${expected}`));
+    }, 15_000);
+    const onInput = (text: string) => {
+      if (!text.includes(expected)) return;
+      clearTimeout(timer);
+      nativeDelivery.off('input', onInput);
+      resolve(text);
+    };
+    nativeDelivery.on('input', onInput);
+  });
   const peer = createServer(socket => {
     let buffer = '';
     socket.setEncoding('utf8');
@@ -267,10 +280,11 @@ proof: try {
     const openings = new Set<string>();
     for (const [model, effort] of [['claude-opus-5-5', 'medium'], ['claude-sonnet-5', 'high'], ['claude-sonnet-5', undefined]]) {
       snapshot(model!, effort);
-      const result = await runner.proceed(todo.id, 'Continue the programming task.');
+      const [task, result] = await Promise.all([
+        waitForInput('Continue the programming task.'),
+        runner.proceed(todo.id, 'Continue the programming task.'),
+      ]);
       assert(result.ok, JSON.stringify(result));
-      const lines = readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-      const task = lines.findLast(entry => entry.type === 'user').message.content;
       assert.match(task, /^<cross-session-message [^\n]*>\nWorker delivery: [\da-f-]{36}\nContinue the programming task\.\n<\/cross-session-message>$/);
       const opening = sessions.readSent(todo.id)?.opening;
       assert(opening && task.includes(opening), 'stored opening must occur in the native task input');
@@ -292,18 +306,19 @@ proof: try {
       for (const id of [boundId, added.todo.id, todo.id]) finishFixtureTodo(id);
       for (const [key, value] of Object.entries({ mergePolicy: 'review_bot', reviewBot: 'hyperneo-ai-test', humanSignoff: ['docs/design/**'] }))
         assert.deepEqual(await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/reviewed' }, key, value }), { ok: true });
-      const startCodingTodo = (instruction: string) => Promise.all([
-        once(nativeDelivery, 'input', { signal: AbortSignal.timeout(15_000) }),
-        invokeTodo('neo.todo.add', withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Coding merge facts', instruction, check: { pack: 'coding', kind: 'pr_approved', params: { url: 'https://github.com/synthetic/reviewed/pull/78' } }, target: { verb: 'send', ref } })),
+      const startCodingTodo = (instruction: string, emptyMerge = false) => Promise.all([
+        waitForInput(instruction),
+        invokeTodo('neo.todo.add', withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Coding merge facts', instruction, ...(emptyMerge ? { named: { repository: 'synthetic/reviewed' } } : {}), check: emptyMerge ? { pack: 'coding', kind: 'pr_merged', params: {} } : { pack: 'coding', kind: 'pr_approved', params: { url: 'https://github.com/synthetic/reviewed/pull/78' } }, target: { verb: 'send', ref } })),
       ]);
-      const [[deliveredMergeFacts], firstCodingTodo] = await startCodingTodo('Review https://github.com/synthetic/reviewed/pull/78.');
+      const [deliveredMergeFacts, firstCodingTodo] = await startCodingTodo('Review https://github.com/synthetic/reviewed/pull/78.');
       evidence.push({ deliveredMergeFacts });
       assert(deliveredMergeFacts.includes('synthetic/reviewed merge policy: review_bot; review bot: hyperneo-ai-test; human sign-off: docs/design/**; merge by: owner'), deliveredMergeFacts);
       finishFixtureTodo(firstCodingTodo.todo.id);
       assert.deepEqual(await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/reviewed' }, key: 'mergeBy', value: 'daemon' }), { ok: true });
-      const [[goalOnlyMergeFacts]] = await startCodingTodo('Review the PR.');
+      const [goalOnlyMergeFacts] = await startCodingTodo('Review https://github.com/other/unrelated/pull/1.', true);
       evidence.push({ goalOnlyMergeFacts });
       assert(goalOnlyMergeFacts.includes('synthetic/reviewed merge policy: review_bot; review bot: hyperneo-ai-test; human sign-off: docs/design/**; merge by: daemon'), goalOnlyMergeFacts);
+      assert(!goalOnlyMergeFacts.includes('other/unrelated merge policy:'), goalOnlyMergeFacts);
 
     }
     const codexStatus = await rpc<Result<WorkDetail>>('work.status', { ref: codexRef });

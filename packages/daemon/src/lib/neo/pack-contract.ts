@@ -321,9 +321,14 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
       model: string | null;
       effort: string | null;
       harness: string;
-    }
+    },
+    todo?: NeoTodoRepositoryDraft & { askId: string }
   ): string;
-  workGoal?(instruction: string, goal: NeoWorkGoal | null): string;
+  workGoal?(
+    instruction: string,
+    goal: NeoWorkGoal | null,
+    todo?: NeoTodoRepositoryDraft & { askId: string }
+  ): string;
   preparationPerRoundFields?: readonly string[];
   roles?: Record<string, { shareWith?: readonly string[] }>;
   prepareExecution?: NeoExecutionPreparation;
