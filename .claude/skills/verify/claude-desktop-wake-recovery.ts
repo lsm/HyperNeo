@@ -251,8 +251,8 @@ try {
   const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
   console.log(JSON.stringify({ keptOn, archivedReleased }));
   assert(!keptOn.ok && keptOn.reason === 'remote_control_on');
-  assert(!archivedReleased.ok && archivedReleased.reason === 'unsupported');
-  assert(!record(released).isArchived);
+  assert(archivedReleased.ok, JSON.stringify(archivedReleased));
+  assert(record(released).isArchived);
 
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
