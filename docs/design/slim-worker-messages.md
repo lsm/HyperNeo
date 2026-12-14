@@ -180,7 +180,7 @@ pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
 totals: website 13,597 − 5,998 − 432 − 1,801 − 864 − 477 = 4,025; coding
-21,156 + A − 5,998 − 1,200 − 862 − (A − 200) − 7,201 − 339 = 6,006. Markdown
+21,156 + A − 5,998 − 950 − 862 − (A − 200) − 7,201 − 339 = 6,006. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
