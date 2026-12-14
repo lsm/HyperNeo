@@ -5,6 +5,7 @@ import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts'
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
+import { replyMessageBodyLength } from '../../../../src/lib/messaging/session-reply.ts';
 import {
   addWorkerTodo,
   createWorkerDispatchHarness,
@@ -194,6 +195,82 @@ describe('worker message start pins', () => {
     }
     expectMessageSnapshot('review', stages[0]!.message);
     expectMessageSnapshot('verify', stages[1]!.message);
+  });
+});
+
+describe('worker message size limit', () => {
+  test('a CJK task making the joined reply body exactly 20,000 units arrives whole', async () => {
+    const h = openHarness();
+    const probe = await h.start(
+      addWorkerTodo(h, {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'CJK boundary',
+        instruction: '界',
+      })
+    );
+    const task = '界'.repeat(WORK_MESSAGE_MAX - replyMessageBodyLength(probe) + 1);
+    const message = await h.start(
+      addWorkerTodo(h, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'CJK boundary',
+        instruction: task,
+      })
+    );
+    expect(replyMessageBodyLength(message)).toBe(WORK_MESSAGE_MAX);
+    expect(message).toContain(task);
+  });
+
+  test('one more CJK unit refuses the start before any send with message_too_large and both counts', async () => {
+    const h = openHarness();
+    const probe = await h.start(
+      addWorkerTodo(h, {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'CJK boundary',
+        instruction: '界',
+      })
+    );
+    const exactTask = '界'.repeat(WORK_MESSAGE_MAX - replyMessageBodyLength(probe) + 1);
+    const exactMessage = await h.start(
+      addWorkerTodo(h, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'CJK boundary',
+        instruction: exactTask,
+      })
+    );
+    const before = h.calls.length;
+    const todo = addWorkerTodo(h, {
+      id: '33333333-3333-4333-8333-333333333333',
+      title: 'CJK boundary',
+      instruction: `${exactTask}界`,
+    });
+    const outcome = await h.runner.start(todo.id);
+    const expectedUtf8 =
+      Buffer.byteLength(exactMessage.slice(0, replyMessageBodyLength(exactMessage))) + 3;
+    expect(outcome).toMatchObject({
+      ok: true,
+      todo: { state: 'blocked', blockedBy: 'failure' },
+    });
+    if (!('todo' in outcome)) throw new Error('Expected a todo outcome');
+    expect(outcome.todo.blockedReason).toContain('message_too_large');
+    expect(outcome.todo.blockedReason).toContain('20001');
+    expect(outcome.todo.blockedReason).toContain(`${expectedUtf8}`);
+    expect(h.calls.slice(before).filter((call) => call.name === 'work.start')).toEqual([]);
+  });
+
+  test('an oversized proceed refuses before queueing or sending', async () => {
+    const h = openHarness();
+    const todo = addWorkerTodo(h, {
+      id: '11111111-1111-4111-8111-111111111111',
+      title: 'Continue boundary',
+      instruction: 'Sort the release notes.',
+    });
+    await h.start(todo);
+    const before = h.calls.length;
+    const outcome = await h.runner.proceed(todo.id, '界'.repeat(WORK_MESSAGE_MAX));
+    expect(outcome).toMatchObject({ ok: false });
+    if (outcome.ok) throw new Error('Expected a rejection');
+    expect(outcome.reason).toContain('message_too_large');
+    expect(h.calls.slice(before).filter((call) => call.name === 'work.send')).toEqual([]);
   });
 });
 
