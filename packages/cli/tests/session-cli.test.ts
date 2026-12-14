@@ -98,6 +98,56 @@ describe('hyperneo send, question and build', () => {
     ])
       expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
   });
+  test('send --question stages a human question with kind question or blocked', () => {
+    const question = {
+      todoId: 'todo',
+      title: 'Pick a region',
+      options: ['US', 'EU'],
+      language: 'en',
+    };
+    const json = JSON.stringify(question);
+    expect(
+      planSessionCommand(['send', 'neo:root', '--question', json, 'Which region?'], 'worker')
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'Which region?', kind: 'question', question },
+      },
+    });
+    expect(
+      planSessionCommand(
+        ['send', 'neo:root', '--kind', 'blocked', '--question', json, 'Blocked on region'],
+        'worker'
+      )
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'Blocked on region', kind: 'blocked', question },
+      },
+    });
+    for (const bad of [
+      'invalid JSON',
+      '[]',
+      'null',
+      JSON.stringify({ ...question, todoId: '' }),
+      JSON.stringify({ ...question, title: 'x'.repeat(81) }),
+      JSON.stringify({ ...question, title: 'Pick\none' }),
+      JSON.stringify({ ...question, options: ['US'] }),
+      JSON.stringify({ ...question, options: ['1', '2', '3', '4', '5', '6', '7'] }),
+      JSON.stringify({ ...question, options: ['US', 'x'.repeat(81)] }),
+      JSON.stringify({ ...question, language: 'fr' }),
+    ])
+      expect(planSessionCommand(['send', 'neo:root', '--question', bad, 'Ask.'], 'worker')).toEqual(
+        { reason: expect.stringContaining('--question requires JSON') }
+      );
+    for (const args of [
+      ['--question', json],
+      ['--kind', 'done', '--question', json, 'Ask.'],
+      ['--question', json, '--kind', 'question', 'Ask.'],
+      ['Ask.', '--question', json],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
   test('a misplaced --from flag fails instead of silently becoming report text', () => {
     for (const args of [
       ['send', 'neo:root', '--kind', 'done', '--from', 'copilot-cli:w1', 'shipped'],

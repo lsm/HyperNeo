@@ -46,6 +46,35 @@ export function takeSendFrom(args: string[]): { args: string[]; from: string | n
     : { args, from: null };
 }
 
+function isQuestionLine(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.trim().length > 0 &&
+    value.trim().length <= 80 &&
+    !/[\r\n]/.test(value)
+  );
+}
+
+function parseQuestion(json: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(json);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const question = value as Record<string, unknown>;
+    return typeof question.todoId === 'string' &&
+      question.todoId.trim().length > 0 &&
+      isQuestionLine(question.title) &&
+      Array.isArray(question.options) &&
+      question.options.length >= 2 &&
+      question.options.length <= 6 &&
+      question.options.every(isQuestionLine) &&
+      (question.language === 'en' || question.language === 'zh-Hans')
+      ? question
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function planSessionCommand(
   args: string[],
   sender: string,
@@ -58,6 +87,7 @@ export function planSessionCommand(
     (target === '--from' ||
       target === '--breakdown' ||
       target === '--remaining' ||
+      target === '--question' ||
       rest.includes('--from'))
   )
     return { reason: SESSION_CLI_USAGE };
@@ -79,6 +109,27 @@ export function planSessionCommand(
     };
   }
   if (command === 'send' && rest.includes('--remaining')) return { reason: SESSION_CLI_USAGE };
+  const questionIndex = rest[0] === '--kind' ? 2 : 0;
+  if (command === 'send' && target && rest[questionIndex] === '--question') {
+    const kind = questionIndex ? rest[1] : 'question';
+    const [, json, ...message] = rest.slice(questionIndex);
+    const text = message.join(' ');
+    if (
+      (kind !== 'question' && kind !== 'blocked') ||
+      !json ||
+      !text.trim() ||
+      message.some((arg) => arg.startsWith('--'))
+    )
+      return { reason: SESSION_CLI_USAGE };
+    const question = parseQuestion(json);
+    return question
+      ? { value: { name: 'message.send', input: { to: target, text, kind, question } } }
+      : {
+          reason:
+            '--question requires JSON like {"todoId":"<id>","title":"Pick one","options":["A","B"],"language":"en"}; title and 2-6 options are one line of at most 80 characters, language en or zh-Hans.',
+        };
+  }
+  if (command === 'send' && rest.includes('--question')) return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--breakdown') {
     const [, json, ...message] = rest;
     const text = message.join(' ');
