@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { vi } from 'vitest';
+import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
 import { selectLocalStartFolder } from '../../../../src/lib/drivers/start-folder.ts';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations.ts';
 import { createCodingStartPlacePolicy } from '../../../../src/lib/neo/packs/coding/start-place.ts';
@@ -172,6 +173,30 @@ describe('shared non-coding work.start home', () => {
     expect(await start()).toMatchObject({ ok: true, value: { place: { folder } } });
     expect(projects.getProject('project:life')?.homePath).toBeNull();
     expect(projects.getProject('project:another')?.homePath).toBeNull();
+  });
+  test('appends folder guidance only for direct starts that bypass the todo worker message', async () => {
+    const placeGate = neoStartPlace({
+      db,
+      machine: 'local',
+      workspaceRoot: join(root, 'workspace'),
+      policy: () => 'shared-home',
+    });
+    const input = {
+      adapter: 'synthetic',
+      title: 'Task',
+      message: 'Work',
+      place: { machine: 'local', folder: join(root, 'workspace'), name: 'Workspace' },
+      createFolder: true,
+    };
+    const direct = await placeGate(input, caller);
+    const check = await placeGate(
+      { ...input, todoId: 'todo', role: 'check' },
+      { ...caller, planCheckAttempt: 'attempt-1' }
+    );
+    const todoStart = await placeGate({ ...input, todoId: 'todo', role: 'do' }, caller);
+    expect(direct).toMatchObject({ value: { message: `Work\n\n${NEO_NON_CODING_FILES}` } });
+    expect(check).toMatchObject({ value: { message: `Work\n\n${NEO_NON_CODING_FILES}` } });
+    expect(todoStart).toMatchObject({ value: { message: 'Work' } });
   });
   test('refuses an invented external path despite agent-supplied named metadata', async () => {
     const folder = join(root, 'invented');

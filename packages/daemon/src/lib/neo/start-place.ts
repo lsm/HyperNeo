@@ -1,3 +1,5 @@
+import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
+import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { homedir } from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -114,9 +116,15 @@ export function neoStartPlace(deps: {
             }
           }
         : undefined;
+    const directStart = !!caller.planCheckAttempt || input.role === 'check' || !input.todoId;
     return {
       value: {
         ...input,
+        message:
+          directStart &&
+          !(caller.source === 'internal' && caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY)
+            ? `${input.message}\n\n${NEO_NON_CODING_FILES}`
+            : input.message,
         place,
         prepareFolder,
         inPlace: local && folder === home,
