@@ -1,4 +1,5 @@
 import type { Session } from '@hyperneo/shared';
+import { memo } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import { cloneConversationTitles, conversationTitle } from '../lib/session-sidebar-status';
 import { allSessionStatuses } from '../lib/session-status';
@@ -13,7 +14,14 @@ interface SessionConversationGroupProps {
   onArchive: (sessionId: string) => void | Promise<void>;
 }
 
-export function SessionConversationGroup({
+const sameGroup = (a: SessionConversationGroupProps, b: SessionConversationGroupProps) =>
+  a.session === b.session &&
+  a.onSessionClick === b.onSessionClick &&
+  a.onArchive === b.onArchive &&
+  a.childSessions.length === b.childSessions.length &&
+  a.childSessions.every((child, index) => child === b.childSessions[index]);
+
+export const SessionConversationGroup = memo(function SessionConversationGroup({
   session,
   childSessions,
   onSessionClick,
@@ -61,4 +69,4 @@ export function SessionConversationGroup({
       ))}
     </div>
   );
-}
+}, sameGroup);
