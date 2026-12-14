@@ -1,0 +1,153 @@
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const [label, directory] = process.argv.slice(2);
+const run = resolve(directory);
+const count = Number(/-n(\d+)/.exec(label ?? '')?.[1] ?? 200);
+const refreshes = Number(process.env.PERF_REFRESHES ?? 20);
+const throttle = Number(process.env.PERF_CPU_THROTTLE ?? 4);
+assert(label);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+for (const path of ['workspace', 'evidence']) mkdirSync(join(run, path), { recursive: true });
+const network = globalThis.fetch;
+globalThis.fetch = (() => {
+  throw new Error('External HTTP disabled');
+}) as typeof fetch;
+const { chromium } = createRequire(join(process.env.NODE_PATH ?? '', 'x'))('playwright');
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
+    disableWorktrees: true,
+    disableGoalProcessing: true,
+  },
+  verbose: false,
+});
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${app.server.port}/ws`,
+  createSocket: (url) => createLocalSocket(url, join(run, 'data/local-rpc.credential')),
+});
+hub.registerTransport(transport);
+let front: ReturnType<typeof Bun.serve> | undefined;
+let browser: { close(): Promise<void> } | undefined;
+let shot: (() => Promise<unknown>) | undefined;
+const evidence: Record<string, unknown> = { label, count, refreshes, throttle, passed: false };
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  await transport.connect();
+  await app.db.updateGlobalSettings({ language: 'en' });
+  const now = Date.now();
+  for (let i = 0; i < count; i++) {
+    const at = new Date(now - i * 60_000).toISOString();
+    await app.db.createSession({
+      id: `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      title: `Chat ${i} of the synthetic sidebar`,
+      workspacePath: join(run, 'workspace'),
+      createdAt: at,
+      lastActiveAt: at,
+      status: 'active',
+      config: { queryMode: 'manual' },
+      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+    });
+  }
+  const dist = resolve('packages/web/dist');
+  assert(existsSync(join(dist, 'index.html')));
+  front = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request, server) {
+      const path = new URL(request.url).pathname;
+      if (path === '/ws') {
+        if (server.upgrade(request, { data: { connectionSessionId: 'global', device: await app.authenticateUpgrade(request, '127.0.0.1') } })) return;
+        return new Response('Upgrade failed', { status: 500 });
+      }
+      const file = Bun.file(join(dist, path.startsWith('/assets/') ? path : 'index.html'));
+      return (await file.exists()) ? new Response(file) : new Response('Not found', { status: 404 });
+    },
+    websocket: createWebSocketHandlers(app.transport, app.sessionManager),
+  });
+  assert.notEqual(front.port, 8399);
+  const opened = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
+  browser = opened;
+  const paired = await hub.request<{ ok: boolean; code: string }>('operation.invoke', { name: 'device.pair.create', input: { kind: 'human', name: 'Synthetic list browser' } });
+  assert(paired.ok);
+  const pairBase = `http://127.0.0.1:${app.server.port}`;
+  const pairing = await opened.newContext();
+  const response = await pairing.request.post(`${pairBase}/pair`, { headers: { origin: pairBase }, data: { code: paired.code, name: 'Synthetic list browser' } });
+  assert.equal(response.status(), 200);
+  const storageState = await pairing.storageState();
+  await pairing.close();
+  const context = await opened.newContext({ storageState, viewport: { width: 1024, height: 1366 } });
+  const page = await context.newPage();
+  shot = () => page.screenshot({ path: join(run, `evidence/${label}-failed.png`) });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Performance.enable');
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
+  const metrics = async () => {
+    const { metrics: all } = await cdp.send('Performance.getMetrics');
+    const pick = (name: string) => all.find((metric: { name: string }) => metric.name === name).value * 1000;
+    return { script: pick('ScriptDuration'), layout: pick('LayoutDuration') + pick('RecalcStyleDuration'), task: pick('TaskDuration') };
+  };
+  const rows = page.locator('[data-testid="session-row"]:visible');
+  const openStart = await metrics();
+  const loadedAt = Date.now();
+  await page.goto(`http://127.0.0.1:${front.port}/sessions`);
+  await rows.first().waitFor({ timeout: 30_000 });
+  evidence.openWallMs = Date.now() - loadedAt;
+  await page.waitForTimeout(1500);
+  const openEnd = await metrics();
+  evidence.openTaskMs = +(openEnd.task - openStart.task).toFixed(1);
+  evidence.rowsAtOpen = await rows.count();
+  const profile = async (part: string, step: () => Promise<void>) => {
+    const on = label.includes(`-${part}profile`);
+    if (on) {
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+      await cdp.send('Profiler.start');
+    }
+    await step();
+    if (on) {
+      const { profile: taken } = await cdp.send('Profiler.stop');
+      writeFileSync(join(run, `evidence/${label}-${part}.cpuprofile`), JSON.stringify(taken));
+    }
+  };
+  const before = await metrics();
+  await profile('update', async () => {
+  for (let i = 0; i < refreshes; i++) {
+    await app.db.updateSession(`10000000-0000-4000-8000-${String(i).padStart(12, '0')}`, { title: `Chat ${i} renamed` });
+    await page.waitForTimeout(600);
+  }
+  });
+  const after = await metrics();
+  evidence.perUpdateTaskMs = +((after.task - before.task) / refreshes).toFixed(2);
+  const clickBefore = await metrics();
+  await profile('switch', async () => {
+  for (let i = 0; i < 5; i++) {
+    await rows.nth(i * 2).click();
+    await page.waitForTimeout(800);
+  }
+  });
+  const clickAfter = await metrics();
+  evidence.perSwitchTaskMs = +((clickAfter.task - clickBefore.task) / 5).toFixed(2);
+  await page.screenshot({ path: join(run, `evidence/${label}.png`) });
+  evidence.passed = true;
+} finally {
+  if (!evidence.passed) await shot?.().catch(() => {});
+  await browser?.close();
+  front?.stop(true);
+  await transport.close();
+  await app.cleanup();
+  globalThis.fetch = network;
+  writeFileSync(join(run, `evidence/${label}.json`), JSON.stringify(evidence, null, 2));
+}
+console.log(JSON.stringify(evidence));
