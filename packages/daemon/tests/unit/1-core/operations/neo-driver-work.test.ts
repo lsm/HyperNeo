@@ -204,14 +204,16 @@ describe('withWorkGoal', () => {
       goal: 'g'.repeat(1000),
       doneWhen: 'd'.repeat(2000),
     });
-    expect(longest.length).toBeLessThanOrEqual(20000);
+    expect(longest).toContain('i'.repeat(16000));
+    expect(longest.length).toBeGreaterThan(20000);
     const merging = withWorkGoal('i'.repeat(16000), {
       workId: 'w1',
       goal: 'g'.repeat(1000),
       doneWhen: `merged ${'d'.repeat(1993)}`,
       checkKind: 'pr_merged',
     });
-    expect(merging.length).toBeLessThanOrEqual(20000);
+    expect(merging).toContain('i'.repeat(16000));
+    expect(merging.length).toBeGreaterThan(20000);
     expect(merging).toContain('mergeStateStatus,mergeable');
     expect(merging.endsWith(`${NEO_WORK_GOAL_REMAINING}\n${NEO_WORK_BLOCKER}`)).toBe(true);
     expect(withWorkGoal('Build it.', { workId: 'w1', goal: null, doneWhen: null })).toBe(

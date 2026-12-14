@@ -34,7 +34,7 @@ import {
   type WorkTurnQuestion,
   WorkTurnQuestionSchema,
 } from '../drivers/types.ts';
-import { isBusyWork, WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
+import { isBusyWork } from '../drivers/work-operations.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { NeoReadWorkTarget } from './read-work.ts';
@@ -178,8 +178,7 @@ export function withWorkGoal(
 }
 
 function withTail(instruction: string, lines: readonly string[]): string {
-  const tail = lines.join('\n');
-  return `${instruction.slice(0, Math.max(0, WORK_MESSAGE_MAX - tail.length - 1))}\n${tail}`;
+  return [instruction, ...lines].join('\n');
 }
 
 export function driverWorkCall(

@@ -5,6 +5,7 @@ import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts'
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
+import { replyMessageBodyLength } from '../../../../src/lib/messaging/session-reply.ts';
 import {
   addWorkerTodo,
   createWorkerDispatchHarness,
@@ -91,27 +92,26 @@ describe('worker message start pins', () => {
     expectMessageSnapshot('website', message);
   });
 
-  test('Codex coding start pins the delivered message including driver and attribution A', async () => {
+  test('Codex coding start refuses the oversized joined brief whole instead of cutting it mid-word', async () => {
     const h = openHarness();
-    const message = await h.start(
-      addWorkerTodo(h, {
-        id: '22222222-2222-4222-8222-222222222222',
-        title: 'Fix the session loader',
-        instruction: codingTask,
-        adapter: 'codex-desktop',
-        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
-      })
-    );
-    const measured = measureWorkerMessage(message, { task: codingTask });
-    expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(21666);
-    expect(measured.utf16).toBe(21648);
-    expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(470);
-    expect(sectionBytes(measured, 'Codex driver instructions')).toBe(738);
-    expect(sectionBytes(measured, 'Coding rules and prose (cut at WORK_MESSAGE_MAX)')).toBe(5094);
-    expect(message).toContain('Agent: gpt-6.1-sol (effort: high) via Codex');
-    expect(message).toContain(WORKER_FIXTURE_PR);
-    expectMessageSnapshot('coding-codex', message);
+    const todo = addWorkerTodo(h, {
+      id: '22222222-2222-4222-8222-222222222222',
+      title: 'Fix the session loader',
+      instruction: codingTask,
+      adapter: 'codex-desktop',
+      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+    });
+    const outcome = await h.runner.start(todo.id);
+    expect(outcome).toMatchObject({
+      ok: true,
+      todo: {
+        state: 'blocked',
+        blockedBy: 'failure',
+        blockedReason:
+          'message_too_large: Reply body is 21070 UTF-16 units (21082 UTF-8 bytes), over the 20000-unit limit.',
+      },
+    });
+    expect(h.calls.filter((call) => call.name === 'work.start')).toEqual([]);
   });
 
   test('desktop-app todos on Claude and Codex keep the full desktop guide', async () => {
@@ -194,6 +194,85 @@ describe('worker message start pins', () => {
     }
     expectMessageSnapshot('review', stages[0]!.message);
     expectMessageSnapshot('verify', stages[1]!.message);
+  });
+});
+
+describe('worker message size limit', () => {
+  test('a CJK task making the joined reply body exactly 20,000 units arrives whole', async () => {
+    const h = openHarness();
+    await h.start(
+      addWorkerTodo(h, {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'CJK boundary',
+        instruction: '界',
+      })
+    );
+    const probeBody = String(h.calls.at(-1)!.input.message);
+    const task = '界'.repeat(WORK_MESSAGE_MAX - replyMessageBodyLength(probeBody) + 1);
+    const message = await h.start(
+      addWorkerTodo(h, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'CJK boundary',
+        instruction: task,
+      })
+    );
+    expect(replyMessageBodyLength(String(h.calls.at(-1)!.input.message))).toBe(WORK_MESSAGE_MAX);
+    expect(message).toContain(task);
+  });
+
+  test('one more CJK unit refuses the start before any send with message_too_large and both counts', async () => {
+    const h = openHarness();
+    await h.start(
+      addWorkerTodo(h, {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'CJK boundary',
+        instruction: '界',
+      })
+    );
+    const probeBody = String(h.calls.at(-1)!.input.message);
+    const exactTask = '界'.repeat(WORK_MESSAGE_MAX - replyMessageBodyLength(probeBody) + 1);
+    await h.start(
+      addWorkerTodo(h, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'CJK boundary',
+        instruction: exactTask,
+      })
+    );
+    const exactBody = String(h.calls.at(-1)!.input.message);
+    expect(replyMessageBodyLength(exactBody)).toBe(WORK_MESSAGE_MAX);
+    const before = h.calls.length;
+    const todo = addWorkerTodo(h, {
+      id: '33333333-3333-4333-8333-333333333333',
+      title: 'CJK boundary',
+      instruction: `${exactTask}界`,
+    });
+    const outcome = await h.runner.start(todo.id);
+    const expectedUtf8 = Buffer.byteLength(exactBody) + 3;
+    expect(outcome).toMatchObject({
+      ok: true,
+      todo: { state: 'blocked', blockedBy: 'failure' },
+    });
+    if (!('todo' in outcome)) throw new Error('Expected a todo outcome');
+    expect(outcome.todo.blockedReason).toContain('message_too_large');
+    expect(outcome.todo.blockedReason).toContain('20001');
+    expect(outcome.todo.blockedReason).toContain(`${expectedUtf8}`);
+    expect(h.calls.slice(before).filter((call) => call.name === 'work.start')).toEqual([]);
+  });
+
+  test('an oversized proceed refuses before queueing or sending', async () => {
+    const h = openHarness();
+    const todo = addWorkerTodo(h, {
+      id: '11111111-1111-4111-8111-111111111111',
+      title: 'Continue boundary',
+      instruction: 'Sort the release notes.',
+    });
+    await h.start(todo);
+    const before = h.calls.length;
+    const outcome = await h.runner.proceed(todo.id, '界'.repeat(WORK_MESSAGE_MAX));
+    expect(outcome).toMatchObject({ ok: false });
+    if (outcome.ok) throw new Error('Expected a rejection');
+    expect(outcome.reason).toContain('message_too_large');
+    expect(h.calls.slice(before).filter((call) => call.name === 'work.send')).toEqual([]);
   });
 });
 

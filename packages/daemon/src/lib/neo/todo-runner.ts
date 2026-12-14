@@ -60,6 +60,7 @@ import {
   WorkAdaptersResultSchema,
   WorkFolderResultSchema,
 } from '../drivers/work-operations.ts';
+import { replyMessageBodyLength } from '../messaging/session-reply.ts';
 import { planLimitedTodo } from './todo-limit.ts';
 import type { DriverHealth } from '@hyperneo/shared/types/settings';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
@@ -146,6 +147,12 @@ type Startable = {
 };
 
 const fail = (reason: string): { reason: Rejection } => ({ reason: { ok: false, reason } });
+const oversizedWorkMessage = (message: string): string | null => {
+  const units = replyMessageBodyLength(message);
+  if (units <= WORK_MESSAGE_MAX) return null;
+  const bytes = Buffer.byteLength(message.slice(0, units));
+  return `Reply body is ${units} UTF-16 units (${bytes} UTF-8 bytes), over the ${WORK_MESSAGE_MAX}-unit limit.`;
+};
 const TARGET_WAIT = 'Waiting for a session: ';
 
 export interface NeoTodoRunnerDeps {
@@ -839,9 +846,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           doneWhen: todo.doneWhen,
           checkKind: todo.check?.kind ?? null,
         },
-        templateBrief === undefined
-          ? formatGoal
-          : (instruction) => instruction.slice(0, WORK_MESSAGE_MAX),
+        templateBrief === undefined ? formatGoal : (instruction) => instruction,
         target.verb === 'start' && !target.name
           ? await names?.(target.adapter, target.place)
           : undefined
@@ -859,7 +864,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      const message = String(call.input.message).slice(0, WORK_MESSAGE_MAX);
+      const message = String(call.input.message);
+      const oversized = oversizedWorkMessage(message);
       call.input.message = message;
       const probe =
         target.verb === 'send'
@@ -873,11 +879,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         message,
         probe,
         baseline,
-        outcome: await deps.invoke(
-          { ...caller(ask), ...(workerTemplate ? { workerTemplate } : {}) },
-          call.name,
-          call.input
-        ),
+        outcome: oversized
+          ? {
+              kind: 'completed' as const,
+              value: { ok: false as const, reason: 'message_too_large', detail: oversized },
+            }
+          : await deps.invoke(
+              { ...caller(ask), ...(workerTemplate ? { workerTemplate } : {}) },
+              call.name,
+              call.input
+            ),
       };
     };
     const { message, probe, baseline, outcome } = await (target.verb === 'start' && names
@@ -2324,8 +2335,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const gate = requireNeoTodoContinuable(pending);
     if ('reason' in gate) return gate.reason;
     const { todo, ask, ref } = gate.value;
+    const text = withWorkerDeliveryId(message);
+    const oversized = oversizedWorkMessage(text);
+    if (oversized) return fail(`message_too_large: ${oversized}`).reason;
     const status = await refreshIdentity(todo.id, ref, ask);
-    const text = withWorkerDeliveryId(message).slice(0, WORK_MESSAGE_MAX);
     const live = readDriverLive(status);
     if (live && isWaitingOnPrompt(live))
       return fail(
