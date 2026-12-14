@@ -73,7 +73,8 @@ describe('neo.todo.worker-message', () => {
       id: 'coding',
       describe: 'coding',
       instructions: () => null,
-      workerContext: () => {
+      workerContext: (contextTodo) => {
+        expect(contextTodo.id).toBe('todo-1');
         order.push('context');
         return 'Pack context';
       },

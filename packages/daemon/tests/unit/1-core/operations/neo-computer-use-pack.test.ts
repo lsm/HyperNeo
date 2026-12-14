@@ -4,7 +4,13 @@ import {
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
 } from '@hyperneo/prompts';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
+
+const plainTodo = {} as NeoTodo;
+const desktopTodo = {
+  desktopApps: [{ bundleId: 'com.apple.finder', name: 'Finder' }],
+} as NeoTodo;
 
 test('serves the guidance with no desktop control preference', () => {
   const pack = createComputerUsePack();
@@ -15,13 +21,18 @@ test('serves the guidance with no desktop control preference', () => {
   expect(pack.instructions()).not.toContain('preference');
 });
 
-test('gives workers the desktop permission wait rule', () => {
-  expect(createComputerUsePack().workerContext?.()).toBe(NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE);
+test('gives workers the desktop permission wait rule only when the todo uses desktop apps', () => {
+  const pack = createComputerUsePack();
+  expect(pack.workerContext?.(desktopTodo)).toBe(NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE);
   expect(NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE).toContain('desktop_permissions_required');
+  expect(pack.workerContext?.(plainTodo)).toBeNull();
+  expect(
+    pack.workerContext?.({ ...desktopTodo, named: { desktopControl: false } } as NeoTodo)
+  ).toBeNull();
 });
 
 test('tells workers to keep going on a locked Mac and to wait their turn', () => {
-  const guidance = createComputerUsePack().workerContext?.() ?? '';
+  const guidance = createComputerUsePack().workerContext?.(desktopTodo) ?? '';
   expect(guidance).toContain('A locked Mac is not a blocker.');
   expect(guidance).toContain('desktop_queued');
   expect(createComputerUsePack().instructions()).toContain(
@@ -32,7 +43,7 @@ test('tells workers to keep going on a locked Mac and to wait their turn', () =>
 test('tells workers and Neo to wait out desktop_busy without unlocking', () => {
   const busy = (text: string) =>
     text.split('\n\n').filter((paragraph) => paragraph.includes('desktop_busy'));
-  const guidance = busy(createComputerUsePack().workerContext?.() ?? '');
+  const guidance = busy(createComputerUsePack().workerContext?.(desktopTodo) ?? '');
   const instructions = busy(createComputerUsePack().instructions() ?? '');
   expect(guidance).toHaveLength(1);
   expect(instructions).toHaveLength(1);
