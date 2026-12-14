@@ -335,12 +335,12 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     return transcript;
   }
 
-  test('confirms archive when the app record changes after helper delivery', async () => {
+  test('overlapping archives relay once and wait for the app record', async () => {
     const transcript = helperTranscript();
     write(record('t1'));
     let now = 0;
     const base = deps();
-    const result = await runClaudeHelperArchive(target, {
+    const shared: ClaudeDesktopAdapterDeps = {
       ...base,
       now: () => now,
       sleep: async (ms) => {
@@ -361,7 +361,13 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         }
         return child;
       },
-    });
+    };
+    const [result, duplicate] = await Promise.all([
+      runClaudeHelperArchive(target, shared, async () => null),
+      runClaudeHelperArchive(target, shared),
+    ]);
+    expect(duplicate).toMatchObject({ ok: false, reason: 'busy' });
+    expect(spawned.filter((call) => call.args.includes('HyperNeo relay'))).toHaveLength(1);
     expect(result).toEqual({ ok: true, value: { archived: true } });
     expect(relayed()).toContain('Please archive the Claude Code session local_t1 (Fix the parser)');
   });
