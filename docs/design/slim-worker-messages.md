@@ -120,9 +120,10 @@ These are never dropped to meet a budget.
 | Review, Verify        | exact PR and head, scope, acceptance, stage rules, verdict route, stale-head rule                                                    |             4,000 |
 | Plan check            | plan and step facts, coverage test, checks, receipt format                                                                           |             1,100 |
 
-Budgets count every byte the worker receives except the task, memories and
-supplied facts (plan JSON, PR text, acceptance criteria), including adapter
-and driver additions.
+The kind budgets count the added sections beyond the shared required ones
+(dispatch and delivery markers, task, memories, check, reply and human
+preferences), including adapter and driver additions; each shared section is
+byte-pinned separately. Review and Verify budget their stage briefs.
 
 ## Before and after
 
