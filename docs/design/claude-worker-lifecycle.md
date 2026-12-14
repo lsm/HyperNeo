@@ -16,18 +16,22 @@ Use the existing worker binding to choose the driver for `work.send` and archive
 
 ### Move a running worker to Desktop
 
-One proposed pipeline, `work.move`, owns the handoff. Keep incoming messages in the existing [mailbox](../../packages/daemon/src/lib/mailbox/enqueue.ts) during the move. Defer archive until the handoff settles.
+One proposed pipeline, `work.move`, owns the handoff. Before closing the SDK, persist the move intent with the worker reference, Claude session ID and workspace. Keep incoming messages in the existing [mailbox](../../packages/daemon/src/lib/mailbox/enqueue.ts) during the move. Defer archive until the handoff settles.
 
 1. Let the current turn finish. Close the SDK session without archiving it or releasing its folder. If the writer has not stopped, do not launch Desktop.
-2. In the same workspace, run `claude --desktop --resume` with the persisted Claude session ID. If Desktop refuses, reopen that session in the SDK and report the failed move.
+2. In the same workspace, run `claude --desktop --resume` with the persisted Claude session ID. On timeout or restart, reconcile the pending move against live Desktop ownership before starting either driver. If Desktop owns the session, continue with its reference. Reopen the SDK only after proving the launch ended without Desktop acquiring the session. While ownership is uncertain, keep the move pending and show its status.
 3. Once Desktop confirms ownership, `work.move` uses the same [`recordStarted` call as `work.start`](../../packages/daemon/src/lib/drivers/work-operations.ts) to register the Desktop reference as a worker in `work_started_sessions`. Preserve the original sender, todo, workspace, provider, model and effort. Only then does `work.move` update the binding once in `neo_todo_sessions`. If either write fails, retry from that write with the same Desktop reference without launching another session.
-4. After the rebind, `work.move` passes each pending message to `work.send` with the new Desktop reference and original sender. Retire each mailbox entry only after acceptance. Recheck archive eligibility against the new input.
+4. After the rebind, `work.move` sends queued text through `work.send` with the Desktop reference and original sender. Keep any message with unsupported content, including images, intact in the mailbox and show it as undelivered. Never send just its text.
+
+Before each send, durably mark the mailbox entry in flight. Save the Desktop receipt against that entry before retiring it. On restart, reconcile in-flight entries with [Desktop input evidence](../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts). Retire confirmed deliveries and retry only confirmed non-deliveries. If acceptance is uncertain, including a crash before receipt storage, retain the entry and show the uncertainty without resending. Clear the move intent after reconciliation and recheck archive eligibility against outstanding input.
 
 [Mailbox replay](../../packages/daemon/src/lib/mailbox/deferred-replay-scheduler.ts) requires a cached SDK session. Use it only if the move fails and the SDK resumes ownership. Desktop delivery goes through `work.send`.
 
 ## Before rollout
 
 First prove Desktop can resume a real SDK transcript. Send a distinctive message, request the move mid-turn and send another during the move. Check that Desktop shows the original exchange and exactly one follow-up, then restart HyperNeo and send again. Verify that headless resume preserves the sender, model and effort and that slot release accounts for the moved worker exactly once. Repeat with Desktop at capacity and verify recovery without a duplicate. If the transcript cannot be resumed, the move is blocked.
+
+Delay launch confirmation and restart before registration. Require one writer and the same conversation. Restart again after Desktop accepts a message but before mailbox cleanup. Verify no duplicate, a visible status for uncertain delivery and an intact, visibly undelivered image message.
 
 Start separate disposable workers in both modes. From web and a paired phone, open, send, finish, archive, restart and reopen each. Check history, usage attribution and durable archive state. Run the default path with Desktop closed and at capacity. Expect zero Desktop activity from that worker. Keep the Desktop lifecycle tools for opted-in workers. To roll back, restore the previous `routes` preference for new starts.
 
