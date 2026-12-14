@@ -45,6 +45,10 @@ A linked worker starts an outside turn during the approval. Replay reports
 that reason with state `connecting`. Restore Desktop ownership and expect the
 normal linked retry to turn Remote Control on without another Follow.
 
+With the helper idle, set an archive approval rule in the synthetic home.
+Request archive as the todo release runner. Expect the rule in the refusal,
+an open worker and no additional archive relay.
+
 Hold a native read after the helper starts replaying a queued request. Stop the
 isolated daemon while the read is pending. Expect shutdown to finish within
 six seconds and no enable request for that worker.

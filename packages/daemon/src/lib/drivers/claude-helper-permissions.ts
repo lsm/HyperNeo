@@ -29,11 +29,15 @@ function covers(rule: string, tool: string): boolean {
   return new RegExp(`^${pattern}$`).test(tool);
 }
 
-function planHelperRules({ helper, user }: HelperSettings): {
+function planHelperRules(
+  { helper, user }: HelperSettings,
+  archiveOnly: boolean
+): {
   settings: Settings | null;
   problem?: string;
 } {
-  const held = HELPER_TOOLS.flatMap((tool) => {
+  const tools = archiveOnly ? [`${SERVER}__archive_session`] : HELPER_TOOLS;
+  const held = tools.flatMap((tool) => {
     const kind = (['deny', 'ask'] as const).find((key) =>
       [helper, user].some((settings) =>
         settings?.permissions?.[key]?.some((rule) => covers(rule, tool))
@@ -42,7 +46,7 @@ function planHelperRules({ helper, user }: HelperSettings): {
     return kind ? [{ tool, kind }] : [];
   });
   const allow = helper.permissions?.allow ?? [];
-  const missing = HELPER_TOOLS.filter(
+  const missing = tools.filter(
     (tool) => !allow.includes(tool) && !held.some((rule) => rule.tool === tool)
   );
   const problems = [
@@ -54,7 +58,7 @@ function planHelperRules({ helper, user }: HelperSettings): {
     ...(user
       ? []
       : [
-          `HyperNeo could not read ~/.claude/settings.json, so it cannot tell whether a deny or ask rule there stops the Claude Desktop helper from using ${HELPER_TOOLS.join(', ')}.`,
+          `HyperNeo could not read ~/.claude/settings.json, so it cannot tell whether a deny or ask rule there stops the Claude Desktop helper from using ${tools.join(', ')}.`,
         ]),
   ];
   return {
@@ -96,7 +100,7 @@ export async function requireDesktopSendAllowed(
 const helperSettingsPath = (folder: string) => join(folder, '.claude', 'settings.local.json');
 
 const runHelperRules = (superpipe({})('claude-desktop-helper-rules') as PipelineAPI)
-  .input(['folder', 'homeDir'])
+  .input(['folder', 'homeDir', 'archiveOnly'])
   .pipe(
     async (folder: string, homeDir: string): Promise<HelperSettings> => ({
       helper: await readSettings(helperSettingsPath(folder)),
@@ -105,7 +109,7 @@ const runHelperRules = (superpipe({})('claude-desktop-helper-rules') as Pipeline
     ['folder', 'homeDir'],
     'current'
   )
-  .pipe(planHelperRules, 'current', 'plan')
+  .pipe(planHelperRules, ['current', 'archiveOnly'], 'plan')
   .pipe(
     async (folder: string, plan: ReturnType<typeof planHelperRules>) => {
       const path = helperSettingsPath(folder);
@@ -116,13 +120,14 @@ const runHelperRules = (superpipe({})('claude-desktop-helper-rules') as Pipeline
     ['folder', 'plan'],
     'problem'
   )
-  .endAsync('problem') as (folder: string, homeDir: string) => Promise<string | undefined>;
+  .endAsync('problem') as typeof ensureClaudeHelperRules;
 
 export function ensureClaudeHelperRules(
   folder: string,
-  homeDir: string
+  homeDir: string,
+  archiveOnly = false
 ): Promise<string | undefined> {
-  return runHelperRules(folder, homeDir).catch(
+  return runHelperRules(folder, homeDir, archiveOnly).catch(
     (error: unknown) =>
       `HyperNeo could not check the allow rules for ${HELPER_TOOLS.join(', ')} in the Claude Desktop helper folder: ${error instanceof Error ? error.message : String(error)}`
   );

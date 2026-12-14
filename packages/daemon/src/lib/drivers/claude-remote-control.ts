@@ -81,11 +81,12 @@ function reportHelperProblem(deps: ClaudeDesktopAdapterDeps, id: string, detail:
     .catch((error) => log.warn('Could not report the Claude Desktop helper problem', error));
 }
 
-async function checkHelperRules(deps: ClaudeDesktopAdapterDeps) {
-  const problem = await ensureClaudeHelperRules(deps.helperDir, deps.homeDir);
+async function checkHelperRules(deps: ClaudeDesktopAdapterDeps, archiveOnly = false) {
+  const problem = await ensureClaudeHelperRules(deps.helperDir, deps.homeDir, archiveOnly);
   if (problem && reportedRules.get(deps) !== problem)
     reportHelperProblem(deps, 'allow-rules', problem);
   reportedRules.set(deps, problem);
+  return problem;
 }
 
 async function readPendingTool(
@@ -1118,13 +1119,17 @@ export const runClaudeRemoteControlRequest = (
 const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
 const archiveRequests = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 
-async function liveArchiveHelper(deps: ClaudeDesktopAdapterDeps): Promise<OpenHelper> {
+async function liveArchiveHelper(
+  deps: ClaudeDesktopAdapterDeps,
+  checkInput?: ArchiveInputCheck
+): Promise<OpenHelper> {
   const records = await loadClaudeDesktopRecords(deps, new Map());
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
   const idle = findIdleHelper(records, live.value);
   if (idle) {
-    await checkHelperRules(deps);
+    const problem = await checkHelperRules(deps, !!checkInput);
+    if (checkInput && problem) return { reason: reject('not_delivered', problem) };
     return useIdleLifecycleHelper(idle, live.value, deps);
   }
   const saved = findRcToggle(records, live.value);
@@ -1192,7 +1197,7 @@ async function awaitAppArchive(
 const archiveThroughHelper = (superpipe({})('claude-desktop-helper-archive') as PipelineAPI)
   .input(['target', 'deps', 'checkInput'])
   .pipe(admitArchiveRequest, ['target', 'deps'], 'result:outcome')
-  .pipe(liveArchiveHelper, 'deps', 'result:outcome')
+  .pipe(liveArchiveHelper, ['deps', 'checkInput'], 'result:outcome')
   .pipe(
     async (helper: ReadyHelper, checkInput?: ArchiveInputCheck) => {
       const refused = await checkInput?.();

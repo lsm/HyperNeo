@@ -2327,11 +2327,17 @@ async function archiveClaudeSession(
       REMOTE_CONTROL_ON,
       `Remote Control is on for ${record.title}, and only a person can turn it off. Close the session in Claude Desktop, or turn Remote Control off there and ask again.`
     );
-  const archived = await deps.archiveInApp(
-    { sessionId: record.sessionId, title: record.title },
-    checkInput
-  );
+  const target = { sessionId: record.sessionId, title: record.title };
+  const archived = await deps.archiveInApp(target, checkInput);
   if (!archived.ok) return archived;
+  const resumed = await checkInput?.();
+  if (resumed) {
+    if (resumed.reason === 'human_input' && deps.unarchiveInApp) {
+      const restored = await deps.unarchiveInApp(target);
+      if (!restored.ok) return restored;
+    }
+    return resumed;
+  }
   const worktree = await cleanup();
   return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
 }
