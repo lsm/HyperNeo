@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { Locale } from '../lib/i18n/index.ts';
 import { en } from '../lib/i18n/en.ts';
 import { zhHans } from '../lib/i18n/zh-Hans.ts';
+import { cachedDateFormat } from '../lib/date-format.ts';
 
 let timer: ReturnType<typeof setInterval> | undefined;
 const refresh = () => {
@@ -24,25 +25,7 @@ export const neoNow = signal(Date.now(), {
   },
 });
 
-const dateFormats = new Map<string, Intl.DateTimeFormat>();
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
-let zone = '';
-let zoneCheckedAt = -Infinity;
-const dateFormat = (locale: Locale, options: Intl.DateTimeFormatOptions) => {
-  const checkedAt = Date.now();
-  if (Math.abs(checkedAt - zoneCheckedAt) >= 1000) {
-    zoneCheckedAt = checkedAt;
-    const current = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (current !== zone) {
-      zone = current;
-      dateFormats.clear();
-    }
-  }
-  const key = JSON.stringify([locale, options]);
-  let format = dateFormats.get(key);
-  if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(locale, options)));
-  return format;
-};
 const relativeFormat = (locale: Locale) => {
   let format = relativeFormats.get(locale);
   if (!format) relativeFormats.set(locale, (format = new Intl.RelativeTimeFormat(locale)));
@@ -56,7 +39,8 @@ export function neoRelativeTime(at: number | null | undefined, now: number, loca
   const current = new Date(now);
   const age = Math.max(0, now - at);
   const words = locale === 'en' ? en : zhHans;
-  const format = (options: Intl.DateTimeFormatOptions) => dateFormat(locale, options).format(date);
+  const format = (options: Intl.DateTimeFormatOptions) =>
+    cachedDateFormat(locale, options).format(date);
   const time = format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const previousDay = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 1);
   let label: string;

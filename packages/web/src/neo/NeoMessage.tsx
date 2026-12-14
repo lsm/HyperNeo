@@ -10,14 +10,10 @@ import { neoMessageAnchor, type NeoReplyContext } from './reply-context.ts';
 import { neoMessagePhotos } from './neo-message-images.ts';
 import { NeoIcon } from './NeoIcon.tsx';
 import { NeoClampedText } from './NeoClampedText.tsx';
+import { cachedDateFormat } from '../lib/date-format.ts';
 
-const formats = new Map<string, Intl.DateTimeFormat>();
-const formatDate = (date: Date, options: Intl.DateTimeFormatOptions) => {
-  const key = JSON.stringify(options);
-  let format = formats.get(key);
-  if (!format) formats.set(key, (format = new Intl.DateTimeFormat([], options)));
-  return format.format(date);
-};
+const formatDate = (date: Date, options: Intl.DateTimeFormatOptions) =>
+  cachedDateFormat(undefined, options).format(date);
 
 export function messageTime(timestamp: unknown, now = new Date()) {
   if (typeof timestamp !== 'number' && typeof timestamp !== 'string') return null;
