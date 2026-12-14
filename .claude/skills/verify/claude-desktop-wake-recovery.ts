@@ -256,12 +256,18 @@ try {
   stopSession(helperId);
   const trigger = join(starterFolder, 'start-request');
   const wakes: string[] = [];
+  let fired = '';
   const desktopHook = setInterval(() => {
-    if (!existsSync(trigger) || wakes.length) return;
+    const request = existsSync(trigger) ? readFileSync(trigger, 'utf8') : '';
+    if (!request || request === fired) return;
+    fired = request;
     const hook = JSON.parse(readFileSync(join(starterFolder, '.claude/settings.local.json'), 'utf8')).hooks.FileChanged[0].hooks[0];
     if (hook.tool !== 'send_message') return;
     wakes.push(hook.input.session_id);
-    if (hook.input.session_id === `local_${helperId}`) setSession(helperId, { pid: helperPid, status: 'idle' });
+    if (hook.input.session_id === `local_${helperId}`) {
+      setSession(helperId, { pid: helperPid, status: 'busy' });
+      setTimeout(() => setSession(helperId, { status: 'idle' }), 3000);
+    }
   }, 100);
   const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef)
     .finally(() => clearInterval(desktopHook));

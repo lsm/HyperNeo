@@ -1126,20 +1126,32 @@ async function liveArchiveHelper(
   const records = await loadClaudeDesktopRecords(deps, new Map());
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
-  const idle = findIdleHelper(records, live.value);
-  if (idle) {
-    const problem = await checkHelperRules(deps, !!checkInput);
-    if (checkInput && problem) return { reason: reject('not_delivered', problem) };
-    return useIdleLifecycleHelper(idle, live.value, deps);
-  }
   const saved = findRcToggle(records, live.value);
-  if (saved?.live) {
+  const running = live.value.filter((session) => !session.spare);
+  const idle = findIdleHelper(records, running);
+  const unavailable = reject(
+    'not_delivered',
+    'The saved Claude Desktop helper is not idle in Desktop.'
+  );
+  if (!saved) return { reason: unavailable };
+  if (!idle && running.some((session) => session.sessionId === saved.record.cliSessionId)) {
     const ready = readyHelper(saved.record, live.value, deps);
-    if ('reason' in ready) return ready;
+    return 'reason' in ready ? ready : { reason: unavailable };
   }
-  return {
-    reason: reject('not_delivered', 'The saved Claude Desktop helper is not idle in Desktop.'),
-  };
+  const problem = await checkHelperRules(deps, !!checkInput);
+  if (checkInput && problem) return { reason: reject('not_delivered', problem) };
+  if (idle) return useIdleLifecycleHelper(idle, live.value, deps);
+  if (!deps.startSession) return { reason: unavailable };
+  const started = await deps.startSession(saved.record.cliSessionId, 'running-starter-only');
+  if ('reason' in started) return started;
+  const current = await loadClaudeDesktopRecords(deps, new Map());
+  const awake = findIdleHelper(
+    current.filter((record) => record.cliSessionId === saved.record.cliSessionId),
+    started.value
+  );
+  if (awake) return useIdleLifecycleHelper(awake, started.value, deps);
+  const ready = readyHelper(saved.record, started.value, deps);
+  return 'reason' in ready ? ready : { reason: unavailable };
 }
 
 function admitArchiveRequest(
