@@ -403,16 +403,20 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(spawned).toEqual([]);
   });
 
-  test('archive reopens only the saved helper and refuses if it stays stopped', async () => {
+  test('archive asks the running starter to wake only the saved helper', async () => {
     helperTranscript();
     live = [];
-    expect(await runClaudeHelperArchive(target, deps())).toMatchObject({
-      ok: false,
-      reason: 'not_delivered',
+    const starts: string[] = [];
+    const result = await runClaudeHelperArchive(target, {
+      ...deps(),
+      startSession: async (id) => {
+        starts.push(id);
+        return { reason: { ok: false, reason: 'not_delivered', detail: 'Starter unavailable' } };
+      },
     });
-    expect(spawned.map(({ args }) => args.slice(-3))).toEqual([
-      ['--desktop', '--resume', 'cli-rc'],
-    ]);
+    expect(starts).toEqual(['cli-rc']);
+    expect(result).toMatchObject({ ok: false, detail: 'Starter unavailable' });
+    expect(spawned).toEqual([]);
   });
 
   test('a new human message stops archive before delivery', async () => {

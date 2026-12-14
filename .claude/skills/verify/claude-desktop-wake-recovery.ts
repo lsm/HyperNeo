@@ -51,12 +51,12 @@ function setSession(
 }
 const stopSession = (id: string) => setSession(id, { pid: 0, remoteActive: false });
 
-function seed(title: string, text: string, state: 'running' | 'stopped' | 'remote', id = crypto.randomUUID()) {
+function seed(title: string, text: string, state: 'running' | 'stopped' | 'remote', id = crypto.randomUUID(), cwd = home) {
   for (const [command, ...args] of [
     ['claude', '-p', '--session-id', id, '-n', title, '--permission-mode', 'auto', '--', text],
     ['script', '-q', '/dev/null', 'claude', '--desktop', '--resume', id],
   ]) {
-    const result = spawnSync(command, args, { cwd: home, encoding: 'utf8' });
+    const result = spawnSync(command, args, { cwd, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
   }
   if (state === 'stopped') {
@@ -174,7 +174,7 @@ try {
   assert(!archiveUnavailable.ok && archiveUnavailable.reason === 'not_delivered', JSON.stringify(archiveUnavailable));
   assert(!record(lifecycle).isArchived);
   const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
-  assert(!stalled.ok && stalled.detail.includes('after ten minutes'), JSON.stringify(stalled));
+  assert(!stalled.ok && stalled.detail.includes('Open the existing helper'), JSON.stringify(stalled));
   const attempts = readEvents().slice(start);
   assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
   assert(!attempts.some(event => event.kind === 'prepare' || event.kind === 'relay'));
@@ -248,19 +248,31 @@ try {
   assert.equal(record(released).remoteControlUserEnabled, true);
   setSession(released, { remoteActive: false });
   writeFileSync(releasedPath, JSON.stringify({ ...record(released), remoteControlUserEnabled: false }));
+  const starterFolder = join(data, 'claude-desktop-starter');
+  mkdirSync(starterFolder, { recursive: true });
+  const starterId = crypto.randomUUID();
+  seed(`desktop-starter-${starterId}`, 'Existing starter', 'running', starterId, starterFolder);
   const beforeReopen = readEvents().length;
   stopSession(helperId);
-  writeFileSync(join(evidence, 'fault'), 'start-on-reopen');
-  const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
+  const trigger = join(starterFolder, 'start-request');
+  const wakes: string[] = [];
+  const desktopHook = setInterval(() => {
+    if (!existsSync(trigger) || wakes.length) return;
+    const hook = JSON.parse(readFileSync(join(starterFolder, '.claude/settings.local.json'), 'utf8')).hooks.FileChanged[0].hooks[0];
+    if (hook.tool !== 'send_message') return;
+    wakes.push(hook.input.session_id);
+    if (hook.input.session_id === `local_${helperId}`) setSession(helperId, { pid: helperPid, status: 'idle' });
+  }, 100);
+  const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef)
+    .finally(() => clearInterval(desktopHook));
+  assert.deepEqual(wakes, [`local_${helperId}`]);
+  stopSession(starterId);
   console.log(JSON.stringify({ keptOn, archivedReleased }));
   assert(!keptOn.ok && keptOn.reason === 'remote_control_on');
   assert(archivedReleased.ok, JSON.stringify(archivedReleased));
   assert(record(released).isArchived);
   const reopenedEvents = readEvents().slice(beforeReopen);
-  assert.deepEqual(reopenedEvents.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
-  assert(!reopenedEvents.some(event => event.kind === 'prepare'));
-  writeFileSync(join(evidence, 'fault'), 'wake-recovery');
-
+  assert(!reopenedEvents.some(event => event.kind === 'prepare' || event.kind === 'import'));
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
   const pendingRef = { ...ref, id: `local_${pending}` };
