@@ -167,12 +167,13 @@ describe('prepareCodingExecution', () => {
         );
         if (role === 'review') expect(contract).toBe(REVIEWER_SYSTEM_CONTRACT);
         else {
-          expect(contract.startsWith(QA_SYSTEM_CONTRACT)).toBe(true);
-          expect(contract).toContain('## Coding-pack Verify override');
-          expect(contract).toContain(
-            "skip the shared contract's base-integration checkout and base-OID revalidation"
-          );
-          expect(contract).toContain('a rebase or any new head requires Verify again');
+          expect(contract).toContain('## Coding-pack Verify brief');
+          expect(contract).not.toContain(QA_SYSTEM_CONTRACT);
+          expect(contract).toContain("repository's .claude/skills/verify/SKILL.md");
+          expect(contract).toContain('.git/hyperneo-stage-contract.md');
+          expect(contract).toContain('mandatory first read');
+          expect(contract).toContain('A new PR head needs a new assignment and verdict.');
+          expect(Buffer.byteLength(contract)).toBeLessThanOrEqual(4000);
         }
         expect(git(f.directory, 'rev-parse', 'HEAD')).toBe(f.before);
         expect(readFileSync(join(f.directory, 'file'), 'utf8')).toBe('uncommitted user work');
