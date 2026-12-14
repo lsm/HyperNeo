@@ -5,7 +5,6 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { WorkRef } from '../drivers/types.ts';
-import { WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
 import { todoDispatchMarker, withWorkerProvenance } from '../drivers/worker-provenance.ts';
 import { Logger } from '../logger.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
@@ -194,29 +193,24 @@ async function readNeoWorkerMessage(
         : target.preparationParameters
     );
   }
-  const marker = todoDispatchMarker(todo.id, todo.startedAt!);
-  const marked =
-    templateBrief === undefined
-      ? formatWorkerGoal(deps, `${marker}\n${instruction}`, {
-          workId: todo.id,
-          goal: null,
-          doneWhen: todo.doneWhen,
-          checkKind: todo.check?.kind ?? null,
-        })
-      : `${marker}\n${instruction}`.slice(0, WORK_MESSAGE_MAX);
   return {
-    marker,
-    body: marked.slice(marker.length + 1),
+    marker: todoDispatchMarker(todo.id, todo.startedAt!),
+    body:
+      templateBrief === undefined
+        ? formatWorkerGoal(deps, instruction, {
+            workId: todo.id,
+            goal: null,
+            doneWhen: todo.doneWhen,
+            checkKind: todo.check?.kind ?? null,
+          })
+        : instruction,
     workerTemplate,
     templateBrief,
   };
 }
 
 export function joinNeoWorkerMessage(sections: NeoWorkerMessageSections): NeoWorkerMessage {
-  const message = [sections.marker, sections.body]
-    .filter(Boolean)
-    .join('\n')
-    .slice(0, WORK_MESSAGE_MAX);
+  const message = [sections.marker, sections.body].filter(Boolean).join('\n');
   return {
     message,
     utf8: Buffer.byteLength(message),

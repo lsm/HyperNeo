@@ -18,7 +18,7 @@ import {
 } from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
-import { NEO_PACK_CODING_WORKER_RULES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
+import { NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
 import { driverExchangeReport, readDriverLanded } from '../../../../src/lib/neo/driver-work.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -421,18 +421,18 @@ describe('neo todo runner', () => {
     }
   });
 
-  test('long worker instructions retain shared delegation data after message truncation', async () => {
+  test('long worker instructions refuse an oversized brief instead of cutting delegation data', async () => {
     const h = setup();
     try {
       h.packs.push(createDelegationPack(() => h.db));
-      await h.runner.start(h.add(null, 'Long task. '.repeat(2000)).id);
-      const message = String(h.calls.find((call) => call.name === 'work.start')!.input.message);
-      expect(message).toContain('"payment":{"value":"self","configured":false}');
-      expect(message).toContain('CAPTCHAs always belong to the human');
-      expect(message).toContain('Long task.');
-      expect(message).toContain(NEO_WORK_BLOCKER);
-      expect(message).toMatch(/^Todo dispatch:/);
-      expect(message.length).toBeLessThanOrEqual(20_000);
+      const outcome = await h.runner.start(h.add(null, 'Long task. '.repeat(2000)).id);
+      expect(outcome).toMatchObject({
+        ok: true,
+        todo: { state: 'blocked', blockedBy: 'failure' },
+      });
+      if (!('todo' in outcome)) throw new Error('Expected a todo outcome');
+      expect(outcome.todo.blockedReason).toContain('message_too_large');
+      expect(h.calls.filter((call) => call.name === 'work.start')).toEqual([]);
     } finally {
       h.db.close();
     }
@@ -837,7 +837,7 @@ describe('neo todo runner', () => {
     }
   );
 
-  test('keeps the worktree and verify gate brief even when a long task is truncated', async () => {
+  test('refuses a task too long to keep the worktree and verify gate brief whole', async () => {
     const h = setup();
     try {
       h.packs[0] = {
@@ -845,11 +845,16 @@ describe('neo todo runner', () => {
         workerRules: NEO_PACK_CODING_WORKER_RULES,
         workerStartBrief: withCodingWorkerStartBrief,
       };
-      const todo = h.add({ pack: 'coding', kind: 'pr', params: {} }, 'x'.repeat(19_900));
-      await h.runner.start(todo.id);
-      const message = h.calls.find((call) => call.name === 'work.start')!.input.message;
-      expect(message).toContain('Your folder is your own worktree and stays yours across tasks.');
-      expect(message).toContain('Before changing application code, locate');
+      const outcome = await h.runner.start(
+        h.add({ pack: 'coding', kind: 'pr', params: {} }, 'x'.repeat(19_900)).id
+      );
+      expect(outcome).toMatchObject({
+        ok: true,
+        todo: { state: 'blocked', blockedBy: 'failure' },
+      });
+      if (!('todo' in outcome)) throw new Error('Expected a todo outcome');
+      expect(outcome.todo.blockedReason).toContain('message_too_large');
+      expect(h.calls.filter((call) => call.name === 'work.start')).toEqual([]);
     } finally {
       h.db.close();
     }

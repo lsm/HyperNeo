@@ -36,15 +36,16 @@ try {
       instruction: websiteTask,
     })
   );
-  const coding = await harness.start(
-    addWorkerTodo(harness, {
-      id: '22222222-2222-4222-8222-222222222222',
-      title: 'Fix the session loader',
-      instruction: codingTask,
-      adapter: 'codex-desktop',
-      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
-    })
-  );
+  const codingTodo = addWorkerTodo(harness, {
+    id: '22222222-2222-4222-8222-222222222222',
+    title: 'Fix the session loader',
+    instruction: codingTask,
+    adapter: 'codex-desktop',
+    check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+  });
+  const codingStart = await harness.runner.start(codingTodo.id);
+  const coding =
+    'todo' in codingStart && codingStart.todo.state === 'doing' ? harness.deliveries.at(-1)! : null;
   const desktopTodo = addWorkerTodo(harness, {
     id: '44444444-4444-4444-8444-444444444444',
     title: 'Sort the Downloads folder',
@@ -87,11 +88,15 @@ try {
     facts?: { task?: string; contract?: string; plan?: string };
   }[] = [
     { name: 'website (Claude)', message: website, facts: { task: websiteTask } },
-    {
-      name: 'coding (Codex, incl. driver + attribution A)',
-      message: coding,
-      facts: { task: codingTask },
-    },
+    ...(coding
+      ? [
+          {
+            name: 'coding (Codex, incl. driver + attribution A)',
+            message: coding,
+            facts: { task: codingTask },
+          },
+        ]
+      : []),
     {
       name: 'desktop template (local HyperNeo)',
       message: desktopTemplate,
@@ -125,6 +130,10 @@ try {
       `Total: ${result.totalUtf8} UTF-8 bytes | ${result.utf16} UTF-16 units / WORK_MESSAGE_MAX=${result.limit}`
     );
     for (const section of result.sections) console.log(`  ${section.name}: ${section.utf8} B`);
+  }
+  if (!coding) {
+    console.log('\n## coding (Codex)');
+    console.log('Not delivered:', JSON.stringify(codingStart));
   }
   console.log('\n## question report after failed report call');
   console.log(JSON.stringify(question));

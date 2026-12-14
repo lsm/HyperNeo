@@ -159,12 +159,10 @@ try {
       plan: false,
       after: [],
     });
-  const first = await start('Before preference change', 'Long task. '.repeat(2000));
-  assert.equal(first.todo.state, 'doing');
-  assert.equal(deliveries.length, 1);
-  assert((String(deliveries[0].message).match(/Long task\./g) ?? []).length < 2000);
-  assert.match(String(deliveries[0].message), /Long task\./);
-  assert.match(String(deliveries[0].message), /"payment":\{"value":"self","configured":false\}/);
+  const oversized = await start('Before preference change', 'Long task. '.repeat(2000));
+  assert.equal(oversized.todo.state, 'blocked');
+  assert.match(oversized.todo.blockedReason, /^message_too_large:/);
+  assert.equal(deliveries.length, 0);
   const setting = {
     pack: 'delegation',
     scope: { kind: 'global', key: '' },
@@ -186,18 +184,18 @@ try {
   const secondMatter = await approveStandaloneProposal(store, secondAsk, pressYes);
   const second = await start('After preference change', undefined, secondMatter.id);
   assert.equal(second.todo.state, 'doing');
-  assert.equal(deliveries.length, 2);
-  assert.match(String(deliveries[1].message), /"payment":\{"value":"fillStop","configured":true\}/);
-  assert.match(String(deliveries[1].message), /CAPTCHAs always belong to the human/);
-  assert.equal(sessions.inputs.list(first.todo.id).length, 1);
+  assert.equal(deliveries.length, 1);
+  assert.match(String(deliveries[0].message), /"payment":\{"value":"fillStop","configured":true\}/);
+  assert.match(String(deliveries[0].message), /CAPTCHAs always belong to the human/);
+  assert.equal(sessions.inputs.list(oversized.todo.id).length, 0);
   assert.equal(sessions.inputs.list(second.todo.id).length, 1);
   observed.push({
+    oversized: oversized.todo.blockedReason,
     deliveries,
-    first: sessions.inputs.list(first.todo.id),
     second: sessions.inputs.list(second.todo.id),
   });
   console.log(
-    'PASS: real daemon human RPC and Neo MCP dispatch two coding todos with current delegation preferences despite an explicit coding-only pack list; agent preference writes are refused. Synthetic work.start captures delivery; no model or native worker is launched.'
+    'PASS: real daemon human RPC and Neo MCP refuse an oversized start before delivery, then dispatch a coding todo with current delegation preferences despite an explicit coding-only pack list; agent preference writes are refused. Synthetic work.start captures delivery; no model or native worker is launched.'
   );
 } finally {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   createNeoTodoWorkerMessage,
@@ -53,17 +52,17 @@ describe('joinNeoWorkerMessage', () => {
     expect(built.utf8).toBeGreaterThan(built.utf16);
   });
 
-  test('caps the joined message at WORK_MESSAGE_MAX UTF-16 units', () => {
+  test('keeps an oversized joined message whole and counts both sizes for refusal', () => {
     const built = joinNeoWorkerMessage({
       marker: 'Todo dispatch: todo-1/100',
-      body: 'x'.repeat(WORK_MESSAGE_MAX + 50),
+      body: 'x'.repeat(20_050),
       workerTemplate: undefined,
       templateBrief: undefined,
     });
-    expect(built.message.length).toBe(WORK_MESSAGE_MAX);
+    expect(built.message.length).toBe(20_076);
     expect(built.message.startsWith('Todo dispatch: todo-1/100\n')).toBe(true);
-    expect(built.utf16).toBe(WORK_MESSAGE_MAX);
-    expect(built.utf8).toBe(WORK_MESSAGE_MAX);
+    expect(built.utf16).toBe(20_076);
+    expect(built.utf8).toBe(20_076);
   });
 });
 
