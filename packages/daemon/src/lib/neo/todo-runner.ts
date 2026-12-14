@@ -6,18 +6,13 @@ import type {
   TodoStartRecovery,
 } from '../../storage/repositories/neo-todo-start-recovery.ts';
 import { type GoalStepReopenResult, neoGoalStepId } from './goal-sink.ts';
-import { todoEvidenceFile } from '../work-locations.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { Logger } from '../logger.ts';
 import { neoTrackerReads } from '../../storage/repositories/neo-tracker-mirror.ts';
 import { planNeoTrackerStarts } from './tracker-start-gate.ts';
 import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
 import { gitWorktreeProject } from '../drivers/worktree-project.ts';
-import {
-  todoDispatchMarker,
-  withWorkerDeliveryId,
-  withWorkerProvenance,
-} from '../drivers/worker-provenance.ts';
+import { withWorkerDeliveryId } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
 import {
   liveTurnQuestionStage,
@@ -42,7 +37,6 @@ import { neoPlanCheckWrites } from '../../storage/repositories/neo-plan-check-wo
 import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
-import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
 import { createNeoPlanChecker, planBreakdownLine } from './plan-check.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
@@ -76,7 +70,6 @@ import {
   readDriverIdentity,
   readDriverInputs,
   readDriverFollowUp,
-  readDriverFolder,
   isWaitingOnPrompt,
   readDriverLastInputAt,
   readDriverHolds,
@@ -86,7 +79,6 @@ import {
   readDriverSent,
   readDriverTurnCut,
   readDriverTurnEnds,
-  withWorkGoal,
 } from './driver-work.ts';
 import { neoHumanInSession, neoTurnQuestionLine } from './session-watch.ts';
 import type { NeoPack, NeoTodoCheckResult, NeoTodoJudgement } from './pack-contract.ts';
@@ -122,6 +114,7 @@ import { neoTurnOrigin } from './turn-origin.ts';
 import { deliverNeoTurnReport } from './turn-report.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { createNeoTodoRetarget } from './todo-retarget.ts';
+import { createNeoTodoWorkerMessage } from './todo-worker-message.ts';
 
 const log = new Logger('neo-todo-runner');
 
@@ -481,55 +474,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const live = readDriverLive(outcome);
     return live && { ...live, lastInputAt: readDriverLastInputAt(outcome) };
   };
-  const formatGoal = (instruction: string, goal: NeoWorkGoal | null) =>
-    (deps.packs().find((pack) => pack.workGoal)?.workGoal ?? withWorkGoal)(instruction, goal);
   const { store, sessions } = deps;
   const enabledPacks = () => deps.enabledPacks?.() ?? deps.packs();
+  const buildWorkerMessage = createNeoTodoWorkerMessage(deps);
   const checkPlan = createNeoPlanChecker(deps, enabledPacks);
   const signoffCard = createNeoPlanSignoffCard(deps, enabledPacks);
-  const workerMemoryBlock = (memories: readonly NeoMemory[]) =>
-    memories.length
-      ? [
-          "Neo's saved memories that may apply to this task:",
-          ...memories.map(({ key, content }) => `- ${key}: ${content.slice(0, 500)}`),
-        ].join('\n')
-      : undefined;
-  const workerBrief = (
-    todo: NeoTodo,
-    instruction: string,
-    harness: string,
-    existing: boolean,
-    memoryBlock: string | undefined,
-    template?: string
-  ) => {
-    if (
-      todo.check?.pack === 'core' &&
-      todo.check.kind === 'evidence' &&
-      todo.check.params.path === todoEvidenceFile(todo.id)
-    ) {
-      instruction += `\n\nThis legacy check requires ${todoEvidenceFile(todo.id)}. Satisfy it privately; if it is outside your sandbox, report blocked until authorized access is available.`;
-    }
-    instruction += `\n\nWhen available on hyperneo-operations, use report {kind, text} for milestones (done, blocked, question or failed). It uses your assigned todo and sending Neo automatically. Use operations_list to find operations, operations_describe {name} for their schemas, and invoke {name, input} to run them.\n\nEven when told to stay quiet, report questions or blockers requiring a human decision with kind question or blocked and question: {title: short question, options: 2–6 short options, language: en or zh-Hans} in the human's configured language. For coordination questions, omit the question field. If report is unavailable or cannot find your assignment, use message.send with to: the sending Neo and include todoId: "${todo.id}" inside the question field when present. Do not keep working while waiting for a human decision.`;
-    instruction = [
-      ...enabledPacks().map((pack) =>
-        template && pack.workerTemplate?.(todo) === template ? null : pack.workerContext?.()
-      ),
-      memoryBlock,
-      instruction,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-    const pack = deps.packs().find((candidate) => candidate.id === todo.check?.pack);
-    const recorded = existing ? sessions.readCard(todo.id) : null;
-    if (!existing) return instruction;
-    return (
-      (pack?.workerBrief ?? withWorkerProvenance)(instruction, {
-        model: recorded?.model ?? null,
-        effort: recorded?.effort ?? null,
-        harness,
-      }) ?? instruction
-    );
-  };
   const refreshIdentity = (superpipe({})('neo.todo.refresh-identity') as PipelineAPI)
     .input(['todoId', 'ref', 'ask'])
     .pipe(
@@ -771,77 +720,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const exclusions =
       target.verb === 'start' ? await prepare?.workerStartExclusions?.(todo) : undefined;
     if (exclusions && 'reason' in exclusions) return startFailed(todo, ask, exclusions.reason);
-    const workerTemplate =
-      target.verb === 'start'
-        ? localTemplate(target.adapter, target.place?.daemon)
-        : deps.workerTemplate?.(target.ref);
-    const templateBrief = workerTemplate
-      ? enabledPacks()
-          .find((pack) => pack.workerTemplate?.(todo) === workerTemplate)
-          ?.workerTemplateBrief?.(todo)
-      : undefined;
-    let memoryBlock: string | undefined;
-    if (target.verb === 'start' && templateBrief === undefined && deps.memories) {
-      try {
-        memoryBlock = workerMemoryBlock(
-          await deps.memories(`${todo.title}\n${todo.instruction ?? ''}`)
-        );
-      } catch (error) {
-        log.warn('Worker brief memory lookup failed', { todoId: todo.id }, error);
-      }
-    }
     const card = neoTodoCard(todo, ask, prepare?.workerRules);
-    card.instruction =
-      templateBrief === undefined
-        ? workerBrief(
-            todo,
-            [card.instruction, todo.report && `Latest worker report:\n${todo.report}`]
-              .filter(Boolean)
-              .join('\n\n'),
-            target.verb === 'start' ? target.adapter : target.ref.adapter,
-            target.verb === 'send',
-            memoryBlock,
-            workerTemplate
-          )
-        : [
-            ...enabledPacks().map((pack) => pack.workerTemplateContext?.(workerTemplate!)),
-            templateBrief,
-          ]
-            .filter(Boolean)
-            .join('\n\n');
     const localStart = target.verb === 'start' && !target.place?.daemon;
     const names = localStart ? deps.workerNames?.() : undefined;
     const deliver = async () => {
-      if (target.verb === 'start' && templateBrief === undefined && prepare?.workerStartBrief) {
-        const oldStatus =
-          replaced && !replaced.daemon
-            ? await deps.invoke(caller(ask), 'work.status', { ref: replaced }).catch(() => null)
-            : null;
-        const folder = oldStatus ? readDriverFolder(oldStatus) : undefined;
-        card.instruction = await prepare.workerStartBrief(
-          card.instruction,
-          replaced
-            ? {
-                ...target.preparationParameters,
-                replacedWorker: { ...replaced, ...(folder ? { folder } : {}) },
-              }
-            : target.preparationParameters
-        );
-      }
-      const marker = todoDispatchMarker(todo.id, todo.startedAt!);
-      card.instruction = `${marker}\n${card.instruction}`;
+      const built = await buildWorkerMessage(todo, card, target, replaced);
       const call = driverWorkCall(
         target,
-        card,
-        {
-          workId: todo.id,
-          goal: null,
-          doneWhen: todo.doneWhen,
-          checkKind: todo.check?.kind ?? null,
-        },
-        templateBrief === undefined
-          ? formatGoal
-          : (instruction) => instruction.slice(0, WORK_MESSAGE_MAX),
+        { title: card.title, instruction: built.message },
+        null,
+        (instruction) => instruction,
         target.verb === 'start' && !target.name
           ? await names?.(target.adapter, target.place)
           : undefined
@@ -855,11 +743,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       call.input.todoId = todo.id;
       if (target.verb === 'start') {
         call.input.role = 'do';
-        call.input.provenance = templateBrief === undefined;
+        call.input.provenance = built.templateBrief === undefined;
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      const message = String(call.input.message).slice(0, WORK_MESSAGE_MAX);
+      const message = built.message;
       call.input.message = message;
       const probe =
         target.verb === 'send'
@@ -874,7 +762,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         probe,
         baseline,
         outcome: await deps.invoke(
-          { ...caller(ask), ...(workerTemplate ? { workerTemplate } : {}) },
+          {
+            ...caller(ask),
+            ...(built.workerTemplate ? { workerTemplate: built.workerTemplate } : {}),
+          },
           call.name,
           call.input
         ),

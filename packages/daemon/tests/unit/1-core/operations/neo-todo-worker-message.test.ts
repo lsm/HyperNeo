@@ -1,0 +1,186 @@
+import { describe, expect, test } from 'bun:test';
+import { NEO_WORK_BLOCKER } from '@hyperneo/prompts';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
+import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
+import {
+  createNeoTodoWorkerMessage,
+  joinNeoWorkerMessage,
+  type NeoWorkerMessageDeps,
+} from '../../../../src/lib/neo/todo-worker-message.ts';
+
+const todo = (overrides: Partial<NeoTodo> = {}): NeoTodo =>
+  ({
+    id: 'todo-1',
+    title: 'Fix the loader',
+    instruction: 'Repair the stale cache entry.',
+    startedAt: 1_700_000_000_000,
+    doneWhen: 'PR merged',
+    check: null,
+    report: null,
+    ...overrides,
+  }) as NeoTodo;
+
+const work = {
+  title: 'Fix the loader',
+  instruction: 'Repair the stale cache entry.',
+  originSessionId: 'neo:root',
+};
+
+const deps = (packs: NeoPack[], overrides: Partial<NeoWorkerMessageDeps> = {}) =>
+  ({
+    packs: () => packs,
+    sessions: { readCard: () => null },
+    invoke: async () => ({ kind: 'completed', value: null }),
+    ...overrides,
+  }) as NeoWorkerMessageDeps;
+
+const startTarget = { verb: 'start' as const, adapter: 'claude-code' };
+
+describe('joinNeoWorkerMessage', () => {
+  test('joins marker and body in fixed order and counts UTF-8 bytes separately from UTF-16 units', () => {
+    const built = joinNeoWorkerMessage({
+      marker: 'Todo dispatch: todo-1/100',
+      body: '修复缓存 🛠️',
+      workerTemplate: undefined,
+      templateBrief: undefined,
+    });
+    const expected = 'Todo dispatch: todo-1/100\n修复缓存 🛠️';
+    expect(built.message).toBe(expected);
+    expect(built.utf8).toBe(Buffer.byteLength(expected));
+    expect(built.utf16).toBe(expected.length);
+    expect(built.utf8).toBeGreaterThan(built.utf16);
+  });
+
+  test('caps the joined message at WORK_MESSAGE_MAX UTF-16 units', () => {
+    const built = joinNeoWorkerMessage({
+      marker: 'Todo dispatch: todo-1/100',
+      body: 'x'.repeat(WORK_MESSAGE_MAX + 50),
+      workerTemplate: undefined,
+      templateBrief: undefined,
+    });
+    expect(built.message.length).toBe(WORK_MESSAGE_MAX);
+    expect(built.message.startsWith('Todo dispatch: todo-1/100\n')).toBe(true);
+    expect(built.utf16).toBe(WORK_MESSAGE_MAX);
+    expect(built.utf8).toBe(WORK_MESSAGE_MAX);
+  });
+});
+
+describe('neo.todo.worker-message', () => {
+  test('reads memories before pack context and workGoal, with the dispatch marker first', async () => {
+    const order: string[] = [];
+    const pack: NeoPack = {
+      id: 'coding',
+      describe: 'coding',
+      instructions: () => null,
+      workerContext: () => {
+        order.push('context');
+        return 'Pack context';
+      },
+      workGoal: (instruction) => {
+        order.push('goal');
+        return `${instruction}\n\nDone when: PR merged\n\n${NEO_WORK_BLOCKER}`;
+      },
+    };
+    const build = createNeoTodoWorkerMessage(
+      deps([pack], {
+        memories: async () => {
+          order.push('memories');
+          return [
+            {
+              key: 'ci-runs-tests',
+              content: 'Let CI run tests.',
+              createdBySession: null,
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ];
+        },
+      })
+    );
+    const built = await build(
+      todo({ check: { pack: 'coding', kind: 'pr_merged', params: {} } }),
+      work,
+      startTarget
+    );
+    expect(order).toEqual(['memories', 'context', 'goal']);
+    expect(built.templateBrief).toBeUndefined();
+    expect(built.message.startsWith('Todo dispatch: todo-1/1700000000000\n')).toBe(true);
+    const positions = [
+      'Pack context',
+      "Neo's saved memories that may apply to this task:",
+      'Repair the stale cache entry.',
+      'Done when: PR merged',
+      NEO_WORK_BLOCKER,
+    ].map((part) => built.message.indexOf(part));
+    expect(positions.every((at) => at >= 0)).toBe(true);
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(built.utf8).toBe(Buffer.byteLength(built.message));
+    expect(built.utf16).toBe(built.message.length);
+  });
+
+  test('local template brief skips memory recall and the full desktop context', async () => {
+    let recalled = false;
+    let fullContext = false;
+    const pack: NeoPack = {
+      id: 'computer-use',
+      describe: 'desktop',
+      instructions: () => null,
+      workerTemplate: () => 'worker.desktop',
+      workerTemplateBrief: () => 'Template task brief',
+      workerTemplateContext: () => 'Short preferences',
+      workerContext: () => {
+        fullContext = true;
+        return 'Full desktop guide';
+      },
+    };
+    const build = createNeoTodoWorkerMessage(
+      deps([pack], {
+        memories: async () => {
+          recalled = true;
+          return [];
+        },
+      })
+    );
+    const built = await build(
+      todo({ desktopApps: [{ bundleId: 'com.apple.finder', name: 'Finder' }] }),
+      work,
+      { verb: 'start', adapter: 'hyperneo', place: { machine: 'laptop', name: 'home' } }
+    );
+    expect(recalled).toBe(false);
+    expect(fullContext).toBe(false);
+    expect(built.workerTemplate).toBe('worker.desktop');
+    expect(built.templateBrief).toBe('Template task brief');
+    expect(built.message).toBe(
+      'Todo dispatch: todo-1/1700000000000\nShort preferences\n\nTemplate task brief'
+    );
+  });
+
+  test('follow-up send reads the recorded identity and wraps provenance after the marker', async () => {
+    let recalled = false;
+    const build = createNeoTodoWorkerMessage(
+      deps([], {
+        sessions: {
+          readCard: () =>
+            ({ model: 'claude-opus-5-5', effort: 'high' }) as ReturnType<
+              NeoWorkerMessageDeps['sessions']['readCard']
+            >,
+        },
+        memories: async () => {
+          recalled = true;
+          return [];
+        },
+      })
+    );
+    const built = await build(todo(), work, {
+      verb: 'send',
+      ref: { adapter: 'claude-code', id: 'worker-1' },
+    });
+    expect(recalled).toBe(false);
+    expect(built.message).toMatch(
+      /^Todo dispatch: todo-1\/1700000000000\nWorker delivery: [0-9a-f-]{36}\nWorker provenance/
+    );
+    expect(built.message).toContain('Agent: claude-opus-5-5 (effort: high) via Claude');
+    expect(built.message).toContain(NEO_WORK_BLOCKER);
+  });
+});
