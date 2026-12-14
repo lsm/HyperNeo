@@ -248,6 +248,9 @@ describe('withWorkGoal', () => {
       const brief = withWorkGoal('Fix it.', goal, eventsDelivered);
       expect(brief).toContain("Follow the writable repo's gate in Repository merge preferences");
       expect(brief).toContain('if none resolved, ask Neo before merging');
+      expect(brief).toContain(
+        'Without required checks or a review-bot gate, hand the merge to the human unless `allowNoChecksMerge: true`'
+      );
       expect(brief).toContain('Never enable GitHub auto-merge');
       expect(brief).toContain('latest-head approval and required checks');
       expect(brief).toContain('leave `merge by: daemon` PRs to the daemon');

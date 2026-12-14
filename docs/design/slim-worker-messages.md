@@ -180,7 +180,7 @@ clone's stage contract file never pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
 totals: website 13,597 − 5,998 − 432 − 1,801 − 864 − 477 = 4,025; coding
-21,156 + A − 5,998 − 950 − 862 − (A − 200) − 6,272 − 339 = 6,935. Markdown
+21,156 + A − 5,998 − 950 − 862 − (A − 200) − 6,163 − 339 = 7,044. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
@@ -250,9 +250,9 @@ the bytes.
 10. **refactor: one coding section.** Merge the worktree brief with the
     rules' checkout copy, shorten `worker-rules.md`, render only the writable
     repo's gate from `goal-merge.md`, shorten PR events. Estimate: 6 files,
-    120 lines, 60 test lines. Measurement (step 10): coding −6,272
-    (15,818 → 9,546 B); the four coding sections total 2,437 B (541 brief,
-    889 rules, 760 merge, 247 PR events); review 5,316 → 4,902 B and Verify
+    120 lines, 60 test lines. Measurement (step 10): coding −6,163
+    (15,818 → 9,655 B); the four coding sections total 2,546 B (541 brief,
+    889 rules, 869 merge, 247 PR events); review 5,316 → 4,902 B and Verify
     6,023 → 5,609 B.
 11. **refactor: shorten the Codex driver text.** Keep the shell-wait and
     wake lines, drop text `reply.md` now covers. Estimate: 1 Markdown file,
