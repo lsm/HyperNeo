@@ -216,7 +216,7 @@ try {
     return name==='work.start' && operation ? {...operation,execute:async(input)=>{
       const {message}=input as {message:string};
       assert.match(message,/^Todo dispatch:/); assert(message.length<=20_000);
-      assert(message.includes(neoWorkerReply()));
+      assert(message.includes(neoWorkerReply('drain')));
       result.cappedDispatchKeptFooter=true;
       starts++; entered.resolve(); await release.promise;
       return {ok:true,value:{...work,ref:{adapter:'hyperneo',id:'drained-worker'}}};
