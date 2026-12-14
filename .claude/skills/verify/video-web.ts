@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,6 +83,10 @@ execFileSync(
   { timeout: 30000 }
 );
 copyFileSync(join(workspace, 'sample.mov'), join(workspace, 'quicktime.mp4'));
+const padding = Buffer.alloc(26_000_000 - statSync(mp4).size);
+padding.writeUInt32BE(padding.length);
+padding.write('free', 4);
+appendFileSync(mp4, padding);
 const names = ['sample.mp4', 'sample.mov', 'external.mp4', 'quicktime.mp4'];
 const movie = readFileSync(mp4);
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;

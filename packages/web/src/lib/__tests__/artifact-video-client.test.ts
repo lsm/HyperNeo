@@ -61,7 +61,7 @@ const target = (reference = 'clip.mp4') => ({
 describe('video preview collectors', () => {
   it('caps video downloads before any byte request or write', async () => {
     const { hub, request, metadata } = fixture(movie());
-    metadata.artifact.byteLength = 16 * 1024 * 1024 + 1;
+    metadata.artifact.byteLength = 100 * 1024 * 1024 + 1;
     const write = vi.fn();
     await expect(
       downloadArtifact(hub, metadata, new AbortController().signal, write)
@@ -83,20 +83,19 @@ describe('video preview collectors', () => {
       expect(request).toHaveBeenCalledTimes(4);
     }
   );
-  it('refuses oversized registered video before requesting any bytes', async () => {
-    const { hub, request, metadata } = fixture(movie());
-    metadata.artifact.byteLength = 16 * 1024 * 1024 + 1;
-    expect((await readArtifactPreview(hub, 'video')).state).toBe('limit');
-    expect(request).toHaveBeenCalledTimes(1);
-  });
-  it('admits message videos through 100 MiB and refuses larger snapshots before reading', async () => {
-    const { hub, request, metadata } = fixture(movie(), 'clip.mp4', 'message');
-    metadata.artifact.byteLength = 100 * 1024 * 1024;
-    expect(gatePreviewLimit(metadata)).toEqual({ value: metadata });
-    metadata.artifact.byteLength += 1;
-    expect((await readArtifactPreview(hub, 'video')).state).toBe('limit');
-    expect(request).toHaveBeenCalledTimes(1);
-  });
+  it.each(['todo', 'ask', 'message'] as const)(
+    'admits a 26 MB %s video and refuses one over 100 MiB before reading',
+    async (context) => {
+      const { hub, request, metadata } = fixture(movie(), 'clip.mp4', context);
+      metadata.artifact.byteLength = 26 * 1000 * 1000;
+      expect(gatePreviewLimit(metadata)).toEqual({ value: metadata });
+      metadata.artifact.byteLength = 100 * 1024 * 1024;
+      expect(gatePreviewLimit(metadata)).toEqual({ value: metadata });
+      metadata.artifact.byteLength += 1;
+      expect((await readArtifactPreview(hub, 'video')).state).toBe('limit');
+      expect(request).toHaveBeenCalledTimes(1);
+    }
+  );
   it('rejects a registered video whose complete bytes fail the snapshot hash', async () => {
     const { hub, request, metadata } = fixture(movie());
     metadata.sha256 = '0'.repeat(64);
@@ -138,9 +137,16 @@ describe('video preview collectors', () => {
     );
     expect(result.blob.type).toBe('video/mp4');
   });
-  it('refuses a live video above 16 MiB', async () => {
+  it('returns a 26 MB live worker recording', async () => {
+    const bytes = movie('mp42', 26 * 1000 * 1000);
+    const { hub } = fixture(bytes);
+    const result = await readLiveFile(hub, target(), new AbortController().signal);
+    expect(result.kind).toBe('video');
+    expect(result.blob.size).toBe(bytes.length);
+  });
+  it('refuses a live video above 100 MiB', async () => {
     const { hub, metadata } = fixture(movie());
-    metadata.artifact.byteLength = 16 * 1024 * 1024 + 1;
+    metadata.artifact.byteLength = 100 * 1024 * 1024 + 1;
     await expect(readLiveFile(hub, target(), new AbortController().signal)).rejects.toThrow(
       'size_limit'
     );
