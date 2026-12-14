@@ -486,7 +486,7 @@ describe('coding actor assignments', () => {
     expect(f.starts[0].message).toContain('verdict');
     expect(Buffer.byteLength(f.starts[0].message)).toBeLessThanOrEqual(6000);
     expect(f.starts[0].message).toContain(
-      "Your folder is your own worktree and stays yours across tasks. For each new task: fetch origin, then switch to a new branch from the latest target, or check out the PR head you were given. Don't create other worktrees or clones."
+      'Your folder is your own worktree across tasks: fetch origin and branch from the latest target, or check out the given PR head; create no other worktrees or clones.'
     );
     await f.assign({ stage: 'verify', candidates: [author] });
     expect(f.starts[1]).toMatchObject({ role: 'verify' });

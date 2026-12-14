@@ -825,9 +825,9 @@ describe('neo todo runner', () => {
           prepared ? { pack: 'coding', parameters: { target: 'dev' }, sandbox: true } : undefined
         );
         expect(start.message).toContain(
-          "Your folder is your own worktree and stays yours across tasks. For each new task: fetch origin, then switch to a new branch from the latest target, or check out the PR head you were given. Don't create other worktrees or clones."
+          'Your folder is your own worktree across tasks: fetch origin and branch from the latest target, or check out the given PR head; create no other worktrees or clones.'
         );
-        expect(start.message).toContain('Before changing application code, locate');
+        expect(start.message).toContain('Before app edits, find');
         expect(start.message).toContain('Checkout parameters');
         expect(start.message).toContain('"target":"dev"');
       } finally {
