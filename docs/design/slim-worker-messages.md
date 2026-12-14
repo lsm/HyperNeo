@@ -242,7 +242,7 @@ the bytes.
 8. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
    collapse into ownership plus one artifact and folder note. Estimate:
    3 Markdown files, 20 lines, 20 test lines. Measurement (step 8): website
-   −518 (7,963 → 7,445 B), coding −518 (17,834 → 17,316 B).
+   −518 (5,514 → 4,996 B), coding −518 (15,818 → 15,300 B).
 9. **fix: attribution only when publishing.** The runner sets
    `provenance` from the owning pack instead of for every start; shorten the
    provenance fragments. Estimate: 4 files, 30 lines, 30 test lines.
