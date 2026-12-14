@@ -2,7 +2,8 @@ import type { NeoQuestionAnswer, NeoQuestionEntry } from '@hyperneo/shared/types
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type MatterEntry, fromMatterOwner } from './matter-client.ts';
-import { useRef, useState } from 'preact/hooks';
+import { memo } from 'preact/compat';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { Dropdown } from '../components/ui/Dropdown.tsx';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
@@ -103,6 +104,13 @@ async function readShownCards(rows: GoalRow[]) {
 
 const withCards = (rows: GoalRow[], cards: ReadonlyMap<string, NeoQuestionEntry[]>) =>
   rows.map((row) => ({ ...row, cards: cards.get(row.goal.id) ?? row.cards }));
+function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
+  const before = new Map(current.map((row) => [row.goal.id, row]));
+  return next.map((row) => {
+    const was = before.get(row.goal.id);
+    return was && JSON.stringify(was) === JSON.stringify(row) ? was : row;
+  });
+}
 const openSteps = (state: GoalState) => state.steps.filter((step) => step.status === 'open');
 
 function groupOf({ goal, state }: GoalRow): Group {
@@ -205,13 +213,13 @@ function GoalCards({ cards, answer }: { cards: NeoQuestionEntry[]; answer: Answe
   );
 }
 
-function GoalListRow({
+const GoalListRow = memo(function GoalListRow({
   row,
   onOpen,
   answer,
 }: {
   row: GoalRow;
-  onOpen: () => void;
+  onOpen: (id: string) => void;
   answer: Answer;
 }) {
   const needs = groupOf(row) === 'needs';
@@ -224,7 +232,7 @@ function GoalListRow({
         type="button"
         aria-label={t('goals.openGoal', { title: row.goal.title })}
         class="flex w-full items-start justify-between gap-2 text-left"
-        onClick={onOpen}
+        onClick={() => onOpen(row.goal.id)}
       >
         <span class="break-words text-sm font-semibold text-fg">{row.goal.title}</span>
         <span aria-hidden="true" class="text-fg-faint">
@@ -236,7 +244,7 @@ function GoalListRow({
       <p class="text-xs text-fg-muted">{metaOf(row)}</p>
     </article>
   );
-}
+});
 
 const groupLabels: Record<Exclude<Group, 'finished'>, Parameters<typeof t>[0]> = {
   needs: 'goals.group.needs',
@@ -268,12 +276,7 @@ function GoalGroups({
           <section key={group} aria-label={label} class="mt-3 space-y-2">
             <h3 class="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{label}</h3>
             {by(group).map((row) => (
-              <GoalListRow
-                key={row.goal.id}
-                row={row}
-                onOpen={() => onOpen(row.goal.id)}
-                answer={answer}
-              />
+              <GoalListRow key={row.goal.id} row={row} onOpen={onOpen} answer={answer} />
             ))}
           </section>
         );
@@ -294,12 +297,7 @@ function GoalGroups({
           </button>
           {finishedOpen &&
             finished.map((row) => (
-              <GoalListRow
-                key={row.goal.id}
-                row={row}
-                onOpen={() => onOpen(row.goal.id)}
-                answer={answer}
-              />
+              <GoalListRow key={row.goal.id} row={row} onOpen={onOpen} answer={answer} />
             ))}
         </section>
       )}
@@ -572,7 +570,7 @@ function GoalList({
       }
     },
     apply: (next) => {
-      setRows(next);
+      setRows((current) => keepUnchanged(current, next));
       setLoading(false);
     },
   });
@@ -580,18 +578,26 @@ function GoalList({
     kind: 'neo.changed',
     scope: sessionId,
     read: () => readShownCards(shown.current),
-    apply: (cards) => setRows((current) => withCards(current, cards)),
+    apply: (cards) => setRows((current) => keepUnchanged(current, withCards(current, cards))),
   });
   const page = selected ? rows.find((row) => row.goal.id === selected) : null;
-  const answered: Answer = {
-    ...answer,
-    onAnswer:
-      answer.onAnswer &&
-      (async (questionId, value) => {
-        await answer.onAnswer!(questionId, value);
-        setVersion((current) => current + 1);
-      }),
-  };
+  const latest = useRef(answer);
+  latest.current = answer;
+  const answers = !!answer.onAnswer;
+  const replies = !!answer.onReply;
+  const answered = useMemo<Answer>(
+    () => ({
+      disabled: answer.disabled,
+      onAnswer: answers
+        ? async (questionId, value) => {
+            await latest.current.onAnswer!(questionId, value);
+            setVersion((current) => current + 1);
+          }
+        : undefined,
+      onReply: replies ? (question) => latest.current.onReply!(question) : undefined,
+    }),
+    [answer.disabled, answers, replies]
+  );
   return (
     <section aria-label={t('goals.title')} class="mt-2 text-sm" data-neo-goals={sessionId}>
       {loading && !rows.length && (
