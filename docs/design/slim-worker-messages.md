@@ -172,6 +172,11 @@ percentages use 21,156. Ceilings, task plus memories plus budget: website
 3,804 bytes (−72%), coding 5,840 bytes (−72%). Coding review (measured in
 step 12): 1,747 bytes of delivery, provenance and worktree facts plus a
 3,809-byte brief, 5,556 bytes against the 61,908-byte baseline (−91%).
+Coding Verify (measured in step 13): 2,147 bytes of delivery, provenance,
+worktree facts and Codex driver text plus a 3,876-byte brief, 6,023 bytes
+against the 45,895-byte baseline (−87%). The brief's head lives only in the
+per-round kickoff, so a reused sandboxed clone's stage contract file never
+pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
 totals: website 13,597 − 5,998 − 432 − 2,051 − 864 − 477 = 3,775; coding

@@ -29,15 +29,17 @@ It does not execute model turns or exercise OS sandbox enforcement.
 Observe `evidence/actor-assignments.json` and `gh.jsonl`:
 
 - Configured bot assigns Review with zero reviewer starts even with an explicit
-  human; Verify still starts independently and uses the repo verify skill and
-  shared contract with the coding-only override.
+  human; Verify still starts independently and uses the short
+  `## Coding-pack Verify brief` (within the 4,000-byte brief budget), naming the
+  repo verify skill and the sandboxed clone's stage-contract file as a mandatory
+  first read, not the full `QA_SYSTEM_CONTRACT`.
 - No-bot Review selects a different model and applies preferred harness and
   effort. Its kickoff carries the short `## Coding-pack Review brief` (within
   the 4,000-byte brief budget) and exact PR/head facts, not the full
   `REVIEWER_SYSTEM_CONTRACT` (the full contract stays in a sandboxed clone's
-  stage-contract file). Verify receives another ref, pinned checkout and full
-  contract. The kickoff remains below the message limit and names the
-  immutable acceptance ref.
+  stage-contract file). Verify receives another ref, pinned checkout and its
+  short Verify brief in both the kickoff and the stage-contract file. The kickoff
+  remains below the message limit and names the immutable acceptance ref.
 - Repeating both assignments and restarting the daemon reuse recorded refs without
   duplicate starts. Each synthetic work slice retains one todo and its author.
 - An actor starts and is prepared from the repository's project folder (the

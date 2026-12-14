@@ -7,6 +7,7 @@ import { WorkRefSchema } from '../../../src/lib/drivers/types.ts';
 import { createOperationRegistry, defineOperation } from '../../../src/lib/operations/registry.ts';
 import {
   CODEX_WORKER_INSTRUCTIONS,
+  CODING_VERIFY_BRIEF,
   NEO_NON_CODING_FILES,
   NEO_PACK_CODING_WORKER_RULES,
   NEO_PACK_CODING_WORKTREE_BRIEF,
@@ -18,7 +19,6 @@ import {
   NEO_WORK_GOAL_MERGE,
   NEO_WORK_GOAL_PR_EVENTS,
   NEO_WORK_GOAL_REMAINING,
-  QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
 } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -453,7 +453,7 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
       message: delivered[0]!,
       contract: REVIEWER_SYSTEM_CONTRACT,
     },
-    { stage: 'verify' as const, message: delivered[1]!, contract: QA_SYSTEM_CONTRACT },
+    { stage: 'verify' as const, message: delivered[1]!, contract: CODING_VERIFY_BRIEF },
   ];
 }
 
@@ -673,15 +673,15 @@ export function measureWorkerMessage(
       take('Recalled memories', paragraph());
     else if (facts.contract && rest().startsWith(facts.contract))
       take('Stage contract', pos + facts.contract.length);
-    else if (rest().startsWith('## Coding-pack Review brief')) {
-      const briefAt = message.indexOf(`\n${NEO_PACK_CODING_WORKTREE_BRIEF}`, pos);
-      take('Review brief', briefAt >= 0 ? briefAt : message.length);
-    } else if (
-      rest().startsWith('Coding-pack Review override') ||
-      rest().startsWith('Coding-pack Verify override')
+    else if (
+      rest().startsWith('## Coding-pack Review brief') ||
+      rest().startsWith('## Coding-pack Verify brief')
     ) {
       const briefAt = message.indexOf(`\n${NEO_PACK_CODING_WORKTREE_BRIEF}`, pos);
-      take('Stage override', briefAt >= 0 ? briefAt : paragraph());
+      take(
+        rest().startsWith('## Coding-pack Verify brief') ? 'Verify brief' : 'Review brief',
+        briefAt >= 0 ? briefAt : message.length
+      );
     } else if (rest().startsWith(NEO_PACK_CODING_WORKTREE_BRIEF)) {
       const briefEnd = pos + NEO_PACK_CODING_WORKTREE_BRIEF.length;
       take(

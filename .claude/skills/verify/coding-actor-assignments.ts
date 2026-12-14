@@ -15,7 +15,7 @@ import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/r
 import { createCodingPackTables } from '../../../packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createDriverSession } from '../../../packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '../../../packages/prompts/src/mod.ts';
+import { CODING_VERIFY_BRIEF, QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '../../../packages/prompts/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -81,9 +81,20 @@ try {
           assert.equal(git(prepared.value.directory, 'rev-parse', 'HEAD'), expected);
           assert.equal(git(prepared.value.directory, 'status', '--porcelain'), '');
           const contract = readFileSync(join(prepared.value.directory, '.git/hyperneo-stage-contract.md'), 'utf8');
-          assert(contract.startsWith(role === 'review' ? REVIEWER_SYSTEM_CONTRACT : QA_SYSTEM_CONTRACT));
-          if (role === 'verify') { assert(contract.includes('## Coding-pack Verify override')); assert(input.message.includes('verify/SKILL.md')); assert(input.message.includes(QA_SYSTEM_CONTRACT)); }
-          else { assert(input.message.includes('## Coding-pack Review brief')); assert(!input.message.includes(REVIEWER_SYSTEM_CONTRACT)); assert(Buffer.byteLength(input.message) <= 6000); }
+          assert(contract.startsWith(role === 'review' ? REVIEWER_SYSTEM_CONTRACT : '## Coding-pack Verify brief'));
+          if (role === 'verify') {
+            assert(!contract.includes(QA_SYSTEM_CONTRACT));
+            assert(!contract.includes(expected));
+            assert(contract.includes('re-read it on every reused round'));
+            assert(contract.includes('.git/hyperneo-stage-contract.md'));
+            assert(contract.includes('mandatory first read'));
+            assert(Buffer.byteLength(CODING_VERIFY_BRIEF) <= 4000);
+            assert(contract.length <= 4000);
+            assert(input.message.includes('## Coding-pack Verify brief'));
+            assert(input.message.includes('verify/SKILL.md'));
+            assert(!input.message.includes(QA_SYSTEM_CONTRACT));
+            assert(Buffer.byteLength(input.message) <= 6000);
+          } else { assert(input.message.includes('## Coding-pack Review brief')); assert(!input.message.includes(REVIEWER_SYSTEM_CONTRACT)); assert(Buffer.byteLength(input.message) <= 6000); }
           assert(input.message.includes(expected)); assert(input.message.length < 100000);
           const ref = { adapter: input.adapter, id: `worker-${attempts}` };
           starts.push({ role, ref, head: expected, model: input.model!, contractBytes: Buffer.byteLength(contract), messageBytes: Buffer.byteLength(input.message), message: input.message, folder: input.place?.folder });

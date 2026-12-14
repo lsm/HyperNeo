@@ -5,7 +5,7 @@ import { workStartedSessionReads } from '../../../../storage/repositories/work-s
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import {
   CODING_REVIEW_BRIEF,
-  QA_SYSTEM_CONTRACT,
+  CODING_VERIFY_BRIEF,
   fillPrompt,
   neoToolDescription,
 } from '@hyperneo/prompts';
@@ -239,16 +239,16 @@ export function createCodingAssignmentOperation(deps: Deps) {
       head: input.head,
       role: input.stage,
     });
-    const message =
-      input.stage === 'review'
-        ? `${fillPrompt(CODING_REVIEW_BRIEF, {
-            TODO_ID: input.todoId,
-            PR_URL: input.url,
-            PR_NUMBER: String(prNumber),
-            HEAD: input.head,
-            ACCEPTANCE_CONTRACT: input.acceptanceContract,
-          })}\n\n${checkoutBrief}`
-        : `${QA_SYSTEM_CONTRACT}\n\nCoding-pack Verify override for this run:\nThis worker may be reused from prior tasks; independence means it is not this PR's author or another stage actor for this head; reuse from earlier tasks or review rounds is allowed. The shared contract's workflow-specific Bash allowlist and direct GitHub posting procedure are replaced here by checkout in your own folder and reporting through Neo; respect actual permission denials. Before switching, preserve uncommitted or unpushed work: stop and report if the checkout would discard it, and never reset --hard or clean the folder to switch tasks.\n${checkoutBrief}\nTodo: ${input.todoId}. PR: ${input.url}. PR number: ${prNumber}. Exact head: ${input.head}. Acceptance contract: ${input.acceptanceContract}. Fetch origin, fetch +refs/pull/${prNumber}/head:refs/remotes/origin/pull/${prNumber}/head, check out exactly ${input.head} in your existing folder, and verify git rev-parse HEAD equals that SHA before inspecting code. Do not switch to a moving branch or alter the author's folder. Read the acceptance contract and cover every criterion and allowed scope. CI covers base integration; skip the shared contract's separate base-integration checkout and base-OID revalidation requirements. A new PR head requires a new assignment and verdict. Use the repository's .claude/skills/verify/SKILL.md (list and read relevant journeys) or Verify section in AGENTS.md. Before changing application code, locate that skill or section; if missing, report that evidence is blocked. Return durable evidence per criterion; stop owned test resources. Do not merge, close or complete the todo. Your verdict must name the exact reviewed head ${input.head}; report facts through Neo with this head and contract.`;
+    const message = `${fillPrompt(
+      input.stage === 'review' ? CODING_REVIEW_BRIEF : CODING_VERIFY_BRIEF,
+      {
+        TODO_ID: input.todoId,
+        PR_URL: input.url,
+        PR_NUMBER: String(prNumber),
+        HEAD: input.head,
+        ACCEPTANCE_CONTRACT: input.acceptanceContract,
+      }
+    )}\n\n${checkoutBrief}`;
     const start = (target: z.infer<typeof CodingStageTarget>) =>
       deps.invoke(
         'work.start',
@@ -268,6 +268,13 @@ export function createCodingAssignmentOperation(deps: Deps) {
                     pullRequest: prNumber,
                     head: input.head,
                     role: input.stage,
+                    ...(input.stage === 'verify'
+                      ? {
+                          todoId: input.todoId,
+                          prUrl: input.url,
+                          acceptanceContract: input.acceptanceContract,
+                        }
+                      : {}),
                   },
                   sandbox: true,
                 },

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CODING_VERIFY_BRIEF,
   NEO_WORK_BLOCKER,
   NEO_WORK_GOAL_MERGE,
   NEO_WORK_GOAL_PR_EVENTS,
@@ -218,15 +219,18 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const stages = await measureStageAssignments(h);
     const review = measureWorkerMessage(stages[0]!.message);
-    const verify = measureWorkerMessage(stages[1]!.message, { contract: QA_SYSTEM_CONTRACT });
+    const verify = measureWorkerMessage(stages[1]!.message);
     expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
     expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
     expect(review.totalUtf8).toBe(5316);
     expect(review.utf16).toBe(5314);
-    expect(verify.totalUtf8).toBe(45680);
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
-    expect(sectionBytes(verify, 'Stage contract')).toBe(41717);
+    expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(4000);
+    expect(sectionBytes(verify, 'Verify brief')).toBe(3876);
+    expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(4000);
+    expect(verify.totalUtf8).toBe(6023);
+    expect(verify.utf16).toBe(6023);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(354);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(255);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
@@ -236,7 +240,16 @@ describe('worker message start pins', () => {
     for (const stage of stages) {
       expect(stage.message).toContain(WORKER_FIXTURE_HEAD);
     }
-    expect(stages[1]!.message).toContain('A new PR head requires a new assignment and verdict.');
+    expect(stages[1]!.message).toContain('## Coding-pack Verify brief');
+    expect(stages[1]!.message).not.toContain(QA_SYSTEM_CONTRACT);
+    expect(stages[1]!.message).toContain('.git/hyperneo-stage-contract.md');
+    expect(stages[1]!.message).toContain('mandatory first read');
+    expect(stages[1]!.message).toContain("repository's `.claude/skills/verify/SKILL.md`");
+    expect(stages[1]!.message).toContain('gh pr checks');
+    expect(stages[1]!.message).not.toContain('{{');
+    expect(stages[1]!.message).toContain(
+      'A rebase or any new PR head needs a new assignment and verdict.'
+    );
     expectMessageSnapshot('review', stages[0]!.message);
     expectMessageSnapshot('verify', stages[1]!.message);
   });
