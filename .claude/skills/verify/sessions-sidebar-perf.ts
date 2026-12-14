@@ -66,9 +66,13 @@ try {
     hostname: '127.0.0.1',
     port: 0,
     async fetch(request, server) {
+      const refusal = await app.guardRequest(request);
+      if (refusal) return refusal;
       const path = new URL(request.url).pathname;
       if (path === '/ws') {
-        if (server.upgrade(request, { data: { connectionSessionId: 'global', device: await app.authenticateUpgrade(request, '127.0.0.1') } })) return;
+        const device = await app.authenticateUpgrade(request, '127.0.0.1');
+        if (!device) return new Response('Unauthorized', { status: 401 });
+        if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
         return new Response('Upgrade failed', { status: 500 });
       }
       const file = Bun.file(join(dist, path.startsWith('/assets/') ? path : 'index.html'));
@@ -103,11 +107,13 @@ try {
   const loadedAt = Date.now();
   await page.goto(`http://127.0.0.1:${front.port}/sessions`);
   await rows.first().waitFor({ timeout: 30_000 });
+  await page.waitForFunction((n) => [...document.querySelectorAll('[data-testid="session-row"]')].filter((row) => row.checkVisibility()).length >= n, count, { timeout: 60_000 });
   evidence.openWallMs = Date.now() - loadedAt;
   await page.waitForTimeout(1500);
   const openEnd = await metrics();
   evidence.openTaskMs = +(openEnd.task - openStart.task).toFixed(1);
   evidence.rowsAtOpen = await rows.count();
+  assert.equal(evidence.rowsAtOpen, count);
   const profile = async (part: string, step: () => Promise<void>) => {
     const on = label.includes(`-${part}profile`);
     if (on) {
