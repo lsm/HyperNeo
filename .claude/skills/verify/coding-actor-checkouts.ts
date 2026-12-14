@@ -63,6 +63,8 @@ try {
         } else {
           assert(contract.startsWith('## Coding-pack Verify brief'));
           assert(!contract.includes(QA_SYSTEM_CONTRACT));
+          assert(!contract.includes(head));
+          assert(contract.includes('re-read it on every reused round'));
           assert(contract.includes("repository's `.claude/skills/verify/SKILL.md`"));
           assert(contract.includes('.git/hyperneo-stage-contract.md'));
           assert(contract.includes('mandatory first read'));

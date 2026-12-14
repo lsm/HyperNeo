@@ -203,7 +203,7 @@ async function prepareClone(
               TODO_ID: plan.todoId ?? '',
               PR_URL: plan.prUrl ?? '',
               PR_NUMBER: String(plan.pullRequest),
-              HEAD: commit,
+              HEAD: 'the exact SHA in your assignment kickoff (re-read it on every reused round)',
               ACCEPTANCE_CONTRACT: plan.acceptanceContract ?? '',
             })}\n`
       );

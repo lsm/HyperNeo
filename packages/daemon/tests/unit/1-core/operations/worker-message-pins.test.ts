@@ -226,10 +226,10 @@ describe('worker message start pins', () => {
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
     expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(4000);
-    expect(sectionBytes(verify, 'Verify brief')).toBe(3559);
+    expect(sectionBytes(verify, 'Verify brief')).toBe(3459);
     expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(4000);
-    expect(verify.totalUtf8).toBe(5921);
-    expect(verify.utf16).toBe(5921);
+    expect(verify.totalUtf8).toBe(5821);
+    expect(verify.utf16).toBe(5821);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);

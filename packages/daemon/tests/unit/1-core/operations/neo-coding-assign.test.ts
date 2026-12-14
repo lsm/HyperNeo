@@ -492,7 +492,7 @@ describe('coding actor assignments', () => {
     expect(f.starts[1]).toMatchObject({ role: 'verify' });
     expect(f.starts[1].message).toContain('## Coding-pack Verify brief');
     expect(f.starts[1].message).toContain('- **Acceptance contract**: `artifact:contract`');
-    expect(f.starts[1].message).toContain(`- **Exact head**: \`${head}\``);
+    expect(f.starts[1].message).toContain(`- **Exact head**: ${head}`);
     expect(f.starts[1].message).not.toContain(QA_SYSTEM_CONTRACT);
     expect(f.starts[1].message).not.toContain('{{');
     expect(Buffer.byteLength(f.starts[1].message)).toBeLessThanOrEqual(6000);

@@ -183,6 +183,8 @@ describe('prepareCodingExecution', () => {
         else {
           expect(contract).toContain('## Coding-pack Verify brief');
           expect(contract).not.toContain(QA_SYSTEM_CONTRACT);
+          expect(contract).not.toContain(head);
+          expect(contract).toContain('re-read it on every reused round');
           expect(contract).toContain("repository's `.claude/skills/verify/SKILL.md`");
           expect(contract).toContain('.git/hyperneo-stage-contract.md');
           expect(contract).toContain('mandatory first read');

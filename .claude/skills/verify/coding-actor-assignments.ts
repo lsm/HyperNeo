@@ -84,6 +84,8 @@ try {
           assert(contract.startsWith(role === 'review' ? REVIEWER_SYSTEM_CONTRACT : '## Coding-pack Verify brief'));
           if (role === 'verify') {
             assert(!contract.includes(QA_SYSTEM_CONTRACT));
+            assert(!contract.includes(expected));
+            assert(contract.includes('re-read it on every reused round'));
             assert(contract.includes('.git/hyperneo-stage-contract.md'));
             assert(contract.includes('mandatory first read'));
             assert(Buffer.byteLength(CODING_VERIFY_BRIEF) <= 4000);
