@@ -170,8 +170,8 @@ try {
   const archiveRef = { adapter: 'claude-desktop', id: `local_${lifecycle}` };
   const start = readEvents().length;
   stopSession(helperId);
-  const unavailable = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
-  assert(!unavailable.ok && unavailable.reason === 'not_delivered', JSON.stringify(unavailable));
+  const archiveUnavailable = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
+  assert(!archiveUnavailable.ok && archiveUnavailable.reason === 'not_delivered', JSON.stringify(archiveUnavailable));
   assert(!record(lifecycle).isArchived);
   const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
   assert(!stalled.ok && stalled.detail.includes('Open the existing helper'), JSON.stringify(stalled));
