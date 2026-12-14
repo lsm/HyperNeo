@@ -4,7 +4,7 @@ import { copyFile, open, rm, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import {
-  UPLOADED_VIDEO_MAX_BYTES,
+  VIDEO_MAX_BYTES,
   VIDEO_HEADER_BYTES,
   videoContainerType,
 } from '@hyperneo/shared/types/video-container';
@@ -103,12 +103,12 @@ async function prepareStagedVideo(
           (await matchesVideo(file, size, sha256, snapshot)) ? sha256 : null,
       },
       resolveStorageAdmission,
-      UPLOADED_VIDEO_MAX_BYTES
+      VIDEO_MAX_BYTES
     );
     if (!captured.accepted) {
       if (captured.reason === 'size_limit')
         return {
-          reason: `An attached video exceeds the ${UPLOADED_VIDEO_MAX_BYTES / (1024 * 1024)} MiB limit.`,
+          reason: `An attached video exceeds the ${VIDEO_MAX_BYTES / (1024 * 1024)} MiB limit.`,
         };
       if (captured.reason === 'quota_full')
         return { reason: 'Artifact storage is full. Free space before sending the video.' };

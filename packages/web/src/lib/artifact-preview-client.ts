@@ -7,7 +7,7 @@ import {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { type ArtifactHtml, readArtifactHtml } from './artifact-html-client.ts';
 import { ArtifactReadRefusal, readMediaPreview } from './artifact-media-client.ts';
-import { artifactVideoLimit } from './artifact-video-client.ts';
+import { VIDEO_MAX_BYTES } from '@hyperneo/shared/types/video-container';
 import { invokeOperation } from './operations.ts';
 
 export type ArtifactPreviewState =
@@ -65,7 +65,7 @@ export function gatePreviewableKind(metadata: ArtifactFileMetadata): MetadataGat
 export function gatePreviewLimit(metadata: ArtifactFileMetadata): MetadataGate {
   return (
     metadata.artifact.kind === 'video'
-      ? metadata.artifact.byteLength > artifactVideoLimit(metadata)
+      ? metadata.artifact.byteLength > VIDEO_MAX_BYTES
       : ['markdown', 'html'].includes(metadata.artifact.kind) &&
         metadata.artifact.byteLength > ARTIFACT_DEFAULT_LIMITS.documentPreviewBytes
   )

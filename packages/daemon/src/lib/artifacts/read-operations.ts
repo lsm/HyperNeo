@@ -231,7 +231,7 @@ export function createArtifactReadOperations(
     defineOperation({
       name: 'artifact.file.read',
       description:
-        'Read at most 256 KiB decoded bytes from a currently authorized registered snapshot ID. Rechecks context authority and verifies whole-file SHA-256. Unchanged uploaded videos can reuse a verified digest. Continue at nextOffset until complete.',
+        'Read at most 256 KiB decoded bytes from a currently authorized registered snapshot ID. Rechecks context authority and verifies whole-file SHA-256. Unchanged videos can reuse a verified digest. Continue at nextOffset until complete.',
       inputSchema: ArtifactReadInputSchema,
       resultSchema: ArtifactReadResultSchema,
       policy: { safetyClass: 'read' },

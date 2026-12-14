@@ -53,11 +53,11 @@ for (const [name, bytes] of Object.entries({
   'mpeg4.mov': original,
   'short.mp4': original.subarray(0, 20),
   '.env.mp4': original,
-  'limit.mp4': movie('mp42', 16 * 1024 * 1024),
+  'limit.mp4': movie('mp42', 100 * 1024 * 1024),
 }))
   await writeFile(join(workspace, name), bytes);
 await writeFile(join(workspace, 'large.mp4'), original.subarray(0, 24));
-await truncate(join(workspace, 'large.mp4'), 16 * 1024 * 1024 + 1);
+await truncate(join(workspace, 'large.mp4'), 100 * 1024 * 1024 + 1);
 await symlink(join(workspace, 'clip.mp4'), join(workspace, 'linked.mp4'));
 await writeFile(join(run, 'outside.mp4'), original);
 const app = await createDaemonApp({
@@ -322,7 +322,7 @@ try {
     chunks: chunks.length,
     anchoredRange: true,
     readBytes: 1055,
-    byteLimit: 16777216,
+    byteLimit: 104857600,
     sourceChangeRefused: true,
     authorityRechecked: true,
     privatePathsRefused: true,

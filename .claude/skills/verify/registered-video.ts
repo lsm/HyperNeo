@@ -215,14 +215,18 @@ try {
   sessions.recordRef('video', { adapter: 'hyperneo', id: 'worker' });
   const owner = await artifactCaptureOwner(db, data);
   const before = (await owner.inspect()).retainedBytes;
-  assert.deepEqual(await capture(movie('mp42', 16 * 1024 * 1024 + 1), 'large.mp4'), {
+  assert.deepEqual(await capture(movie('mp42', 100 * 1024 * 1024 + 1), 'large.mp4'), {
     accepted: false,
     reason: 'size_limit',
-    actualBytes: 16 * 1024 * 1024 + 1,
-    limitBytes: 16 * 1024 * 1024,
+    actualBytes: 100 * 1024 * 1024 + 1,
+    limitBytes: 100 * 1024 * 1024,
   });
   assert.equal((await owner.inspect()).retainedBytes, before);
-  const retained = await owner.capture(movie('mp42', 16 * 1024 * 1024 + 1), admitArtifactStorage);
+  const retained = await owner.capture(
+    movie('mp42', 100 * 1024 * 1024 + 1),
+    admitArtifactStorage,
+    100 * 1024 * 1024 + 1
+  );
   assert(retained.accepted);
   const historical = {
     ...first.artifact,
@@ -242,13 +246,13 @@ try {
     await rpc('artifact.file.read', { artifactId: historical.artifactId, maxBytes: 1 }),
     { accepted: false, reason: 'size_limit' }
   );
-  const exact = await capture(movie('mp42', 16 * 1024 * 1024), 'limit.mp4');
+  const exact = await capture(movie('mp42', 100 * 1024 * 1024), 'limit.mp4');
   assert(exact.accepted);
   assert.equal(
     (
       await rpc('artifact.file.read', {
         artifactId: exact.artifact.artifactId,
-        offset: 16 * 1024 * 1024 - 1,
+        offset: 100 * 1024 * 1024 - 1,
         maxBytes: 1,
       })
     ).complete,
@@ -275,7 +279,7 @@ try {
     wholeSnapshotHash: true,
     foreignWorkerRefused: true,
     authorityRechecked: true,
-    sizeCap: 16 * 1024 * 1024,
+    sizeCap: 100 * 1024 * 1024,
     exactCapAccepted: true,
     overCapNotRetained: true,
     retainedOverCapRefused: true,
