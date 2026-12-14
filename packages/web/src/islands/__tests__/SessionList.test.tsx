@@ -94,6 +94,16 @@ vi.mock('../../lib/session-status.ts', () => ({
   get allSessionStatuses() {
     return mockSessionStatusesSignal;
   },
+  get unreadSessionIds() {
+    return computed(
+      () =>
+        new Set(
+          [...mockSessionStatusesSignal.value]
+            .filter(([, status]) => status.unreadCount > 0)
+            .map(([id]) => id)
+        )
+    );
+  },
 }));
 
 vi.mock('../../components/ArchiveConfirmDialog.tsx', () => ({

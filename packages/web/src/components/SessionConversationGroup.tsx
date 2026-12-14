@@ -2,7 +2,7 @@ import type { Session } from '@hyperneo/shared';
 import { memo } from 'preact/compat';
 import { useState } from 'preact/hooks';
 import { cloneConversationTitles, conversationTitle } from '../lib/session-sidebar-status';
-import { allSessionStatuses } from '../lib/session-status';
+import { unreadSessionIds } from '../lib/session-status';
 import { currentSessionIdSignal } from '../lib/signals';
 import { ConversationDisclosure } from './ConversationDisclosure';
 import SessionListItem from './SessionListItem';
@@ -34,12 +34,9 @@ export const SessionConversationGroup = memo(function SessionConversationGroup({
   const visible = expanded
     ? childSessions
     : childSessions.filter((child) => child.id === selectedId);
+  const unread = unreadSessionIds.value;
   const hiddenUnread =
-    !expanded &&
-    childSessions.some(
-      (child) =>
-        child.id !== selectedId && (allSessionStatuses.value.get(child.id)?.unreadCount ?? 0) > 0
-    );
+    !expanded && childSessions.some((child) => child.id !== selectedId && unread.has(child.id));
   return (
     <div>
       <SessionListItem

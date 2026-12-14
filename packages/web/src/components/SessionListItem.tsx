@@ -1,5 +1,6 @@
 import type { Session } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
+import { useComputed } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { unarchiveSession } from '../lib/api-helpers.ts';
 import { toast } from '../lib/toast.ts';
@@ -33,7 +34,7 @@ export default function SessionListItem({
     !!session.parentSessionId &&
     !session.id.startsWith('neo:') &&
     !session.metadata.movedUnderParent;
-  const liveStatus = allSessionStatuses.value.get(session.id);
+  const liveStatus = useComputed(() => allSessionStatuses.value.get(session.id)).value;
   const status = getSessionSidebarStatus({
     status: session.status,
     processingState: liveStatus?.processingState ?? session.processingState,
