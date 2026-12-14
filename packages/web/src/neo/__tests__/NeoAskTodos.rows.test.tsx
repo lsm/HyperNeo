@@ -95,7 +95,7 @@ describe('NeoAskTodos row rendering', () => {
   it('re-renders only the todo rows whose data changed', () => {
     const todos = Array.from({ length: 200 }, (_, i) => todo(i));
     let app!: ReturnType<typeof render>;
-    expect(renders(() => (app = render(view(entry(todos)))))).toBe(200);
+    expect(renders(() => (app = render(view(entry(todos)))))).toBe(50);
     expect(renders(() => app.rerender(view(entry(todos))))).toBe(0);
     expect(
       renders(() => {
@@ -109,6 +109,20 @@ describe('NeoAskTodos row rendering', () => {
     expect(app.container.querySelector('[data-ask-todo="t5"]')?.textContent).toContain(
       'new status'
     );
+  });
+
+  it('shows a long list 50 rows at a time and always includes the focused todo', () => {
+    const todos = Array.from({ length: 200 }, (_, i) => todo(i));
+    const app = render(view(entry(todos)));
+    const shown = () => app.container.querySelectorAll('[data-ask-todo]').length;
+    expect(shown()).toBe(50);
+    fireEvent.click(app.getByRole('button', { name: '150 more todos — show' }));
+    expect(shown()).toBe(100);
+    app.rerender(
+      <NeoAskTodos entry={entry(todos)} focusedItem={{ todoId: 't180' }} onAnswer={() => {}} />
+    );
+    expect(app.container.querySelector('[data-ask-todo="t180"]')).not.toBeNull();
+    expect(app.getByRole('button', { name: '19 more todos — show' })).toBeTruthy();
   });
 
   it('keeps earlier rows expanded when another row is expanded', () => {
