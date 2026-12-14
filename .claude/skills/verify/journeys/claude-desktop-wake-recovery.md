@@ -32,7 +32,17 @@ that it could not be restored, with the approval named.
 As the bound Neo session, try to archive a worker whose Remote Control is on.
 Expect a `remote_control_on` result, zero helper requests, and the existing link
 still on. Do the same for a released worker and expect the same result. Then
-turn its Remote Control off as a person would and archive it again. Expect one archive relay through the saved helper and an archived worker.
+turn its Remote Control off, stop the saved helper and leave an existing Desktop
+starter running. Archive it again. Expect one native start request for the saved
+helper, one archive relay through that helper and an archived worker. No session
+should be created or imported during archive. Without a running starter the
+worker stays open.
+
+For an authorized live check, record the saved helper ID and count helper and
+starter records separately. With the saved helper stopped and an existing starter
+running, archive one designated finished worker. Check the same helper becomes
+idle and Desktop marks the worker archived. Both counts must remain unchanged
+during archive. Record any separately authorized starter setup before the check.
 
 Put the current helper in a waiting state with a named approval. A
 standalone archive refusal triggers no background helper probe. A Remote

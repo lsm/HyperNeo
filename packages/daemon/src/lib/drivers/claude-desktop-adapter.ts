@@ -173,7 +173,8 @@ export interface ClaudeDesktopAdapterDeps {
   liveSessionsCurrent?: () => Promise<readonly ClaudeLiveSession[]>;
   runningLink?: (session: ClaudeSessionIdentity) => Promise<string | undefined>;
   startSession?: (
-    cliSessionId: string
+    cliSessionId: string,
+    policy?: 'running-starter-only'
   ) => Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }>;
   spawn: SpawnFn;
   folderExists: (folder: string) => boolean;

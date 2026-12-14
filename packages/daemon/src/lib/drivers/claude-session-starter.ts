@@ -65,14 +65,30 @@ async function bringStarterLive(
   return { value: { folder, live, tried: id } };
 }
 
-async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<OpenedStarter>> {
+type StarterPolicy = 'running-starter-only' | undefined;
+
+async function openStarter(
+  deps: ClaudeDesktopAdapterDeps,
+  policy: StarterPolicy
+): Promise<Gate<OpenedStarter>> {
   const folder = join(dirname(deps.helperDir), 'claude-desktop-starter');
-  const live = new Set((await deps.liveSessions()).map((session) => session.sessionId));
+  const live = new Set(
+    (await deps.liveSessions())
+      .filter((session) => !policy || session.owner === 'desktop')
+      .map((session) => session.sessionId)
+  );
   const known = knownStarters(await loadClaudeDesktopRecords(deps, new Map()), folder);
   if (known.some((id) => live.has(id))) {
     unopenedStarters.delete(deps);
     return { value: { folder, live: true } };
   }
+  if (policy === 'running-starter-only')
+    return {
+      reason: reject(
+        'not_delivered',
+        'The saved Claude Desktop helper is stopped and no Desktop starter is running.'
+      ),
+    };
   await writeStartHook(folder);
   const id = unopenedStarters.get(deps)?.id ?? known[0];
   return id ? bringStarterLive(id, folder, deps) : { value: { folder, live: false } };
@@ -96,14 +112,15 @@ async function replaceUnopenedStarter(
 }
 
 const startedSession = (live: Live, cliSessionId: string) =>
-  live.some(
+  live.find(
     (session) => session.sessionId === cliSessionId && session.owner === 'desktop' && !session.spare
   );
 
 async function triggerStart(
   cliSessionId: string,
   folder: string,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  policy: StarterPolicy
 ): Promise<Gate<Live>> {
   await writeStartHook(folder, cliSessionId);
   try {
@@ -112,7 +129,9 @@ async function triggerStart(
     for (let poll = 0; poll < START_POLLS; poll++) {
       await deps.sleep(START_POLL_MS);
       const live = await deps.liveSessions();
-      if (startedSession(live, cliSessionId)) return { value: live };
+      const started = startedSession(live, cliSessionId);
+      if (started && (policy !== 'running-starter-only' || started.status !== 'busy'))
+        return { value: live };
     }
   } finally {
     await writeStartHook(folder);
@@ -123,27 +142,28 @@ async function triggerStart(
 }
 
 const runStart = (superpipe({})('claude-desktop-start-session') as PipelineAPI)
-  .input(['cliSessionId', 'deps'])
+  .input(['cliSessionId', 'deps', 'policy'])
   .pipe((deps: ClaudeDesktopAdapterDeps) => deps.homeDir, 'deps', 'homeDir')
   .pipe(requireDesktopSendAllowed, 'homeDir', 'result:outcome')
-  .pipe(openStarter, 'deps', 'result:outcome')
+  .pipe(openStarter, ['deps', 'policy'], 'result:outcome')
   .pipe(replaceUnopenedStarter, ['outcome', 'deps'], 'result:outcome')
-  .pipe(triggerStart, ['cliSessionId', 'outcome', 'deps'], 'result:outcome')
+  .pipe(triggerStart, ['cliSessionId', 'outcome', 'deps', 'policy'], 'result:outcome')
   .pipe((value: Live) => ({ value }), 'outcome', 'outcome')
   .endAsync('outcome') as (
   cliSessionId: string,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  policy: StarterPolicy
 ) => Promise<Gate<Live> | Rejected>;
 
 export function createClaudeSessionStarter(
   deps: ClaudeDesktopAdapterDeps
 ): NonNullable<ClaudeDesktopAdapterDeps['startSession']> {
   let last: Promise<unknown> = Promise.resolve();
-  return (cliSessionId) => {
+  return (cliSessionId, policy) => {
     const run = last.then(async (): Promise<Gate<Live>> => {
       const live = await deps.liveSessions();
       if (startedSession(live, cliSessionId)) return { value: live };
-      const outcome = await runStart(cliSessionId, deps);
+      const outcome = await runStart(cliSessionId, deps, policy);
       return 'ok' in outcome ? { reason: outcome } : outcome;
     });
     last = run.catch(() => {});
