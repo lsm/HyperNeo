@@ -174,7 +174,7 @@ try {
   assert(!archiveUnavailable.ok && archiveUnavailable.reason === 'not_delivered', JSON.stringify(archiveUnavailable));
   assert(!record(lifecycle).isArchived);
   const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
-  assert(!stalled.ok && stalled.detail.includes('Open the existing helper'), JSON.stringify(stalled));
+  assert(!stalled.ok && stalled.detail.includes('after ten minutes'), JSON.stringify(stalled));
   const attempts = readEvents().slice(start);
   assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
   assert(!attempts.some(event => event.kind === 'prepare' || event.kind === 'relay'));
@@ -248,11 +248,18 @@ try {
   assert.equal(record(released).remoteControlUserEnabled, true);
   setSession(released, { remoteActive: false });
   writeFileSync(releasedPath, JSON.stringify({ ...record(released), remoteControlUserEnabled: false }));
+  const beforeReopen = readEvents().length;
+  stopSession(helperId);
+  writeFileSync(join(evidence, 'fault'), 'start-on-reopen');
   const archivedReleased = await rpc<Result<unknown>>('neo.session.archive', releasedRef);
   console.log(JSON.stringify({ keptOn, archivedReleased }));
   assert(!keptOn.ok && keptOn.reason === 'remote_control_on');
   assert(archivedReleased.ok, JSON.stringify(archivedReleased));
   assert(record(released).isArchived);
+  const reopenedEvents = readEvents().slice(beforeReopen);
+  assert.deepEqual(reopenedEvents.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
+  assert(!reopenedEvents.some(event => event.kind === 'prepare'));
+  writeFileSync(join(evidence, 'fault'), 'wake-recovery');
 
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');

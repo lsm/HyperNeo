@@ -403,14 +403,16 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(spawned).toEqual([]);
   });
 
-  test('archive never starts or replaces a stopped helper', async () => {
+  test('archive reopens only the saved helper and refuses if it stays stopped', async () => {
     helperTranscript();
     live = [];
     expect(await runClaudeHelperArchive(target, deps())).toMatchObject({
       ok: false,
       reason: 'not_delivered',
     });
-    expect(spawned).toEqual([]);
+    expect(spawned.map(({ args }) => args.slice(-3))).toEqual([
+      ['--desktop', '--resume', 'cli-rc'],
+    ]);
   });
 
   test('a new human message stops archive before delivery', async () => {
