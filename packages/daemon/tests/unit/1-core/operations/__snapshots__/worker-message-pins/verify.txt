@@ -21,14 +21,15 @@ Use only your own folder, never the author's or a moving branch. Before switchin
 ### Validation procedure
 
 1. Locate the repository's `.claude/skills/verify/SKILL.md` in the checked-out tree, list `.claude/skills/verify/journeys/`, and read the journeys for the surfaces this PR touches (or read the Verify section of AGENTS.md). If neither exists, report that Verify is blocked for lack of a verify skill and stop.
-2. Read the checkout's AGENTS.md, CLAUDE.md, README, Makefile and package manifest to identify the stack, run command, ports and storage; never assume a stack.
-3. Run the real application from this pinned tree in an isolated environment: own data dir and DB, free non-default ports, scrubbed HOME and no provider or user credentials. Never touch a live daemon, shared DB or user data.
-4. Drive the affected user-visible behaviors with the skill's helpers: a real browser for UI changes (record `ui_changed: true`) and the real CLI, RPC or API for backend changes. Exercise the golden path, every acceptance criterion and nearby regression-prone paths. If browser or app validation cannot run, say why rather than claiming a pass.
-5. Stop every process you started and remove disposable test data before reporting.
+2. Check current-head CI: `gh pr view https://github.com/example/project/pull/7 --json headRefOid --jq .headRefOid` must equal the Exact head above and `gh pr checks https://github.com/example/project/pull/7 --required` must pass. Failing or pending required checks, or expected workflows for this diff not yet registered, are blockers: report to Neo and stop without a pass.
+3. Read the checkout's AGENTS.md, CLAUDE.md, README, Makefile and package manifest to identify the stack, run command, ports and storage; never assume a stack.
+4. Run the real application from this pinned tree in an isolated environment: own data dir and DB, free non-default ports, scrubbed HOME and no provider or user credentials. Never touch a live daemon, shared DB or user data.
+5. Drive the affected user-visible behaviors with the skill's helpers: a real browser for UI changes (record `ui_changed: true`) and the real CLI, RPC or API for backend changes. Exercise the golden path, every acceptance criterion and nearby regression-prone paths. If browser or app validation cannot run, say why rather than claiming a pass.
+6. Stop every process you started and remove disposable test data before reporting.
 
 ### Verdict, stale-head rule and report route
 
-- **pass**: every acceptance criterion verified with durable, reproducible evidence from the running app.
+- **pass**: current-head required CI is green and every acceptance criterion is verified with durable, reproducible evidence from the running app.
 - **fail**: a concrete behavioral failure or unmet criterion; include exact reproduction steps and observed vs expected output.
 - **inconclusive**: missing, blocked or uncertain evidence; missing or uncertain evidence is never a pass.
 

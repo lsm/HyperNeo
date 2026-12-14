@@ -226,10 +226,10 @@ describe('worker message start pins', () => {
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
     expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(4000);
-    expect(sectionBytes(verify, 'Verify brief')).toBe(3459);
+    expect(sectionBytes(verify, 'Verify brief')).toBe(3876);
     expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(4000);
-    expect(verify.totalUtf8).toBe(5821);
-    expect(verify.utf16).toBe(5821);
+    expect(verify.totalUtf8).toBe(6238);
+    expect(verify.utf16).toBe(6238);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
@@ -244,6 +244,7 @@ describe('worker message start pins', () => {
     expect(stages[1]!.message).toContain('.git/hyperneo-stage-contract.md');
     expect(stages[1]!.message).toContain('mandatory first read');
     expect(stages[1]!.message).toContain("repository's `.claude/skills/verify/SKILL.md`");
+    expect(stages[1]!.message).toContain('gh pr checks');
     expect(stages[1]!.message).not.toContain('{{');
     expect(stages[1]!.message).toContain(
       'A rebase or any new PR head needs a new assignment and verdict.'
