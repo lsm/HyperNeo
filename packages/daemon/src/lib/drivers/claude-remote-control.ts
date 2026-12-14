@@ -1189,9 +1189,7 @@ async function awaitAppArchive(
   );
 }
 
-export const runClaudeHelperArchive = (
-  superpipe({})('claude-desktop-helper-archive') as PipelineAPI
-)
+const archiveThroughHelper = (superpipe({})('claude-desktop-helper-archive') as PipelineAPI)
   .input(['target', 'deps', 'checkInput'])
   .pipe(admitArchiveRequest, ['target', 'deps'], 'result:outcome')
   .pipe(liveArchiveHelper, 'deps', 'result:outcome')
@@ -1205,11 +1203,25 @@ export const runClaudeHelperArchive = (
   )
   .pipe(sendHelperArchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
   .pipe(awaitAppArchive, ['outcome', 'target', 'deps'], 'outcome')
-  .endAsync('outcome') as (
+  .endAsync('outcome') as typeof runClaudeHelperArchive;
+
+const pendingArchives = new WeakMap<ClaudeDesktopAdapterDeps, Set<string>>();
+
+export async function runClaudeHelperArchive(
   target: RemoteControlTarget,
   deps: ClaudeDesktopAdapterDeps,
   checkInput?: ArchiveInputCheck
-) => Promise<Result<{ archived: true }>>;
+): Promise<Result<{ archived: true }>> {
+  const pending = pendingArchives.get(deps) ?? new Set<string>();
+  if (pending.has(target.sessionId))
+    return reject('busy', `An archive request for ${target.title} is already in progress.`);
+  pendingArchives.set(deps, pending.add(target.sessionId));
+  try {
+    return await archiveThroughHelper(target, deps, checkInput);
+  } finally {
+    pending.delete(target.sessionId);
+  }
+}
 
 export function sendHelperUnarchiveRequest(
   helper: {
