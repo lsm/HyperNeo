@@ -75,9 +75,13 @@ try {
     hostname: '127.0.0.1',
     port: 0,
     async fetch(request, server) {
+      const refusal = await app.guardRequest(request);
+      if (refusal) return refusal;
       const path = new URL(request.url).pathname;
       if (path === '/ws') {
-        if (server.upgrade(request, { data: { connectionSessionId: 'global', device: await app.authenticateUpgrade(request, '127.0.0.1') } })) return;
+        const device = await app.authenticateUpgrade(request, '127.0.0.1');
+        if (!device) return new Response('Unauthorized', { status: 401 });
+        if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
         return new Response('Upgrade failed', { status: 500 });
       }
       const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
@@ -120,6 +124,7 @@ try {
     await page.waitForTimeout(500);
   }
   evidence.entries = await entries.count();
+  assert(Number(evidence.entries) >= count);
   await page.waitForTimeout(2000);
   const composer = page.getByRole('textbox', { name: 'Message Neo' });
   await composer.click();
