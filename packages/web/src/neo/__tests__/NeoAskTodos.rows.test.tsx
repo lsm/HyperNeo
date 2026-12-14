@@ -122,7 +122,9 @@ describe('NeoAskTodos row rendering', () => {
       <NeoAskTodos entry={entry(todos)} focusedItem={{ todoId: 't180' }} onAnswer={() => {}} />
     );
     expect(app.container.querySelector('[data-ask-todo="t180"]')).not.toBeNull();
-    expect(app.getByRole('button', { name: '19 more todos — show' })).toBeTruthy();
+    fireEvent.click(app.getByRole('button', { name: '19 more todos — show' }));
+    expect(shown()).toBe(200);
+    expect(app.queryByRole('button', { name: /more todos/ })).toBeNull();
   });
 
   it('moves focus to the first revealed todo when the last page opens', async () => {

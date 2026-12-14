@@ -1164,19 +1164,19 @@ export function NeoAskTodos({
     Math.max(rowLimit, listed.findIndex((todo) => todo.id === focusedTodoId) + 1)
   );
   const hiddenRows = listed.length - shownRows.length;
+  const nextLimit = shownRows.length + TODO_ROW_PAGE;
   useEffect(() => {
     const element = moreRows.current;
     if (!element || typeof IntersectionObserver !== 'function') return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting))
-          setRowLimit((limit) => limit + TODO_ROW_PAGE);
+        if (entries.some((entry) => entry.isIntersecting)) setRowLimit(nextLimit);
       },
       { rootMargin: '800px' }
     );
     observer.observe(element);
     return () => observer.disconnect();
-  }, [hiddenRows > 0, rowLimit]);
+  }, [hiddenRows > 0, nextLimit]);
   const focused = ask.focusedSession;
   const focusedDesktop = focused?.adapter === 'claude-desktop';
   const isFocusedDesktopWorker = (worker: NeoTodoEntry['worker']) =>
@@ -1352,7 +1352,7 @@ export function NeoAskTodos({
               class="mt-2 text-xs font-medium text-fg-muted hover:text-fg-soft"
               onClick={() => {
                 const next = listed[shownRows.length];
-                setRowLimit((limit) => limit + TODO_ROW_PAGE);
+                setRowLimit(nextLimit);
                 if (hiddenRows > TODO_ROW_PAGE) return;
                 requestAnimationFrame(() => {
                   const row = document.getElementById(`neo-ref-todo-${next.id}`);
