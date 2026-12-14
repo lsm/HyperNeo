@@ -5,7 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { WorkRef } from '../drivers/types.ts';
-import { todoDispatchMarker, withWorkerProvenance } from '../drivers/worker-provenance.ts';
+import { todoDispatchMarker } from '../drivers/worker-provenance.ts';
 import { Logger } from '../logger.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
@@ -106,7 +106,7 @@ function workerBrief(
   const recorded = existing ? deps.sessions.readCard(todo.id) : null;
   if (!existing) return instruction;
   return (
-    (pack?.workerBrief ?? withWorkerProvenance)(
+    pack?.workerBrief?.(
       instruction,
       {
         model: recorded?.model ?? null,

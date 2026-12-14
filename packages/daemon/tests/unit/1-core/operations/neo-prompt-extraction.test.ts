@@ -21,17 +21,17 @@ const moved = [
   [
     'WORKER_PROVENANCE_EXACT_ID',
     'src/lib/drivers/worker-provenance.ts',
-    'Use the exact model id, including its variant, and thinking effort. A family name such as GPT-6 is insufficient.',
+    'Use the exact model variant and effort; never a family name or guess.',
   ],
   [
     'WORKER_PROVENANCE_TEAM_FIELD',
     'src/lib/drivers/worker-provenance.ts',
-    'This Agent line records the worker runtime for the team. Preserve any required Claude Code attribution at the end.',
+    'Team runtime record; keep Claude Code attribution last.',
   ],
   [
     'WORKER_PROVENANCE_OPEN_PRS',
     'src/lib/drivers/worker-provenance.ts',
-    'Repair only open PRs; never rewrite a merged PR body.',
+    'Repair open PRs only; never rewrite merged ones.',
   ],
 ] as const;
 

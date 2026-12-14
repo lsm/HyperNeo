@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
+import { withCodingWorkerProvenance } from '../../../../src/lib/neo/packs/coding/worker-provenance.ts';
 import {
   createNeoTodoWorkerMessage,
   joinNeoWorkerMessage,
@@ -215,31 +216,40 @@ describe('neo.todo.worker-message', () => {
     expect(localNeoWorkerTemplate([desktop, other], todo(), 'hyperneo')).toBeUndefined();
   });
 
-  test('follow-up send reads the recorded identity and wraps provenance after the marker', async () => {
+  test('follow-up send wraps provenance after the marker only when the owning pack publishes it', async () => {
     let recalled = false;
-    const build = createNeoTodoWorkerMessage(
-      deps([], {
-        sessions: {
-          readCard: () =>
-            ({ model: 'claude-opus-5-5', effort: 'high' }) as ReturnType<
-              NeoWorkerMessageDeps['sessions']['readCard']
-            >,
-        },
-        memories: async () => {
-          recalled = true;
-          return [];
-        },
-      })
-    );
-    const built = await build(todo(), work, {
-      verb: 'send',
-      ref: { adapter: 'claude-code', id: 'worker-1' },
-    });
+    const readCard = () =>
+      ({ model: 'claude-opus-5-5', effort: 'high' }) as ReturnType<
+        NeoWorkerMessageDeps['sessions']['readCard']
+      >;
+    const memories = async () => {
+      recalled = true;
+      return [];
+    };
+    const publishing: NeoPack = {
+      id: 'coding',
+      describe: 'coding',
+      instructions: () => null,
+      workerBrief: withCodingWorkerProvenance,
+    };
+    const target = { verb: 'send' as const, ref: { adapter: 'claude-code', id: 'worker-1' } };
+    const withPublisher = await createNeoTodoWorkerMessage(
+      deps([publishing], { sessions: { readCard }, memories })
+    )(todo({ check: { pack: 'coding', kind: 'pr_merged', params: {} } }), work, target);
     expect(recalled).toBe(false);
-    expect(built.message).toMatch(
+    expect(withPublisher.message).toMatch(
       /^Todo dispatch: todo-1\/1700000000000\nWorker delivery: [0-9a-f-]{36}\nWorker provenance/
     );
-    expect(built.message).toContain('Agent: claude-opus-5-5 (effort: high) via Claude');
-    expect(built.message).toContain(NEO_WORK_BLOCKER);
+    expect(withPublisher.message).toContain('Agent: claude-opus-5-5 (effort: high) via Claude');
+    expect(withPublisher.message).toContain(NEO_WORK_BLOCKER);
+
+    const withoutPublisher = await createNeoTodoWorkerMessage(
+      deps([], { sessions: { readCard }, memories })
+    )(todo(), work, target);
+    expect(withoutPublisher.message).toMatch(
+      /^Todo dispatch: todo-1\/1700000000000\nRepair the stale cache entry\./
+    );
+    expect(withoutPublisher.message).not.toContain('Worker provenance');
+    expect(withoutPublisher.message).not.toContain('Agent:');
   });
 });

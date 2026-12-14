@@ -897,6 +897,45 @@ describe('neo todo runner', () => {
       h.db.close();
     }
   });
+  test('omits provenance at start and follow-up when the owning pack does not publish it', async () => {
+    const h = setup();
+    try {
+      h.packs.push({
+        id: 'life-admin',
+        describe: 'life admin',
+        instructions: () => null,
+        todos: { schema: () => {}, check: async () => null },
+      });
+      const todo = h.add({ pack: 'life-admin', kind: 'evidence', params: {} });
+      await h.runner.start(todo.id);
+      expect(h.calls.find((call) => call.name === 'work.start')!.input.provenance).toBe(false);
+      h.sessions.recordRef(todo.id, ref, 1_000, undefined, {
+        model: 'gpt-6.1-sol',
+        effort: 'high',
+      });
+      h.setStatus({
+        ok: true,
+        value: {
+          ref,
+          status: 'done',
+          lastActivityAt: 1000,
+          model: 'claude-opus-5-5',
+          effort: 'medium',
+        },
+      });
+      await h.runner.proceed(todo.id, 'Send the calendar invite.');
+      const followup = h.calls.findLast((call) => call.name === 'work.send')!.input
+        .message as string;
+      expect(followup).not.toContain('Agent:');
+      expect(followup).not.toContain('Worker provenance');
+      expect(h.sessions.readCard(todo.id)).toMatchObject({
+        model: 'claude-opus-5-5',
+        effort: 'medium',
+      });
+    } finally {
+      h.db.close();
+    }
+  });
   test('refreshes an existing Claude ref for a file-check task and clears missing effort', async () => {
     const h = setup();
     try {
@@ -924,7 +963,8 @@ describe('neo todo runner', () => {
       await h.runner.start(todo.id);
       const message = h.calls.findLast((call) => call.name === 'work.send')!.input
         .message as string;
-      expect(message).toContain('Agent: claude-opus-5-5 (effort: medium) via Claude');
+      expect(message).not.toContain('Agent:');
+      expect(message).not.toContain('Worker provenance');
       expect(h.sessions.readCard(todo.id)).toMatchObject({
         model: 'claude-opus-5-5',
         effort: 'medium',
