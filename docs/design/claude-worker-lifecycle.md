@@ -1,24 +1,36 @@
-# Let HyperNeo own new Claude workers
+# Run automated Claude workers in the background by default
 
-**Proposal.** Use the existing HyperNeo Agent SDK driver for new automated Claude work. Open the same conversation in HyperNeo on web and phone. The cost is losing Claude Desktop's sidebar and claude.ai Remote Control for those workers. Keep explicitly selected Desktop sessions on their original driver.
+**Proposal.** Start each automated Claude worker with HyperNeo’s Agent SDK driver. It needs no Claude Desktop conversation, slot or helper. The human can ask for Claude Desktop when starting that worker or choose **Move to Claude Desktop** while it runs. Neither choice changes the default for the next worker.
+
+## One conversation per worker
+
+Use the existing worker binding to choose the driver for `work.send` and archive. Keep the same todo, workspace, sender, model, effort and permissions. Leave existing workers on their current driver.
+
+| Human action | Background (default) | Claude Desktop (by request) |
+| --- | --- | --- |
+| Start | Use the [HyperNeo driver](../../packages/daemon/src/lib/drivers/hyperneo-adapter.ts) through `work.start`. | Start directly with the [Desktop driver](../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts). Surface a refused start. |
+| Open or send | Open in HyperNeo on web or phone. Deliver follow-ups to the SDK session. | Open the Desktop conversation or use its checked Remote Control link on a phone. Deliver follow-ups to that conversation. |
+| Archive | Archive through the HyperNeo session manager with Desktop closed. | Use native Desktop archive. If it cannot run, show the failure and keep the worker available for retry. |
+
+### Move a running worker to Desktop
+
+1. Hold new messages and archive requests for this worker. Let the current turn finish, then close the background SDK session without archiving it or releasing its folder. Confirm the writer has stopped.
+2. In the same workspace, use the Desktop driver's `claude --desktop --resume` with the persisted Claude session ID. A successful launch alone proves nothing. Confirm Desktop owns that conversation before replacing the worker's driver reference.
+3. Deliver held requests once through the current driver, rechecking archive eligibility against new input. If Desktop refused the resume, reopen the same session in the SDK and report the failed move. If ownership is uncertain, keep requests pending until it is clear. Never start a second writer or copy the transcript into a new conversation.
+
+## Before rollout
+
+First prove Desktop can resume a real SDK transcript. Send a distinctive message, request the move mid-turn and send another during the move. Check that Desktop shows the original exchange and exactly one follow-up, then restart HyperNeo and send again. Repeat with Desktop at capacity and verify recovery without a duplicate. If the transcript cannot be resumed, the move is blocked.
+
+Start separate disposable workers in both modes. From web and a paired phone, open, send, finish, archive, restart and reopen each. Check history, usage attribution and durable archive state. Run the default path with Desktop closed and at capacity. Expect zero Desktop activity from that worker. Keep the Desktop lifecycle tools for opted-in workers. Rollback changes only the default for new starts.
 
 ## Why the fixes alternate
 
-The design is wrong for unattended work. Desktop owns its session state but exposes no direct archive RPC to this driver. A second Claude conversation must interpret a message and call Desktop's session tools. That helper needs permission, context and a running slot. At the 16-session boundary, freeing a slot can itself require a slot. The [driver wiring](../../packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts) estimates capacity from memory, with a floor of six. Sixteen is a boundary case, not a universal constant.
+Claude Desktop owns its session state but exposes no direct archive RPC to this driver. A second Claude conversation must interpret a message and call Desktop's session tools. That helper needs permission, context and a running slot. At the 16-session boundary, freeing a slot can itself require a slot. The [driver wiring](../../packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts) estimates capacity from memory, with a floor of six. Sixteen is a boundary case, not a universal constant.
 
 A headless turn can finish without Desktop ever running the target. Remote Control (RC) needs a Desktop-owned process and can keep it resident. Delivery, tool acceptance, durable archive and a reachable bridge are four different outcomes. Today [archive](../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts) directs open sessions to Desktop. Release can finish without freeing a slot. Restore and [Follow](../../packages/daemon/src/lib/neo/session-open-source.ts) still depend on the helper when an archived session needs reopening.
 
 [Codex](../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts) calls app-server JSON-RPC by thread ID (`thread/start`, `thread/resume`, `thread/archive`, `thread/unarchive`). Desktop-owned turns use [follower IPC](../../packages/daemon/src/lib/drivers/codex-desktop-handoff.ts). Open addresses the thread by its full ID ([#12447](https://github.com/lsm/HyperNeo/pull/12447)). No model has to read a brief, win a slot or interpret a reply to archive a thread.
-
-## Decision and rollout
-
-- More patches preserve native RC but cannot guarantee a helper can run. Reconsider Desktop automation if it offers direct lifecycle calls with authoritative results.
-- The [background CLI](../../packages/daemon/src/lib/drivers/claude-code-background.ts) already supports start, stop and removal ([#12031](https://github.com/lsm/HyperNeo/pull/12031)). Removing a background entry does not supply a phone UI or a restore link.
-- Prefer the existing `hyperneo` target. Preserve the requested model, effort, permissions, workspace and owner. Use `work.start`, the returned reference and the existing session manager for archive and unarchive. Open by that reference through HyperNeo. Never silently reroute an explicit Desktop request.
-
-Before changing defaults, run a disposable SDK worker with Desktop closed and again at capacity. From a paired phone and web, open, reply, finish, archive, restart and reopen. Require identical history, one delivered reply, no helper traffic and no lost work. Check provider access and usage attribution before rollout. Roll back by restoring the prior selection for new starts.
-
-Leave old IDs and transcripts intact. Once Desktop workers drain and native automation is retired, remove helper acquisition, permission setup, starter, slot planning, RC probes and link holds from the Desktop wiring. Keep discovery and manual Desktop actions. Never delete a conversation to migrate it.
 
 ## What broke and how to catch it
 
