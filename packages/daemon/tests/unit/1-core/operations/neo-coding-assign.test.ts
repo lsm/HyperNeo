@@ -1,6 +1,6 @@
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
-import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts';
+import { CODING_REVIEW_BRIEF, QA_SYSTEM_CONTRACT } from '@hyperneo/prompts';
 import { afterEach, describe, test, expect } from 'bun:test';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -467,15 +467,21 @@ describe('coding actor assignments', () => {
       );
     }
   );
-  test('delivers the full role contract and pinned checkout brief to a reusable independent actor', async () => {
+  test('delivers the short review brief and pinned checkout brief to a reusable independent actor', async () => {
     const f = fixture();
     expect((await f.assign()).ok).toBe(true);
     expect(f.starts[0].preparation).toBeUndefined();
     expect(f.starts[0]).toMatchObject({ role: 'review', provenance: true });
-    expect(f.starts[0].message).toContain(REVIEWER_SYSTEM_CONTRACT);
-    expect(f.starts[0].message).toContain('PR number: 7');
-    expect(f.starts[0].message).toContain(head);
+    expect(f.starts[0].message).toContain('## Coding-pack Review brief');
+    expect(f.starts[0].message).not.toContain(CODING_REVIEW_BRIEF);
+    expect(f.starts[0].message).toContain('- **Acceptance contract**: `artifact:contract`');
+    expect(f.starts[0].message).not.toContain('## Reviewer System Contract');
+    expect(f.starts[0].message).toContain(
+      '- **PR**: https://github.com/synthetic/actors/pull/7 (#7)'
+    );
+    expect(f.starts[0].message).toContain(`- **Exact head**: \`${head}\``);
     expect(f.starts[0].message).toContain('verdict');
+    expect(Buffer.byteLength(f.starts[0].message)).toBeLessThanOrEqual(6000);
     expect(f.starts[0].message).toContain(
       "Your folder is your own worktree and stays yours across tasks. For each new task: fetch origin, then switch to a new branch from the latest target, or check out the PR head you were given. Don't create other worktrees or clones."
     );

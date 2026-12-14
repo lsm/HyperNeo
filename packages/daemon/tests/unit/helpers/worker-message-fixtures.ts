@@ -667,7 +667,10 @@ export function measureWorkerMessage(
       take('Recalled memories', paragraph());
     else if (facts.contract && rest().startsWith(facts.contract))
       take('Stage contract', pos + facts.contract.length);
-    else if (
+    else if (rest().startsWith('## Coding-pack Review brief')) {
+      const briefAt = message.indexOf(`\n${NEO_PACK_CODING_WORKTREE_BRIEF}`, pos);
+      take('Review brief', briefAt >= 0 ? briefAt : message.length);
+    } else if (
       rest().startsWith('Coding-pack Review override') ||
       rest().startsWith('Coding-pack Verify override')
     ) {
