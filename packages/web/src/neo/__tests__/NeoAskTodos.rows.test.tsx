@@ -1,7 +1,8 @@
 import type { NeoAskEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale } from '../../lib/i18n/index.ts';
 import { NeoAskTodos } from '../NeoAskTodos.tsx';
 import { neoNow } from '../neo-time.ts';
@@ -157,5 +158,44 @@ describe('NeoAskTodos row rendering', () => {
     toggle('t1');
     toggle('t2');
     expect(app.container.querySelectorAll('[aria-expanded="true"]')).toHaveLength(2);
+  });
+
+  it('loads the next page from the scroll panel and keeps focus when the button goes away', async () => {
+    const observers: { callback: IntersectionObserverCallback; root: Element | null }[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback, init?: IntersectionObserverInit) {
+          observers.push({ callback, root: (init?.root as Element | null) ?? null });
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    try {
+      const todos = Array.from({ length: 80 }, (_, i) => todo(i));
+      const app = render(
+        <div data-scroll-panel style={{ overflowY: 'auto' }}>
+          {view(entry(todos))}
+        </div>
+      );
+      const panel = app.container.querySelector('[data-scroll-panel]');
+      const more = app.getByRole('button', { name: '30 more todos — show' });
+      const observer = observers.at(-1)!;
+      expect(observer.root).toBe(panel);
+      more.focus();
+      act(() => {
+        observer.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver
+        );
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(app.container.querySelector('[data-ask-todo="t50"]'))
+      );
+      expect(app.queryByRole('button', { name: /more todos/ })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
