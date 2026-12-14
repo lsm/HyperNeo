@@ -19,6 +19,14 @@ export function codingMergeContextRepos(text: string, known: readonly string[]):
 const policyLine = ({ repo, policy }: CodingMergeContext) =>
   `${repo} merge policy: ${policy.mergePolicy ?? 'not configured'}; review bot: ${policy.reviewBot ?? 'not configured'}; human sign-off: ${policy.humanSignoff?.join(', ') || 'none'}; merge by: ${policy.mergeBy ?? 'owner'}; provenance: ${policy.provenance ?? true}; crossModelReview: ${policy.crossModelReview === true}; allowNoChecksMerge: ${policy.allowNoChecksMerge === true}`;
 
+const CODING_MERGE_UNRESOLVED =
+  'No repository resolved for this task; ask Neo for the merge gate before merging.';
+
+export const withCodingMergeFallback = (text: string): string =>
+  text.split('\n').includes(CODING_MERGE_UNRESOLVED)
+    ? text
+    : `${text}\n\n${CODING_MERGE_UNRESOLVED}`;
+
 export const withCodingMergeContext = (superpipe({})('coding.merge-policy-context') as PipelineAPI)
   .input(['text', 'facts'])
   .pipe(

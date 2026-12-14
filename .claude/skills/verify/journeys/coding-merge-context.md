@@ -12,9 +12,10 @@ preferences through the real public operation and starts coding todos in an
 existing worker through production MCP operations.
 The actual synthetic Claude Desktop inbox writes the input into its transcript.
 That delivered input must contain review_bot, hyperneo-ai-test, docs/design/**
-and the effective owner merge executor. The second task instruction names no
-repository in its message: its structured PR goal must supply the repository,
-and the second task opening must reflect a newly saved daemon executor.
+and the effective owner merge executor. The second task uses `pr_merged` with
+empty params, a recorded named repository and a prose link to another
+repository: the recorded repository must supply the merge policy with a newly
+saved daemon executor, and the prose link's repository must not appear.
 Keep observed.json, proof.log and the wrapper's run-status.json. Existing provenance and retained-identity checks
 still run. This proves the production pack hook and native delivery path,
 not provider consumption or native UI rendering.
@@ -28,11 +29,12 @@ same data. Keep pr-event-restart.json and run-status.json. No model, provider,
 live database, port 8399 or external service is used. Both helpers remove their
 owned temporary daemon data after saving evidence.
 
-Factory-level contracts cover worker briefs, a repository present only in the
-structured work goal, case and URL/shorthand deduplication, missing settings,
-unchanged saved preferences, current settings on a retried PR event, reminders,
-Neo escalation and the owner the ledger sweep records. From packages/daemon, after the resource
-check:
+Factory-level contracts cover worker briefs, recorded todo repositories and
+start-place remotes for `pr_merged` checks with empty params, ignoring task
+prose, the ask-Neo fallback when no repository resolves, non-coding todos using
+core `withWorkGoal`, missing settings, unchanged saved preferences, current
+settings on a retried PR event, reminders, Neo escalation and the owner the
+ledger sweep records. From packages/daemon, after the resource check:
 
 ```sh
 bunx vitest run --config vitest.config.ts tests/unit/1-core/operations/{coding-merge-context,neo-coding-pr-events,neo-coding-pr-sweep,neo-coding-pr-ledger-owner,coding-pr-event-routing-db,neo-coding-pr-ledger,neo-coding-stage-facts,neo-todo-runner,neo-packs,neo-file-packs}.test.ts
