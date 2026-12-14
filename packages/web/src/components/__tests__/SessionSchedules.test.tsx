@@ -282,4 +282,25 @@ describe('SessionSchedules', () => {
     perTime.mockRestore();
     built.mockRestore();
   });
+  it('shows run times in the new time zone when the list opens after a zone change', async () => {
+    const zone = process.env.TZ;
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 5000);
+    try {
+      process.env.TZ = 'UTC';
+      rows = [
+        { ...row, nextRunAt: Date.UTC(2026, 9, 20, 12, 0), lastRunAt: null, lastOutcome: null },
+      ];
+      render(<SessionSchedules sessionId="root" inline />);
+      expect(await screen.findByText('Oct 20, 12:00 PM')).toBeTruthy();
+      cleanup();
+      process.env.TZ = 'Asia/Tokyo';
+      clock.mockReturnValue(start + 10_000);
+      render(<SessionSchedules sessionId="root" inline />);
+      expect(await screen.findByText('Oct 20, 09:00 PM')).toBeTruthy();
+    } finally {
+      process.env.TZ = zone;
+      clock.mockRestore();
+    }
+  });
 });

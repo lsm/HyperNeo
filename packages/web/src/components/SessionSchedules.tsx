@@ -7,6 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { isMessageKey, locale, t } from '../lib/i18n/index.ts';
+import { cachedDateFormat } from '../lib/date-format.ts';
 import { activityStore } from '../lib/activity-store.ts';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { useVisibleTick } from '../hooks/useVisibleTick.ts';
@@ -23,13 +24,8 @@ function factLabel(group: string, value: string) {
   const key = `schedules.${group}.${value}`;
   return isMessageKey(key) ? t(key) : value;
 }
-const formats = new Map<string, Intl.DateTimeFormat>();
-function formatDate(at: number | Date, options: Intl.DateTimeFormatOptions) {
-  const key = `${locale.value}|${JSON.stringify(options)}`;
-  let format = formats.get(key);
-  if (!format) formats.set(key, (format = new Intl.DateTimeFormat(locale.value, options)));
-  return format.format(at);
-}
+const formatDate = (at: number | Date, options: Intl.DateTimeFormatOptions) =>
+  cachedDateFormat(locale.value, options).format(at);
 function RunTime({ at }: { at: number | null }) {
   return at === null ? (
     <span>{t('schedules.none')}</span>
