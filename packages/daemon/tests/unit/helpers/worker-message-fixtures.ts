@@ -42,6 +42,7 @@ import { CodingTodoPrRepository } from '../../../src/lib/neo/packs/coding/todo-p
 import { createComputerUsePack } from '../../../src/lib/neo/packs/computer-use/pack.ts';
 import { createDelegationPack } from '../../../src/lib/neo/packs/delegation/pack.ts';
 import { neoStartPlace } from '../../../src/lib/neo/start-place.ts';
+import { createCodingStartPlacePolicy } from '../../../src/lib/neo/packs/coding/start-place.ts';
 import { createNeoTodoRunner } from '../../../src/lib/neo/todo-runner.ts';
 import { createTables, runMigrations } from '../../../src/storage/schema/index.ts';
 import { Database } from '../../../src/storage/sqlite-compat.ts';
@@ -65,6 +66,12 @@ export interface WorkerDispatchHarness {
   codingPack: ReturnType<typeof createCodingPack>;
   runner: ReturnType<typeof createNeoTodoRunner>;
   calls: { name: string; input: Record<string, unknown>; workerTemplate?: string }[];
+  deliveries: string[];
+  deliverStart: (
+    caller: Parameters<typeof startWork>[3],
+    input: Record<string, unknown>,
+    policy?: Parameters<typeof neoStartPlace>[0]['policy']
+  ) => Promise<OperationOutcome>;
   start(todo: NeoTodo): Promise<string>;
   cleanup(): void;
 }
@@ -111,7 +118,7 @@ export function createWorkerDispatchHarness(
   const gateway = gatewayFor(db);
   const admitPlace = neoStartPlace({
     db,
-    machine: 'worker-mac',
+    machine: hostname(),
     workspaceRoot: join(root, 'home', 'HyperNeo'),
     policy: () => 'shared-home',
   });
@@ -119,7 +126,7 @@ export function createWorkerDispatchHarness(
     statePath: join(root, 'codex-state.sqlite'),
     readSnapshot: async () => ({ roots: [], folders: [], threads: [] }),
     worktreesDir: join(root, 'codex-worktrees'),
-    machine: 'worker-mac',
+    machine: hostname(),
     now: () => 1_700_000_000_000,
     spawn: () => ({
       stdout: null,
@@ -146,7 +153,12 @@ export function createWorkerDispatchHarness(
             ],
             nextCursor: null,
           };
-        if (method === 'thread/start') return { thread: { id: 'thread-1' } };
+        if (method === 'thread/start')
+          return {
+            thread: { id: 'thread-1' },
+            model: options.model ?? 'gpt-6.1-sol',
+            reasoningEffort: options.effort ?? 'high',
+          };
         if (method === 'thread/name/set') return {};
         throw new Error(`Unexpected Codex call ${method}: ${JSON.stringify(params)}`);
       },
@@ -166,6 +178,7 @@ export function createWorkerDispatchHarness(
   });
   let deliveredCodex = '';
   let delivered = '';
+  const deliveries: string[] = [];
   const runner = createNeoTodoRunner({
     store,
     sessions,
@@ -194,60 +207,78 @@ export function createWorkerDispatchHarness(
           value: { status: 'done', lastActivityAt: 1_000, model: 'gpt-6.1-sol', effort: 'high' },
         });
       if (name !== 'work.start') return completed({ ok: true, value: { delivered: true } });
-      const admitted = await admitPlace(input as Parameters<typeof admitPlace>[0], caller);
-      if ('reason' in admitted)
-        return completed({
-          ok: false,
-          reason: admitted.reason.reason,
-          detail: admitted.reason.detail,
-        });
-      const started = await startWork(
-        {
-          local: async (request, context) => {
-            if (admitted.value.adapter === 'codex-desktop') {
-              const result = await codex.start!(request, {
-                from: context.from,
-                caller: context.caller,
-              });
-              if (!result.ok) return result;
-              delivered = deliveredCodex;
-              return {
-                ok: true as const,
-                value: { ...result.value, model: 'gpt-6.1-sol', effort: 'high' },
-              };
-            }
-            delivered = request.message;
-            return {
-              ok: true as const,
-              value: {
-                ref: { adapter: admitted.value.adapter, id: 'worker-1' },
-                title: request.title,
-                place: request.place,
-                status: 'running' as const,
-                lastActivityAt: 1_000,
-              },
-            };
-          },
-        },
-        admitted.value,
-        caller.sessionId ?? 'neo:root',
-        caller,
-        {
-          adapters: () => [],
-          remote: {
-            list: () => [],
-            invoke: async () => {
-              throw new Error('Unexpected remote daemon call');
-            },
-          },
-          daemonName: 'worker-mac',
-        }
-      );
-      if (!started.ok)
-        return completed({ ok: false, reason: started.reason, detail: started.detail });
-      return completed({ ok: true, value: started.value });
+      return deliverStart(caller, input);
     }),
   });
+  async function deliverStart(
+    caller: Parameters<typeof startWork>[3],
+    input: Record<string, unknown>,
+    policy?: Parameters<typeof neoStartPlace>[0]['policy']
+  ): Promise<OperationOutcome> {
+    const placeGate = policy
+      ? neoStartPlace({
+          db,
+          machine: String((input.place as { machine?: string } | undefined)?.machine ?? hostname()),
+          workspaceRoot: join(root, 'home', 'HyperNeo'),
+          policy,
+        })
+      : admitPlace;
+    const admitted = await placeGate(input as Parameters<typeof admitPlace>[0], caller);
+    if ('reason' in admitted)
+      return completed({
+        ok: false,
+        reason: admitted.reason.reason,
+        detail: admitted.reason.detail,
+      });
+    const started = await startWork(
+      {
+        local: async (request, context) => {
+          if (admitted.value.adapter === 'codex-desktop') {
+            const result = await codex.start!(request, {
+              from: context.from,
+              caller: context.caller,
+            });
+            if (!result.ok) return result;
+            delivered = deliveredCodex;
+            return {
+              ok: true as const,
+              value: { ...result.value, model: 'gpt-6.1-sol', effort: 'high' },
+            };
+          }
+          delivered = request.message;
+          return {
+            ok: true as const,
+            value: {
+              ref: { adapter: admitted.value.adapter, id: 'worker-1' },
+              title: request.title,
+              place: request.place,
+              status: 'running' as const,
+              lastActivityAt: 1_000,
+              ...(admitted.value.model ? { model: admitted.value.model } : {}),
+              ...(admitted.value.effort ? { effort: admitted.value.effort } : {}),
+            },
+          };
+        },
+      },
+      admitted.value,
+      caller.sessionId ?? 'neo:root',
+      caller,
+      {
+        adapters: () => [],
+        remote: {
+          list: () => [],
+          invoke: async () => {
+            throw new Error('Unexpected remote daemon call');
+          },
+        },
+        daemonName: hostname(),
+      }
+    );
+    if (started.ok) deliveries.push(delivered);
+    return started.ok
+      ? completed({ ok: true, value: started.value })
+      : completed({ ok: false, reason: started.reason, detail: started.detail });
+  }
   return {
     db,
     root,
@@ -256,6 +287,8 @@ export function createWorkerDispatchHarness(
     codingPack,
     runner,
     calls,
+    deliveries,
+    deliverStart,
     start: async (todo) => {
       delivered = '';
       const outcome = await runner.start(todo.id);
@@ -358,7 +391,7 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
   harness.store.updateTodo(harness.store.getTodo(todo.id)!, { state: 'doing', startedAt: 1 }, 1);
   const ledger = new CodingPrLedgerRepository(db);
   ledger.stageFacts.observeHead(WORKER_FIXTURE_PR, WORKER_FIXTURE_HEAD, 1);
-  const starts: Record<string, unknown>[] = [];
+  const firstDelivery = harness.deliveries.length;
   const registry = createOperationRegistry([
     createCodingAssignmentOperation({
       db,
@@ -367,19 +400,11 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
       review: runCodingReview,
       invoke: async (name, input) => {
         if (name === 'work.stop') return completed({ ok: true, value: { stopped: true } });
-        starts.push(input as Record<string, unknown>);
-        return completed({
-          ok: true,
-          value: {
-            ref: { adapter: 'claude-code', id: `stage-${starts.length}` },
-            title: 'Stage actor',
-            place: { machine: hostname(), name: 'example/project' },
-            status: 'running',
-            lastActivityAt: 1,
-            model: 'claude-opus-5-5',
-            effort: 'high',
-          },
-        });
+        return harness.deliverStart(
+          { source: 'internal', sessionId: 'neo:root', role: 'neo' },
+          input as Record<string, unknown>,
+          createCodingStartPlacePolicy(db)
+        );
       },
     }),
   ]);
@@ -390,7 +415,7 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
       {
         adapter: 'codex-desktop',
         place: { machine: hostname(), name: 'example/project' },
-        model: 'gpt-6',
+        model: 'gpt-6.1-sol',
         effort: 'high',
       },
       {
@@ -420,13 +445,14 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
   } finally {
     process.env.PATH = previousPath;
   }
+  const delivered = harness.deliveries.slice(firstDelivery);
   return [
     {
       stage: 'review' as const,
-      message: String(starts[0]!.message),
+      message: delivered[0]!,
       contract: REVIEWER_SYSTEM_CONTRACT,
     },
-    { stage: 'verify' as const, message: String(starts[1]!.message), contract: QA_SYSTEM_CONTRACT },
+    { stage: 'verify' as const, message: delivered[1]!, contract: QA_SYSTEM_CONTRACT },
   ];
 }
 

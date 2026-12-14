@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import {
-  NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
-  NEO_PACK_DELEGATION_INSTRUCTIONS,
-  QA_SYSTEM_CONTRACT,
-  REVIEWER_SYSTEM_CONTRACT,
-} from '@hyperneo/prompts';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
@@ -38,6 +35,23 @@ const continuation = sizedText(
 );
 const releaseNotesTask = 'Move the downloaded release notes PDF into the project documents folder.';
 const desktopApp = { bundleId: 'com.apple.finder', name: 'Finder' };
+const snapshotDir = join(import.meta.dirname, '__snapshots__', 'worker-message-pins');
+
+const normalizeMessage = (message: string) =>
+  message
+    .replace(/^(Todo dispatch: [0-9a-f-]+\/)\d+$/m, '$1<claimed-at>')
+    .replace(/^Worker delivery: [0-9a-f-]{36}$/m, 'Worker delivery: <uuid>');
+
+function expectMessageSnapshot(name: string, message: string): void {
+  const path = join(snapshotDir, `${name}.txt`);
+  const actual = normalizeMessage(message);
+  if (process.env.UPDATE_WORKER_SNAPSHOTS === '1') {
+    mkdirSync(snapshotDir, { recursive: true });
+    writeFileSync(path, actual);
+  }
+  expect(existsSync(path), `Missing worker message snapshot ${name}.txt`).toBe(true);
+  expect(actual).toBe(readFileSync(path, 'utf8'));
+}
 
 const sumSections = (measurement: ReturnType<typeof measureWorkerMessage>) =>
   measurement.sections.reduce((sum, section) => sum + section.utf8, 0);
@@ -70,15 +84,11 @@ describe('worker message start pins', () => {
     expect(measured.utf16).toBe(12853);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
-    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(
-      Buffer.byteLength(NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE)
-    );
-    expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(
-      Buffer.byteLength(NEO_PACK_DELEGATION_INSTRUCTIONS) + 330
-    );
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(3925);
+    expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2517);
     expect(sectionBytes(measured, 'Repository merge policies')).toBe(0);
     expect(message).toContain(websiteTask);
-    expect(message).toContain('Agent: unknown (effort: unknown) via Claude');
+    expectMessageSnapshot('website', message);
   });
 
   test('Codex coding start pins the delivered message including driver and attribution A', async () => {
@@ -94,13 +104,14 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(21789);
-    expect(measured.utf16).toBe(21771);
-    expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(593);
+    expect(measured.totalUtf8).toBe(21666);
+    expect(measured.utf16).toBe(21648);
+    expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(470);
     expect(sectionBytes(measured, 'Codex driver instructions')).toBe(738);
     expect(sectionBytes(measured, 'Coding rules and prose (cut at WORK_MESSAGE_MAX)')).toBe(5094);
     expect(message).toContain('Agent: gpt-6.1-sol (effort: high) via Codex');
     expect(message).toContain(WORKER_FIXTURE_PR);
+    expectMessageSnapshot('coding-codex', message);
   });
 
   test('desktop-app todos on Claude and Codex keep the full desktop guide', async () => {
@@ -126,15 +137,16 @@ describe('worker message start pins', () => {
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
     expect(claudeMeasured.totalUtf8).toBe(12278);
-    expect(codexMeasured.totalUtf8).toBe(13016);
+    expect(codexMeasured.totalUtf8).toBe(12893);
+    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
+    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
     for (const measured of [claudeMeasured, codexMeasured]) {
       expect(sumSections(measured)).toBe(measured.totalUtf8);
-      expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(
-        Buffer.byteLength(NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE)
-      );
-      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBeGreaterThan(2400);
+      expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2517);
       expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     }
+    expectMessageSnapshot('desktop-app-claude', claude);
+    expectMessageSnapshot('desktop-app-codex', codex);
   });
 
   test('local HyperNeo desktop template uses the short preference guide without provenance or folder notes', async () => {
@@ -159,23 +171,28 @@ describe('worker message start pins', () => {
     expect(h.calls.find((call) => call.name === 'work.start')?.workerTemplate).toBe(
       'worker.desktop'
     );
+    expectMessageSnapshot('desktop-template', message);
   });
 
-  test('review and Verify assignments pin the full stage contracts and exact PR head', async () => {
+  test('review and Verify assignments pin the delivered stage contracts and exact PR head', async () => {
     const h = openHarness();
     const stages = await measureStageAssignments(h);
     const review = measureWorkerMessage(stages[0]!.message, { contract: REVIEWER_SYSTEM_CONTRACT });
     const verify = measureWorkerMessage(stages[1]!.message, { contract: QA_SYSTEM_CONTRACT });
     expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
     expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
-    expect(review.totalUtf8).toBe(61260);
-    expect(verify.totalUtf8).toBe(44632);
+    expect(review.totalUtf8).toBe(61908);
+    expect(verify.totalUtf8).toBe(45895);
     expect(sectionBytes(review, 'Stage contract')).toBe(58518);
     expect(sectionBytes(verify, 'Stage contract')).toBe(41717);
+    expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
+    expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
     for (const stage of stages) {
       expect(stage.message).toContain(WORKER_FIXTURE_HEAD);
       expect(stage.message).toContain('A new PR head requires a new assignment and verdict.');
     }
+    expectMessageSnapshot('review', stages[0]!.message);
+    expectMessageSnapshot('verify', stages[1]!.message);
   });
 });
 
@@ -188,6 +205,7 @@ describe('measurePlanCheckSample', () => {
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Plan and step facts')).toBe(Buffer.byteLength(sample.plan));
     expect(sample.message).toContain('--check pass|fail');
+    expectMessageSnapshot('plan-check', sample.message);
   });
 });
 
@@ -200,6 +218,7 @@ describe('measureWakeSample', () => {
     );
     expect(measured.totalUtf8).toBe(71);
     expect(sumSections(measured)).toBe(71);
+    expectMessageSnapshot('wake', message);
   });
 });
 
@@ -224,7 +243,8 @@ describe('continue and reply pins', () => {
     expect(measured.totalUtf8).toBe(379);
     expect(sectionBytes(measured, 'Delivery marker')).toBe(54);
     expect(sectionBytes(measured, 'Task')).toBe(325);
-    expect(message).not.toContain(NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE);
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
+    expectMessageSnapshot('continue', message);
   });
 
   test('a failed report call falls back to a question report holding the assigned todo', async () => {
