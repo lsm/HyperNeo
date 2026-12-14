@@ -93,6 +93,9 @@ import mdneoPacksComputerUseWorkerGuidance from './neo/packs/computer-use/worker
 import mdneoWorkGoalRemaining from './neo/work/goal-remaining.md' with { type: 'text' };
 import mdneoWorkBlocker from './neo/work/blocker.md' with { type: 'text' };
 import mdneoWorkPreferenceChanged from './neo/work/preference-changed.md' with { type: 'text' };
+import mdneoWorkPlanCheck from './neo/work/plan-check.md' with { type: 'text' };
+import mdneoWorkPlanCheckAttempt from './neo/work/plan-check-attempt.md' with { type: 'text' };
+import mdneoWorkPlanCheckManual from './neo/work/plan-check-manual.md' with { type: 'text' };
 
 export { fillPrompt } from './loader.ts';
 import { parseSkillMarkdown, type SkillMarkdown } from './loader.ts';
@@ -449,6 +452,9 @@ const registry: Record<string, string> = {
   'neo/work/goal.md': mdneoWorkGoal,
   'neo/work/blocker.md': mdneoWorkBlocker,
   'neo/work/preference-changed.md': mdneoWorkPreferenceChanged,
+  'neo/work/plan-check.md': mdneoWorkPlanCheck,
+  'neo/work/plan-check-attempt.md': mdneoWorkPlanCheckAttempt,
+  'neo/work/plan-check-manual.md': mdneoWorkPlanCheckManual,
   'agents/default-instructions.md': mdagentsDefaultInstructions,
   'evolution/episode-judge.md': mdevolutionEpisodeJudge,
   'providers/codex-probe-instructions.md': mdprovidersCodexProbeInstructions,
@@ -600,6 +606,9 @@ export const {
   NEO_WORK_GOAL,
   NEO_WORK_BLOCKER,
   NEO_PREFERENCE_CHANGED,
+  NEO_WORK_PLAN_CHECK,
+  NEO_WORK_PLAN_CHECK_ATTEMPT,
+  NEO_WORK_PLAN_CHECK_MANUAL,
   NEO_NON_CODING_FILES,
   AGENT_DEFAULT_INSTRUCTIONS,
   EVOLUTION_EPISODE_JUDGE_PROMPT,

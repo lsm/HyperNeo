@@ -1,3 +1,9 @@
+import {
+  fillPrompt,
+  NEO_WORK_PLAN_CHECK,
+  NEO_WORK_PLAN_CHECK_ATTEMPT,
+  NEO_WORK_PLAN_CHECK_MANUAL,
+} from '@hyperneo/prompts';
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../agent/prompt-comparison.ts';
 import type {
@@ -502,20 +508,14 @@ export function neoPlanCheckBrief(
     evidence: todo.evidence,
     steps: steps.map(({ id, title, instruction }) => ({ id, title, instruction })),
   };
+  const reporting = report
+    ? fillPrompt(NEO_WORK_PLAN_CHECK_ATTEMPT, {
+        REPORT_TO: report.to,
+        REPORT_ID: report.id,
+      })
+    : NEO_WORK_PLAN_CHECK_MANUAL;
   return [
-    'Check whether the recorded steps cover the recorded plan. Review its evidence and artifacts.',
-    'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
-    ...(report
-      ? [
-          `Use message.send with to: "${report.to}", text: your evidence, and check: { verdict: "pass" or "fail", stepIds: the IDs below, attempt: "${report.id}" }.`,
-          `From Bash use hyperneo send ${report.to} --check pass|fail --steps <id,id,…> --attempt ${report.id} "verdict and evidence".`,
-        ]
-      : [
-          'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
-          'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
-        ]),
-    'Send questions and remaining work separately. A refused plan check rejects the whole report.',
-    'If the plan-check receipt is refused and you cannot fix it by resending, report the reason with --kind blocked in the CLI or kind "blocked" in desktop report.',
+    fillPrompt(NEO_WORK_PLAN_CHECK, { REPORTING: reporting }),
     JSON.stringify(plan, null, 2),
     ...facts,
     'Notes from Neo:',
