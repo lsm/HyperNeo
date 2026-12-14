@@ -142,8 +142,8 @@ targets the PR 1 pin measures at each step.
 | Operations and human-question prose |        851 |         merged below |
 | Blocker, milestones, no polling     |      1,950 |                  750 |
 | CLI reply route                     |        351 |                  351 |
-| Ownership, done-when, remaining     |        209 |                  183 |
-| Artifact sharing and folder rules   |        955 |                  435 |
+| Ownership, done-when, remaining     |        209 |                  209 |
+| Artifact sharing and folder rules   |        955 |                  437 |
 | Repo merge policies                 |        432 |                    0 |
 | **Total**                           | **13,597** |     **4,121 (−70%)** |
 
@@ -160,7 +160,7 @@ targets the PR 1 pin measures at each step.
 | Numbered coding rules                 |           3,408 |              450 |
 | Merge guidance and partial merge rule |           2,956 |              400 |
 | PR events                             |             398 |              200 |
-| Ownership, done-when, remaining       |             209 |              183 |
+| Ownership, done-when, remaining       |             209 |              209 |
 | Artifact sharing and folder rules     |             953 |              435 |
 | Blocker, milestones, no polling       |           1,950 |              750 |
 | Codex driver addition                 |             739 |              400 |
