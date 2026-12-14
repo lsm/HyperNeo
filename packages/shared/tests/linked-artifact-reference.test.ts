@@ -39,4 +39,12 @@ describe('automatically linked file references', () => {
       'https://github.com/example/project/pull/7',
     ]);
   });
+
+  test('finds link destinations written with character references', () => {
+    expect(
+      previewLinkedReferenceCandidates('[report](&#47;tmp&#47;report.md)').map(
+        (item) => item.reference
+      )
+    ).toEqual(['/tmp/report.md']);
+  });
 });

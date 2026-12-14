@@ -1350,7 +1350,17 @@ export function NeoAskTodos({
               type="button"
               data-ask-more-todos
               class="mt-2 text-xs font-medium text-fg-muted hover:text-fg-soft"
-              onClick={() => setRowLimit((limit) => limit + TODO_ROW_PAGE)}
+              onClick={() => {
+                const next = listed[shownRows.length];
+                setRowLimit((limit) => limit + TODO_ROW_PAGE);
+                if (hiddenRows > TODO_ROW_PAGE) return;
+                requestAnimationFrame(() => {
+                  const row = document.getElementById(`neo-ref-todo-${next.id}`);
+                  if (!row) return;
+                  row.tabIndex = -1;
+                  row.focus();
+                });
+              }}
             >
               {t('ask.moreTodos', { count: hiddenRows })}
             </button>

@@ -1,5 +1,5 @@
 import type { NeoAskEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
-import { cleanup, fireEvent, render, within } from '@testing-library/preact';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { locale } from '../../lib/i18n/index.ts';
@@ -123,6 +123,18 @@ describe('NeoAskTodos row rendering', () => {
     );
     expect(app.container.querySelector('[data-ask-todo="t180"]')).not.toBeNull();
     expect(app.getByRole('button', { name: '19 more todos — show' })).toBeTruthy();
+  });
+
+  it('moves focus to the first revealed todo when the last page opens', async () => {
+    const todos = Array.from({ length: 80 }, (_, i) => todo(i));
+    const app = render(view(entry(todos)));
+    const more = app.getByRole('button', { name: '30 more todos — show' });
+    more.focus();
+    fireEvent.click(more);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(app.container.querySelector('[data-ask-todo="t50"]'))
+    );
+    expect(app.queryByRole('button', { name: /more todos/ })).toBeNull();
   });
 
   it('keeps earlier rows expanded when another row is expanded', () => {
