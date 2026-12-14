@@ -32,8 +32,12 @@ Observe `evidence/actor-assignments.json` and `gh.jsonl`:
   human; Verify still starts independently and uses the repo verify skill and
   shared contract with the coding-only override.
 - No-bot Review selects a different model and applies preferred harness and
-  effort. Verify receives another ref, pinned checkout and full contract. The
-  kickoff remains below the message limit and names the immutable acceptance ref.
+  effort. Its kickoff carries the short `## Coding-pack Review brief` (within
+  the 4,000-byte brief budget) and exact PR/head facts, not the full
+  `REVIEWER_SYSTEM_CONTRACT` (the full contract stays in a sandboxed clone's
+  stage-contract file). Verify receives another ref, pinned checkout and full
+  contract. The kickoff remains below the message limit and names the
+  immutable acceptance ref.
 - Repeating both assignments and restarting the daemon reuse recorded refs without
   duplicate starts. Each synthetic work slice retains one todo and its author.
 - An actor starts and is prepared from the repository's project folder (the

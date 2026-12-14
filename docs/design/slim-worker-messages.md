@@ -169,8 +169,9 @@ targets the PR 1 pin measures at each step.
 A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
 the recorded row; PR 1 measures it, and it only raises the "before". The
 percentages use 21,156. Ceilings, task plus memories plus budget: website
-3,804 bytes (−72%), coding 5,840 bytes (−72%). Coding review: 1,122 bytes of
-facts plus 4,000, at most 5,122 against 62,190 (−92%).
+3,804 bytes (−72%), coding 5,840 bytes (−72%). Coding review (measured in
+step 12): 1,747 bytes of delivery, provenance and worktree facts plus a
+3,809-byte brief, 5,556 bytes against the 61,908-byte baseline (−91%).
 
 Per-step deltas below are the differences of these rows, so they sum to the
 totals: website 13,597 − 5,998 − 432 − 2,051 − 864 − 477 = 3,775; coding
