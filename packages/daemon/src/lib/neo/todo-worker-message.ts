@@ -66,15 +66,19 @@ const workerMemoryBlock = (memories: readonly NeoMemory[]) =>
 function formatWorkerGoal(
   deps: NeoWorkerMessageDeps,
   instruction: string,
-  goal: NeoWorkGoal | null
+  goal: NeoWorkGoal | null,
+  todo: NeoTodo & { target: NeoWorkerMessageInput['target'] }
 ): string {
-  return (deps.packs().find((pack) => pack.workGoal)?.workGoal ?? withWorkGoal)(instruction, goal);
+  const pack = todo.check?.pack
+    ? deps.packs().find((candidate) => candidate.id === todo.check?.pack && candidate.workGoal)
+    : undefined;
+  return pack?.workGoal ? pack.workGoal(instruction, goal, todo) : withWorkGoal(instruction, goal);
 }
 
 function workerBrief(
   deps: NeoWorkerMessageDeps,
   enabledPacks: () => readonly NeoPack[],
-  todo: NeoTodo,
+  todo: NeoTodo & { target: NeoWorkerMessageInput['target'] },
   instruction: string,
   harness: string,
   existing: boolean,
@@ -102,11 +106,15 @@ function workerBrief(
   const recorded = existing ? deps.sessions.readCard(todo.id) : null;
   if (!existing) return instruction;
   return (
-    pack?.workerBrief?.(instruction, {
-      model: recorded?.model ?? null,
-      effort: recorded?.effort ?? null,
-      harness,
-    }) ?? instruction
+    pack?.workerBrief?.(
+      instruction,
+      {
+        model: recorded?.model ?? null,
+        effort: recorded?.effort ?? null,
+        harness,
+      },
+      todo
+    ) ?? instruction
   );
 }
 
@@ -155,7 +163,7 @@ async function readNeoWorkerMessage(
       ? workerBrief(
           deps,
           enabledPacks,
-          todo,
+          { ...todo, target },
           [work.instruction, todo.report && `Latest worker report:\n${todo.report}`]
             .filter(Boolean)
             .join('\n\n'),
@@ -197,12 +205,17 @@ async function readNeoWorkerMessage(
     marker: todoDispatchMarker(todo.id, todo.startedAt!),
     body:
       templateBrief === undefined
-        ? formatWorkerGoal(deps, instruction, {
-            workId: todo.id,
-            goal: null,
-            doneWhen: todo.doneWhen,
-            checkKind: todo.check?.kind ?? null,
-          })
+        ? formatWorkerGoal(
+            deps,
+            instruction,
+            {
+              workId: todo.id,
+              goal: null,
+              doneWhen: todo.doneWhen,
+              checkKind: todo.check?.kind ?? null,
+            },
+            { ...todo, target }
+          )
         : instruction,
     workerTemplate,
     templateBrief,

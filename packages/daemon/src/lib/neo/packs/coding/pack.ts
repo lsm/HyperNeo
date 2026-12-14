@@ -24,7 +24,7 @@ import { checkCodingPrApproved } from './pr-approved.ts';
 import { deliverCodingReviewAfterApproval } from './review-after-approval.ts';
 import { checkCodingDeployed } from './deployed.ts';
 import { createCodingLinkExists } from './link-exists.ts';
-import { withCodingMergeContext } from './merge-context.ts';
+import { withCodingMergeContext, withCodingMergeFallback } from './merge-context.ts';
 import { codingWatchedRepos, initializeCodingWatches } from './watched-repos.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { capturePlanMarkdown, createCodingPrFileOperation } from './pr-file-operation.ts';
@@ -35,7 +35,12 @@ import { codingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
 import { createCodingRefReader } from './ref-reader.ts';
 import { NEO_PACK_CODING_INSTRUCTIONS, NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
 import { type CodingTodoPrRepository, createCodingTodoPack } from './todo-prs.ts';
-import type { NeoPack, NeoPackBrief, NeoPlanReadiness } from '../../pack-contract.ts';
+import type {
+  NeoPack,
+  NeoPackBrief,
+  NeoPlanReadiness,
+  NeoTodoRepositoryDraft,
+} from '../../pack-contract.ts';
 import { prepareCodingExecution } from './prepare-execution.ts';
 import {
   type CodingLedgerRead,
@@ -113,8 +118,17 @@ export function createCodingPack(deps: {
   prepareMerge: typeof prepareCodingMerge;
   review: typeof runCodingReview;
 } {
-  const workerContext = (text: string) =>
-    withCodingMergeContext(text, deps.prLedger.policyContext(text, deps.projectRepos()));
+  const workerContext = (text: string, todo?: NeoTodoRepositoryDraft & { askId: string }) => {
+    if (!todo) return withCodingMergeFallback(text);
+    const scope = todo.id
+      ? { ask: { id: todo.askId }, todo: { id: todo.id, check: todo.check ?? null } }
+      : null;
+    const resolved = (scope ? todos.repository?.(todo, scope) : null) ?? todos.repository?.(todo);
+    const repo = resolved?.replace(/^github\.com\//, '') ?? null;
+    return repo
+      ? withCodingMergeContext(text, [{ repo, policy: deps.prLedger.policy(repo) }])
+      : withCodingMergeFallback(text);
+  };
   const notificationContext = async (text: string) =>
     withCodingMergeContext(text, await deps.prLedger.policyContextCurrent(text));
   const prSweepDeps: CodingSweepDeps = {
@@ -578,8 +592,9 @@ export function createCodingPack(deps: {
     instructions: () => NEO_PACK_CODING_INSTRUCTIONS,
     workerRules: NEO_PACK_CODING_WORKER_RULES,
     workerStartBrief: withCodingWorkerStartBrief,
-    workerBrief: (instruction, identity) =>
-      withCodingWorkerProvenance(workerContext(instruction), identity),
-    workGoal: (instruction, goal) => workerContext(withCodingWorkGoal(instruction, goal)),
+    workerBrief: (instruction, identity, todo) =>
+      withCodingWorkerProvenance(workerContext(instruction, todo), identity),
+    workGoal: (instruction, goal, todo) =>
+      workerContext(withCodingWorkGoal(instruction, goal), todo),
   };
 }

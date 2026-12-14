@@ -121,6 +121,45 @@ describe('neo.todo.worker-message', () => {
     expect(built.utf16).toBe(built.message.length);
   });
 
+  test('routes only coding todos to the coding workGoal and passes the start target', async () => {
+    const seen: (string | undefined)[] = [];
+    const pack: NeoPack = {
+      id: 'coding',
+      describe: 'coding',
+      instructions: () => null,
+      workerBrief: (instruction) => `${instruction}\nCoding brief`,
+      workGoal: (instruction, _goal, contextTodo) => {
+        seen.push(
+          (contextTodo as { target?: { place?: { remotes?: string[] } } })?.target?.place
+            ?.remotes?.[0]
+        );
+        return `${instruction}\nCoding goal`;
+      },
+    };
+    const build = createNeoTodoWorkerMessage(deps([pack]));
+    const target = {
+      verb: 'start' as const,
+      adapter: 'hyperneo',
+      place: { machine: 'laptop', name: 'repo', remotes: ['git@github.com:example/repo.git'] },
+    };
+    const coding = await build(
+      todo({ check: { pack: 'coding', kind: 'pr_merged', params: {} } }),
+      work,
+      target
+    );
+    expect(coding.message).toContain('Coding goal');
+    expect(seen).toEqual(['git@github.com:example/repo.git']);
+
+    const core = await build(
+      todo({ check: { pack: 'core', kind: 'human_confirmed', params: {} } }),
+      work,
+      target
+    );
+    expect(core.message).not.toContain('Coding goal');
+    expect(core.message).toContain(NEO_WORK_BLOCKER);
+    expect(seen).toHaveLength(1);
+  });
+
   test('local template brief skips memory recall and the full desktop context', async () => {
     let recalled = false;
     let fullContext = false;

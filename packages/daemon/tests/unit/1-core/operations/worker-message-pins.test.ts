@@ -102,9 +102,9 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 15819,
-      'codex-desktop': 16459,
-      hyperneo: 15411,
+      'claude-code': 16035,
+      'codex-desktop': 16675,
+      hyperneo: 15627,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
       const message = await h.start(
@@ -122,6 +122,7 @@ describe('worker message start pins', () => {
       expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX - 3_000);
       expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
       expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+      expect(message).toContain('example/project merge policy: review_bot');
       expect(message).toContain(shortTask);
     }
   });
