@@ -231,6 +231,25 @@ export function NeoHumanQueue({
     };
   };
   const stale = groups.filter((id) => !card(id));
+  const arrived = useRef<{
+    frame: number;
+    done: (() => void)[];
+    loaded: Record<string, NeoAskEntry>;
+  }>({ frame: 0, done: [], loaded: {} });
+  useEffect(() => () => cancelAnimationFrame(arrived.current.frame), []);
+  const settle = (done: () => void, id?: string, value?: NeoAskEntry) => {
+    const batch = arrived.current;
+    batch.done.push(done);
+    if (id && value) batch.loaded[id] = value;
+    if (batch.frame) return;
+    batch.frame = requestAnimationFrame(() => {
+      const { done: finished, loaded } = arrived.current;
+      arrived.current = { frame: 0, done: [], loaded: {} };
+      for (const finish of finished) finish();
+      setDetails((known) => ({ ...known, ...loaded }));
+      setSettled((value) => value + 1);
+    });
+  };
   useEffect(() => {
     if (!onLoadDetails) return;
     for (const id of stale) {
@@ -238,15 +257,13 @@ export function NeoHumanQueue({
       if (previous && (previous.pending || current(previous))) continue;
       const request = { pending: true, queue, known, attempt };
       requests.current.set(id, request);
-      void onLoadDetails(id)
-        .then(
-          (value) => setDetails((loaded) => ({ ...loaded, [id]: value })),
-          () => {}
-        )
-        .finally(() => {
-          request.pending = false;
-          setSettled((value) => value + 1);
-        });
+      const done = () => {
+        request.pending = false;
+      };
+      void onLoadDetails(id).then(
+        (value) => settle(done, id, value),
+        () => settle(done)
+      );
     }
   }, [stale.join(), onLoadDetails, known, queue, attempt, settled]);
   const closed = queue.items.some(

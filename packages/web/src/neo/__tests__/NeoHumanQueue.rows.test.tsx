@@ -56,10 +56,13 @@ describe('NeoHumanQueue card loading', () => {
         onAnswer={() => {}}
         onLoadDetails={(id) =>
           new Promise((resolve) =>
-            setTimeout(() => {
-              const i = Number(id.slice('card-'.length));
-              resolve(testAskEntry(id, `Card ${i}`, { questions: [question(i)] }));
-            }, Number(id.slice('card-'.length)) % 4)
+            setTimeout(
+              () => {
+                const i = Number(id.slice('card-'.length));
+                resolve(testAskEntry(id, `Card ${i}`, { questions: [question(i)] }));
+              },
+              Number(id.slice('card-'.length)) % 4
+            )
           )
         }
         renderAsk={(entry) => {

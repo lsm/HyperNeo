@@ -24,6 +24,20 @@ export const neoNow = signal(Date.now(), {
   },
 });
 
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+const relativeFormats = new Map<string, Intl.RelativeTimeFormat>();
+const dateFormat = (locale: Locale, options: Intl.DateTimeFormatOptions) => {
+  const key = JSON.stringify([locale, options]);
+  let format = dateFormats.get(key);
+  if (!format) dateFormats.set(key, (format = new Intl.DateTimeFormat(locale, options)));
+  return format;
+};
+const relativeFormat = (locale: Locale) => {
+  let format = relativeFormats.get(locale);
+  if (!format) relativeFormats.set(locale, (format = new Intl.RelativeTimeFormat(locale)));
+  return format;
+};
+
 export function neoRelativeTime(at: number | null | undefined, now: number, locale: Locale) {
   if (!at || !Number.isFinite(at) || at < 0 || !Number.isFinite(new Date(at).getTime()))
     return null;
@@ -31,16 +45,15 @@ export function neoRelativeTime(at: number | null | undefined, now: number, loca
   const current = new Date(now);
   const age = Math.max(0, now - at);
   const words = locale === 'en' ? en : zhHans;
-  const format = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(locale, options).format(date);
+  const format = (options: Intl.DateTimeFormatOptions) => dateFormat(locale, options).format(date);
   const time = format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const previousDay = new Date(current.getFullYear(), current.getMonth(), current.getDate() - 1);
   let label: string;
   if (age < 60_000) label = words['time.justNow'];
   else if (age < 3_600_000)
-    label = new Intl.RelativeTimeFormat(locale).format(-Math.floor(age / 60_000), 'minute');
+    label = relativeFormat(locale).format(-Math.floor(age / 60_000), 'minute');
   else if (age < 86_400_000)
-    label = new Intl.RelativeTimeFormat(locale).format(-Math.floor(age / 3_600_000), 'hour');
+    label = relativeFormat(locale).format(-Math.floor(age / 3_600_000), 'hour');
   else if (date.toDateString() === previousDay.toDateString())
     label = `${words['time.yesterday']} ${time}`;
   else
