@@ -150,7 +150,21 @@ describe('prepareCodingExecution', () => {
       git(f.remote, 'update-ref', 'refs/pull/7/head', head);
       git(f.remote, 'checkout', 'dev');
       const prepared = await prepareCodingExecution(
-        { ...f.request, parameters: { pullRequest: 7, head, role } },
+        {
+          ...f.request,
+          parameters: {
+            pullRequest: 7,
+            head,
+            role,
+            ...(role === 'verify'
+              ? {
+                  todoId: 'todo-1',
+                  prUrl: 'https://github.com/synthetic/actors/pull/7',
+                  acceptanceContract: 'artifact:contract',
+                }
+              : {}),
+          },
+        },
         f.effects
       );
       expect(prepared.ok).toBe(true);
@@ -169,10 +183,12 @@ describe('prepareCodingExecution', () => {
         else {
           expect(contract).toContain('## Coding-pack Verify brief');
           expect(contract).not.toContain(QA_SYSTEM_CONTRACT);
-          expect(contract).toContain("repository's .claude/skills/verify/SKILL.md");
+          expect(contract).toContain("repository's `.claude/skills/verify/SKILL.md`");
           expect(contract).toContain('.git/hyperneo-stage-contract.md');
           expect(contract).toContain('mandatory first read');
-          expect(contract).toContain('A new PR head needs a new assignment and verdict.');
+          expect(contract).toContain(
+            'A rebase or any new PR head needs a new assignment and verdict.'
+          );
           expect(Buffer.byteLength(contract)).toBeLessThanOrEqual(4000);
         }
         expect(git(f.directory, 'rev-parse', 'HEAD')).toBe(f.before);
@@ -187,7 +203,17 @@ describe('prepareCodingExecution', () => {
     const f = fixture();
     git(f.remote, 'update-ref', 'refs/pull/7/head', f.latest);
     const prepared = await prepareCodingExecution(
-      { ...f.request, parameters: { pullRequest: 7, head: f.before, role: 'verify' } },
+      {
+        ...f.request,
+        parameters: {
+          pullRequest: 7,
+          head: f.before,
+          role: 'verify',
+          todoId: 'todo-1',
+          prUrl: 'https://github.com/synthetic/actors/pull/7',
+          acceptanceContract: 'artifact:contract',
+        },
+      },
       f.effects
     );
     expect(prepared).toEqual({

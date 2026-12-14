@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '@hyperneo/prompts';
+import {
+  CODING_VERIFY_BRIEF,
+  QA_SYSTEM_CONTRACT,
+  REVIEWER_SYSTEM_CONTRACT,
+} from '@hyperneo/prompts';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { WORK_MESSAGE_MAX } from '../../../../src/lib/drivers/work-operations.ts';
@@ -185,8 +189,11 @@ describe('worker message start pins', () => {
     expect(review.utf16).toBe(5554);
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
-    expect(sectionBytes(verify, 'Verify brief')).toBeGreaterThan(0);
+    expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(4000);
+    expect(sectionBytes(verify, 'Verify brief')).toBe(3559);
     expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(4000);
+    expect(verify.totalUtf8).toBe(5921);
+    expect(verify.utf16).toBe(5921);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
@@ -200,9 +207,11 @@ describe('worker message start pins', () => {
     expect(stages[1]!.message).not.toContain(QA_SYSTEM_CONTRACT);
     expect(stages[1]!.message).toContain('.git/hyperneo-stage-contract.md');
     expect(stages[1]!.message).toContain('mandatory first read');
-    expect(stages[1]!.message).toContain("repository's .claude/skills/verify/SKILL.md");
+    expect(stages[1]!.message).toContain("repository's `.claude/skills/verify/SKILL.md`");
     expect(stages[1]!.message).not.toContain('{{');
-    expect(stages[1]!.message).toContain('A new PR head needs a new assignment and verdict.');
+    expect(stages[1]!.message).toContain(
+      'A rebase or any new PR head needs a new assignment and verdict.'
+    );
     expectMessageSnapshot('review', stages[0]!.message);
     expectMessageSnapshot('verify', stages[1]!.message);
   });

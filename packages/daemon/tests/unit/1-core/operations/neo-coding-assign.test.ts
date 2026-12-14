@@ -442,7 +442,7 @@ describe('coding actor assignments', () => {
       assignment: { ref: { adapter: author.adapter, id: 'fresh-1' } },
     });
     expect(f.starts[0].title).toContain('Verify');
-    expect(f.starts[0].message).toContain("repository's .claude/skills/verify/SKILL.md");
+    expect(f.starts[0].message).toContain("repository's `.claude/skills/verify/SKILL.md`");
     expect(f.starts[0].preparation).toBeUndefined();
     expect(f.starts[0].message).toContain('## Coding-pack Verify brief');
     expect(f.starts[0].message).not.toContain(QA_SYSTEM_CONTRACT);
