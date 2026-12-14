@@ -142,10 +142,10 @@ targets the PR 1 pin measures at each step.
 | Operations and human-question prose |        851 |         merged below |
 | Blocker, milestones, no polling     |      1,950 |                  750 |
 | CLI reply route                     |        351 |                  351 |
-| Ownership, done-when, remaining     |        209 |                  150 |
-| Artifact sharing and folder rules   |        955 |                  150 |
+| Ownership, done-when, remaining     |        209 |                  183 |
+| Artifact sharing and folder rules   |        955 |                  435 |
 | Repo merge policies                 |        432 |                    0 |
-| **Total**                           | **13,597** |     **3,775 (−72%)** |
+| **Total**                           | **13,597** |     **4,121 (−70%)** |
 
 **Coding fix** (Codex):
 
@@ -160,11 +160,11 @@ targets the PR 1 pin measures at each step.
 | Numbered coding rules                 |           3,408 |              450 |
 | Merge guidance and partial merge rule |           2,956 |              400 |
 | PR events                             |             398 |              200 |
-| Ownership, done-when, remaining       |             209 |              150 |
-| Artifact sharing and folder rules     |             953 |              150 |
+| Ownership, done-when, remaining       |             209 |              183 |
+| Artifact sharing and folder rules     |             953 |              435 |
 | Blocker, milestones, no polling       |           1,950 |              750 |
 | Codex driver addition                 |             739 |              400 |
-| **Total**                             |  **21,156 + A** | **5,756 (−73%)** |
+| **Total**                             |  **21,156 + A** | **6,100 (−71%)** |
 
 A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
 the recorded row; PR 1 measures it, and it only raises the "before". The
@@ -174,8 +174,8 @@ step 12): 1,747 bytes of delivery, provenance and worktree facts plus a
 3,809-byte brief, 5,556 bytes against the 61,908-byte baseline (−91%).
 
 Per-step deltas below are the differences of these rows, so they sum to the
-totals: website 13,597 − 5,998 − 432 − 2,051 − 864 − 477 = 3,775; coding
-21,156 + A − 5,998 − 1,200 − 862 − (A − 200) − 7,201 − 339 = 5,756. Markdown
+totals: website 13,597 − 5,998 − 432 − 2,051 − 518 − 477 = 4,121; coding
+21,156 + A − 5,998 − 1,200 − 518 − (A − 200) − 7,201 − 339 = 6,100. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
@@ -235,8 +235,8 @@ the bytes.
    −2,051, coding −1,200.
 8. **refactor: shorten goal and folder notes.** `goal.md` and `files.md`
    collapse into ownership plus one artifact and folder note. Estimate:
-   3 Markdown files, 20 lines, 20 test lines. Measurement: website −864,
-   coding −862.
+   3 Markdown files, 20 lines, 20 test lines. Measurement (step 8): website
+   −518 (7,963 → 7,445 B), coding −518 (17,834 → 17,316 B).
 9. **fix: attribution only when publishing.** The runner sets
    `provenance` from the owning pack instead of for every start; shorten the
    provenance fragments. Estimate: 4 files, 30 lines, 30 test lines.

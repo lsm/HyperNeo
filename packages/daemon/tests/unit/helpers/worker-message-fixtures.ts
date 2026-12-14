@@ -709,8 +709,7 @@ export function measureWorkerMessage(
       take('Operations and human-question prose', paragraph());
     else if (rest().startsWith('Repository merge preferences (data):'))
       take('Repository merge policies', paragraph());
-    else if (rest().startsWith(NEO_WORK_GOAL))
-      take('Ownership and artifact note', pos + NEO_WORK_GOAL.length);
+    else if (rest().startsWith(NEO_WORK_GOAL)) take('Ownership', pos + NEO_WORK_GOAL.length);
     else if (rest().startsWith('Done when:\n'))
       take('Done-when condition', lineFrom(lineFrom(pos)));
     else if (rest().startsWith(NEO_WORK_GOAL_MERGE))
@@ -722,7 +721,7 @@ export function measureWorkerMessage(
     else if (rest().startsWith(NEO_WORK_BLOCKER))
       take('Blocker and no-polling rules', pos + NEO_WORK_BLOCKER.length);
     else if (rest().startsWith(NEO_NON_CODING_FILES))
-      take('Folder and artifact rules', pos + NEO_NON_CODING_FILES.length);
+      take('Artifact and folder note', pos + NEO_NON_CODING_FILES.length);
     else if (rest().startsWith(CODEX_WORKER_INSTRUCTIONS))
       take('Codex driver instructions', pos + CODEX_WORKER_INSTRUCTIONS.length);
     else if (facts.plan && rest().startsWith(facts.plan))

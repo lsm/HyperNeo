@@ -2,7 +2,12 @@ import { StartWorkInputSchema } from '../../../../src/lib/drivers/work-operation
 import { NeoTodoTargetSchema } from '../../../../src/lib/neo/driver-work';
 import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { hostname } from 'node:os';
-import { NEO_WORK_BLOCKER, NEO_WORK_GOAL, NEO_WORK_GOAL_REMAINING } from '@hyperneo/prompts';
+import {
+  NEO_NON_CODING_FILES,
+  NEO_WORK_BLOCKER,
+  NEO_WORK_GOAL,
+  NEO_WORK_GOAL_REMAINING,
+} from '@hyperneo/prompts';
 import type { MessageHub } from '@hyperneo/shared';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import type { NeoAsk, NeoWorkPr } from '@hyperneo/shared/types/neo-snapshot';
@@ -47,10 +52,10 @@ const place = { machine: 'laptop', folder: '/focus/dolmen', name: 'dolmen' };
 const startTarget: NeoDriverTarget = { verb: 'start', adapter: 'codex-desktop', place };
 
 test('worker delivery guidance uses a live owning-daemon path instead of requiring registration', () => {
-  const message = withWorkGoal('Write the report.', {
+  const message = `${withWorkGoal('Write the report.', {
     goal: 'Prepare a report',
     doneWhen: 'File exists',
-  });
+  })}\n\n${NEO_NON_CODING_FILES}`;
   expect(message).toContain('absolute path on the owning daemon');
   expect(message).toContain('Removing its worktree makes the reference unavailable');
   expect(message).not.toContain('artifact.file.register');
