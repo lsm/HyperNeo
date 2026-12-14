@@ -187,6 +187,7 @@ describe('worker message start pins', () => {
     expect(sectionBytes(verify, 'Stage contract')).toBe(41717);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
+    expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
     for (const stage of stages) {
       expect(stage.message).toContain(WORKER_FIXTURE_HEAD);
       expect(stage.message).toContain('A new PR head requires a new assignment and verdict.');

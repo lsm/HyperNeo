@@ -685,7 +685,7 @@ export function measureWorkerMessage(
       const goalAt = message.indexOf(`\n${NEO_WORK_GOAL}`, pos);
       take('Coding rules and prose (cut at WORK_MESSAGE_MAX)', goalAt >= 0 ? goalAt : paragraph());
     } else if (rest().startsWith('Todo: ') && rest().includes('. Exact head: '))
-      take('Stage checkout and acceptance facts', message.length);
+      take('Stage checkout and acceptance facts', line());
     else if (facts.task && rest().startsWith(facts.task)) {
       take('Task', pos + facts.task.length);
       if (rest().startsWith(`\n\n${NEO_PACK_CODING_WORKER_RULES}`)) {
