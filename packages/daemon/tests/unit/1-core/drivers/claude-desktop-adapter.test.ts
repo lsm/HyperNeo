@@ -165,15 +165,13 @@ describe('claude-desktop adapter against the app session records', () => {
     clock = 0;
     appUnarchives = [];
     return createClaudeDesktopAdapter({
-      ...{
-        archiveInApp: async (target: { sessionId: string }) => {
-          const path = join(dir, 'acct-a/scope-1', target.sessionId + '.json');
-          writeFileSync(
-            path,
-            JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), isArchived: true })
-          );
-          return { ok: true as const, value: { archived: true } };
-        },
+      archiveInApp: async (target) => {
+        const path = join(dir, 'acct-a/scope-1', target.sessionId + '.json');
+        writeFileSync(
+          path,
+          JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), isArchived: true })
+        );
+        return { ok: true as const, value: { archived: true } };
       },
       unarchiveInApp: unarchiveLikeTheApp,
       sendInbox,
