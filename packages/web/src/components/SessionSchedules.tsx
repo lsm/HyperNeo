@@ -7,6 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { isMessageKey, locale, t } from '../lib/i18n/index.ts';
+import { cachedDateFormat } from '../lib/date-format.ts';
 import { activityStore } from '../lib/activity-store.ts';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { useVisibleTick } from '../hooks/useVisibleTick.ts';
@@ -23,17 +24,14 @@ function factLabel(group: string, value: string) {
   const key = `schedules.${group}.${value}`;
   return isMessageKey(key) ? t(key) : value;
 }
+const formatDate = (at: number | Date, options: Intl.DateTimeFormatOptions) =>
+  cachedDateFormat(locale.value, options).format(at);
 function RunTime({ at }: { at: number | null }) {
   return at === null ? (
     <span>{t('schedules.none')}</span>
   ) : (
     <time dateTime={new Date(at).toISOString()}>
-      {new Date(at).toLocaleString(locale.value, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      })}
+      {formatDate(at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
     </time>
   );
 }
@@ -56,11 +54,7 @@ function cadenceText(row: SessionScheduleView, inWorkTab = false) {
     const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(row.cadence.cron);
     if (daily) {
       const time = new Date(Date.UTC(2000, 0, 1, Number(daily[2]), Number(daily[1])));
-      const display = time.toLocaleTimeString(locale.value, {
-        hour: 'numeric',
-        minute: '2-digit',
-        timeZone: 'UTC',
-      });
+      const display = formatDate(time, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
       return `${t('schedules.daily')} ${display} · ${row.cadence.timezone}`;
     }
   }
