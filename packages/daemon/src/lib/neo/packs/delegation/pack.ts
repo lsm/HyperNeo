@@ -1,5 +1,5 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { NEO_PACK_DELEGATION_INSTRUCTIONS } from '@hyperneo/prompts';
+import { NEO_PACK_DELEGATION_INSTRUCTIONS, NEO_PACK_DELEGATION_WORKER } from '@hyperneo/prompts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import type { NeoPack, NeoPackBrief, NeoPackPreferenceDeclaration } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
@@ -99,14 +99,17 @@ export const DELEGATION_PACK_BRIEF: NeoPackBrief = {
 };
 
 const briefing = (superpipe({})('delegation.briefing') as PipelineAPI)
-  .input('facts')
+  .input(['facts', 'desktop'])
   .pipe(
-    (facts: Record<string, { value: unknown; configured: boolean }>) =>
-      `${NEO_PACK_DELEGATION_INSTRUCTIONS}\n\nDelegation preferences (data):\n${JSON.stringify(facts)}`,
-    'facts',
+    (facts: Record<string, { value: unknown; configured: boolean }>, desktop: boolean) =>
+      `${desktop ? NEO_PACK_DELEGATION_INSTRUCTIONS : NEO_PACK_DELEGATION_WORKER}\n\nDelegation preferences (data):\n${JSON.stringify(facts)}`,
+    ['facts', 'desktop'],
     'text'
   )
-  .end('text') as (facts: Record<string, { value: unknown; configured: boolean }>) => string;
+  .end('text') as (
+  facts: Record<string, { value: unknown; configured: boolean }>,
+  desktop: boolean
+) => string;
 
 const desktopDelegationGuide = [
   'These preferences belong to the human. Use the displayed value even when it is an unconfigured default. Use report for any required human step or approval and wait for the answer.',
@@ -127,12 +130,13 @@ export function createDelegationPack(database: () => Database): NeoPack {
         return [key, { value: saved?.value ?? declaration.default, configured: saved !== null }];
       })
     );
-  const context = () => briefing(facts());
+  const context = () => briefing(facts(), true);
   return {
     ...DELEGATION_PACK_BRIEF,
     preferences,
     instructions: context,
-    workerContext: context,
+    workerContext: (todo) =>
+      briefing(facts(), Boolean(todo.desktopApps?.length && todo.named?.desktopControl !== false)),
     workerTemplateContext: (template) =>
       template === DESKTOP_WORKER_TEMPLATE_KEY
         ? `${desktopDelegationGuide}\n\nDelegation preferences (data):\n${JSON.stringify(facts())}`

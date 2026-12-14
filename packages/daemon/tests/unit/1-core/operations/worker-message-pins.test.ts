@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CODING_VERIFY_BRIEF,
+  NEO_WORK_BLOCKER,
+  NEO_WORK_GOAL_MERGE,
+  NEO_WORK_GOAL_PR_EVENTS,
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
 } from '@hyperneo/prompts';
@@ -74,7 +77,7 @@ const openHarness = () =>
   (harness = createWorkerDispatchHarness({ memories: sampleMemories(1086) }));
 
 describe('worker message start pins', () => {
-  test('website start delivers the whole task with measured sections summing to the 12,867-byte baseline', async () => {
+  test('website start delivers the whole task with measured sections summing to the 7,963-byte slim baseline', async () => {
     const h = openHarness();
     const message = await h.start(
       addWorkerTodo(h, {
@@ -85,37 +88,70 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: websiteTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(12867);
-    expect(measured.utf16).toBe(12853);
+    expect(measured.totalUtf8).toBe(7963);
+    expect(measured.utf16).toBe(7949);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
-    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(3925);
-    expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2517);
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
+    expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
     expect(sectionBytes(measured, 'Repository merge policies')).toBe(0);
     expect(message).toContain(websiteTask);
     expectMessageSnapshot('website', message);
   });
 
-  test('Codex coding start refuses the oversized joined brief whole instead of cutting it mid-word', async () => {
+  test('a one-line coding start fits well under the 20,000-unit limit on every adapter', async () => {
     const h = openHarness();
-    const todo = addWorkerTodo(h, {
-      id: '22222222-2222-4222-8222-222222222222',
-      title: 'Fix the session loader',
-      instruction: codingTask,
-      adapter: 'codex-desktop',
-      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
-    });
-    const outcome = await h.runner.start(todo.id);
-    expect(outcome).toMatchObject({
-      ok: true,
-      todo: {
-        state: 'blocked',
-        blockedBy: 'failure',
-        blockedReason:
-          'message_too_large: Reply body is 21070 UTF-16 units (21082 UTF-8 bytes), over the 20000-unit limit.',
-      },
-    });
-    expect(h.calls.filter((call) => call.name === 'work.start')).toEqual([]);
+    const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
+    const expectedUtf16: Record<string, number> = {
+      'claude-code': 16059,
+      'codex-desktop': 16674,
+      hyperneo: 15411,
+    };
+    for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
+      const message = await h.start(
+        addWorkerTodo(h, {
+          id: `77777777-7777-4777-8777-77777777777${index}`,
+          title: 'Fix the session loader',
+          instruction: shortTask,
+          adapter,
+          check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+        })
+      );
+      const measured = measureWorkerMessage(message, { task: shortTask });
+      expect(sumSections(measured)).toBe(Buffer.byteLength(message));
+      expect(measured.utf16).toBe(expectedUtf16[adapter]);
+      expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX - 3_000);
+      expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
+      expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+      expect(message).toContain(shortTask);
+    }
+  });
+
+  test('Codex coding start delivers the whole brief under the 20,000-unit limit', async () => {
+    const h = openHarness();
+    const message = await h.start(
+      addWorkerTodo(h, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'Fix the session loader',
+        instruction: codingTask,
+        adapter: 'codex-desktop',
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+      })
+    );
+    const measured = measureWorkerMessage(message, { task: codingTask });
+    expect(sumSections(measured)).toBe(Buffer.byteLength(message));
+    expect(measured.totalUtf8).toBe(17834);
+    expect(measured.utf16).toBe(17814);
+    expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
+    expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
+    expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+    expect(sectionBytes(measured, 'Coding rules')).toBe(5098);
+    expect(sectionBytes(measured, 'Merge guidance')).toBe(2259);
+    expect(sectionBytes(measured, 'Blocker and no-polling rules')).toBe(1948);
+    expect(message).toContain(codingTask);
+    expect(message).toContain(NEO_WORK_GOAL_MERGE);
+    expect(message).toContain(NEO_WORK_GOAL_PR_EVENTS);
+    expect(message).toContain(NEO_WORK_BLOCKER);
   });
 
   test('desktop-app todos on Claude and Codex keep the full desktop guide', async () => {

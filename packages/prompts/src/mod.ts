@@ -84,6 +84,7 @@ import mdneoPacksLifeAdminInstructions from './neo/packs/life-admin/instructions
 import mdneoPacksDelegationInstructions from './neo/packs/delegation/instructions.md' with {
   type: 'text',
 };
+import mdneoPacksDelegationWorker from './neo/packs/delegation/worker.md' with { type: 'text' };
 import mdneoPacksVoiceInstructions from './neo/packs/voice/instructions.md' with { type: 'text' };
 import mdneoPacksComputerUseInstructions from './neo/packs/computer-use/instructions.md' with {
   type: 'text',
@@ -447,6 +448,7 @@ const registry: Record<string, string> = {
   'neo/packs/coding/goal-pr-subscribe.md': mdneoPacksCodingGoalPrSubscribe,
   'neo/packs/life-admin/instructions.md': mdneoPacksLifeAdminInstructions,
   'neo/packs/delegation/instructions.md': mdneoPacksDelegationInstructions,
+  'neo/packs/delegation/worker.md': mdneoPacksDelegationWorker,
   'neo/packs/voice/instructions.md': mdneoPacksVoiceInstructions,
   'neo/packs/computer-use/instructions.md': mdneoPacksComputerUseInstructions,
   'neo/packs/computer-use/worker.md': mdneoPacksComputerUseWorker,
@@ -581,6 +583,7 @@ export const {
   NEO_PACK_CODING_WORKTREE_BRIEF,
   NEO_PACK_LIFE_ADMIN_INSTRUCTIONS,
   NEO_PACK_DELEGATION_INSTRUCTIONS,
+  NEO_PACK_DELEGATION_WORKER,
   NEO_PACK_VOICE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_INSTRUCTIONS,
   NEO_PACK_COMPUTER_USE_WORKER,

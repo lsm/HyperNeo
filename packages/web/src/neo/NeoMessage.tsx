@@ -11,6 +11,14 @@ import { neoMessagePhotos } from './neo-message-images.ts';
 import { NeoIcon } from './NeoIcon.tsx';
 import { NeoClampedText } from './NeoClampedText.tsx';
 
+const formats = new Map<string, Intl.DateTimeFormat>();
+const formatDate = (date: Date, options: Intl.DateTimeFormatOptions) => {
+  const key = JSON.stringify(options);
+  let format = formats.get(key);
+  if (!format) formats.set(key, (format = new Intl.DateTimeFormat([], options)));
+  return format.format(date);
+};
+
 export function messageTime(timestamp: unknown, now = new Date()) {
   if (typeof timestamp !== 'number' && typeof timestamp !== 'string') return null;
   if (timestamp === '') return null;
@@ -19,10 +27,17 @@ export function messageTime(timestamp: unknown, now = new Date()) {
   const today = date.toDateString() === now.toDateString();
   return {
     iso: date.toISOString(),
-    full: date.toLocaleString(),
+    full: formatDate(date, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    }),
     label: today
-      ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-      : date.toLocaleString([], {
+      ? formatDate(date, { hour: 'numeric', minute: '2-digit' })
+      : formatDate(date, {
           month: 'short',
           day: 'numeric',
           hour: 'numeric',

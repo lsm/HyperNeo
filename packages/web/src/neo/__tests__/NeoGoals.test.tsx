@@ -1,6 +1,7 @@
 import type { MessageHub } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { options } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NeoGoals } from '../NeoGoals.tsx';
 import { followActivity } from '../../lib/activity-store.ts';
@@ -117,6 +118,12 @@ const step = (
 let goals: SessionGoal[];
 let states: Record<string, State>;
 const initialLocale = locale.value;
+let goalRows = 0;
+const priorDiffed = options.diffed;
+options.diffed = (vnode) => {
+  if (typeof vnode.type === 'function' && vnode.type.name === 'GoalListRow') goalRows++;
+  priorDiffed?.(vnode);
+};
 beforeEach(() => {
   locale.value = 'en';
   goals = [
@@ -506,6 +513,31 @@ describe('NeoGoals refresh', () => {
       );
       expect(reads('neo.matter.read')).toBeGreaterThan(0);
       expect(reads('goal.session.list')).toBe(0);
+    } finally {
+      cards['card-venue-reopened'] = open;
+    }
+  });
+
+  it('re-renders only the goal rows whose facts changed on a refresh', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Which of the three venues do we take?');
+    goalRows = 0;
+    await act(async () => hubEvents.get('neo.changed')?.({}));
+    await waitFor(() => expect(reads('neo.matter.read')).toBeGreaterThan(1));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(goalRows).toBe(0);
+    const open = cards['card-venue-reopened']!;
+    cards['card-venue-reopened'] = { ...open, state: 'answered' };
+    try {
+      await act(async () => hubEvents.get('neo.changed')?.({}));
+      await waitFor(() =>
+        expect(screen.queryByText('Which of the three venues do we take?')).toBeNull()
+      );
+      expect(goalRows).toBe(1);
     } finally {
       cards['card-venue-reopened'] = open;
     }

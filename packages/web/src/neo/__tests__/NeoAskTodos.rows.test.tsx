@@ -1,0 +1,133 @@
+import type { NeoAskEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
+import { cleanup, fireEvent, render, within } from '@testing-library/preact';
+import { options } from 'preact';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { locale } from '../../lib/i18n/index.ts';
+import { NeoAskTodos } from '../NeoAskTodos.tsx';
+import { neoNow } from '../neo-time.ts';
+
+const todo = (i: number, patch: Partial<NeoTodoEntry> = {}): NeoTodoEntry =>
+  ({
+    id: `t${i}`,
+    desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome' }],
+    askId: 'ask',
+    position: i,
+    priority: 'normal',
+    dependsOn: null,
+    title: `Todo ${i} fix the list in packages/web/src/neo/NeoLive.tsx`,
+    doneWhen: 'PR merged',
+    check: null,
+    instruction: 'Do it',
+    named: null,
+    state: i % 3 === 0 ? 'doing' : 'todo',
+    reason: null,
+    blockedReason: null,
+    nextAction: null,
+    blockedBy: null,
+    replacedBy: null,
+    addedAfterStart: false,
+    approvedAt: null,
+    approvalQuestionId: null,
+    report: null,
+    evidence: null,
+    createdAt: 1,
+    updatedAt: 1,
+    startedAt: null,
+    finishedAt: null,
+    status: `Working on /tmp/report-${i}.md`,
+    link: `claude://session/${i}`,
+    remoteLink: null,
+    worker: { adapter: 'claude-desktop', id: `w${i}`, label: `worker ${i}`, daemon: null },
+    ...patch,
+  }) as NeoTodoEntry;
+const entry = (todos: NeoTodoEntry[]): NeoAskEntry =>
+  ({
+    ask: {
+      id: 'ask',
+      projectId: null,
+      parentId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      topic: null,
+      title: 'Big card',
+      request: 'x',
+      status: 'open',
+      outcome: null,
+      createdAt: 1,
+      updatedAt: 1,
+      settledAt: null,
+    },
+    state: 'todo',
+    todos,
+    doneCount: 0,
+    questions: [],
+  }) as NeoAskEntry;
+
+let rows = 0;
+const prior = options.diffed;
+options.diffed = (vnode) => {
+  if (typeof vnode.type === 'function' && vnode.type.name === 'TodoRow') rows++;
+  prior?.(vnode);
+};
+beforeEach(() => {
+  locale.value = 'en';
+  sessionStorage.clear();
+});
+afterEach(cleanup);
+
+const view = (value: NeoAskEntry) => (
+  <NeoAskTodos
+    entry={value}
+    onAnswer={() => {}}
+    onOpen={() => {}}
+    onControl={async () => {}}
+    onDesktopControl={() => {}}
+  />
+);
+
+const renders = (run: () => void) => {
+  rows = 0;
+  run();
+  return rows;
+};
+
+describe('NeoAskTodos row rendering', () => {
+  it('re-renders only the todo rows whose data changed', () => {
+    const todos = Array.from({ length: 200 }, (_, i) => todo(i));
+    let app!: ReturnType<typeof render>;
+    expect(renders(() => (app = render(view(entry(todos)))))).toBe(200);
+    expect(renders(() => app.rerender(view(entry(todos))))).toBe(0);
+    expect(
+      renders(() => {
+        neoNow.value = neoNow.peek() + 30_000;
+        app.rerender(view(entry(todos)));
+      })
+    ).toBe(0);
+    expect(renders(() => app.rerender(view(entry(structuredClone(todos)))))).toBe(0);
+    const changed = todos.map((item, i) => (i === 5 ? { ...item, status: 'new status' } : item));
+    expect(renders(() => app.rerender(view(entry(changed))))).toBe(1);
+    expect(app.container.querySelector('[data-ask-todo="t5"]')?.textContent).toContain(
+      'new status'
+    );
+  });
+
+  it('keeps earlier rows expanded when another row is expanded', () => {
+    const value = {
+      ...entry([todo(1, { report: 'one' }), todo(2, { report: 'two' })]),
+      summary: undefined,
+    };
+    const app = render(view(value));
+    const toggle = (id: string) =>
+      fireEvent.click(
+        within(app.container.querySelector(`[data-ask-todo="${id}"]`) as HTMLElement).getByRole(
+          'button',
+          {
+            name: /Show details|Hide details/,
+          }
+        )
+      );
+    toggle('t1');
+    toggle('t2');
+    expect(app.container.querySelectorAll('[aria-expanded="true"]')).toHaveLength(2);
+  });
+});

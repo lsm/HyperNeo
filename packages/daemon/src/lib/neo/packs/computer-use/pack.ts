@@ -44,6 +44,9 @@ export function createComputerUsePack(
       ]
         .filter(Boolean)
         .join('\n\n'),
-    workerContext: () => NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
+    workerContext: (todo) =>
+      todo.desktopApps?.length && todo.named?.desktopControl !== false
+        ? NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE
+        : null,
   };
 }

@@ -202,6 +202,7 @@ describe('Neo message presentation', () => {
         minute: '2-digit',
       })
     );
+    expect(messageTime(lastYear.getTime(), now)?.full).toBe(lastYear.toLocaleString());
     expect(messageTime(today.getTime(), new Date(2026, 8, 27))?.label).toBe(
       today.toLocaleString([], {
         month: 'short',
