@@ -134,6 +134,21 @@ describe('coding stage facts', () => {
 });
 
 describe('coding provenance policy', () => {
+  test('keeps the provenance brief compact and omits unknown-field guidance when complete', () => {
+    const brief = withCodingWorkerProvenance('Todo dispatch: t1/1\nWrite the PR.', {
+      model: 'kimi-for-coding',
+      effort: 'low',
+      harness: 'hyperneo',
+    });
+    const block = brief.slice(
+      brief.indexOf('Worker provenance'),
+      brief.indexOf('\n\nWrite the PR.')
+    );
+    expect(Buffer.byteLength(block)).toBeLessThanOrEqual(270);
+    expect(block).toContain('Agent: kimi-for-coding (effort: low) via HyperNeo');
+    expect(block).toContain('Repair open PRs only; never rewrite merged ones.');
+    expect(block).not.toContain('Missing identity');
+  });
   test.each(Object.values(THINKING_LABELS).map((label) => label.toLowerCase()))(
     'accepts the emitted HyperNeo signature with recorded effort %s',
     (effort) => {

@@ -14,7 +14,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const [label, directory] = process.argv.slice(2);
 const run = resolve(directory);
-const count = Number(process.env.PERF_TODOS ?? 200);
+const count = Number(/-n(\d+)/.exec(label ?? '')?.[1] ?? 200);
 const refreshes = Number(process.env.PERF_REFRESHES ?? 20);
 const throttle = Number(process.env.PERF_CPU_THROTTLE ?? 4);
 assert(label);
@@ -78,9 +78,13 @@ try {
     hostname: '127.0.0.1',
     port: 0,
     async fetch(request, server) {
+      const refusal = await app.guardRequest(request);
+      if (refusal) return refusal;
       const path = new URL(request.url).pathname;
       if (path === '/ws') {
-        if (server.upgrade(request, { data: { connectionSessionId: 'global', device: await app.authenticateUpgrade(request, '127.0.0.1') } })) return;
+        const device = await app.authenticateUpgrade(request, '127.0.0.1');
+        if (!device) return new Response('Unauthorized', { status: 401 });
+        if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
         return new Response('Upgrade failed', { status: 500 });
       }
       const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
@@ -115,11 +119,45 @@ try {
   const work = page.getByRole('button', { name: /^Your work/ });
   await work.first().waitFor({ timeout: 30_000 });
   if (await work.first().isVisible()) await work.first().click();
+  await page.locator('[data-human-queue]:visible, [data-ask="perf"]:visible').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1500);
+  const mountStart = await metrics();
+  const tracing = label.includes('-mounttrace');
+  const traceEvents: unknown[] = [];
+  if (tracing) {
+    cdp.on('Tracing.dataCollected', (data: { value: unknown[] }) => traceEvents.push(...data.value));
+    await cdp.send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline', transferMode: 'ReportEvents' });
+  }
+  if (label.includes('-mountprofile')) {
+    await cdp.send('Profiler.enable');
+    await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
+    await cdp.send('Profiler.start');
+  }
   await (await revealAsk(page, 'perf')).first().waitFor({ timeout: 30_000 });
-  await page.waitForFunction((n) => document.querySelectorAll('[data-ask="perf"] [data-ask-todo]').length >= n, count, { timeout: 60_000 });
+  await page.waitForFunction((n) => document.querySelectorAll('[data-ask="perf"] [data-ask-todo]').length >= n, Math.min(count, 1), { timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  const mountEnd = await metrics();
+  if (tracing) {
+    const done = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+    await cdp.send('Tracing.end');
+    await done;
+    writeFileSync(join(run, `evidence/${label}.trace.json`), JSON.stringify(traceEvents));
+  }
+  if (label.includes('-mountprofile')) {
+    const { profile } = await cdp.send('Profiler.stop');
+    writeFileSync(join(run, `evidence/${label}.cpuprofile`), JSON.stringify(profile));
+  }
+  evidence.cardMountTaskMs = +(mountEnd.task - mountStart.task).toFixed(1);
   evidence.firstRenderMs = Date.now() - started;
+  evidence.rowsAtOpen = await rows.count();
+  for (let step = 0; step < 50 && (await rows.count()) < count; step++) {
+    await rows.last().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+  }
   evidence.rows = await rows.count();
   assert.equal(evidence.rows, count);
+  await page.screenshot({ path: join(run, `evidence/${label}-end.png`) });
+  await rows.first().scrollIntoViewIfNeeded();
   await page.waitForTimeout(2000);
   const idleStart = await metrics();
   await page.waitForTimeout(400 * refreshes);

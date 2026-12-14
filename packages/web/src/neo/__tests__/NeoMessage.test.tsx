@@ -177,6 +177,20 @@ describe('Neo message presentation', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Copied!' })).toBeTruthy());
     }
   );
+  it('shows message times in the new time zone after the zone changes', () => {
+    const at = Date.UTC(2026, 8, 26, 12, 0);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(at + 5000);
+    try {
+      vi.stubEnv('TZ', 'UTC');
+      expect(messageTime(at, new Date(at))?.full).toBe(new Date(at).toLocaleString());
+      vi.stubEnv('TZ', 'Asia/Tokyo');
+      clock.mockReturnValue(at + 10_000);
+      expect(messageTime(at, new Date(at))?.full).toBe(new Date(at).toLocaleString());
+    } finally {
+      vi.unstubAllEnvs();
+      clock.mockRestore();
+    }
+  });
   it('uses local calendar boundaries, time today, date and time earlier, year when needed', () => {
     const now = new Date(2026, 8, 26, 0, 5);
     const today = new Date(2026, 8, 26, 0, 1);

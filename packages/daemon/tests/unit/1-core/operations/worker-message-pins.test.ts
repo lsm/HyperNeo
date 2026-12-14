@@ -77,7 +77,7 @@ const openHarness = () =>
   (harness = createWorkerDispatchHarness({ memories: sampleMemories(1086) }));
 
 describe('worker message start pins', () => {
-  test('website start delivers the whole task with measured sections summing to the 7,963-byte slim baseline', async () => {
+  test('website start delivers the whole task with measured sections summing to the 7,315-byte slim baseline', async () => {
     const h = openHarness();
     const message = await h.start(
       addWorkerTodo(h, {
@@ -88,8 +88,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: websiteTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(7963);
-    expect(measured.utf16).toBe(7949);
+    expect(measured.totalUtf8).toBe(7315);
+    expect(measured.utf16).toBe(7301);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Task')).toBe(Buffer.byteLength(websiteTask));
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
@@ -103,8 +103,8 @@ describe('worker message start pins', () => {
     const h = openHarness();
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
-      'claude-code': 16059,
-      'codex-desktop': 16674,
+      'claude-code': 15819,
+      'codex-desktop': 16459,
       hyperneo: 15411,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
@@ -140,8 +140,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(17834);
-    expect(measured.utf16).toBe(17814);
+    expect(measured.totalUtf8).toBe(17619);
+    expect(measured.utf16).toBe(17599);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
@@ -176,8 +176,8 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(12278);
-    expect(codexMeasured.totalUtf8).toBe(12893);
+    expect(claudeMeasured.totalUtf8).toBe(11630);
+    expect(codexMeasured.totalUtf8).toBe(12369);
     expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
     expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
     for (const measured of [claudeMeasured, codexMeasured]) {
@@ -221,17 +221,17 @@ describe('worker message start pins', () => {
     const verify = measureWorkerMessage(stages[1]!.message);
     expect(sumSections(review)).toBe(Buffer.byteLength(stages[0]!.message));
     expect(sumSections(verify)).toBe(Buffer.byteLength(stages[1]!.message));
-    expect(review.totalUtf8).toBe(5556);
-    expect(review.utf16).toBe(5554);
+    expect(review.totalUtf8).toBe(5316);
+    expect(review.utf16).toBe(5314);
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
     expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
     expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(4000);
     expect(sectionBytes(verify, 'Verify brief')).toBe(3876);
     expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(4000);
-    expect(verify.totalUtf8).toBe(6238);
-    expect(verify.utf16).toBe(6238);
-    expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(594);
-    expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(470);
+    expect(verify.totalUtf8).toBe(6023);
+    expect(verify.utf16).toBe(6023);
+    expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(354);
+    expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(255);
     expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
     expect(stages[0]!.message).not.toContain(REVIEWER_SYSTEM_CONTRACT);
     expect(stages[0]!.message).not.toContain('{{');

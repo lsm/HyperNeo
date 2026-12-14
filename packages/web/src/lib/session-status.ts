@@ -76,6 +76,8 @@ export function initSessionStatusTracking(): void {
   };
 }
 
+let previousStatuses = new Map<string, SessionStatusInfo>();
+
 export const allSessionStatuses = computed<Map<string, SessionStatusInfo>>(() => {
   const statuses = new Map<string, SessionStatusInfo>();
 
@@ -90,11 +92,28 @@ export const allSessionStatuses = computed<Map<string, SessionStatusInfo>>(() =>
     const currentCount = session.metadata.messageCount || 0;
     const unreadCount = currentId !== session.id ? Math.max(0, currentCount - lastSeenCount) : 0;
 
-    statuses.set(session.id, {
-      processingState,
-      unreadCount,
-    });
+    const before = previousStatuses.get(session.id);
+    statuses.set(
+      session.id,
+      before &&
+        before.unreadCount === unreadCount &&
+        JSON.stringify(before.processingState) === JSON.stringify(processingState)
+        ? before
+        : { processingState, unreadCount }
+    );
   }
 
+  previousStatuses = statuses;
   return statuses;
+});
+
+let previousUnread = new Set<string>();
+
+export const unreadSessionIds = computed<ReadonlySet<string>>(() => {
+  const unread = new Set<string>();
+  for (const [id, status] of allSessionStatuses.value) if (status.unreadCount > 0) unread.add(id);
+  if (unread.size === previousUnread.size && [...unread].every((id) => previousUnread.has(id)))
+    return previousUnread;
+  previousUnread = unread;
+  return unread;
 });

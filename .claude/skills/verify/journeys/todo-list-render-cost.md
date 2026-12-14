@@ -18,6 +18,13 @@ performance metrics. `<label>.json` holds `firstRenderMs`, `rows`,
 `idlePer400Ms` and `perRefresh.taskMs`; `<label>.png` is the list. A label
 ending in `-profile` also writes a CPU profile.
 
+`cardMountTaskMs` is main-thread time from opening the Working tab until the
+card settles. A long card opens with its first 50 rows (`rowsAtOpen`); the
+helper then scrolls until all rows render and asserts `rows` equals the seeded
+count, saving `<label>-end.png`. A label containing `-n<count>` seeds that many
+todos; `-mountprofile` and `-mounttrace` record a CPU profile or Chrome trace
+of the card opening.
+
 Compare `before` (base build) against `after` (change build) with the same
 settings. A refresh that changes no todo should cost about the same as one
 that leaves the list alone; a cost that grows with the number of rows is a

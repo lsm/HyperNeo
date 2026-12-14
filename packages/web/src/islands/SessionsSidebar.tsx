@@ -1,6 +1,6 @@
 import { CloseGlyph } from '../components/icons/common-glyphs.tsx';
 import { GOAL_CHILD_MESSAGE } from '../hooks/useSessionActions.ts';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
   CloneChildrenChoice,
   CloneSummary,
@@ -429,6 +429,16 @@ export function SessionsSidebar({ onSessionSelect, onClose }: SessionsSidebarPro
     }
   };
 
+  const latest = useRef({ handleSessionClick, handleArchive });
+  latest.current = { handleSessionClick, handleArchive };
+  const rowHandlers = useMemo(
+    () => ({
+      click: (sessionId: string) => latest.current.handleSessionClick(sessionId),
+      archive: (sessionId: string) => latest.current.handleArchive(sessionId),
+    }),
+    []
+  );
+
   const handleConfirmArchive = async () => {
     if (!archiveConfirm) return;
     setArchiveBusy(true);
@@ -572,8 +582,8 @@ export function SessionsSidebar({ onSessionSelect, onClose }: SessionsSidebarPro
                   sessions={project.sessions}
                   collapsed={collapsed.has(project.path)}
                   onToggle={() => toggleProject(project.path)}
-                  onSessionClick={handleSessionClick}
-                  onArchive={handleArchive}
+                  onSessionClick={rowHandlers.click}
+                  onArchive={rowHandlers.archive}
                   childrenOf={childrenOf}
                   showArchived={showsArchived(project.path)}
                   onToggleArchived={() => {
@@ -617,8 +627,8 @@ export function SessionsSidebar({ onSessionSelect, onClose }: SessionsSidebarPro
                   key={session.id}
                   session={session}
                   childSessions={childrenOf(session.id)}
-                  onSessionClick={handleSessionClick}
-                  onArchive={handleArchive}
+                  onSessionClick={rowHandlers.click}
+                  onArchive={rowHandlers.archive}
                 />
               ))}
             </div>

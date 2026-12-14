@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { neoRelativeTime } from '../neo-time.ts';
 
 const now = new Date(2026, 10, 9, 18, 30).getTime();
@@ -27,5 +27,19 @@ describe('neoRelativeTime', () => {
     expect(neoRelativeTime(new Date(2025, 9, 2, 9, 5).getTime(), now, 'en')?.label).toContain(
       '2025'
     );
+  });
+  it('follows a time zone change while the page stays open', () => {
+    const at = Date.UTC(2026, 10, 9, 12, 0);
+    vi.useFakeTimers({ now: at });
+    try {
+      vi.stubEnv('TZ', 'UTC');
+      expect(neoRelativeTime(at, at, 'en')?.full).toContain('12:00');
+      vi.stubEnv('TZ', 'Asia/Tokyo');
+      vi.advanceTimersByTime(1000);
+      expect(neoRelativeTime(at, at, 'en')?.full).toContain('21:00');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.useRealTimers();
+    }
   });
 });

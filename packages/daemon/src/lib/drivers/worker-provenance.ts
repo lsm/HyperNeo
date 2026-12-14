@@ -27,11 +27,13 @@ export function withWorkerProvenance(
   const effort = identity.effort ?? 'unknown';
   const harness = workerEngine(identity.harness);
   const brief = [
-    'Worker provenance (last observed runtime identity):',
+    'Worker provenance (copy verbatim):',
     `Agent: ${model} (effort: ${effort}) via ${harness}`,
-    identity.model && identity.effort
-      ? 'Copy this line exactly: the daemon recorded this model and effort for this worker session.'
-      : 'The daemon has not recorded every identity field yet. Keep supplied values; obtain missing fields from the session runtime before publishing. Never guess or publish placeholders; report unavailable metadata to Neo.',
+    ...(identity.model && identity.effort
+      ? []
+      : [
+          'Missing identity: obtain from the session runtime before publishing or report to Neo; never guess.',
+        ]),
     WORKER_PROVENANCE_EXACT_ID,
     WORKER_PROVENANCE_TEAM_FIELD,
     WORKER_PROVENANCE_OPEN_PRS,

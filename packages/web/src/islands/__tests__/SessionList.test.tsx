@@ -2,6 +2,7 @@
 
 import type { Session, WorkspaceHistoryEntry } from '@hyperneo/shared';
 import { computed, signal } from '@preact/signals';
+import { options } from 'preact';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -93,6 +94,16 @@ vi.mock('../../lib/session-status.ts', () => ({
   get allSessionStatuses() {
     return mockSessionStatusesSignal;
   },
+  get unreadSessionIds() {
+    return computed(
+      () =>
+        new Set(
+          [...mockSessionStatusesSignal.value]
+            .filter(([, status]) => status.unreadCount > 0)
+            .map(([id]) => id)
+        )
+    );
+  },
 }));
 
 vi.mock('../../components/ArchiveConfirmDialog.tsx', () => ({
@@ -131,6 +142,13 @@ function createMockSession(
     },
   };
 }
+
+let listItems = 0;
+const priorDiffed = options.diffed;
+options.diffed = (vnode) => {
+  if (typeof vnode.type === 'function' && vnode.type.name === 'SessionListItem') listItems++;
+  priorDiffed?.(vnode);
+};
 
 function createHistory(path: string, lastUsedAt = 1): WorkspaceHistoryEntry {
   return {
@@ -771,5 +789,30 @@ describe('SessionsSidebar', () => {
       expect(mockArchiveSession).toHaveBeenLastCalledWith('parent', false, 'cascade')
     );
     expect(mockToastSuccess).toHaveBeenCalledWith('Chat archived');
+  });
+
+  it('re-renders only the changed chat row when one of hundreds of chats updates', async () => {
+    const loose = Array.from({ length: 150 }, (_, index) =>
+      createMockSession(`loose-${index}`, `Loose ${index}`)
+    );
+    const grouped = Array.from({ length: 50 }, (_, index) =>
+      createMockSession(`grouped-${index}`, `Grouped ${index}`, '/workspace/hyperneo')
+    );
+    mockSessionsSignal.value = [...loose, ...grouped];
+    render(<SessionsSidebar />);
+    await screen.findByText('Loose 149');
+    expect(screen.getByText('Grouped 49')).toBeTruthy();
+    listItems = 0;
+    mockSessionsSignal.value = mockSessionsSignal.value.map((session) =>
+      session.id === 'loose-7' ? { ...session, title: 'Loose 7 renamed' } : session
+    );
+    await screen.findByText('Loose 7 renamed');
+    expect(listItems).toBe(1);
+    listItems = 0;
+    mockSessionsSignal.value = mockSessionsSignal.value.map((session) =>
+      session.id === 'grouped-3' ? { ...session, title: 'Grouped 3 renamed' } : session
+    );
+    await screen.findByText('Grouped 3 renamed');
+    expect(listItems).toBe(1);
   });
 });

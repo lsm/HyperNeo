@@ -258,4 +258,48 @@ describe('SessionSchedules', () => {
     expect(screen.queryByText(/次提醒/)).toBeNull();
     expect(screen.getByRole('button', { name: '暂停', hidden: true })).toBeTruthy();
   });
+  it('builds date formatters once for a long list instead of once per row', async () => {
+    rows = Array.from({ length: 200 }, (_, index) => ({
+      ...row,
+      id: `s${index}`,
+      sourceLabel: `Schedule ${index}`,
+      cadence:
+        index % 2
+          ? { kind: 'cron' as const, cron: '30 9 * * *', timezone: 'UTC' }
+          : { kind: 'once' as const, at: 1792580400000 + index * 60000 },
+    }));
+    const perRow = vi.spyOn(Date.prototype, 'toLocaleString');
+    const perTime = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    const { container } = render(<SessionSchedules sessionId="root" inline />);
+    await screen.findByText('Schedule 199');
+    expect(container.querySelectorAll('[data-schedule]')).toHaveLength(200);
+    expect(container.textContent).toContain('Daily 9:30 AM · UTC');
+    expect(
+      perRow.mock.calls.length + perTime.mock.calls.length + built.mock.calls.length
+    ).toBeLessThan(10);
+    perRow.mockRestore();
+    perTime.mockRestore();
+    built.mockRestore();
+  });
+  it('shows run times in the new time zone when the list opens after a zone change', async () => {
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 5000);
+    try {
+      vi.stubEnv('TZ', 'UTC');
+      rows = [
+        { ...row, nextRunAt: Date.UTC(2026, 9, 20, 12, 0), lastRunAt: null, lastOutcome: null },
+      ];
+      render(<SessionSchedules sessionId="root" inline />);
+      expect(await screen.findByText('Oct 20, 12:00 PM')).toBeTruthy();
+      cleanup();
+      vi.stubEnv('TZ', 'Asia/Tokyo');
+      clock.mockReturnValue(start + 10_000);
+      render(<SessionSchedules sessionId="root" inline />);
+      expect(await screen.findByText('Oct 20, 09:00 PM')).toBeTruthy();
+    } finally {
+      vi.unstubAllEnvs();
+      clock.mockRestore();
+    }
+  });
 });
