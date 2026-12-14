@@ -193,10 +193,15 @@ describe('shared non-coding work.start home', () => {
       { ...input, todoId: 'todo', role: 'check' },
       { ...caller, planCheckAttempt: 'attempt-1' }
     );
-    const todoStart = await placeGate({ ...input, todoId: 'todo', role: 'do' }, caller);
+    const agentTodoStart = await placeGate({ ...input, todoId: 'todo', role: 'do' }, caller);
+    const runnerTodoStart = await placeGate(
+      { ...input, todoId: 'todo', role: 'do' },
+      { ...caller, source: 'internal' }
+    );
     expect(direct).toMatchObject({ value: { message: `Work\n\n${NEO_NON_CODING_FILES}` } });
     expect(check).toMatchObject({ value: { message: `Work\n\n${NEO_NON_CODING_FILES}` } });
-    expect(todoStart).toMatchObject({ value: { message: 'Work' } });
+    expect(agentTodoStart).toMatchObject({ value: { message: `Work\n\n${NEO_NON_CODING_FILES}` } });
+    expect(runnerTodoStart).toMatchObject({ value: { message: 'Work' } });
   });
   test('refuses an invented external path despite agent-supplied named metadata', async () => {
     const folder = join(root, 'invented');

@@ -116,7 +116,11 @@ export function neoStartPlace(deps: {
             }
           }
         : undefined;
-    const directStart = !!caller.planCheckAttempt || input.role === 'check' || !input.todoId;
+    const directStart =
+      caller.source !== 'internal' ||
+      !!caller.planCheckAttempt ||
+      input.role === 'check' ||
+      !input.todoId;
     return {
       value: {
         ...input,
