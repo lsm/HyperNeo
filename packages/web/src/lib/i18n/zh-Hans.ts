@@ -198,6 +198,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'ask.inProgress': '进行中',
   'ask.completed': '已完成',
   'ask.moreDone': '{count} 项已完成 — 展开',
+  'ask.moreTodos': '还有 {count} 个待办 — 展开',
   'ask.lessDone': '收起已完成待办',
   'ask.moreDoneFailed': '已完成的待办没读出来。',
   'ask.settleFailed': '事项没能关闭，请重试。',

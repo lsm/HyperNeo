@@ -1,7 +1,8 @@
 import type { NeoAskEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
-import { cleanup, fireEvent, render, within } from '@testing-library/preact';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act } from 'preact/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { locale } from '../../lib/i18n/index.ts';
 import { NeoAskTodos } from '../NeoAskTodos.tsx';
 import { neoNow } from '../neo-time.ts';
@@ -95,7 +96,7 @@ describe('NeoAskTodos row rendering', () => {
   it('re-renders only the todo rows whose data changed', () => {
     const todos = Array.from({ length: 200 }, (_, i) => todo(i));
     let app!: ReturnType<typeof render>;
-    expect(renders(() => (app = render(view(entry(todos)))))).toBe(200);
+    expect(renders(() => (app = render(view(entry(todos)))))).toBe(50);
     expect(renders(() => app.rerender(view(entry(todos))))).toBe(0);
     expect(
       renders(() => {
@@ -109,6 +110,34 @@ describe('NeoAskTodos row rendering', () => {
     expect(app.container.querySelector('[data-ask-todo="t5"]')?.textContent).toContain(
       'new status'
     );
+  });
+
+  it('shows a long list 50 rows at a time and always includes the focused todo', () => {
+    const todos = Array.from({ length: 200 }, (_, i) => todo(i));
+    const app = render(view(entry(todos)));
+    const shown = () => app.container.querySelectorAll('[data-ask-todo]').length;
+    expect(shown()).toBe(50);
+    fireEvent.click(app.getByRole('button', { name: '150 more todos — show' }));
+    expect(shown()).toBe(100);
+    app.rerender(
+      <NeoAskTodos entry={entry(todos)} focusedItem={{ todoId: 't180' }} onAnswer={() => {}} />
+    );
+    expect(app.container.querySelector('[data-ask-todo="t180"]')).not.toBeNull();
+    fireEvent.click(app.getByRole('button', { name: '19 more todos — show' }));
+    expect(shown()).toBe(200);
+    expect(app.queryByRole('button', { name: /more todos/ })).toBeNull();
+  });
+
+  it('moves focus to the first revealed todo when the last page opens', async () => {
+    const todos = Array.from({ length: 80 }, (_, i) => todo(i));
+    const app = render(view(entry(todos)));
+    const more = app.getByRole('button', { name: '30 more todos — show' });
+    more.focus();
+    fireEvent.click(more);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(app.container.querySelector('[data-ask-todo="t50"]'))
+    );
+    expect(app.queryByRole('button', { name: /more todos/ })).toBeNull();
   });
 
   it('keeps earlier rows expanded when another row is expanded', () => {
@@ -129,5 +158,44 @@ describe('NeoAskTodos row rendering', () => {
     toggle('t1');
     toggle('t2');
     expect(app.container.querySelectorAll('[aria-expanded="true"]')).toHaveLength(2);
+  });
+
+  it('loads the next page from the scroll panel and keeps focus when the button goes away', async () => {
+    const observers: { callback: IntersectionObserverCallback; root: Element | null }[] = [];
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: IntersectionObserverCallback, init?: IntersectionObserverInit) {
+          observers.push({ callback, root: (init?.root as Element | null) ?? null });
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    try {
+      const todos = Array.from({ length: 80 }, (_, i) => todo(i));
+      const app = render(
+        <div data-scroll-panel style={{ overflowY: 'auto' }}>
+          {view(entry(todos))}
+        </div>
+      );
+      const panel = app.container.querySelector('[data-scroll-panel]');
+      const more = app.getByRole('button', { name: '30 more todos — show' });
+      const observer = observers.at(-1)!;
+      expect(observer.root).toBe(panel);
+      more.focus();
+      act(() => {
+        observer.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver
+        );
+      });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(app.container.querySelector('[data-ask-todo="t50"]'))
+      );
+      expect(app.queryByRole('button', { name: /more todos/ })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

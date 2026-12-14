@@ -198,6 +198,7 @@ export const en = {
   'ask.inProgress': 'In progress',
   'ask.completed': 'Done',
   'ask.moreDone': '{count} done — show more',
+  'ask.moreTodos': '{count} more todos — show',
   'ask.lessDone': 'Hide done todos',
   'ask.moreDoneFailed': 'Couldn’t load the done todos.',
   'ask.settleFailed': 'Couldn’t close this matter. Please try again.',
