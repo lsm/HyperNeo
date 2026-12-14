@@ -82,7 +82,7 @@ try {
   const brief = JSON.stringify(messages);
   evidence.workerMessages = messages;
   assert(brief.includes('SYNTHETIC_WORKER_GUIDANCE'), 'worker mailbox must receive the task through the real todo/send path');
-  for (const phrase of ['at most 2 booted machine-wide', 'wait and retry', 'never ask the human', 'coordination questions', 'never a human card', 'requiring a human decision']) includes(brief, phrase, 'queued worker brief');
+  for (const phrase of ['at most 2 booted simulators machine-wide', 'wait and retry', 'never ask the human', 'coordination questions', 'never a human card', 'For a human decision']) includes(brief, phrase, 'queued worker brief');
   evidence.violations = violations;
   writeFileSync(join(run, 'evidence/worker-session-guidance.json'), JSON.stringify(evidence, null, 2));
   assert.deepEqual(violations, []);

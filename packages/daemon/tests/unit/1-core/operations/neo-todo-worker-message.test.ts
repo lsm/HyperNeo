@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NEO_PACK_CODING_WORKTREE_BRIEF } from '@hyperneo/prompts';
+import { NEO_NON_CODING_FILES, NEO_PACK_CODING_WORKTREE_BRIEF } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoWorkerReply } from '../../../../src/lib/neo/driver-work.ts';
 import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
@@ -120,8 +120,19 @@ describe('neo.todo.worker-message', () => {
     ].map((part) => built.message.indexOf(part));
     expect(positions.every((at) => at >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+    expect(built.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
+    expect(built.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
     expect(built.utf8).toBe(Buffer.byteLength(built.message));
     expect(built.utf16).toBe(built.message.length);
+  });
+
+  test('start brief delivers the live owning-daemon file guidance instead of registration', async () => {
+    const build = createNeoTodoWorkerMessage(deps([]));
+    const built = await build(todo(), work, startTarget);
+    expect(built.message).toContain('absolute path on the owning daemon');
+    expect(built.message).toContain('Removing its worktree makes the reference unavailable');
+    expect(built.message).not.toContain('artifact.file.register');
+    expect(built.message).toContain('owner_unavailable');
   });
 
   test('routes only coding todos to the coding workGoal and passes the start target', async () => {
@@ -198,6 +209,7 @@ describe('neo.todo.worker-message', () => {
     expect(built.message).toBe(
       'Todo dispatch: todo-1/1700000000000\nShort preferences\n\nTemplate task brief'
     );
+    expect(built.message).not.toContain(NEO_NON_CODING_FILES);
   });
 
   test('localNeoWorkerTemplate selects only a single local HyperNeo template', () => {
@@ -245,6 +257,8 @@ describe('neo.todo.worker-message', () => {
     );
     expect(withPublisher.message).toContain('Agent: claude-opus-5-5 (effort: high) via Claude');
     expect(withPublisher.message).toContain(neoWorkerReply('todo-1', 'claude-code'));
+    expect(withPublisher.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
+    expect(withPublisher.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
 
     const withoutPublisher = await createNeoTodoWorkerMessage(
       deps([], { sessions: { readCard }, memories })
@@ -254,6 +268,8 @@ describe('neo.todo.worker-message', () => {
     );
     expect(withoutPublisher.message).not.toContain('Worker provenance');
     expect(withoutPublisher.message).not.toContain('Agent:');
+    expect(withoutPublisher.message.endsWith(`\n\n${NEO_NON_CODING_FILES}`)).toBe(true);
+    expect(withoutPublisher.message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
   });
 
   test('follow-up send keeps the owning pack checkout and verify-skill brief', async () => {

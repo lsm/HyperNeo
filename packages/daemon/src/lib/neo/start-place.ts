@@ -116,13 +116,19 @@ export function neoStartPlace(deps: {
             }
           }
         : undefined;
+    const directStart =
+      caller.source !== 'internal' ||
+      !!caller.planCheckAttempt ||
+      input.role === 'check' ||
+      !input.todoId;
     return {
       value: {
         ...input,
         message:
-          caller.source === 'internal' && caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY
-            ? input.message
-            : `${input.message}\n\n${NEO_NON_CODING_FILES}`,
+          directStart &&
+          !(caller.source === 'internal' && caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY)
+            ? `${input.message}\n\n${NEO_NON_CODING_FILES}`
+            : input.message,
         place,
         prepareFolder,
         inPlace: local && folder === home,

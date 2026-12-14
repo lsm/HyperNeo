@@ -157,7 +157,6 @@
     "packages/daemon/tests/unit/1-core/operations/neo-daemon-ticks.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/neo-daily-dropped-work.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-delegation-pack.test.ts": 3,
-    "packages/daemon/tests/unit/1-core/operations/neo-driver-work.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/neo-explicit-replies.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-file-packs.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-home-apply-choice.test.ts": 1,
