@@ -17,6 +17,7 @@ import type {
 } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoSessionNoticeGroup } from '@hyperneo/shared/types/neo-snapshot';
 import type { ComponentChildren } from 'preact';
+import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
 import { FileReferenceCards } from '../components/artifacts/FileReferenceCards.tsx';
@@ -626,18 +627,19 @@ function revealMessage(messageId: string): boolean {
   return !!target;
 }
 
+type ReplyLabel = ReplyLabels extends ReadonlyMap<string, infer Label> ? Label : never;
+
 function ReplyQuote({
   replyTo,
-  labels,
+  label,
   onSeek,
   onOpenWork,
 }: {
   replyTo: NeoReplyTo;
   onOpenWork?: (anchor: string) => void;
-  labels?: ReplyLabels;
+  label?: ReplyLabel;
   onSeek?: (messageId: string) => void;
 }) {
-  const label = labels?.get(`${replyTo.kind}:${replyTo.id}`);
   if (replyTo.kind !== 'message') {
     const excerpt = replyTo.excerpt ?? label?.label;
     return (
@@ -664,19 +666,7 @@ function ReplyQuote({
   );
 }
 
-function PublicEntry({
-  entry,
-  arrive = true,
-  onEditUndelivered,
-  onRetryUndelivered,
-  replyLabels,
-  onQuote,
-  onSeek,
-  onOpenWork,
-  onOpenSession,
-  status,
-  cardContent,
-}: {
+type PublicEntryProps = {
   entry: NeoPublicEntry;
   cardContent?: ComponentChildren;
   arrive?: boolean;
@@ -684,11 +674,51 @@ function PublicEntry({
   onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
   onSeek?: (messageId: string) => void;
-  replyLabels?: ReplyLabels;
+  replyLabel?: ReplyLabel;
   onQuote?: (quote: NeoQuote) => void;
   onEditUndelivered?: NeoEditUndelivered;
   onRetryUndelivered?: NeoRetryUndelivered;
-}) {
+};
+
+const samePublicEntry = (prev: PublicEntryProps, next: PublicEntryProps) =>
+  [...new Set([...Object.keys(prev), ...Object.keys(next)])].every((key) => {
+    if (key === 'cardContent')
+      return prev.cardContent === next.cardContent || (!prev.cardContent && !next.cardContent);
+    if (key === 'replyLabel')
+      return (
+        prev.replyLabel === next.replyLabel ||
+        (prev.replyLabel?.label === next.replyLabel?.label &&
+          prev.replyLabel?.askId === next.replyLabel?.askId &&
+          prev.replyLabel?.coded === next.replyLabel?.coded)
+      );
+    if (key !== 'entry')
+      return prev[key as keyof PublicEntryProps] === next[key as keyof PublicEntryProps];
+    const [a, b] = [prev.entry, next.entry];
+    return (
+      a === b ||
+      (a.key === b.key &&
+        (a.kind === 'ask' && b.kind === 'ask'
+          ? a.ask === b.ask
+          : a.kind === 'publication' &&
+            b.kind === 'publication' &&
+            a.publication === b.publication &&
+            a.replyTo === b.replyTo))
+    );
+  });
+
+const PublicEntry = memo(function PublicEntry({
+  entry,
+  arrive = true,
+  onEditUndelivered,
+  onRetryUndelivered,
+  replyLabel,
+  onQuote,
+  onSeek,
+  onOpenWork,
+  onOpenSession,
+  status,
+  cardContent,
+}: PublicEntryProps) {
   const ask = entry.kind === 'ask' ? entry.ask : null;
   const undelivered = ask?.messageStatus === 'failed' || ask?.delivery?.state === 'failed';
   const publication = entry.kind === 'publication' ? entry.publication : null;
@@ -831,7 +861,7 @@ function PublicEntry({
             <div data-reply-to={`${ask.replyTo.kind}:${ask.replyTo.id}`}>
               <ReplyQuote
                 replyTo={ask.replyTo}
-                labels={replyLabels}
+                label={replyLabel}
                 onSeek={onSeek}
                 onOpenWork={onOpenWork}
               />
@@ -1055,7 +1085,7 @@ function PublicEntry({
       )}
     </article>
   );
-}
+}, samePublicEntry);
 
 export function PendingAsk({
   ask,
@@ -1240,6 +1270,33 @@ export function NeoPublicConversation({
     seekPages.current = 0;
     setSeeking(messageId);
   };
+  const latest = useRef({
+    onOpenWork,
+    onOpenSession,
+    onEditUndelivered,
+    onRetryUndelivered,
+    onQuote,
+    seek,
+  });
+  latest.current = {
+    onOpenWork,
+    onOpenSession,
+    onEditUndelivered,
+    onRetryUndelivered,
+    onQuote,
+    seek,
+  };
+  const entryHandlers = useMemo(
+    () => ({
+      openWork: (anchor: string) => latest.current.onOpenWork!(anchor),
+      openSession: (link: string, label: string) => latest.current.onOpenSession!(link, label),
+      editUndelivered: (ask: NeoAskItem) => latest.current.onEditUndelivered!(ask),
+      retryUndelivered: (ask: NeoAskItem) => latest.current.onRetryUndelivered!(ask),
+      quote: (quote: NeoQuote) => latest.current.onQuote!(quote),
+      seek: (messageId: string) => latest.current.seek(messageId),
+    }),
+    []
+  );
   return (
     <div class="space-y-4" aria-label={t('chat.public')}>
       {conversation.status !== 'ready' &&
@@ -1331,13 +1388,17 @@ export function NeoPublicConversation({
             key={entry.key}
             entry={entry}
             arrive={entry.kind !== 'ask' || !skipArrival?.has(entry.ask.requestId)}
-            onOpenWork={onOpenWork}
-            onOpenSession={onOpenSession}
-            onEditUndelivered={onEditUndelivered}
-            onRetryUndelivered={onRetryUndelivered}
-            replyLabels={labels}
-            onSeek={seek}
-            onQuote={onQuote}
+            onOpenWork={onOpenWork && entryHandlers.openWork}
+            onOpenSession={onOpenSession && entryHandlers.openSession}
+            onEditUndelivered={onEditUndelivered && entryHandlers.editUndelivered}
+            onRetryUndelivered={onRetryUndelivered && entryHandlers.retryUndelivered}
+            replyLabel={
+              entry.kind === 'ask' && entry.ask.replyTo
+                ? labels.get(`${entry.ask.replyTo.kind}:${entry.ask.replyTo.id}`)
+                : undefined
+            }
+            onSeek={entryHandlers.seek}
+            onQuote={onQuote && entryHandlers.quote}
             cardContent={
               line &&
               'display' in line && (
