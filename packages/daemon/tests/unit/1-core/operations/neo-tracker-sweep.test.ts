@@ -1,3 +1,4 @@
+import { fixtureTracker, type FixtureTracker } from '../../helpers/tracker-homes.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { Logger } from '../../../../src/lib/logger.ts';
 import { afterEach, beforeEach, expect, jest, spyOn, test } from 'bun:test';
@@ -7,15 +8,15 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTrackerMirrorRepository } from '../../../../src/storage/repositories/neo-tracker-mirror.ts';
 import {
   planNeoTrackerMirror,
+  planNeoTrackerOwners,
   neoTrackerMarker,
   readNeoTrackerMarker,
 } from '../../../../src/lib/neo/tracker-mirror-plan.ts';
 import { sweepNeoTrackerMirrors } from '../../../../src/lib/neo/tracker-mirror.ts';
-import type { NeoTrackerAdapter } from '../../../../src/lib/neo/pack-contract.ts';
 
 let db: Database, todos: NeoAskTodoRepository, mirrors: NeoTrackerMirrorRepository;
 let creates: string[], closed: string[], links: string[];
-let adapter: NeoTrackerAdapter;
+let adapter: FixtureTracker;
 beforeEach(() => {
   db = new Database(':memory:');
   runMigrations(db, () => {});
@@ -34,7 +35,7 @@ beforeEach(() => {
   creates = [];
   closed = [];
   links = [];
-  adapter = {
+  adapter = fixtureTracker({
     id: 'fixture',
     enabled: () => true,
     home: () => 'example/repo',
@@ -51,7 +52,7 @@ beforeEach(() => {
       closed.push(ref);
       return true;
     },
-  };
+  });
 });
 afterEach(() => db.close());
 const addTodo = (id: string) =>
@@ -65,9 +66,12 @@ const addTodo = (id: string) =>
 test('no enabled adapter plans nothing', () => {
   const facts = mirrors.facts();
   expect(
-    planNeoTrackerMirror(facts.asks, facts.todos, facts.mirrors, [
-      { ...adapter, enabled: () => false },
-    ])
+    planNeoTrackerMirror(
+      planNeoTrackerOwners(facts.asks, facts.todos),
+      facts.todos,
+      facts.mirrors,
+      [{ adapter, homes: new Map() }]
+    )
   ).toEqual([]);
 });
 

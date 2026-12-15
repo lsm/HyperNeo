@@ -1,13 +1,16 @@
+import { fixtureHomes, fixtureTracker, type FixtureTracker } from '../../helpers/tracker-homes.ts';
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../../src/storage/repositories/neo-tracker-mirror.ts';
-import { planNeoTrackerMirror } from '../../../../src/lib/neo/tracker-mirror-plan.ts';
-import type { NeoTrackerAdapter } from '../../../../src/lib/neo/pack-contract.ts';
+import {
+  planNeoTrackerMirror,
+  planNeoTrackerOwners,
+} from '../../../../src/lib/neo/tracker-mirror-plan.ts';
 
 let db: Database, todos: NeoAskTodoRepository, mirrors: NeoTrackerMirrorRepository;
-let adapter: NeoTrackerAdapter;
+let adapter: FixtureTracker;
 beforeEach(() => {
   db = new Database(':memory:');
   runMigrations(db, () => {});
@@ -23,7 +26,7 @@ beforeEach(() => {
     request: 'Implement',
     createdAt: 1,
   });
-  adapter = {
+  adapter = fixtureTracker({
     id: 'fixture',
     enabled: () => true,
     home: () => 'example/repo',
@@ -37,12 +40,15 @@ beforeEach(() => {
     close: async () => {
       throw new Error('Planner cannot close');
     },
-  };
+  });
 });
 afterEach(() => db.close());
 const plan = () => {
   const facts = mirrors.facts();
-  return planNeoTrackerMirror(facts.asks, facts.todos, facts.mirrors, [adapter]);
+  const owners = planNeoTrackerOwners(facts.asks, facts.todos);
+  return planNeoTrackerMirror(owners, facts.todos, facts.mirrors, [
+    { adapter, homes: fixtureHomes(adapter, owners) },
+  ]);
 };
 const bindParent = () => {
   const row = plan()[0].row;

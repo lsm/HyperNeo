@@ -1,8 +1,9 @@
 import { homedir } from 'node:os';
 import { z } from 'zod';
-import type { NeoTrackerAdapter, NeoTrackerOwner } from '../../pack-contract.ts';
+import type { NeoTrackerAdapter, NeoTrackerHomes, NeoTrackerOwner } from '../../pack-contract.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
-import { readNeoTrackerMarker } from '../../tracker-mirror-plan.ts';
+import { neoTrackerMarker, readNeoTrackerMarker } from '../../tracker-mirror-plan.ts';
+import type { CodingTrackerFacts } from './todo-prs.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { spawnProcess, type SpawnFn, type SpawnProcess } from '../../../runtime-spawn/index.ts';
 
@@ -18,8 +19,29 @@ const githubRepo = (repo: string | null) => {
     .replace(/^github\.com\//, '');
   return path && /^[\w.-]+\/[\w.-]+$/.test(path) ? path : null;
 };
-export const planCodingIssueHome = (todos: readonly { repo: string | null }[]) =>
-  todos.map((todo) => githubRepo(todo.repo)).find(Boolean) ?? null;
+export function planCodingIssueHomes(
+  owners: readonly NeoTrackerOwner[],
+  facts: CodingTrackerFacts
+): NeoTrackerHomes {
+  const mirrored = new Map<string | null, boolean>();
+  for (const { repo, on } of facts.mirrored) {
+    const key = githubRepo(repo);
+    if (!mirrored.has(key)) mirrored.set(key, on);
+  }
+  const homes = new Map<string, string>();
+  for (const { askId, todoId, repo } of facts.todos) {
+    const home = githubRepo(repo);
+    if (!home || !mirrored.get(home)) continue;
+    homes.set(`todo:${todoId}`, home);
+    if (!homes.has(`ask:${askId}`)) homes.set(`ask:${askId}`, home);
+  }
+  return new Map(
+    owners.flatMap((owner) => {
+      const home = homes.get(`${owner.kind}:${owner.todo?.id ?? owner.ask.id}`);
+      return home ? [[neoTrackerMarker(owner), home] as const] : [];
+    })
+  );
+}
 const issuePath = (ref: string) => {
   const match = ref.match(/^([\w.-]+\/[\w.-]+)#([1-9]\d*)$/);
   if (!match) throw new Error('Invalid tracker issue ref');
@@ -57,23 +79,20 @@ async function operation<T>(spawn: SpawnFn, action: (api: Api) => Promise<T>): P
 }
 
 export function createCodingIssueTracker(deps: {
-  repositories: (askId: string, todoId?: string) => readonly { repo: string | null }[];
+  facts: (askIds: readonly string[]) => Promise<CodingTrackerFacts>;
   createdAt: (marker: string) => number | null;
-  enabled: (repo: string) => boolean;
   spawn?: SpawnFn;
 }): NeoTrackerAdapter {
   const spawn = deps.spawn ?? spawnProcess;
-  const home = (owner: NeoTrackerOwner) =>
-    planCodingIssueHome(
-      deps.repositories(owner.ask.id, owner.todo?.id).filter((todo) => {
-        const repo = githubRepo(todo.repo);
-        return repo !== null && deps.enabled(repo);
-      })
-    );
   return {
     id: 'github-issues',
-    enabled: (owner) => home(owner) !== null,
-    home,
+    homes: async (owners) =>
+      owners.length
+        ? planCodingIssueHomes(
+            owners,
+            await deps.facts([...new Set(owners.map((owner) => owner.ask.id))])
+          )
+        : new Map(),
     create: (item) =>
       operation(spawn, async (api) => {
         const repository = await api([`repos/${item.home}`]);

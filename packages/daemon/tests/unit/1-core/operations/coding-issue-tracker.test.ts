@@ -3,11 +3,13 @@ import { afterEach, beforeEach, expect, jest, mock, spyOn, test } from 'bun:test
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { createCodingIssueTracker } from '../../../../src/lib/neo/packs/coding/issue-tracker.ts';
 import {
-  createCodingIssueTracker,
-  planCodingIssueHome,
-} from '../../../../src/lib/neo/packs/coding/issue-tracker.ts';
-import { planNeoTrackerMirror } from '../../../../src/lib/neo/tracker-mirror-plan.ts';
+  planNeoTrackerMirror,
+  planNeoTrackerOwners,
+} from '../../../../src/lib/neo/tracker-mirror-plan.ts';
+import type { NeoTrackerAdapter } from '../../../../src/lib/neo/pack-contract.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import type { SpawnFn, SpawnProcess } from '../../../../src/lib/runtime-spawn/index.ts';
 
 const ownerCreatedAt = Date.UTC(2026, 0, 1);
@@ -45,20 +47,34 @@ const response = (data: unknown): SpawnProcess => ({
   exitCode: 0,
   kill: () => {},
 });
+const prefer = (repo: string, on = true) =>
+  db
+    .prepare(
+      "INSERT INTO neo_pack_preferences VALUES ('coding','repo',?,'mirror_issues',?,'human',1)"
+    )
+    .run(repo, String(on));
+const ownersOf = (askId = 'ask') =>
+  planNeoTrackerOwners([store.getMatter(askId)!], readTodos(askId));
+const homesOf = async (adapter: NeoTrackerAdapter) =>
+  Object.fromEntries(await adapter.homes(ownersOf()));
+const plansOf = async (adapter: NeoTrackerAdapter) =>
+  planNeoTrackerMirror(
+    ownersOf(),
+    readTodos('ask'),
+    [],
+    [{ adapter, homes: await adapter.homes(ownersOf()) }]
+  );
 const tracker = (
-  enabled: (repo: string) => boolean,
   spawn: SpawnFn = () => {
     throw new Error('Unexpected gh');
   }
 ) =>
   createCodingIssueTracker({
-    repositories: (askId, todoId) =>
-      new CodingTodoPrRepository(db).trackerRepositories(askId, todoId),
+    facts: (askIds) => new CodingTodoPrRepository(db).readTrackerFacts(askIds),
     createdAt: (marker) => {
       const [, kind, id] = marker.split(':');
       return (kind === 'ask' ? store.getMatter(id!) : store.getTodo(id!))?.createdAt ?? null;
     },
-    enabled,
     spawn,
   });
 const item = {
@@ -68,73 +84,81 @@ const item = {
   marker: 'hyperneo:ask:ask',
 };
 
-test.each([1, 12])('tracker home batches repository reads for %i todos', (count) => {
+test.each([1, 12])('homes for %i todos are one background read', async (count) => {
+  prefer('example/one');
   for (let i = 0; i < count; i++) add(`todo-${i}`, 'github.com/example/one');
-  const owner = { kind: 'ask' as const, ask: store.getMatter('ask')! };
-  const adapter = tracker(() => true);
-  const prepare = db.prepare.bind(db);
-  const statements: string[] = [];
-  const spy = spyOn(db, 'prepare').mockImplementation((...args) => {
-    if (/pack_coding_todos|SELECT repo FROM neo_matters/.test(args[0])) statements.push(args[0]);
-    return prepare(...args);
-  });
+  const adapter = tracker();
+  const owners = ownersOf();
+  const prepared = spyOn(db, 'prepare');
+  const calls = spyOn(DbGateway.prototype, 'call');
   try {
-    expect(adapter.enabled(owner)).toBe(true);
-    expect(adapter.home(owner)).toBe('example/one');
-    expect(statements).toHaveLength(2);
-    expect(statements.some((sql) => sql.includes('SELECT DISTINCT'))).toBe(false);
+    const homes = await adapter.homes(owners);
+    expect(homes.size).toBe(count + 1);
+    expect(new Set(homes.values())).toEqual(new Set(['example/one']));
+    expect(calls.mock.calls.map(([op, method]) => `${op.name}.${String(method)}`)).toEqual([
+      'coding.todoPrReads.trackerFacts',
+    ]);
+    const todoReads = prepared.mock.calls.filter(([sql]) => /neo_todos/.test(sql));
+    expect(todoReads).toHaveLength(1);
   } finally {
-    spy.mockRestore();
+    prepared.mockRestore();
+    calls.mockRestore();
   }
 });
 
-test('tracker home preserves canonical empty and historical fallback facts', () => {
+test('no owners ask the database nothing', async () => {
+  const calls = spyOn(DbGateway.prototype, 'call');
+  try {
+    expect((await tracker().homes([])).size).toBe(0);
+    expect(calls).not.toHaveBeenCalled();
+  } finally {
+    calls.mockRestore();
+  }
+});
+
+test('tracker homes preserve canonical empty and historical fallback facts', async () => {
+  prefer('example/one');
+  prefer('example/history');
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(
     'github.com/example/history',
     'ask'
   );
   add('empty', '');
   add('canonical', 'github.com/example/one');
-  const inherited = store.addTodo(
+  store.addTodo(
     'inherited',
     'ask',
     { title: 'Inherited', instruction: null, named: null, check: null, doneWhen: 'Done' },
     ownerCreatedAt + 2
   );
-  const ask = store.getMatter('ask')!;
-  const adapter = tracker(() => true);
-  expect(adapter.home({ kind: 'ask', ask })).toBe('example/one');
-  expect(adapter.home({ kind: 'todo', ask, todo: store.getTodo('empty')! })).toBeNull();
-  expect(adapter.home({ kind: 'todo', ask, todo: store.getTodo('canonical')! })).toBe(
-    'example/one'
-  );
-  expect(adapter.home({ kind: 'todo', ask, todo: inherited })).toBe('example/history');
+  expect(await homesOf(tracker())).toEqual({
+    'hyperneo:ask:ask': 'example/one',
+    'hyperneo:todo:canonical': 'example/one',
+    'hyperneo:todo:inherited': 'example/history',
+  });
 });
 
-test('preference off creates nothing', () => {
+test.each(['unset', 'off'])('preference %s creates nothing', async (preference) => {
   add('one', 'github.com/example/one');
-  const adapter = tracker(() => false);
-  expect(planNeoTrackerMirror([store.getMatter('ask')!], readTodos('ask'), [], [adapter])).toEqual(
-    []
-  );
+  if (preference === 'off') prefer('example/one', false);
+  expect(await plansOf(tracker())).toEqual([]);
 });
 
-test('a cross-repo plan has one parent in the first enabled repository', () => {
+test('a cross-repo plan has one parent in the first enabled repository', async () => {
   add('one', 'github.com/example/one');
-  add('two', 'github.com/example/two');
-  const adapter = tracker(() => true);
-  const plans = planNeoTrackerMirror([store.getMatter('ask')!], readTodos('ask'), [], [adapter]);
+  add('two', 'https://github.com/Example/Two.git');
+  prefer('example/two');
+  expect(await homesOf(tracker())).toEqual({
+    'hyperneo:ask:ask': 'example/two',
+    'hyperneo:todo:two': 'example/two',
+  });
+  prefer('github.com/example/one');
+  const plans = await plansOf(tracker());
   expect(plans.map((plan) => [plan.row.ownerKind, plan.item.home])).toEqual([
     ['ask', 'example/one'],
     ['todo', 'example/one'],
     ['todo', 'example/two'],
   ]);
-  expect(
-    planCodingIssueHome([{ repo: null }, { repo: 'https://github.com/Example/Two.git' }])
-  ).toBe('example/two');
-  expect(
-    tracker((repo) => repo === 'example/two').home({ kind: 'ask', ask: store.getMatter('ask')! })
-  ).toBe('example/two');
 });
 
 test('create, marker lookup, sub-issue link and close use REST fields', async () => {
@@ -149,13 +173,10 @@ test('create, marker lookup, sub-issue link and close use REST fields', async ()
     {},
     {},
   ];
-  const adapter = tracker(
-    () => true,
-    (args) => {
-      calls.push(args);
-      return response(replies.shift());
-    }
-  );
+  const adapter = tracker((args) => {
+    calls.push(args);
+    return response(replies.shift());
+  });
   expect(await adapter.create(item)).toEqual({ ref: 'example/one#1' });
   expect(await adapter.find(item.marker, item.home)).toBe('example/one#1');
   expect(await adapter.link('example/one#1', 'example/two#2')).toBe(true);
@@ -173,9 +194,8 @@ test('create, marker lookup, sub-issue link and close use REST fields', async ()
 
 test('an existing sub-issue link is idempotent', async () => {
   let calls = 0;
-  const adapter = tracker(
-    () => true,
-    () => response(++calls === 1 ? { id: 20, number: 2 } : [[{ id: 20, number: 2 }]])
+  const adapter = tracker(() =>
+    response(++calls === 1 ? { id: 20, number: 2 } : [[{ id: 20, number: 2 }]])
   );
   expect(await adapter.link('example/one#1', 'example/two#2')).toBe(true);
   expect(calls).toBe(2);
@@ -189,22 +209,19 @@ test('a timed-out create kills its gh subprocess', async () => {
   });
   let calls = 0;
   const kill = mock(() => finish(137));
-  const adapter = tracker(
-    () => true,
-    () => {
-      if (++calls === 1) return response({ private: true });
-      entered();
-      return {
-        stdout: null,
-        stderr: null,
-        exited: new Promise((resolve) => {
-          finish = resolve;
-        }),
-        exitCode: null,
-        kill,
-      };
-    }
-  );
+  const adapter = tracker(() => {
+    if (++calls === 1) return response({ private: true });
+    entered();
+    return {
+      stdout: null,
+      stderr: null,
+      exited: new Promise((resolve) => {
+        finish = resolve;
+      }),
+      exitCode: null,
+      kill,
+    };
+  });
   jest.useFakeTimers();
   try {
     const creating = adapter.create(item);
@@ -229,26 +246,23 @@ test('a later gh subprocess is killed at the shared adapter deadline', async () 
   });
   let calls = 0;
   const kill = mock(() => finish(137));
-  const adapter = tracker(
-    () => true,
-    () => {
-      if (++calls === 1)
-        return {
-          ...response({ id: 20, number: 2 }),
-          exited: new Promise((resolve) => setTimeout(() => resolve(0), 15_000)),
-        };
-      entered();
+  const adapter = tracker(() => {
+    if (++calls === 1)
       return {
-        stdout: null,
-        stderr: null,
-        exited: new Promise((resolve) => {
-          finish = resolve;
-        }),
-        exitCode: null,
-        kill,
+        ...response({ id: 20, number: 2 }),
+        exited: new Promise((resolve) => setTimeout(() => resolve(0), 15_000)),
       };
-    }
-  );
+    entered();
+    return {
+      stdout: null,
+      stderr: null,
+      exited: new Promise((resolve) => {
+        finish = resolve;
+      }),
+      exitCode: null,
+      kill,
+    };
+  });
   jest.useFakeTimers();
   try {
     const linking = adapter.link('example/one#1', 'example/two#2');
@@ -268,60 +282,49 @@ test('a later gh subprocess is killed at the shared adapter deadline', async () 
 
 test('marker recovery paginates issues and ignores pull requests', async () => {
   let pages = 0;
-  const adapter = tracker(
-    () => true,
-    () =>
-      response(
-        ++pages === 1
-          ? Array.from({ length: 100 }, (_, index) => ({
-              id: index,
-              number: index + 1,
-              body: item.body,
-              pull_request: {},
-            }))
-          : [{ id: 101, number: 101, body: item.body }]
-      )
+  const adapter = tracker(() =>
+    response(
+      ++pages === 1
+        ? Array.from({ length: 100 }, (_, index) => ({
+            id: index,
+            number: index + 1,
+            body: item.body,
+            pull_request: {},
+          }))
+        : [{ id: 101, number: 101, body: item.body }]
+    )
   );
   expect(await adapter.find(item.marker, item.home)).toBe('example/one#101');
   expect(pages).toBe(2);
 });
 
 test('a failed recovery lookup throws instead of allowing a duplicate create', async () => {
-  const adapter = tracker(
-    () => true,
-    () => ({
-      stdout: null,
-      stderr: new Response('Permission denied').body,
-      exited: Promise.resolve(1),
-      exitCode: 1,
-      kill: () => {},
-    })
-  );
+  const adapter = tracker(() => ({
+    stdout: null,
+    stderr: new Response('Permission denied').body,
+    exited: Promise.resolve(1),
+    exitCode: 1,
+    kill: () => {},
+  }));
   await expect(adapter.find(item.marker, item.home)).rejects.toThrow('Permission denied');
 });
 
 test('recovery bounds history by the recorded owner creation time', async () => {
   let request: string[] = [];
-  const adapter = tracker(
-    () => true,
-    (args) => {
-      request = args;
-      return response([]);
-    }
-  );
+  const adapter = tracker((args) => {
+    request = args;
+    return response([]);
+  });
   expect(await adapter.find(item.marker, item.home)).toBeNull();
   expect(request).toContain('since=2025-12-31T00:00:00Z');
 });
 
 test('a public repository creates nothing and reports public_repository', async () => {
   const calls: string[][] = [];
-  const adapter = tracker(
-    () => true,
-    (args) => {
-      calls.push(args);
-      return response(args.includes('POST') ? { id: 10, number: 1 } : { private: false });
-    }
-  );
+  const adapter = tracker((args) => {
+    calls.push(args);
+    return response(args.includes('POST') ? { id: 10, number: 1 } : { private: false });
+  });
   expect(await adapter.create(item)).toEqual({
     reason: 'public_repository: issue mirroring is for private repositories only',
   });
@@ -333,13 +336,10 @@ test('a public repository creates nothing and reports public_repository', async 
 
 test('a private repository creates as before', async () => {
   const calls: string[][] = [];
-  const adapter = tracker(
-    () => true,
-    (args) => {
-      calls.push(args);
-      return response(args.includes('POST') ? { id: 10, number: 1 } : { private: true });
-    }
-  );
+  const adapter = tracker((args) => {
+    calls.push(args);
+    return response(args.includes('POST') ? { id: 10, number: 1 } : { private: true });
+  });
   expect(await adapter.create(item)).toEqual({ ref: 'example/one#1' });
   expect(calls).toHaveLength(2);
   expect(calls[0]).toContain('repos/example/one');
@@ -350,14 +350,11 @@ test('a private repository creates as before', async () => {
 
 test('recovery finds a marker when the owner clock is five minutes ahead', async () => {
   const issueUpdatedAt = ownerCreatedAt - 5 * 60_000;
-  const adapter = tracker(
-    () => true,
-    (args) => {
-      const since = args.find((arg) => arg.startsWith('since='))!.slice('since='.length);
-      return response(
-        Date.parse(since) <= issueUpdatedAt ? [{ id: 10, number: 1, body: item.body }] : []
-      );
-    }
-  );
+  const adapter = tracker((args) => {
+    const since = args.find((arg) => arg.startsWith('since='))!.slice('since='.length);
+    return response(
+      Date.parse(since) <= issueUpdatedAt ? [{ id: 10, number: 1, body: item.body }] : []
+    );
+  });
   expect(await adapter.find(item.marker, item.home)).toBe('example/one#1');
 });

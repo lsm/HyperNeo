@@ -1,5 +1,10 @@
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoTrackerAdapter, NeoTrackerItem, NeoTrackerOwner } from './pack-contract.ts';
+import type {
+  NeoTrackerAdapter,
+  NeoTrackerHomes,
+  NeoTrackerItem,
+  NeoTrackerOwner,
+} from './pack-contract.ts';
 
 export const NEO_TRACKER_FAILURE_LIMIT = 3;
 
@@ -29,29 +34,32 @@ export const readNeoTrackerMarker = (body: string) =>
 export const planNeoTrackerRecovery = (row: NeoTrackerMirror, found: string | null) =>
   row.state === 'creating' && found ? { ref: found } : null;
 
-export function planNeoTrackerMirror(
-  asks: readonly NeoAsk[],
-  todos: readonly NeoTodo[],
-  mirrors: readonly NeoTrackerMirror[],
-  adapters: readonly NeoTrackerAdapter[]
-): NeoTrackerPlan[] {
-  const owners = asks.flatMap((ask): NeoTrackerOwner[] => [
+export const planNeoTrackerOwners = (asks: readonly NeoAsk[], todos: readonly NeoTodo[]) =>
+  asks.flatMap((ask): NeoTrackerOwner[] => [
     { kind: 'ask', ask },
     ...todos
       .filter((todo) => todo.askId === ask.id)
       .map((todo): NeoTrackerOwner => ({ kind: 'todo', ask, todo })),
   ]);
+
+export function planNeoTrackerMirror(
+  owners: readonly NeoTrackerOwner[],
+  todos: readonly NeoTodo[],
+  mirrors: readonly NeoTrackerMirror[],
+  trackers: readonly { adapter: NeoTrackerAdapter; homes: NeoTrackerHomes }[]
+): NeoTrackerPlan[] {
   const plans: NeoTrackerPlan[] = [];
-  for (const adapter of adapters)
+  for (const { adapter, homes } of trackers)
     for (const owner of owners) {
-      if (!adapter.enabled(owner)) continue;
+      const marker = neoTrackerMarker(owner);
+      if (!homes.has(marker)) continue;
       const id = owner.todo?.id ?? owner.ask.id;
       const existing = mirrors.find(
         (row) => row.ownerKind === owner.kind && row.ownerId === id && row.tracker === adapter.id
       );
       if (existing && existing.failures >= NEO_TRACKER_FAILURE_LIMIT) continue;
       if (owner.todo?.state === 'removed' && !existing) continue;
-      const home = existing?.home || adapter.home(owner) || '';
+      const home = existing?.home || homes.get(marker) || '';
       if (existing?.state === 'closed' || (!existing && owner.ask.status !== 'open')) continue;
       const row: NeoTrackerMirror = existing
         ? { ...existing, home }
@@ -66,7 +74,6 @@ export function planNeoTrackerMirror(
             failures: 0,
             updatedAt: 0,
           };
-      const marker = neoTrackerMarker(owner);
       const title = owner.todo?.title ?? owner.ask.title;
       const item = {
         home,

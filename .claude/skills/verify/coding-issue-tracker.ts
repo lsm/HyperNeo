@@ -78,15 +78,13 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       const prepare = db.prepare;
       const repositorySql: string[] = [];
       db.prepare = (...args: Parameters<typeof prepare>) => {
-        if (/pack_coding_todos|SELECT repo FROM neo_matters/.test(args[0])) repositorySql.push(args[0]);
+        if (/pack_coding_todos|neo_pack_preferences/.test(args[0])) repositorySql.push(args[0]);
         return Reflect.apply(prepare, db, args);
       };
       try {
-        assert(tracker.enabled(owner));
-        assert.equal(tracker.home(owner), 'example/one');
-        assert.equal(repositorySql.length, 2);
-        assert(!repositorySql.some(sql => sql.includes('SELECT DISTINCT')));
-        writeFileSync(join(run, 'evidence/tracker-home-reads.json'), JSON.stringify({ lookups: 2, statements: repositorySql.length, siblingScans: 0 }));
+        assert.deepEqual([...(await tracker.homes([owner]))], [['hyperneo:ask:ask', 'example/one']]);
+        assert.deepEqual(repositorySql, []);
+        writeFileSync(join(run, 'evidence/tracker-home-reads.json'), JSON.stringify({ lookups: 1, mainThreadStatements: repositorySql.length }));
       } finally { db.prepare = prepare; }
       const gateway = app.db.gateway;
       const original = gateway.run.bind(gateway);
@@ -241,9 +239,11 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       assert.equal(sends.length, 2);
       assert(notes.some((note) => note.includes('its tracker item is missing')));
       const adapter = neo.pack('coding')!.tracker!;
-      const originalHome = adapter.home;
+      const originalHomes = adapter.homes;
+      const blankHomes: typeof adapter.homes = async (owners) =>
+        new Map([...(await originalHomes(owners)).keys()].map((marker) => [marker, null]));
       const beforeNoHome = external().issues.length;
-      adapter.home = () => null;
+      adapter.homes = blankHomes;
       store.openMatter({
         id: 'no-home-ask',
         projectId: null,
@@ -267,8 +267,8 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       await runner.fill();
       assert.equal(sends.length, 3);
       assert.equal(external().issues.length, beforeNoHome);
-      adapter.home = originalHome;
-      adapter.home = () => null;
+      adapter.homes = originalHomes;
+      adapter.homes = blankHomes;
       store.openMatter({
         id: 'retired',
         projectId: null,
@@ -282,7 +282,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       await neo.sweepPacks();
       store.updateTodo(store.getTodo('retired-child')!, { state: 'removed' }, Date.now());
       app.db.getDatabase().prepare("UPDATE neo_matters SET status='dropped' WHERE id='retired'").run();
-      adapter.home = originalHome;
+      adapter.homes = originalHomes;
       const beforeRetire = external().issues.length;
       await neo.sweepPacks();
       assert.equal(external().issues.length, beforeRetire);
