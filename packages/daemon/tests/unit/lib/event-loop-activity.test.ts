@@ -40,6 +40,30 @@ describe('Event-loop diagnostic activity', () => {
 });
 
 describe('runLagPhase', () => {
+  test('retains only synchronous time from the current tick, even after eviction', async () => {
+    let now = 0;
+    const activity = new EventLoopActivity(() => now);
+    const stop = activity.activate();
+    try {
+      const pending = runLagPhase('waiting', async () => {
+        now += 2;
+        await Promise.resolve();
+        now += 5000;
+      });
+      runLagPhase('blocked', () => {
+        now += 1300;
+      });
+      await pending;
+      for (let i = 0; i < 520; i++) activity.record('burst');
+      const report = activity.drain();
+      expect(report.dropped).toBeGreaterThan(0);
+      expect(report.longestSyncPhase).toEqual({ name: 'blocked', atMs: 2, durationMs: 1300 });
+      expect(activity.drain().longestSyncPhase).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
   test('preserves return values, thrown errors and the original promise', async () => {
     let now = 0;
     const activity = new EventLoopActivity(() => now);

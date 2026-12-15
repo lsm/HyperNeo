@@ -24,7 +24,8 @@ const reports: Record<string, unknown>[] = [];
 const unsubscribe = subscribeToStructuredLogs((event) => {
   if (event.message === 'event_loop.lag_activity') reports.push(event.metadata);
 });
-const stop = startDaemonLagDiagnostics(app.messageHub, () => {});
+const warnings: string[] = [];
+const stop = startDaemonLagDiagnostics(app.messageHub, (line) => warnings.push(line));
 let ws: WebSocket | undefined;
 try {
   await new Promise((done) => setTimeout(done, 300));
@@ -105,6 +106,8 @@ try {
   if (!overflow) assert.equal(report.droppedActivities, 0);
   assert.equal(phase?.name, 'scanner:synthetic:blocked');
   assert(phase.durationMs >= 1000);
+  assert(warnings.some((line) => line.includes('synchronous phase scanner:synthetic:blocked')));
+  assert(!warnings.some((line) => line.includes('PRIVATE_SYNTHETIC_BODY')));
   assert(!JSON.stringify(report).includes('PRIVATE_SYNTHETIC_BODY'));
   process.stdout.write(`Retained early blocking phase: ${join(run, 'observed.json')}\n`);
 } finally {
