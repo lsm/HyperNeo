@@ -6,8 +6,10 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { runLagPhase } from '../../../packages/daemon/src/lib/event-loop-activity.ts';
 import { startDaemonLagDiagnostics } from '../../../packages/daemon/src/lib/event-loop-lag.ts';
 import { subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
-const run = resolve(process.argv[2] ?? '');
+const overflow = process.argv.includes('--overflow');
+const run = resolve(process.argv.at(-1)!);
 assert(process.argv[2] && process.env.NODE_ENV === 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -34,11 +36,11 @@ try {
     runLagPhase('scanner:synthetic:blocked', () => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
     });
-    for (let i = 0; i < 138; i++) runLagPhase('scanner:worktree:metadata', () => {});
+    for (let i = 0; i < (overflow ? 300 : 138); i++) runLagPhase('scanner:worktree:metadata', () => {});
     return { accepted: true };
   });
   assert(app.server && app.server.port !== 8399);
-  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`, join(run, 'data/local-rpc.credential'));
   const id = crypto.randomUUID();
   const reply = await new Promise<unknown>((done, fail) => {
     const timeout = setTimeout(() => fail(new Error('RPC timeout')), 10_000);
@@ -68,9 +70,11 @@ try {
   assert.deepEqual(reply, { accepted: true });
   await new Promise((done) => setTimeout(done, 300));
   const report = reports.find((entry) =>
-    (entry.activities as { name: string }[]).some(
-      (phase) => phase.name === 'scanner:synthetic:blocked'
-    )
+    overflow
+      ? Number(entry.droppedActivities) > 0
+      : (entry.activities as { name: string }[]).some(
+          (phase) => phase.name === 'scanner:synthetic:blocked'
+        )
   );
   assert(report, 'blocked RPC must emit diagnostic');
   assert(Number(report.lagMs) >= 1000);
@@ -89,16 +93,18 @@ try {
     )
   );
   const entries = report.activities as { name: string; kind: string; durationMs?: number }[];
-  assert(
-    entries.some(
-      (entry) =>
-        entry.name === 'scanner:synthetic:blocked' &&
-        entry.kind === 'end' &&
-        Number(entry.durationMs) >= 1000
-    ),
-    'early blocking phase must survive the later metadata burst'
+  const phase = report.longestSyncPhase as { name: string; durationMs: number } | undefined;
+  console.log(JSON.stringify({ lagMs: report.lagMs, dropped: report.droppedActivities, phase }));
+  const retained = entries.some(
+    (entry) =>
+      entry.name === 'scanner:synthetic:blocked' &&
+      entry.kind === 'end' &&
+      Number(entry.durationMs) >= 1000
   );
-  assert.equal(report.droppedActivities, 0, 'recorded live burst size must fit');
+  assert.equal(retained, !overflow);
+  if (!overflow) assert.equal(report.droppedActivities, 0);
+  assert.equal(phase?.name, 'scanner:synthetic:blocked');
+  assert(phase.durationMs >= 1000);
   assert(!JSON.stringify(report).includes('PRIVATE_SYNTHETIC_BODY'));
   process.stdout.write(`Retained early blocking phase: ${join(run, 'observed.json')}\n`);
 } finally {
