@@ -32,6 +32,7 @@ timeReads("worker-read-cost", [
       startedFolders: ["hyperneo"],
       reusableWorkers: ["hyperneo", "todo-5050", "neo"],
       todoRoles: ["todo-51"],
+      workerCheckout: [ref],
       workerPreparations: ["hyperneo"],
       exclusiveWorkspace: ["worker-51"],
     },
