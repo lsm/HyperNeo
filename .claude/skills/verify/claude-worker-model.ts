@@ -101,15 +101,13 @@ try {
   assert(started.ok, JSON.stringify(started));
   const ref = started.value.ref;
   const transcript = join(home, '.claude/projects', workspace.replace(/[/.]/g, '-'), ref.id.slice('local_'.length) + '.jsonl');
-  const preparation = readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    .find(row => row.type === 'assistant' && row.message.stop_reason === 'end_turn');
-  assert(preparation?.uuid && started.value.receipt?.inputId);
-  assert.equal(started.value.startedTurnId, preparation.uuid, 'work.start must identify the preparation turn');
-  assert.notEqual(started.value.receipt.inputId, preparation.uuid);
   const { readClaudeTurnFacts } = await import(join(repo, 'packages/daemon/src/lib/drivers/claude-turn-facts.ts'));
   const { readDriverOutcome } = await import(join(repo, 'packages/daemon/src/lib/neo/driver-work.ts'));
   const { deliveryKeys } = await import(join(repo, 'packages/daemon/src/storage/repositories/work-turn-todo-worker.ts'));
   const [first] = await readClaudeTurnFacts(transcript, undefined, 1);
+  assert(first?.id && started.value.receipt?.inputId);
+  assert.equal(started.value.startedTurnId, first.id, 'work.start must identify the recorded preparation turn');
+  assert.notEqual(started.value.receipt.inputId, first.id);
   const outcome = readDriverOutcome({ verb: 'start' }, { kind: 'completed', value: started });
   assert.deepEqual(deliveryKeys({ outcome }), [started.value.receipt.inputId, first.id]);
   console.log('PASS work.start kept both delivery keys, including the recorded preparation turn ID');

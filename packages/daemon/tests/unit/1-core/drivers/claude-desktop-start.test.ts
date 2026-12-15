@@ -169,7 +169,24 @@ describe('claude-desktop start', () => {
         if (args[1] === '-p' && options.bootstrapIdentity)
           appendFileSync(
             join(transcripts, 'u1.jsonl'),
-            `${JSON.stringify({ type: 'assistant', uuid: 'bootstrap', timestamp: '2026-10-18T20:00:01.000Z', effort: 'medium', perTurnEffort: 'medium', message: { model: 'claude-opus-5-5', content: [{ type: 'text', text: 'effort: low' }], stop_reason: 'end_turn' } })}\n`
+            ['first-block', 'bootstrap']
+              .map(
+                (uuid) =>
+                  JSON.stringify({
+                    type: 'assistant',
+                    uuid,
+                    timestamp: '2026-10-18T20:00:01.000Z',
+                    effort: 'medium',
+                    perTurnEffort: 'medium',
+                    message: {
+                      id: 'shared-reply',
+                      model: 'claude-opus-5-5',
+                      content: [{ type: 'text', text: 'effort: low' }],
+                      stop_reason: 'end_turn',
+                    },
+                  }) + '\n'
+              )
+              .join('')
           );
         return {
           stdout: null,
@@ -254,7 +271,7 @@ describe('claude-desktop start', () => {
     expect(inbox).toEqual([]);
   });
 
-  test('returns observed bootstrap identity in the start receipt without another model turn', async () => {
+  test('uses the final row of a multi-row preparation reply for the turn ID and identity', async () => {
     const result = await adapter({ bootstrapIdentity: true }).start!(request, user);
     expect(result).toMatchObject({
       ok: true,
