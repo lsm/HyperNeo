@@ -66,15 +66,16 @@ function readHyperneoSessions(
 ): HyperneoSessionRow[] {
   return db
     .prepare(
-      `SELECT * FROM (
-         SELECT ${SESSION_COLUMNS} FROM sessions WHERE ${OWN_SESSIONS} AND ${OPEN}
-           AND substr(id, 1, length(?2)) = ?2
+      `WITH picked AS (
+         SELECT rowid AS position, 0 AS closed FROM sessions
+          WHERE ${OWN_SESSIONS} AND ${OPEN} AND substr(id, 1, length(?2)) = ?2
          UNION ALL
-         SELECT * FROM (SELECT ${SESSION_COLUMNS} FROM sessions
+         SELECT * FROM (SELECT rowid, 1 FROM sessions
            WHERE ${OWN_SESSIONS} AND ?1 = 1 AND NOT ${OPEN}
              AND substr(id, 1, length(?2)) = ?2
-           ORDER BY lastActiveAt DESC LIMIT ${CLOSED_SESSIONS}))
-       ORDER BY lastActiveAt DESC`
+           ORDER BY last_active_at DESC, rowid LIMIT ${CLOSED_SESSIONS}))
+       SELECT ${SESSION_COLUMNS} FROM picked CROSS JOIN sessions ON sessions.rowid = picked.position
+        ORDER BY last_active_at DESC, picked.closed, picked.position`
     )
     .all(includeClosed ? 1 : 0, idPrefix) as HyperneoSessionRow[];
 }
