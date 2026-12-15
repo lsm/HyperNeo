@@ -11,5 +11,5 @@ Assign the configured review bot twice through the WebSocket operation. Both cal
 must return the same assignment. A changed contract, stale head and missing todo
 must be refused before the external lookup.
 Repeat the batch including the [existing assignment checks](coding-existing-assignments.md).
-Expect six stub calls in total, no direct eligibility queries on the main connection
+Expect eight stub calls in total, no direct eligibility queries on the main connection
 and a duration for each batch.

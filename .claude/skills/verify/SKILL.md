@@ -482,3 +482,5 @@ For Claude Desktop start attribution, follow [preparation cost](journeys/claude-
 For notices without a todo, follow [starter credit after a notice](journeys/unbound-notice-starter.md).
 
 For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).
+
+For coding actor placement, follow [Verify without a local project folder](journeys/coding-project-folders.md).
