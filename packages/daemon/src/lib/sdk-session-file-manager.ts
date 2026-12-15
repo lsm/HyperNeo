@@ -13,7 +13,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -337,22 +336,31 @@ export async function validateSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
 ): Promise<SDKSessionValidationResult> {
+  const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+  return (
+    (await validateTranscript(sessionFile)) ?? { valid: true, orphanedToolResults: [], errors: [] }
+  );
+}
+
+async function validateTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
   const result: SDKSessionValidationResult = { valid: true, orphanedToolResults: [], errors: [] };
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
   const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   let rewritten = false;
   let scanned: ValidatedSessionFile | null = null;
   try {
-    if (!existsSync(sessionFile)) {
+    const handle = await open(sessionFile, 'r').catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+      return null;
+    });
+    if (!handle) {
       validatedSessionFiles.delete(sessionFile);
       sessionFileRewrites.delete(sessionFile);
-      return result;
+      return null;
     }
-    const { ino, size } = statSync(sessionFile);
-    const known = validatedSessionFiles.get(sessionFile);
-    validatedSessionFiles.delete(sessionFile);
-    const handle = await open(sessionFile, 'r');
     try {
+      const { ino, size } = await handle.stat();
+      const known = validatedSessionFiles.get(sessionFile);
+      validatedSessionFiles.delete(sessionFile);
       const head = Buffer.alloc(known ? known.head.length : 0);
       const tail = Buffer.alloc(known ? known.tail.length : 0);
       if (known && known.ino === ino && known.offset <= size) {
@@ -421,7 +429,7 @@ export async function validateSDKSessionFile(
     result.valid = false;
     result.errors.push(`Validation error: ${error}`);
   }
-  if (rewritten) return validateSDKSessionFile(workspacePath, sdkSessionId);
+  if (rewritten) return validateTranscript(sessionFile);
   return result;
 }
 
@@ -643,28 +651,32 @@ export function validateAndRepairSDKSession(
   kaiSessionId: string,
   db: Database
 ): Promise<SDKTranscriptCheck> {
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
-  const running = validatingSessionFiles.get(sessionFile);
+  const request = JSON.stringify([sdkProjectsDir(), workspacePath, sdkSessionId]);
+  return shareValidation(request, async () => {
+    const sessionFile = await transcriptPath(workspacePath, sdkSessionId);
+    return shareValidation(sessionFile, () =>
+      validateAndRepairSessionFile(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
+    );
+  });
+}
+
+function shareValidation(key: string, validate: () => Promise<SDKTranscriptCheck>) {
+  const running = validatingSessionFiles.get(key);
   if (running) return running;
-  const run = validateAndRepairSessionFile(workspacePath, sdkSessionId, kaiSessionId, db).finally(
-    () => validatingSessionFiles.delete(sessionFile)
-  );
-  validatingSessionFiles.set(sessionFile, run);
+  const run = validate().finally(() => validatingSessionFiles.delete(key));
+  validatingSessionFiles.set(key, run);
   return run;
 }
 
 async function validateAndRepairSessionFile(
+  sessionFile: string,
   workspacePath: string,
   sdkSessionId: string,
   kaiSessionId: string,
   db: Database
 ): Promise<SDKTranscriptCheck> {
-  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
-  if (!existsSync(sessionFile)) {
-    return { valid: false };
-  }
-
-  const validation = await validateSDKSessionFile(workspacePath, sdkSessionId);
+  const validation = await validateTranscript(sessionFile);
+  if (!validation) return { valid: false };
 
   if (validation.valid) {
     return { valid: true };
