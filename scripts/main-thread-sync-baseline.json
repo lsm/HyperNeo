@@ -145,9 +145,6 @@
   "packages/daemon/src/lib/drivers/space-input-evidence.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/drivers/work-feed.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/drivers/work-placement.ts": {
     "io": 17
   },

@@ -1,4 +1,3 @@
-import { closeSync, openSync, readSync } from 'node:fs';
 import { access, open, readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
@@ -61,11 +60,11 @@ export async function listFeedFilesAsync(
   return measureLagSync('feed:list:sort', () => files.sort((a, b) => b.mtime - a.mtime));
 }
 
-export async function readFeedPrefix(path: string, bytes = HEAD_BYTES): Promise<string> {
+async function readBytes(path: string, offset: number, bytes: number): Promise<Buffer> {
   const handle = await open(path, 'r');
   try {
-    const { buffer, bytesRead } = await handle.read(Buffer.alloc(bytes), 0, bytes, 0);
-    return buffer.subarray(0, bytesRead).toString('utf8');
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(bytes), 0, bytes, offset);
+    return buffer.subarray(0, bytesRead);
   } finally {
     await handle.close();
   }
@@ -81,35 +80,19 @@ export function changedFeedFiles(
   });
 }
 
-function readBytes(path: string, offset: number, length: number): Buffer {
-  const fd = openSync(path, 'r');
-  try {
-    const buffer = Buffer.alloc(length);
-    const read = readSync(fd, buffer, 0, length, offset);
-    return buffer.subarray(0, read);
-  } finally {
-    closeSync(fd);
-  }
+export async function readFeedPrefix(path: string, bytes = HEAD_BYTES): Promise<string> {
+  const prefix = await readBytes(path, 0, bytes);
+  return measureLagSync('feed:prefix:decode', () => prefix.toString('utf8'));
 }
 
-export function readFeedLines(
-  path: string,
-  offset: number,
-  size: number,
-  maxBytes: number
-): { lines: string[]; next: number } {
-  const chunk = readBytes(path, offset, Math.min(maxBytes, Math.max(0, size - offset)));
+function feedLines(chunk: Buffer, offset: number): { lines: string[]; next: number } {
   const end = chunk.lastIndexOf(0x0a);
   if (end < 0)
-    return { lines: [], next: chunk.length >= maxBytes ? offset + chunk.length : offset };
+    return { lines: [], next: chunk.length >= CHUNK_BYTES ? offset + chunk.length : offset };
   return {
     lines: chunk.subarray(0, end).toString('utf8').split('\n'),
     next: offset + end + 1,
   };
-}
-
-export function readFeedHead(path: string): string {
-  return readBytes(path, 0, HEAD_BYTES).toString('utf8');
 }
 
 export async function vanishedFeedPaths(
@@ -222,15 +205,21 @@ export async function feedWorkFiles<Meta extends FeedFileMeta>(
   for (const file of files) {
     if (Date.now() - started >= budgetMs) break;
     const known = offsets.get(file.path);
-    const meta = runLagPhase(`feed:${source.kind}:head`, () =>
-      source.meta(file.path, readFeedHead(file.path))
-    );
+    const meta = await runLagPhase(`feed:${source.kind}:head`, async () => {
+      const head = await readFeedPrefix(file.path);
+      return measureLagSync(`feed:${source.kind}:meta`, () => source.meta(file.path, head));
+    });
     let from = known && known.offset <= file.size ? known.offset : 0;
     for (;;) {
       const { lines, next } = meta
-        ? runLagPhase(`feed:${source.kind}:read`, () =>
-            readFeedLines(file.path, from, file.size, CHUNK_BYTES)
-          )
+        ? await runLagPhase(`feed:${source.kind}:read`, async () => {
+            const chunk = await readBytes(
+              file.path,
+              from,
+              Math.min(CHUNK_BYTES, Math.max(0, file.size - from))
+            );
+            return measureLagSync(`feed:${source.kind}:decode`, () => feedLines(chunk, from));
+          })
         : { lines: [], next: file.size };
       const found = meta
         ? runLagPhase(`feed:${source.kind}:parse`, () => source.turns(lines, meta))
