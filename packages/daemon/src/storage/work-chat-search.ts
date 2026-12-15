@@ -308,13 +308,22 @@ function keywordWorkChats(
   const short = !ftsQuery && buildShortSearchPattern(query);
   if (!ftsQuery && !short) return [];
   const policy = messageSearchPolicy(tables);
+  const score = short
+    ? '0'
+    : `CASE WHEN EXISTS (
+         SELECT 1 FROM message_search_fts
+           JOIN message_search_content probe ON probe.id = message_search_fts.rowid
+          WHERE message_search_fts MATCH ?1 AND ${kindFilter('probe.kind', kinds)}
+          ORDER BY message_search_fts.rowid DESC
+          LIMIT 1 OFFSET ${MATCH_CAP}
+       ) THEN 0 ELSE bm25(message_search_fts) END`;
   const rows = db
     .prepare(
       `WITH matched AS (
-         SELECT mk.id, ${short ? '0' : 'bm25(message_search_fts)'} AS score
+         SELECT mk.id, ${score} AS score
            FROM message_search_content mk
            ${short ? '' : 'JOIN message_search_fts ON mk.id = message_search_fts.rowid'}
-          WHERE ${short ? `mk.title LIKE ? ESCAPE '\\'` : 'message_search_fts MATCH ?'} AND ${kindFilter('mk.kind', kinds)}
+          WHERE ${short ? `mk.title LIKE ? ESCAPE '\\'` : 'message_search_fts MATCH ?1'} AND ${kindFilter('mk.kind', kinds)}
           ORDER BY ${short ? 'mk.id' : 'message_search_fts.rowid'} DESC LIMIT ${MATCH_CAP}
        ),
        hits AS (

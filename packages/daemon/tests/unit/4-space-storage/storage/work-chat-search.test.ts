@@ -60,7 +60,7 @@ describe('searchWorkChats', () => {
     });
   });
 
-  test('runs the full-text match once, however many chats need a preview', () => {
+  test('uses one full-text statement, however many chats need a preview', () => {
     for (let n = 0; n < 5; n++) insert('busy', null, `otter plan ${n}`, n);
     insert('quiet', null, `${'filler words '.repeat(20)}otter${' more filler'.repeat(20)}`, 9);
     const sql: string[] = [];
@@ -95,7 +95,18 @@ describe('searchWorkChats', () => {
     } as unknown as Database;
     expect(searchWorkChats(spied, tables, 'otter', 10)).toHaveLength(1);
     expect(plans[0]).toMatch(/^SCAN message_search_fts VIRTUAL TABLE INDEX/);
-    expect(plans[1]).toBe('SCAN m');
+    expect(plans[1]).toMatch(/^SCAN message_search_fts VIRTUAL TABLE INDEX/);
+    expect(plans[2]).toBe('SCAN m');
+  });
+
+  test('keeps relevance through the cap and uses recency when matches overflow', () => {
+    insert('quiet', null, 'otter otter otter', 1);
+    insert('quiet', null, 'otter otter otter', 2);
+    for (let n = 2; n < 2000; n++) insert('busy', null, 'otter with extra words here', n + 1);
+    const first = () => searchWorkChats(db, tables, 'otter', 1)[0].sessionId;
+    expect(first()).toBe('quiet');
+    insert('quiet', null, 'otter otter otter', 2);
+    expect(first()).toBe('busy');
   });
 
   test('tags each chat with its kind so adapters can keep their own', () => {
