@@ -369,17 +369,17 @@ describe('session schedule firing', () => {
     await createSessionScheduleFire(deps())(job);
     expect(deliveries).toHaveLength(1);
   });
-  test('a run starts, ends and refreshes without a main-connection write', async () => {
+  test('a run starts, ends and refreshes without touching its facts or state on the main connection', async () => {
     const row = create();
-    const onMain = (['countDue', 'recordRun', 'recordOutcome', 'setPending'] as const).map(
-      (method) => spyOn(scheduler.repo, method)
-    );
+    const onMain = (
+      ['countDue', 'recordRun', 'recordOutcome', 'setPending', 'progressKey'] as const
+    ).map((method) => spyOn(scheduler.repo, method));
     const fired = await fire(row.id);
     const quiet = await fire(row.id);
     digest = 'b';
     await scheduler.refreshProgress('recipient');
     const refreshed = scheduler.repo.get(row.id)!;
-    const writes = onMain.map((write) => write.mock.calls.length);
+    const calls = onMain.map((method) => method.mock.calls.length);
 
     expect([fired, quiet, refreshed].map(({ lastOutcome }) => lastOutcome)).toEqual([
       'fired',
@@ -388,7 +388,7 @@ describe('session schedule firing', () => {
     ]);
     expect(jobs.getJob(quiet.pendingJobId!)).toBeNull();
     expect(jobs.getJob(refreshed.pendingJobId!)?.status).toBe('pending');
-    expect(writes).toEqual([0, 0, 0, 0]);
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
   });
   test('a run that ends after its schedule was paused changes nothing', async () => {
     const stale = create();

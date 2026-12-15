@@ -280,6 +280,7 @@ import {
   codingSmokeWrites,
 } from '../../lib/neo/packs/coding/smoke-admission-db.ts';
 import { sessionScheduleCreateWrites } from '../repositories/session-schedule-create-write.ts';
+import { sessionScheduleProgressReads } from '../repositories/session-schedule-progress-worker.ts';
 import { sessionScheduleRunWrites } from '../repositories/session-schedule-run-write.ts';
 import { neoHumanInputReads } from '../repositories/neo-human-input-worker.ts';
 import { workflowRunPinWrites } from '../repositories/workflow-run-pin-write.ts';
@@ -553,6 +554,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingSmokeReads,
     codingSmokeWrites,
     sessionScheduleCreateWrites,
+    sessionScheduleProgressReads,
     sessionScheduleRunWrites,
     workflowRunPinWrites,
     neoHumanInputReads,

@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { createHash } from 'node:crypto';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
+import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import {
@@ -117,15 +117,12 @@ export class SessionScheduler {
     if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
     const facts = await source.facts(schedule.sourceId);
     if (!facts || facts === 'not_due') return facts;
-    const progress = this.repo.progressKey(schedule);
-    return progress
-      ? {
-          ...facts,
-          digest: createHash('sha256')
-            .update(JSON.stringify([facts.digest, progress]))
-            .digest('hex'),
-        }
-      : facts;
+    const digest = await this.progressDigest(schedule, facts.digest);
+    return digest ? { ...facts, digest } : facts;
+  }
+
+  private progressDigest(schedule: SessionSchedule, facts: string | null) {
+    return gatewayFor(this.db).call(sessionScheduleProgressReads, 'digest', schedule, facts);
   }
 
   private readonly refreshSchedule = (superpipe({})('sessionSchedule.progress') as PipelineAPI)
@@ -170,7 +167,7 @@ export class SessionScheduler {
       sessionId ? { adapter: 'hyperneo', id: sessionId } : undefined
     )) {
       if (row.status !== 'active' || !row.dueCount) continue;
-      const key = this.repo.progressKey(row);
+      const key = await this.progressDigest(row, null);
       if (sessionId && this.messageProgress.has(row.id) && this.messageProgress.get(row.id) === key)
         continue;
       this.messageProgress.set(row.id, key);
