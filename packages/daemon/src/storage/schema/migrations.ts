@@ -3,6 +3,7 @@ import { runMigration584 } from './m584-worker-checkout.ts';
 import { runMigration587 } from './m587-job-queue-note-subject-index.ts';
 import { runMigration589 } from './m589-neo-todo-release-indexes.ts';
 import { runMigration588 } from './m588-neo-todo-live-since.ts';
+import { runMigration590 } from './m590-release-kept-index.ts';
 import { runMigration591 } from './m591-ledger-owner-indexes.ts';
 import { runMigration585 } from './m585-worker-catch-up-indexes.ts';
 import { runMigration586 } from './m586-neo-publication-answer-indexes.ts';
@@ -1215,6 +1216,7 @@ export function runMigrations(
   run(migrationMarkerKey(587), () => runMigration587(db));
   run(migrationMarkerKey(588), () => runMigration588(db));
   run(migrationMarkerKey(589), () => runMigration589(db));
+  run(migrationMarkerKey(590), () => runMigration590(db));
   run(migrationMarkerKey(591), () => runMigration591(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 

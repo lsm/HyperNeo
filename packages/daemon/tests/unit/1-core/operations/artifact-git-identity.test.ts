@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,6 +7,8 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
+import { publishArtifactFileRow } from '../../../../src/storage/repositories/artifact-file-row-write';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository';
 import { captureGitArtifact } from '../../../../src/lib/artifacts/git-capture';
 import { resolveCaptureSteps } from '../../../../src/lib/artifacts/resolve-operation';
 
@@ -69,9 +72,8 @@ describe('Git capture committed identity admission', () => {
     worker = new Database(':memory:');
     runMigrations(main, () => {});
     createTables(main);
-    worker.exec(
-      'CREATE TABLE artifact_file_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), daemon_id TEXT NOT NULL)'
-    );
+    runMigrations(worker, () => {});
+    createTables(worker);
     gateway = new IdentityGateway(':memory:', worker);
     bindGateway(main, gateway);
     attempts = 0;
@@ -103,6 +105,68 @@ describe('Git capture committed identity admission', () => {
     expect(attempts).toBe(0);
     expect(currentCalls).toBe(1);
     expect(blobCalls).toBe(0);
+  });
+  test('a capture and its retry read the workspace and receipt through the database worker', async () => {
+    const store = new NeoAskTodoRepository(worker);
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Work',
+      request: 'Work',
+      createdAt: 1,
+    });
+    store.addTodo(
+      plan.context.id,
+      'ask',
+      { title: 'Report', doneWhen: 'Observed', check: null, instruction: 'Go', named: null },
+      1
+    );
+    const checks = [true, false];
+    const bytes = Buffer.from('# Report\n');
+    const capture = (check: () => Promise<boolean>) =>
+      captureGitArtifact(
+        resolveCaptureSteps(async () => ({
+          accepted: true,
+          bytes,
+          sha256: 'c'.repeat(64),
+          blobSha: 'b'.repeat(40),
+        })),
+        main,
+        root,
+        plan,
+        'synthetic-request',
+        check,
+        join(root, 'home')
+      );
+    expect(await capture(async () => checks.shift()!)).toEqual({
+      accepted: false,
+      reason: 'unavailable',
+    });
+    expect(checks).toEqual([]);
+    const saved = publishArtifactFileRow(worker, [
+      plan.context,
+      'git:synthetic-request',
+      createHash('sha256').update(JSON.stringify(plan)).digest('hex'),
+      'c'.repeat(64),
+      {
+        daemonId: 'synthetic-daemon',
+        artifactId: '22222222-2222-4222-8222-222222222222',
+        title: 'report.md',
+        kind: 'markdown',
+        byteLength: bytes.length,
+      },
+      JSON.stringify({ adapter: 'hyperneo', id: 'neo' }),
+      plan.path,
+      {
+        kind: 'commit',
+        repository: plan.repository,
+        commitSha: plan.sha,
+        blobSha: 'b'.repeat(40),
+      },
+    ]);
+    expect(await capture(async () => true)).toEqual({ accepted: true, artifact: saved.artifact });
   });
   test('reserves the per-database lane before awaiting identity and keeps explicit call order', async () => {
     let release = () => {};
