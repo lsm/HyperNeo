@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { runLagPhase } from '../../../src/lib/event-loop-activity';
 import { rpcActivityName, startEventLoopLagLog } from '../../../src/lib/event-loop-lag';
 import {
   SQLiteQueryObserver,
@@ -8,6 +9,33 @@ import {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
 
 describe('startEventLoopLagLog', () => {
+  test('keeps the synchronous phase out of the SQL used for grouping', async () => {
+    let now = 0;
+    const lines: string[] = [];
+    const reports: Record<string, unknown>[] = [];
+    const stop = startEventLoopLagLog((line) => lines.push(line), {
+      now: () => now,
+      tickMs: 10,
+      takeSlowest: () => ({ durationMs: 350, sql: 'select count (*) from sdk_messages' }),
+      onDiagnostic: (report) => reports.push(report),
+    });
+    try {
+      runLagPhase('scanner:metadata', () => {
+        now += 1510;
+      });
+      await settle();
+      expect(lines).toEqual([
+        '[Daemon] Event loop blocked for 1500ms; slowest SQL 350ms: select count (*) from sdk_messages',
+      ]);
+      expect(reports[0].longestSyncPhase).toMatchObject({
+        name: 'scanner:metadata',
+        durationMs: 1510,
+      });
+    } finally {
+      stop();
+    }
+  });
+
   test('warns once per blocked tick with the slowest SQL seen while blocked, and stays quiet otherwise', async () => {
     const clock = [0, 10, 1_510, 1_520];
     const lines: string[] = [];

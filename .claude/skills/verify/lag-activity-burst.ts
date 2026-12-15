@@ -106,7 +106,7 @@ try {
   if (!overflow) assert.equal(report.droppedActivities, 0);
   assert.equal(phase?.name, 'scanner:synthetic:blocked');
   assert(phase.durationMs >= 1000);
-  assert(warnings.some((line) => line.includes('synchronous phase scanner:synthetic:blocked')));
+  assert(warnings.includes(`[Daemon] Event loop blocked for ${Math.round(Number(report.lagMs))}ms`));
   assert(!warnings.some((line) => line.includes('PRIVATE_SYNTHETIC_BODY')));
   assert(!JSON.stringify(report).includes('PRIVATE_SYNTHETIC_BODY'));
   process.stdout.write(`Retained early blocking phase: ${join(run, 'observed.json')}\n`);
