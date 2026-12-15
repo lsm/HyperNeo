@@ -1,11 +1,10 @@
 import { codingPrKey } from './pr-key.ts';
-import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
+import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
 import { codingPrAdriftCards } from './pr-adrift-card.ts';
 import { codingIssueCards } from './issue-card.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
-import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { openDaemonCard } from '../../daemon-card-write.ts';
@@ -306,7 +305,7 @@ export function createCodingPack(deps: {
     ],
     linkExists: createCodingLinkExists(),
     tracker: createCodingIssueTracker({
-      repositories: (askId, todoId) => deps.todoPrs.trackerRepositories(askId, todoId),
+      facts: (askIds) => deps.todoPrs.readTrackerFacts(askIds),
       createdAt: (marker) => {
         const [, kind, id] = marker.split(':');
         if (!id) return null;
@@ -315,13 +314,6 @@ export function createCodingPack(deps: {
             ?.createdAt ?? null
         );
       },
-      enabled: (repo) =>
-        listPackPreferences(deps.database(), 'coding').find(
-          (preference) =>
-            preference.key === 'mirror_issues' &&
-            preference.scope.kind === 'repo' &&
-            planCodingIssueHome([{ repo: preference.scope.key }]) === repo
-        )?.value === true,
     }),
     workKinds: CODING_WORK_KINDS,
     preferences: {

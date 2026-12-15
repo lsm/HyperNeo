@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { neoTrackerReads } from '../../../packages/daemon/src/storage/repositories/neo-tracker-mirror.ts';
+import { neoTrackerMarker } from '../../../packages/daemon/src/lib/neo/tracker-mirror-plan.ts';
 import type { NeoTrackerAdapter } from '../../../packages/daemon/src/lib/neo/pack-contract.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -15,7 +16,7 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const gh = (...args: string[]) => execFileSync('gh', args, { encoding: 'utf8' }).trim();
 const adapter: NeoTrackerAdapter = {
-  id: 'fixture', enabled: () => true, home: () => 'example/repo',
+  id: 'fixture', homes: async (owners) => new Map(owners.map((owner) => [neoTrackerMarker(owner), 'example/repo'])),
   create: async (item) => {
     const ref = gh('create', item.marker);
     if (process.argv.includes('--seed')) {

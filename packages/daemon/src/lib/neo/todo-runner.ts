@@ -9,6 +9,7 @@ import { type GoalStepReopenResult, neoGoalStepId } from './goal-sink.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { Logger } from '../logger.ts';
 import { neoTrackerReads } from '../../storage/repositories/neo-tracker-mirror.ts';
+import { neoTrackerMarker } from './tracker-mirror-plan.ts';
 import { planNeoTrackerStarts } from './tracker-start-gate.ts';
 import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
 import { gitWorktreeProject } from '../drivers/worktree-project.ts';
@@ -849,13 +850,21 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const facts = (await deps.write(neoTrackerReads, { method: 'facts', args: [] })) as ReturnType<
       import('../../storage/repositories/neo-tracker-mirror.ts').NeoTrackerMirrorRepository['facts']
     >;
-    const enabled = facts.todos.flatMap((todo) => {
+    const owners = facts.todos.flatMap((todo) => {
       const ask = facts.asks.find((ask) => ask.id === todo.askId && ask.status === 'open');
       if (!ask || todo.state !== 'todo' || todo.startedAt !== null) return [];
-      return adapters
-        .filter((adapter) => adapter.enabled({ kind: 'todo', ask, todo }))
-        .map((adapter) => ({ todoId: todo.id, tracker: adapter.id }));
+      return [{ kind: 'todo' as const, ask, todo }];
     });
+    const enabled = (
+      await Promise.all(
+        adapters.map(async (adapter) => {
+          const homes = await adapter.homes(owners);
+          return owners
+            .filter((owner) => homes.has(neoTrackerMarker(owner)))
+            .map(({ todo }) => ({ todoId: todo.id, tracker: adapter.id }));
+        })
+      )
+    ).flat();
     const plan = planNeoTrackerStarts(facts, enabled);
     for (const todo of plan.missing)
       await note(

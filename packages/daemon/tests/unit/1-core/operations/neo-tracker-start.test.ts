@@ -1,3 +1,4 @@
+import { fixtureTracker, type FixtureTracker } from '../../helpers/tracker-homes.ts';
 import { planNeoTrackerStarts } from '../../../../src/lib/neo/tracker-start-gate.ts';
 import { sweepNeoTrackerMirrors } from '../../../../src/lib/neo/tracker-mirror.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
@@ -8,13 +9,12 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../../src/storage/repositories/neo-tracker-mirror.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
-import type { NeoTrackerAdapter } from '../../../../src/lib/neo/pack-contract.ts';
 
 let db: Database, store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository;
 let mirrors: NeoTrackerMirrorRepository, gateway: DbGateway;
 let enabled: boolean, sends: string[], notes: string[], kinds: string[];
 let runner: ReturnType<typeof createNeoTodoRunner>;
-let tracker: NeoTrackerAdapter;
+let tracker: FixtureTracker;
 let failNotes: boolean;
 beforeEach(() => {
   db = new Database(':memory:');
@@ -29,7 +29,7 @@ beforeEach(() => {
   notes = [];
   kinds = [];
   failNotes = false;
-  tracker = {
+  tracker = fixtureTracker({
     id: 'synthetic',
     enabled: () => enabled,
     home: () => 'example/repo',
@@ -37,7 +37,7 @@ beforeEach(() => {
     create: async () => ({ ref: 'example/repo#1' }),
     link: async () => true,
     close: async () => true,
-  };
+  });
   runner = createNeoTodoRunner({
     store,
     sessions,

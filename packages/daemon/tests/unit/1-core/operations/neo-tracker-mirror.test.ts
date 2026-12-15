@@ -1,3 +1,4 @@
+import { fixtureHomes, fixtureTracker, type FixtureTracker } from '../../helpers/tracker-homes.ts';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -10,14 +11,14 @@ import {
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   planNeoTrackerMirror,
+  planNeoTrackerOwners,
   planNeoTrackerRecovery,
   neoTrackerMarker,
   readNeoTrackerMarker,
 } from '../../../../src/lib/neo/tracker-mirror-plan.ts';
-import type { NeoTrackerAdapter } from '../../../../src/lib/neo/pack-contract.ts';
 
 let db: Database, todos: NeoAskTodoRepository, mirrors: NeoTrackerMirrorRepository;
-let adapter: NeoTrackerAdapter;
+let adapter: FixtureTracker;
 beforeEach(() => {
   db = new Database(':memory:');
   runMigrations(db, () => {});
@@ -33,7 +34,7 @@ beforeEach(() => {
     request: 'Implement',
     createdAt: 1,
   });
-  adapter = {
+  adapter = fixtureTracker({
     id: 'fixture',
     enabled: () => true,
     home: () => 'example/repo',
@@ -47,12 +48,15 @@ beforeEach(() => {
     close: async () => {
       throw new Error('Planner cannot close');
     },
-  };
+  });
 });
 afterEach(() => db.close());
 const plan = () => {
   const facts = mirrors.facts();
-  return planNeoTrackerMirror(facts.asks, facts.todos, facts.mirrors, [adapter]);
+  const owners = planNeoTrackerOwners(facts.asks, facts.todos);
+  return planNeoTrackerMirror(owners, facts.todos, facts.mirrors, [
+    { adapter, homes: fixtureHomes(adapter, owners) },
+  ]);
 };
 const bindParent = () => {
   const row = plan()[0].row;
@@ -70,7 +74,14 @@ test('no enabled adapter plans nothing', () => {
   adapter.enabled = () => false;
   expect(plan()).toEqual([]);
   const facts = mirrors.facts();
-  expect(planNeoTrackerMirror(facts.asks, facts.todos, facts.mirrors, [])).toEqual([]);
+  expect(
+    planNeoTrackerMirror(
+      planNeoTrackerOwners(facts.asks, facts.todos),
+      facts.todos,
+      facts.mirrors,
+      []
+    )
+  ).toEqual([]);
 });
 
 test('crash recovery binds a found marker and preserves the recorded home', () => {

@@ -190,10 +190,10 @@ export type NeoWorkKind = {
 
 export type NeoTrackerOwner = { kind: 'ask' | 'todo'; ask: NeoAsk; todo?: NeoTodo };
 export type NeoTrackerItem = { home: string; title: string; body: string; marker: string };
+export type NeoTrackerHomes = ReadonlyMap<string, string | null>;
 export interface NeoTrackerAdapter {
   id: string;
-  enabled(owner: NeoTrackerOwner): boolean;
-  home(owner: NeoTrackerOwner): string | null;
+  homes(owners: readonly NeoTrackerOwner[]): Promise<NeoTrackerHomes>;
   create(item: NeoTrackerItem): Promise<{ ref: string } | { reason: string }>;
   find(marker: string, home: string): Promise<string | null>;
   link(parent: string, child: string): Promise<true | { reason: string }>;
