@@ -69,7 +69,7 @@ try {
       if (String(args[0]).includes('SELECT t.state FROM neo_todos t JOIN neo_matters')) direct++;
       if (String(args[0]).includes('SELECT key, value_json FROM pack_facts')) assignmentReads++;
       if (String(args[0]).includes("SELECT scope_key FROM neo_pack_preferences")) policyReads++;
-      if (/FROM neo_concerns\s+WHERE id NOT IN|FROM neo_project_workspaces WHERE project_id/.test(String(args[0]))) projectReads++;
+      if (/FROM neo_concerns\s+WHERE id NOT IN|FROM neo_project_workspaces WHERE project_id|WITH RECURSIVE projects AS/.test(String(args[0]))) projectReads++;
       return Reflect.apply(target, receiver, args);
     },
   });

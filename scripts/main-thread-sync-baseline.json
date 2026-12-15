@@ -220,9 +220,6 @@
   "packages/daemon/src/lib/neo/packs/coding/ancestry-facts.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/neo/packs/coding/assign-operation.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/neo/packs/coding/assignments.ts": {
     "db": 8
   },
