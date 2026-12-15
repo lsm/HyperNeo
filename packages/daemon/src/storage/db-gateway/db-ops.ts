@@ -1,3 +1,4 @@
+import { sdkYieldDelivery } from '../repositories/sdk-yield-delivery-worker.ts';
 import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts';
 import { hyperneoWorkDetailRead } from '../repositories/hyperneo-work-detail-read.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
@@ -430,6 +431,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoAttentionCommitRound,
     neoAttentionRecordHelperReport,
     sdkPendingRemoval,
+    sdkYieldDelivery,
     sdkPromptEnsure,
     sdkPromptActivate,
     sdkPromptRetry,

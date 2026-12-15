@@ -36,6 +36,7 @@ const workers = new Set([
   'storage/repositories/google-connections-worker.ts',
   'storage/repositories/remote-daemon-secret-worker.ts',
   'storage/repositories/mailbox-delivery-read-worker.ts',
+  'storage/repositories/sdk-yield-delivery-worker.ts',
   'storage/repositories/neo-matter-input-worker.ts',
   'storage/repositories/neo-conversation-page-worker.ts',
   'storage/repositories/neo-matter-proposal-worker.ts',

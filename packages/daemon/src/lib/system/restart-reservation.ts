@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { sleep } from '../utils/sleep.ts';
 import { SESSION_DOOR_PRINCIPAL } from '../pairing/pairing-operations.ts';
 
 type IdleFacts = { neo: string; streams: boolean; speech: boolean };
@@ -20,11 +21,22 @@ export function planRestartReservation(facts: RestartFacts): { value: true } | {
 export class RestartReservation {
   private expiresAt = 0;
   private workerTurns = 0;
+  private neoAdmissions = 0;
   private heldSince: number | null = null;
   private askedAt = 0;
 
   remaining(now = Date.now()): number {
     return Math.max(0, this.expiresAt - now);
+  }
+
+  async admitNeoInput<T>(admit: () => Promise<T>): Promise<T> {
+    while (this.remaining()) await sleep(this.remaining());
+    this.neoAdmissions++;
+    try {
+      return await admit();
+    } finally {
+      this.neoAdmissions--;
+    }
   }
 
   trackWorkerTurn(exited: Promise<number>): void {
@@ -37,6 +49,7 @@ export class RestartReservation {
 
   reserve(read: () => IdleFacts, now = Date.now()): Reservation {
     if (this.remaining(now)) return { ok: false, reason: 'updating' };
+    if (this.neoAdmissions) return { ok: false, reason: 'neo_busy' };
     if (now - this.askedAt > UPDATE_ABANDONED_MS) this.heldSince = null;
     this.askedAt = now;
     try {

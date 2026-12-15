@@ -1417,7 +1417,7 @@ export class AgentSession
       });
       if (!result?.uuid) return { changed: false as const };
 
-      const removedFromMemory = this.messageQueue.remove(result.uuid);
+      const removedFromMemory = this.messageQueue.remove(result.uuid, true);
       await this.stateManager.clearQueuedIfOwnedBy(result.uuid);
       return {
         changed: true as const,

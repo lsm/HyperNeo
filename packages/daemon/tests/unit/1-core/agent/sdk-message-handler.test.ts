@@ -7167,12 +7167,37 @@ describe('SDKMessageHandler', () => {
     describe('handleMessageYielded by sendStatus', () => {
       const yieldAt = 1700000001234;
 
+      beforeEach(() => {
+        mockDb.readYieldedMessage = async (sessionId, uuid) => {
+          for (const status of ['enqueued', 'submitted', 'deferred'] as const) {
+            const message = getMessageByStatusAndUuidSpy(sessionId, status, uuid);
+            if (message) return { message, status };
+          }
+          return null;
+        };
+        mockDb.settleYieldedMessage = mock(async () => 'consumed' as const);
+      });
+
+      it('does not publish or consume when the query changes during the delivery read', async () => {
+        let generation = 1;
+        mockContext.getQueryGeneration = () => generation;
+        mockDb.readYieldedMessage = async () => {
+          generation++;
+          return { message: ackPersisted, status: 'enqueued' };
+        };
+        await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
+        expect(generation).toBe(2);
+        expect(mockDb.settleYieldedMessage).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+      });
+
       it('consumes an enqueued message at pre-yield and suppresses turn-end fallback', async () => {
         hasPendingOrClaimedSpy.mockImplementation((id) => id === ackUuid);
         statusSpy('enqueued');
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).toHaveBeenCalledWith([ackDbId], 'consumed');
-        expect(mockDb.updateMessageTimestamp).toHaveBeenCalledWith(ackDbId, yieldAt);
+        expect(mockDb.settleYieldedMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ dbId: ackDbId, status: 'enqueued', consumedAt: yieldAt })
+        );
         expect(emitSpy).toHaveBeenCalledWith('messages.statusChanged', {
           sessionId: 'test-session-id',
           messageIds: [ackDbId],
@@ -7200,8 +7225,9 @@ describe('SDKMessageHandler', () => {
         hasPendingOrClaimedSpy.mockImplementation((id) => id === ackUuid);
         statusSpy('submitted');
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).toHaveBeenCalledWith([ackDbId], 'consumed');
-        expect(mockDb.updateMessageTimestamp).toHaveBeenCalledWith(ackDbId, yieldAt);
+        expect(mockDb.settleYieldedMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ dbId: ackDbId, status: 'submitted', consumedAt: yieldAt })
+        );
         expect(publishSpy).toHaveBeenCalledWith(
           'state.sdkMessages.delta',
           expect.objectContaining({
@@ -7224,8 +7250,9 @@ describe('SDKMessageHandler', () => {
         hasPendingOrClaimedSpy.mockImplementation((id) => id === ackUuid);
         statusSpy('deferred');
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).toHaveBeenCalledWith([ackDbId], 'consumed');
-        expect(mockDb.updateMessageTimestamp).toHaveBeenCalledWith(ackDbId, yieldAt);
+        expect(mockDb.settleYieldedMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ dbId: ackDbId, status: 'deferred', consumedAt: yieldAt })
+        );
         expect(emitSpy).toHaveBeenCalledWith('messages.statusChanged', {
           sessionId: 'test-session-id',
           messageIds: [ackDbId],
@@ -7252,7 +7279,7 @@ describe('SDKMessageHandler', () => {
       it('does nothing for a consumed message at pre-yield and leaves the fallback', async () => {
         statusSpy('consumed');
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).not.toHaveBeenCalledWith([ackDbId], 'consumed');
+        expect(mockDb.settleYieldedMessage).not.toHaveBeenCalled();
 
         getUserMessagesByStatusSpy.mockClear();
         await handler.handleMessage(ackResult);
@@ -7262,7 +7289,7 @@ describe('SDKMessageHandler', () => {
       it('does nothing for a failed message at pre-yield and leaves the fallback', async () => {
         statusSpy('failed');
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).not.toHaveBeenCalledWith([ackDbId], 'consumed');
+        expect(mockDb.settleYieldedMessage).not.toHaveBeenCalled();
 
         getUserMessagesByStatusSpy.mockClear();
         await handler.handleMessage(ackResult);
@@ -7272,7 +7299,7 @@ describe('SDKMessageHandler', () => {
       it('does nothing when no persisted message matches the yielded uuid and leaves the fallback', async () => {
         statusSpy('none');
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).not.toHaveBeenCalledWith([ackDbId], 'consumed');
+        expect(mockDb.settleYieldedMessage).not.toHaveBeenCalled();
 
         getUserMessagesByStatusSpy.mockClear();
         await handler.handleMessage(ackResult);
@@ -7281,11 +7308,9 @@ describe('SDKMessageHandler', () => {
 
       it('publishes but does not consume a message owned by an active delivery job', async () => {
         statusSpy('enqueued');
-        mockDb.getJobQueueRepo = mock(() => ({
-          hasActiveDeliveryJob: () => true,
-        })) as never;
+        mockDb.settleYieldedMessage = mock(async () => 'owned' as const);
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
-        expect(updateMessageStatusSpy).not.toHaveBeenCalledWith([ackDbId], 'consumed');
+        expect(emitSpy).not.toHaveBeenCalledWith('messages.statusChanged', expect.anything());
         expect(publishSpy).toHaveBeenCalledWith(
           'state.sdkMessages.delta',
           expect.objectContaining({

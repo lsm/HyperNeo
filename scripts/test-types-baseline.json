@@ -34,7 +34,7 @@
     "packages/daemon/tests/unit/1-core/agent/model-switch-budget-reevaluation.test.ts": 1,
     "packages/daemon/tests/unit/1-core/agent/model-switch-handler.test.ts": 12,
     "packages/daemon/tests/unit/1-core/agent/model-switch-session-continuity.test.ts": 4,
-    "packages/daemon/tests/unit/1-core/agent/native-compaction-behavior.test.ts": 11,
+    "packages/daemon/tests/unit/1-core/agent/native-compaction-behavior.test.ts": 9,
     "packages/daemon/tests/unit/1-core/agent/neo-note-queue.test.ts": 1,
     "packages/daemon/tests/unit/1-core/agent/non-interrupting-model-switch.test.ts": 2,
     "packages/daemon/tests/unit/1-core/agent/observed-tool-inventory.test.ts": 2,
