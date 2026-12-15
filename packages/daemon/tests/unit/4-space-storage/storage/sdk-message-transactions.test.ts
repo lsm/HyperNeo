@@ -11,6 +11,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
+import { sdkYieldDelivery } from '../../../../src/storage/repositories/sdk-yield-delivery-worker';
 import { sdkMessageWrites } from '../../../../src/storage/repositories/sdk-message-writes';
 import {
   prepareNeoIntakeAsk,
@@ -146,6 +147,7 @@ describe('SDK transaction ops', () => {
   test('registers every transaction without routing a caller', () => {
     const operations = [
       sdkPendingRemoval,
+      sdkYieldDelivery,
       sdkPromptEnsure,
       sdkPromptActivate,
       sdkPromptRetry,

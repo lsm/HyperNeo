@@ -7,7 +7,7 @@ import { sdkMessageChanges } from './sdk-message-writes.ts';
 export const sdkYieldDelivery = defineDbOp({
   name: 'sdk_messages.yieldDelivery',
   mode: 'write',
-  run: (
+  run(
     db: Database,
     args: {
       sessionId: string;
@@ -18,7 +18,7 @@ export const sdkYieldDelivery = defineDbOp({
       oxapAccepted: boolean;
     },
     changes: ChangeRecorder
-  ): 'cancelled' | 'owned' | 'consumed' => {
+  ): 'cancelled' | 'owned' | 'consumed' {
     const { sessionId, uuid, dbId, status, consumedAt, oxapAccepted } = args;
     const current = db
       .prepare(`SELECT 1 FROM sdk_messages WHERE id=? AND session_id=?
