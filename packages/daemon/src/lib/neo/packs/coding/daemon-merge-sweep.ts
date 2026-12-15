@@ -90,7 +90,7 @@ export function createCodingDaemonMergeSweep(
       url: string,
       facts: Extract<Observed['facts'], { ok: true }>,
       policy: CodingMergePolicy
-    ) => boolean;
+    ) => Promise<boolean>;
   },
   spawn: SpawnFn = spawnProcess,
   planConsent?: (url: string, head: string) => Promise<CodingMergeConsent>
@@ -485,7 +485,7 @@ export function createCodingDaemonMergeSweep(
         if (
           consented.ok &&
           codingMergeNeedsOnlySignoff(consented, candidate.policy) &&
-          delivery.signoff?.(candidate.url, consented, candidate.policy)
+          (await delivery.signoff?.(candidate.url, consented, candidate.policy))
         )
           continue;
         const notified = await attend(

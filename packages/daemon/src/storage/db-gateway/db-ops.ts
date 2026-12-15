@@ -112,6 +112,7 @@ import {
   neoTodoSessionReads,
   neoTodoSessionWrites,
 } from '../repositories/neo-todo-session-repository.ts';
+import { codingMergeSignoffWrites } from '../../lib/neo/packs/coding/merge-signoff-write.ts';
 import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
 import {
   codingMarkAdrift,
@@ -403,6 +404,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTodoSessionWrites,
     neoCardActionWrites,
     neoTodoDesktopControlWrite,
+    codingMergeSignoffWrites,
     codingTodoPrReads,
     codingReminderStates,
     codingMarkAdrift,
