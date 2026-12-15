@@ -51,7 +51,20 @@ const asyncScan = new Proxy(asyncRead, {
   },
 });
 mock.module('node:fs', () => ({ ...fs, default: fs, readdirSync: syncScan }));
-mock.module('node:fs/promises', () => ({ ...promises, default: promises, readdir: asyncScan }));
+const noLinks = process.argv.includes('--no-links');
+let refusedLinks = 0;
+mock.module('node:fs/promises', () => ({
+  ...promises,
+  default: promises,
+  readdir: asyncScan,
+  link: noLinks
+    ? async (from: string, to: string) => {
+        if (!to.startsWith(projects + '/')) return promises.link(from, to);
+        refusedLinks++;
+        throw Object.assign(new Error('Hard links unavailable'), { code: 'ENOTSUP' });
+      }
+    : promises.link,
+}));
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getSDKSessionFilePath } = await import(
   '../../../packages/daemon/src/lib/sdk-session-file-manager.ts'
@@ -96,7 +109,9 @@ try {
   assert.notEqual(dirname(target), dirname(source));
   assert.equal(fs.readFileSync(target, 'utf8'), text);
   assert.equal(fs.readFileSync(source, 'utf8'), text);
-  console.log(JSON.stringify({ readMs, resumeMs, scans, waitMs }));
+  console.log(JSON.stringify({ readMs, resumeMs, scans, waitMs, refusedLinks }));
+  assert.equal(refusedLinks, noLinks ? 1 : 0);
+  assert.deepEqual(fs.readdirSync(dirname(target)), [sdkSessionId + '.jsonl']);
   assert.equal(scans, 1);
   assert.equal(startQuery.mock.calls.length, 1);
   assert(readMs < 250);
