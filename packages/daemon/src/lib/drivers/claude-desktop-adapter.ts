@@ -2076,18 +2076,17 @@ export async function startClaudeSession(
   const location = { cliSessionId, cwd, originCwd: folder };
   if (opened.code !== 0)
     return claudeCliFailure(opened, `Claude preparation exited with ${opened.code}.`, deps.now());
-  const lines = await readLinesAfter(
-    await locateClaudeTranscript(deps.projectsDir, location),
-    0
-  ).catch(() => []);
+  const path = await locateClaudeTranscript(deps.projectsDir, location);
+  const lines = await readLinesAfter(path, 0).catch(() => []);
   const input = claudeTurnInput(lines, CLAUDE_DESKTOP_PREPARE);
-  if (!input)
+  if (!path || !input)
     return reject('not_delivered', 'the message did not appear in the session transcript');
-  const receipt = input.inputId ? { executionId: cliSessionId, inputId: input.inputId } : undefined;
-  const end = claudeReceiptTurn(lines, receipt, cliSessionId)?.at(-1);
+  const [first] = await readClaudeTurnFacts(path, undefined, 1).catch(() => []);
   const startedTurnId =
-    end?.type === 'assistant' && claudeTurnEnded(end) && typeof end.uuid === 'string'
-      ? end.uuid
+    input.inputId &&
+    first?.inputs.includes(input.inputId) &&
+    lines.some((line) => parseClaudeEntry(line)?.uuid === first.id)
+      ? first.id
       : undefined;
   const record: ClaudeDesktopRecord = {
     sessionId,
