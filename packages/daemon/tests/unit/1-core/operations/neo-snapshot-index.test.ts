@@ -63,6 +63,16 @@ async function snapshot(caller = mcp as typeof mcp | typeof rpc, input: unknown 
   if (result.kind !== 'completed') throw new Error(result.message);
   return result.value as NeoSnapshot;
 }
+test('a removed prerequisite in a sibling matter counts once in the snapshot', async () => {
+  seed(4);
+  const raw = db.getDatabase();
+  raw.exec(`UPDATE neo_matters SET parent_id = 'index-0' WHERE id IN ('index-1', 'index-2');
+    UPDATE neo_todos SET state = 'removed' WHERE id IN ('todo-0', 'todo-1');
+    UPDATE neo_todos SET depends_on = '["todo-1"]' WHERE id = 'todo-2'`);
+  expect((await snapshot(rpc)).neoUnhandled).toBe(1);
+  raw.exec("UPDATE neo_todos SET state = 'done' WHERE id = 'todo-1'");
+  expect((await snapshot(rpc)).neoUnhandled).toBe(0);
+});
 test('an MCP snapshot with 200 large asks lists 30 and says how many more, with a cursor that returns the rest', async () => {
   seed(200);
   db.getDatabase().exec("UPDATE neo_todos SET state = 'blocked', blocked_by = 'environment'");
