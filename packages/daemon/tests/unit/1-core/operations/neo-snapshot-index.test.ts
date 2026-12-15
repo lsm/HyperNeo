@@ -320,10 +320,12 @@ test.each(['workers', 'packs', 'projects'] as const)(
       spyOn(service, 'packs').mockReturnValue([
         { id: 'synthetic', describe: 'Synthetic', instructions: () => null, snapshotRows },
       ]);
-    if (lookup === 'projects') spyOn(service.repo, 'listProjects').mockImplementation(fail);
+    const reads = lookup === 'projects' ? spyOn(service, 'runDbOp') : undefined;
     const page = await snapshot(mcp, { cursor: first.more!.asks!.cursor });
     expect(page.todoAsks).toHaveLength(10);
     expect(snapshotRows).not.toHaveBeenCalled();
+    if (reads)
+      expect(reads.mock.calls.map(([op]) => op.name)).not.toContain('neo.projectAliasReads');
   }
 );
 
@@ -376,6 +378,18 @@ test('the RPC snapshot carries the human queue with each todo owner and step', a
   expect(await snapshot(mcp)).not.toHaveProperty('humanQueue');
 });
 
+test('old project links keep the target scope on later pages', async () => {
+  seed(32);
+  for (const id of ['old', 'active'])
+    service.repo.saveProject({ id, title: id, summary: '', context: 'details' }, 0);
+  db.getDatabase().exec(`INSERT INTO neo_project_merges(source_id,target_id,merged_at) VALUES('old','active',1);
+    UPDATE neo_matters SET project_id = 'active' WHERE id != 'index-0'`);
+  const first = await snapshot(mcp, { projectId: 'old' });
+  expect(first.projects).toMatchObject([{ id: 'active', context: '' }]);
+  const next = await snapshot(mcp, { projectId: 'old', cursor: first.more!.asks!.cursor });
+  expect(next.todoAsks?.map((entry) => entry.ask.id)).toEqual(['index-1']);
+  expect(next.projects).toEqual([]);
+});
 test('a project-scoped snapshot still carries the whole human queue, like needsYou', async () => {
   seed(2);
   service.repo.saveProject({ id: 'scoped', title: 'Scoped', summary: '', context: '' }, 0);

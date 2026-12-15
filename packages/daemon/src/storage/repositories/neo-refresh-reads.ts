@@ -1,6 +1,6 @@
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import type { NeoProject } from '@hyperneo/shared/types/neo-context';
+import { neoProjectFolders } from '../../lib/neo/project-mirror.ts';
 import { NeoConversationWakeRepository } from './neo-conversation-wake-repository.ts';
 import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
@@ -34,9 +34,35 @@ export const neoAnswerDeliveryReads = defineDbOp({
 export const neoProjectAliasReads = defineDbOp({
   name: 'neo.projectAliasReads',
   mode: 'read',
-  run: (db: Database, { projects, ids }: { projects: NeoProject[]; ids: string[] }) => {
+  run: (
+    db: Database,
+    { requested, detailed, pageOnly }: { requested?: string; detailed: boolean; pageOnly: boolean }
+  ) => {
     const repo = new NeoRepository(db);
-    return Object.fromEntries(ids.map((id) => [id, repo.workspaceAliases(id, projects)]));
+    const scope = requested ? (repo.projectMerges.resolve(requested) ?? requested) : undefined;
+    if (pageOnly) return { scope, projects: [], projectRedirects: [], scopedRepos: null };
+    const all = repo.listProjects();
+    const repositories = repo.repositories();
+    const projects = all
+      .filter((item) => !scope || item.id === scope)
+      .map((item) => {
+        const aliases = repo.workspaceAliases(item.id, all);
+        const folders = neoProjectFolders(aliases);
+        const repository = repositories.get(item.id);
+        return {
+          ...item,
+          ...(item.epicUrl ? { workspaceAliases: aliases } : {}),
+          ...(repository ? { repository } : {}),
+          ...(folders.length ? { folders } : {}),
+          context: detailed ? item.context : '',
+        };
+      });
+    return {
+      scope,
+      projects,
+      projectRedirects: detailed ? repo.projectMerges.redirects() : [],
+      scopedRepos: scope ? repo.allRepositories(scope) : null,
+    };
   },
 });
 

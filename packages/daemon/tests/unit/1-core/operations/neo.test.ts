@@ -385,23 +385,18 @@ describe('Neo MVP', () => {
     expect(finds).toEqual([{ limit: 50 }]);
   });
 
-  test('opening reads the snapshot after the conversation is open', async () => {
-    const order: string[] = [];
+  test('opening includes projects saved before the conversation finishes opening', async () => {
     (sessions as unknown as { getOperationRegistry: () => unknown }).getOperationRegistry = () =>
       createOperationRegistry([]);
     const open = service.open.bind(service);
     service.open = async () => {
       const id = await open();
-      order.push('open');
+      service.repo.saveProject(project, 0);
       return id;
     };
-    const listProjects = service.repo.listProjects.bind(service.repo);
-    service.repo.listProjects = () => {
-      order.push('read');
-      return listProjects();
-    };
-    await invoke('neo.open');
-    expect(order).toEqual(['open', 'read']);
+    expect(await invoke('neo.open')).toMatchObject({
+      value: { ok: true, projects: [{ id: project.id, title: project.title }] },
+    });
   });
 
   test('open names the conversation and returns root for any project', async () => {

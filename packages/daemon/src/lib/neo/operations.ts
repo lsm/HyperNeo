@@ -27,7 +27,7 @@ import {
 } from '../../storage/repositories/neo-refresh-reads.ts';
 import { NeoWorkingSessionSchema, readNeoWorking } from './working.ts';
 import { hostname } from 'node:os';
-import { isNeoPlumbingFolder, neoProjectFolders } from './project-mirror.ts';
+import { isNeoPlumbingFolder } from './project-mirror.ts';
 import { neoFolderPath } from './folder.ts';
 import { isTempCwd } from '../drivers/claude-feed.ts';
 import { createNeoProjectForgetOperation } from './project-forget-operation.ts';
@@ -683,10 +683,12 @@ export function createNeoOperations(
     requested: string | undefined,
     cursor?: z.infer<typeof HistoryCursor>
   ): Promise<z.infer<typeof SnapshotOk>> {
-    const scope = requested
-      ? (service.repo.projectMerges.resolve(requested) ?? requested)
-      : undefined;
     const detailed = caller.source === 'rpc';
+    const pageOnly = !detailed && !!cursor;
+    const { scope, projects, projectRedirects, scopedRepos } =
+      pageOnly && !requested
+        ? { scope: undefined, projects: [], projectRedirects: [], scopedRepos: null }
+        : await service.runDbOp(neoProjectAliasReads, { requested, detailed, pageOnly });
     const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map(
       (question) => ({
         ...projectNeoCardActions(question, service.installedPacks()),
@@ -789,13 +791,6 @@ export function createNeoOperations(
         ...(Object.keys(more).length ? { more } : {}),
       };
     }
-    const all = service.repo.listProjects();
-    const projects = all.filter((item) => !scope || item.id === scope);
-    const aliasesById = await service.runDbOp(neoProjectAliasReads, {
-      projects: all,
-      ids: projects.map((item) => item.id),
-    });
-    const repositories = service.repo.repositories();
     const groups = await Promise.all(
       latestNeoSessionNoticeGroups(service.sessionNoticeGroups).map(async (group) => {
         const current = await notices(group.notices);
@@ -805,12 +800,7 @@ export function createNeoOperations(
     const packRows = await Promise.all(
       service.packs().map(async (pack) => ({
         pack: pack.id,
-        rows:
-          (await pack.snapshotRows?.(
-            scope ? service.repo.allRepositories(scope) : null,
-            Date.now(),
-            pinned
-          )) ?? [],
+        rows: (await pack.snapshotRows?.(scopedRepos, Date.now(), pinned)) ?? [],
       }))
     );
     return {
@@ -826,20 +816,10 @@ export function createNeoOperations(
       ...(caller.source === 'rpc'
         ? {
             conversationId,
-            projectRedirects: service.repo.projectMerges.redirects(),
+            projectRedirects,
           }
         : {}),
-      projects: projects.map((item) => {
-        const aliases = aliasesById[item.id] ?? [];
-        const folders = neoProjectFolders(aliases);
-        return {
-          ...item,
-          ...(item.epicUrl ? { workspaceAliases: aliases } : {}),
-          ...(repositories.get(item.id) ? { repository: repositories.get(item.id) } : {}),
-          ...(folders.length ? { folders } : {}),
-          context: detailed ? item.context : '',
-        };
-      }),
+      projects,
       ...(caller.source === 'rpc' ? { sessionNotices: await notices(service.sessionNotices) } : {}),
       sessionNoticeGroups: groups,
       ...(caller.source === 'rpc'
