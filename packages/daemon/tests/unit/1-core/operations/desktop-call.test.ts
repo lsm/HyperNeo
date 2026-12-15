@@ -288,6 +288,25 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
   }
 );
 
+test('a window read without a revision tells the worker how to restore approval cards', async () => {
+  const handler = createOperationMcpHandler(registry(), () => caller);
+  const args = { pid: 42, window_id: 7 };
+  const read = () => handler({ name: 'desktop.call', input: { tool: 'get_window_state', args } });
+  const window = { ...args, snapshot_id: 's00000001', tree_markdown: '- [1] AXButton "SAVE"' };
+  body = { structuredContent: window };
+  const legacy = await read();
+  expect(JSON.parse(legacy.content[0].text)).toMatchObject({ ok: true, structuredContent: window });
+  expect(legacy.content[1]).toMatchObject({
+    type: 'text',
+    text: expect.stringMatching(/ui_tree_revision.*HyperNeo Desktop 0\.68\.0/),
+  });
+
+  body = { structuredContent: { ...window, ui_tree_revision: 1797349504770123 } };
+  const current = await read();
+  expect(current.content).toHaveLength(1);
+  expect(JSON.parse(current.content[0].text).structuredContent).toEqual(body.structuredContent);
+});
+
 test('a driver error reaches the session with the driver message and screenshot', async () => {
   reason = 'driver_error';
   body = {

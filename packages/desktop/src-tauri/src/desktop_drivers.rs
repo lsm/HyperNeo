@@ -571,6 +571,7 @@ impl Drivers {
         if request.action == "build" {
             return Ok(json!({
                 "version": env!("CARGO_PKG_VERSION"),
+                "driverVersion": channel::DRIVER_VERSION,
                 "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
             }));
         }
@@ -1941,6 +1942,7 @@ mod peer_tests {
             .await
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(build["driverVersion"], "0.73.3");
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));

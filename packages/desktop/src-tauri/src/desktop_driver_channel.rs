@@ -24,6 +24,7 @@ pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TRANSPORT_FD: i32 = 3;
+pub(super) const DRIVER_VERSION: &str = "0.73.3";
 
 pub(super) struct Channel {
     child: Child,
@@ -98,7 +99,7 @@ impl Channel {
         .await
         .unwrap_or_else(|_| Err("Driver startup timed out".into()));
         let ready = ready.and_then(|ready| {
-            if ready["metadata"]["driver_version"] == "0.73.3" {
+            if ready["metadata"]["driver_version"] == DRIVER_VERSION {
                 Ok(())
             } else {
                 Err("Driver version validation failed".into())

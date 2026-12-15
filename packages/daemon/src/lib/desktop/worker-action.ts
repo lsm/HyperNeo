@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { readDesktopAppBuild } from './app-build.ts';
 import { actionPoint, approvalSnapshot } from './approval-snapshot.ts';
 import { dispatchAuditedDesktopCall } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
@@ -153,13 +154,24 @@ function clipboardDrift(
   return stored.file === file ? null : 'target_changed';
 }
 
+async function approvalReadFailure(reason: string, dataDir: string) {
+  const build = await readDesktopAppBuild(dataDir);
+  const desktop = build?.version ? `${build.version} (${build.commit?.slice(0, 8)})` : 'unknown';
+  return {
+    reason: `${reason}. HyperNeo Desktop ${desktop}, driver ${build?.driverVersion ?? 'unknown'}. Report this build to Neo. Update the app if outdated.`,
+  };
+}
+
 async function reviewRead(
   action: NeoQuestionAction,
   plan: ReadPlan,
   reply: Reply,
   session: string,
-  stored?: NeoQuestionAction['snapshot']
+  stored: NeoQuestionAction['snapshot'],
+  { dataDir }: WorkerActionScope
 ) {
+  if (reply.reason === 'driver_error' && 'locate' in plan.arguments)
+    return approvalReadFailure('driver_error: window read with element_token failed', dataDir);
   if (reply.reason) return { reason: reply.reason };
   if (reply.decision !== 'allowed') return { reason: 'target_unverified' };
   if (!reply.bundle_id || reply.bundle_id.toLowerCase() !== action.app.toLowerCase())
@@ -168,6 +180,8 @@ async function reviewRead(
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
   const read = approvalSnapshot(reply.structuredContent, action.call, stored);
+  if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
+    return approvalReadFailure(read.reason, dataDir);
   return read.value ? { value: { ...read.value, plan, session } } : { reason: read.reason };
 }
 
@@ -187,7 +201,7 @@ export const readWorkerActionSnapshot = (
     ['plan', 'scope', 'deadline'],
     'reply'
   )
-  .pipe(reviewRead, ['action', 'plan', 'reply', 'session', 'stored'], 'result:read')
+  .pipe(reviewRead, ['action', 'plan', 'reply', 'session', 'stored', 'scope'], 'result:read')
   .endAsync('read') as (
   action: NeoQuestionAction,
   scope: WorkerActionScope,

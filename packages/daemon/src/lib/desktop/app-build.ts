@@ -4,9 +4,17 @@ import { ask } from './target-broker.ts';
 
 const Reply = z.object({
   ok: z.literal(true),
-  result: z.object({ version: z.string(), commit: z.string().regex(/^[0-9a-f]{40}$/) }),
+  result: z.object({
+    version: z.string(),
+    commit: z.string().regex(/^[0-9a-f]{40}$/),
+    driverVersion: z.string().optional(),
+  }),
 });
-export type DesktopAppBuild = { version: string | null; commit: string | null };
+export type DesktopAppBuild = {
+  version: string | null;
+  commit: string | null;
+  driverVersion?: string;
+};
 
 const parse = (line: string) => {
   try {
@@ -25,5 +33,11 @@ export async function readDesktopAppBuild(dataDir: string): Promise<DesktopAppBu
 
 export async function readDesktopAppHealth(dataDir: string, daemonCommit: string) {
   const build = await readDesktopAppBuild(dataDir);
-  return build && { ...build, matchesDaemon: build.commit === daemonCommit };
+  return (
+    build && {
+      version: build.version,
+      commit: build.commit,
+      matchesDaemon: build.commit === daemonCommit,
+    }
+  );
 }

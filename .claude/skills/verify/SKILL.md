@@ -471,3 +471,6 @@ archive and deletion with synthetic checkouts and runtimes.
 For opt-in speech separate from publications, follow [spoken replies](journeys/spoken-replies.md).
 
 For pipeline route reporting, follow [system map routes](journeys/system-map-routes.md).
+
+For a window read missing its revision, follow the
+[worker approval recovery journey](journeys/worker-window-revision.md).

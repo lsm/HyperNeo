@@ -34,7 +34,9 @@ const worker = 'fixture-worker';
 const askId = 'fixture-ask';
 const todoId = 'fixture-todo';
 const spaceId = 'fixture-space';
+const proveRevision = process.argv.includes('--revision');
 const chrome = 'com.google.Chrome';
+const safari = 'com.apple.Safari';
 const helper = 'com.1password.1password';
 const args = { pid: 42, window_id: 7, key: 'Return', ui_tree_revision: 5 };
 const action = {
@@ -68,7 +70,18 @@ let olderDriver = false;
 let windowReplyDelay = 0;
 let beforeReadReply: (() => void) | undefined;
 let beforeEffectReply: (() => void) | undefined;
+let legacy = false;
+let buildReads = 0;
 function snapshotReply(locate: boolean) {
+  if (legacy) return {
+    ...windowIdentity, window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
+    snapshot_id: 's00000005', tree_markdown: '- [1] AXButton "SAVE"',
+  };
+  if (currentBundle === safari) return {
+    ...windowIdentity, window_title: 'Fixture', window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
+    snapshot_id: 's00000006', ui_tree_revision: 1797349504770123, observations: [],
+    elements: [{ role: 'AXButton', label: 'SAVE', walk_order: 1, element_token: freshToken, frame: { x: 0, y: 0, w: 60, h: 20 } }],
+  };
   const order = (index: number) => olderDriver ? {} : { walk_order: index };
   const targetRow = { ...row, label: currentTarget, value: currentDraft, ...order(locate ? 2 : 3), element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
   return {
@@ -94,6 +107,12 @@ const host = createServer((socket) => {
     line += chunk;
     if (!line.includes('\n')) return;
     const read = JSON.parse(line);
+    if (read.action === 'build') {
+      buildReads++;
+      socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40),
+        ...(buildReads === 1 ? {} : { driverVersion: '0.73.3' }) } }) + '\n');
+      return;
+    }
     requests.push(read);
     if (hostDisconnect) {
       socket.end();
@@ -413,6 +432,50 @@ try {
     assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
     assert.deepEqual(localizedCard.options, ['批准', '不批准']);
     console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
+  }
+  if (proveRevision) {
+    currentBundle = safari;
+    const grant = JSON.stringify([appGrant(safari)]);
+    db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(grant, askId);
+    db.prepare('UPDATE neo_todos SET desktop_apps = ? WHERE id = ?').run(grant, todoId);
+    const start = requests.length;
+    const registry = app.sessionManager.getOperationRegistry();
+    const read = async () => {
+      const result = await invokeOperation(registry, 'desktop.call', { tool: 'get_window_state', args: windowIdentity },
+        { source: 'mcp', sessionId: worker, role: 'direct_task_worker' });
+      assert(result.kind === 'completed');
+      return result.value as { content?: { text: string }[]; structuredContent: { ui_tree_revision?: number } };
+    };
+    legacy = true;
+    const old = await read();
+    assert.match(old.content?.[0].text ?? '', /ui_tree_revision.*HyperNeo Desktop 0\.68\.0/);
+    const save = (ui_tree_revision: number) => report({
+      kind: 'account', app: safari, summary: 'Save fixture',
+      call: { tool: 'click', args: { ...windowIdentity, x: 10, y: 10, ui_tree_revision } },
+    });
+    const incomplete = await save(5);
+    assert.equal(incomplete.kind, 'rejected');
+    assert.match(incomplete.reason ?? '', /ui_tree_revision.*Desktop 0\.68\.0.*aaaaaaa.*driver unknown.*[Uu]pdate/);
+    hostRefusal = 'driver_error';
+    const token = await report({ ...action, app: safari, call: { tool: 'click', args: { ...windowIdentity, element_token: 's00000005:1', ui_tree_revision: 5 } } });
+    hostRefusal = null;
+    assert.equal(token.kind, 'rejected');
+    assert.match(token.reason ?? '', /driver_error.*element_token.*Desktop 0\.68\.0.*driver 0\.73\.3/);
+    legacy = false;
+    const { ui_tree_revision } = (await read()).structuredContent;
+    assert.equal(ui_tree_revision, 1797349504770123);
+    const result = await save(ui_tree_revision);
+    assert.equal(result.kind, 'accepted', JSON.stringify(result));
+    const relay = await invokeOperation(registry, 'neo.question.ask', { kind: 'relay', todoId, text: 'Save?', options: ['Yes', 'No'] },
+      { source: 'mcp', sessionId: neo, role: 'neo' });
+    assert(relay.kind === 'completed');
+    const { question } = relay.value as { question: { id: string; action: { snapshot: { target: { label: string } } } } };
+    const card = (await rpc('neo.question.get', { questionId: question.id })).question;
+    assert.equal(card.state, 'open');
+    assert.equal(question.action.snapshot.target.label, 'SAVE');
+    assert.deepEqual(requests.slice(start).map(({ tool }) => tool), Array(5).fill('get_window_state'));
+    assert.equal(buildReads, 2);
+    console.log('PASS legacy warnings=1 incomplete refusals=1 token refusals=1 builds=2 reads=5 open SAVE cards=1 effect calls=0');
   }
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));

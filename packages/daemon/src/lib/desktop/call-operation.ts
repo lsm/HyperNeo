@@ -21,6 +21,10 @@ import {
   liveDesktopTodos,
   type DesktopTodoRow,
 } from './opt-in.ts';
+const LegacyWindow = z.object({
+  snapshot_id: z.string(),
+  ui_tree_revision: z.undefined().optional(),
+});
 const Refusal = z.object({
   ok: z.literal(false),
   decision: z.literal('refused'),
@@ -147,11 +151,27 @@ export function createDesktopCallOperation(
       'reply'
     )
     .pipe(
-      (reply: z.infer<typeof DesktopDispatchReply>) => ({
-        ...reply,
-        ok: reply.decision === 'allowed' && reply.reason === null,
-      }),
-      'reply',
+      (reply: z.infer<typeof DesktopDispatchReply>, input: z.infer<typeof Input>) => {
+        const ok = reply.decision === 'allowed' && reply.reason === null;
+        if (
+          ok &&
+          input.tool === 'get_window_state' &&
+          LegacyWindow.safeParse(reply.structuredContent).success
+        )
+          return {
+            ...reply,
+            ok,
+            content: [
+              {
+                type: 'text',
+                text: 'This window read lacks ui_tree_revision. Approval cards require HyperNeo Desktop 0.68.0 or later. Report the missing revision to Neo. If Desktop is outdated, ask for an update before reading the window again.',
+              },
+              ...(reply.content ?? []),
+            ],
+          };
+        return { ...reply, ok };
+      },
+      ['reply', 'input'],
       'outcome'
     )
     .endAsync('outcome');
