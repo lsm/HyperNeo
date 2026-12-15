@@ -476,3 +476,5 @@ For a window read missing its revision, follow the
 [worker approval recovery journey](journeys/worker-window-revision.md).
 
 For Claude inbox attribution, follow [Claude peer receipts](journeys/claude-peer-receipts.md).
+
+For Claude Desktop start attribution, follow [preparation cost](journeys/claude-preparation-receipt.md).

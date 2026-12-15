@@ -100,6 +100,10 @@ try {
   const started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from, place: { machine: hostname(), folder: workspace, name: 'Synthetic project' }, title: 'TEST model worker', ...ASKED, message: 'FIRST_TASK_MARKER' });
   assert(started.ok, JSON.stringify(started));
   const ref = started.value.ref;
+  const transcript = join(home, '.claude/projects', workspace.replace(/[/.]/g, '-'), ref.id.slice('local_'.length) + '.jsonl');
+  const { readClaudeTurnFacts } = await import(join(repo, 'packages/daemon/src/lib/drivers/claude-turn-facts.ts'));
+  const { readDriverOutcome } = await import(join(repo, 'packages/daemon/src/lib/neo/driver-work.ts'));
+  const { deliveryKeys } = await import(join(repo, 'packages/daemon/src/storage/repositories/work-turn-todo-worker.ts'));
   const status = async (model: string) => {
     for (let poll = 0; ; poll++) {
       const read = await rpc<Result<WorkDetail>>('work.status', { ref });
@@ -121,6 +125,17 @@ try {
   writeFileSync(recordPath, JSON.stringify({ ...JSON.parse(readFileSync(recordPath, 'utf8')), ...SWITCHED }));
   observed.afterSwitch = await send('SWITCHED_IN_APP_MARKER');
   observed.afterSwitchStatus = await status(SWITCHED.model);
+  const [preparation, task] = await readClaudeTurnFacts(transcript, undefined, 2);
+  assert(preparation?.id && task, 'Expected the preparation and first task turns');
+  assert.equal(started.value.startedTurnId, preparation.id);
+  const taskInput = started.value.receipt?.inputId;
+  assert(taskInput && task.inputs.includes(taskInput), 'The Desktop wake receipt must identify the first task input');
+  assert.notEqual(taskInput, preparation.id);
+  const outcome = readDriverOutcome({ verb: 'start' }, { kind: 'completed', value: started });
+  const keys = deliveryKeys({ outcome });
+  assert.deepEqual(keys, [taskInput, preparation.id]);
+  observed.start = { deliveryKeys: keys.length, preparationMatched: true, taskInputMatched: true };
+  console.log('PASS work.start matched two delivery keys to the preparation and first task turns');
   for (const key of ['preparation', 'firstTask', 'followUp', 'followUpStatus']) assert.deepEqual(observed[key], ASKED, key);
   for (const key of ['afterSwitch', 'afterSwitchStatus']) assert.equal((observed[key] as { model?: string }).model, SWITCHED.model, key);
   console.log('PASS: installed claude kept the requested model and effort through the first task and a follow-up, then followed an in-app switch.');

@@ -2074,18 +2074,20 @@ export async function startClaudeSession(
     prepared?.value.directory ?? folder
   ).catch((error: unknown) => ({ code: -1, stdout: '', stderr: String(error) }));
   const location = { cliSessionId, cwd, originCwd: folder };
-  const started =
-    opened.code !== 0
-      ? claudeCliFailure(opened, `Claude preparation exited with ${opened.code}.`, deps.now())
-      : claudeTurnInput(
-            await readLinesAfter(await locateClaudeTranscript(deps.projectsDir, location), 0).catch(
-              () => []
-            ),
-            CLAUDE_DESKTOP_PREPARE
-          )
-        ? { ok: true as const }
-        : reject('not_delivered', 'the message did not appear in the session transcript');
-  if (!started.ok) return started;
+  if (opened.code !== 0)
+    return claudeCliFailure(opened, `Claude preparation exited with ${opened.code}.`, deps.now());
+  const path = await locateClaudeTranscript(deps.projectsDir, location);
+  const lines = await readLinesAfter(path, 0).catch(() => []);
+  const input = claudeTurnInput(lines, CLAUDE_DESKTOP_PREPARE);
+  if (!path || !input)
+    return reject('not_delivered', 'the message did not appear in the session transcript');
+  const [first] = await readClaudeTurnFacts(path, undefined, 1).catch(() => []);
+  const startedTurnId =
+    input.inputId &&
+    first?.inputs.includes(input.inputId) &&
+    lines.some((line) => parseClaudeEntry(line)?.uuid === first.id)
+      ? first.id
+      : undefined;
   const record: ClaudeDesktopRecord = {
     sessionId,
     cliSessionId,
@@ -2113,6 +2115,7 @@ export async function startClaudeSession(
     ok: true,
     value: {
       ...toClaudeWork(imported.value, new Map(), deps.machine),
+      ...(startedTurnId ? { startedTurnId } : {}),
       ...withClaudeIdentity(await readClaudeTranscript(location, deps)),
       place: { machine: deps.machine, folder, name: request.place.name },
       ...workExecutionLocation(imported.value.cwd, deps.machine),
