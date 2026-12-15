@@ -1,3 +1,4 @@
+import { codingLedgerPollReads } from './coding/ledger-poll-db.ts';
 import { publishCodingHumanMerge } from './coding/human-merge-notice.ts';
 import { neoPublicationWrites } from '../../../storage/repositories/neo-publication-repository.ts';
 import { NEO_DEFAULT_PACKS } from './index.ts';
@@ -127,6 +128,13 @@ export function createNeoService(...args: NeoServiceArgs) {
             })) ?? null,
         models: () => getAvailableModels('global'),
       };
+      function projectRepos(projectId: string): string[];
+      function projectRepos(): Promise<string[]>;
+      function projectRepos(projectId?: string) {
+        return projectId === undefined
+          ? db.gateway.call(codingLedgerPollReads, 'projectRepos')
+          : configured.repo.allRepositories(projectId);
+      }
       const { coding, lifeAdmin, delegation } = createNeoBuiltinPacks(db.getDatabase(), {
         readPrs: (...args) => configured.readPrs(...args),
         readRefStates: (refs) => configured.readRefStates(refs),
@@ -151,7 +159,7 @@ export function createNeoService(...args: NeoServiceArgs) {
         },
         attend: async (event) =>
           !!configured.defaultSessionId() && 'told' in (await configured.attend(event)),
-        projectRepos: (projectId) => configured.repo.allRepositories(projectId),
+        projectRepos,
       });
       const invoke = (...[name, input, caller]: [string, unknown, OperationCaller]) =>
         invokeOperation(core.sessions.getOperationRegistry(), name, input, caller);
