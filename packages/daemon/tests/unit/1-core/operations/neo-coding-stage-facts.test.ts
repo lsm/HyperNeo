@@ -36,7 +36,10 @@ function setup() {
   db.exec(
     "INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1)"
   );
-  return { db, ledger: new CodingPrLedgerRepository(db), todos: new CodingTodoPrRepository(db) };
+  const ledger = new CodingPrLedgerRepository(db);
+  const provenance = async (...args: Parameters<typeof ledger.reviewerPolicyCurrent>) =>
+    (await ledger.reviewerPolicyCurrent(...args)).provenance;
+  return { db, ledger, provenance, todos: new CodingTodoPrRepository(db) };
 }
 const row = (head: string) => ({
   repo: 'synthetic/stages',
@@ -151,8 +154,8 @@ describe('coding provenance policy', () => {
   });
   test.each(Object.values(THINKING_LABELS).map((label) => label.toLowerCase()))(
     'accepts the emitted HyperNeo signature with recorded effort %s',
-    (effort) => {
-      const { db, ledger } = setup();
+    async (effort) => {
+      const { db, provenance } = setup();
       try {
         const body = withCodingWorkerProvenance('Write the PR.', {
           model: 'gpt-6.1-sol',
@@ -160,13 +163,13 @@ describe('coding provenance policy', () => {
           harness: 'hyperneo',
         });
         expect(body).toContain(`Agent: gpt-6.1-sol (effort: ${effort}) via HyperNeo`);
-        expect(ledger.reviewerPolicy('synthetic/stages', body, reviewer)).toMatchObject({
+        expect(await provenance('synthetic/stages', body, reviewer)).toMatchObject({
           qualifies: true,
           preferred: true,
           reason: 'different_model',
         });
         expect(
-          ledger.reviewerPolicy('synthetic/stages', body, {
+          await provenance('synthetic/stages', body, {
             ...reviewer,
             model: 'openai/gpt-6.1',
           })
@@ -176,16 +179,16 @@ describe('coding provenance policy', () => {
       }
     }
   );
-  test('requires an exact id and effort for independent review', () => {
-    const { db, ledger } = setup();
+  test('requires an exact id and effort for independent review', async () => {
+    const { db, provenance } = setup();
     try {
       const body = 'Agent: gpt-6.1-sol (effort: high) via Codex';
-      expect(ledger.reviewerPolicy('synthetic/stages', body, reviewer)).toMatchObject({
+      expect(await provenance('synthetic/stages', body, reviewer)).toMatchObject({
         qualifies: true,
         preferred: true,
       });
       expect(
-        ledger.reviewerPolicy('synthetic/stages', body, {
+        await provenance('synthetic/stages', body, {
           ...reviewer,
           model: 'openai/gpt-6.1',
         })
@@ -196,36 +199,36 @@ describe('coding provenance policy', () => {
         'Agent: GPT-6 (effort: high) via Codex',
         'Agent: gpt-6.1-sol (effort: unknown) via Codex',
       ])
-        expect(ledger.reviewerPolicy('synthetic/stages', line, reviewer).reason).toContain(
+        expect((await provenance('synthetic/stages', line, reviewer)).reason).toContain(
           'ask the author'
         );
     } finally {
       db.close();
     }
   });
-  test('defaults on without saving, requires different model, prefers different harness, allows human', () => {
-    const { db, ledger } = setup();
+  test('defaults on without saving, requires different model, prefers different harness, allows human', async () => {
+    const { db, provenance } = setup();
     try {
       const body = 'Agent: gpt-6-sol (effort: high) via Harness A';
-      expect(ledger.reviewerPolicy('synthetic/stages', body, reviewer)).toMatchObject({
+      expect(await provenance('synthetic/stages', body, reviewer)).toMatchObject({
         qualifies: true,
         preferred: true,
       });
       expect(
-        ledger.reviewerPolicy(
+        await provenance(
           'synthetic/stages',
           'Author: gpt-6-sol (effort: high) via Harness A',
           reviewer
         )
       ).toMatchObject({ qualifies: true, preferred: true });
       expect(
-        ledger.reviewerPolicy('synthetic/stages', body, { ...reviewer, harness: 'Harness A' })
+        await provenance('synthetic/stages', body, { ...reviewer, harness: 'Harness A' })
       ).toMatchObject({ qualifies: true, preferred: false });
       expect(
-        ledger.reviewerPolicy('synthetic/stages', body, { ...reviewer, model: ' GPT-6 ' })
+        await provenance('synthetic/stages', body, { ...reviewer, model: ' GPT-6 ' })
       ).toMatchObject({ qualifies: false });
       expect(
-        ledger.reviewerPolicy('synthetic/stages', body, { kind: 'human', id: 'person' })
+        await provenance('synthetic/stages', body, { kind: 'human', id: 'person' })
       ).toMatchObject({ qualifies: true });
       for (const invalid of [
         '',
@@ -236,7 +239,7 @@ describe('coding provenance policy', () => {
         '```\n' + body + '\n```',
         'Agent:   via B',
       ]) {
-        expect(ledger.reviewerPolicy('synthetic/stages', invalid, reviewer)).toMatchObject({
+        expect(await provenance('synthetic/stages', invalid, reviewer)).toMatchObject({
           qualifies: false,
         });
       }
@@ -252,7 +255,7 @@ describe('coding provenance policy', () => {
         ['unidentified-model', 'claude-opus-5-5'],
       ])
         expect(
-          ledger.reviewerPolicy('synthetic/stages', `Agent: ${author} (effort: high) via A`, {
+          await provenance('synthetic/stages', `Agent: ${author} (effort: high) via A`, {
             ...reviewer,
             model,
           })
@@ -263,14 +266,14 @@ describe('coding provenance policy', () => {
         'Opus 5.5',
         'claude-opus-5-5[1m]',
       ])
-        expect(
-          ledger.reviewerPolicy('synthetic/stages', body, { ...reviewer, model })
-        ).toMatchObject({ qualifies: true });
+        expect(await provenance('synthetic/stages', body, { ...reviewer, model })).toMatchObject({
+          qualifies: true,
+        });
       expect(db.prepare('SELECT * FROM neo_pack_preferences').all()).toEqual([]);
       db.prepare(
         "INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at) VALUES ('coding', 'repo', 'synthetic/stages', 'provenance', 'false', 'human', 1)"
       ).run();
-      expect(ledger.reviewerPolicy('SYNTHETIC/STAGES', '', reviewer)).toMatchObject({
+      expect(await provenance('SYNTHETIC/STAGES', '', reviewer)).toMatchObject({
         qualifies: true,
         reason: 'disabled',
       });
@@ -283,8 +286,8 @@ describe('coding provenance policy', () => {
 describe('provenance preference answers', () => {
   test.each(['button', 'chat'] as const)(
     'a human %s no leaves provenance unanswered and on',
-    (by) => {
-      const { db, ledger } = setup();
+    async (by) => {
+      const { db, provenance } = setup();
       try {
         const store = new NeoAskTodoRepository(db);
         const question = store.askQuestion(
@@ -319,7 +322,7 @@ describe('provenance preference answers', () => {
         ).run('q', 'request', JSON.stringify(values), question.text);
         expect(store.answerQuestion(question, 'no', by, 2)?.state).toBe('answered');
         expect(db.prepare('SELECT * FROM neo_pack_preferences').all()).toEqual([]);
-        expect(ledger.reviewerPolicy('synthetic/stages', '', reviewer).qualifies).toBe(false);
+        expect((await provenance('synthetic/stages', '', reviewer)).qualifies).toBe(false);
       } finally {
         db.close();
       }

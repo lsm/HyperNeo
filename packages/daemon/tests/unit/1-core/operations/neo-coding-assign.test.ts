@@ -46,7 +46,8 @@ const reviewer = { adapter: 'claude-code', place, model: 'claude-opus-5-5', effo
 type Start = z.infer<typeof StartWorkInputSchema>;
 function fixture(
   simulate?: (input: Start, count: number) => Promise<OperationOutcome> | OperationOutcome,
-  lines?: CodingLines
+  lines?: CodingLines,
+  stop?: () => OperationOutcome
 ) {
   const root = mkdtempSync(join(tmpdir(), 'neo-actor-'));
   process.env.HYPERNEO_DATA_DIR = join(root, 'data');
@@ -138,6 +139,7 @@ function fixture(
       invoke: async (name, input) => {
         if (name === 'work.stop') {
           stops.push(input);
+          if (stop) return stop();
           return { kind: 'completed', value: { ok: true, value: { stopped: true } } };
         }
         expect(name).toBe('work.start');
@@ -752,6 +754,40 @@ describe('coding actor assignments', () => {
     expect((await f.assign({ stage: 'verify', candidates: [author] })).ok).toBe(false);
     expect(f.assignments.read('todo', url, head).qa).toBeUndefined();
     expect(f.stops).toEqual([]);
+  });
+  test('an unavailable policy after startup stops the reviewer without saving an assignment', async () => {
+    let f: ReturnType<typeof fixture>;
+    f = fixture((input, count) => {
+      f.ledger.reviewerPolicyCurrent = async () => {
+        throw new Error('worker unavailable');
+      };
+      return f.success(input, count);
+    });
+    expect(await f.assign()).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('review policy'),
+    });
+    expect(f.stops).toEqual([{ ref: { adapter: reviewer.adapter, id: 'fresh-1' } }]);
+    expect(f.assignments.read('todo', url, head)).toEqual({});
+  });
+  test('an unconfirmed stop reports the running reviewer instead of inviting another start', async () => {
+    let f: ReturnType<typeof fixture>;
+    f = fixture(
+      (input, count) => {
+        f.ledger.reviewerPolicyCurrent = async () => {
+          throw new Error('worker unavailable');
+        };
+        return f.success(input, count);
+      },
+      undefined,
+      () => ({ kind: 'completed', value: { ok: false, reason: 'unavailable', detail: 'offline' } })
+    );
+    const result = await f.assign();
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain(reviewer.adapter);
+    expect(result.reason).toContain('fresh-1');
+    expect(result.reason).not.toContain('Retry the assignment');
+    expect(f.assignments.read('todo', url, head)).toEqual({});
   });
   test('head changes during start stop only the new actor rather than persist stale ownership', async () => {
     let f: ReturnType<typeof fixture>;

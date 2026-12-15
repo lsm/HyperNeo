@@ -717,8 +717,10 @@ export class CodingPrLedgerRepository {
     return codingReviewerProvenance(this.policy(repo), body);
   }
 
-  reviewerPolicy(repo: string, body: string, reviewer: z.infer<typeof CodingActor>) {
-    return codingReviewerPolicy(this.reviewerProvenance(repo, body), body, reviewer);
+  async reviewerPolicyCurrent(repo: string, body: string, reviewer: z.infer<typeof CodingActor>) {
+    const policy = await gatewayFor(this.db).call(codingLedgerReads, 'policy', repo);
+    const provenance = codingReviewerPolicy(codingReviewerProvenance(policy, body), body, reviewer);
+    return { policy, provenance };
   }
 
   policyContextCurrent(text: string) {
@@ -1309,6 +1311,7 @@ export const codingLedgerReads = defineRepositoryOp(
     'humanHandoffs',
     'readHealth',
     'healthDelivery',
+    'policy',
     'policyContext',
     'readStageFacts',
     'readPostedReview',

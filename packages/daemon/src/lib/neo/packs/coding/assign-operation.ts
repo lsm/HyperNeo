@@ -20,7 +20,7 @@ import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { codingSessionAssignmentReads } from './session-assignments-worker.ts';
-import { StartWorkResultSchema } from '../../../drivers/work-operations.ts';
+import { StartWorkResultSchema, StopWorkResultSchema } from '../../../drivers/work-operations.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { spawnProcess } from '../../../runtime-spawn/index.ts';
@@ -146,6 +146,19 @@ export function createCodingAssignmentOperation(deps: Deps) {
     running = new Set<string>();
   const readAssignments = ({ todoId, url, head }: Input) =>
     gatewayFor(deps.db).call(codingStageTargetReads, 'assignments', todoId, url, head);
+
+  async function stopUnassignedActor(
+    ref: NonNullable<Assignment['ref']>,
+    caller: OperationCaller,
+    reason: string
+  ) {
+    const outcome = await deps.invoke('work.stop', { ref }, caller).catch(() => null);
+    if (outcome?.kind === 'completed') {
+      const result = StopWorkResultSchema.safeParse(outcome.value);
+      if (result.success && result.data.ok && result.data.value.stopped) return reason;
+    }
+    return `Could not confirm the unassigned actor stopped. Check ${JSON.stringify(ref)} and stop it before starting another actor.`;
+  }
 
   async function startActor(
     input: Input,
@@ -299,15 +312,16 @@ export function createCodingAssignmentOperation(deps: Deps) {
     if (sameCodingWorkRef(ref, base.write) || (review?.ref && sameCodingWorkRef(ref, review.ref)))
       return refuse('The actor must be independent of the author and earlier reviewer.');
     const actor = { kind: 'agent' as const, id: ref.id, harness: ref.adapter, model: model ?? '' };
-    if (
-      !model ||
-      (input.stage === 'review' &&
-        !deps.ledger.reviewerPolicy(repoName(input), pr.body, actor).qualifies)
-    ) {
-      await deps.invoke('work.stop', { ref }, caller);
-      return refuse(
-        'The started actor did not confirm a qualifying model; configure another actor.'
-      );
+    const reviewCheck =
+      model && input.stage === 'review'
+        ? await deps.ledger.reviewerPolicyCurrent(repoName(input), pr.body, actor).catch(() => null)
+        : undefined;
+    if (!model || reviewCheck === null || (reviewCheck && !reviewCheck.provenance.qualifies)) {
+      const reason =
+        reviewCheck === null
+          ? 'Could not confirm the review policy after startup. Retry the assignment.'
+          : 'The started actor did not confirm a qualifying model; configure another actor.';
+      return refuse(await stopUnassignedActor(ref, caller, reason));
     }
     return { value: { ...base, ref, actor, effort, fallback: plan.fallback } };
   }
@@ -397,12 +411,15 @@ export function createCodingAssignmentOperation(deps: Deps) {
           return existing
             ? { value: existing }
             : startActor(input, caller, base.value, pr, current.review);
-        const provenance = deps.ledger.reviewerPolicy(repoName(input), pr.body, {
-          kind: 'human',
-          id: 'provenance-check',
-        });
+        const { policy, provenance } = await deps.ledger.reviewerPolicyCurrent(
+          repoName(input),
+          pr.body,
+          {
+            kind: 'human',
+            id: 'provenance-check',
+          }
+        );
         if (!provenance.qualifies) return refuse(provenance.reason);
-        const policy = deps.ledger.policy(repoName(input));
         const reviewBot = policy.crossModelReview ? undefined : policy.reviewBot;
         if (
           existing &&
@@ -435,11 +452,13 @@ export function createCodingAssignmentOperation(deps: Deps) {
         if (existing) return { ok: true, assignment: existing };
         if (await assignments.recordLater(input.todoId, storedStage(input), assignment))
           return { ok: true, assignment };
-        if (assignment.ref && assignment.actor?.kind === 'agent')
-          await deps.invoke('work.stop', { ref: assignment.ref }, caller);
+        const reason = 'The head or assignment changed; read it again before continuing.';
         return {
           ok: false,
-          reason: 'The head or assignment changed; read it again before continuing.',
+          reason:
+            assignment.ref && assignment.actor?.kind === 'agent'
+              ? await stopUnassignedActor(assignment.ref, caller, reason)
+              : reason,
         };
       },
       ['input', 'caller', 'assignment'],
