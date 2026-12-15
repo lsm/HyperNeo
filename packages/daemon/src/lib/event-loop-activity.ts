@@ -114,6 +114,10 @@ export function observeLagGc(activity: EventLoopActivity): {
   };
 }
 
+export function measureLagSync<T>(name: string, run: () => T): T {
+  return active ? active.measureSync(name, run) : run();
+}
+
 export function runLagPhase<T>(name: string, run: () => T): T {
   if (!active) return run();
   const end = beginLagPhase(name);

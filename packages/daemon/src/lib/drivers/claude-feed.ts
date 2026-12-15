@@ -6,7 +6,7 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionNativeIdReads } from '../../storage/repositories/session-native-ids-worker.ts';
 import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
-import { runLagPhase } from '../event-loop-activity.ts';
+import { measureLagSync, runLagPhase } from '../event-loop-activity.ts';
 import {
   purgeWorkFeedSessions,
   readWorkFeedOffsets,
@@ -209,12 +209,13 @@ export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
   )
   .pipe(
     (root: string, now: number, offsets: ReadonlyMap<string, WorkFeedOffset>) =>
-      runLagPhase('feed:claude:list', async () =>
-        withKnownFeedFiles(
-          await listFeedFilesAsync(root, now - FEED_WINDOW_MS, TRANSCRIPT_DEPTH),
+      runLagPhase('feed:claude:list', async () => {
+        const listed = await listFeedFilesAsync(root, now - FEED_WINDOW_MS, TRANSCRIPT_DEPTH);
+        const pending = measureLagSync('feed:claude:pending', () =>
           pendingFeedPaths(root, offsets)
-        )
-      ),
+        );
+        return withKnownFeedFiles(listed, pending);
+      }),
     ['root', 'now', 'offsets'],
     'files'
   )
