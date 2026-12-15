@@ -12,7 +12,7 @@ NODE_PATH=<playwright node_modules> VERIFY_BROWSER=<chrome binary> \
 The launcher starts an `env -i` daemon with `NODE_ENV=test`, a fresh HOME, data
 dir and DB, and a local mock Anthropic API. The helper creates the synthetic
 Anthropic provider on that daemon only, saves Sonnet with canonical `high` and
-a 70% auto-compact percent as Neo's starting model, then drives `/neo`:
+30% auto-compact with Haiku inheriting that percentage, then drives `/neo`:
 
 - Focus the message field to expand the composer and reveal preferences.
 - The model pill's tooltip and accessible bulb label both show Thinking: High.
@@ -20,7 +20,7 @@ a 70% auto-compact percent as Neo's starting model, then drives `/neo`:
   It has no link and no Restart Neo.
 - Moving Thinking to 16K and then picking Haiku are read back from
   `neo.snapshot` preferences (`neo.preferences.set`), not a per-session switch.
-  The thinking-only change keeps Sonnet's saved 70%.
+  The thinking-only change keeps Sonnet's saved 30%.
 - After reload at 1280px and 390px the pill shows Thinking: Medium. The menu
   shows Haiku selected and fits the viewport.
 

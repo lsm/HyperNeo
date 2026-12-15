@@ -1,5 +1,5 @@
 import { parseThinking, THINKING_LABELS, thinkingRank } from '@hyperneo/shared/thinking';
-import { readThinkingLevel } from '@hyperneo/shared';
+import { neoCompactPercentFor, readThinkingLevel } from '@hyperneo/shared';
 import type { ModelInfo, Thinking } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -106,9 +106,7 @@ export function NeoPreferences({
         await Promise.all([model.reload(), store.refresh()]);
         return;
       }
-      const autoCompactPercent = [neo, ...(neo?.fallbacks ?? [])].find(
-        (entry) => entry?.model === next.model && entry.provider === next.provider
-      )?.autoCompactPercent;
+      const autoCompactPercent = neo ? neoCompactPercentFor(neo, next) : undefined;
       const result = await invokeOperation<
         { ok: true; preferences: NeoModelPreference } | { ok: false; reason: string }
       >(

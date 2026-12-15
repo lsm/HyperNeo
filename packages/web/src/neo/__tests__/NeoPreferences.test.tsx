@@ -157,13 +157,13 @@ describe('Neo preferences', () => {
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
     expect(api.request).not.toHaveBeenCalledWith('session.thinking.set', expect.anything());
   });
-  it('keeps each model’s saved auto-compact percent across /neo picks', async () => {
+  it.each([60, undefined])('keeps compaction for fallback %s', async (override) => {
     const fallbacks = [
       {
         model: 'haiku',
         provider: 'anthropic',
         thinkingLevel: 'off' as const,
-        autoCompactPercent: 60,
+        ...(override === undefined ? {} : { autoCompactPercent: override }),
       },
     ];
     const store = makeStore();
@@ -177,7 +177,7 @@ describe('Neo preferences', () => {
           model: 'sonnet',
           provider: 'anthropic',
           thinkingLevel: 'off',
-          autoCompactPercent: 70,
+          autoCompactPercent: 30,
           fallbacks,
           saved: true,
         }}
@@ -192,7 +192,7 @@ describe('Neo preferences', () => {
           model: 'sonnet',
           provider: 'anthropic',
           thinkingLevel: 'medium',
-          autoCompactPercent: 70,
+          autoCompactPercent: 30,
         },
       })
     );
@@ -209,7 +209,7 @@ describe('Neo preferences', () => {
           model: 'haiku',
           provider: 'anthropic',
           thinkingLevel: 'medium',
-          autoCompactPercent: 60,
+          autoCompactPercent: override ?? 30,
         },
       })
     );
