@@ -151,12 +151,47 @@ try {
     assert(observed);
     assert.equal(observed.window, window ?? providerWindow);
     assert.equal(observed.providerEnv, undefined);
-    assert.equal(observed.childEnv, window === undefined ? String(providerWindow) : undefined);
+    assert.equal(observed.childEnv, undefined);
     assert.equal(live.getSessionData().config['autoCompactWindow'], window);
     assert(context);
-    assert.equal(context.autocompactSource === 'env', window === undefined);
+    assert.equal(context.autocompactSource, 'settings');
     if (window === undefined) {
-      const previous = observed;
+      const typed: Record<string, string> = {};
+      evidence.typed = typed;
+      const replies: string[] = [];
+      const onMessage = live.onSDKMessage.bind(live);
+      live.onSDKMessage = async (...args) => {
+        const message = args[0];
+        if (message.type === 'result' && 'result' in message) replies.push(String(message.result));
+        return onMessage(...args);
+      };
+      for (const [command, window, expected] of [
+        ['/auto-compact', undefined, /: 1(\.0)?m tokens \(from settings\)/i],
+        ['/auto-compact 300k', 300_000, /: 300k tokens \(from settings\)/],
+        ['/autocompact 900000', 900_000, /: 900k tokens \(from settings\)/],
+        ['/autocompact', 900_000, /: 900k tokens \(from settings\)/],
+        ['/auto-compact auto', undefined, /: 1(\.0)?m tokens \(from settings\)/i],
+      ] as const) {
+        replies.length = 0;
+        await hub.request('message.send', {
+          sessionId: created.sessionId,
+          content: command,
+          deliveryMode: 'immediate',
+        });
+        const typedDeadline = Date.now() + 60_000;
+        while (!replies.length && Date.now() < typedDeadline)
+          await new Promise((done) => setTimeout(done, 100));
+        typed[command] = replies.join('\n').split('\n')[0];
+        console.log('TYPED', command, '=>', typed[command]);
+        assert.match(typed[command], expected);
+        assert.equal(live.getSessionData().config.autoCompactWindow, window);
+        const usage = await live.queryObject?.getContextUsage();
+        assert.equal(usage?.maxTokens, window ?? context.maxTokens);
+      }
+      const other = await app.sessionManager.getSessionForControl(sessionIds[0]);
+      assert.equal(other?.getSessionData().config.autoCompactWindow, 450_000);
+      replies.length = 0;
+      const previous = builds.get(created.sessionId);
       await hub.request('session.update', {
         sessionId: created.sessionId,
         config: { autoCompactWindow: 450_000 },
@@ -174,13 +209,6 @@ try {
       assert.equal(refreshed.window, 450_000);
       assert.equal(refreshed.providerEnv, undefined);
       assert.equal(refreshed.childEnv, undefined);
-      const replies: string[] = [];
-      const onMessage = live.onSDKMessage.bind(live);
-      live.onSDKMessage = async (...args) => {
-        const message = args[0];
-        if (message.type === 'result' && 'result' in message) replies.push(String(message.result));
-        return onMessage(...args);
-      };
       await hub.request('message.send', {
         sessionId: created.sessionId,
         content: '/autocompact',

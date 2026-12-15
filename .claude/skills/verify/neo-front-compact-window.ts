@@ -142,7 +142,7 @@ try {
     };
     if (!('autoCompactPercent' in config)) {
       assert.equal(observed.window, providerWindow);
-      assert.equal(observed.childEnv, String(providerWindow));
+      assert.equal(observed.childEnv, undefined);
     } else {
       const expected = Math.floor(
         (providerWindow * (config as { autoCompactPercent: number }).autoCompactPercent) / 100

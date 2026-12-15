@@ -1145,6 +1145,48 @@ describe('AgentSession', () => {
       }
     });
 
+    it.each([
+      ['/auto-compact 300k', 300_000],
+      ['/autocompact 900000', 900_000],
+      ['/autocompact auto', undefined],
+    ] as const)('saves %s on this chat before the CLI answers it', async (typed, window) => {
+      agentSession.getSessionData().config.autoCompactWindow = 450_000;
+      const admitted: unknown[] = [];
+      mockDb.getSDKMessageRepo = mock(() => ({
+        getDeliveryContent: mock(() => ({ content: typed, sendStatus: 'enqueued' })),
+        hasTerminalResultAfter: mock(() => true),
+        hasDeliveryTurnEnd: mock(() => false),
+        clearDeliveryTurnEnd: mock(() => {}),
+        getErrorTerminalResultSubtypeAfter: mock(() => null),
+        recordDeliveryTurnEnd: mock(() => {}),
+        markDeliveryConsumedByUuids: mock(() => []),
+      })) as never;
+      mockDb.getJobQueueRepo = mock(() =>
+        attachDeliveryEnqueueWriter({ isProcessingDelivery: mock(() => true) })
+      ) as never;
+      agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
+      Object.assign(agentSession, {
+        queryPromise: new Promise(() => {}),
+        messageQueue: {
+          admitWithId: async (id: string, text: unknown) => void admitted.push([id, text]),
+          waitForPendingOrInFlight: mock(() => null),
+          isRunning: mock(() => false),
+          size: mock(() => 0),
+        },
+      });
+
+      await agentSession.driveDeliveryTurn(
+        'uuid-window',
+        [{ type: 'text', text: typed }],
+        null,
+        false,
+        () => true
+      );
+
+      expect(agentSession.getSessionData().config.autoCompactWindow).toBe(window);
+      expect(admitted).toEqual([['uuid-window', '/autocompact']]);
+    });
+
     it('an aborted delivery admission leaves the idle owner untouched (no phantom turn)', async () => {
       const admitSpy = mock(() => ({}));
       mockDb.getSDKMessageRepo = mock(() => ({
