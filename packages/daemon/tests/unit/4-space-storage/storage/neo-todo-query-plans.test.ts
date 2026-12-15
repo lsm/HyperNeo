@@ -4,6 +4,8 @@ import {
   todoPlan,
   todoQueries,
 } from '../../../../../../.claude/skills/verify/todo-query-plans.ts';
+import { codingLedgerReads } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
+import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker.ts';
@@ -117,6 +119,34 @@ describe('Neo todo query plans at observed row counts', () => {
           sql.includes('eligible') ? 1 : 0
         );
       }
+    } finally {
+      db.close();
+    }
+  });
+
+  test('ledger owner facts read todo links and compactions from their indexes', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      createCodingPackTables(db);
+      const statements: string[] = [];
+      codingLedgerReads.run(
+        { prepare: (sql: string) => (statements.push(sql), db.prepare(sql)) } as never,
+        { method: 'ownerFacts', args: [] },
+        none
+      );
+      const plan = statements.flatMap((sql) =>
+        (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(
+          (row) => row.detail
+        )
+      );
+      expect(plan).toContainEqual(
+        expect.stringMatching(/^SCAN t USING COVERING INDEX idx_neo_todos_check_urls/)
+      );
+      expect(plan).toContainEqual(
+        expect.stringMatching(/^SCAN f USING INDEX idx_pack_facts_worker_reuse/)
+      );
     } finally {
       db.close();
     }

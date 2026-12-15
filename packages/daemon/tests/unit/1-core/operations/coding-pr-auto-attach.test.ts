@@ -251,6 +251,56 @@ test('finding a PR owner loads only the turns that were running when it opened',
   expect(loaded).toEqual(['turn']);
 });
 
+test.each([
+  ['plain text', 'text', undefined],
+  ['one pull request', url, 'worker'],
+  ['null', null, undefined],
+  ['a number', 7, undefined],
+  ['an object', { first: url }, 'worker'],
+])('a todo whose urls parameter is %s does not stop owner facts', (_name, urls, owner) => {
+  const ref = JSON.stringify({ adapter: 'hyperneo', id: 'worker' });
+  todos.addTodo(
+    'odd',
+    'ask',
+    {
+      title: 'odd',
+      check: { pack: 'coding', kind: 'pr_approved', params: { url, urls } },
+      doneWhen: 'Approved',
+      instruction: 'Review',
+      named: null,
+    },
+    1
+  );
+  new NeoTodoSessionRepository(db).create('odd', { verb: 'start', adapter: 'hyperneo' });
+  db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(ref, 'odd');
+  expect(ledger.ownerFacts().map(({ named }) => named)).toEqual([owner && ref]);
+});
+
+test('unstarted todos naming one PR resolve ties by worker reference, not creation order', () => {
+  const named = (id: string) => JSON.stringify({ adapter: 'hyperneo', id });
+  for (const [id, worker] of [
+    ['first', 'worker-z'],
+    ['second', 'worker-a'],
+    ['third', 'worker-m'],
+  ]) {
+    todos.addTodo(
+      id,
+      'ask',
+      {
+        title: id,
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+        doneWhen: 'Merged',
+        instruction: 'Implement',
+        named: null,
+      },
+      1
+    );
+    new NeoTodoSessionRepository(db).create(id, { verb: 'start', adapter: 'hyperneo' });
+    db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(named(worker), id);
+  }
+  expect(ledger.ownerFacts()).toMatchObject([{ named: named('worker-z') }]);
+});
+
 test('a PR with no known opening time keeps an unknown owner', () => {
   add('owner');
   db.exec('UPDATE pack_coding_pr_ledger SET created_at = NULL');
