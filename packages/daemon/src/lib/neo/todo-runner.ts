@@ -2587,11 +2587,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await recoverStart(todoId).catch((error) => warn('Todo start recovery pending', error));
       }
       const candidates = [];
+      const awaiting = await sessions.read('awaitingReports');
       const synced = neoSyncedWorkers(
-        await sessions.read('syncedActivity').catch((error) => {
-          warn('Synced workers unavailable', error);
-          return [];
-        })
+        await sessions
+          .read(
+            'syncedActivity',
+            awaiting.map(({ ref }) => ref)
+          )
+          .catch((error) => {
+            warn('Synced workers unavailable', error);
+            return [];
+          })
       );
       const whenChanged = async (
         kind: string,
@@ -2611,7 +2617,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           if (known && fact && !unknown) statusSeen.set(key, fact);
         }
       };
-      for (const { todoId, ref } of await sessions.read('awaitingReports')) {
+      for (const { todoId, ref } of awaiting) {
         const todo = store.getTodo(todoId);
         if (todo && isNeoTodoWorking(todo)) {
           const landing = sessions.readStartedAt(todoId) === null;
