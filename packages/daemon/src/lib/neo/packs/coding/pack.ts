@@ -18,7 +18,8 @@ import { deliverCodingReviewAfterApproval } from './review-after-approval.ts';
 import { checkCodingDeployed } from './deployed.ts';
 import { createCodingLinkExists } from './link-exists.ts';
 import { withCodingMergeContext, withCodingMergeFallback } from './merge-context.ts';
-import { codingWatchedRepos, initializeCodingWatches } from './watched-repos.ts';
+import { codingLedgerPollReads } from './ledger-poll-db.ts';
+import { initializeCodingWatches } from './watched-repos.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { capturePlanMarkdown, createCodingPrFileOperation } from './pr-file-operation.ts';
 import { runCodingReview } from './review.ts';
@@ -91,7 +92,10 @@ export function createCodingPack(deps: {
   prEvents: CodingPrEventRepository;
   prSweepDeps: Omit<CodingSweepDeps, 'host'>;
   attend: CodingAttend;
-  projectRepos: (projectId?: string) => string[];
+  projectRepos: {
+    (projectId: string): string[];
+    (): string[] | Promise<string[]>;
+  };
   readLedgerRepo?: CodingLedgerRead;
   lines?: CodingLines;
   postReviewComments?: (
@@ -106,6 +110,9 @@ export function createCodingPack(deps: {
   prepareMerge: typeof prepareCodingMerge;
   review: typeof runCodingReview;
 } {
+  const sweepRepos = async () =>
+    (await gatewayFor(deps.database()).call(codingLedgerPollReads, 'watchedRepos')) ??
+    deps.projectRepos();
   const workerContext = (text: string, todo?: NeoTodoRepositoryDraft & { askId: string }) => {
     if (!todo) return withCodingMergeFallback(text);
     const scope = todo.id
@@ -488,7 +495,7 @@ export function createCodingPack(deps: {
     sweep: async (now) => {
       const transitions = await reconcileCodingPrLedger(
         deps.prLedger,
-        codingWatchedRepos(deps.database()) ?? deps.projectRepos(),
+        await sweepRepos(),
         deps.readLedgerRepo ?? readCodingLedgerRepo,
         now,
         deps.readLedgerRepo
@@ -507,12 +514,7 @@ export function createCodingPack(deps: {
       await deliverCodingReviewAfterApproval(deps.database(), prSweepDeps.host, attend, now);
       await mergeSweep(now);
       await deliverCodingPrEvents(deps.prEvents, transitions, prSweepDeps);
-      await deliverCodingHealth(
-        deps.prLedger,
-        codingWatchedRepos(deps.database()) ?? deps.projectRepos(),
-        deps.attend,
-        now
-      );
+      await deliverCodingHealth(deps.prLedger, await sweepRepos(), deps.attend, now);
       await sweepCodingPrs(
         deps.prSweep,
         {
@@ -531,7 +533,7 @@ export function createCodingPack(deps: {
         cards: codingIssueCards(new NeoMatterRepository(deps.database())),
       });
       if (!deps.readLedgerRepo)
-        for (const repo of codingWatchedRepos(deps.database()) ?? deps.projectRepos())
+        for (const repo of await sweepRepos())
           await issues(repo, now).catch((error) =>
             log.warn(`Unclaimed issues of ${repo} not read; the next sweep retries`, error)
           );

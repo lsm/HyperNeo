@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { codingLedgerPollReads } from '../../../../src/lib/neo/packs/coding/ledger-poll-db.ts';
 import { createCodingPack } from '../../../../src/lib/neo/packs/coding/pack.ts';
 import { CodingPrLedgerRepository } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
 import { CodingPrEventRepository } from '../../../../src/lib/neo/packs/coding/pr-events.ts';
@@ -74,6 +76,15 @@ function setup(legacy = false) {
   return { db, ledger, pack, reads, notices, setting, save };
 }
 describe('Coding watched repositories', () => {
+  test('a watch list saved while a project fallback is queued wins over project aliases', async () => {
+    const f = setup();
+    const gateway = gatewayFor(f.db);
+    f.db.exec("DELETE FROM neo_pack_preferences WHERE pack = 'coding' AND key = 'watchedRepos'");
+    expect(await gateway.call(codingLedgerPollReads, 'watchedRepos')).toBeNull();
+    await f.save(['Chosen/Repo']);
+    expect(await gateway.call(codingLedgerPollReads, 'projectRepos')).toEqual(['chosen/repo']);
+  });
+
   test('a fresh instance ignores machine sessions and project repos until explicitly added', async () => {
     const f = setup();
     await f.pack.sweep!(100);
