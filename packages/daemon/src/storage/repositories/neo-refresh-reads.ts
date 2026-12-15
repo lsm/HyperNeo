@@ -1,3 +1,4 @@
+import { readNeoWorking } from '../../lib/neo/working.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { neoProjectFolders } from '../../lib/neo/project-mirror.ts';
@@ -64,6 +65,13 @@ export const neoProjectAliasReads = defineDbOp({
       scopedRepos: scope ? repo.allRepositories(scope) : null,
     };
   },
+});
+
+export const neoWorkingReads = defineDbOp({
+  name: 'neo.workingReads',
+  mode: 'read',
+  run: (db: Database, _input: Record<string, never>) =>
+    readNeoWorking(db, new NeoRepository(db).readConversationId()),
 });
 
 export const neoWakeReads = defineDbOp({

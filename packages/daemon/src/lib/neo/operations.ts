@@ -24,8 +24,9 @@ import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conver
 import {
   neoProjectAliasReads,
   neoWakeReads,
+  neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
-import { NeoWorkingSessionSchema, readNeoWorking } from './working.ts';
+import { NeoWorkingSessionSchema } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder } from './project-mirror.ts';
 import { neoFolderPath } from './folder.ts';
@@ -742,7 +743,7 @@ export function createNeoOperations(
           ...page,
           ...(cursor === undefined ? todoAsks.filter((entry) => entry.ask.status !== 'open') : []),
         ];
-    const working = readNeoWorking(service.db.getDatabase(), service.repo.readConversationId());
+    const working = await service.runDbOp(neoWorkingReads, {});
     const remaining = Math.max(0, open.length - page.length);
     const more = {
       ...(remaining > 0 && last

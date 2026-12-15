@@ -492,3 +492,5 @@ For final merge admission, follow [the repository policy recheck](journeys/codin
 For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-removed-todos.md).
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
+
+For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
