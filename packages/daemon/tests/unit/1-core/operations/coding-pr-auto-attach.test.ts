@@ -235,7 +235,7 @@ test('finding a PR owner loads only the turns that were running when it opened',
   const counted = Object.assign(Object.create(db), {
     prepare: (sql: string) => {
       const statement = db.prepare(sql);
-      if (!sql.includes('FROM work_turn_urls')) return statement;
+      if (!sql.includes('work_turn_urls')) return statement;
       return {
         all: (...args: never[]) => {
           const rows = statement.all(...args) as { id: string }[];
