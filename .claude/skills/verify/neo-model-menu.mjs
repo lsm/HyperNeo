@@ -25,7 +25,7 @@ const find = (family) => {
   return model;
 };
 const start = find('sonnet'), picked = find('haiku');
-assert.equal(rpc('neo.preferences.set', { model: start.id, provider: 'anthropic', thinkingLevel: 'high', autoCompactPercent: 70 }).ok, true);
+assert.equal(rpc('neo.preferences.set', { model: start.id, provider: 'anthropic', thinkingLevel: 'high', autoCompactPercent: 30, fallbacks: [{ model: picked.id, provider: 'anthropic', thinkingLevel: 'off' }] }).ok, true);
 const preference = () => rpc('neo.snapshot').preferences;
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -63,7 +63,7 @@ try {
   });
   await assertEventually(() => preference().thinkingLevel === 'medium');
   evidence.afterThinking = preference();
-  assert.deepEqual([evidence.afterThinking.model, evidence.afterThinking.autoCompactPercent], [start.id, 70]);
+  assert.deepEqual([evidence.afterThinking.model, evidence.afterThinking.autoCompactPercent], [start.id, 30]);
   await option(picked).click();
   await assertEventually(() => preference().model === picked.id);
   evidence.saved = preference();
@@ -72,6 +72,7 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
+    assert.equal(preference().autoCompactPercent, 30);
     await page.getByRole('textbox', { name: 'Message Neo', exact: true }).focus();
     await trigger.getByRole('img', { name: 'Thinking: Medium', exact: true }).waitFor();
     await trigger.click();
