@@ -488,3 +488,5 @@ For coding actor placement, follow [Verify without a local project folder](journ
 For concurrent work searches, follow [sparse search families](journeys/work-search-sparse-families.md).
 
 For final merge admission, follow [the repository policy recheck](journeys/coding-final-policy.md).
+
+For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-removed-todos.md).
