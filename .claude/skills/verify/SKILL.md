@@ -302,7 +302,7 @@ additional ports; do not also start `launch.sh` for these helpers.
 For disk-bounded runs, keep `evidence/` outside the disposable daemon data.
 After stopping and waiting for the owned daemon, remove its synthetic data,
 HOME and temporary files immediately; retain the evidence and cleanup receipt.
-The worker-question-answer-routes helper does this in finally, including failures.
+The worker-question-answer-routes helper does this in finally, including failures. See [desktop outcome delivery](journeys/desktop-outcome-delivery.md) for action cards.
 
 Await session creation through the daemon DB facade before inserting dependent
 synthetic SDK or task records. Session writes use the asynchronous DB writer;

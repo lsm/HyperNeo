@@ -341,6 +341,26 @@ try {
       outcome: { done: 'Desktop host confirmed the action.' },
     });
     assert.equal(answered.answerDelivery[0].state, 'pending');
+    assert(answered.answerDelivery[0].receipt);
+    db.prepare("UPDATE sessions SET session_context = NULL WHERE id = ?").run(worker);
+    const [job] = app.jobQueue.dequeue('worker_input', 1);
+    assert(job);
+    const handlers = (app.jobProcessor as unknown as {
+      handlers: Map<string, { handler: (input: typeof job) => Promise<unknown> }>;
+    }).handlers;
+    await handlers.get('worker_input')!.handler(job);
+    const delivery = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+    try {
+      await delivery.deliverQuestionAnswers();
+    } finally {
+      await delivery.dispose();
+    }
+    const delivered = await rpc('neo.question.get', { questionId: card.id });
+    assert.equal(delivered.answerDelivery[0].state, 'accepted');
+    const workerMail = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': worker });
+    assert.equal(workerMail.length, 1);
+    assert.match(JSON.stringify(workerMail[0].payload), /Action outcome: done/);
+    console.log('PASS worker delivery: accepted=1 mailbox messages=1');
     const effects = () => requests.filter(({ tool }) => tool && tool !== 'get_window_state');
     const reads = requests.filter(({ tool }) => tool === 'get_window_state').map(
       ({ arguments: input }) => input as {

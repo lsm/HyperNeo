@@ -120,6 +120,29 @@ async function deliveryFixture() {
   };
 }
 
+test('a sweep delivers a finished desktop outcome once and waits during dispatch', async () => {
+  const f = await deliveryFixture();
+  try {
+    const record = f.db.prepare('UPDATE neo_questions SET action_json = ? WHERE id = ?');
+    const action = {
+      kind: 'send',
+      app: 'example.app',
+      summary: 'Send the draft',
+      call: { tool: 'press_key', args: { key: 'Return' } },
+    };
+    record.run(JSON.stringify({ ...action, outcome: 'pending' }), f.question.id);
+    await f.flush();
+    expect(f.inputs.size).toBe(0);
+    record.run(JSON.stringify({ ...action, outcome: { unknown: 'Lost reply' } }), f.question.id);
+    await f.flush();
+    await f.flush();
+    expect([...f.inputs.values()]).toEqual([expect.stringContaining('Action outcome: unknown')]);
+    expect(f.store.questionAnswers.list(f.question.id)[0].state).toBe('accepted');
+  } finally {
+    f.db.close();
+  }
+});
+
 test('a HyperNeo answer reaches the bound session and releases its hold once', async () => {
   const f = await deliveryFixture();
   try {
