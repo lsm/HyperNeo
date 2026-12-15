@@ -6,6 +6,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository';
 import { createArtifactReferenceResolve } from '../../../../src/lib/artifacts/resolve-operation';
 
 class AdmissionGateway extends DbGateway {
@@ -46,9 +47,8 @@ describe('artifact reference committed identity admission', () => {
     worker = new Database(':memory:');
     runMigrations(main, () => {});
     createTables(main);
-    worker.exec(
-      'CREATE TABLE artifact_file_identity(singleton INTEGER PRIMARY KEY CHECK(singleton=1), daemon_id TEXT NOT NULL)'
-    );
+    runMigrations(worker, () => {});
+    createTables(worker);
     gateway = new AdmissionGateway(':memory:', worker);
     bindGateway(main, gateway);
     attempts = 0;
@@ -79,6 +79,50 @@ describe('artifact reference committed identity admission', () => {
     expect(attempts).toBe(0);
     expect(await invoke()).toEqual({ accepted: false, reason: 'unavailable' });
     expect(gateway.writes).toBe(2);
+  });
+  test('the source is read through the database worker, not the main connection', async () => {
+    const store = new NeoAskTodoRepository(worker);
+    store.openMatter({
+      id: 'ask',
+      projectId: null,
+      sessionId: 'neo',
+      originMessageId: null,
+      title: 'Work',
+      request: 'Work',
+      createdAt: 1,
+    });
+    store.addTodo(
+      'stored-on-worker',
+      'ask',
+      {
+        title: 'See https://github.com/example/demo/pull/1',
+        doneWhen: 'Observed',
+        check: null,
+        instruction: 'Go',
+        named: null,
+      },
+      1,
+      'github.com/example/demo'
+    );
+    const read: string[] = [];
+    const resolve = createArtifactReferenceResolve(
+      () => main,
+      root,
+      join(root, 'home'),
+      async (pr) => {
+        read.push(pr.repository);
+        return null;
+      }
+    );
+    await resolve.execute(
+      {
+        ...input,
+        sourceMessageOrCard: { kind: 'todo', id: 'stored-on-worker' },
+        reference: 'https://github.com/example/demo/pull/1',
+      },
+      caller
+    );
+    expect(read).toEqual(['github.com/example/demo']);
   });
   test('non-human callers and discovery never initialize an identity', async () => {
     expect(gateway.writes).toBe(0);
