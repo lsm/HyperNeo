@@ -122,6 +122,34 @@ describe('Neo todo query plans at observed row counts', () => {
     }
   });
 
+  test('owners of one worker are looked up without reading every binding or release record', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const statements: string[] = [];
+      workCleanupReads.run(
+        { prepare: (sql: string) => (statements.push(sql), db.prepare(sql)) } as never,
+        { method: 'owners', args: [[{ adapter: 'hyperneo', id: 'worker' }], '/work'] },
+        none
+      );
+      const plan = statements.flatMap((sql) =>
+        (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(
+          (row) => row.detail
+        )
+      );
+      expect(plan.filter((detail) => /^SCAN (s|f|peer|gone|neo_todos)\b/.test(detail))).toEqual([]);
+      expect(plan).toContainEqual(
+        expect.stringMatching(/^SEARCH s USING INDEX idx_neo_todo_sessions_worker/)
+      );
+      expect(plan).toContainEqual(
+        expect.stringMatching(/^SCAN k USING (COVERING )?INDEX idx_pack_facts_release_kept/)
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   test('worker catch-up reads only the rows of open and just-finished todos', () => {
     const db = new Database(':memory:');
     try {
