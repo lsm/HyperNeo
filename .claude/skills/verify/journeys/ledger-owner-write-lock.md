@@ -15,3 +15,7 @@ the real database workers while a second connection keeps writing. It needs no
 daemon, model or network. It passes when all 5,000 pull requests get an owner,
 the first read and two identical replays each finish in under 250 ms, and no
 other write waits more than 250 ms (`longestWriteWaitMs`).
+
+Check the final pull request separately. Worker 499 opened it, but the completed
+todo-0 names that PR and binds it to worker 0. The saved owner must be worker 0.
+The other 4,999 pull requests must belong to the workers that opened them.
