@@ -118,6 +118,32 @@ describe('which todo a turn belongs to', () => {
     expect(h.todoOf(turn('t1', ['typed-by-human']))).toEqual({ todo: 'a', role: 'do' });
   });
 
+  test('a notice naming no todo leaves starter credit intact without creating a delivery key', async () => {
+    const h = setup();
+    h.start('a');
+    const id = await h.inputs.accept(
+      null,
+      'neo',
+      { verb: 'send', ref: worker },
+      'Update',
+      Date.now(),
+      true
+    );
+    expect(h.todoOf(turn('early'))?.todo).toBe('a');
+    await h.inputs.recordOutcome(
+      id,
+      {
+        ref: worker,
+        receipt: { executionId: worker.id, inputId: 'notice' },
+      },
+      Date.now()
+    );
+    expect(h.todoOf(turn('later', ['notice']))?.todo).toBe('a');
+    await h.deliver('b', undefined);
+    expect(h.todoOf(turn('early'))).toBeNull();
+    expect(h.todoOf(turn('later', ['notice']))).toBeNull();
+  });
+
   test("a pending or failed send of another todo takes the starting todo's credit, earlier turns too", async () => {
     for (const outcome of [undefined, { ok: false, reason: 'not_delivered', detail: 'lost' }]) {
       const h = setup();
