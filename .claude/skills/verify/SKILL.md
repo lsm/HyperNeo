@@ -490,3 +490,5 @@ For concurrent work searches, follow [sparse search families](journeys/work-sear
 For final merge admission, follow [the repository policy recheck](journeys/coding-final-policy.md).
 
 For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-removed-todos.md).
+
+For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
