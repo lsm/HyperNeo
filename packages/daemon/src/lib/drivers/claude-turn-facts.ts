@@ -6,6 +6,7 @@ import {
   CLAUDE_INTERRUPTED,
   claudeInputText,
   claudeNativeFingerprint,
+  claudePeerMessageId,
   claudeTurnEnded,
   type ClaudeTranscriptEntry,
 } from './claude-desktop-adapter.ts';
@@ -53,9 +54,11 @@ function inputIds(row: Row): string[] {
   if (text === null) return [];
   const queued = (row.attachment as { source_uuid?: unknown } | undefined)?.source_uuid;
   const id = queued ?? row.uuid;
+  const peer = claudePeerMessageId(row);
   const native = claudeNativeFingerprint(text);
   return [
     ...(typeof id === 'string' ? [id] : []),
+    ...(peer ? [peer] : []),
     ...(native ? [`desktop-pending:${native}`] : []),
   ];
 }
