@@ -340,7 +340,8 @@ try {
       snapshot,
       outcome: { done: 'Desktop host confirmed the action.' },
     });
-    assert.equal(answered.answerDelivery[0].state, 'pending');
+    assert.equal(answered.answerDelivery[0].state, 'accepted');
+    assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': worker }).length, 1);
     const effects = () => requests.filter(({ tool }) => tool && tool !== 'get_window_state');
     const reads = requests.filter(({ tool }) => tool === 'get_window_state').map(
       ({ arguments: input }) => input as {
