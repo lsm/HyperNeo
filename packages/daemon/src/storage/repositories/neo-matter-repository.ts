@@ -2125,9 +2125,11 @@ export class NeoMatterRepository {
       .prepare(`SELECT a.id FROM neo_matters a WHERE a.status = 'open'
         AND EXISTS (SELECT 1 FROM neo_todos waiting WHERE waiting.matter_id = a.id
           AND waiting.started_at IS NULL AND waiting.state IN ('todo', 'blocked'))
-        AND EXISTS (SELECT 1 FROM neo_todos gone JOIN neo_matters home ON home.id = gone.matter_id
-          WHERE COALESCE(home.parent_id, home.id) = COALESCE(a.parent_id, a.id)
-          AND gone.state = 'removed')`)
+        AND COALESCE(a.parent_id, a.id) IN (
+          SELECT COALESCE(home.parent_id, home.id)
+          FROM neo_todos gone JOIN neo_matters home ON home.id = gone.matter_id
+          WHERE gone.state = 'removed'
+        )`)
       .all() as { id: string }[];
     return candidates.flatMap(({ id }) =>
       neoTodosAwaitingNeoDecision(this.listFamilyTodos(id), this.getMatter(id))
