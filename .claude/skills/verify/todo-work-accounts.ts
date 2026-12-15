@@ -266,6 +266,15 @@ try {
     ok: false, reason: 'This operation belongs to Neo.',
   });
   console.log('PASS an unbound session receives a Neo admission refusal');
+  const notices = new WorkDeliveryInputRepository(db);
+  const noticeId = await notices.accept(null, sessionId, { verb: 'send', ref: codex }, 'Update', since + 3, true);
+  const notice = notices.list(codex).find(row => row.id === noticeId);
+  assert(notice && notice.todoId === null && notice.target.noticeTodoId === undefined);
+  const afterNotice = await read();
+  const original = afterNotice.rows.find(({ todoId }) => todoId === 'both');
+  assert.equal(original?.turns.length, 2, 'A notice without a todo must preserve both starter turns');
+  assert.deepEqual(afterNotice, rpc);
+  console.log('PASS an unbound notice keeps both starter turns and complete usage');
   const claimant = store.addTodo('claimant', matter.id, draft, since + 4);
   const sessions = new NeoTodoSessionRepository(db);
   assert(sessions.claimWorker(codex, claimant.id));
