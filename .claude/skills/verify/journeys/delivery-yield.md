@@ -16,3 +16,8 @@ The query runner also replaces the active query, defers a message, and clears
 the queue between the worker snapshot and its return. None of those messages
 may reach the SDK, processing state, or chat. Only the following message may
 pass after deferral. The deferred row must remain deferred.
+
+Replace a query just after the writer commits consumption. The committed
+message must still reach the SDK and publish both its chat and status updates.
+Defer a Neo coordinator input during the read and check that only the following
+message enters processing.

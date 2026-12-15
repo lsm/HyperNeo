@@ -35,6 +35,8 @@ try {
   };
   await db.createSession(session);
   const raw = db.getDatabase();
+  await db.createSession({ ...session, id:'neo:synthetic' });
+  raw.exec("INSERT INTO neo_session_bindings(session_id,kind) VALUES ('neo:synthetic', 'neo')");
   raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50000)
     INSERT INTO job_queue(id,queue,payload,run_at,created_at)
     SELECT 'j'||i,'message_delivery',json_object('sessionId','synthetic','messageUuid','m'||i),i,i FROM n;
@@ -63,6 +65,7 @@ try {
   await waitForSdkBodyCopy(raw);
   const seen: string[] = [];
   let generation = 1;
+  const consumed: string[] = [];
   new SDKMessageHandler({
     getQueryGeneration: () => generation,
     session,
@@ -74,7 +77,11 @@ try {
         seen.push(data.added[0].message.content);
       },
     },
-    internalEventBus: { publish: async () => {} },
+    internalEventBus: {
+      publish: async (name: string, event: { messageIds: string[] }) => {
+        if (name === 'messages.statusChanged') consumed.push(...event.messageIds);
+      },
+    },
   } as never);
   const prepare = raw.prepare;
   let reads = 0;
@@ -121,8 +128,19 @@ try {
     stateManager: { setProcessing: async (id: string) => processing.push(id) },
     logger: { debug: () => {} },
   } as never);
+  const settle = db.settleYieldedMessage.bind(db);
   const outcomes = [];
-  for (const race of ['replace', 'defer', 'clear', 'normal']) {
+  const committed: string[] = [];
+  db.settleYieldedMessage = async (args) => {
+    const result = await settle(args);
+    if (args.uuid === 'committed') generation++;
+    if (result === 'consumed') committed.push(args.dbId);
+    return result;
+  };
+  for (const race of ['replace', 'defer', 'clear', 'normal', 'committed', 'coordinator']) {
+    if (race === 'coordinator') {
+      session.id = 'neo:synthetic';
+    }
     const id = await db.saveUserMessage(
       session.id,
       {
@@ -138,7 +156,8 @@ try {
       const snapshot = await read(...args);
       if (args[1] === race) {
         if (race === 'replace') generation++;
-        if (race === 'defer') assert(await db.deferEnqueuedUserMessage(session.id, id));
+        if (race === 'defer' || race === 'coordinator')
+          assert(await db.deferEnqueuedUserMessage(session.id, id));
         if (race === 'clear') messageQueue.clear();
       }
       return snapshot;
@@ -150,7 +169,7 @@ try {
     const rows = await db.readPersistedAckRows(session.id, race);
     outcomes.push({
       race,
-      sent: result.value?.uuid,
+      sent: result.value?.message.content[0].text,
       status: Object.entries(rows).find(([, row]) => row?.dbId === id)?.[0],
     });
     await feed.return();
@@ -163,9 +182,12 @@ try {
     { race: 'defer', sent: 'following', status: 'deferred' },
     { race: 'clear', sent: undefined, status: 'enqueued' },
     { race: 'normal', sent: 'normal', status: 'consumed' },
+    { race: 'committed', sent: 'committed', status: 'consumed' },
+    { race: 'coordinator', sent: 'following', status: 'deferred' },
   ]);
-  assert.deepEqual(processing, ['following', 'normal']);
-  assert.deepEqual(seen, [...ids, 'normal']);
+  assert.deepEqual(processing, ['following', 'normal', 'following']);
+  assert.deepEqual(consumed, committed);
+  assert.deepEqual(seen, [...ids, 'normal', 'committed']);
 } finally {
   messageQueue.stop();
   await db.close();
