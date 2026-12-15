@@ -221,7 +221,6 @@
     "db": 6
   },
   "packages/daemon/src/lib/neo/packs/coding/assign-operation.ts": {
-    "db": 6,
     "io": 3
   },
   "packages/daemon/src/lib/neo/packs/coding/assignments.ts": {

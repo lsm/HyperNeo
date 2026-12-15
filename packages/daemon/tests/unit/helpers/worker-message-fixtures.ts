@@ -396,7 +396,6 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
     createCodingAssignmentOperation({
       db,
       ledger,
-      todos: new CodingTodoPrRepository(db),
       review: runCodingReview,
       invoke: async (name, input) => {
         if (name === 'work.stop') return completed({ ok: true, value: { stopped: true } });
