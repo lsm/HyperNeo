@@ -23,6 +23,9 @@ import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../storage/database.ts';
 import { rewriteProviderOnlyBlocks, stripDisallowedBlockKeys } from './content-block-keys.ts';
+import { Logger } from './logger.ts';
+
+const logger = new Logger('SDKSessionFileManager');
 
 function sdkProjectsDir(): string {
   return join(process.env.TEST_SDK_SESSION_DIR || join(homedir(), '.claude'), 'projects');
@@ -73,9 +76,13 @@ async function copyTranscript(source: string, target: string): Promise<boolean> 
     await copyFile(source, temporary, constants.COPYFILE_EXCL);
     try {
       await link(temporary, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error;
+      await copyFile(temporary, target, constants.COPYFILE_EXCL);
     } finally {
       await unlink(temporary).catch(() => {});
     }
+    logger.info(`Recovered SDK transcript from ${source} to ${target}`);
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EEXIST' && accessible(target);
