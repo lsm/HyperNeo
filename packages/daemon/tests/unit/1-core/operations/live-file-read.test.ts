@@ -4,6 +4,9 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createLiveFileRead, readRefusal } from '../../../../src/lib/artifacts/live-file-read.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -72,6 +75,52 @@ test('non-human live readers are rejected before any storage read', async () => 
       accepted: false,
       reason: 'forbidden',
     });
+});
+
+test('the source is read through the database worker, not the main connection', async () => {
+  const main = new Database(':memory:');
+  const stored = new Database(':memory:');
+  runMigrations(stored, () => {});
+  createTables(stored);
+  const store = new NeoAskTodoRepository(stored);
+  store.openMatter({
+    id: 'ask',
+    projectId: null,
+    sessionId: 'neo',
+    originMessageId: null,
+    title: 'Work',
+    request: 'Work',
+    createdAt: 1,
+  });
+  store.addTodo(
+    'todo',
+    'ask',
+    {
+      title: 'See /synthetic/absent/report.md',
+      doneWhen: 'Observed',
+      check: null,
+      instruction: 'Go',
+      named: null,
+    },
+    1
+  );
+  bindGateway(main, new DbGateway(':memory:', stored));
+  const operation = createLiveFileRead(() => main);
+  const read = (id: string) =>
+    operation.execute(
+      operation.inputSchema.parse({
+        sourceMessageOrCard: { kind: 'todo', id },
+        reference: '/synthetic/absent/report.md',
+      }),
+      { source: 'rpc', principal: 'local' }
+    );
+  expect(await read('todo')).toEqual({
+    accepted: false,
+    reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
+  });
+  expect(await read('gone')).toEqual(readRefusal({ kind: 'source' }));
+  main.close();
+  stored.close();
 });
 
 test('isolated daemon reads current bytes with version, safety and no persistence', async () => {

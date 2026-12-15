@@ -12,7 +12,8 @@ import {
 } from '@hyperneo/shared/types/video-container';
 import { previewReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { readPublicFileSource } from '../../storage/repositories/public-file-source.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { publicFileSourceRead } from '../../storage/repositories/public-file-source.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { withArtifactDescriptor } from '../runtime-artifact-open.ts';
@@ -71,8 +72,11 @@ export function createLiveFileRead(
   home = homedir(),
   readBytes = promisify(read)
 ) {
-  function prepare(input: Input, caller: OperationCaller) {
-    const source = readPublicFileSource(database(), input.sourceMessageOrCard, caller);
+  async function prepare(input: Input, { source: door, principal }: OperationCaller) {
+    const source = await gatewayFor(database()).run(publicFileSourceRead, {
+      key: input.sourceMessageOrCard,
+      caller: { source: door, principal },
+    });
     const candidate = source?.text
       .flatMap(previewReferenceCandidates)
       .find((item) => item.reference === input.reference);
@@ -179,7 +183,7 @@ export function createLiveFileRead(
         errno ??= code;
       }
     );
-    const current = prepare(input, caller);
+    const current = await prepare(input, caller);
     if ('reason' in current || JSON.stringify(current.value) !== JSON.stringify(plan))
       return readRefusal({ kind: 'source' });
     if (result.accepted) return result.value;
