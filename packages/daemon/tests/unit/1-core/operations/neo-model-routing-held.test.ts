@@ -348,7 +348,7 @@ describe('the attention sweep with model-routing on', () => {
     expect(heldNotes()).toHaveLength(1);
   });
 
-  test('a hold already sent between the recheck and the write stays sent', async () => {
+  test('a hold already sent between the recheck and the write stays sent and is not told again', async () => {
     heldTodo(31);
     const told = { since: NOW - 31 * MINUTE, text: 'Told by another sweep', sent: true };
     const call = DbGateway.prototype.call;
@@ -374,6 +374,7 @@ describe('the attention sweep with model-routing on', () => {
       .prepare("SELECT value_json AS value FROM pack_facts WHERE key = 'told'")
       .get() as { value: string };
     expect(JSON.parse(kept.value)).toEqual(told);
+    expect(heldNotes()).toEqual([]);
   });
 
   test('a hold under a covering card is told once the card clears', async () => {

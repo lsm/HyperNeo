@@ -529,14 +529,16 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           )
             return [];
           const text = pending ?? lineHeldText(todo, hold, ranking);
-          if (pending === null)
-            deps.database().run(
+          if (pending === null) {
+            const { changes } = deps.database().run(
               `INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?, '${MODEL_ROUTING_PACK}', 'told', ?)
                ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = excluded.value_json
                WHERE json_extract(value_json, '$.since') IS NOT json_extract(excluded.value_json, '$.since')`,
               todo.id,
               JSON.stringify({ since: hold.since, text })
             );
+            if (!changes) return [];
+          }
           return [
             {
               kind: LINE_HELD,
