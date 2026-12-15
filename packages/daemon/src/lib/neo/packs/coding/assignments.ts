@@ -9,7 +9,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
-import { WorkRefSchema } from '../../../drivers/types.ts';
+import type { CodingStageFact } from './stage-facts.ts';
+import { WorkRefSchema, type WorkRef } from '../../../drivers/types.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { CodingActor } from './stage-facts.ts';
 
@@ -136,6 +137,24 @@ export class CodingAssignmentsRepository {
     })();
   }
 
+  recordResult(todoId: string, fact: CodingStageFact & { ref: WorkRef }) {
+    const assignment = this.read(todoId, fact.url, fact.head)[fact.stage];
+    if (
+      !assignment ||
+      assignment.acceptanceContract !== fact.acceptanceContract ||
+      !isDeepStrictEqual(assignment.actor, fact.actor) ||
+      !isDeepStrictEqual(assignment.ref, fact.ref)
+    )
+      return { ok: false, reason: 'stage_assignment_mismatch' };
+    return new CodingPrLedgerRepository(this.db).recordStage(fact)
+      ? { ok: true }
+      : { ok: false, reason: 'head_changed_or_failed_stage' };
+  }
+
+  recordResultLater(todoId: string, fact: CodingStageFact & { ref: WorkRef }) {
+    return gatewayFor(this.db).call(codingAssignmentWrites, 'recordResult', todoId, fact);
+  }
+
   recordLater(todoId: string, stage: Stage, assignment: CodingAssignment): Promise<boolean> {
     return gatewayFor(this.db).call(
       codingAssignmentWrites,
@@ -151,5 +170,5 @@ export const codingAssignmentWrites = defineRepositoryOp(
   'coding.assignmentWrites',
   'write',
   CodingAssignmentsRepository,
-  ['record']
+  ['record', 'recordResult']
 );

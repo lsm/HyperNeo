@@ -1,11 +1,9 @@
 import { neoToolDescription } from '@hyperneo/prompts';
-import { isDeepStrictEqual } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { defineOperation } from '../../../operations/registry.ts';
 import { WorkRefSchema } from '../../../drivers/types.ts';
 import { CodingStageFact } from './stage-facts.ts';
-import type { CodingPrLedgerRepository } from './pr-ledger.ts';
 import type { CodingAssignmentsRepository } from './assignments.ts';
 
 const Input = z.object({
@@ -18,37 +16,15 @@ const Input = z.object({
   }),
 });
 type Input = z.infer<typeof Input>;
-type Result = { ok: boolean; reason?: string };
-
-export function createCodingResultOperation(
-  assignments: CodingAssignmentsRepository,
-  ledger: CodingPrLedgerRepository
-) {
+export function createCodingResultOperation(assignments: CodingAssignmentsRepository) {
   const record = (superpipe({})('neo.coding.result') as PipelineAPI)
     .input(['input'])
     .pipe(
-      (input: Input) => {
-        const { fact } = input;
-        const assignment = assignments.read(input.todoId, fact.url, fact.head)[fact.stage];
-        return assignment &&
-          assignment.acceptanceContract === fact.acceptanceContract &&
-          isDeepStrictEqual(assignment.actor, fact.actor) &&
-          isDeepStrictEqual(assignment.ref, input.ref)
-          ? { value: { ...fact, ref: input.ref } }
-          : { reason: { ok: false, reason: 'stage_assignment_mismatch' } };
-      },
+      ({ todoId, ref, fact }: Input) => assignments.recordResultLater(todoId, { ...fact, ref }),
       'input',
-      'result:fact'
+      'result'
     )
-    .pipe(
-      async (fact: CodingStageFact): Promise<Result> =>
-        (await ledger.write('recordStage', fact, Date.now()))
-          ? { ok: true }
-          : { ok: false, reason: 'head_changed_or_failed_stage' },
-      'fact',
-      'fact'
-    )
-    .endAsync('fact');
+    .endAsync('result');
   return {
     ...defineOperation({
       name: 'neo.coding.result',

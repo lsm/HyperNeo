@@ -48,10 +48,23 @@ try {
       if (phase === 'initial') {
         db.exec("INSERT INTO neo_matters (id,session_id,title,request,created_at,updated_at) VALUES ('ask','synthetic','Assignments','Assignments',1,1); INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES ('todo','ask',1,'Assignments','Merged','doing',1,1)");
         db.exec("INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES ('synthetic-neo',NULL,'neo')");
+        db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100000)
+          INSERT INTO pack_facts(todo_id,pack,key,value_json)
+          SELECT 'todo','coding','historical:'||i,'{}' FROM n`);
         ledger.stageFacts.observeHead(url, 'head-a', 1);
         assert(await assignments.recordLater('todo', 'review', assignment));
         assert(await assignments.recordLater('todo', 'qa', { ...assignment, ref: qaRef, actor: { ...actor, id: qaRef.id } }));
+        let direct = 0;
+        const prepare = db.prepare;
+        db.prepare = new Proxy(prepare, {
+          apply(target, receiver, args) {
+            if (/SELECT key, value_json FROM pack_facts/i.test(String(args[0]))) direct++;
+            return Reflect.apply(target, receiver, args);
+          },
+        });
+        const start = performance.now();
         assert.deepEqual(await rpc({ todoId: 'todo', ref, fact }), { ok: true });
+        const firstMs = performance.now() - start;
         const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: 'synthetic-neo', role: 'neo' }));
         const refusal = await mcp({ name: 'neo.coding.result', input: { todoId: 'todo', ref: { ...ref, id: 'other' }, fact } });
         const explained = JSON.parse(refusal.content[0].text);
@@ -62,6 +75,9 @@ try {
         for (const patch of [{ ref: { ...ref, id: 'author' } }, { fact: { ...fact, acceptanceContract: 'other' } }, { fact: { ...fact, actor: { ...actor, model: 'gpt-6' } } }, { fact: { ...fact, head: 'head-b' } }])
           assert.deepEqual(await rpc({ todoId: 'todo', ref, fact, ...patch }), { ok: false, reason: 'stage_assignment_mismatch' });
         assert.deepEqual(await rpc({ todoId: 'todo', ref: qaRef, fact: { ...fact, actor: { ...actor, id: qaRef.id }, ref: { ...qaRef, id: 'unassigned-claim' }, stage: 'qa', verdict: 'inconclusive' } }), { ok: true });
+        db.prepare = prepare;
+        console.log(JSON.stringify({ direct, firstMs, batchMs: performance.now() - start }));
+        assert.equal(direct, 0, 'assignment reads must use the result writer');
         assert.equal(ledger.stageFacts.read(url).length, 2);
         evidence.push({ phase, storedResults: ledger.stageFacts.read(url) });
         const observedRefs = Object.fromEntries(ledger.stageFacts.read(url).map(result => [result.stage, Reflect.get(result, 'ref')]));
