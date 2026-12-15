@@ -121,3 +121,32 @@ test('first session sync reads the same threads without folder or project summar
     threads: full.threads,
   });
 });
+
+test('missing timestamps rank as zero at the archive cutoff with and without indexes', () => {
+  const path = codexStatePath(home());
+  const db = state(path);
+  try {
+    db.exec(`WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<499)
+      INSERT INTO threads SELECT 'a-'||i, '', '', '', 'folder', 'vscode', 1, i FROM seq;
+      INSERT INTO threads VALUES ('a-null', '', '', '', 'folder', 'vscode', 1, NULL),
+        ('a-old', '', '', '', 'folder', 'vscode', 1, -1),
+        ('a-open', '', '', '', 'folder', 'vscode', NULL, -2),
+        ('b-other', '', '', '', 'folder', 'vscode', 1, 501),
+        ('a-child', '', '', '', 'folder', 'subagent', 1, 502)`);
+    for (const indexed of [false, true]) {
+      if (indexed)
+        db.exec(`CREATE INDEX threads_updated ON threads(updated_at_ms DESC, id);
+          CREATE INDEX threads_archived ON threads(archived)`);
+      const { threads } = readCodexSnapshot(path, true, 'a-');
+      expect(threads).toHaveLength(501);
+      expect(threads[0].id).toBe('a-499');
+      expect(threads.slice(-2).map((row) => row.id)).toEqual(['a-null', 'a-open']);
+      const sync = readCodexSnapshot(path, true, 'a-', false, {
+        sessionSyncIds: ['a-null', 'a-old'],
+      });
+      expect(sync.threads.slice(-3).map((row) => row.id)).toEqual(['a-null', 'a-old', 'a-open']);
+    }
+  } finally {
+    db.close();
+  }
+});

@@ -101,6 +101,9 @@ export function readCodexSnapshot(
     ? `id, COALESCE(NULLIF(name, ''), NULLIF(title, ''), NULLIF(substr(first_user_message, 1, 200), ''), 'Untitled thread') AS title,
        cwd AS folder, COALESCE(archived, 0) AS archived, COALESCE(updated_at_ms, 0) AS updatedAt`
     : THREAD_COLUMNS;
+  const archivedThreads = `SELECT ${columns} FROM threads
+    WHERE ${OWN_THREADS} AND ?1 = 1 AND COALESCE(archived, 0) != 0
+      AND substr(id, 1, length(?2)) = ?2`;
   const readState = strict ? readCodexStateOnce : withCodexState;
   return readState(statePath, (db) => ({
     roots: sessionSyncIds
@@ -134,18 +137,21 @@ export function readCodexSnapshot(
       () =>
         db
           .prepare(
-            `WITH recent_closed AS (
-               SELECT ${columns} FROM threads
-               WHERE ${OWN_THREADS} AND ?1 = 1 AND COALESCE(archived, 0) != 0
-                 AND substr(id, 1, length(?2)) = ?2
+            `WITH dated AS (
+               ${archivedThreads} AND updated_at_ms IS NOT NULL
+               ORDER BY updated_at_ms DESC LIMIT ${CLOSED_THREADS}
+             ), undated AS (
+               ${archivedThreads} AND updated_at_ms IS NULL
+               LIMIT ${CLOSED_THREADS}
+             ), recent_closed AS (
+               SELECT * FROM dated UNION ALL SELECT * FROM undated
                ORDER BY updatedAt DESC LIMIT ${CLOSED_THREADS}
              )
-             SELECT ${columns} FROM threads WHERE ${OWN_THREADS} AND COALESCE(archived, 0) = 0
+             SELECT ${columns} FROM threads WHERE ${OWN_THREADS} AND (archived = 0 OR archived IS NULL)
                AND substr(id, 1, length(?2)) = ?2
              UNION ALL SELECT * FROM recent_closed
              UNION ALL
-             SELECT ${columns} FROM threads WHERE ${OWN_THREADS} AND ?1 = 1
-               AND COALESCE(archived, 0) != 0 AND substr(id, 1, length(?2)) = ?2
+             ${archivedThreads}
                AND id IN (SELECT value FROM json_each(?3))
                AND NOT EXISTS (SELECT 1 FROM recent_closed WHERE recent_closed.id = threads.id)
              ORDER BY updatedAt DESC`
