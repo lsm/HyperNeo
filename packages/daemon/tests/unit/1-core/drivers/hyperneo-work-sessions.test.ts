@@ -1,4 +1,7 @@
-import { readHyperneoSession } from '../../../../src/storage/repositories/hyperneo-adapter-reads.ts';
+import {
+  hyperneoAdapterReads,
+  readHyperneoSession,
+} from '../../../../src/storage/repositories/hyperneo-adapter-reads.ts';
 import { EventEmitter } from 'node:events';
 import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -51,6 +54,49 @@ describe('HyperNeo work sessions', () => {
         lastActivityAt: at,
       },
       { id: 'live', name: 'Live worker', status: 'running', lastActivityAt: at },
+    ]);
+    db.close();
+  });
+
+  function find(db: Database, includeClosed: boolean, prepare = (sql: string) => db.prepare(sql)) {
+    return hyperneoAdapterReads.run(
+      { prepare } as never,
+      { method: 'find', args: [includeClosed] },
+      undefined as never
+    ) as { sessions: { id: string }[] };
+  }
+
+  test('find lists open sessions before closed ones when their last activity ties', () => {
+    const db = database();
+    db.exec(`INSERT INTO sessions
+        (id, title, workspace_path, status, created_at, last_active_at, type, config, metadata)
+      SELECT 'a-closed', title, workspace_path, 'ended', created_at, last_active_at, type, config,
+        metadata FROM sessions WHERE id = 'gone';
+      INSERT INTO sessions
+        (id, title, workspace_path, status, created_at, last_active_at, type, config, metadata)
+      SELECT 'a-live', title, workspace_path, status, created_at, last_active_at, type, config,
+        metadata FROM sessions WHERE id = 'live'`);
+    const ids = (includeClosed: boolean) => find(db, includeClosed).sessions.map(({ id }) => id);
+    expect(ids(true)).toEqual(['live', 'a-live', 'gone', 'a-closed']);
+    expect(ids(false)).toEqual(['live', 'a-live']);
+    db.close();
+  });
+
+  test('find picks folders and sessions from the folder index', () => {
+    const db = database();
+    const statements: string[] = [];
+    find(db, true, (sql) => (statements.push(sql), db.prepare(sql)));
+    const searches = statements
+      .filter((sql) => sql.includes('FROM sessions'))
+      .flatMap((sql) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[])
+      .map(({ detail }) => detail)
+      .filter((detail) => /^(SCAN|SEARCH) sessions\b/.test(detail))
+      .map((detail) => detail.match(/INDEX (\w+)|PRIMARY KEY/)?.[1] ?? detail);
+    expect(searches).toEqual([
+      'idx_sessions_folder_activity',
+      'idx_sessions_folder_activity',
+      'idx_sessions_folder_activity',
+      'SEARCH sessions USING INTEGER PRIMARY KEY (rowid=?)',
     ]);
     db.close();
   });

@@ -547,6 +547,10 @@ function createSessionAgentIndexes(db: BunDatabase): void {
       `ON sessions(room_id) WHERE room_id IS NOT NULL`
   );
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_id)`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_folder_activity
+    ON sessions(space_id, room_id, last_active_at, status,
+      COALESCE(main_repo_path, json_extract(metadata, '$.executionProjectPath'), workspace_path),
+      type, id)`);
 }
 
 function createIndexes(db: BunDatabase): void {
