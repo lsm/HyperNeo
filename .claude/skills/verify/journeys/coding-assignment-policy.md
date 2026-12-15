@@ -7,5 +7,5 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/coding
 ```
 
 Both WebSocket batches must return the configured bot on first assignment
-and retry. Require six pull request views and zero direct repository policy
+and retry. Require eight pull request views and zero direct repository policy
 scope lookups on the main thread. Compare first and repeat batch times separately.

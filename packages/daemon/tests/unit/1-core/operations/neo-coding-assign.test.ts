@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { hostname, tmpdir } from 'node:os';
 import { z } from 'zod';
-import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { codingSessionAssignmentReads } from '../../../../src/lib/neo/packs/coding/session-assignments-worker.ts';
+import {
+  bindGateway,
+  DbGateway,
+  gatewayFor,
+} from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -856,6 +861,25 @@ describe('coding actor assignments', () => {
 describe('review place', () => {
   const homeFolder = { ...reviewer, place: { ...place, folder: '/not/a/repository' } };
   const remote = { ...reviewer, place: { ...place, daemon: 'remote-daemon' } };
+  test('the newest section inherits its parent folder until it gets its own workspace', async () => {
+    const f = fixture();
+    f.db.exec(`INSERT INTO neo_concerns(id,title,summary,context,revision,parent_id,created_at,updated_at)
+      VALUES ('other','Other','','',1,NULL,1,2), ('child','Section','','',1,'project',1,3)`);
+    const add = f.db.prepare('INSERT INTO neo_project_workspaces(alias,project_id) VALUES (?,?)');
+    add.run('repo:Synthetic/Actors\u0000legacy', 'other');
+    add.run(`folder:${hostname()}\u0000other-folder`, 'other');
+    add.run('folder:remote\u0000remote-folder', 'other');
+    const folders = () =>
+      gatewayFor(f.db).call(
+        codingSessionAssignmentReads,
+        'projectFolders',
+        'synthetic/actors',
+        hostname()
+      );
+    expect(await folders()).toEqual([f.project, 'other-folder']);
+    add.run('repository:github.com/synthetic/different', 'child');
+    expect(await folders()).toEqual(['other-folder', f.project]);
+  });
   test('the reviewer starts in the repository project folder, not the read mirror, and passes start-place admission', async () => {
     const f = fixture();
     expect(await f.assign({ candidates: [homeFolder] })).toMatchObject({ ok: true });

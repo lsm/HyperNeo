@@ -13,9 +13,8 @@ import { workerSandboxOn } from '../../../drivers/worker-sandbox.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir, hostname } from 'node:os';
 import { getNeoReadCheckoutPath } from './read-checkout-path.ts';
-import { existsSync, realpathSync } from 'node:fs';
-import { NeoRepository } from '../../../../storage/repositories/neo-repository.ts';
-import { neoProjectFolders, neoRepositoryIdentity } from '../../project-mirror.ts';
+import { realpath } from 'node:fs/promises';
+import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
@@ -99,43 +98,37 @@ async function admit(input: Input, deps: Deps): Promise<Gate<Assignment>> {
 }
 
 async function repositoryProjectFolder(db: Database, name: string): Promise<string | null> {
-  const projects = new NeoRepository(db);
   const view = getNeoReadCheckoutPath(...(name.split('/') as [string, string]));
   const identity = `repository:github.com/${name.toLowerCase()}`;
-  const allProjects = projects.listProjects();
-  for (const project of allProjects) {
-    const aliases = projects.workspaceAliases(project.id, allProjects);
-    if (
-      !aliases.some((entry) => {
-        const alias = entry.toLowerCase();
-        return alias === identity || alias.startsWith(`repo:${name.toLowerCase()}\u0000`);
-      })
-    )
+  const folders = await gatewayFor(db).call(
+    codingSessionAssignmentReads,
+    'projectFolders',
+    name,
+    hostname()
+  );
+  for (const folder of folders) {
+    if (folder === view) continue;
+    try {
+      const resolved = await realpath(folder);
+      const root = spawnProcess(['git', 'rev-parse', '--show-toplevel'], {
+        cwd: folder,
+        stdout: 'pipe',
+        stderr: 'ignore',
+      });
+      const [rootPath, rootCode] = await Promise.all([
+        new Response(root.stdout).text(),
+        root.exited,
+      ]);
+      if (rootCode || (await realpath(rootPath.trim())) !== resolved) continue;
+      const git = spawnProcess(['git', 'config', '--local', '--get', 'remote.origin.url'], {
+        cwd: folder,
+        stdout: 'pipe',
+        stderr: 'ignore',
+      });
+      const [remote, code] = await Promise.all([new Response(git.stdout).text(), git.exited]);
+      if (!code && neoRepositoryIdentity(remote) === identity) return folder;
+    } catch {
       continue;
-    for (const place of neoProjectFolders(aliases)) {
-      if (place.machine !== hostname() || place.folder === view || !existsSync(place.folder))
-        continue;
-      try {
-        const root = spawnProcess(['git', 'rev-parse', '--show-toplevel'], {
-          cwd: place.folder,
-          stdout: 'pipe',
-          stderr: 'ignore',
-        });
-        const [rootPath, rootCode] = await Promise.all([
-          new Response(root.stdout).text(),
-          root.exited,
-        ]);
-        if (rootCode || realpathSync(rootPath.trim()) !== realpathSync(place.folder)) continue;
-        const git = spawnProcess(['git', 'config', '--local', '--get', 'remote.origin.url'], {
-          cwd: place.folder,
-          stdout: 'pipe',
-          stderr: 'ignore',
-        });
-        const [remote, code] = await Promise.all([new Response(git.stdout).text(), git.exited]);
-        if (!code && neoRepositoryIdentity(remote) === identity) return place.folder;
-      } catch {
-        continue;
-      }
     }
   }
   return null;
