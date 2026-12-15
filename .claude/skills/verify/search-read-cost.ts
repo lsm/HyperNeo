@@ -12,7 +12,6 @@ const turns = 200_000, replies = 20_000, dimensions = 384, model = 'synthetic-mo
 const db = new AppDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
 await db.initialize(createReactiveDatabase(db));
 const raw = db.getDatabase();
-raw.exec('DROP TRIGGER IF EXISTS message_search_content_ai');
 const vector = (seed: number) =>
   Float32Array.from({ length: dimensions }, (_, i) => Math.sin(seed * 0.37 + i * (1 + (seed % 7))));
 raw.transaction(() => {
@@ -25,7 +24,7 @@ raw.transaction(() => {
     VALUES (?, '${model}', ${dimensions}, ?, 1)`);
   const embeddings = Array.from({ length: 500 }, (_, i) => Buffer.from(vector(i).buffer));
   for (let i = 1; i <= turns; i++) {
-    const kind = ['message', 'codex', 'claude'][i % 3]!;
+    const kind = i > turns - 50 ? 'claude' : i % 2 ? 'codex' : 'message';
     content.run(i, kind, `turn-${i}`, `turn-${i}`, `session-${i % 2000}`, i % 2 ? 'user' : 'assistant', `${i} synthetic words `.repeat(90), start + i);
     if (i <= turns - 50) embedded.run(i, embeddings[i % 500]!);
   }
@@ -56,7 +55,7 @@ const timed = async <T>(name: string, read: () => Promise<T>) => {
   console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
   return { name, ms, hash };
 };
-const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'message status': 250 };
+const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'mixed terms': 250, 'message status': 250 };
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
@@ -66,7 +65,25 @@ try {
   results.push(await timed('readPendingTurns', () => db.readPendingTurnsAsync(model, dimensions, 10)));
   results.push(await timed('message status', () => db.getNeoMessageStatusFactsAsync(asked)));
   results.push(await timed('search', () => db.searchWorkChatsAsync('zzz', 20, semantic)));
-  const searching = db.searchWorkChatsAsync('zzz', 20, semantic);
+  results.push(await timed('common terms', async () => {
+    const hits = await db.searchWorkChatsAsync('synthetic words', 20, semantic);
+    assert.equal(hits.length, 20);
+    assert(hits.every(hit => hit.snippets.some(snippet => snippet.match === 'exact')));
+    return hits;
+  }));
+  results.push(await timed('one kind', async () => {
+    const hits = await db.searchWorkChatsAsync('synthetic words', 20, semantic, ['claude']);
+    assert.equal(hits.length, 20);
+    assert(hits.every(hit => hit.kind === 'claude' && hit.snippets[0]?.match === 'exact'));
+    return hits;
+  }));
+  results.push(await timed('mixed terms', async () => {
+    const hits = await db.searchWorkChatsAsync('synthetic 199999', 20);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].snippets[0].messageId, 'turn-199999');
+    return hits;
+  }));
+  const searching = db.searchWorkChatsAsync('synthetic words', 20, semantic);
   const behind = timed('status read during a search', () => db.getNeoMessageStatusFactsAsync(asked));
   const first = await Promise.race([searching.then(() => 'search'), behind.then(() => 'status')]);
   results.push(await behind);
