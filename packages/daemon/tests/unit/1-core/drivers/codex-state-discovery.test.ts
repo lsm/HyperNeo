@@ -102,3 +102,22 @@ describe('readCodexSnapshot schema failures', () => {
     expect(readCodexSnapshot(path, false)).toEqual({ roots: [], folders: [], threads: [] });
   });
 });
+
+test('first session sync reads the same threads without folder or project summaries', () => {
+  const path = codexStatePath(home());
+  const db = state(path);
+  db.exec(`INSERT INTO projects VALUES ('p', 'Project', 2);
+    INSERT INTO project_roots VALUES ('p', 'folder');
+    INSERT INTO threads VALUES ('a', 'Open', '', '', 'folder', 'vscode', 0, 1),
+      ('b', 'Closed', '', '', 'folder', 'vscode', 1, 2)`);
+  db.close();
+  const full = readCodexSnapshot(path, true);
+  expect(full.roots).toHaveLength(1);
+  expect(full.folders).toHaveLength(1);
+  expect(full.threads.map((thread) => thread.id)).toEqual(['b', 'a']);
+  expect(readCodexSnapshot(path, true, '', false, { sessionSyncIds: [] })).toEqual({
+    roots: [],
+    folders: [],
+    threads: full.threads,
+  });
+});
