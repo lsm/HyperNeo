@@ -5,14 +5,16 @@ import { VIDEO_MAX_BYTES, videoExtension } from '@hyperneo/shared/types/video-co
 import type { PipelineAPI, SuperPipeFactory } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { artifactIdentityWrites } from '../../storage/repositories/artifact-file-identity-write.ts';
-import { ArtifactFileRepository } from '../../storage/repositories/artifact-file-repository.ts';
+import {
+  artifactCaptureBindingRead,
+  artifactCaptureReceiptRead,
+} from '../../storage/repositories/artifact-capture-read.ts';
 import { artifactFileRowWrites } from '../../storage/repositories/artifact-file-row-write.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { artifactCaptureOwner } from './capture-owner.ts';
 import type { ArtifactContext } from './file-policy.ts';
 import type { StorageAdmission } from './capture-admission.ts';
 import type { GitBlobReader } from './git-blob.ts';
-import { loadRegistrationBinding } from './registration-binding.ts';
 import { storedKind } from './stored-kind.ts';
 
 type Plan = { repository: string; sha: string; path: string; context: ArtifactContext };
@@ -37,14 +39,14 @@ export function captureGitArtifact(
   const unavailable = () => ({ accepted: false as const, reason: 'unavailable' as const });
   async function publish(
     blob: Extract<Awaited<ReturnType<GitBlobReader>>, { accepted: true }>,
-    repo: ArtifactFileRepository
+    daemonId: string
   ) {
-    const binding = loadRegistrationBinding(db, repo.daemonId, plan.context, home);
+    const readBinding = () =>
+      gatewayFor(db).run(artifactCaptureBindingRead, { daemonId, context: plan.context, home });
+    const binding = await readBinding();
     if (!binding || !(await current())) return unavailable();
     const matches = async () =>
-      (await current()) &&
-      JSON.stringify(loadRegistrationBinding(db, repo.daemonId, plan.context, home)) ===
-        JSON.stringify(binding);
+      (await current()) && JSON.stringify(await readBinding()) === JSON.stringify(binding);
     const snapshot = await (await artifactCaptureOwner(db, data)).capture(
       blob.bytes,
       steps.admission,
@@ -64,7 +66,7 @@ export function captureGitArtifact(
       fingerprint,
       snapshot.sha256,
       {
-        daemonId: repo.daemonId,
+        daemonId,
         artifactId: randomUUID(),
         title: plan.path.split('/').at(-1)!.slice(0, 200),
         kind: kind.value,
@@ -82,7 +84,7 @@ export function captureGitArtifact(
     return (await matches()) ? { accepted: true, artifact: saved.artifact } : unavailable();
   }
   const run = (steps.capture as PipelineAPI)
-    .input(['plan', 'repo'])
+    .input(['plan', 'daemonId'])
     .pipe(
       async (plan: Plan) => {
         if (!(await current())) return { reason: unavailable() };
@@ -96,15 +98,18 @@ export function captureGitArtifact(
       'plan',
       'result:captured'
     )
-    .pipe(publish, ['captured', 'repo'], 'captured')
-    .endAsync('captured') as (plan: Plan, repo: ArtifactFileRepository) => Promise<unknown>;
+    .pipe(publish, ['captured', 'daemonId'], 'captured')
+    .endAsync('captured') as (plan: Plan, daemonId: string) => Promise<unknown>;
   const result = (lanes.get(db) ?? Promise.resolve())
     .catch(() => {})
     .then(async () => {
       const daemonId = await gatewayFor(db).call(artifactIdentityWrites, 'ensure', randomUUID());
-      const repo = new ArtifactFileRepository(db, daemonId);
-      const previous = repo.receipt(plan.context, key);
-      if (!previous) return run(plan, repo);
+      const previous = await gatewayFor(db).run(artifactCaptureReceiptRead, {
+        daemonId,
+        context: plan.context,
+        key,
+      });
+      if (!previous) return run(plan, daemonId);
       if (previous.fingerprint !== fingerprint)
         return { accepted: false, reason: 'source_changed' };
       return (await current())
