@@ -91,7 +91,11 @@ export class MessageQueue {
 
   private clearEpoch: number = 0;
 
-  onMessageYielded?: (messageId: string, sentAt: number) => void | Promise<void>;
+  onMessageYielded?: (
+    messageId: string,
+    sentAt: number,
+    live?: () => boolean
+  ) => void | Promise<void | 'cancelled' | 'consumed'>;
 
   onMessageEnqueued?: (messageId: string, queuedAt: number) => void;
 
@@ -461,7 +465,7 @@ export class MessageQueue {
     this.userInterruptEpoch += 1;
   }
 
-  remove(messageId: string): boolean {
+  remove(messageId: string, includeYielded = false): boolean {
     const index = this.queue.findIndex((msg) => msg.id === messageId);
     if (index !== -1) {
       const [msg] = this.queue.splice(index, 1);
@@ -471,7 +475,7 @@ export class MessageQueue {
     }
 
     const claimed = [...this.claimed].find((msg) => msg.id === messageId);
-    if (!claimed) return false;
+    if (!claimed) return includeYielded && this.pruneYielded((id) => id === messageId).length > 0;
     this.claimed.delete(claimed);
     if (claimed.timeoutId) clearTimeout(claimed.timeoutId);
     claimed.resolve(messageId);
@@ -694,7 +698,7 @@ export class MessageQueue {
       suppressPreYieldCallback?: boolean;
       queryGeneration?: number;
     }
-  ): AsyncGenerator<{ message: SDKUserMessage; onSent: () => void }> {
+  ): AsyncGenerator<{ message: SDKUserMessage; onSent: () => void; isCurrent: () => boolean }> {
     const myGeneration = this.generation;
 
     while (this.running) {
@@ -741,7 +745,16 @@ export class MessageQueue {
           !queuedMessage.internal &&
           this.onMessageYielded
         ) {
-          await this.onMessageYielded(queuedMessage.id, Date.now());
+          const current = () =>
+            this.running && this.generation === myGeneration && this.claimed.has(queuedMessage);
+          const result = await this.onMessageYielded(queuedMessage.id, Date.now(), current);
+          if (result === 'cancelled' || (result !== 'consumed' && !current())) {
+            if (this.claimed.delete(queuedMessage)) {
+              if (queuedMessage.timeoutId) clearTimeout(queuedMessage.timeoutId);
+              queuedMessage.resolve(queuedMessage.id);
+            }
+            continue;
+          }
         }
       } catch (error) {
         this.claimed.delete(queuedMessage);
@@ -786,6 +799,11 @@ export class MessageQueue {
       }
       yield {
         message: sdkUserMessage,
+        isCurrent: () =>
+          this.running &&
+          this.generation === myGeneration &&
+          queuedMessage.yieldAttempt === yieldAttempt &&
+          this.yielded.has(queuedMessage),
         onSent: () => {
           if (queuedMessage.yieldAttempt !== yieldAttempt) return;
           if (this.yielded.delete(queuedMessage)) {

@@ -2,6 +2,14 @@ import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 
 class PersistedAckReader extends SDKMessageRepository {
+  delivery(sessionId: string, uuid: string) {
+    for (const status of ['enqueued', 'submitted', 'deferred'] as const) {
+      const message = this.getMessageByStatusAndUuid(sessionId, status, uuid);
+      if (message) return { message, status };
+    }
+    return null;
+  }
+
   rows(sessionId: string, uuid: string) {
     return {
       enqueued: this.getMessageByStatusAndUuid(sessionId, 'enqueued', uuid),
@@ -18,5 +26,5 @@ export const persistedAckReads = defineRepositoryOp(
   'sdk.message.persistedAck.read',
   'read',
   PersistedAckReader,
-  ['rows'] as const
+  ['rows', 'delivery'] as const
 );

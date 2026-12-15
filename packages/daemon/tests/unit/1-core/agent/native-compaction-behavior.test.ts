@@ -618,8 +618,10 @@ describe('N4: literal /compact never enters the transcript or provider request',
       },
     };
 
+    const queryGeneration = 1;
     const runner = new QueryRunner({
       session,
+      getQueryGeneration: () => queryGeneration,
       db: { getSession: () => session, updateSession: async () => {} } as unknown as Database,
       isCleaningUp: () => false,
       messageQueue: queue,
@@ -639,7 +641,7 @@ describe('N4: literal /compact never enters the transcript or provider request',
 
     const yielded: Array<SDKUserMessage & { internal?: boolean }> = [];
     const consumer = (async () => {
-      for await (const message of runner.createMessageGeneratorWrapper()) {
+      for await (const message of runner.createMessageGeneratorWrapper(queryGeneration)) {
         yielded.push(message as SDKUserMessage & { internal?: boolean });
         if (yielded.length === 2) {
           queue.stop();
@@ -692,8 +694,10 @@ describe('N4: literal /compact never enters the transcript or provider request',
       },
     };
 
+    const queryGeneration = 1;
     const runner = new QueryRunner({
       session,
+      getQueryGeneration: () => queryGeneration,
       db: { getSession: () => session, updateSession: async () => {} } as unknown as Database,
       isCleaningUp: () => false,
       messageQueue: queue,
@@ -713,7 +717,7 @@ describe('N4: literal /compact never enters the transcript or provider request',
 
     const delivered: Array<SDKUserMessage & { internal?: boolean }> = [];
     const consumer = (async () => {
-      for await (const message of runner.createMessageGeneratorWrapper()) {
+      for await (const message of runner.createMessageGeneratorWrapper(queryGeneration)) {
         delivered.push(message as SDKUserMessage & { internal?: boolean });
         queue.stop();
       }

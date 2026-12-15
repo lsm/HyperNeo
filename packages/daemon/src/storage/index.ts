@@ -1,3 +1,4 @@
+import { sdkYieldDelivery } from './repositories/sdk-yield-delivery-worker.ts';
 import { readSearchRows } from './work-chat-search.ts';
 import { searchNeoCards, type NeoCardSearchPage } from './neo-card-search.ts';
 import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
@@ -626,6 +627,14 @@ export class Database {
               false
             )
     );
+  }
+
+  readYieldedMessage(sessionId: string, uuid: string) {
+    return this.gateway.call(persistedAckReads, 'delivery', sessionId, uuid);
+  }
+
+  settleYieldedMessage(args: Parameters<typeof sdkYieldDelivery.run>[1]) {
+    return this.gateway.run(sdkYieldDelivery, args);
   }
 
   readPersistedAckRows(sessionId: string, uuid: string): Promise<PersistedAckRows> {
