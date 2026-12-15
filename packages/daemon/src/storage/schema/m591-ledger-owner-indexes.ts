@@ -10,8 +10,8 @@ export const runMigration591 = (
       db.exec(`CREATE INDEX IF NOT EXISTS idx_pack_facts_worker_reuse
           ON pack_facts(todo_id) WHERE pack = 'core' AND key = 'worker_reuse';
         CREATE INDEX IF NOT EXISTS idx_neo_todos_check_urls
-          ON neo_todos(id, state, started_at, json_extract(check_json, '$.params.urls'))
-          WHERE json_extract(check_json, '$.params.urls') IS NOT NULL`),
+          ON neo_todos(id, state, started_at, check_json -> '$.params.urls')
+          WHERE (check_json -> '$.params.urls') IS NOT NULL`),
     'db',
     'done'
   )
