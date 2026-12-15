@@ -8,14 +8,8 @@ import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
-import { openDaemonCard } from '../../daemon-card-write.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
-import {
-  codingMergeSignoffCard,
-  codingMergeSignoffId,
-  codingMergeSignoffHeldBack,
-  planCodingMergeSignoff,
-} from './merge-signoff.ts';
+import { codingMergeSignoffWrites } from './merge-signoff-write.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -44,7 +38,6 @@ import type {
 import { prepareCodingExecution } from './prepare-execution.ts';
 import {
   type CodingLedgerRead,
-  type CodingMergePolicy,
   type CodingPrLedgerRepository,
   readCodingLedgerRepo,
   reconcileCodingPrLedger,
@@ -62,11 +55,7 @@ import { WORK_MESSAGE_MAX } from '../../../drivers/work-operations.ts';
 import { type NeoWorkPrReader } from './work-prs.ts';
 import { recordCodingSmoke } from './delivery-facts.ts';
 import { readCodingDaemonMergeFacts, readCodingLocalMergeFacts } from './daemon-merge-facts.ts';
-import {
-  type CodingDaemonMergeFacts,
-  codingNoChecksNeedsHuman,
-  decideCodingDaemonMerge,
-} from './daemon-merge-gates.ts';
+import { codingNoChecksNeedsHuman, decideCodingDaemonMerge } from './daemon-merge-gates.ts';
 import { prepareCodingMerge } from './merge-gates.ts';
 import { deliverCodingHealth } from './health-delivery.ts';
 import { CODING_WAIT_PREFERENCES } from './wait-limits.ts';
@@ -151,39 +140,16 @@ export function createCodingPack(deps: {
       ...event,
       facts: { text: await notificationContext(String(event.facts.text)) },
     });
-  const signMerge = (
-    url: string,
-    facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
-    policy: CodingMergePolicy
-  ) => {
-    const key = codingPrKey(url) ?? url;
-    const scopes = deps.todoPrs.mergeCardReceipts(key, facts.head);
-    if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
-    const store = new NeoMatterRepository(deps.database());
-    const id = codingMergeSignoffId(key, facts.head);
-    const plan = planCodingMergeSignoff(store.getQuestion(id), () =>
-      codingMergeSignoffHeldBack(
-        key,
-        scopes.flatMap(({ todoId }) => store.getTodo(todoId) ?? []),
-        store.listQuestions(scopes[0].askId)
-      )
-    );
-    if (plan !== 'open') return plan === 'waiting';
-    openDaemonCard(
-      store,
-      id,
-      scopes[0].askId,
-      codingMergeSignoffCard(key, facts, scopes[0], policy),
-      Date.now(),
-      [{ systemCards: codingSystemCards }]
-    );
-    return true;
-  };
   const mergeSweep = createCodingDaemonMergeSweep(
     deps.database,
     deps.prLedger,
     deps.prEvents,
-    { ...prSweepDeps, attend, signoff: signMerge },
+    {
+      ...prSweepDeps,
+      attend,
+      signoff: (...asked) =>
+        gatewayFor(deps.database()).call(codingMergeSignoffWrites, 'ask', ...asked),
+    },
     undefined,
     (url, revision) => deps.todoPrs.readMergeConsent(url, revision)
   );
