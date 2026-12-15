@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { readMessageFacts } from '../../../../src/lib/neo/message-status.ts';
 import { NeoMatterRepository } from '../../../../src/storage/repositories/neo-matter-repository.ts';
+import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const request = (n: number) => `20000000-0000-4000-8000-00000000000${n}`;
+const publication = (n: number) => `30000000-0000-4000-8000-00000000000${n}`;
+const mutation = (n: number) => `40000000-0000-4000-8000-00000000000${n}`;
 
 describe('readMessageFacts', () => {
   test('finds replies without reading the text of every publication', () => {
@@ -108,6 +111,67 @@ describe('listUnansweredInputs', () => {
         'SCAN p USING COVERING INDEX idx_neo_publications_replies',
         'SCAN p USING COVERING INDEX idx_neo_publications_card_replies',
       ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe('publicationReceipt', () => {
+  test('finds a card reply without reading publications that answer no card', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const publish = (conversation: string, id: string, payload: object) =>
+        db
+          .prepare(
+            `INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at)
+             VALUES (?, ?, ?, '2030-01-01T00:00:00.000Z')`
+          )
+          .run(
+            conversation,
+            id,
+            JSON.stringify({
+              conversationId: conversation,
+              publicationId: id,
+              revisionId: publication(5),
+              askOrigin: { sessionId: 'synthetic', messageId: request(1) },
+              shortText: 'Synthetic',
+              fullText: id,
+              ...payload,
+            })
+          );
+      const reply = (n: number) => ({
+        askId: `ask-${n}`,
+        questionId: `question-${n}`,
+        mutationId: mutation(n),
+        sourceMessageIds: [request(n)],
+      });
+      publish('10000000-0000-4000-8000-000000000002', publication(1), { cardReply: reply(1) });
+      publish(conversationId, publication(2), {});
+      publish(conversationId, publication(3), { cardReply: reply(1) });
+      publish(conversationId, publication(4), { cardReply: reply(2) });
+      const statements: string[] = [];
+      const spy = {
+        prepare: (sql: string) => (statements.push(sql), db.prepare(sql)),
+      } as unknown as Database;
+      const receipt = (cardReply: ReturnType<typeof reply>) =>
+        new NeoPublicationRepository(spy).publicationReceipt(
+          conversationId,
+          publication(5),
+          cardReply
+        )?.fullText;
+      expect(receipt({ ...reply(9), mutationId: mutation(2) })).toBe(publication(4));
+      expect(receipt({ ...reply(1), mutationId: mutation(9) })).toBe(publication(3));
+      expect(receipt(reply(3))).toBeUndefined();
+      const lookup = statements.find((sql) => sql.includes('cardReply.mutationId'))!;
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${lookup}`).all('', '', '', '') as {
+        detail: string;
+      }[];
+      expect(plan.map((row) => row.detail).join('\n')).toContain(
+        'USING INDEX idx_neo_publications_card_replies'
+      );
     } finally {
       db.close();
     }

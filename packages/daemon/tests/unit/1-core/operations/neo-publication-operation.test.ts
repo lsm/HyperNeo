@@ -12,6 +12,7 @@ import { NeoPublicationRepository } from '../../../../src/storage/repositories/n
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
+import { runMigration586 } from '../../../../src/storage/schema/m586-neo-publication-answer-indexes.ts';
 import { runMigration289 } from '../../../../src/storage/schema/m289-neo-conversation-asks.ts';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { runMigration496 } from '../../../../src/storage/schema/m496-neo-front-inputs.ts';
@@ -60,6 +61,7 @@ describe('Neo publication without runtime input attribution', () => {
     createNeoTables(mailbox.db);
     runMigration283(mailbox.db);
     runMigration288(mailbox.db);
+    runMigration586(mailbox.db);
     runMigration289(mailbox.db);
     runMigration387(mailbox.db);
     runMigration496(mailbox.db);

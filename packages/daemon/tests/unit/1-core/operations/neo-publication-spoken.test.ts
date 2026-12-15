@@ -9,6 +9,7 @@ import { NeoPublicationRepository } from '../../../../src/storage/repositories/n
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
+import { runMigration586 } from '../../../../src/storage/schema/m586-neo-publication-answer-indexes.ts';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
@@ -44,6 +45,7 @@ describe('publication speech follows the committed version', () => {
     createNeoTables(mailbox.db);
     runMigration283(mailbox.db);
     runMigration288(mailbox.db);
+    runMigration586(mailbox.db);
     runMigration387(mailbox.db);
     mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
     mailbox.db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
