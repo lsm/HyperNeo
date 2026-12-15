@@ -122,6 +122,47 @@ describe('Neo todo query plans at observed row counts', () => {
     }
   });
 
+  test('synced activity reads only the workers it is asked about', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const add = db.prepare(`INSERT INTO work_sessions
+        (adapter, id, name, status, last_activity_at, updated_at) VALUES (?, ?, 'W', 'done', 5, 0)`);
+      for (const id of ['asked', 'other']) add.run('codex-desktop', id);
+      add.run('hyperneo', 'waiting');
+      db.prepare(`INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status,
+        config, metadata, processing_state) VALUES ('waiting', '', '/work', 'now', 'now', 'active', '{}', '{}', ?)`).run(
+        JSON.stringify({ status: 'waiting_for_input', pendingQuestion: { toolUseId: 'question' } })
+      );
+      const statements: string[] = [];
+      const rows = new NeoTodoSessionRepository({
+        prepare: (sql: string) => (statements.push(sql), db.prepare(sql)),
+      } as never).syncedActivity([
+        { adapter: 'codex-desktop', id: 'asked' },
+        { adapter: 'hyperneo', id: 'waiting' },
+        { adapter: 'codex-desktop', id: 'other', daemon: 'elsewhere' },
+        { adapter: 'codex-desktop', id: 'missing' },
+      ]);
+      expect(rows).toEqual([
+        { adapter: 'codex-desktop', id: 'asked', status: 'done', at: 5, pendingQuestionId: null },
+        {
+          adapter: 'hyperneo',
+          id: 'waiting',
+          status: 'done',
+          at: 5,
+          pendingQuestionId: 'question',
+        },
+      ]);
+      const plan = (
+        db.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all() as { detail: string }[]
+      ).map((row) => row.detail);
+      expect(plan.filter((detail) => /^SCAN (w|s)\b/.test(detail))).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   test('worker catch-up reads only the rows of open and just-finished todos', () => {
     const db = new Database(':memory:');
     try {
