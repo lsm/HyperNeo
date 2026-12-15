@@ -1,3 +1,4 @@
+import { spyOn } from 'bun:test';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -8,7 +9,11 @@ import { startDaemonLagDiagnostics } from '../../../packages/daemon/src/lib/even
 import { subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
-const overflow = process.argv.includes('--overflow');
+import * as feed from '../../../packages/daemon/src/lib/drivers/work-feed.ts';
+import { runClaudeFeed } from '../../../packages/daemon/src/lib/drivers/claude-feed.ts';
+
+const resumed = process.argv.includes('--resumed');
+const overflow = resumed || process.argv.includes('--overflow');
 const run = resolve(process.argv.at(-1)!);
 assert(process.argv[2] && process.env.NODE_ENV === 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -33,8 +38,28 @@ try {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
   });
   await new Promise((done) => setTimeout(done, 300));
-  app.messageHub.onRequest('verify.activityBurst', () => {
-    runLagPhase('scanner:synthetic:blocked', () => {
+  app.messageHub.onRequest('verify.activityBurst', async () => {
+    if (resumed) {
+      const root = join(run, 'feed');
+      mkdirSync(root);
+      const list = feed.listFeedFilesAsync;
+      const pending = feed.pendingFeedPaths;
+      const listing = spyOn(feed, 'listFeedFilesAsync').mockImplementation(async (...args) => {
+        await new Promise((done) => setTimeout(done, 1600));
+        return list(...args);
+      });
+      const paths = spyOn(feed, 'pendingFeedPaths').mockImplementation((...args) => {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
+        return pending(...args);
+      });
+      try {
+        await runClaudeFeed(app.jobQueue, app.db.getDatabase(), root, Date.now());
+        assert.equal(paths.mock.calls.length, 1);
+      } finally {
+        paths.mockRestore();
+        listing.mockRestore();
+      }
+    } else runLagPhase('scanner:synthetic:blocked', () => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
     });
     for (let i = 0; i < (overflow ? 300 : 138); i++) runLagPhase('scanner:worktree:metadata', () => {});
@@ -96,15 +121,17 @@ try {
   const entries = report.activities as { name: string; kind: string; durationMs?: number }[];
   const phase = report.longestSyncPhase as { name: string; durationMs: number } | undefined;
   console.log(JSON.stringify({ lagMs: report.lagMs, dropped: report.droppedActivities, phase }));
+  const expected = resumed ? 'feed:claude:pending' : 'scanner:synthetic:blocked';
   const retained = entries.some(
     (entry) =>
-      entry.name === 'scanner:synthetic:blocked' &&
+      entry.name === expected &&
       entry.kind === 'end' &&
       Number(entry.durationMs) >= 1000
   );
   assert.equal(retained, !overflow);
   if (!overflow) assert.equal(report.droppedActivities, 0);
-  assert.equal(phase?.name, 'scanner:synthetic:blocked');
+  assert.equal(phase?.name, expected);
+  if (resumed) assert(phase.durationMs < 2500);
   assert(phase.durationMs >= 1000);
   assert(warnings.includes(`[Daemon] Event loop blocked for ${Math.round(Number(report.lagMs))}ms`));
   assert(!warnings.some((line) => line.includes('PRIVATE_SYNTHETIC_BODY')));
