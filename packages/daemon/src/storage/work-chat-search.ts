@@ -308,12 +308,20 @@ function keywordWorkChats(
   const short = !ftsQuery && buildShortSearchPattern(query);
   if (!ftsQuery && !short) return [];
   const policy = messageSearchPolicy(tables);
+  const source = short
+    ? 'message_search_content mk'
+    : 'message_search_fts CROSS JOIN message_search_content mk ON mk.id = message_search_fts.rowid';
+  const bounds =
+    !short && kinds.length === 1
+      ? `AND message_search_fts.rowid BETWEEN
+         (SELECT min(id) FROM message_search_content WHERE ${kindFilter('kind', kinds)}) AND
+         (SELECT max(id) FROM message_search_content WHERE ${kindFilter('kind', kinds)})`
+      : '';
   const score = short
     ? '0'
     : `CASE WHEN EXISTS (
          SELECT 1 FROM message_search_fts
-           JOIN message_search_content probe ON probe.id = message_search_fts.rowid
-          WHERE message_search_fts MATCH ?1 AND ${kindFilter('probe.kind', kinds)}
+          WHERE message_search_fts MATCH replace(?1, ' ', ' OR ')
           ORDER BY message_search_fts.rowid DESC
           LIMIT 1 OFFSET ${MATCH_CAP}
        ) THEN 0 ELSE bm25(message_search_fts) END`;
@@ -321,9 +329,8 @@ function keywordWorkChats(
     .prepare(
       `WITH matched AS (
          SELECT mk.id, ${score} AS score
-           FROM message_search_content mk
-           ${short ? '' : 'JOIN message_search_fts ON mk.id = message_search_fts.rowid'}
-          WHERE ${short ? `mk.title LIKE ? ESCAPE '\\'` : 'message_search_fts MATCH ?1'} AND ${kindFilter('mk.kind', kinds)}
+           FROM ${source}
+          WHERE ${short ? `mk.title LIKE ? ESCAPE '\\'` : 'message_search_fts MATCH ?1'} AND ${kindFilter('mk.kind', kinds)} ${bounds}
           ORDER BY ${short ? 'mk.id' : 'message_search_fts.rowid'} DESC LIMIT ${MATCH_CAP}
        ),
        hits AS (

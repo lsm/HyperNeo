@@ -109,6 +109,16 @@ describe('searchWorkChats', () => {
     expect(first()).toBe('busy');
   });
 
+  test('counts common terms across kinds but returns only the requested matches', () => {
+    insert('quiet', null, 'otter otter otter harbor harbor harbor', 1);
+    insert('quiet', null, 'otter otter otter harbor harbor harbor', 2);
+    insert('busy', null, 'otter harbor with extra words here', 3);
+    const first = () => searchWorkChats(db, tables, 'otter harbor', 1, undefined, ['message'])[0];
+    expect(first().sessionId).toBe('quiet');
+    for (let i = 0; i < 2001; i++) insert(null, 't1', 'otter', 4 + i);
+    expect(first()).toMatchObject({ kind: 'message', sessionId: 'busy', hits: 1 });
+  });
+
   test('tags each chat with its kind so adapters can keep their own', () => {
     insert('quiet', null, 'otter migration plan', 10);
     db.prepare(

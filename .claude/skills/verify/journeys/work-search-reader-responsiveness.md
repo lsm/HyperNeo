@@ -60,7 +60,8 @@ With one shared reader they finish only after it, at about 1270 ms.
 For a large database run `PROOF=.claude/skills/verify/search-read-cost.ts`. It fills
 200,000 synthetic turns with full-text indexing and vectors. Search for `synthetic words`
 must return 20 chats with exact snippets across all kinds and when limited to the 50 Claude
-turns in the shared index. Both searches and a vector-only match must
+turns in the shared index. Searching for `synthetic 199999` must still match only turn 199999.
+These searches and a vector-only match must
 stay under 250 ms, as must the pending-turn reads. A concurrent status read must finish first.
 
 For adapter fan-out pass `1200 native fanout` (or `1200 bridge fanout`). The

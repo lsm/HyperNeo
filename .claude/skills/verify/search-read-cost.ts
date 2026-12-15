@@ -55,7 +55,7 @@ const timed = async <T>(name: string, read: () => Promise<T>) => {
   console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
   return { name, ms, hash };
 };
-const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'message status': 250 };
+const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'mixed terms': 250, 'message status': 250 };
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
@@ -75,6 +75,12 @@ try {
     const hits = await db.searchWorkChatsAsync('synthetic words', 20, semantic, ['claude']);
     assert.equal(hits.length, 20);
     assert(hits.every(hit => hit.kind === 'claude' && hit.snippets[0]?.match === 'exact'));
+    return hits;
+  }));
+  results.push(await timed('mixed terms', async () => {
+    const hits = await db.searchWorkChatsAsync('synthetic 199999', 20);
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].snippets[0].messageId, 'turn-199999');
     return hits;
   }));
   const searching = db.searchWorkChatsAsync('synthetic words', 20, semantic);
