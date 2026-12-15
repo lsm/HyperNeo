@@ -52,6 +52,23 @@ try {
     console.log(JSON.stringify({status, elapsedMs:performance.now()-start, count:snapshot.working?.length, direct}));
     assert.deepEqual(snapshot.working.map(item => [item.sessionId, item.status]), status === 'idle' ? [] : [[root,status]]);
   }
+  const events: string[][] = [];
+  hub.onEvent<{ working: { status: string }[] }>('neo.working', ({ working }) => {
+    events.push(working.map(item => item.status));
+  });
+  const start = performance.now();
+  for (const status of ['processing', 'processing', 'queued'] as const) {
+    const processingState = { status, messageId: 'synthetic', phase: 'thinking' as const };
+    db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify(processingState), root);
+    await app.internalEventBus.publish('session.updated', {
+      sessionId: root, source: 'processing-state', processingState,
+    });
+  }
+  db.prepare('DELETE FROM sessions WHERE id = ?').run(root);
+  await app.internalEventBus.publish('session.deleted', { sessionId: root });
+  await hub.request('system.health', {});
+  console.log(JSON.stringify({events, elapsedMs: performance.now() - start, direct}));
+  assert.deepEqual(events, [['processing'], ['queued'], []]);
   db.prepare = prepare;
   assert.equal(direct,0);
 } finally {
