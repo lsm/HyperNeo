@@ -11,9 +11,6 @@
   "packages/daemon/src/lib/agent/npm-package-download.ts": {
     "io": 6
   },
-  "packages/daemon/src/lib/agent/query-lifecycle-manager.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/agent/rewind-handler.ts": {
     "io": 3
   },
@@ -378,7 +375,7 @@
     "db": 2
   },
   "packages/daemon/src/lib/sdk-session-file-manager.ts": {
-    "io": 27
+    "io": 20
   },
   "packages/daemon/src/lib/session/session-lifecycle.ts": {
     "io": 2

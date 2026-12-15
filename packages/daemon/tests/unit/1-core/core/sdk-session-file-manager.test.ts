@@ -20,7 +20,7 @@ import {
   truncateSessionFileAtMessage,
   messageUuidExistsInSessionFile,
   findSDKSessionFileGlobally,
-  migrateSDKSessionFile,
+  recoverSDKSessionFile,
   sanitizeAssistantUsageInSDKSessionFile,
 } from '../../../../src/lib/sdk-session-file-manager';
 import type { Database } from '../../../../src/storage/database';
@@ -1581,7 +1581,7 @@ describe('SDK Session File Manager', () => {
 
   describe('findSDKSessionFileGlobally', () => {
     test('should return null when projects directory does not exist', async () => {
-      const result = findSDKSessionFileGlobally('nonexistent-session-id');
+      const result = await findSDKSessionFileGlobally('nonexistent-session-id');
       expect(result).toBeNull();
     });
 
@@ -1589,7 +1589,7 @@ describe('SDK Session File Manager', () => {
       mkdirSync(join(process.env.TEST_SDK_SESSION_DIR!, 'projects', '-some-project'), {
         recursive: true,
       });
-      const result = findSDKSessionFileGlobally('session-not-here');
+      const result = await findSDKSessionFileGlobally('session-not-here');
       expect(result).toBeNull();
     });
 
@@ -1602,7 +1602,7 @@ describe('SDK Session File Manager', () => {
       const filePath = join(projectDirA, `${sessionId}.jsonl`);
       writeFileSync(filePath, JSON.stringify({ type: 'user', uuid: 'u1' }) + '\n', 'utf-8');
 
-      const result = findSDKSessionFileGlobally(sessionId);
+      const result = await findSDKSessionFileGlobally(sessionId);
 
       expect(result).toBe(filePath);
     });
@@ -1612,12 +1612,12 @@ describe('SDK Session File Manager', () => {
       mkdirSync(projectDir, { recursive: true });
       writeFileSync(join(projectDir, 'other-session.jsonl'), '{}', 'utf-8');
 
-      const result = findSDKSessionFileGlobally('completely-different-session-id');
+      const result = await findSDKSessionFileGlobally('completely-different-session-id');
       expect(result).toBeNull();
     });
   });
 
-  describe('migrateSDKSessionFile', () => {
+  describe('recoverSDKSessionFile', () => {
     const sessionId = 'migrate-test-session';
     const workspaceA = '/tmp/migrate-workspace-a';
     const workspaceB = '/tmp/migrate-workspace-b';
@@ -1627,9 +1627,9 @@ describe('SDK Session File Manager', () => {
       mkdirSync(join(fileA, '..'), { recursive: true });
       writeFileSync(fileA, JSON.stringify({ type: 'user' }) + '\n', 'utf-8');
 
-      const success = migrateSDKSessionFile(workspaceA, workspaceB, sessionId);
+      const result = await recoverSDKSessionFile(workspaceB, sessionId, workspaceA);
 
-      expect(success).toBe(true);
+      expect(result).toBe('recovered');
 
       const fileB = getSDKSessionFilePath(workspaceB, sessionId);
       expect(existsSync(fileB)).toBe(true);
@@ -1641,8 +1641,8 @@ describe('SDK Session File Manager', () => {
     });
 
     test('should return false when source file does not exist', async () => {
-      const success = migrateSDKSessionFile('/tmp/nonexistent-workspace', workspaceB, sessionId);
-      expect(success).toBe(false);
+      const result = await recoverSDKSessionFile(workspaceB, sessionId, 'missing');
+      expect(result).toBeNull();
     });
 
     test('should return true without copying when source and target resolve to same path', async () => {
@@ -1650,8 +1650,23 @@ describe('SDK Session File Manager', () => {
       mkdirSync(join(fileA, '..'), { recursive: true });
       writeFileSync(fileA, '{}', 'utf-8');
 
-      const success = migrateSDKSessionFile(workspaceA, workspaceA, sessionId);
-      expect(success).toBe(true);
+      const result = await recoverSDKSessionFile(workspaceA, sessionId, workspaceA);
+      expect(result).toBe('current');
+    });
+
+    test('concurrent recoveries publish one complete transcript and clean up staging files', async () => {
+      const source = getSDKSessionFilePath(workspaceA, sessionId);
+      const target = getSDKSessionFilePath(workspaceB, sessionId);
+      mkdirSync(join(source, '..'), { recursive: true });
+      const content = '{}\n'.repeat(10000);
+      writeFileSync(source, content);
+      await Promise.all(
+        [1, 2].map(async () => {
+          expect(await recoverSDKSessionFile(workspaceB, sessionId, workspaceA)).not.toBeNull();
+          expect(readFileSync(target, 'utf8')).toBe(content);
+        })
+      );
+      expect(readdirSync(join(target, '..'))).toEqual([`${sessionId}.jsonl`]);
     });
 
     test('should return true without error when target file already exists', async () => {
@@ -1662,8 +1677,8 @@ describe('SDK Session File Manager', () => {
       writeFileSync(fileA, '{"type":"old"}', 'utf-8');
       writeFileSync(fileB, '{"type":"existing"}', 'utf-8');
 
-      const success = migrateSDKSessionFile(workspaceA, workspaceB, sessionId);
-      expect(success).toBe(true);
+      const result = await recoverSDKSessionFile(workspaceB, sessionId, workspaceA);
+      expect(result).toBe('current');
 
       const content = readFileSync(fileB, 'utf-8');
       expect(content).toContain('"type":"existing"');

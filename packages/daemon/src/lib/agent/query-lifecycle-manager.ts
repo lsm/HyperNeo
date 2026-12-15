@@ -13,8 +13,6 @@ import type { ErrorManager } from '../error-manager.ts';
 import { ErrorCategory } from '../error-manager.ts';
 import type { QueryAttemptRegistry } from './query-attempt-token.ts';
 import { Logger } from '../logger.ts';
-import { existsSync, copyFileSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { throwIfDeliveryAborted, waitForDeliveryAbort } from './message-delivery.ts';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import {
@@ -23,9 +21,7 @@ import {
 } from '../session/sub-session-identity.ts';
 import {
   validateAndRepairSDKSession,
-  findSDKSessionFileGlobally,
-  migrateSDKSessionFile,
-  getSDKSessionFilePath,
+  recoverSDKSessionFile,
   type SDKTranscriptCheck,
 } from '../sdk-session-file-manager.ts';
 
@@ -93,65 +89,16 @@ export class QueryLifecycleManager {
     return sessionSdkPath(session) ?? process.cwd();
   }
 
-  private async ensureSDKSessionFileMigrated(): Promise<boolean> {
-    const { session, db } = this.ctx;
-    if (!session.sdkSessionId) return false;
-
-    const currentWorkspacePath = this.getSDKWorkspacePath();
-
-    const currentFilePath = getSDKSessionFilePath(currentWorkspacePath, session.sdkSessionId);
-    if (existsSync(currentFilePath)) {
-      if (!session.sdkOriginPath) {
-        session.sdkOriginPath = currentWorkspacePath;
-        await db.updateSession(session.id, { sdkOriginPath: currentWorkspacePath });
-      }
-      return true;
-    }
-
-    if (session.sdkOriginPath && session.sdkOriginPath !== currentWorkspacePath) {
-      const migrated = migrateSDKSessionFile(
-        session.sdkOriginPath,
-        currentWorkspacePath,
-        session.sdkSessionId
-      );
-      if (migrated) {
-        this.logger.info(
-          `SDK session file migrated from ${session.sdkOriginPath} → ${currentWorkspacePath} ` +
-            `(sdkSessionId: ${session.sdkSessionId})`
-        );
-        session.sdkOriginPath = currentWorkspacePath;
-        await db.updateSession(session.id, { sdkOriginPath: currentWorkspacePath });
-        return true;
-      }
-    }
-
-    const foundFilePath = findSDKSessionFileGlobally(session.sdkSessionId);
-    if (foundFilePath) {
-      try {
-        const targetDir = dirname(currentFilePath);
-        mkdirSync(targetDir, { recursive: true });
-        copyFileSync(foundFilePath, currentFilePath);
-        this.logger.info(
-          `SDK session file recovered via global scan: ${foundFilePath} → ${currentFilePath} ` +
-            `(sdkSessionId: ${session.sdkSessionId})`
-        );
-        session.sdkOriginPath = currentWorkspacePath;
-        await db.updateSession(session.id, { sdkOriginPath: currentWorkspacePath });
-        return true;
-      } catch (err) {
-        this.logger.warn(`Failed to copy SDK session file from global scan result: ${err}`);
-      }
-    }
-
-    return false;
-  }
-
   private async validateAndRepairWithMigration(): Promise<SDKTranscriptCheck> {
     const { session, db } = this.ctx;
-    if (!session.sdkSessionId) return { valid: false };
-
-    const fileFound = await this.ensureSDKSessionFileMigrated();
-
+    const { sdkSessionId, sdkOriginPath } = session;
+    if (!sdkSessionId) return { valid: false };
+    const workspace = this.getSDKWorkspacePath();
+    const fileFound = await runLagPhase('sdk:transcript_recovery', () =>
+      recoverSDKSessionFile(workspace, sdkSessionId, sdkOriginPath)
+    );
+    if (session.sdkSessionId !== sdkSessionId || this.getSDKWorkspacePath() !== workspace)
+      throw new Error('Session changed during SDK transcript recovery.');
     if (!fileFound) {
       this.logger.warn(
         `SDK session file not found anywhere for sdkSessionId=${session.sdkSessionId}. ` +
@@ -161,9 +108,12 @@ export class QueryLifecycleManager {
       return { valid: false };
     }
 
-    const sdkSessionId = session.sdkSessionId;
+    if (fileFound === 'recovered' || !session.sdkOriginPath) {
+      session.sdkOriginPath = workspace;
+      await db.updateSession(session.id, { sdkOriginPath: workspace });
+    }
     return runLagPhase('sdk:transcript_validate', () =>
-      validateAndRepairSDKSession(this.getSDKWorkspacePath(), sdkSessionId, session.id, db)
+      validateAndRepairSDKSession(workspace, sdkSessionId, session.id, db)
     );
   }
 

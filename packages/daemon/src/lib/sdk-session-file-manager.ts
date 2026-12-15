@@ -6,6 +6,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
 import {
+  constants,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -17,65 +18,90 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { open } from 'node:fs/promises';
+import { access, copyFile, link, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../storage/database.ts';
 import { rewriteProviderOnlyBlocks, stripDisallowedBlockKeys } from './content-block-keys.ts';
+import { Logger } from './logger.ts';
+
+const logger = new Logger('SDKSessionFileManager');
+
+function sdkProjectsDir(): string {
+  return join(process.env.TEST_SDK_SESSION_DIR || join(homedir(), '.claude'), 'projects');
+}
+
+function projectDir(resolved: string): string {
+  return join(sdkProjectsDir(), resolved.replace(/[/.]/g, '-'));
+}
 
 export function getSDKProjectDir(workspacePath: string): string {
-  const resolved = existsSync(workspacePath) ? realpathSync(workspacePath) : workspacePath;
-  const projectKey = resolved.replace(/[/.]/g, '-');
-  const baseDir = process.env.TEST_SDK_SESSION_DIR || join(homedir(), '.claude');
-  return join(baseDir, 'projects', projectKey);
+  return projectDir(existsSync(workspacePath) ? realpathSync(workspacePath) : workspacePath);
 }
 
 export function getSDKSessionFilePath(workspacePath: string, sdkSessionId: string): string {
   return join(getSDKProjectDir(workspacePath), `${sdkSessionId}.jsonl`);
 }
 
-export function findSDKSessionFileGlobally(sdkSessionId: string): string | null {
-  const baseDir = process.env.TEST_SDK_SESSION_DIR || join(homedir(), '.claude');
-  const projectsDir = join(baseDir, 'projects');
+async function transcriptPath(workspace: string, id: string): Promise<string> {
+  const resolved = await realpath(workspace).catch(() => workspace);
+  return join(projectDir(resolved), `${id}.jsonl`);
+}
 
-  if (!existsSync(projectsDir)) return null;
+function accessible(path: string) {
+  return access(path).then(
+    () => true,
+    () => false
+  );
+}
 
-  try {
-    const projectDirs = readdirSync(projectsDir);
-    for (const projectDir of projectDirs) {
-      const filePath = join(projectsDir, projectDir, `${sdkSessionId}.jsonl`);
-      if (existsSync(filePath)) {
-        return filePath;
-      }
-    }
-  } catch {}
-
+export async function findSDKSessionFileGlobally(sdkSessionId: string): Promise<string | null> {
+  const root = sdkProjectsDir();
+  const projects = await readdir(root).catch(() => []);
+  const batchSize = 32;
+  for (let i = 0; i < projects.length; i += batchSize) {
+    const paths = projects
+      .slice(i, i + batchSize)
+      .map((dir) => join(root, dir, `${sdkSessionId}.jsonl`));
+    const found = (await Promise.all(paths.map(accessible))).indexOf(true);
+    if (found >= 0) return paths[found];
+  }
   return null;
 }
 
-export function migrateSDKSessionFile(
-  fromWorkspacePath: string,
-  toWorkspacePath: string,
-  sdkSessionId: string
-): boolean {
+async function copyTranscript(source: string, target: string): Promise<boolean> {
   try {
-    const sourcePath = getSDKSessionFilePath(fromWorkspacePath, sdkSessionId);
-    if (!existsSync(sourcePath)) return false;
-
-    const targetPath = getSDKSessionFilePath(toWorkspacePath, sdkSessionId);
-
-    if (sourcePath === targetPath) return true;
-
-    if (existsSync(targetPath)) return true;
-
-    const targetDir = dirname(targetPath);
-    mkdirSync(targetDir, { recursive: true });
-
-    copyFileSync(sourcePath, targetPath);
+    await mkdir(dirname(target), { recursive: true });
+    const temporary = `${target}.${generateUUID()}.tmp`;
+    await copyFile(source, temporary, constants.COPYFILE_EXCL);
+    try {
+      await link(temporary, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw error;
+      await copyFile(temporary, target, constants.COPYFILE_EXCL);
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+    logger.info(`Recovered SDK transcript from ${source} to ${target}`);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EEXIST' && accessible(target);
   }
+}
+
+export async function recoverSDKSessionFile(
+  workspace: string,
+  id: string,
+  origin?: string
+): Promise<'current' | 'recovered' | null> {
+  const target = await transcriptPath(workspace, id);
+  if (await accessible(target)) return 'current';
+  if (origin && origin !== workspace) {
+    const source = await transcriptPath(origin, id);
+    if ((await accessible(source)) && (await copyTranscript(source, target))) return 'recovered';
+  }
+  const source = await findSDKSessionFileGlobally(id);
+  return source && (await copyTranscript(source, target)) ? 'recovered' : null;
 }
 
 export function removeToolResultFromSessionFile(
