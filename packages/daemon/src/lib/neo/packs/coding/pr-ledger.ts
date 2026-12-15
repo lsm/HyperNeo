@@ -717,8 +717,12 @@ export class CodingPrLedgerRepository {
     return codingReviewerProvenance(this.policy(repo), body);
   }
 
+  policyCurrent(repo: string) {
+    return gatewayFor(this.db).call(codingLedgerReads, 'policy', repo);
+  }
+
   async reviewerPolicyCurrent(repo: string, body: string, reviewer: z.infer<typeof CodingActor>) {
-    const policy = await gatewayFor(this.db).call(codingLedgerReads, 'policy', repo);
+    const policy = await this.policyCurrent(repo);
     const provenance = codingReviewerPolicy(codingReviewerProvenance(policy, body), body, reviewer);
     return { policy, provenance };
   }

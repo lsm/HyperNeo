@@ -140,7 +140,30 @@ try{
  const runSweep=()=>pack.sweep!(tick+=61_000);
  const mergeCalls=()=>readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(args=>args[0]==='pr'&&args[1]==='merge');
  const seedStoppedBudget=async()=>{for(let i=0;i<3;i++){const[receipt]=await ledger.write('daemonMerge',{kind:'begin',url,head,actor:'daemon:coding-sweep',at:tick+i});assert(receipt);await ledger.write('daemonMerge',{...receipt,kind:'failed',error:'The base branch policy prohibits the merge.',at:receipt.startedAt});await ledger.write('daemonMerge',{...receipt,kind:'void',at:receipt.startedAt});}};
- if (process.argv.includes('plan-readiness')) {
+ if (process.argv.includes('policy-worker')) {
+   db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100000)
+     INSERT INTO neo_pack_preferences(pack,scope_kind,scope_key,key,value_json,set_by,set_at)
+     SELECT 'coding','repo','other/repo-'||i,'mergeBy','"owner"','human',1 FROM n`);
+   let policyReads = 0;
+   const prepare = db.prepare;
+   db.prepare = new Proxy(prepare, {
+     apply(target, receiver, args) {
+       if (String(args[0]).includes('SELECT scope_key FROM neo_pack_preferences')) policyReads++;
+       return Reflect.apply(target, receiver, args);
+     },
+   });
+   publish({ labels: [[]] });
+   const start = performance.now();
+   await runSweep();
+   db.prepare = prepare;
+   Object.assign(evidence, { policyReads, elapsedMs: performance.now() - start, attempts: mergeCalls().length });
+   console.log(JSON.stringify(evidence));
+   assert.equal(mergeCalls().length, 1);
+   assert.equal(mergeCalls()[0][2], url);
+   assert.equal(policyReads, 0);
+   evidence.executorActivated = true;
+   evidence.verified = true;
+ } else if (process.argv.includes('plan-readiness')) {
    rejectSignoff = false;
    const store = new NeoAskTodoRepository(db);
    db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(root,run);

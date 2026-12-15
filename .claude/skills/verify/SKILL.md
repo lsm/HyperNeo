@@ -486,3 +486,5 @@ For review routing on retries, follow [assignment policy](journeys/coding-assign
 For coding actor placement, follow [Verify without a local project folder](journeys/coding-project-folders.md).
 
 For concurrent work searches, follow [sparse search families](journeys/work-search-sparse-families.md).
+
+For final merge admission, follow [the repository policy recheck](journeys/coding-final-policy.md).
