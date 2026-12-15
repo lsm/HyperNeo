@@ -291,6 +291,10 @@ import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db
 import { recordNeoWorkerReport } from '../repositories/neo-worker-report-write.ts';
 import { neoConversationAskPageReads } from '../repositories/neo-conversation-ask-page-db.ts';
 import { artifactReferenceSourceRead } from '../repositories/artifact-reference-source.ts';
+import {
+  artifactCaptureBindingRead,
+  artifactCaptureReceiptRead,
+} from '../repositories/artifact-capture-read.ts';
 import { publicFileSourceRead } from '../repositories/public-file-source.ts';
 import { neoConversationAskReads } from '../repositories/neo-conversation-ask-repository.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
@@ -563,6 +567,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoConversationAskReads,
     publicFileSourceRead,
     artifactReferenceSourceRead,
+    artifactCaptureBindingRead,
+    artifactCaptureReceiptRead,
     sessionNativeIdReads,
     neoConversationPageReads,
     githubWatchReads,
