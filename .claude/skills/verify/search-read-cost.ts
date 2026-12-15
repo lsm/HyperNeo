@@ -24,7 +24,7 @@ raw.transaction(() => {
     VALUES (?, '${model}', ${dimensions}, ?, 1)`);
   const embeddings = Array.from({ length: 500 }, (_, i) => Buffer.from(vector(i).buffer));
   for (let i = 1; i <= turns; i++) {
-    const kind = ['message', 'codex', 'claude'][i % 3]!;
+    const kind = i > turns - 50 ? 'claude' : i % 2 ? 'codex' : 'message';
     content.run(i, kind, `turn-${i}`, `turn-${i}`, `session-${i % 2000}`, i % 2 ? 'user' : 'assistant', `${i} synthetic words `.repeat(90), start + i);
     if (i <= turns - 50) embedded.run(i, embeddings[i % 500]!);
   }
@@ -55,7 +55,7 @@ const timed = async <T>(name: string, read: () => Promise<T>) => {
   console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
   return { name, ms, hash };
 };
-const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'message status': 250 };
+const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'message status': 250 };
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
@@ -69,6 +69,12 @@ try {
     const hits = await db.searchWorkChatsAsync('synthetic words', 20, semantic);
     assert.equal(hits.length, 20);
     assert(hits.every(hit => hit.snippets.some(snippet => snippet.match === 'exact')));
+    return hits;
+  }));
+  results.push(await timed('one kind', async () => {
+    const hits = await db.searchWorkChatsAsync('synthetic words', 20, semantic, ['claude']);
+    assert.equal(hits.length, 20);
+    assert(hits.every(hit => hit.kind === 'claude' && hit.snippets[0]?.match === 'exact'));
     return hits;
   }));
   const searching = db.searchWorkChatsAsync('synthetic words', 20, semantic);
