@@ -39,7 +39,7 @@ let workspace: string | null;
 let worktree: string | undefined;
 let mismatchedReply: boolean;
 let malformedReply: string | null;
-let hostBusy: boolean;
+let hostError: string | null;
 let workerB: 'active' | 'archived' | 'ended' | 'deleted';
 let body: { content?: Record<string, unknown>[]; structuredContent?: unknown };
 const caller: OperationCaller = {
@@ -54,7 +54,7 @@ beforeEach(async () => {
   worktree = undefined;
   mismatchedReply = false;
   malformedReply = null;
-  hostBusy = false;
+  hostError = null;
   workerB = 'active';
   body = {};
   await mkdir(join(root, 'desktop'));
@@ -80,8 +80,8 @@ beforeEach(async () => {
         socket.end(`${malformedReply}\n`);
         return;
       }
-      if (hostBusy) {
-        socket.end(JSON.stringify({ ok: false, error: 'desktop_busy' }) + '\n');
+      if (hostError !== null) {
+        socket.end(JSON.stringify({ ok: false, error: hostError }) + '\n');
         return;
       }
       socket.end(
@@ -233,9 +233,22 @@ test('desktop.call reports when the Desktop app is not connected', async () => {
 });
 
 test('desktop.call reports a saturated Desktop host as busy', async () => {
-  hostBusy = true;
+  hostError = 'desktop_busy';
   expect(await call()).toMatchObject({
     value: { ok: false, reason: 'desktop_busy', dispatched: false },
+  });
+});
+
+test('desktop.call names a worker stopped by a person instead of an invalid reply', async () => {
+  hostError = 'Desktop worker is stopped';
+  expect(await call()).toMatchObject({
+    kind: 'completed',
+    value: { ok: false, reason: 'desktop_worker_stopped', dispatched: false },
+  });
+  expect(JSON.parse(audit()[0].params_summary)).toMatchObject({
+    decision: 'refused',
+    reason: 'desktop_worker_stopped',
+    dispatched: false,
   });
 });
 
