@@ -62,7 +62,7 @@ export function heldTodos(cooldowns: readonly Cooldown[], now: number): HeldTodo
 class ModelRoutingCooldownRepository {
   constructor(private readonly db: Database) {}
 
-  list(): Cooldown[] {
+  list(workers?: readonly string[]): Cooldown[] {
     return this.db
       .prepare(`SELECT t.id, t.title, t.named, x.id AS worker,
         json_extract(x.config, '$.provider') AS provider,
@@ -83,8 +83,9 @@ class ModelRoutingCooldownRepository {
       LEFT JOIN pack_facts f ON f.todo_id = t.id AND f.pack = '${MODEL_ROUTING_PACK}' AND f.key = 'told'
       WHERE x.status NOT IN ('archived', 'ended') AND x.archived_at IS NULL
         AND json_valid(x.processing_state) AND json_valid(x.config)
-        AND json_extract(x.processing_state, '$.status') = 'rate_limit_cooldown'`)
-      .all() as Cooldown[];
+        AND json_extract(x.processing_state, '$.status') = 'rate_limit_cooldown'
+        ${workers ? 'AND x.id IN (SELECT value FROM json_each(?))' : ''}`)
+      .all(...(workers ? [JSON.stringify(workers)] : [])) as Cooldown[];
   }
 }
 
@@ -121,7 +122,12 @@ function planHeldLines({ ranked, rules, now }: HeldLines, cooldowns: readonly Co
 
 const tellHeldLines = (superpipe({})('model-routing.tell-held-lines') as PipelineAPI)
   .input(['db', 'input'])
-  .pipe((db: Database) => new ModelRoutingCooldownRepository(db).list(), 'db', 'cooldowns')
+  .pipe(
+    (db: Database, { ranked }: HeldLines) =>
+      new ModelRoutingCooldownRepository(db).list(ranked.map(({ worker }) => worker)),
+    ['db', 'input'],
+    'cooldowns'
+  )
   .pipe(planHeldLines, ['input', 'cooldowns'], 'planned')
   .pipe(
     (db: Database, planned: PlannedHold[]) => {
