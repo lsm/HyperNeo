@@ -135,7 +135,7 @@ try {
     calls.push({ name, input, result }); return result;
   };
   const assignment = createCodingAssignmentOperation({
-    db, ledger, todos: todoPrs, invoke,
+    db, ledger, invoke,
     review: runCodingReview,
   });
   registry = createOperationRegistry([

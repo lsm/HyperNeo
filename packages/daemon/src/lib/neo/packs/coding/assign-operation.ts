@@ -19,7 +19,7 @@ import { neoProjectFolders, neoRepositoryIdentity } from '../../project-mirror.t
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
-import { NeoTodoSessionRepository } from '../../../../storage/repositories/neo-todo-session-repository.ts';
+import { codingSessionAssignmentReads } from './session-assignments-worker.ts';
 import { StartWorkResultSchema } from '../../../drivers/work-operations.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
@@ -29,7 +29,6 @@ import type { OperationOutcome } from '../../../operations/invoke.ts';
 import { CodingAssignment as Assignment, CodingAssignmentsRepository } from './assignments.ts';
 import { sameCodingWorkRef } from './delivery-facts.ts';
 import type { CodingPrLedgerRepository } from './pr-ledger.ts';
-import type { CodingTodoPrRepository } from './todo-prs.ts';
 import { CodingStageTarget } from './stage-preferences.ts';
 import { type CodingLines, rankCodingTargets } from './stage-lines.ts';
 import { codingStageTargetReads } from './stage-target-db.ts';
@@ -62,7 +61,6 @@ type Pr = z.infer<typeof Pr>;
 type Deps = {
   db: Database;
   ledger: CodingPrLedgerRepository;
-  todos: CodingTodoPrRepository;
   review: typeof runCodingReview;
   invoke: (name: string, input: unknown, caller: OperationCaller) => Promise<OperationOutcome>;
   lines?: CodingLines;
@@ -76,28 +74,15 @@ const repoName = (input: Input) => {
   return `${pr.owner}/${pr.repo}`;
 };
 
-function admit(input: Input, deps: Deps): Gate<Assignment> {
-  const todo = deps.db
-    .prepare(
-      `SELECT t.state FROM neo_todos t JOIN neo_matters a ON a.id=t.matter_id WHERE t.id=? AND a.status='open'`
-    )
-    .get(input.todoId) as { state: string } | undefined;
-  const write = new NeoTodoSessionRepository(deps.db).readCard(input.todoId)?.ref;
-  const contract = deps.db
-    .prepare(
-      "SELECT json_extract(value_json, '$.acceptanceContract') AS reference FROM pack_facts WHERE todo_id=? AND pack='coding' AND key LIKE 'assignment:%' LIMIT 1"
-    )
-    .get(input.todoId) as { reference: string } | undefined;
-  const head = deps.db
-    .prepare('SELECT head FROM pack_coding_stage_heads WHERE url=?')
-    .get(githubUrlKey(input.url)) as { head: string } | undefined;
-  if (
-    !todo ||
-    !['doing', 'blocked'].includes(todo.state) ||
-    !write ||
-    !deps.todos.linked(input.todoId, input.url)
-  )
-    return refuse('A live coding todo with a linked author and PR is required.');
+async function admit(input: Input, deps: Deps): Promise<Gate<Assignment>> {
+  const facts = await gatewayFor(deps.db).call(
+    codingSessionAssignmentReads,
+    'eligibility',
+    input.todoId,
+    input.url
+  );
+  if (!facts) return refuse('A live coding todo with a linked author and PR is required.');
+  const { write, contract, head } = facts;
   if (contract && contract.reference !== input.acceptanceContract)
     return refuse('The acceptance contract is immutable; use the original reference.');
   if (head?.head !== input.head)
@@ -399,7 +384,7 @@ export function createCodingAssignmentOperation(deps: Deps) {
     .pipe((assignment: Pr) => assignment, 'assignment', 'pr')
     .pipe(
       async (input: Input, caller: OperationCaller, pr: Pr): Promise<Gate<Assignment>> => {
-        const base = admit(input, deps);
+        const base = await admit(input, deps);
         if (!('value' in base)) return base;
         const existing = assignments.read(input.todoId, input.url, input.head)[storedStage(input)];
         if (existing && !sameCodingWorkRef(existing.write, base.value.write))

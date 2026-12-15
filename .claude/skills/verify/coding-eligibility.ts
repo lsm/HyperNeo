@@ -79,18 +79,22 @@ try {
         },
       }
     );
-  const start = performance.now();
-  const first = await assign();
-  assert.equal(first.assignment?.bot, 'fixture-bot', JSON.stringify(first));
-  assert.deepEqual(await assign(), first);
-  assert.match((await assign({ acceptanceContract: 'changed' })).reason ?? '', /immutable/);
-  assert.match((await assign({ head: 'b'.repeat(40) })).reason ?? '', /current PR head/);
-  assert.match((await assign({ todoId: 'missing' })).reason ?? '', /live coding todo/);
-  const elapsedMs = performance.now() - start;
+  const timings = [];
+  for (const mode of ['first', 'repeat']) {
+    const start = performance.now();
+    const first = await assign();
+    assert.equal(first.assignment?.bot, 'fixture-bot', JSON.stringify(first));
+    assert.deepEqual(await assign(), first);
+    assert.match((await assign({ acceptanceContract: 'changed' })).reason ?? '', /immutable/);
+    assert.match((await assign({ head: 'b'.repeat(40) })).reason ?? '', /current PR head/);
+    assert.match((await assign({ todoId: 'missing' })).reason ?? '', /live coding todo/);
+    const elapsedMs = performance.now() - start;
+    timings.push({ mode, elapsedMs });
+  }
   db.prepare = prepare;
   const views = readFileSync(calls, 'utf8').trim().split('\n').length;
-  console.log(JSON.stringify({ direct, elapsedMs, views }));
-  assert.equal(views, 2);
+  console.log(JSON.stringify({ direct, timings, views }));
+  assert.equal(views, 4);
   assert.equal(direct, 0);
 } finally {
   await transport.close();

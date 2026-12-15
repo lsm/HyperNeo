@@ -14,7 +14,6 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { recordTodoRole } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { CodingPrLedgerRepository } from '../../../../src/lib/neo/packs/coding/pr-ledger.ts';
-import { CodingTodoPrRepository } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
 import { CodingAssignmentsRepository } from '../../../../src/lib/neo/packs/coding/assignments.ts';
 import { createCodingAssignmentOperation } from '../../../../src/lib/neo/packs/coding/assign-operation.ts';
 import type { CodingLines } from '../../../../src/lib/neo/packs/coding/stage-lines.ts';
@@ -100,7 +99,6 @@ function fixture(
     "INSERT INTO pack_coding_todos (todo_id, repo) VALUES ('todo', 'github.com/synthetic/actors')"
   );
   const ledger = new CodingPrLedgerRepository(db),
-    todos = new CodingTodoPrRepository(db),
     assignments = new CodingAssignmentsRepository(db),
     sessions = new NeoTodoSessionRepository(db);
   sessions.bind('todo', write, 1);
@@ -135,7 +133,6 @@ function fixture(
     createCodingAssignmentOperation({
       db,
       ledger,
-      todos,
       review: runCodingReview,
       ...(lines ? { lines } : {}),
       invoke: async (name, input) => {
@@ -202,6 +199,34 @@ function fixture(
 }
 
 describe('coding actor assignments', () => {
+  test('a changed head between eligibility snapshots prevents dispatch', async () => {
+    const f = fixture();
+    const gateway = new DbGateway(':memory:', f.db);
+    const run = gateway.run.bind(gateway);
+    let checks = 0;
+    gateway.run = (op, args) => {
+      if (
+        op.name === 'coding.sessionAssignmentReads' &&
+        (args as { method: string }).method === 'eligibility' &&
+        ++checks === 2
+      )
+        f.ledger.stageFacts.observeHead(url, 'b'.repeat(40), 2);
+      return run(op, args);
+    };
+    bindGateway(f.db, gateway);
+    try {
+      expect(await f.assign()).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('current PR head'),
+      });
+      expect(checks).toBe(2);
+      expect(f.starts).toHaveLength(0);
+      expect(f.assignments.read('todo', url, head)).toEqual({});
+    } finally {
+      await gateway.close();
+    }
+  });
+
   test('review ranks only its eligible hyperneo candidates as coding.review and starts the first ranked one', async () => {
     const sonnet = { adapter: 'hyperneo', place, model: 'claude-sonnet-5-5', effort: 'high' };
     const opus = { adapter: 'hyperneo', place, model: 'claude-opus-5-5', effort: 'high' };

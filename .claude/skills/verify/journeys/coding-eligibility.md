@@ -9,5 +9,5 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/coding
 The isolated daemon has 100,000 synthetic historical facts and a local GitHub stub.
 Assign the configured review bot twice through the WebSocket operation. Both calls
 must return the same assignment. A changed contract, stale head and missing todo
-must be refused before the external lookup. Expect two stub calls, no direct
-eligibility queries on the main connection and a reported batch duration.
+must be refused before the external lookup. Repeat this batch on the same daemon. Expect four stub calls in total, no direct
+eligibility queries on the main connection and a duration for each batch.

@@ -174,7 +174,6 @@ export function createNeoService(...args: NeoServiceArgs) {
         createCodingAssignmentOperation({
           db: db.getDatabase(),
           ledger: new CodingPrLedgerRepository(db.getDatabase()),
-          todos: todoPrs,
           review: coding.review,
           invoke,
           lines,
