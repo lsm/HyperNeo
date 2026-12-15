@@ -53,7 +53,6 @@ export const DesktopDispatchReply = z.object({
     .catch(undefined),
   structuredContent: z.unknown().optional(),
 });
-/** Host errors sent before any input, and the refusal each one means. */
 const HOST_REFUSALS = {
   desktop_busy: 'desktop_busy',
   'Desktop worker is stopped': 'desktop_worker_stopped',
