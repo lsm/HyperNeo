@@ -895,9 +895,10 @@ export class CodingPrLedgerRepository {
           .prepare(
             `SELECT urls.value AS url, s.ref FROM neo_todos t
                JOIN neo_todo_sessions s ON s.todo_id = t.id
-               JOIN json_each(t.check_json, '$.params.urls') urls
+               JOIN json_each(json_extract(t.check_json, '$.params.urls')) urls
               WHERE s.ref IS NOT NULL AND t.state <> 'removed'
-              ORDER BY t.state IN ('todo', 'doing'), COALESCE(t.started_at, 0)`
+                AND json_extract(t.check_json, '$.params.urls') IS NOT NULL
+              ORDER BY t.state IN ('todo', 'doing'), COALESCE(t.started_at, 0), s.ref, s.todo_id`
           )
           .all() as { url: string; ref: string }[]
       ).flatMap((row) => {
