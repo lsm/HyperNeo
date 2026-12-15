@@ -1,3 +1,4 @@
+import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoTodoRepository } from '../../lib/neo/pack-contract.ts';
@@ -108,3 +109,17 @@ export class ArtifactReferenceSourceRepository {
     };
   }
 }
+
+export const artifactReferenceSourceRead = defineDbOp({
+  name: 'artifact.referenceSource',
+  mode: 'read',
+  run: (
+    db: Database,
+    {
+      key,
+      caller,
+      daemonId,
+      home,
+    }: { key: Key; caller: OperationCaller; daemonId: string; home: string }
+  ) => new ArtifactReferenceSourceRepository(db, daemonId, home).load(key, caller),
+});

@@ -5,7 +5,7 @@ import type { Database } from '../../storage/sqlite-compat.ts';
 import { randomUUID } from 'node:crypto';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { artifactIdentityWrites } from '../../storage/repositories/artifact-file-identity-write.ts';
-import { ArtifactReferenceSourceRepository } from '../../storage/repositories/artifact-reference-source.ts';
+import { artifactReferenceSourceRead } from '../../storage/repositories/artifact-reference-source.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { getDataDir } from '../data-dir.ts';
@@ -61,14 +61,19 @@ export function createArtifactReferenceResolve(
   async function plan(input: Input, caller: OperationCaller) {
     const db = database();
     const daemonId = await gatewayFor(db).call(artifactIdentityWrites, 'ensure', randomUUID());
-    const sources = new ArtifactReferenceSourceRepository(db, daemonId, home);
     const selected = await planStoredReference(
       { source: input.sourceMessageOrCard, reference: input.reference, context: input.context },
       caller,
       {
         daemonId,
         home,
-        loadSource: async (key) => sources.load(key, caller),
+        loadSource: (key) =>
+          gatewayFor(db).run(artifactReferenceSourceRead, {
+            key,
+            caller: { source: caller.source, principal: caller.principal },
+            daemonId,
+            home,
+          }),
       }
     );
     if (!selected.accepted || !input.file) return selected;
