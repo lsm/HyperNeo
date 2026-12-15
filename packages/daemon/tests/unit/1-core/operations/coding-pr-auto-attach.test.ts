@@ -251,6 +251,31 @@ test('finding a PR owner loads only the turns that were running when it opened',
   expect(loaded).toEqual(['turn']);
 });
 
+test('unstarted todos naming one PR resolve ties by worker reference, not creation order', () => {
+  const named = (id: string) => JSON.stringify({ adapter: 'hyperneo', id });
+  for (const [id, worker] of [
+    ['first', 'worker-z'],
+    ['second', 'worker-a'],
+    ['third', 'worker-m'],
+  ]) {
+    todos.addTodo(
+      id,
+      'ask',
+      {
+        title: id,
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+        doneWhen: 'Merged',
+        instruction: 'Implement',
+        named: null,
+      },
+      1
+    );
+    new NeoTodoSessionRepository(db).create(id, { verb: 'start', adapter: 'hyperneo' });
+    db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(named(worker), id);
+  }
+  expect(ledger.ownerFacts()).toMatchObject([{ named: named('worker-z') }]);
+});
+
 test('a PR with no known opening time keeps an unknown owner', () => {
   add('owner');
   db.exec('UPDATE pack_coding_pr_ledger SET created_at = NULL');
