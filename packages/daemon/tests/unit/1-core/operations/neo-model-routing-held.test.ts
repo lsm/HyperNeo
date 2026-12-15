@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Provider } from '@hyperneo/shared/provider';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
@@ -14,6 +14,7 @@ import {
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -345,6 +346,34 @@ describe('the attention sweep with model-routing on', () => {
     signedIn = true;
     await sweep(NOW + 10 * MINUTE);
     expect(heldNotes()).toHaveLength(1);
+  });
+
+  test('a hold already sent between the recheck and the write stays sent', async () => {
+    heldTodo(31);
+    const told = { since: NOW - 31 * MINUTE, text: 'Told by another sweep', sent: true };
+    const call = DbGateway.prototype.call;
+    let reads = 0;
+    const reading = spyOn(DbGateway.prototype, 'call').mockImplementation(async function (
+      this: DbGateway,
+      ...args: Parameters<typeof call>
+    ) {
+      const result = await Reflect.apply(call, this, args);
+      if (args[0].name === 'modelRouting.cooldownReads' && ++reads === 3)
+        db.prepare(
+          "INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES ('todo-1', 'model-routing', 'told', ?)"
+        ).run(JSON.stringify(told));
+      return result;
+    } as typeof call);
+    try {
+      await sweep(NOW);
+    } finally {
+      reading.mockRestore();
+    }
+    expect(reads).toBe(3);
+    const kept = db
+      .prepare("SELECT value_json AS value FROM pack_facts WHERE key = 'told'")
+      .get() as { value: string };
+    expect(JSON.parse(kept.value)).toEqual(told);
   });
 
   test('a hold under a covering card is told once the card clears', async () => {

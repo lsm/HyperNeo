@@ -21,6 +21,7 @@ import {
 } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
 import { TodoEstimate } from '../../todo-work.ts';
+import { type Cooldown, MODEL_ROUTING_PACK, readCooldowns } from './cooldowns.ts';
 import { DEFAULT_ON_HOLD, type HeldLine, type HoldRule, lineHeldText, onLineHeld } from './held.ts';
 import {
   type Availability,
@@ -44,8 +45,7 @@ import {
   usesProviderLogin,
 } from '@hyperneo/shared/usage-routing';
 
-const PACK = 'model-routing';
-const LINE_HELD = `${PACK}.line_held`;
+const LINE_HELD = `${MODEL_ROUTING_PACK}.line_held`;
 
 const listPreference = (
   kind: 'modelTiers' | 'routes' | 'lineRules' | 'holdRules',
@@ -80,7 +80,7 @@ const preferences = {
 };
 
 export const MODEL_ROUTING_PACK_BRIEF: NeoPackBrief = {
-  id: PACK,
+  id: MODEL_ROUTING_PACK,
   describe:
     'Ranks model lines (provider, model, harness, effort) for a kind of work by the human’s routes and rules, current holds, usage and sign-in.',
 };
@@ -175,7 +175,7 @@ function within<T>(promise: Promise<T>, ms: number, expired: T): Promise<T> {
 }
 
 const readPreference = (db: Database, key: keyof typeof preferences) =>
-  getNeoPackPreference(db, PACK, { kind: 'global', key: '' }, key)?.value ??
+  getNeoPackPreference(db, MODEL_ROUTING_PACK, { kind: 'global', key: '' }, key)?.value ??
   preferences[key].default;
 
 function readPrefs(db: Database): RankInput['prefs'] {
@@ -192,33 +192,6 @@ type HeldTodo = {
   hold: HeldLine;
 };
 
-type Cooldown = Record<string, unknown>;
-
-function readCooldowns(db: Database): Cooldown[] {
-  return db
-    .prepare(`SELECT t.id, t.title, t.named, x.id AS worker,
-        json_extract(x.config, '$.provider') AS provider,
-        json_extract(x.config, '$.model') AS model,
-        json_extract(x.config, '$.thinkingLevel') AS thinkingLevel,
-        json_extract(x.processing_state, '$.reason') AS reason,
-        json_extract(x.processing_state, '$.since') AS since,
-        json_extract(x.processing_state, '$.retryAt') AS retryAt,
-        json_extract(x.processing_state, '$.manualRetry') AS manualRetry,
-        json_extract(f.value_json, '$.since') AS told,
-        json_extract(f.value_json, '$.text') AS toldText,
-        json_extract(f.value_json, '$.sent') AS sent
-      FROM sessions x
-      LEFT JOIN neo_todo_sessions s ON json_valid(s.ref)
-        AND json_extract(s.ref, '$.id') = x.id
-        AND json_extract(s.ref, '$.adapter') = 'hyperneo' AND json_extract(s.ref, '$.daemon') IS NULL
-      LEFT JOIN neo_todos t ON t.id = s.todo_id AND t.state = 'doing'
-      LEFT JOIN pack_facts f ON f.todo_id = t.id AND f.pack = '${PACK}' AND f.key = 'told'
-      WHERE x.status NOT IN ('archived', 'ended') AND x.archived_at IS NULL
-        AND json_valid(x.processing_state) AND json_valid(x.config)
-        AND json_extract(x.processing_state, '$.status') = 'rate_limit_cooldown'`)
-    .all() as Cooldown[];
-}
-
 const effortOf = (level: unknown) => {
   const effort = parseThinking(level);
   return effort ? { effort } : {};
@@ -227,8 +200,8 @@ const effortOf = (level: unknown) => {
 const waitsOnSomeone = ({ reason, manualRetry }: Cooldown) =>
   reason === 'login' || manualRetry === 1;
 
-function readHeldTodos(db: Database, now: number): HeldTodo[] {
-  return readCooldowns(db).flatMap((row) => {
+function heldTodos(cooldowns: readonly Cooldown[], now: number): HeldTodo[] {
+  return cooldowns.flatMap((row) => {
     const { id, title, named, worker, provider, model, reason, since, retryAt, told, toldText } =
       row;
     const live = waitsOnSomeone(row) || typeof retryAt !== 'number' || retryAt > now;
@@ -266,8 +239,8 @@ function workOf(named: string | null): { kind: string; scope: NeoLineScope } {
   };
 }
 
-function readHolds(db: Database): LineHold[] {
-  return readCooldowns(db).flatMap((row) => {
+function lineHolds(cooldowns: readonly Cooldown[]): LineHold[] {
+  return cooldowns.flatMap((row) => {
     const { provider, model, reason, retryAt } = row;
     const waiting = waitsOnSomeone(row) || typeof retryAt !== 'number';
     return typeof provider === 'string' && typeof model === 'string'
@@ -434,7 +407,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
     .input(['kind', 'candidates', 'scope', 'byRoom', 'task'])
     .pipe(() => readPrefs(deps.database()), 'kind', 'prefs')
-    .pipe(() => readHolds(deps.database()), 'kind', 'holds')
+    .pipe(() => readCooldowns(deps.database()), 'kind', 'cooldowns')
+    .pipe(lineHolds, 'cooldowns', 'holds')
     .pipe(
       (candidates: readonly NeoLine[]) => candidates.filter(usesProviderLogin),
       'candidates',
@@ -498,7 +472,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
 
   const scan = (superpipe({})('model-routing.line-held') as PipelineAPI)
     .input(['now'])
-    .pipe((at: number) => readHeldTodos(deps.database(), at), 'now', 'held')
+    .pipe(() => readCooldowns(deps.database()), 'now', 'cooldowns')
+    .pipe(heldTodos, ['cooldowns', 'now'], 'held')
     .pipe(() => readPreference(deps.database(), 'onHold'), 'now', 'rules')
     .pipe(() => readPrefs(deps.database()).routes, 'now', 'routes')
     .pipe(
@@ -525,12 +500,18 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       'ranked'
     )
     .pipe(
+      (ranked: readonly HeldTodo[]) => (ranked.length ? readCooldowns(deps.database()) : []),
+      'ranked',
+      'latest'
+    )
+    .pipe(heldTodos, ['latest', 'now'], 'current')
+    .pipe(
       (
         ranked: (HeldTodo & { ranking: NeoLineRanking })[],
+        current: HeldTodo[],
         rules: HoldRule[],
         at: number
       ): NeoAttentionEvent[] => {
-        const current = ranked.length ? readHeldTodos(deps.database(), at) : [];
         return ranked.flatMap(({ todo, worker, hold, ranking }) => {
           const live = current.find(
             (entry) =>
@@ -550,8 +531,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           const text = pending ?? lineHeldText(todo, hold, ranking);
           if (pending === null)
             deps.database().run(
-              `INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?, '${PACK}', 'told', ?)
-               ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = excluded.value_json`,
+              `INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?, '${MODEL_ROUTING_PACK}', 'told', ?)
+               ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = excluded.value_json
+               WHERE json_extract(value_json, '$.since') IS NOT json_extract(excluded.value_json, '$.since')`,
               todo.id,
               JSON.stringify({ since: hold.since, text })
             );
@@ -565,7 +547,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           ];
         });
       },
-      ['ranked', 'rules', 'now'],
+      ['ranked', 'current', 'rules', 'now'],
       'events'
     )
     .endAsync('events') as (now: number) => Promise<NeoAttentionEvent[]>;
@@ -573,7 +555,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const sent = (event: NeoAttentionEvent) =>
     deps.database().run(
       `UPDATE pack_facts SET value_json = json_set(value_json, '$.sent', json('true'))
-       WHERE todo_id = ? AND pack = '${PACK}' AND key = 'told'
+       WHERE todo_id = ? AND pack = '${MODEL_ROUTING_PACK}' AND key = 'told'
          AND json_extract(value_json, '$.since') = ?`,
       event.subject.id,
       event.since

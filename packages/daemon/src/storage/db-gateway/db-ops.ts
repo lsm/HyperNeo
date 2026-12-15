@@ -112,6 +112,7 @@ import {
   neoTodoSessionReads,
   neoTodoSessionWrites,
 } from '../repositories/neo-todo-session-repository.ts';
+import { modelRoutingCooldownReads } from '../../lib/neo/packs/model-routing/cooldowns.ts';
 import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
 import {
   codingMarkAdrift,
@@ -404,6 +405,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoCardActionWrites,
     neoTodoDesktopControlWrite,
     codingTodoPrReads,
+    modelRoutingCooldownReads,
     codingReminderStates,
     codingMarkAdrift,
     codingIssueWatchReads,
