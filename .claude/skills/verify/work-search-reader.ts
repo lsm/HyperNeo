@@ -100,7 +100,7 @@ try {
   timer = setInterval(() => { const now = performance.now(); lagMs = Math.max(lagMs, now - previous - 10); previous = now; }, 10);
   await Bun.sleep(20);
   const started = performance.now();
-  const requestSearch = (text: string) => hub.request<{ places: PlaceGroup[]; unreachable: { source: string; reason: string }[] }>('operation.invoke', { name: 'work.find', input: { text, localOnly: true, adapters: fanout ? ['hyperneo', 'codex-desktop', 'claude-code'] : ['hyperneo'], limit: 20 } });
+  const requestSearch = (text: string) => hub.request<{ places: PlaceGroup[]; unreachable: { source: string; reason: string }[] }>('operation.invoke', { name: 'work.find', input: { text, localOnly: true, includeClosed: fanout, adapters: fanout ? ['hyperneo', 'codex-desktop', 'claude-code'] : ['hyperneo'], limit: 20 } });
   const firstSearch = requestSearch('unmatched quokka');
   const retries: Awaited<ReturnType<typeof requestSearch>>[] = [];
   let rejectedAt = 0;

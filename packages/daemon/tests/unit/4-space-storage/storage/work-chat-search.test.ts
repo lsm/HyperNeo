@@ -119,6 +119,16 @@ describe('searchWorkChats', () => {
     expect(first()).toMatchObject({ kind: 'message', sessionId: 'busy', hits: 1 });
   });
 
+  test('local search spans both kinds and excludes adapter hits between them', () => {
+    insert('quiet', null, 'otter', 1);
+    const local = () => searchWorkChats(db, tables, 'otter', 10, undefined, ['message', 'task']);
+    expect(local().map((hit) => hit.kind)).toEqual(['message']);
+    insert('busy', null, 'otter', 2);
+    db.exec("UPDATE message_search_content SET kind = 'codex' WHERE session_id = 'busy'");
+    insert(null, 't1', 'otter', 3);
+    expect(local().map((hit) => hit.kind)).toEqual(['task', 'message']);
+  });
+
   test('tags each chat with its kind so adapters can keep their own', () => {
     insert('quiet', null, 'otter migration plan', 10);
     db.prepare(
