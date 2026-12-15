@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { Provider } from '@hyperneo/shared/provider';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
@@ -14,6 +14,9 @@ import {
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { modelRoutingHeldLineWrites } from '../../../../src/lib/neo/packs/model-routing/cooldowns.ts';
+import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -345,6 +348,84 @@ describe('the attention sweep with model-routing on', () => {
     signedIn = true;
     await sweep(NOW + 10 * MINUTE);
     expect(heldNotes()).toHaveLength(1);
+  });
+
+  const sweepWith = async (beforeRecording: () => void) => {
+    const run = DbGateway.prototype.run;
+    const recording = spyOn(DbGateway.prototype, 'run').mockImplementation(async function (
+      this: DbGateway,
+      ...args: Parameters<typeof run>
+    ) {
+      if (args[0].name === 'modelRouting.heldLineWrites') beforeRecording();
+      return Reflect.apply(run, this, args);
+    } as typeof run);
+    try {
+      await sweep(NOW);
+      return recording.mock.calls.filter(([op]) => op.name === 'modelRouting.heldLineWrites')
+        .length;
+    } finally {
+      recording.mockRestore();
+    }
+  };
+
+  test('a hold that ends after the last background read tells Neo nothing', async () => {
+    heldTodo(31);
+    const recorded = await sweepWith(() => {
+      db.prepare(
+        `UPDATE sessions SET processing_state = '{"status":"idle"}' WHERE id = 'worker-1'`
+      ).run();
+    });
+    expect(recorded).toBe(1);
+    expect(heldNotes()).toEqual([]);
+    expect(db.prepare("SELECT 1 FROM pack_facts WHERE key = 'told'").all()).toEqual([]);
+  });
+
+  test('the recheck under the write lock looks up only the held workers', () => {
+    heldTodo(31);
+    const statements: string[] = [];
+    const spy = {
+      prepare: (sql: string) => (statements.push(sql), db.prepare(sql)),
+    } as unknown as typeof db;
+    const since = NOW - 31 * MINUTE;
+    const told = modelRoutingHeldLineWrites.run(
+      spy,
+      {
+        ranked: [
+          {
+            todo: { id: 'todo-1', title: 'Ship it', named: null },
+            worker: 'worker-1',
+            told: null,
+            hold: { line: HELD, reason: 'limit', since },
+            ranking: { ranked: [], skipped: [], exhausted: true },
+          },
+        ],
+        rules: [],
+        now: NOW,
+      },
+      new ChangeRecorder()
+    );
+    expect(told).toMatchObject([{ todoId: 'todo-1', since }]);
+    const recheck = statements.find((sql) => sql.includes('FROM sessions x'))!;
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${recheck}`).all('[]') as { detail: string }[];
+    expect(plan.map(({ detail }) => detail).filter((detail) => / x\b/.test(detail))).toEqual([
+      'SEARCH x USING INDEX sqlite_autoindex_sessions_1 (id=?)',
+    ]);
+  });
+
+  test('a hold another sweep already sent stays sent and is not told again', async () => {
+    heldTodo(31);
+    const told = { since: NOW - 31 * MINUTE, text: 'Told by another sweep', sent: true };
+    const recorded = await sweepWith(() => {
+      db.prepare(
+        "INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES ('todo-1', 'model-routing', 'told', ?)"
+      ).run(JSON.stringify(told));
+    });
+    expect(recorded).toBe(1);
+    const kept = db
+      .prepare("SELECT value_json AS value FROM pack_facts WHERE key = 'told'")
+      .get() as { value: string };
+    expect(JSON.parse(kept.value)).toEqual(told);
+    expect(heldNotes()).toEqual([]);
   });
 
   test('a hold under a covering card is told once the card clears', async () => {
