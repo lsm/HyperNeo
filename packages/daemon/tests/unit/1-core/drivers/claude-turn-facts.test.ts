@@ -58,6 +58,27 @@ describe('readClaudeTurnFacts', () => {
     expect(turn.finalUrls).toEqual(['https://example.com/report']);
   });
 
+  test('peer inputs retain both the transcript id and the inbox receipt id', async () => {
+    const origin = { kind: 'peer', msg_id: 'receipt', body: 'Follow up' };
+    const [direct, queued, humanTurn] = await readClaudeTurnFacts(
+      file([
+        { ...human('row', 1, 'Follow up'), isMeta: true, origin },
+        reply('first', 2, 'Done'),
+        {
+          type: 'attachment',
+          timestamp: at(3),
+          attachment: { type: 'queued_command', source_uuid: 'queued', origin },
+        },
+        reply('second', 4, 'Done'),
+        { ...human('human', 5, 'Hello'), origin: { kind: 'human', msg_id: 'receipt' } },
+        reply('third', 6, 'Done'),
+      ])
+    );
+    expect(direct.inputs).toEqual(['row', 'receipt']);
+    expect(queued.inputs).toEqual(['queued', 'receipt']);
+    expect(humanTurn.inputs).toEqual(['human']);
+  });
+
   test('a message queued during a turn is an input of that turn, by the id its receipt holds', async () => {
     const [turn] = await readClaudeTurnFacts(
       file([

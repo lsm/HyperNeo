@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { readClaudeTurnFacts } from '../../../packages/daemon/src/lib/drivers/claude-turn-facts.ts';
 import type { WorkRef, WorkTurnFact } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -293,10 +294,18 @@ try {
     VALUES ('continued-send', 'continued', ?, ?, 'synthetic', ?, ?, ?)`)
     .run(sessionId, JSON.stringify({ verb: 'send', ref: desktop }), since - 500, until,
       JSON.stringify({ ref: desktop, receipt: { inputId: 'continued-input' } }));
-  await turns.record(desktop, [{
-    id: 'continued-keyed', startedAt: since - 30, endedAt: since - 20, ended: 'completed', urls: [], finalUrls: [],
-    inputs: ['continued-input'], complete: true, cursor: '{"seq":1,"consumed":1}', usage,
-  }]);
+  const transcript = join(run, 'continued.jsonl');
+  writeFileSync(transcript, [
+    {
+      type: 'user', uuid: 'transcript-row', isMeta: true, timestamp: new Date(since - 30),
+      origin: { kind: 'peer', msg_id: 'continued-input', body: 'synthetic' },
+    },
+    {
+      type: 'assistant', uuid: 'continued-keyed', timestamp: new Date(since - 20),
+      message: { id: 'reply', model: 'fixture', stop_reason: 'end_turn', usage: { input_tokens: 3, output_tokens: 1 } },
+    },
+  ].map((row) => JSON.stringify(row)).join('\n') + '\n');
+  await turns.record(desktop, await readClaudeTurnFacts(transcript));
   await record(desktop, 'continued-reminder', since + 7, usage);
   const narrow = await read();
   assert.deepEqual(narrow.unattributedByAdapter['claude-desktop'], { total: 1, withoutTodo: 0, share: 0 });

@@ -474,3 +474,5 @@ For pipeline route reporting, follow [system map routes](journeys/system-map-rou
 
 For a window read missing its revision, follow the
 [worker approval recovery journey](journeys/worker-window-revision.md).
+
+For Claude inbox attribution, follow [Claude peer receipts](journeys/claude-peer-receipts.md).

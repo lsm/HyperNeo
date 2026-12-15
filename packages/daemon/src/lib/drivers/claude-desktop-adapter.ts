@@ -1064,20 +1064,21 @@ export function claudeTurnEnded(entry: ClaudeTranscriptEntry): boolean {
   return typeof stop === 'string' && stop !== 'tool_use';
 }
 
+export function claudePeerMessageId(entry: ClaudeTranscriptEntry): string | undefined {
+  const origin = (
+    entry.type === 'attachment'
+      ? (entry.attachment as { origin?: unknown } | undefined)?.origin
+      : entry.origin
+  ) as { kind?: unknown; msg_id?: unknown } | undefined;
+  return origin?.kind === 'peer' && typeof origin.msg_id === 'string' ? origin.msg_id : undefined;
+}
+
 function claudeReceiptStart(lines: readonly string[], receipt: ClaudeReceipt): number {
   return lines.findIndex((line) => {
     const entry = parseClaudeEntry(line);
-    const origin = (
-      entry?.type === 'attachment'
-        ? (entry.attachment as { origin?: unknown } | undefined)?.origin
-        : entry?.origin
-    ) as { kind?: unknown; msg_id?: unknown } | undefined;
     return (
       entry?.uuid === receipt.inputId ||
-      (!!entry &&
-        claudeInputText(entry) !== null &&
-        origin?.kind === 'peer' &&
-        origin.msg_id === receipt.inputId)
+      (!!entry && claudeInputText(entry) !== null && claudePeerMessageId(entry) === receipt.inputId)
     );
   });
 }
