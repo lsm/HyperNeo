@@ -76,8 +76,9 @@ function findCardReply(
   reply: NonNullable<NeoPublicationInput['cardReply']>
 ): Row | null {
   return db
-    .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
-      AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
+    .prepare(`SELECT ${columns} FROM neo_publications INDEXED BY idx_neo_publications_card_replies
+      WHERE json_extract(payload_json, '$.cardReply.sourceMessageIds') IS NOT NULL
+      AND conversation_id = ? AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
         (json_extract(payload_json, '$.cardReply.askId') IS ? AND
          json_extract(payload_json, '$.cardReply.sourceMessageIds') = ?)) ORDER BY sequence LIMIT 1`)
     .get(

@@ -8,6 +8,7 @@ import { Database as DaemonDatabase } from '../../../../src/storage/database.ts'
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
+import { runMigration586 } from '../../../../src/storage/schema/m586-neo-publication-answer-indexes.ts';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { admitNeoPublication } from '../../../../src/lib/neo/publication.ts';
@@ -36,6 +37,7 @@ describe('Neo publication ledger', () => {
     db = new Database(':memory:');
     createNeoTables(db);
     runMigration288(db);
+    runMigration586(db);
     repo = new NeoPublicationRepository(db);
   });
   afterEach(() => db.close());
