@@ -30,6 +30,12 @@ describe('chat/thread lifecycle recovery — stale waiting_for_input', () => {
       updateSession,
       saveSDKMessage: mock(() => true),
       getMessageByStatusAndUuid: mock(() => null),
+      readPersistedAckRows: mock(async () => ({
+        enqueued: null,
+        deferred: null,
+        submitted: null,
+        consumed: null,
+      })),
       updateMessageStatus: mock(() => {}),
       updateMessageTimestamp: mock(() => {}),
       beginTransaction: mock(() => {}),

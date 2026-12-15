@@ -167,6 +167,12 @@ describe('SDKMessageHandler flag-machine truth table (C1a)', () => {
       updateSession: mock(() => {}),
       getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
       getMessageByStatusAndUuid: mock(() => null),
+      readPersistedAckRows: mock(async () => ({
+        enqueued: null,
+        deferred: null,
+        submitted: null,
+        consumed: null,
+      })),
       updateMessageStatus: mock(() => {}),
       updateMessageTimestamp: mock(() => {}),
       beginTransaction: mock(() => {}),

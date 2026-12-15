@@ -161,6 +161,12 @@ describe('SDKMessageHandler', () => {
       updateSession: updateSessionSpy,
       getUserMessagesByStatus: getUserMessagesByStatusSpy,
       getMessageByStatusAndUuid: getMessageByStatusAndUuidSpy,
+      readPersistedAckRows: async (sessionId: string, uuid: string) => ({
+        enqueued: getMessageByStatusAndUuidSpy(sessionId, 'enqueued', uuid),
+        deferred: getMessageByStatusAndUuidSpy(sessionId, 'deferred', uuid),
+        submitted: getMessageByStatusAndUuidSpy(sessionId, 'submitted', uuid),
+        consumed: getMessageByStatusAndUuidSpy(sessionId, 'consumed', uuid),
+      }),
       updateMessageStatus: updateMessageStatusSpy,
       updateMessageTimestamp: mock(() => {}),
       beginTransaction: mock(() => {}),
@@ -835,6 +841,23 @@ describe('SDKMessageHandler', () => {
       );
       expect(saveSDKMessageSpy).not.toHaveBeenCalled();
       expect((message as unknown as { isSynthetic?: boolean }).isSynthetic).toBeUndefined();
+    });
+
+    it('discards a user echo whose query is superseded while its row is being read', async () => {
+      getMessageByStatusAndUuidSpy.mockImplementation((_sessionId: string, status: string) => {
+        ownsLastYieldSpy.mockReturnValue(false);
+        return status === 'enqueued' ? { dbId: 'db-msg-1', uuid: 'test-uuid' } : null;
+      });
+
+      await handler.handleMessage({
+        type: 'user',
+        uuid: 'test-uuid',
+        message: { role: 'user', content: 'Hello' },
+      } as unknown as SDKMessage);
+
+      expect(getMessageByStatusAndUuidSpy).toHaveBeenCalled();
+      expect(updateMessageStatusSpy).not.toHaveBeenCalled();
+      expect(saveSDKMessageSpy).not.toHaveBeenCalled();
     });
 
     it('should emit tool-use consumed events for acknowledged persisted tool results', async () => {

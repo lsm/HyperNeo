@@ -598,15 +598,10 @@ export class SDKMessageHandler {
       return 'stale';
     }
 
-    const statusRows: Record<
-      'enqueued' | 'deferred' | 'submitted' | 'consumed',
-      PersistedUserMessage | null
-    > = {
-      enqueued: db.getMessageByStatusAndUuid(session.id, 'enqueued', message.uuid),
-      deferred: db.getMessageByStatusAndUuid(session.id, 'deferred', message.uuid),
-      submitted: db.getMessageByStatusAndUuid(session.id, 'submitted', message.uuid),
-      consumed: db.getMessageByStatusAndUuid(session.id, 'consumed', message.uuid),
-    };
+    const statusRows = await db.readPersistedAckRows(session.id, message.uuid);
+    if (!messageQueue.ownsLastYield(message.uuid, invocationGeneration)) {
+      return 'stale';
+    }
     const selection = selectPersistedAckRow({
       enqueued: statusRows.enqueued !== null,
       deferred: statusRows.deferred !== null,
