@@ -35,7 +35,7 @@ type PlannedNotice = ReturnType<typeof planNeoSessionNotice>;
 export type NeoSessionWatcherDeps = {
   db: Pick<Database, 'getSDKMessageRepo' | 'writeSDKMessage'>;
   defaultSessionId: () => string | undefined;
-  working: () => readonly NeoWorkingSession[];
+  working: () => Promise<readonly NeoWorkingSession[]>;
   announceSessionNoticeGroup: (group: NeoSessionNoticeGroup) => void;
   announceSessionNotice: (notice: NeoSessionNotice) => void;
   tellSessionQuestion: (root: string, notice: NeoSessionNotice) => Promise<void>;
@@ -77,7 +77,12 @@ export class NeoSessionWatcher {
     )
     .pipe(
       async (root: string, now: number) => {
-        const plan = planModelHoldNotices(root, this.deps.working(), this.modelHoldsSeen, now);
+        const plan = planModelHoldNotices(
+          root,
+          await this.deps.working(),
+          this.modelHoldsSeen,
+          now
+        );
         const changed = JSON.stringify(plan.active) !== JSON.stringify(this.modelHoldNotices);
         this.modelHoldsSeen = plan.seen;
         this.modelHoldNotices = plan.active;

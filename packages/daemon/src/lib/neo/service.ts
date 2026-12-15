@@ -31,7 +31,10 @@ import {
   neoMatterTodosVersion,
 } from '../../storage/repositories/neo-matter-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
-import { neoAnswerDeliveryReads } from '../../storage/repositories/neo-refresh-reads.ts';
+import {
+  neoAnswerDeliveryReads,
+  neoWorkingReads,
+} from '../../storage/repositories/neo-refresh-reads.ts';
 import { applyWorkerCardAction } from './worker-card-action.ts';
 import { wakeFailedHyperneoSession } from './query-failure.ts';
 import type { UUID } from 'node:crypto';
@@ -339,7 +342,7 @@ export class NeoService {
     this.sessionWatcher = new NeoSessionWatcher({
       db,
       defaultSessionId: () => this.defaultSessionId(),
-      working: () => readNeoWorking(this.db.getDatabase(), this.repo.readConversationId(), true),
+      working: () => this.runDbOp(neoWorkingReads, { includeFrontActivity: true }),
       announceSessionNoticeGroup: (group) => hub.event('neo.session.notices', { group }),
       seen: new NeoSessionSeenRepository(db.getDatabase()),
       announceSessionNotice: (notice) => hub.event('neo.session.notice', notice),

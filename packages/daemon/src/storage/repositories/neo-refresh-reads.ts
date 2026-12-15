@@ -70,8 +70,8 @@ export const neoProjectAliasReads = defineDbOp({
 export const neoWorkingReads = defineDbOp({
   name: 'neo.workingReads',
   mode: 'read',
-  run: (db: Database, _input: Record<string, never>) =>
-    readNeoWorking(db, new NeoRepository(db).readConversationId()),
+  run: (db: Database, { includeFrontActivity }: { includeFrontActivity?: boolean }) =>
+    readNeoWorking(db, new NeoRepository(db).readConversationId(), includeFrontActivity),
 });
 
 export const neoWakeReads = defineDbOp({

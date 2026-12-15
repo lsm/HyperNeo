@@ -94,20 +94,51 @@ try {
         })
       );
     });
+  raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata,processing_state)
+    SELECT 'worker-'||i,'Synthetic','synthetic','now','now','active','{}','{}','{"status":"processing"}' FROM n;
+    INSERT INTO neo_session_bindings(session_id,kind)
+    SELECT id,'worker' FROM sessions WHERE id LIKE 'worker-%'`);
+  const prepare = raw.prepare;
+  let direct = 0;
+  const timings: number[] = [];
   const refresh = async (label: string) => {
     raw
       .prepare('UPDATE job_queue SET run_at = ? WHERE status = ?')
       .run(Date.now() + 86400000, 'pending');
-    raw
-      .prepare(
-        "UPDATE job_queue SET run_at = 0 WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'"
-      )
-      .run();
-    const claimed = await app.jobProcessor.tick();
-    await app.jobProcessor.stop();
-    assert(claimed >= 1, 'the real refresh job must run');
+    const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+    raw.prepare = new Proxy(prepare, {
+      apply(target, receiver, args) {
+        const sql = String(args[0]);
+        if (sql.includes('FROM neo_session_bindings b') && sql.includes('processing_state')) direct++;
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+    const start = performance.now();
+    const gateway = app.db.gateway;
+    const call = gateway.call;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('Refresh timed out')), 10000);
+        gateway.call = new Proxy(call, {
+          async apply(target, receiver, args) {
+            const result = await Reflect.apply(target, receiver, args);
+            if (args[1] === 'complete' && args[2] === job.id) {
+              clearTimeout(timer);
+              resolve();
+            }
+            return result;
+          },
+        });
+      });
+    } finally {
+      gateway.call = call;
+      raw.prepare = prepare;
+    }
+    timings.push(performance.now() - start);
+    assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
     const snapshot = await rpc('neo.snapshot');
-    evidence.push({ label, claimed, snapshot, noticeEvents: [...notices] });
+    evidence.push({ label, snapshot, noticeEvents: [...notices] });
     return snapshot.sessionNotices as unknown[];
   };
   const state = (value: Record<string, unknown>) =>
@@ -147,6 +178,8 @@ try {
   });
   assert.equal((await refresh('short limit')).length, 0);
   assert.equal(notices.length, 2);
+  console.log(JSON.stringify({direct, timings, notices: notices.length}));
+  assert.equal(direct, 0);
   console.log(
     'PASS: real refresh jobs, authenticated snapshots and notice events agree. alerts=2; duplicateAlerts=0; recoveredNotices=0; shortLimitAlerts=0'
   );

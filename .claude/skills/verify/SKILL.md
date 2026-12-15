@@ -493,4 +493,6 @@ For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-remov
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
 
+For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
+
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
