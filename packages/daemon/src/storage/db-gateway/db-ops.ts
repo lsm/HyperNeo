@@ -132,6 +132,7 @@ import {
   neoAnswerDeliveryReads,
   neoProjectAliasReads,
   neoWakeReads,
+  neoWorkingReads,
 } from '../repositories/neo-refresh-reads.ts';
 import {
   sdkPendingRemoval,
@@ -526,6 +527,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoAnswerDeliveryReads,
     neoProjectAliasReads,
     neoWakeReads,
+    neoWorkingReads,
     todoAccountReads,
     jobEnqueueWrites,
     enqueueMailboxAdmission,
