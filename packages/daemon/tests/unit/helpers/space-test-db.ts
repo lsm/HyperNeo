@@ -636,15 +636,15 @@ export function createSpaceTables(db: BunDatabase): void {
 			visible_message_count INTEGER NOT NULL DEFAULT 0
 		)
 	`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_sdk_session_id
+    ON sessions(sdk_session_id) WHERE sdk_session_id IS NOT NULL`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_acp_session_id
+    ON sessions(acp_session_id) WHERE acp_session_id IS NOT NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_space_agent_provenance
 		ON sessions(space_id, json_extract(metadata, '$.promptProvenance.agentId'))`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_room_id
 		ON sessions(room_id) WHERE room_id IS NOT NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_id)`);
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_sdk_session_id
-    ON sessions(sdk_session_id) WHERE sdk_session_id IS NOT NULL`);
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_acp_session_id
-    ON sessions(acp_session_id) WHERE acp_session_id IS NOT NULL`);
   createSessionCounters(db);
   createSessionIncarnationTable(db);
 
