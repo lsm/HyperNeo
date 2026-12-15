@@ -480,3 +480,5 @@ For Claude inbox attribution, follow [Claude peer receipts](journeys/claude-peer
 For Claude Desktop start attribution, follow [preparation cost](journeys/claude-preparation-receipt.md).
 
 For notices without a todo, follow [starter credit after a notice](journeys/unbound-notice-starter.md).
+
+For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).

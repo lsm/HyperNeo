@@ -57,11 +57,13 @@ try {
   new CodingPrLedgerRepository(db).stageFacts.observeHead(url, head, 1);
   let direct = 0;
   let assignmentReads = 0;
+  let policyReads = 0;
   const prepare = db.prepare;
   db.prepare = new Proxy(prepare, {
     apply(target, receiver, args) {
       if (String(args[0]).includes('SELECT t.state FROM neo_todos t JOIN neo_matters')) direct++;
       if (String(args[0]).includes('SELECT key, value_json FROM pack_facts')) assignmentReads++;
+      if (String(args[0]).includes("SELECT scope_key FROM neo_pack_preferences")) policyReads++;
       return Reflect.apply(target, receiver, args);
     },
   });
@@ -98,9 +100,10 @@ try {
   }
   db.prepare = prepare;
   const views = readFileSync(calls, 'utf8').trim().split('\n').length;
-  console.log(JSON.stringify({ direct, assignmentReads, timings, views }));
+  console.log(JSON.stringify({ direct, assignmentReads, policyReads, timings, views }));
   assert.equal(views, 6);
   assert.equal(assignmentReads, 0);
+  assert.equal(policyReads, 0);
   assert.equal(direct, 0);
 } finally {
   await transport.close();
