@@ -593,8 +593,7 @@ export class QueryOptionsBuilder {
             ...this.buildPluginsFromSkills(toolInputs),
             ...this.buildPluginsFromBuiltinSkills(toolInputs),
           ];
-    const sessionHasAutoCompactWindow =
-      hasExplicitAutoCompactWindow(config) && (!rootNeo || neoCompactPercent === undefined);
+    const sessionHasAutoCompactWindow = hasExplicitAutoCompactWindow(config);
     const providerSettings = buildProviderSettings(
       providerId,
       this.routedContextWindow(providerId, modelInfo?.contextWindow),
@@ -602,12 +601,13 @@ export class QueryOptionsBuilder {
       modelInfo?.autoCompactPercent,
       modelInfo?.autoCompactPercentOverride
     );
-    const compactPercent =
-      config.autoCompactPercent ??
-      modelInfo?.autoCompactPercentOverride ??
-      (NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(providerId)
-        ? undefined
-        : modelInfo?.autoCompactPercent);
+    const compactPercent = sessionHasAutoCompactWindow
+      ? undefined
+      : (config.autoCompactPercent ??
+        modelInfo?.autoCompactPercentOverride ??
+        (NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(providerId)
+          ? undefined
+          : modelInfo?.autoCompactPercent));
     const compactWindow =
       !sessionHasAutoCompactWindow && modelInfo?.autoCompactPercentOverride !== undefined
         ? providerSettings?.autoCompactWindow

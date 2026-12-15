@@ -2,6 +2,7 @@ import { startCodexBootstrapServer } from './drivers/codex-app-server.ts';
 import { readCodexModels } from './drivers/codex-start-configuration.ts';
 import { savedOxapAdapter } from './oxap/oxap-hub-config.ts';
 import { runLagPhase } from './event-loop-activity.ts';
+import { hasExplicitAutoCompactWindow } from './session/create-session-config.ts';
 import {
   resolveAutoCompactPercent,
   type ModelInfo,
@@ -1623,6 +1624,10 @@ export async function resolveSessionContextModelInfo(
     );
   }
   const modelInfo = await getSessionModelInfo(session, cacheKey);
+  if (modelInfo?.contextWindow && hasExplicitAutoCompactWindow(session.config)) {
+    const autoCompactPercent = (session.config.autoCompactWindow * 100) / modelInfo.contextWindow;
+    return { cacheKey, modelInfo: { ...modelInfo, autoCompactPercent } };
+  }
   const percent =
     session.config.autoCompactPercent === undefined
       ? undefined

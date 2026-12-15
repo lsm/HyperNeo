@@ -1,6 +1,7 @@
 import { PackageDownloadError } from './npm-package-download.ts';
 import { ClaudeSettingsPolicyError } from '../drivers/claude-native-writes.ts';
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
+import { AUTO_COMPACT_WINDOW_MIN } from './auto-compact-command.ts';
 import { hasExplicitAutoCompactChoice } from '../session/create-session-config.ts';
 import type {
   CanUseTool,
@@ -1205,11 +1206,20 @@ export class QueryRunner {
           provider = liveProvider;
           providerEnvVars = await providerService.resolveSessionProviderEnvVars(providerSession);
         }
-        const sessionHasAutoCompactWindow = hasExplicitAutoCompactChoice(providerSession.config);
-        if (sessionHasAutoCompactWindow) {
+        const defaultWindow = hasExplicitAutoCompactChoice(providerSession.config)
+          ? undefined
+          : Number(providerEnvVars.CLAUDE_CODE_AUTO_COMPACT_WINDOW);
+        const windowIsSetting =
+          defaultWindow === undefined || defaultWindow >= AUTO_COMPACT_WINDOW_MIN;
+        if (windowIsSetting) {
           providerEnvVars = { ...providerEnvVars };
           delete providerEnvVars.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
         }
+        if (windowIsSetting && defaultWindow !== undefined)
+          queryOptions.settings = {
+            ...(typeof queryOptions.settings === 'object' ? queryOptions.settings : {}),
+            autoCompactWindow: defaultWindow,
+          };
         provider?.setSessionThinkingConfig?.(
           session.id,
           optionsBuilder.getEffectiveThinkingLevel()
@@ -1222,7 +1232,7 @@ export class QueryRunner {
         );
         applyProviderEnvToFlagSettings(queryOptions, providerEnvVars);
         const childEnv = providerService.providerProcessEnv(providerSession, providerEnvVars);
-        if (sessionHasAutoCompactWindow) delete childEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+        if (windowIsSetting) delete childEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
         queryOptions.env = refreshQueryEnvFromProcess(queryOptions.env, childEnv, {
           refreshAutoCompactWindow: true,
           clearProviderManaged: true,

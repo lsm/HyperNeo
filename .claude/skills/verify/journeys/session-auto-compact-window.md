@@ -10,7 +10,14 @@ SessionConfig.autoCompactWindow=450000. Require the persisted field and SDK
 settings to contain 450000, with CLAUDE_CODE_AUTO_COMPACT_WINDOW absent from both
 query options and the actual SDK child environment. Start the real SDK query and
 record its getContextUsage response. A second session without the field must
-retain the provider-derived window in settings and the SDK child environment.
+retain the provider-derived window in settings with the same effective window
+and threshold, and no CLAUDE_CODE_AUTO_COMPACT_WINDOW in its child environment.
+
+In that second session, send `/auto-compact`, `/auto-compact 300k`,
+`/autocompact 900000`, `/autocompact` and `/auto-compact auto` through
+message.send. Each reply must report the chosen window from settings, never
+"takes precedence"; getContextUsage must report the same window, `auto` must
+restore the model default, and the first session must keep 450000.
 
 Retain session-auto-compact-window.json with passed and resourcesClosed true,
 and wrapper exit 0. The helper closes SDK queries and the daemon before the

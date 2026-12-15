@@ -280,6 +280,7 @@ import {
   withSessionLock,
 } from './message-delivery.ts';
 import { deliveryMetrics } from './message-delivery-metrics.ts';
+import { AUTO_COMPACT_COMMAND, parseAutoCompactCommand } from './auto-compact-command.ts';
 import { decideReconcileAdmission, selectStrandedDeliveries } from './message-delivery-pipeline.ts';
 import { MessageQueue } from './message-queue.ts';
 import {
@@ -3546,12 +3547,27 @@ export class AgentSession
   ): Promise<DriveTurnOutcome> {
     return this.admitDelivery({
       messageUuid,
-      content,
+      content: await this.applyAutoCompactCommand(content),
       claimGuard,
       signal,
       observer,
       steer,
     });
+  }
+
+  private async applyAutoCompactCommand(
+    content: string | MessageContent[]
+  ): Promise<string | MessageContent[]> {
+    const { harness, toolProfile } = this.session.config;
+    if (isOxapHarness(harness) || toolProfile === 'desktop') return content;
+    const command = parseAutoCompactCommand(content);
+    if (!command) return content;
+    if (command.kind === 'set') {
+      await this.updateConfig({ autoCompactWindow: command.window });
+      if (this.stateManager.getState().status === 'processing')
+        await this.queryObject?.applyFlagSettings?.({ autoCompactWindow: command.window ?? null });
+    }
+    return AUTO_COMPACT_COMMAND;
   }
 
   private async applySessionProviderPlan(
