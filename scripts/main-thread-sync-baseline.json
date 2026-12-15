@@ -308,11 +308,8 @@
   "packages/daemon/src/lib/neo/packs/file-packs.ts": {
     "io": 2
   },
-  "packages/daemon/src/lib/neo/packs/model-routing/cooldowns.ts": {
-    "db": 2
-  },
   "packages/daemon/src/lib/neo/packs/model-routing/pack.ts": {
-    "db": 2
+    "db": 1
   },
   "packages/daemon/src/lib/neo/preference-operations.ts": {
     "db": 4

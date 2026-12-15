@@ -348,28 +348,45 @@ describe('the attention sweep with model-routing on', () => {
     expect(heldNotes()).toHaveLength(1);
   });
 
-  test('a hold already sent between the recheck and the write stays sent and is not told again', async () => {
-    heldTodo(31);
-    const told = { since: NOW - 31 * MINUTE, text: 'Told by another sweep', sent: true };
-    const call = DbGateway.prototype.call;
-    let reads = 0;
-    const reading = spyOn(DbGateway.prototype, 'call').mockImplementation(async function (
+  const sweepWith = async (beforeRecording: () => void) => {
+    const run = DbGateway.prototype.run;
+    const recording = spyOn(DbGateway.prototype, 'run').mockImplementation(async function (
       this: DbGateway,
-      ...args: Parameters<typeof call>
+      ...args: Parameters<typeof run>
     ) {
-      const result = await Reflect.apply(call, this, args);
-      if (args[0].name === 'modelRouting.cooldownReads' && ++reads === 3)
-        db.prepare(
-          "INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES ('todo-1', 'model-routing', 'told', ?)"
-        ).run(JSON.stringify(told));
-      return result;
-    } as typeof call);
+      if (args[0].name === 'modelRouting.heldLineWrites') beforeRecording();
+      return Reflect.apply(run, this, args);
+    } as typeof run);
     try {
       await sweep(NOW);
+      return recording.mock.calls.filter(([op]) => op.name === 'modelRouting.heldLineWrites')
+        .length;
     } finally {
-      reading.mockRestore();
+      recording.mockRestore();
     }
-    expect(reads).toBe(3);
+  };
+
+  test('a hold that ends after the last background read tells Neo nothing', async () => {
+    heldTodo(31);
+    const recorded = await sweepWith(() => {
+      db.prepare(
+        `UPDATE sessions SET processing_state = '{"status":"idle"}' WHERE id = 'worker-1'`
+      ).run();
+    });
+    expect(recorded).toBe(1);
+    expect(heldNotes()).toEqual([]);
+    expect(db.prepare("SELECT 1 FROM pack_facts WHERE key = 'told'").all()).toEqual([]);
+  });
+
+  test('a hold another sweep already sent stays sent and is not told again', async () => {
+    heldTodo(31);
+    const told = { since: NOW - 31 * MINUTE, text: 'Told by another sweep', sent: true };
+    const recorded = await sweepWith(() => {
+      db.prepare(
+        "INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES ('todo-1', 'model-routing', 'told', ?)"
+      ).run(JSON.stringify(told));
+    });
+    expect(recorded).toBe(1);
     const kept = db
       .prepare("SELECT value_json AS value FROM pack_facts WHERE key = 'told'")
       .get() as { value: string };

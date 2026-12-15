@@ -1,6 +1,5 @@
 import { neoToolDescription } from '@hyperneo/prompts';
-import { parseThinking } from '@hyperneo/shared/thinking';
-import type { ModelInfo, RateLimitHoldReason } from '@hyperneo/shared';
+import type { ModelInfo } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -21,8 +20,18 @@ import {
 } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
 import { TodoEstimate } from '../../todo-work.ts';
-import { type Cooldown, MODEL_ROUTING_PACK, readCooldowns } from './cooldowns.ts';
-import { DEFAULT_ON_HOLD, type HeldLine, type HoldRule, lineHeldText, onLineHeld } from './held.ts';
+import {
+  type Cooldown,
+  type HeldTodo,
+  heldTodos,
+  MODEL_ROUTING_PACK,
+  type RankedHold,
+  readCooldowns,
+  recordHeldLines,
+  type ToldHold,
+  waitsOnSomeone,
+} from './cooldowns.ts';
+import { DEFAULT_ON_HOLD, type HoldRule } from './held.ts';
 import {
   type Availability,
   type ModelTier,
@@ -183,52 +192,6 @@ function readPrefs(db: Database): RankInput['prefs'] {
     routes: readPreference(db, 'routes') as Route[],
     rules: readPreference(db, 'rules') as LineRule[],
   };
-}
-
-type HeldTodo = {
-  todo: { id: string; title: string; named: string | null };
-  worker: string;
-  told: { since: number; text: string; sent: boolean } | null;
-  hold: HeldLine;
-};
-
-const effortOf = (level: unknown) => {
-  const effort = parseThinking(level);
-  return effort ? { effort } : {};
-};
-
-const waitsOnSomeone = ({ reason, manualRetry }: Cooldown) =>
-  reason === 'login' || manualRetry === 1;
-
-function heldTodos(cooldowns: readonly Cooldown[], now: number): HeldTodo[] {
-  return cooldowns.flatMap((row) => {
-    const { id, title, named, worker, provider, model, reason, since, retryAt, told, toldText } =
-      row;
-    const live = waitsOnSomeone(row) || typeof retryAt !== 'number' || retryAt > now;
-    return id !== null &&
-      live &&
-      typeof provider === 'string' &&
-      typeof model === 'string' &&
-      typeof reason === 'string' &&
-      typeof since === 'number'
-      ? [
-          {
-            todo: { id: String(id), title: String(title), named: named as string | null },
-            worker: String(worker),
-            told:
-              typeof told === 'number'
-                ? { since: told, text: String(toldText ?? ''), sent: row.sent === 1 }
-                : null,
-            hold: {
-              line: { provider, model, harness: 'hyperneo', ...effortOf(row.thinkingLevel) },
-              reason: reason as RateLimitHoldReason,
-              since,
-              ...(typeof retryAt === 'number' ? { retryAt } : {}),
-            },
-          },
-        ]
-      : [];
-  });
 }
 
 function workOf(named: string | null): { kind: string; scope: NeoLineScope } {
@@ -500,56 +463,20 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       'ranked'
     )
     .pipe(
-      (ranked: readonly HeldTodo[]) => (ranked.length ? readCooldowns(deps.database()) : []),
-      'ranked',
-      'latest'
+      (ranked: RankedHold[], rules: HoldRule[], at: number) =>
+        ranked.length ? recordHeldLines(deps.database(), { ranked, rules, now: at }) : [],
+      ['ranked', 'rules', 'now'],
+      'told'
     )
-    .pipe(heldTodos, ['latest', 'now'], 'current')
     .pipe(
-      (
-        ranked: (HeldTodo & { ranking: NeoLineRanking })[],
-        current: HeldTodo[],
-        rules: HoldRule[],
-        at: number
-      ): NeoAttentionEvent[] => {
-        return ranked.flatMap(({ todo, worker, hold, ranking }) => {
-          const live = current.find(
-            (entry) =>
-              entry.todo.id === todo.id &&
-              entry.worker === worker &&
-              entry.hold.since === hold.since
-          );
-          if (!live) return [];
-          const pending =
-            live.told?.since === hold.since && !live.told.sent ? live.told.text : null;
-          if (
-            pending === null &&
-            onLineHeld({ hold, rules, ranking, now: at, told: live.told?.since ?? null }).action !==
-              'tellNeo'
-          )
-            return [];
-          const text = pending ?? lineHeldText(todo, hold, ranking);
-          if (pending === null) {
-            const { changes } = deps.database().run(
-              `INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?, '${MODEL_ROUTING_PACK}', 'told', ?)
-               ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = excluded.value_json
-               WHERE json_extract(value_json, '$.since') IS NOT json_extract(excluded.value_json, '$.since')`,
-              todo.id,
-              JSON.stringify({ since: hold.since, text })
-            );
-            if (!changes) return [];
-          }
-          return [
-            {
-              kind: LINE_HELD,
-              subject: { type: 'todo', id: todo.id },
-              since: hold.since,
-              facts: { text },
-            },
-          ];
-        });
-      },
-      ['ranked', 'current', 'rules', 'now'],
+      (told: ToldHold[]): NeoAttentionEvent[] =>
+        told.map(({ todoId, since, text }) => ({
+          kind: LINE_HELD,
+          subject: { type: 'todo', id: todoId },
+          since,
+          facts: { text },
+        })),
+      'told',
       'events'
     )
     .endAsync('events') as (now: number) => Promise<NeoAttentionEvent[]>;

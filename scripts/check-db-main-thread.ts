@@ -16,6 +16,7 @@ const workers = new Set([
   'lib/message-search-worker.ts',
   'lib/message-search-merge-worker.ts',
   'lib/event-loop-watchdog-worker.ts',
+  'lib/neo/packs/model-routing/cooldowns.ts',
   'lib/neo/packs/coding/project-mirror-worker.ts',
   'lib/neo/packs/coding/pr-reminder-worker.ts',
   'lib/neo/packs/coding/pr-rows-worker.ts',
