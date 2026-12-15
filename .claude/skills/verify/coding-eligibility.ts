@@ -56,10 +56,12 @@ try {
   );
   new CodingPrLedgerRepository(db).stageFacts.observeHead(url, head, 1);
   let direct = 0;
+  let assignmentReads = 0;
   const prepare = db.prepare;
   db.prepare = new Proxy(prepare, {
     apply(target, receiver, args) {
       if (String(args[0]).includes('SELECT t.state FROM neo_todos t JOIN neo_matters')) direct++;
+      if (String(args[0]).includes('SELECT key, value_json FROM pack_facts')) assignmentReads++;
       return Reflect.apply(target, receiver, args);
     },
   });
@@ -88,13 +90,17 @@ try {
     assert.match((await assign({ acceptanceContract: 'changed' })).reason ?? '', /immutable/);
     assert.match((await assign({ head: 'b'.repeat(40) })).reason ?? '', /current PR head/);
     assert.match((await assign({ todoId: 'missing' })).reason ?? '', /live coding todo/);
+    assert.match((await assign({ stage: 'verify' })).reason ?? '', /available independent actor/);
+    const handoff = { state: 'pending', ref: { adapter: 'codex-desktop', id: 'author' } };
+    assert.match((await assign({ handoff })).reason ?? '', /independent reviewer/);
     const elapsedMs = performance.now() - start;
     timings.push({ mode, elapsedMs });
   }
   db.prepare = prepare;
   const views = readFileSync(calls, 'utf8').trim().split('\n').length;
-  console.log(JSON.stringify({ direct, timings, views }));
-  assert.equal(views, 4);
+  console.log(JSON.stringify({ direct, assignmentReads, timings, views }));
+  assert.equal(views, 6);
+  assert.equal(assignmentReads, 0);
   assert.equal(direct, 0);
 } finally {
   await transport.close();

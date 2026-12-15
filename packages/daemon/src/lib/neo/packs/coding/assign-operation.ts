@@ -144,13 +144,16 @@ async function repositoryProjectFolder(db: Database, name: string): Promise<stri
 export function createCodingAssignmentOperation(deps: Deps) {
   const assignments = new CodingAssignmentsRepository(deps.db),
     running = new Set<string>();
+  const readAssignments = ({ todoId, url, head }: Input) =>
+    gatewayFor(deps.db).call(codingStageTargetReads, 'assignments', todoId, url, head);
+
   async function startActor(
     input: Input,
     caller: OperationCaller,
     base: Assignment,
-    pr: Pr
+    pr: Pr,
+    review: Assignment | undefined
   ): Promise<Gate<Assignment>> {
-    const review = assignments.read(input.todoId, input.url, input.head).review;
     if (input.stage === 'verify' && (!review || !sameCodingWorkRef(review.write, base.write)))
       return refuse('Assign Review on this head before Verify.');
     if (input.stage === 'review' && input.human)
@@ -316,7 +319,7 @@ export function createCodingAssignmentOperation(deps: Deps) {
   }
 
   async function acceptReviewHandoff(input: Input & { handoff: NonNullable<Input['handoff']> }) {
-    const assignment = assignments.read(input.todoId, input.url, input.head).review;
+    const assignment = (await readAssignments(input)).review;
     if (
       input.stage !== 'review' ||
       !assignment?.bot ||
@@ -386,11 +389,14 @@ export function createCodingAssignmentOperation(deps: Deps) {
       async (input: Input, caller: OperationCaller, pr: Pr): Promise<Gate<Assignment>> => {
         const base = await admit(input, deps);
         if (!('value' in base)) return base;
-        const existing = assignments.read(input.todoId, input.url, input.head)[storedStage(input)];
+        const current = await readAssignments(input);
+        const existing = current[storedStage(input)];
         if (existing && !sameCodingWorkRef(existing.write, base.value.write))
           return refuse('The author changed after assignment; resolve the existing actors first.');
         if (input.stage === 'verify')
-          return existing ? { value: existing } : startActor(input, caller, base.value, pr);
+          return existing
+            ? { value: existing }
+            : startActor(input, caller, base.value, pr, current.review);
         const provenance = deps.ledger.reviewerPolicy(repoName(input), pr.body, {
           kind: 'human',
           id: 'provenance-check',
@@ -413,7 +419,7 @@ export function createCodingAssignmentOperation(deps: Deps) {
               started =
                 existing && !existing.bot
                   ? { value: existing }
-                  : await startActor(input, caller, base.value, pr);
+                  : await startActor(input, caller, base.value, pr, current.review);
               return 'value' in started ? started.value.ref!.id : '';
             },
           }
@@ -425,7 +431,7 @@ export function createCodingAssignmentOperation(deps: Deps) {
     )
     .pipe(
       async (input: Input, caller: OperationCaller, assignment: Assignment) => {
-        const existing = assignments.read(input.todoId, input.url, input.head)[storedStage(input)];
+        const existing = (await readAssignments(input))[storedStage(input)];
         if (existing) return { ok: true, assignment: existing };
         if (await assignments.recordLater(input.todoId, storedStage(input), assignment))
           return { ok: true, assignment };
