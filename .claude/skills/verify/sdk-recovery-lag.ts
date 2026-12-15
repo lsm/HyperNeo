@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import promises from 'node:fs/promises';
-import { mock } from 'bun:test';
+import { mock, spyOn } from 'bun:test';
 import { dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -77,6 +77,7 @@ try {
   });
   const agent = await app.sessionManager.getSessionAsync(sessionId, { startQuery: false }, false);
   assert(agent);
+  const startQuery = spyOn(agent, 'startStreamingQuery').mockResolvedValue(undefined);
   await app.db.updateSession(sessionId, { sdkSessionId });
   Object.assign(agent.getSessionData(), { sdkSessionId, sdkOriginPath: undefined });
   const start = performance.now();
@@ -97,6 +98,7 @@ try {
   assert.equal(fs.readFileSync(source, 'utf8'), text);
   console.log(JSON.stringify({ readMs, resumeMs, scans, waitMs }));
   assert.equal(scans, 1);
+  assert.equal(startQuery.mock.calls.length, 1);
   assert(readMs < 250);
 } finally {
   mock.restore();
