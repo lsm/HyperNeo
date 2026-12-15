@@ -7167,6 +7167,29 @@ describe('SDKMessageHandler', () => {
     describe('handleMessageYielded by sendStatus', () => {
       const yieldAt = 1700000001234;
 
+      beforeEach(() => {
+        mockDb.readYieldedMessage = async (sessionId, uuid) => ({
+          enqueuedMessage:
+            getMessageByStatusAndUuidSpy(sessionId, 'enqueued', uuid) ??
+            getMessageByStatusAndUuidSpy(sessionId, 'submitted', uuid),
+          deferredMessage: getMessageByStatusAndUuidSpy(sessionId, 'deferred', uuid),
+          owned: false,
+        });
+      });
+
+      it('does not publish or consume when the query changes during the delivery read', async () => {
+        let generation = 1;
+        mockContext.getQueryGeneration = () => generation;
+        mockDb.readYieldedMessage = async () => {
+          generation++;
+          return { enqueuedMessage: ackPersisted, deferredMessage: null, owned: false };
+        };
+        await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
+        expect(generation).toBe(2);
+        expect(updateMessageStatusSpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+      });
+
       it('consumes an enqueued message at pre-yield and suppresses turn-end fallback', async () => {
         hasPendingOrClaimedSpy.mockImplementation((id) => id === ackUuid);
         statusSpy('enqueued');
@@ -7281,9 +7304,11 @@ describe('SDKMessageHandler', () => {
 
       it('publishes but does not consume a message owned by an active delivery job', async () => {
         statusSpy('enqueued');
-        mockDb.getJobQueueRepo = mock(() => ({
-          hasActiveDeliveryJob: () => true,
-        })) as never;
+        mockDb.readYieldedMessage = async () => ({
+          enqueuedMessage: ackPersisted,
+          deferredMessage: null,
+          owned: true,
+        });
         await mockMessageQueue.onMessageYielded?.(ackUuid, yieldAt);
         expect(updateMessageStatusSpy).not.toHaveBeenCalledWith([ackDbId], 'consumed');
         expect(publishSpy).toHaveBeenCalledWith(

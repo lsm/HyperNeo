@@ -728,11 +728,15 @@ export class SDKMessageHandler {
   private async handleMessageYielded(messageId: string, consumedAt: number): Promise<void> {
     const { session, db, internalEventBus, messageHub } = this.ctx;
 
-    const enqueuedMessage =
-      db.getMessageByStatusAndUuid(session.id, 'enqueued', messageId) ??
-      db.getMessageByStatusAndUuid(session.id, 'submitted', messageId);
+    const generation = this.ctx.getQueryGeneration?.() ?? null;
+    const oxapAccepted = isOxapHarness(session.config.harness);
+    const { enqueuedMessage, deferredMessage, owned } = await db.readYieldedMessage(
+      session.id,
+      messageId,
+      oxapAccepted
+    );
+    if (this.isInvocationStale(generation)) return;
     if (!enqueuedMessage) {
-      const deferredMessage = db.getMessageByStatusAndUuid(session.id, 'deferred', messageId);
       if (!deferredMessage) {
         return;
       }
@@ -792,8 +796,7 @@ export class SDKMessageHandler {
       })
       .catch(() => {});
 
-    const oxapAccepted = isOxapHarness(session.config.harness);
-    if (!oxapAccepted && db.getJobQueueRepo?.()?.hasActiveDeliveryJob(session.id, messageId)) {
+    if (owned) {
       return;
     }
 

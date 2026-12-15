@@ -211,3 +211,26 @@ test('one background read finds the row a user message is stored under in each s
   });
   expect(await rows('another-session', 'human')).toMatchObject({ consumed: null });
 });
+
+test('delivery reads keep the queued body and only honor active jobs for the same message', async () => {
+  const delivery = (oxapAccepted = false) =>
+    gatewayFor(db).call(persistedAckReads, 'delivery', 's', 'queued', oxapAccepted);
+  db.exec(`INSERT INTO job_queue(id,queue,payload,created_at,run_at)
+    VALUES ('job','message_delivery','{"sessionId":"other","messageUuid":"queued"}',1,1)`);
+  expect(await delivery()).toMatchObject({
+    enqueuedMessage: { dbId: queued, message: { content: 'queued text' } },
+    deferredMessage: null,
+    owned: false,
+  });
+  db.exec("UPDATE job_queue SET payload=json_set(payload,'$.sessionId','s')");
+  expect((await delivery()).owned).toBe(true);
+  expect((await delivery(true)).owned).toBe(false);
+  db.exec("UPDATE job_queue SET status='completed'");
+  expect((await delivery()).owned).toBe(false);
+  db.exec("UPDATE sdk_messages SET send_status='deferred' WHERE sdk_uuid='queued'");
+  expect(await delivery()).toMatchObject({
+    enqueuedMessage: null,
+    deferredMessage: { dbId: queued },
+    owned: false,
+  });
+});

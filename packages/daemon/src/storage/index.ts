@@ -628,6 +628,10 @@ export class Database {
     );
   }
 
+  readYieldedMessage(sessionId: string, uuid: string, oxapAccepted: boolean) {
+    return this.gateway.call(persistedAckReads, 'delivery', sessionId, uuid, oxapAccepted);
+  }
+
   readPersistedAckRows(sessionId: string, uuid: string): Promise<PersistedAckRows> {
     return this.gateway.call(persistedAckReads, 'rows', sessionId, uuid);
   }
