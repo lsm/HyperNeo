@@ -753,6 +753,21 @@ describe('coding actor assignments', () => {
     expect(f.assignments.read('todo', url, head).qa).toBeUndefined();
     expect(f.stops).toEqual([]);
   });
+  test('an unavailable policy after startup stops the reviewer without saving an assignment', async () => {
+    let f: ReturnType<typeof fixture>;
+    f = fixture((input, count) => {
+      f.ledger.reviewerPolicyCurrent = async () => {
+        throw new Error('worker unavailable');
+      };
+      return f.success(input, count);
+    });
+    expect(await f.assign()).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('review policy'),
+    });
+    expect(f.stops).toEqual([{ ref: { adapter: reviewer.adapter, id: 'fresh-1' } }]);
+    expect(f.assignments.read('todo', url, head)).toEqual({});
+  });
   test('head changes during start stop only the new actor rather than persist stale ownership', async () => {
     let f: ReturnType<typeof fixture>;
     f = fixture((input, count) => {

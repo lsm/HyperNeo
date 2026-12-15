@@ -299,11 +299,15 @@ export function createCodingAssignmentOperation(deps: Deps) {
     if (sameCodingWorkRef(ref, base.write) || (review?.ref && sameCodingWorkRef(ref, review.ref)))
       return refuse('The actor must be independent of the author and earlier reviewer.');
     const actor = { kind: 'agent' as const, id: ref.id, harness: ref.adapter, model: model ?? '' };
-    if (
-      !model ||
-      (input.stage === 'review' &&
-        !deps.ledger.reviewerPolicy(repoName(input), pr.body, actor).qualifies)
-    ) {
+    const reviewCheck =
+      model && input.stage === 'review'
+        ? await deps.ledger.reviewerPolicyCurrent(repoName(input), pr.body, actor).catch(() => null)
+        : undefined;
+    if (reviewCheck === null) {
+      await deps.invoke('work.stop', { ref }, caller);
+      return refuse('Could not confirm the review policy after startup. Retry the assignment.');
+    }
+    if (!model || (reviewCheck && !reviewCheck.provenance.qualifies)) {
       await deps.invoke('work.stop', { ref }, caller);
       return refuse(
         'The started actor did not confirm a qualifying model; configure another actor.'
@@ -397,12 +401,15 @@ export function createCodingAssignmentOperation(deps: Deps) {
           return existing
             ? { value: existing }
             : startActor(input, caller, base.value, pr, current.review);
-        const provenance = deps.ledger.reviewerPolicy(repoName(input), pr.body, {
-          kind: 'human',
-          id: 'provenance-check',
-        });
+        const { policy, provenance } = await deps.ledger.reviewerPolicyCurrent(
+          repoName(input),
+          pr.body,
+          {
+            kind: 'human',
+            id: 'provenance-check',
+          }
+        );
         if (!provenance.qualifies) return refuse(provenance.reason);
-        const policy = deps.ledger.policy(repoName(input));
         const reviewBot = policy.crossModelReview ? undefined : policy.reviewBot;
         if (
           existing &&
