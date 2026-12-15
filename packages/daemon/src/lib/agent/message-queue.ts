@@ -95,7 +95,7 @@ export class MessageQueue {
     messageId: string,
     sentAt: number,
     live?: () => boolean
-  ) => void | Promise<void | 'cancelled'>;
+  ) => void | Promise<void | 'cancelled' | 'consumed'>;
 
   onMessageEnqueued?: (messageId: string, queuedAt: number) => void;
 
@@ -748,7 +748,7 @@ export class MessageQueue {
           const current = () =>
             this.running && this.generation === myGeneration && this.claimed.has(queuedMessage);
           const result = await this.onMessageYielded(queuedMessage.id, Date.now(), current);
-          if (!current() || result === 'cancelled') {
+          if (result === 'cancelled' || (result !== 'consumed' && !current())) {
             if (this.claimed.delete(queuedMessage)) {
               if (queuedMessage.timeoutId) clearTimeout(queuedMessage.timeoutId);
               queuedMessage.resolve(queuedMessage.id);

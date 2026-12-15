@@ -729,7 +729,7 @@ export class SDKMessageHandler {
     messageId: string,
     consumedAt: number,
     live?: () => boolean
-  ): Promise<void | 'cancelled'> {
+  ): Promise<void | 'cancelled' | 'consumed'> {
     const { session, db, internalEventBus, messageHub, messageQueue } = this.ctx;
     const generation = this.ctx.getQueryGeneration?.() ?? null;
     const clear = messageQueue.getClearEpoch?.();
@@ -751,7 +751,7 @@ export class SDKMessageHandler {
       consumedAt,
       oxapAccepted: isOxapHarness(session.config.harness),
     });
-    if (!current() || result === 'cancelled') return 'cancelled';
+    if (result === 'cancelled' || (result === 'owned' && !current())) return 'cancelled';
     const publishConsumed = () => {
       internalEventBus
         .publish('messages.statusChanged', {
@@ -762,7 +762,7 @@ export class SDKMessageHandler {
         .catch(() => {});
     };
     if (status === 'deferred') publishConsumed();
-    this.acknowledgedPersistedUserThisTurn = true;
+    if (current()) this.acknowledgedPersistedUserThisTurn = true;
 
     const { dbId: _dbId, timestamp: _timestamp, ...sdkMessage } = message;
     messageHub.event(
@@ -790,6 +790,7 @@ export class SDKMessageHandler {
       ...sdkMessage,
       timestamp: consumedAt,
     } as unknown as SDKMessage).catch(() => {});
+    return 'consumed';
   }
 
   private logFilteredSDKMessage(messageType: string, message: SDKMessage): void {

@@ -71,6 +71,7 @@ import {
 } from './query-retry-routing.ts';
 import { type QuestionInputOriginSource, QuestionInputScope } from './question-input-origin.ts';
 import { RetryPromptIdentity } from './retry-prompt-identity.ts';
+import { restartReservation } from '../system/restart-reservation.ts';
 import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import type { SDKMessageHandler } from './sdk-message-handler.ts';
 import { getSdkStartupGate, type SdkStartupPermit } from './sdk-startup-gate.ts';
@@ -2636,17 +2637,6 @@ export class QueryRunner {
         clear === messageQueue.getClearEpoch?.() &&
         interrupt === messageQueue.getUserInterruptEpoch?.();
       const current = () => live() && (isCurrent?.() ?? true);
-      const admit = async () => {
-        if (!current()) return;
-        const result = await messageQueue.onMessageYielded?.(
-          message.uuid ?? '',
-          Date.now(),
-          current
-        );
-        if (result === 'cancelled' && current())
-          messageQueue.acknowledgeYielded(message.uuid ?? '', queryGeneration);
-        return result;
-      };
       await this.failures.admit(live);
       const coordinator = !!neoCoordinatorBinding(this.ctx.db, session.id);
       const prompt =
@@ -2654,9 +2644,6 @@ export class QueryRunner {
           ? this.ctx.db.getSDKMessageRepo?.().getDeliveryContent(session.id, message.uuid)
           : null;
       const ridesAlong = notifyOnYield && prompt?.shouldQuery === false;
-      const early = notifyOnYield && !coordinator ? await admit() : undefined;
-      if (!live()) return;
-      if (early === 'cancelled' || !current()) continue;
       const queuedMessage = message as typeof message & { internal?: boolean };
       const isInternal = queuedMessage.internal || false;
       const promptContent = (queuedMessage.message as { content?: unknown } | undefined)?.content;
@@ -2677,45 +2664,53 @@ export class QueryRunner {
           promptText === DESKTOP_CONTEXT_NOTICE ||
           promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
 
-      if (startsDaemonTurn && stateManager.getState().status !== 'processing') {
-        await stateManager.setProcessing(queuedMessage.uuid ?? 'unknown', 'initializing');
-      }
-
-      if (!isInternal) {
-        this._lastConsumedUserMessage = {
-          uuid: message.uuid ?? '',
-          content: (message.message?.content ?? '') as unknown as string | MessageContent[],
-        };
-        if (this._turnConsumedGeneration !== queryGeneration) {
-          this._turnConsumedUserMessages = [];
-          this._turnConsumedGeneration = queryGeneration;
+      const entry = {
+        uuid: message.uuid ?? '',
+        content: (message.message?.content ?? '') as unknown as string | MessageContent[],
+      };
+      const turn =
+        this._turnConsumedGeneration === queryGeneration
+          ? [...this._turnConsumedUserMessages.slice(-31), entry]
+          : [entry];
+      const admit = async () => {
+        if (!current()) return 'cancelled' as const;
+        const result = notifyOnYield
+          ? await messageQueue.onMessageYielded?.(message.uuid ?? '', Date.now(), current)
+          : undefined;
+        if (!current()) return result;
+        if (result === 'cancelled') {
+          messageQueue.acknowledgeYielded(message.uuid ?? '', queryGeneration);
+          return result;
         }
-        this._turnConsumedUserMessages.push({
-          uuid: message.uuid ?? '',
-          content: (message.message?.content ?? '') as unknown as string | MessageContent[],
-        });
-        if (this._turnConsumedUserMessages.length > 32) {
-          this._turnConsumedUserMessages.shift();
+        if (startsDaemonTurn && stateManager.getState().status !== 'processing') {
+          await stateManager.setProcessing(queuedMessage.uuid ?? 'unknown', 'initializing');
         }
-        if (!ridesAlong)
+        if (!isInternal && !ridesAlong) {
           await stateManager.setProcessing(
             message.uuid ?? 'unknown',
             'initializing',
-            this._turnConsumedUserMessages.map((entry) => entry.uuid)
+            turn.map((item) => item.uuid)
           );
+        }
+        return result;
+      };
+      const result =
+        coordinator && !ridesAlong ? await restartReservation.admitNeoInput(admit) : await admit();
+      if (result !== 'consumed') {
+        if (!live()) return;
+        if (result === 'cancelled' || !current()) continue;
+      }
+      if (!isInternal && current()) {
+        this._lastConsumedUserMessage = entry;
+        this._turnConsumedGeneration = queryGeneration;
+        this._turnConsumedUserMessages = turn;
         if (!this.ctx.firstMessageReceived) {
           const generationMessages = this._consumedUserMessages.get(queryGeneration) ?? [];
-          generationMessages.push({
-            uuid: message.uuid ?? '',
-            content: (message.message?.content ?? '') as unknown as string | MessageContent[],
-          });
+          generationMessages.push(entry);
           this._consumedUserMessages.set(queryGeneration, generationMessages);
         }
       }
 
-      const late = notifyOnYield && coordinator ? await admit() : undefined;
-      if (!live()) return;
-      if (late === 'cancelled' || !current()) continue;
       logger.debug(
         `delivery-feed: yielding message to SDK transport (session=${session.id} ` +
           `uuid=${message.uuid ?? 'unknown'} queueSizeAfter=${messageQueue.size()} ` +
@@ -2735,8 +2730,9 @@ export class QueryRunner {
         ridesAlong ? { ...message, shouldQuery: false } : message,
         coordinator
       );
-      this.streamSilence = noteStreamFed(this.streamSilence, Date.now());
+      if (live()) this.streamSilence = noteStreamFed(this.streamSilence, Date.now());
       onSent();
+      if (!live()) return;
     }
   }
 

@@ -35,7 +35,7 @@ try {
   };
   await db.createSession(session);
   const raw = db.getDatabase();
-  await db.createSession({ ...session, id:'neo:synthetic' });
+  await db.createSession({ ...session, id: 'neo:synthetic' });
   raw.exec("INSERT INTO neo_session_bindings(session_id,kind) VALUES ('neo:synthetic', 'neo')");
   raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50000)
     INSERT INTO job_queue(id,queue,payload,run_at,created_at)
@@ -134,10 +134,19 @@ try {
   db.settleYieldedMessage = async (args) => {
     const result = await settle(args);
     if (args.uuid === 'committed') generation++;
+    if (args.uuid === 'cleared-after-commit') messageQueue.clear();
     if (result === 'consumed') committed.push(args.dbId);
     return result;
   };
-  for (const race of ['replace', 'defer', 'clear', 'normal', 'committed', 'coordinator']) {
+  for (const race of [
+    'replace',
+    'defer',
+    'clear',
+    'normal',
+    'committed',
+    'cleared-after-commit',
+    'coordinator',
+  ]) {
     if (race === 'coordinator') {
       session.id = 'neo:synthetic';
     }
@@ -183,11 +192,12 @@ try {
     { race: 'clear', sent: undefined, status: 'enqueued' },
     { race: 'normal', sent: 'normal', status: 'consumed' },
     { race: 'committed', sent: 'committed', status: 'consumed' },
+    { race: 'cleared-after-commit', sent: 'cleared-after-commit', status: 'consumed' },
     { race: 'coordinator', sent: 'following', status: 'deferred' },
   ]);
   assert.deepEqual(processing, ['following', 'normal', 'following']);
   assert.deepEqual(consumed, committed);
-  assert.deepEqual(seen, [...ids, 'normal', 'committed']);
+  assert.deepEqual(seen, [...ids, 'normal', 'committed', 'cleared-after-commit']);
 } finally {
   messageQueue.stop();
   await db.close();

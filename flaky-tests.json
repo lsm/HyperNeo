@@ -9,14 +9,6 @@
   },
   "tests": [
     {
-      "id": "daemon-with-run-sigterm-cleanup",
-      "suite": "daemon-unit",
-      "path": "packages/daemon/tests/unit/4-space-storage/storage/temp-dir-hygiene.test.ts",
-      "namePattern": "with-run.sh removes the run dir on SIGTERM",
-      "reason": "The test can signal the wrapper after the run directory appears but before the cleanup trap is installed.",
-      "addedAt": "2026-12-15"
-    },
-    {
       "id": "web-space-goals",
       "suite": "web",
       "path": "packages/web/src/components/space/__tests__/SpaceGoals.test.tsx",

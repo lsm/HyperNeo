@@ -10,6 +10,7 @@ import {
   shouldPreserveAnthropicOAuthToken,
   type QueryRunnerContext,
 } from '../../../../src/lib/agent/query-runner';
+import { restartReservation } from '../../../../src/lib/system/restart-reservation';
 import { inferAvailableSpawnRoute } from '../../../../src/lib/providers/registry';
 import {
   getSdkStartupGate,
@@ -2279,12 +2280,8 @@ describe('QueryRunner', () => {
       expect(onSent).not.toHaveBeenCalled();
     });
 
-    it('does not acknowledge Neo input while processing admission is deferred', async () => {
-      let release = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      setProcessingSpy.mockImplementation(() => gate);
+    it('does not acknowledge Neo input while restart admission is deferred', async () => {
+      const held = vi.spyOn(restartReservation, 'remaining').mockReturnValue(10);
       const acknowledged = mock(() => {});
       async function* messages() {
         yield {
@@ -2307,13 +2304,44 @@ describe('QueryRunner', () => {
       const feed = runner.createMessageGeneratorWrapper(0);
       const next = feed.next();
       try {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await vi.waitFor(() => expect(held).toHaveBeenCalled());
         expect(acknowledged).not.toHaveBeenCalled();
-      } finally {
-        release();
+        expect(setProcessingSpy).not.toHaveBeenCalled();
+        held.mockReturnValue(0);
         await next;
+        expect(acknowledged).toHaveBeenCalledTimes(1);
+        expect(setProcessingSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        held.mockRestore();
         await feed.return();
       }
+    });
+
+    it('keeps cancelled Neo input out of processing and replay', async () => {
+      async function* messages() {
+        yield {
+          message: { uuid: 'deferred', message: { content: 'later' } },
+          onSent: mock(() => {}),
+        };
+      }
+      const cancelled = mock(async () => 'cancelled' as const);
+      runner = createRunner({
+        session: { ...mockSession, id: 'neo:fixture' },
+        db: {
+          ...mockDb,
+          getDatabase: () => ({ prepare: () => ({ get: () => ({ kind: 'neo' }) }) }),
+        } as unknown as Database,
+        messageQueue: {
+          ...mockMessageQueue,
+          messageGenerator: () => messages(),
+          onMessageYielded: cancelled,
+          acknowledgeYielded: mock(() => true),
+        } as unknown as MessageQueue,
+      });
+      expect((await runner.createMessageGeneratorWrapper(0).next()).done).toBe(true);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(setProcessingSpy).not.toHaveBeenCalled();
+      expect(runner.lastConsumedUserMessage).toBeNull();
     });
 
     it('keeps a delayed prompt bound to its original query attempt', async () => {

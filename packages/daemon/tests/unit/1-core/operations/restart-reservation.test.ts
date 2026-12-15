@@ -190,3 +190,14 @@ test('interrupting a deferred Neo turn preserves the interrupted state', async (
     db.close();
   }
 });
+
+test('Neo delivery blocks a restart until admission finishes even on failure', async () => {
+  const reservation = new RestartReservation();
+  await expect(
+    reservation.admitNeoInput(async () => {
+      expect(reservation.reserve(() => clear)).toEqual({ ok: false, reason: 'neo_busy' });
+      throw new Error('cancelled');
+    })
+  ).rejects.toThrow('cancelled');
+  expect(reservation.reserve(() => clear)).toHaveProperty('ok', true);
+});
