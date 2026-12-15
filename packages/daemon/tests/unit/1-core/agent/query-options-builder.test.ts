@@ -1817,6 +1817,15 @@ describe('QueryOptionsBuilder', () => {
       expect(options.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
     });
 
+    it('a session window is not shrunk again by a default or session percentage', async () => {
+      builder = new QueryOptionsBuilder({ ...mockContext, db: undefined });
+      Object.assign(mockSession.config, { autoCompactWindow: 450_000, autoCompactPercent: 60 });
+      const options = await builder.build();
+      const settings = typeof options.settings === 'object' ? options.settings : undefined;
+      expect(settings?.autoCompactWindow).toBe(450_000);
+      expect(options.env).not.toHaveProperty('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE');
+    });
+
     it('a Kimi session percentage still reaches the SDK, since its window does not carry it', async () => {
       builder = new QueryOptionsBuilder({ ...mockContext, db: undefined });
       mockSession.config.autoCompactPercent = 60;

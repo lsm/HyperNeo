@@ -55,3 +55,26 @@ test.each(['deepseek', 'anthropic'] as const)(
     ).toBe(70);
   }
 );
+
+test.each([
+  [300_000, 30],
+  [900_000, 90],
+  [2_000_000, 200],
+])(
+  'a session window of %d replaces the default and session percentages',
+  async (window, percent) => {
+    setModelsCache(new Map([['global', [model]]]));
+    const info = await getSessionContextModelInfo({
+      id: 'ordinary',
+      config: {
+        model: model.id,
+        provider: 'deepseek',
+        autoCompactPercent: 70,
+        autoCompactWindow: window,
+      },
+      metadata: {},
+    } as Session);
+    expect(info?.autoCompactPercent).toBe(percent);
+    expect(info?.autoCompactPercentOverride).toBeUndefined();
+  }
+);

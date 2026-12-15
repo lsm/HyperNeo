@@ -316,7 +316,7 @@ describe('QueryRunner', () => {
   }
 
   it.each([450_000, undefined])(
-    'forwards the provider window only without a session window=%s',
+    'passes the provider window as a setting, never as an override, with session window=%s',
     async (window) => {
       const registry = initializeProviders();
       const previous = registry.get('kimi');
@@ -352,8 +352,9 @@ describe('QueryRunner', () => {
         expect(handleErrorSpy.mock.calls).toEqual([]);
         expect(factory).toHaveBeenCalledTimes(1);
         const options = factory.mock.calls[0][0].options;
-        expect(options?.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe(
-          window === undefined ? '1000000' : undefined
+        expect(options?.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+        expect(options?.settings).toEqual(
+          window === undefined ? { autoCompactWindow: 1_000_000 } : undefined
         );
       } finally {
         registry.unregister('kimi');
