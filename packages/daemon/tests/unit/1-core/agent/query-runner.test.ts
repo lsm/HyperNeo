@@ -1781,7 +1781,11 @@ describe('QueryRunner', () => {
       }
 
       expect(yieldedCount).toBe(1);
-      expect(onMessageYieldedSpy).toHaveBeenCalledWith('normal-uuid', expect.any(Number));
+      expect(onMessageYieldedSpy).toHaveBeenCalledWith(
+        'normal-uuid',
+        expect.any(Number),
+        expect.any(Function)
+      );
       expect(runner.lastConsumedUserMessage?.uuid).toBe('normal-uuid');
     });
 
@@ -2254,6 +2258,27 @@ describe('QueryRunner', () => {
   });
 
   describe('createMessageGeneratorWrapper', () => {
+    it('ends the old stream before setting processing when the query changes during handoff', async () => {
+      const onSent = mock(() => {});
+      async function* messages() {
+        yield { message: { uuid: 'old', message: { content: 'old' } }, onSent };
+      }
+      runner = createRunner({
+        messageQueue: {
+          ...mockMessageQueue,
+          messageGenerator: () => messages(),
+          onMessageYielded: async () => {
+            queryGeneration++;
+          },
+        } as unknown as MessageQueue,
+      });
+      const feed = runner.createMessageGeneratorWrapper(queryGeneration);
+      expect((await feed.next()).done).toBe(true);
+      expect(queryGeneration).toBe(1);
+      expect(setProcessingSpy).not.toHaveBeenCalled();
+      expect(onSent).not.toHaveBeenCalled();
+    });
+
     it('does not acknowledge Neo input while processing admission is deferred', async () => {
       let release = () => {};
       const gate = new Promise<void>((resolve) => {

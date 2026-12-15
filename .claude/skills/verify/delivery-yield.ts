@@ -122,7 +122,7 @@ try {
     logger: { debug: () => {} },
   } as never);
   const outcomes = [];
-  for (const race of ['replace', 'defer', 'clear']) {
+  for (const race of ['replace', 'defer', 'clear', 'normal']) {
     const id = await db.saveUserMessage(
       session.id,
       {
@@ -147,10 +147,11 @@ try {
     const pending = messageQueue.enqueueWithId(race, race).catch(() => {});
     const next = messageQueue.enqueueWithId('following', 'following').catch(() => {});
     const result = await feed.next();
+    const rows = await db.readPersistedAckRows(session.id, race);
     outcomes.push({
       race,
       sent: result.value?.uuid,
-      status: (raw.prepare('SELECT send_status FROM sdk_messages WHERE id=?').get(id) as { send_status: string }).send_status,
+      status: Object.entries(rows).find(([, row]) => row?.dbId === id)?.[0],
     });
     await feed.return();
     messageQueue.clear();
@@ -161,9 +162,10 @@ try {
     { race: 'replace', sent: undefined, status: 'enqueued' },
     { race: 'defer', sent: 'following', status: 'deferred' },
     { race: 'clear', sent: undefined, status: 'enqueued' },
+    { race: 'normal', sent: 'normal', status: 'consumed' },
   ]);
-  assert.deepEqual(processing, ['following']);
-  assert.deepEqual(seen, ids);
+  assert.deepEqual(processing, ['following', 'normal']);
+  assert.deepEqual(seen, [...ids, 'normal']);
 } finally {
   messageQueue.stop();
   await db.close();

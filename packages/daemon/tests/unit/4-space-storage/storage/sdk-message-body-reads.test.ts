@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
+import { sdkYieldDelivery } from '../../../../src/storage/repositories/sdk-yield-delivery-worker';
 import { persistedAckReads } from '../../../../src/storage/repositories/persisted-ack-read';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -212,25 +213,26 @@ test('one background read finds the row a user message is stored under in each s
   expect(await rows('another-session', 'human')).toMatchObject({ consumed: null });
 });
 
-test('delivery reads keep the queued body and only honor active jobs for the same message', async () => {
-  const delivery = (oxapAccepted = false) =>
-    gatewayFor(db).call(persistedAckReads, 'delivery', 's', 'queued', oxapAccepted);
+test('a deferred message cannot be consumed from an earlier enqueued snapshot', async () => {
+  const gateway = gatewayFor(db);
+  const snapshot = await gateway.call(persistedAckReads, 'delivery', 's', 'queued');
+  expect(snapshot).toMatchObject({
+    message: { dbId: queued, message: { content: 'queued text' } },
+    status: 'enqueued',
+  });
+  const settle = () =>
+    gateway.run(sdkYieldDelivery, {
+      sessionId: 's',
+      uuid: 'queued',
+      dbId: queued,
+      status: 'enqueued',
+      consumedAt: 123,
+      oxapAccepted: false,
+    });
   db.exec(`INSERT INTO job_queue(id,queue,payload,created_at,run_at)
-    VALUES ('job','message_delivery','{"sessionId":"other","messageUuid":"queued"}',1,1)`);
-  expect(await delivery()).toMatchObject({
-    enqueuedMessage: { dbId: queued, message: { content: 'queued text' } },
-    deferredMessage: null,
-    owned: false,
-  });
-  db.exec("UPDATE job_queue SET payload=json_set(payload,'$.sessionId','s')");
-  expect((await delivery()).owned).toBe(true);
-  expect((await delivery(true)).owned).toBe(false);
-  db.exec("UPDATE job_queue SET status='completed'");
-  expect((await delivery()).owned).toBe(false);
-  db.exec("UPDATE sdk_messages SET send_status='deferred' WHERE sdk_uuid='queued'");
-  expect(await delivery()).toMatchObject({
-    enqueuedMessage: null,
-    deferredMessage: { dbId: queued },
-    owned: false,
-  });
+    VALUES ('job','message_delivery','{"sessionId":"s","messageUuid":"queued"}',1,1)`);
+  expect(await settle()).toBe('owned');
+  expect(repo.deferEnqueuedUserMessage('s', queued)).not.toBeNull();
+  expect(await settle()).toBe('cancelled');
+  expect(repo.getMessageByStatusAndUuid('s', 'deferred', 'queued')?.dbId).toBe(queued);
 });

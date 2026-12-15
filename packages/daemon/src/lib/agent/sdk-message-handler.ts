@@ -241,8 +241,8 @@ export class SDKMessageHandler {
       await this.handleCircuitBreakerTrip(reason, userMessage, invocationGeneration);
     });
 
-    ctx.messageQueue.onMessageYielded = (messageId: string, consumedAt: number) =>
-      this.handleMessageYielded(messageId, consumedAt);
+    ctx.messageQueue.onMessageYielded = (messageId, consumedAt, live) =>
+      this.handleMessageYielded(messageId, consumedAt, live);
 
     ctx.messageQueue.onInternalCompactionsAborted = () => {
       this.ctx.contextTracker.clearCompactionCooldown();
@@ -725,60 +725,46 @@ export class SDKMessageHandler {
     }
   }
 
-  private async handleMessageYielded(messageId: string, consumedAt: number): Promise<void> {
-    const { session, db, internalEventBus, messageHub } = this.ctx;
-
+  private async handleMessageYielded(
+    messageId: string,
+    consumedAt: number,
+    live?: () => boolean
+  ): Promise<void | 'cancelled'> {
+    const { session, db, internalEventBus, messageHub, messageQueue } = this.ctx;
     const generation = this.ctx.getQueryGeneration?.() ?? null;
-    const oxapAccepted = isOxapHarness(session.config.harness);
-    const { enqueuedMessage, deferredMessage, owned } = await db.readYieldedMessage(
-      session.id,
-      messageId,
-      oxapAccepted
-    );
-    if (this.isInvocationStale(generation)) return;
-    if (!enqueuedMessage) {
-      if (!deferredMessage) {
-        return;
-      }
-      await this.withDbChangeBatch(async () => {
-        await db.updateMessageStatus([deferredMessage.dbId], 'consumed');
-        await db.updateMessageTimestamp(deferredMessage.dbId, consumedAt);
-      });
+    const clear = messageQueue.getClearEpoch?.();
+    const interrupt = messageQueue.getUserInterruptEpoch?.();
+    const current = () =>
+      !this.isInvocationStale(generation) &&
+      clear === messageQueue.getClearEpoch?.() &&
+      interrupt === messageQueue.getUserInterruptEpoch?.() &&
+      (live?.() ?? true);
+    const row = await db.readYieldedMessage(session.id, messageId);
+    if (!current()) return 'cancelled';
+    if (!row) return;
+    const { message, status } = row;
+    const result = await db.settleYieldedMessage({
+      sessionId: session.id,
+      uuid: messageId,
+      dbId: message.dbId,
+      status,
+      consumedAt,
+      oxapAccepted: isOxapHarness(session.config.harness),
+    });
+    if (!current() || result === 'cancelled') return 'cancelled';
+    const publishConsumed = () => {
       internalEventBus
         .publish('messages.statusChanged', {
           sessionId: session.id,
-          messageIds: [deferredMessage.dbId],
+          messageIds: [message.dbId],
           status: 'consumed',
         })
         .catch(() => {});
-      this.acknowledgedPersistedUserThisTurn = true;
-
-      const { dbId: _dbId, timestamp: _timestamp, ...sdkMessage } = deferredMessage;
-      messageHub.event(
-        'state.sdkMessages.delta',
-        {
-          added: [{ ...sdkMessage, timestamp: consumedAt }],
-          timestamp: consumedAt,
-          version: ++this.sdkMessageDeltaVersion,
-        },
-        { channel: `session:${session.id}` }
-      );
-      internalEventBus
-        .publish('sdk.message', {
-          sessionId: session.id,
-          message: { ...sdkMessage, timestamp: consumedAt } as unknown as SDKMessage,
-        })
-        .catch(() => {});
-      this.publishToolResultConsumedEvents({
-        ...sdkMessage,
-        timestamp: consumedAt,
-      } as unknown as SDKMessage).catch(() => {});
-      return;
-    }
-
+    };
+    if (status === 'deferred') publishConsumed();
     this.acknowledgedPersistedUserThisTurn = true;
 
-    const { dbId: _dbId, timestamp: _timestamp, ...sdkMessage } = enqueuedMessage;
+    const { dbId: _dbId, timestamp: _timestamp, ...sdkMessage } = message;
     messageHub.event(
       'state.sdkMessages.delta',
       {
@@ -796,22 +782,9 @@ export class SDKMessageHandler {
       })
       .catch(() => {});
 
-    if (owned) {
-      return;
-    }
+    if (result === 'owned') return;
 
-    await this.withDbChangeBatch(async () => {
-      await db.updateMessageStatus([enqueuedMessage.dbId], 'consumed');
-      if (!oxapAccepted) await db.updateMessageTimestamp(enqueuedMessage.dbId, consumedAt);
-    });
-
-    internalEventBus
-      .publish('messages.statusChanged', {
-        sessionId: session.id,
-        messageIds: [enqueuedMessage.dbId],
-        status: 'consumed',
-      })
-      .catch(() => {});
+    if (status !== 'deferred') publishConsumed();
 
     this.publishToolResultConsumedEvents({
       ...sdkMessage,

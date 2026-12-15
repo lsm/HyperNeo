@@ -899,7 +899,11 @@ export class QueryRunner {
           },
           onAccepted: async (message) => {
             if (!message.uuid || !live()) return;
-            await messageQueue.onMessageYielded?.(message.uuid, Date.now());
+            if (
+              (await messageQueue.onMessageYielded?.(message.uuid, Date.now(), live)) ===
+              'cancelled'
+            )
+              return;
             if (live()) messageQueue.acknowledgeYielded(message.uuid, queryGeneration);
             if (live() && session.metadata.queryFailureEpisode?.failed) await this.failures.reset();
           },
@@ -2609,7 +2613,7 @@ export class QueryRunner {
   ) {
     const { session, messageQueue, stateManager, logger } = this.ctx;
 
-    for await (const { message, onSent } of messageQueue.messageGenerator(session.id, {
+    for await (const { message, onSent, isCurrent } of messageQueue.messageGenerator(session.id, {
       suppressPreYieldCallback: true,
       queryGeneration,
     })) {
@@ -2621,7 +2625,28 @@ export class QueryRunner {
         }
         break;
       }
-      const live = () => !this.ctx.isCleaningUp() && (liveAttempt?.() ?? true);
+      const generation = this.ctx.getQueryGeneration();
+      const clear = messageQueue.getClearEpoch?.();
+      const interrupt = messageQueue.getUserInterruptEpoch?.();
+      const live = () =>
+        !this.ctx.isCleaningUp() &&
+        (liveAttempt?.() ?? true) &&
+        this.ctx.queryAbortController?.signal.aborted !== true &&
+        generation === this.ctx.getQueryGeneration() &&
+        clear === messageQueue.getClearEpoch?.() &&
+        interrupt === messageQueue.getUserInterruptEpoch?.();
+      const current = () => live() && (isCurrent?.() ?? true);
+      const admit = async () => {
+        if (!current()) return;
+        const result = await messageQueue.onMessageYielded?.(
+          message.uuid ?? '',
+          Date.now(),
+          current
+        );
+        if (result === 'cancelled' && current())
+          messageQueue.acknowledgeYielded(message.uuid ?? '', queryGeneration);
+        return result;
+      };
       await this.failures.admit(live);
       const coordinator = !!neoCoordinatorBinding(this.ctx.db, session.id);
       const prompt =
@@ -2629,8 +2654,9 @@ export class QueryRunner {
           ? this.ctx.db.getSDKMessageRepo?.().getDeliveryContent(session.id, message.uuid)
           : null;
       const ridesAlong = notifyOnYield && prompt?.shouldQuery === false;
-      if (notifyOnYield && !coordinator)
-        await messageQueue.onMessageYielded?.(message.uuid ?? '', Date.now());
+      const early = notifyOnYield && !coordinator ? await admit() : undefined;
+      if (!live()) return;
+      if (early === 'cancelled' || !current()) continue;
       const queuedMessage = message as typeof message & { internal?: boolean };
       const isInternal = queuedMessage.internal || false;
       const promptContent = (queuedMessage.message as { content?: unknown } | undefined)?.content;
@@ -2687,8 +2713,9 @@ export class QueryRunner {
         }
       }
 
-      if (notifyOnYield && coordinator)
-        await messageQueue.onMessageYielded?.(message.uuid ?? '', Date.now());
+      const late = notifyOnYield && coordinator ? await admit() : undefined;
+      if (!live()) return;
+      if (late === 'cancelled' || !current()) continue;
       logger.debug(
         `delivery-feed: yielding message to SDK transport (session=${session.id} ` +
           `uuid=${message.uuid ?? 'unknown'} queueSizeAfter=${messageQueue.size()} ` +
