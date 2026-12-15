@@ -1,5 +1,6 @@
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { NeoMatterRepository } from './neo-matter-repository.ts';
@@ -135,3 +136,10 @@ export function readPublicFileSource(
   }
   return located([text], { adapter: 'hyperneo', id: row.session_id });
 }
+
+export const publicFileSourceRead = defineDbOp({
+  name: 'artifact.publicFileSource',
+  mode: 'read',
+  run: (db: Database, { key, caller }: { key: Key; caller: OperationCaller }) =>
+    readPublicFileSource(db, key, caller),
+});
