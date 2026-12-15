@@ -79,6 +79,25 @@ describe('searchWorkChats', () => {
     expect(quiet?.snippets[0].text).toMatch(/^….*otter.*…$/);
   });
 
+  test('walks matches newest first, so a common word stops at the cap instead of sorting them all', () => {
+    insert('quiet', null, 'otter plan', 1);
+    const plans: string[] = [];
+    const spied = {
+      prepare: (text: string) => {
+        if (text.includes('MATCH ?'))
+          plans.push(
+            ...(db.prepare(`EXPLAIN QUERY PLAN ${text}`).all('"otter"', 10) as { detail: string }[])
+              .map(({ detail }) => detail)
+              .filter((detail) => /^(SCAN|USE)/.test(detail))
+          );
+        return db.prepare(text);
+      },
+    } as unknown as Database;
+    expect(searchWorkChats(spied, tables, 'otter', 10)).toHaveLength(1);
+    expect(plans[0]).toMatch(/^SCAN message_search_fts VIRTUAL TABLE INDEX/);
+    expect(plans[1]).toBe('SCAN m');
+  });
+
   test('tags each chat with its kind so adapters can keep their own', () => {
     insert('quiet', null, 'otter migration plan', 10);
     db.prepare(
