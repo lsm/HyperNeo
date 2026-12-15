@@ -1,3 +1,4 @@
+import { sessionWatchWrites } from './session-watch-writes.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
@@ -40,12 +41,21 @@ try {
   assert.equal(door.status, 400);
   assert.match(door.body, /not_allowed/);
   assert.equal(store.getQuestion('synthetic-card')?.state, 'open');
+  const watch = sessionWatchWrites(app.db);
+  const start = performance.now();
+  const saving = watch();
   const rpc = Bun.spawn([process.execPath, '.claude/skills/verify/rpc.ts', 'neo.question.answer', JSON.stringify({ questionId: 'synthetic-card', answer: ['Beta'] })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'pipe' });
   const [rpcOut, rpcErr, rpcExit] = await Promise.all([new Response(rpc.stdout).text(), new Response(rpc.stderr).text(), rpc.exited]);
+  const answerMs = performance.now() - start;
+  const result = await saving;
+  evidence.timing = { answerMs, ...result };
+  console.log(JSON.stringify(evidence.timing));
   evidence.rpc = { stdout: rpcOut, stderr: rpcErr, exitCode: rpcExit };
   assert.equal(rpcExit, 0, rpcErr);
   assert.equal(store.getQuestion('synthetic-card')?.state, 'answered');
   evidence.card = store.getQuestion('synthetic-card');
+  assert.equal(result.changed, 1);
+  assert(answerMs < 250);
   console.log('PASS: relay CLI and session door refused; human RPC answered the open card.');
 } finally {
   writeFileSync(join(run, 'evidence/card-answer-devices.json'), JSON.stringify(evidence, null, 2));
