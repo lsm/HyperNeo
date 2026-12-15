@@ -212,7 +212,7 @@ import { createNeoTodoRunner, type NeoTodoRunner } from './todo-runner.ts';
 import { breakdownPolicy, planBreakdownSteps } from './plan-breakdown.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import { neoTodoPlaceRefusal, planNeoTodoDraft } from './todo-operations.ts';
-import { neoWorkingKey, readNeoWorking } from './working.ts';
+import { neoWorkingKey } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
 
@@ -288,7 +288,7 @@ export class NeoService {
   private readonly defaultPacks: readonly string[];
   readonly packOperations: NeoPackRuntime['operations'];
   readonly notifyChanged: () => void;
-  private readonly noteWorking: () => void;
+  private readonly noteWorking: () => Promise<void>;
   private workingKey = '';
   readonly notifyPublicationsChanged: (conversationId: string) => void;
   readonly notifySessionLinkChanged: (ref: WorkRef, state?: RemoteControlState) => void;
@@ -654,9 +654,9 @@ export class NeoService {
         void hub.event('neo.changed', {});
       } catch {}
     };
-    this.noteWorking = () => {
+    this.noteWorking = async () => {
       try {
-        const working = readNeoWorking(this.db.getDatabase(), this.repo.readConversationId());
+        const working = await this.runDbOp(neoWorkingReads, {});
         const key = neoWorkingKey(working);
         if (key === this.workingKey) return;
         this.workingKey = key;
@@ -743,15 +743,15 @@ export class NeoService {
         this.attentionClone.observe(sessionId, status);
         const bound = status || session?.status ? this.repo.getBindingBySession(sessionId) : null;
         if (bound?.kind === 'neo') {
-          this.noteWorking();
+          const publication = this.noteWorking();
           if (status) this.notifyChanged();
           if (sessionId === this.defaultSessionId()) this.observeNeoTurn(status);
           if (status === 'idle' && sessionId === this.defaultSessionId())
             await this.attentionRound.trigger('settled');
-          return;
+          return publication;
         }
         const conversation = status || session?.status ? this.repo.readConversationId() : null;
-        if (conversation && sessionId === frontSessionId(conversation)) this.noteWorking();
+        if (conversation && sessionId === frontSessionId(conversation)) return this.noteWorking();
       },
       { subscriberName: 'neo-work-return' }
     );
@@ -779,13 +779,9 @@ export class NeoService {
       },
       { subscriberName: 'neo-ask-delivery' }
     );
-    const offDeleted = events.subscribe(
-      'session.deleted',
-      () => {
-        this.noteWorking();
-      },
-      { subscriberName: 'neo-session-forget' }
-    );
+    const offDeleted = events.subscribe('session.deleted', this.noteWorking, {
+      subscriberName: 'neo-session-forget',
+    });
     const offQueryFailure = events.subscribe(
       'session.error',
       async (event) => {
