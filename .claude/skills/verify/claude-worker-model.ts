@@ -106,7 +106,13 @@ try {
   assert(preparation?.uuid && started.value.receipt?.inputId);
   assert.equal(started.value.startedTurnId, preparation.uuid, 'work.start must identify the preparation turn');
   assert.notEqual(started.value.receipt.inputId, preparation.uuid);
-  console.log('PASS work.start returned the preparation turn ID and a separate task receipt');
+  const { readClaudeTurnFacts } = await import(join(repo, 'packages/daemon/src/lib/drivers/claude-turn-facts.ts'));
+  const { readDriverOutcome } = await import(join(repo, 'packages/daemon/src/lib/neo/driver-work.ts'));
+  const { deliveryKeys } = await import(join(repo, 'packages/daemon/src/storage/repositories/work-turn-todo-worker.ts'));
+  const [first] = await readClaudeTurnFacts(transcript, undefined, 1);
+  const outcome = readDriverOutcome({ verb: 'start' }, { kind: 'completed', value: started });
+  assert.deepEqual(deliveryKeys({ outcome }), [started.value.receipt.inputId, first.id]);
+  console.log('PASS work.start kept both delivery keys, including the recorded preparation turn ID');
   const status = async (model: string) => {
     for (let poll = 0; ; poll++) {
       const read = await rpc<Result<WorkDetail>>('work.status', { ref });
