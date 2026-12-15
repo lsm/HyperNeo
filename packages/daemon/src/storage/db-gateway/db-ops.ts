@@ -203,7 +203,7 @@ import {
 import { submitSessionEvent } from '../repositories/session-event-submission.ts';
 import { parkDeliveryJob } from '../repositories/job-delivery-parking.ts';
 import { recordClaudeInboxRoute } from '../repositories/claude-inbox-route-repository.ts';
-import { replaceNeoSessionSeen } from '../repositories/neo-session-seen-repository.ts';
+import { updateNeoSessionSeen } from '../repositories/neo-session-seen-repository.ts';
 import {
   editRemoteDaemonEndpoint,
   removeRemoteDaemonSecret,
@@ -491,7 +491,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     claudeDesktopOutboxWrites,
     recordOperationRefusal,
     recordClaudeInboxRoute,
-    replaceNeoSessionSeen,
+    updateNeoSessionSeen,
     saveRemoteDaemonSecret,
     removeRemoteDaemonSecret,
     editRemoteDaemonEndpoint,

@@ -40,7 +40,7 @@ export type NeoSessionWatcherDeps = {
   announceSessionNotice: (notice: NeoSessionNotice) => void;
   tellSessionQuestion: (root: string, notice: NeoSessionNotice) => Promise<void>;
   log: Logger;
-  seen: Pick<NeoSessionSeenRepository, 'list' | 'replace'>;
+  seen: Pick<NeoSessionSeenRepository, 'list' | 'update'>;
   registry: () => OperationRegistry;
   followedCardRefs: (now: number) => WorkRef[] | Promise<WorkRef[]>;
   mutedSessions: () => readonly string[] | undefined;
@@ -55,14 +55,14 @@ export class NeoSessionWatcher {
   sessionNoticeGroups: NeoSessionNoticeGroup[] = [];
   openSessionNotices: NeoSessionNotice[] = [];
   private readonly sessionsSeen: Map<string, NeoSessionSeen>;
-  private savedSeen: string;
+  private readonly savedSeen: Map<string, NeoSessionSeen>;
   private sessionsCheckedAt = new Map<string, number>();
 
   constructor(private readonly deps: NeoSessionWatcherDeps) {
     const seen = deps.seen.list();
     this.sessionsSeen = new Map(seen.filter(([key]) => !key.startsWith(MODEL_HOLD_NOTICE_PREFIX)));
     this.modelHoldsSeen = new Map(seen.filter(([key]) => key.startsWith(MODEL_HOLD_NOTICE_PREFIX)));
-    this.savedSeen = JSON.stringify([...this.sessionsSeen, ...this.modelHoldsSeen]);
+    this.savedSeen = new Map(seen);
   }
 
   readonly watchSessions = (superpipe({})('neo-session-watch') as PipelineAPI)
@@ -271,12 +271,28 @@ export class NeoSessionWatcher {
     .endAsync('root') as (now: number) => Promise<unknown>;
 
   private async saveSeen(): Promise<void> {
-    const entries = [...this.sessionsSeen, ...this.modelHoldsSeen];
-    const signature = JSON.stringify(entries);
-    if (signature === this.savedSeen) return;
+    const removed: string[] = [];
+    const changed: [string, NeoSessionSeen][] = [];
+    for (const key of this.savedSeen.keys())
+      if (!this.sessionsSeen.has(key) && !this.modelHoldsSeen.has(key)) removed.push(key);
+    for (const group of [this.sessionsSeen, this.modelHoldsSeen]) {
+      for (const [key, seen] of group) {
+        const prior = this.savedSeen.get(key);
+        if (
+          !prior ||
+          prior.listed !== seen.listed ||
+          prior.status !== seen.status ||
+          prior.question !== seen.question ||
+          prior.wait !== seen.wait
+        )
+          changed.push([key, seen]);
+      }
+    }
+    if (!removed.length && !changed.length) return;
     try {
-      await this.deps.seen.replace(entries);
-      this.savedSeen = signature;
+      await this.deps.seen.update({ removed, changed });
+      for (const key of removed) this.savedSeen.delete(key);
+      for (const [key, seen] of changed) this.savedSeen.set(key, seen);
     } catch (error) {
       this.deps.log.warn('Neo session watch state could not be saved', error);
     }

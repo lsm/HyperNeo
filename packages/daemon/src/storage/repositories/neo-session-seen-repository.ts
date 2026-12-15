@@ -4,15 +4,24 @@ import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 
-export const replaceNeoSessionSeen = defineDbOp({
-  name: 'neo.sessionSeen.replace',
+interface SeenChanges {
+  removed: string[];
+  changed: [string, NeoSessionSeen][];
+}
+
+export const updateNeoSessionSeen = defineDbOp({
+  name: 'neo.sessionSeen.update',
   mode: 'write',
-  run: (db: Database, entries: readonly (readonly [string, NeoSessionSeen])[]): void => {
-    db.prepare('DELETE FROM neo_session_seen').run();
+  run: (db: Database, { removed, changed }: SeenChanges): void => {
+    const remove = db.prepare('DELETE FROM neo_session_seen WHERE session_key = ?');
+    for (const key of removed) remove.run(key);
     const insert = db.prepare(
-      'INSERT INTO neo_session_seen(session_key, listed, status, question, question_wait) VALUES (?, ?, ?, ?, ?)'
+      `INSERT INTO neo_session_seen(session_key, listed, status, question, question_wait)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(session_key) DO UPDATE SET listed = excluded.listed, status = excluded.status,
+         question = excluded.question, question_wait = excluded.question_wait`
     );
-    for (const [key, seen] of entries)
+    for (const [key, seen] of changed)
       insert.run(key, seen.listed, seen.status, seen.question ?? null, seen.wait ?? null);
   },
 });
@@ -50,7 +59,7 @@ export class NeoSessionSeenRepository {
     });
   }
 
-  replace(entries: readonly (readonly [string, NeoSessionSeen])[]): Promise<void> {
-    return gatewayFor(this.db).run(replaceNeoSessionSeen, entries);
+  update(changes: SeenChanges): Promise<void> {
+    return gatewayFor(this.db).run(updateNeoSessionSeen, changes);
   }
 }
