@@ -11,3 +11,8 @@ messages and jobs. Each chat delta must precede its matching yield, in order,
 and both jobs must retain their enqueued messages. Check the two elapsed times
 and the indexed job search in the log. The original handler prepares four
 main-thread reads and fails the zero-read assertion.
+
+The query runner also replaces the active query, defers a message, and clears
+the queue between the worker snapshot and its return. None of those messages
+may reach the SDK, processing state, or chat. Only the following message may
+pass after deferral. The deferred row must remain deferred.

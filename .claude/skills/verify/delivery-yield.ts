@@ -4,6 +4,7 @@ import { Database } from '../../../packages/daemon/src/storage/index.ts';
 import { createReactiveDatabase } from '../../../packages/daemon/src/storage/reactive-database.ts';
 import { SDKMessageRepository } from '../../../packages/daemon/src/storage/repositories/sdk-message-repository.ts';
 import { SDKMessageHandler } from '../../../packages/daemon/src/lib/agent/sdk-message-handler.ts';
+import { QueryRunner } from '../../../packages/daemon/src/lib/agent/query-runner.ts';
 import { MessageQueue } from '../../../packages/daemon/src/lib/agent/message-queue.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 
@@ -61,7 +62,9 @@ try {
   db.startSdkMessageBodyCopy();
   await waitForSdkBodyCopy(raw);
   const seen: string[] = [];
+  let generation = 1;
   new SDKMessageHandler({
+    getQueryGeneration: () => generation,
     session,
     db,
     messageQueue,
@@ -107,6 +110,60 @@ try {
       .all(session.id, ids[0]),
   });
   assert.equal(reads, 0);
+  const read = db.readYieldedMessage.bind(db);
+  const processing: string[] = [];
+  const runner = new QueryRunner({
+    session,
+    db,
+    messageQueue,
+    getQueryGeneration: () => generation,
+    isCleaningUp: () => false,
+    stateManager: { setProcessing: async (id: string) => processing.push(id) },
+    logger: { debug: () => {} },
+  } as never);
+  const outcomes = [];
+  for (const race of ['replace', 'defer', 'clear']) {
+    const id = await db.saveUserMessage(
+      session.id,
+      {
+        type: 'user',
+        uuid: race,
+        session_id: session.id,
+        parent_tool_use_id: null,
+        message: { role: 'user', content: race },
+      } as never,
+      'enqueued'
+    );
+    db.readYieldedMessage = async (...args) => {
+      const snapshot = await read(...args);
+      if (args[1] === race) {
+        if (race === 'replace') generation++;
+        if (race === 'defer') assert(await db.deferEnqueuedUserMessage(session.id, id));
+        if (race === 'clear') messageQueue.clear();
+      }
+      return snapshot;
+    };
+    const feed = runner.createMessageGeneratorWrapper(generation);
+    const pending = messageQueue.enqueueWithId(race, race).catch(() => {});
+    const next = messageQueue.enqueueWithId('following', 'following').catch(() => {});
+    const result = await feed.next();
+    outcomes.push({
+      race,
+      sent: result.value?.uuid,
+      status: (raw.prepare('SELECT send_status FROM sdk_messages WHERE id=?').get(id) as { send_status: string }).send_status,
+    });
+    await feed.return();
+    messageQueue.clear();
+    await Promise.all([pending, next]);
+  }
+  console.log({ outcomes, processing, seen });
+  assert.deepEqual(outcomes, [
+    { race: 'replace', sent: undefined, status: 'enqueued' },
+    { race: 'defer', sent: 'following', status: 'deferred' },
+    { race: 'clear', sent: undefined, status: 'enqueued' },
+  ]);
+  assert.deepEqual(processing, ['following']);
+  assert.deepEqual(seen, ids);
 } finally {
   messageQueue.stop();
   await db.close();
