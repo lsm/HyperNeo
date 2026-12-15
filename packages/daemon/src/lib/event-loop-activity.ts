@@ -15,6 +15,7 @@ const noop = () => {};
 export class EventLoopActivity {
   private entries: Activity[] = [];
   private dropped = 0;
+  private longestSyncPhase?: { name: string; atMs: number; durationMs: number };
 
   constructor(private now: () => number = () => performance.now()) {}
 
@@ -53,12 +54,27 @@ export class EventLoopActivity {
     this.entries.push(entry);
   }
 
-  drain(since = -Infinity): { entries: Activity[]; dropped: number } {
+  measureSync<T>(name: string, run: () => T): T {
+    const atMs = this.now();
+    try {
+      return run();
+    } finally {
+      const durationMs = this.now() - atMs;
+      if (active === this && durationMs > (this.longestSyncPhase?.durationMs ?? 0)) {
+        this.longestSyncPhase = { name: name.slice(0, 160), atMs, durationMs };
+      }
+    }
+  }
+
+  drain(since = -Infinity) {
+    const longestSyncPhase = this.longestSyncPhase;
+    this.longestSyncPhase = undefined;
     const result = {
       entries: this.entries.filter(
         (entry) => entry.atMs + (entry.kind === 'gc' ? (entry.durationMs ?? 0) : 0) >= since
       ),
       dropped: this.dropped,
+      ...(longestSyncPhase && longestSyncPhase.atMs >= since ? { longestSyncPhase } : {}),
     };
     this.entries = [];
     this.dropped = 0;
@@ -98,11 +114,15 @@ export function observeLagGc(activity: EventLoopActivity): {
   };
 }
 
+export function measureLagSync<T>(name: string, run: () => T): T {
+  return active ? active.measureSync(name, run) : run();
+}
+
 export function runLagPhase<T>(name: string, run: () => T): T {
   if (!active) return run();
   const end = beginLagPhase(name);
   try {
-    const result = run();
+    const result = active.measureSync(name, run);
     if (result instanceof Promise) void result.then(end, end);
     else end();
     return result;
@@ -128,9 +148,11 @@ export function nameProcessStarts(
   const named =
     (step: 'start' | 'run', start: ProcessStart): ProcessStart =>
     (command, ...rest) => {
-      const end = beginLagPhase(`process:${step}:${programName(command)}`);
+      if (!active) return start(command, ...rest);
+      const name = `process:${step}:${programName(command)}`;
+      const end = beginLagPhase(name);
       try {
-        return start(command, ...rest);
+        return active.measureSync(name, () => start(command, ...rest));
       } finally {
         end();
       }

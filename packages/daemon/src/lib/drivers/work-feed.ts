@@ -2,7 +2,7 @@ import { closeSync, openSync, readSync } from 'node:fs';
 import { access, open, readdir, stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
-import { runLagPhase } from '../event-loop-activity.ts';
+import { measureLagSync, runLagPhase } from '../event-loop-activity.ts';
 import {
   dropWorkFeedPaths,
   readWorkFeedOffsets,
@@ -43,7 +43,7 @@ export async function listFeedFilesAsync(
 ): Promise<FeedFile[]> {
   const walk = async (dir: string, level: number): Promise<FeedFile[]> => {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    const found = await Promise.all(
+    const pending = measureLagSync('feed:list:entries', () =>
       entries.map(async (entry): Promise<FeedFile[]> => {
         const path = join(dir, entry.name);
         if (entry.isFile() && !entry.name.endsWith('.jsonl')) return [];
@@ -54,9 +54,11 @@ export async function listFeedFilesAsync(
           : [];
       })
     );
-    return found.flat();
+    const found = await Promise.all(pending);
+    return measureLagSync('feed:list:flatten', () => found.flat());
   };
-  return (await walk(root, 1)).sort((a, b) => b.mtime - a.mtime);
+  const files = await walk(root, 1);
+  return measureLagSync('feed:list:sort', () => files.sort((a, b) => b.mtime - a.mtime));
 }
 
 export async function readFeedPrefix(path: string, bytes = HEAD_BYTES): Promise<string> {
@@ -121,7 +123,9 @@ export async function vanishedFeedPaths(
 ): Promise<string[]> {
   const paths = [...offsets.keys()].filter((path) => path.startsWith(`${root}${sep}`));
   const present = await Promise.all(paths.map(exists));
-  return paths.filter((_path, index) => !present[index]);
+  return measureLagSync('feed:prune:missing', () =>
+    paths.filter((_path, index) => !present[index])
+  );
 }
 
 function planFeedPrune<Meta extends FeedFileMeta>(
@@ -153,13 +157,17 @@ export async function pruneWorkFeed<Meta extends FeedFileMeta>(
   own?: ReadonlySet<string> | null
 ): Promise<string[]> {
   const gone = await vanishedFeedPaths(root, offsets);
-  const { paths, sessions, reread } = planFeedPrune(root, source, offsets, gone, own);
+  const { paths, sessions, reread } = measureLagSync(`feed:${source.kind}:prune:plan`, () =>
+    planFeedPrune(root, source, offsets, gone, own)
+  );
   if (paths.length === 0) return [];
   const dropped = await dropWorkFeedPaths(db, source.kind, paths, sessions, reread);
-  for (const path of paths) offsets.delete(path);
-  if (dropped === 0) return [];
-  for (const path of reread) offsets.set(path, { ...offsets.get(path)!, offset: 0, size: -1 });
-  return reread;
+  return measureLagSync(`feed:${source.kind}:prune:offsets`, () => {
+    for (const path of paths) offsets.delete(path);
+    if (dropped === 0) return [];
+    for (const path of reread) offsets.set(path, { ...offsets.get(path)!, offset: 0, size: -1 });
+    return reread;
+  });
 }
 
 export function pendingFeedPaths(
@@ -175,16 +183,19 @@ export async function withKnownFeedFiles(
   listed: readonly FeedFile[],
   known: readonly string[]
 ): Promise<FeedFile[]> {
-  const seen = new Set(listed.map((file) => file.path));
-  const extra = await Promise.all(
-    known
+  const pending = measureLagSync('feed:list:known', () => {
+    const seen = new Set(listed.map((file) => file.path));
+    return known
       .filter((path) => !seen.has(path))
       .map(async (path) => {
         const info = await stat(path).catch(() => null);
         return info?.isFile() ? [{ path, size: info.size, mtime: Math.floor(info.mtimeMs) }] : [];
-      })
+      });
+  });
+  const extra = await Promise.all(pending);
+  return measureLagSync('feed:list:merge', () =>
+    [...listed, ...extra.flat()].sort((a, b) => b.mtime - a.mtime)
   );
-  return [...listed, ...extra.flat()].sort((a, b) => b.mtime - a.mtime);
 }
 
 export function ownFeedFiles<Meta extends FeedFileMeta>(

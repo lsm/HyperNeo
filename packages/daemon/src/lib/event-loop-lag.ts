@@ -145,6 +145,7 @@ export function startEventLoopLagLog(
         machineLoad: (deps.sampleMachineLoad ?? sampleLoad)(),
         activities: recent.entries,
         droppedActivities: recent.dropped,
+        ...(recent.longestSyncPhase ? { longestSyncPhase: recent.longestSyncPhase } : {}),
         gcObservation: gc.status,
         heapBeforeBytes: beforeHeap,
         heapAfterBytes: afterHeap,
