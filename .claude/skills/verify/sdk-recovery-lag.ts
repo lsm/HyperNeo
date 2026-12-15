@@ -22,18 +22,31 @@ const source = join(projects, fs.readdirSync(projects).at(-1)!, sdkSessionId + '
 const text =
   JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'resume' } }) + '\n';
 fs.writeFileSync(source, text);
+const validation = process.argv.includes('--validation');
+let metadataReads = 0;
+function delayMetadata(path: unknown) {
+  if (!validation || typeof path !== 'string' || !path.endsWith('/' + sdkSessionId + '.jsonl')) return false;
+  if (metadataReads++) return false;
+  announce();
+  return true;
+}
 const sync = fs.readdirSync;
 const asyncRead = promises.readdir;
 let scans = 0;
+let reading = 0;
 let announce!: () => void;
 const scanning = new Promise<void>((resolve) => {
-  announce = resolve;
+  announce = () => {
+    reading = performance.now();
+    resolve();
+  };
 });
 const waitMs = process.argv.includes('--control') ? 0 : 1250;
 const syncScan = new Proxy(sync, {
   apply(target, self, args) {
     if (args[0] === projects) {
       scans++;
+      if (validation) return Reflect.apply(target, self, args);
       announce();
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
     }
@@ -44,19 +57,40 @@ const asyncScan = new Proxy(asyncRead, {
   async apply(target, self, args) {
     if (args[0] === projects) {
       scans++;
+      if (validation) return Reflect.apply(target, self, args);
       announce();
       await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
     return Reflect.apply(target, self, args);
   },
 });
-mock.module('node:fs', () => ({ ...fs, default: fs, readdirSync: syncScan }));
+mock.module('node:fs', () => ({ ...fs, default: fs, readdirSync: syncScan,
+  statSync: new Proxy(fs.statSync, {
+    apply(target, self, args) {
+      if (delayMetadata(args[0])) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
+      return Reflect.apply(target, self, args);
+    },
+  }),
+}));
 const noLinks = process.argv.includes('--no-links');
 let refusedLinks = 0;
 mock.module('node:fs/promises', () => ({
   ...promises,
   default: promises,
   readdir: asyncScan,
+  open: new Proxy(promises.open, {
+    async apply(target, self, args) {
+      const handle = await Reflect.apply(target, self, args);
+      if (validation && String(args[0]).endsWith('/' + sdkSessionId + '.jsonl')) {
+        const stat = handle.stat.bind(handle);
+        handle.stat = async (...options: unknown[]) => {
+          if (delayMetadata(args[0])) await new Promise((resolve) => setTimeout(resolve, waitMs));
+          return stat(...options);
+        };
+      }
+      return handle;
+    },
+  }),
   link: noLinks
     ? async (from: string, to: string) => {
         if (!to.startsWith(projects + '/')) return promises.link(from, to);
@@ -101,7 +135,7 @@ try {
   });
   await Promise.race([scanning, resume]);
   const read = await hub.request<{ session: { id: string } }>('session.get', { sessionId });
-  const readMs = performance.now() - start;
+  const readMs = performance.now() - reading;
   assert.equal(read.session.id, sessionId);
   assert.equal((await resume).success, true);
   const resumeMs = performance.now() - start;
@@ -109,10 +143,11 @@ try {
   assert.notEqual(dirname(target), dirname(source));
   assert.equal(fs.readFileSync(target, 'utf8'), text);
   assert.equal(fs.readFileSync(source, 'utf8'), text);
-  console.log(JSON.stringify({ readMs, resumeMs, scans, waitMs, refusedLinks }));
+  console.log(JSON.stringify({ readMs, resumeMs, scans, waitMs, refusedLinks, metadataReads }));
   assert.equal(refusedLinks, noLinks ? 1 : 0);
   assert.deepEqual(fs.readdirSync(dirname(target)), [sdkSessionId + '.jsonl']);
   assert.equal(scans, 1);
+  if (validation) assert(metadataReads >= 1);
   assert.equal(startQuery.mock.calls.length, 1);
   assert(readMs < 250);
 } finally {
