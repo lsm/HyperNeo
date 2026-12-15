@@ -261,10 +261,17 @@ describe('claude-desktop start', () => {
       value: {
         model: 'claude-opus-5-5',
         effort: 'medium',
+        startedTurnId: 'bootstrap',
         identityObservation: { source: 'assistant-transcript', messageId: 'bootstrap' },
       },
     });
     expect(spawned.filter((args) => args[1] === '-p')).toHaveLength(1);
+  });
+
+  test('an input without a completed preparation turn supplies no turn id', async () => {
+    const result = await adapter().start!(request, user);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.value.startedTurnId).toBeUndefined();
   });
 
   test('B1 refuses an unconfirmed import without running the task headlessly', async () => {

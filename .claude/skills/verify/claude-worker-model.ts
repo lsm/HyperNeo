@@ -100,6 +100,13 @@ try {
   const started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from, place: { machine: hostname(), folder: workspace, name: 'Synthetic project' }, title: 'TEST model worker', ...ASKED, message: 'FIRST_TASK_MARKER' });
   assert(started.ok, JSON.stringify(started));
   const ref = started.value.ref;
+  const transcript = join(home, '.claude/projects', workspace.replace(/[/.]/g, '-'), ref.id.slice('local_'.length) + '.jsonl');
+  const preparation = readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+    .find(row => row.type === 'assistant' && row.message.stop_reason === 'end_turn');
+  assert(preparation?.uuid && started.value.receipt?.inputId);
+  assert.equal(started.value.startedTurnId, preparation.uuid, 'work.start must identify the preparation turn');
+  assert.notEqual(started.value.receipt.inputId, preparation.uuid);
+  console.log('PASS work.start returned the preparation turn ID and a separate task receipt');
   const status = async (model: string) => {
     for (let poll = 0; ; poll++) {
       const read = await rpc<Result<WorkDetail>>('work.status', { ref });
