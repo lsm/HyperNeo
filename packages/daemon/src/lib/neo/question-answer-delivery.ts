@@ -41,6 +41,11 @@ const applyingWorkerCards = new Map<string, Promise<void>>();
 
 function workerAnswerNote(question: NeoQuestion, note: string): string {
   if (question.answeredBy !== 'button') return note;
+  if (question.action) {
+    const outcome = question.action.outcome;
+    const status = outcome && outcome !== 'pending' ? Object.keys(outcome)[0] : 'declined';
+    return `${note} Action outcome: ${status}. Verify the effect before continuing. Do not repeat the input.`;
+  }
   if (question.kind === 'reply') return `${note}\nThe human submitted the reply on the card.`;
   const label =
     question.kind === 'yesno'
@@ -66,8 +71,11 @@ const unappliedArchiveCards = (cards: AnswerDeliveryReads['cards']) =>
     card?.state === 'answered' && !card.actionsAppliedAt && card.archive ? [card.id] : []
   );
 
-const routeStep = (card: NeoQuestion | null, questionId?: string) =>
-  card?.action ? (questionId ? ('skip' as const) : ('worker' as const)) : ('deliver' as const);
+function actionReady(card: NeoQuestion | null) {
+  if (!card?.action || card.answeredBy !== 'button') return false;
+  if ([card.answer].flat()[0] !== card.options?.[0]) return true;
+  return !!card.action.outcome && card.action.outcome !== 'pending';
+}
 
 export function createNeoQuestionAnswerDelivery(
   store: NeoAskTodoRepository,
@@ -114,6 +122,7 @@ export function createNeoQuestionAnswerDelivery(
         return {
           ...plan,
           key,
+          notifyNeo: !question.action && plan.route.answeredBy !== 'chat',
           note,
           text: marked(
             `${workerNote}\nQuestion ${question.id}. Verify with: hyperneo question ${question.id}`
@@ -131,6 +140,7 @@ export function createNeoQuestionAnswerDelivery(
         ask: { sessionId: string };
         ref: Route['sourceSession'];
         key: string;
+        notifyNeo: boolean;
         note: string;
         text: string;
         previousText: string;
@@ -138,7 +148,7 @@ export function createNeoQuestionAnswerDelivery(
       }) => {
         const { route, ask, ref, key, note, text, previousText, legacyText } = delivery;
         const caller = driverWorkCaller({ originSessionId: ask.sessionId });
-        if (route.answeredBy !== 'chat')
+        if (delivery.notifyNeo)
           await tell(
             ask.sessionId,
             `neo-question:${route.questionId}`,
@@ -285,9 +295,11 @@ export function createNeoQuestionAnswerDelivery(
       }
     }
     for (const { route, card } of pending) {
-      const step = routeStep(card, questionId);
-      if (step === 'worker') await applyWorker(card!);
-      else if (step === 'deliver') await deliver(route).catch(warn);
+      if (card?.action) {
+        if (!questionId) await applyWorker(card);
+        if (!actionReady(store.getQuestion(route.questionId))) continue;
+      }
+      await deliver(route).catch(warn);
     }
   };
 }
