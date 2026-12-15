@@ -37,9 +37,10 @@ function readStarter(db: Database, ref: WorkRef, rows: readonly Delivery[]): str
     .get(ref.adapter, ref.id) as { todoId: string } | null;
   const starter = started?.todoId ?? null;
   if (!starter) return null;
-  const named = rows.some(
-    (row) => deliveryTodo(row) !== starter && !(row.outcome as { notSent?: true } | null)?.notSent
-  );
+  const named = rows.some((row) => {
+    const todoId = deliveryTodo(row);
+    return !!todoId && todoId !== starter && !row.outcome?.notSent;
+  });
   const adopted = db
     .prepare(`SELECT 1 FROM work_adoptions
       WHERE adapter = ? AND id = ? AND daemon IS ? AND todo_id != ? LIMIT 1`)
