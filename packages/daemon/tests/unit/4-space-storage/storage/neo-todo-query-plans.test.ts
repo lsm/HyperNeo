@@ -5,6 +5,7 @@ import {
   todoQueries,
 } from '../../../../../../.claude/skills/verify/todo-query-plans.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker.ts';
 import { readCatchUpWorkers } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
@@ -144,6 +145,31 @@ describe('Neo todo query plans at observed row counts', () => {
         sessions: uses('SEARCH s USING INDEX sqlite_autoindex_neo_todo_sessions_1'),
         facts: uses('SEARCH f USING INDEX sqlite_autoindex_pack_facts_1'),
       }).toEqual({ finished: 1, inputs: 1, notices: 1, sessions: 1, facts: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('finished workers are picked from indexes, without opening every todo', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      const statements: string[] = [];
+      new NeoTodoSessionRepository({
+        prepare: (sql: string) => (statements.push(sql), db.prepare(sql)),
+      } as never).finishedWorkers(0);
+      const query = statements.find((sql) => sql.includes('bound_workers'))!;
+      const plan = (
+        db.prepare(`EXPLAIN QUERY PLAN ${query}`).all(0, '[]') as { detail: string }[]
+      ).map((row) => row.detail);
+      const uses = (detail: string) => plan.filter((row) => row.includes(detail)).length;
+      expect({
+        finished: uses('SEARCH t USING COVERING INDEX idx_neo_todos_state_times (state=?)'),
+        open: uses('SEARCH neo_todos USING COVERING INDEX idx_neo_todos_state_times (state=?)'),
+        named: uses('SCAN neo_todos USING INDEX idx_neo_todos_named_session'),
+        everySession: uses('SCAN o'),
+      }).toEqual({ finished: 1, open: 1, named: 1, everySession: 0 });
     } finally {
       db.close();
     }
