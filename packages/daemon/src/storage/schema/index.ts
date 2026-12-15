@@ -538,6 +538,10 @@ export function createTables(db: BunDatabase): void {
 }
 
 function createSessionAgentIndexes(db: BunDatabase): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_sdk_session_id
+    ON sessions(sdk_session_id) WHERE sdk_session_id IS NOT NULL`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_acp_session_id
+    ON sessions(acp_session_id) WHERE acp_session_id IS NOT NULL`);
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_sessions_space_agent_provenance ` +
       `ON sessions(space_id, json_extract(metadata, '$.promptProvenance.agentId'))`

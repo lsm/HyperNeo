@@ -85,4 +85,21 @@ describe('the native session id lists', () => {
     expect(await gateway.call(sessionNativeIdReads, 'claude')).toEqual(new Set(['sdk-own']));
     expect(await gateway.call(sessionNativeIdReads, 'acp')).toEqual(new Set(['acp-own']));
   });
+
+  test.each(['claude', 'acp'] as const)(
+    'lists %s ids from an index instead of reading every session',
+    (method) => {
+      const statements: string[] = [];
+      sessionNativeIdReads.run(
+        { prepare: (sql: string) => (statements.push(sql), db.prepare(sql)) } as never,
+        { method, args: [] },
+        undefined as never
+      );
+      expect(statements).toHaveLength(1);
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${statements[0]}`).all() as { detail: string }[];
+      expect(plan.map((row) => row.detail)).toEqual([
+        expect.stringMatching(/^SEARCH sessions USING (COVERING )?INDEX idx_sessions_/),
+      ]);
+    }
+  );
 });
