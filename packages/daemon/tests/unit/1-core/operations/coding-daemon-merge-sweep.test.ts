@@ -1311,9 +1311,9 @@ test.each<[string, unknown]>([
 );
 
 test('an unreadable final saved policy fails closed before launching the merge', async () => {
-  const fault = spyOn(ledger, 'policy').mockImplementation(() => {
-    throw new Error('Policy read unavailable');
-  });
+  const fault = spyOn(ledger, 'policyCurrent').mockRejectedValue(
+    new Error('Policy read unavailable')
+  );
   try {
     await expect(sweep()(10)).rejects.toThrow('Policy read unavailable');
     expect(merges()).toHaveLength(0);

@@ -255,7 +255,7 @@ export function createCodingDaemonMergeSweep(
           const fresh = admitCodingDaemonMerge(
             await withConsent({
               ...observed,
-              policy: ledger.policy(`${owner}/${repo}`),
+              policy: await ledger.policyCurrent(`${owner}/${repo}`),
             })
           );
           if ('reason' in fresh) return fresh.reason;

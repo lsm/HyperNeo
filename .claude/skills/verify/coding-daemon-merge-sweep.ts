@@ -161,6 +161,7 @@ try{
    assert.equal(mergeCalls().length, 1);
    assert.equal(mergeCalls()[0][2], url);
    assert.equal(policyReads, 0);
+   evidence.executorActivated = true;
    evidence.verified = true;
  } else if (process.argv.includes('plan-readiness')) {
    rejectSignoff = false;
