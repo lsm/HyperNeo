@@ -19,7 +19,7 @@ const operations = [
   createCodingAssignmentOperation({ db: deps } as never),
   createCodingMergeOperation({ db: deps, todos: deps } as never),
   createCodingPrFileOperation(() => deps, '/tmp', '/tmp'),
-  createCodingResultOperation(deps, deps),
+  createCodingResultOperation(deps),
   createCodingRetryMergeOperation(() => deps, deps),
   createCodingSmokeOperation(deps, deps, vi.fn()),
 ];

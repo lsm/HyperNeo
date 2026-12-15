@@ -50,7 +50,7 @@ function setup() {
   const assignments = new CodingAssignmentsRepository(db),
     ledger = new CodingPrLedgerRepository(db);
   ledger.stageFacts.observeHead(url, 'head-a', 1);
-  const operation = createCodingResultOperation(assignments, ledger);
+  const operation = createCodingResultOperation(assignments);
   const registry = createOperationRegistry([operation]);
   const result = (input: unknown, role = 'neo' as const) =>
     invokeOperation(registry, 'neo.coding.result', input, { source: 'internal', role });
