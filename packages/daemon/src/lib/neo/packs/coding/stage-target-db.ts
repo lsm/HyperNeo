@@ -7,6 +7,10 @@ import { codingStagePreference } from './stage-preferences.ts';
 class CodingStageTargetQueries {
   constructor(private readonly db: Database) {}
 
+  assignments(todoId: string, url: string, head: string) {
+    return new CodingAssignmentsRepository(this.db).read(todoId, url, head);
+  }
+
   planTarget(input: Parameters<CodingAssignmentsRepository['planTarget']>[0]) {
     return new CodingAssignmentsRepository(this.db).planTarget(input);
   }
@@ -24,5 +28,5 @@ export const codingStageTargetReads = defineRepositoryOp(
   'coding.stageTarget.reads',
   'read',
   CodingStageTargetQueries,
-  ['planTarget', 'stagePreference', 'lineScope']
+  ['planTarget', 'stagePreference', 'lineScope', 'assignments']
 );
