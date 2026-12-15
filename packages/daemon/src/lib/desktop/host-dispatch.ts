@@ -53,6 +53,15 @@ export const DesktopDispatchReply = z.object({
     .catch(undefined),
   structuredContent: z.unknown().optional(),
 });
+/** Host errors sent before any input, and the refusal each one means. */
+const HOST_REFUSALS = {
+  desktop_busy: 'desktop_busy',
+  'Desktop worker is stopped': 'desktop_worker_stopped',
+} as const;
+const HostRefusal = z.object({
+  ok: z.literal(false),
+  error: z.enum(['desktop_busy', 'Desktop worker is stopped']),
+});
 const Envelope = z.object({ ok: z.literal(true), result: DesktopDispatchReply });
 
 export function dispatchDesktopCall(
@@ -125,10 +134,8 @@ export function dispatchDesktopCall(
       if (!text.includes('\n')) return;
       try {
         const envelope: unknown = JSON.parse(text.slice(0, text.indexOf('\n')));
-        const busy = z
-          .object({ ok: z.literal(false), error: z.literal('desktop_busy') })
-          .safeParse(envelope);
-        if (busy.success) return refuse('desktop_busy');
+        const refusal = HostRefusal.safeParse(envelope);
+        if (refusal.success) return refuse(HOST_REFUSALS[refusal.data.error]);
         const { result } = Envelope.parse(envelope);
         if (result.call_id !== request.callId)
           return fail(new Error('Desktop host reply does not match this call.'));
