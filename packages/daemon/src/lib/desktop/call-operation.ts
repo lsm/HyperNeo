@@ -164,7 +164,7 @@ export function createDesktopCallOperation(
             content: [
               {
                 type: 'text',
-                text: 'This window read lacks ui_tree_revision. Approval cards require HyperNeo Desktop 0.68.0 or later. Report the update requirement to Neo before any protected input. After the update, read the window again.',
+                text: 'This window read lacks ui_tree_revision. Approval cards require HyperNeo Desktop 0.68.0 or later. Report the missing revision to Neo. If Desktop is outdated, ask for an update before reading the window again.',
               },
               ...(reply.content ?? []),
             ],

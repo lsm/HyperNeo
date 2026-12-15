@@ -571,6 +571,7 @@ impl Drivers {
         if request.action == "build" {
             return Ok(json!({
                 "version": env!("CARGO_PKG_VERSION"),
+                "driverVersion": channel::DRIVER_VERSION,
                 "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
             }));
         }
