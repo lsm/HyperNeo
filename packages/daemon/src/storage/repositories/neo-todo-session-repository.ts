@@ -901,11 +901,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE ref IS NOT NULL AND json_extract(ref, '$.daemon') IS NULL
             ), worker_uses AS MATERIALIZED (
               SELECT json_array(${bound('adapter')}, ${bound('id')}, ${bound('daemon')}) AS worker,
-                json_extract(ot.named, '$.session') IS NOT NULL AS named,
-                ot.state IN ('todo', 'doing', 'blocked') AS live
-              FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
-              WHERE json_extract(ot.named, '$.session') IS NOT NULL
-                OR ot.state IN ('todo', 'doing', 'blocked')
+                used.named, used.live
+              FROM (
+                SELECT id, 1 AS named, 0 AS live FROM neo_todos
+                WHERE json_extract(named, '$.session') IS NOT NULL
+                UNION ALL
+                SELECT id, 0, 1 FROM neo_todos WHERE state IN ('todo', 'doing', 'blocked')
+              ) used JOIN neo_todo_sessions o ON o.todo_id = used.id
             ), candidates AS (
               SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned,
                 owned.archived_at AS archivedAt
@@ -947,7 +949,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE f.todo_id = s.todo_id AND f.pack = 'core'
                 AND f.key = 'released' || COALESCE(s.releaseScope, '')
                 AND (json_extract(s.ref, '$.adapter') IS NOT 'claude-desktop'
-                  OR json_extract(f.value_json, '$.kept') IS NOT 'manual_archive'))`
+                  OR json_extract(f.value_json, '$.kept') IS NOT 'manual_archive'))
+            ORDER BY t.created_at, t.rowid, s.releaseScope`
       )
       .all(since, JSON.stringify(LIVE_TODO_STATES)) as {
       todoId: string;

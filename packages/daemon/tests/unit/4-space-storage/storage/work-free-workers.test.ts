@@ -63,6 +63,20 @@ describe('readFreeWorkers', () => {
     expect([...readFreeWorkers(db, 'claude-desktop')].sort()).toEqual(['w-done', 'w-new']);
   });
 
+  describe('finishedWorkers', () => {
+    test('finished todos of one worker come oldest first', () => {
+      for (const id of ['z-first', 'm-second', 'a-third']) {
+        bind(id, 'w-shared', 'done');
+        store.updateTodo(store.getTodo(id)!, { finishedAt: 3 }, 3);
+      }
+      expect(sessions.finishedWorkers(0).map((row) => row.todoId)).toEqual([
+        'z-first',
+        'm-second',
+        'a-third',
+      ]);
+    });
+  });
+
   describe('slotWorkers', () => {
     test('slot workers report which Desktop workers were released or named by the human', async () => {
       bind('finished', 'w-done', 'done');
