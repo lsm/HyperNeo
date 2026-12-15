@@ -8,6 +8,7 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { codingMergeSignoffWrites } from '../../../../src/lib/neo/packs/coding/merge-signoff-write.ts';
 import { codingMergeSignoffId } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
 import {
   CODING_MERGE_PRESS,
@@ -207,6 +208,78 @@ describe('readMergeConsent', () => {
     try {
       expect(await f.consent(6)).toBe(true);
       expect(new CodingTodoPrRepository(f.db).mergeConsent(url(6), 'b'.repeat(40))).toBeUndefined();
+    } finally {
+      await f.close();
+    }
+  });
+});
+
+describe('asking the human to sign a merge', () => {
+  const facts = {
+    ok: true,
+    head,
+    state: 'OPEN',
+    draft: false,
+    mergeable: 'MERGEABLE',
+    passingCommitStatus: true,
+    requiredCi: { count: 1, head, green: true },
+    threads: { head, unresolved: 0 },
+    reviews: [],
+    files: [],
+    labels: ['human-merge'],
+  } as const;
+  const policy = {
+    mergeBy: 'daemon',
+    mergePolicy: 'review_bot',
+    reviewBot: 'bot',
+    humanSignoff: ['label:human-merge'],
+  } as const;
+
+  function asking() {
+    const f = setup();
+    f.repo.stageFacts.observeHead(url(7), head, 3);
+    const gateway = new DbGateway(':memory:', f.db);
+    return {
+      ...f,
+      store: new NeoAskTodoRepository(f.db),
+      ask: () => gateway.call(codingMergeSignoffWrites, 'ask', url(7), facts, policy),
+      close: async () => {
+        await gateway.close();
+        f.db.close();
+      },
+    };
+  }
+
+  test('opens one card and keeps waiting on it', async () => {
+    const f = asking();
+    f.todo('match', 'open', [pr(7)]);
+    try {
+      expect(await f.ask()).toBe(true);
+      expect(await f.ask()).toBe(true);
+      expect(f.store.listQuestions('open')).toMatchObject([
+        {
+          id: codingMergeSignoffId(url(7), head),
+          cause: CODING_MERGE_SIGNOFF,
+          state: 'open',
+          todoId: 'match',
+        },
+      ]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('opens nothing for a pull request no single request owns, or whose step waits', async () => {
+    const f = asking();
+    try {
+      expect(await f.ask()).toBe(false);
+      f.todo('one', 'open', [pr(7)]);
+      f.todo('two', 'closed', [pr(7)]);
+      expect(await f.ask()).toBe(false);
+      f.db.exec("UPDATE neo_matters SET status = 'done' WHERE id = 'closed'");
+      f.db.exec("UPDATE neo_todos SET state = 'blocked', blocked_by = 'held' WHERE id = 'one'");
+      expect(await f.ask()).toBe(false);
+      expect(f.store.listQuestions('open')).toEqual([]);
     } finally {
       await f.close();
     }

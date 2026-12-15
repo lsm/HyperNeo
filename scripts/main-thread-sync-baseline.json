@@ -291,7 +291,7 @@
     "db": 2
   },
   "packages/daemon/src/lib/neo/packs/coding/todo-prs.ts": {
-    "db": 16
+    "db": 14
   },
   "packages/daemon/src/lib/neo/packs/coding/todo-storage.ts": {
     "db": 2

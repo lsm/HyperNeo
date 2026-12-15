@@ -47,6 +47,10 @@ import type { NeoTodoRepositoryDraft, NeoTodoPolicyScope } from '../../pack-cont
 import type { NeoWorkPrReader } from './work-prs.ts';
 
 export type CodingMergeConsent = boolean | 'withdrawn' | undefined;
+export type CodingTrackerFacts = {
+  mirrored: { repo: string; on: boolean }[];
+  todos: { askId: string; todoId: string; repo: string | null }[];
+};
 type CodingStuckTodo = { id: string; waitsFor?: string[] };
 const todosOfPr = (match = '') => `SELECT todo_id AS todoId FROM pack_coding_todo_prs
   WHERE instr(lower(prs_json), ?1) > 0
@@ -72,14 +76,27 @@ export class CodingTodoPrRepository {
     return this.turnPrs.ownedPrs(todoId);
   }
 
-  trackerRepositories(askId: string, todoId?: string): { repo: string | null }[] {
-    return this.db
-      .prepare(`SELECT COALESCE(p.repo,
-        (SELECT repo FROM neo_matters WHERE id = ?)) AS repo
-      FROM neo_todos t LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
-      WHERE t.matter_id = ? ${todoId ? 'AND t.id = ?' : ''}
-      ORDER BY t.position, t.created_at`)
-      .all(askId, askId, ...(todoId ? [todoId] : [])) as { repo: string | null }[];
+  trackerFacts(askIds: readonly string[]): CodingTrackerFacts {
+    const mirrored = listPackPreferences(this.db, 'coding').flatMap(({ key, scope, value }) =>
+      key === 'mirror_issues' && scope.kind === 'repo'
+        ? [{ repo: scope.key, on: value === true }]
+        : []
+    );
+    if (!mirrored.some(({ on }) => on)) return { mirrored, todos: [] };
+    const todos = this.rows<CodingTrackerFacts['todos'][number]>(
+      `SELECT t.matter_id AS askId, t.id AS todoId, COALESCE(p.repo, a.repo) AS repo
+         FROM neo_todos t
+         LEFT JOIN neo_matters a ON a.id = t.matter_id
+         LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
+        WHERE t.matter_id IN (SELECT value FROM json_each(?))
+        ORDER BY t.position, t.created_at, t.rowid`,
+      JSON.stringify(askIds)
+    );
+    return { mirrored, todos };
+  }
+
+  readTrackerFacts(askIds: readonly string[]): Promise<CodingTrackerFacts> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'trackerFacts', askIds);
   }
 
   place(scope: NeoTodoPolicyScope): CodingTodoPlace {
@@ -1026,6 +1043,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'stuck',
     'holder',
     'linkedIssues',
+    'trackerFacts',
     'openLedger',
     'openPr',
     'prStatusLines',

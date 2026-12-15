@@ -6,13 +6,19 @@ import {
   neoTrackerReads,
   neoTrackerWrites,
 } from '../../storage/repositories/neo-tracker-mirror.ts';
-import type { NeoTrackerAdapter } from './pack-contract.ts';
+import type { NeoTrackerAdapter, NeoTrackerHomes, NeoTrackerOwner } from './pack-contract.ts';
 import {
   NEO_TRACKER_FAILURE_LIMIT,
   planNeoTrackerMirror,
+  planNeoTrackerOwners,
   planNeoTrackerRecovery,
   type NeoTrackerPlan,
 } from './tracker-mirror-plan.ts';
+
+type Facts = ReturnType<
+  import('../../storage/repositories/neo-tracker-mirror.ts').NeoTrackerMirrorRepository['facts']
+>;
+type TrackerHomes = { adapter: NeoTrackerAdapter; homes: NeoTrackerHomes };
 
 const log = new Logger('tracker-mirror');
 const activeSweeps = new WeakMap<Database, Promise<void>>();
@@ -40,14 +46,19 @@ export async function sweepNeoTrackerMirrors(
   const sweep = (superpipe({})('neo.tracker.mirror') as PipelineAPI)
     .input(['adapters'])
     .pipe(() => gateway.call(neoTrackerReads, 'facts'), undefined, 'facts')
+    .pipe((facts: Facts) => planNeoTrackerOwners(facts.asks, facts.todos), 'facts', 'owners')
     .pipe(
-      (
-        facts: ReturnType<
-          import('../../storage/repositories/neo-tracker-mirror.ts').NeoTrackerMirrorRepository['facts']
-        >,
-        adapters: readonly NeoTrackerAdapter[]
-      ) => planNeoTrackerMirror(facts.asks, facts.todos, facts.mirrors, adapters),
-      ['facts', 'adapters'],
+      (adapters: readonly NeoTrackerAdapter[], owners: NeoTrackerOwner[]) =>
+        Promise.all(
+          adapters.map(async (adapter) => ({ adapter, homes: await adapter.homes(owners) }))
+        ),
+      ['adapters', 'owners'],
+      'trackers'
+    )
+    .pipe(
+      (facts: Facts, owners: NeoTrackerOwner[], trackers: TrackerHomes[]) =>
+        planNeoTrackerMirror(owners, facts.todos, facts.mirrors, trackers),
+      ['facts', 'owners', 'trackers'],
       'plans'
     )
     .pipe(
