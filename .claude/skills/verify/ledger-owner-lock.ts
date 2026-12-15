@@ -12,14 +12,14 @@ import {
 } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 
-const PRS = 1150;
+const PRS = 5000;
 const OPEN = 35;
 const SESSIONS = 750;
-const TURNS = 60_000;
-const MENTIONING_TURNS = 5_000;
+const TURNS = 120_000;
+const MENTIONING_TURNS = 30_000;
 const DELIVERIES = 30_000;
-const TODOS = 9_000;
-const BOUND_TODOS = 1_200;
+const TODOS = 20_000;
+const BOUND_TODOS = 3_000;
 const WAIT_BUDGET_MS = 250;
 
 const run = process.argv.at(-1)!;
@@ -117,6 +117,7 @@ console.log(JSON.stringify(evidence));
 await gateway.close();
 db.close();
 if (owned.n !== PRS) throw new Error(`FAIL: ${owned.n} of ${PRS} pull requests got an owner`);
+if (readMs >= 250) throw new Error(`FAIL: owner read took ${readMs} ms`);
 if (longestWriteWaitMs > WAIT_BUDGET_MS)
   throw new Error(`FAIL: another write waited ${longestWriteWaitMs} ms, budget ${WAIT_BUDGET_MS} ms`);
 console.log('PASS: every pull request got its owner while other writes kept going');
