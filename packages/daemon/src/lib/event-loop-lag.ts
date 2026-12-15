@@ -137,12 +137,7 @@ export function startEventLoopLagLog(
     const tick = resourceTick(beforeResources, afterResources, last, at);
     slowQueries.flush(tick);
     if (line) {
-      const phase = recent.longestSyncPhase;
-      warn(
-        phase && phase.durationMs >= EVENT_LOOP_LAG_WARN_MS
-          ? `${line}; synchronous phase ${phase.name} ${Math.round(phase.durationMs)}ms`
-          : line
-      );
+      warn(line);
       const report = {
         lagMs,
         ...(samplingProfile ? { samplingProfile } : {}),
@@ -150,7 +145,7 @@ export function startEventLoopLagLog(
         machineLoad: (deps.sampleMachineLoad ?? sampleLoad)(),
         activities: recent.entries,
         droppedActivities: recent.dropped,
-        ...(phase ? { longestSyncPhase: phase } : {}),
+        ...(recent.longestSyncPhase ? { longestSyncPhase: recent.longestSyncPhase } : {}),
         gcObservation: gc.status,
         heapBeforeBytes: beforeHeap,
         heapAfterBytes: afterHeap,

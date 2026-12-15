@@ -10,5 +10,5 @@ bash .claude/skills/verify/proof-run.sh "$CONTROL" .claude/skills/verify/lag-act
 The WebSocket request models a 1,350 ms synchronous wait followed by 300 short phases
 in the overflow run or 138 in the control. Only the first run should evict the stall
 from the activity list. Both reports must name the blocked scanner in `longestSyncPhase`,
-measure at least one second, and omit the request body. The earlier startup stall must
-not carry over.
+measure at least one second, and omit the request body. The matching warning must retain its original duration-only format.
+The earlier startup stall must not carry over.
