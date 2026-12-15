@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
+import { persistedAckReads } from '../../../../src/storage/repositories/persisted-ack-read';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -192,4 +194,20 @@ describe('SDKMessageRepository body reads', () => {
     });
     expect(repo.getHumanPrompt('s', 'human')?.text).toBe(text);
   });
+});
+
+test('one background read finds the row a user message is stored under in each status', async () => {
+  const rows = (sessionId: string, uuid: string) =>
+    gatewayFor(db).call(persistedAckReads, 'rows', sessionId, uuid);
+  expect(await rows('s', 'queued')).toMatchObject({
+    enqueued: { dbId: queued, uuid: 'queued' },
+    deferred: null,
+    submitted: null,
+    consumed: null,
+  });
+  expect(await rows('s', 'human')).toMatchObject({
+    enqueued: null,
+    consumed: { dbId: human, message: { content: [{ type: 'text', text }] } },
+  });
+  expect(await rows('another-session', 'human')).toMatchObject({ consumed: null });
 });

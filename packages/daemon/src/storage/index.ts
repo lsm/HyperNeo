@@ -4,6 +4,7 @@ import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
 import { bindGateway, bindSpaceTaskLane, DbGateway } from './db-gateway/db-gateway.ts';
 import type { RunDbOp, TableChange } from './db-gateway/db-op.ts';
+import { type PersistedAckRows, persistedAckReads } from './repositories/persisted-ack-read.ts';
 import { oxapSessionModelReads } from './repositories/oxap-session-models-read.ts';
 import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
 import { readMessageFacts, type NeoMessageStatusRef } from '../lib/neo/message-status.ts';
@@ -625,6 +626,10 @@ export class Database {
               false
             )
     );
+  }
+
+  readPersistedAckRows(sessionId: string, uuid: string): Promise<PersistedAckRows> {
+    return this.gateway.call(persistedAckReads, 'rows', sessionId, uuid);
   }
 
   getMessageByStatusAndUuid(

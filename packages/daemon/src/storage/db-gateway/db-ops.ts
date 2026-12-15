@@ -276,6 +276,7 @@ import { healthSessionCountReads } from '../repositories/health-session-count-re
 import { sessionProjectionReads } from '../repositories/session-projection-read.ts';
 import { singleMessageReads } from '../repositories/sdk-single-message-read.ts';
 import { messageCountReads } from '../repositories/sdk-message-count-read.ts';
+import { persistedAckReads } from '../repositories/persisted-ack-read.ts';
 import { sessionExportReads } from '../repositories/session-export-read.ts';
 import { neoProjectMoveWrites } from '../repositories/neo-project-move-writes.ts';
 import { codingPrEventReads } from '../../lib/neo/packs/coding/pr-event-routing-db.ts';
@@ -555,6 +556,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     sessionProjectionReads,
     singleMessageReads,
     messageCountReads,
+    persistedAckReads,
     sessionExportReads,
     neoProjectMoveWrites,
     codingPrEventReads,
