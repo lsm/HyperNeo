@@ -95,8 +95,7 @@ export function readCodexSnapshot(
   includeClosed: boolean,
   idPrefix = '',
   fullTitles = false,
-  indexedOpenIds: readonly string[] = [],
-  strict = false
+  { sessionSyncIds, strict }: { sessionSyncIds?: readonly string[]; strict?: boolean } = {}
 ): CodexSnapshot {
   const columns = fullTitles
     ? `id, COALESCE(NULLIF(name, ''), NULLIF(title, ''), NULLIF(substr(first_user_message, 1, 200), ''), 'Untitled thread') AS title,
@@ -104,28 +103,32 @@ export function readCodexSnapshot(
     : THREAD_COLUMNS;
   const readState = strict ? readCodexStateOnce : withCodexState;
   return readState(statePath, (db) => ({
-    roots: runLagPhase(
-      'scanner:codex_desktop:roots',
-      () =>
-        db
-          .prepare(
-            `SELECT p.id AS projectId, COALESCE(p.name, '') AS name, r.path AS folder,
+    roots: sessionSyncIds
+      ? []
+      : runLagPhase(
+          'scanner:codex_desktop:roots',
+          () =>
+            db
+              .prepare(
+                `SELECT p.id AS projectId, COALESCE(p.name, '') AS name, r.path AS folder,
              COALESCE(p.updated_at_ms, 0) AS lastActiveAt
              FROM projects p JOIN project_roots r ON r.project_id = p.id WHERE r.path IS NOT NULL`
-          )
-          .all() as CodexRootRow[]
-    ),
-    folders: runLagPhase(
-      'scanner:codex_desktop:folders',
-      () =>
-        db
-          .prepare(
-            `SELECT cwd AS folder, SUM(COALESCE(archived, 0) = 0) AS openCount,
+              )
+              .all() as CodexRootRow[]
+        ),
+    folders: sessionSyncIds
+      ? []
+      : runLagPhase(
+          'scanner:codex_desktop:folders',
+          () =>
+            db
+              .prepare(
+                `SELECT cwd AS folder, SUM(COALESCE(archived, 0) = 0) AS openCount,
              SUM(COALESCE(archived, 0) != 0) AS archivedCount,
              COALESCE(MAX(updated_at_ms), 0) AS lastActiveAt FROM threads WHERE ${OWN_THREADS} GROUP BY cwd`
-          )
-          .all() as CodexFolderRow[]
-    ),
+              )
+              .all() as CodexFolderRow[]
+        ),
     threads: runLagPhase(
       'scanner:codex_desktop:threads',
       () =>
@@ -147,7 +150,11 @@ export function readCodexSnapshot(
                AND NOT EXISTS (SELECT 1 FROM recent_closed WHERE recent_closed.id = threads.id)
              ORDER BY updatedAt DESC`
           )
-          .all(includeClosed ? 1 : 0, idPrefix, JSON.stringify(indexedOpenIds)) as CodexThreadRow[]
+          .all(
+            includeClosed ? 1 : 0,
+            idPrefix,
+            JSON.stringify(sessionSyncIds ?? [])
+          ) as CodexThreadRow[]
     ),
   }));
 }
@@ -222,7 +229,7 @@ export async function readCompleteCodexSnapshot(
   fullTitles = false
 ): Promise<CodexSnapshot> {
   const read = (path: string) =>
-    readCodexSnapshot(path, includeClosed, idPrefix, fullTitles, [], true);
+    readCodexSnapshot(path, includeClosed, idPrefix, fullTitles, { strict: true });
   try {
     return read(statePath);
   } catch (error) {

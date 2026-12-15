@@ -375,7 +375,9 @@ export async function loadCodexSnapshot(
             fullTitles,
             reconcileIndexed
           )
-        : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
+        : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles, {
+            sessionSyncIds: reconcileIndexed ? [] : undefined,
+          })
   );
 }
 

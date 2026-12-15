@@ -206,8 +206,11 @@ worker.onmessage = ({ data }) => {
     } else if ('codexSnapshot' in args) {
       const { statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed } =
         args.codexSnapshot;
-      const indexedOpenIds = reconcileIndexed ? readIndexedOpenCodexIds(sdkReadDatabase(data)) : [];
-      result = readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles, indexedOpenIds);
+      result = readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles, {
+        sessionSyncIds: reconcileIndexed
+          ? readIndexedOpenCodexIds(sdkReadDatabase(data))
+          : undefined,
+      });
     } else {
       const database = sdkReadDatabase(data);
       repository ??= new SDKMessageRepository(database);
