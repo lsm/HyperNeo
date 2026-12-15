@@ -298,6 +298,19 @@ describe('codexRecentInputs and reply time', () => {
     expect(entries.map((entry) => entry.human)).toEqual([false, false, true]);
   });
 
+  test('keeps pre-upgrade Codex worker openings non-human after the driver brief changes', () => {
+    const previousOpening = [
+      'To trim this thread\'s PR links, call mcp__codex_app__list_artifacts, check each PR\'s GitHub state, then call mcp__codex_app__remove_artifact({artifact_type:"pull_request", url}) for merged/closed PRs; own thread only; never edit ~/.codex state files directly.',
+      'Pass yield_time_ms 30000 to exec_command. While a command still runs, wait with one empty write_stdin of yield_time_ms 60000, and give the enclosing exec or wait call the same time; each returns as soon as the command exits, so never poll in short steps.',
+      'To wake this thread later, run `hyperneo wake in <minutes> <note>` (or `hyperneo wake every <minutes> <note>`; `hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note here when due.',
+    ].join('\n');
+    expect(
+      codexRecentInputs([
+        at('2026-10-08T17:46:13.074Z', heard(`Fix the loader.\n${previousOpening}`)),
+      ])
+    ).toMatchObject([{ human: false }]);
+  });
+
   test('times the reply by the line it came from', () => {
     expect(
       codexTurnState([

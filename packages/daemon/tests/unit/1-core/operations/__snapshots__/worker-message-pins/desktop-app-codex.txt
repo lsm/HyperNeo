@@ -77,6 +77,5 @@ Blocked (waiting): <PR URL> [<PR URL> ...]
 Separate multiple PR URLs with spaces; the todo resumes after every listed PR merges.
 
 Most non-coding tasks write nothing. Save kept files in this session's folder (subfolder per matter, `旅行/2026圣诞`), never the home root or an unrequested path. Share a file by its absolute path on the owning daemon with one sentence; previews require the receiving Neo to own it (`owner_unavailable` if remote). Removing its worktree makes the reference unavailable, so keep retained files in the requested persistent directory.
-To trim this thread's PR links, call mcp__codex_app__list_artifacts, check each PR's GitHub state, then call mcp__codex_app__remove_artifact({artifact_type:"pull_request", url}) for merged/closed PRs; own thread only; never edit ~/.codex state files directly.
-Pass yield_time_ms 30000 to exec_command. While a command still runs, wait with one empty write_stdin of yield_time_ms 60000, and give the enclosing exec or wait call the same time; each returns as soon as the command exits, so never poll in short steps.
-To wake this thread later, run `hyperneo wake in <minutes> <note>` (or `hyperneo wake every <minutes> <note>`; `hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note here when due.
+Pass yield_time_ms 30000 to exec_command; while it runs, wait with one empty write_stdin of yield_time_ms 60000 (give the enclosing wait call the same). It returns as soon as the command exits, so never poll in short steps.
+To wake this thread later, run `hyperneo wake in|every <minutes> <note>` (`hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note when due.

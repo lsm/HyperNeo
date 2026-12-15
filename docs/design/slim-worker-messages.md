@@ -120,9 +120,10 @@ These are never dropped to meet a budget.
 | Review, Verify        | exact PR and head, scope, acceptance, stage rules, verdict route, stale-head rule                                                    |             4,000 |
 | Plan check            | plan and step facts, coverage test, checks, receipt format                                                                           |             1,100 |
 
-Budgets count every byte the worker receives except the task, memories and
-supplied facts (plan JSON, PR text, acceptance criteria), including adapter
-and driver additions.
+The kind budgets count the added sections beyond the shared required ones
+(dispatch and delivery markers, task, memories, check, reply and human
+preferences), including adapter and driver additions; each shared section is
+byte-pinned separately. Review and Verify budget their stage briefs.
 
 ## Before and after
 
@@ -163,8 +164,8 @@ targets the PR 1 pin measures at each step.
 | Ownership, done-when, remaining       |             209 |              209 |
 | Artifact sharing and folder rules     |             953 |              435 |
 | Blocker, milestones, no polling       |           1,950 |            1,000 |
-| Codex driver addition                 |             739 |              400 |
-| **Total**                             |  **21,156 + A** | **6,350 (−70%)** |
+| Codex driver addition                 |             739 |              405 |
+| **Total**                             |  **21,156 + A** | **6,355 (−70%)** |
 
 A is the attribution the Codex adapter adds (`withWorkerProvenance`), not in
 the recorded row; PR 1 measures it, and it only raises the "before". The
@@ -173,14 +174,14 @@ percentages use 21,156. Ceilings, task plus memories plus budget: website
 step 12, shortened in step 10): 1,093 bytes of delivery, provenance and
 worktree facts plus a 3,809-byte brief, 4,902 bytes against the 61,908-byte
 baseline (−92%). Coding Verify (measured in step 13, shortened in step 10):
-1,733 bytes of delivery, provenance, worktree facts and Codex driver text
-plus a 3,876-byte brief, 5,609 bytes against the 45,895-byte baseline (−88%).
+1,400 bytes of delivery, provenance, worktree facts and Codex driver text
+plus a 3,876-byte brief, 5,276 bytes against the 45,895-byte baseline (−89%).
 The brief's head lives only in the per-round kickoff, so a reused sandboxed
 clone's stage contract file never pins a stale round's SHA.
 
 Per-step deltas below are the differences of these rows, so they sum to the
 totals: website 13,597 − 5,998 − 432 − 1,801 − 518 − 477 = 4,371; coding
-21,156 + A − 5,998 − 950 − 518 − (A − 200) − 5,992 − 339 = 7,559. Markdown
+21,156 + A − 5,998 − 950 − 518 − (A − 200) − 5,992 − 333 = 7,565. Markdown
 sizes are estimates: each PR pins the measured value, and if it differs it
 updates these rows and the later pins in the same PR.
 
@@ -255,10 +256,15 @@ the bytes.
     (541 brief, 889 rules, 1,040 merge, 247 PR events); review 5,316 → 4,902 B
     and Verify 6,023 → 5,609 B. Follow-up sends prepend the same worktree
     brief so a reused worker keeps the checkout and verify-skill gate.
-11. **refactor: shorten the Codex driver text.** Keep the shell-wait and
-    wake lines, drop text `reply.md` now covers. Estimate: 1 Markdown file,
-    10 lines, 10 test lines. Measurement: coding −339. The pin test then
-    asserts the budgets, so growth fails CI.
+11. **refactor: shorten the Codex driver text.** Keep only the shell-wait
+    and wake lines; drop the per-start PR-link pruning hint, which is not a
+    safety rule and is not covered by `reply.md`. Estimate: 1 Markdown file,
+    10 lines, 10 test lines. Measurement (step 11): Codex driver addition
+    738 → 405 B; coding 9,308 → 8,975 B (−333 B) and Verify 5,609 → 5,276 B.
+    The pin test asserts every kind's added-byte budget (ordinary 618 ≤ 2,000,
+    coding 3,593 ≤ 3,700, review 3,809 ≤ 4,000, Verify 3,876 ≤ 4,000, plan
+    check 858 ≤ 1,100; desktop, continue, relay and wake pinned) so growth
+    fails CI.
 
 Other send paths, each justified by its caller:
 

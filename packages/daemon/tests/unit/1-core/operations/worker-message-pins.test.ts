@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CODEX_WORKER_INSTRUCTIONS,
   CODING_VERIFY_BRIEF,
   NEO_NON_CODING_FILES,
   NEO_WORK_GOAL,
@@ -10,6 +11,7 @@ import {
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
 } from '@hyperneo/prompts';
+import { claudeRelayPrompt } from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
 import { neoWorkerReply } from '../../../../src/lib/neo/driver-work.ts';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -69,6 +71,37 @@ const sumSections = (measurement: ReturnType<typeof measureWorkerMessage>) =>
 const sectionBytes = (measurement: ReturnType<typeof measureWorkerMessage>, name: string) =>
   measurement.sections.find((section) => section.name === name)?.utf8 ?? 0;
 
+const addedBytes = (
+  measurement: ReturnType<typeof measureWorkerMessage>,
+  names: readonly string[]
+) => names.reduce((sum, name) => sum + sectionBytes(measurement, name), 0);
+
+const WORKER_ADDED_BUDGETS = {
+  ordinary: 2_000,
+  coding: 3_700,
+  review: 4_000,
+  verify: 4_000,
+  planCheck: 1_100,
+} as const;
+
+const ORDINARY_ADDED_SECTIONS = [
+  'Ownership',
+  'Done-when condition',
+  'Remaining-work rule',
+  'Artifact and folder note',
+  'Runtime identity and PR copy rules',
+] as const;
+
+const CODING_ADDED_SECTIONS = [
+  'Checkout and worktree brief',
+  'Coding rules',
+  'Merge guidance',
+  'PR events',
+  'Repository merge policies',
+  'Runtime identity and PR copy rules',
+  'Codex driver instructions',
+] as const;
+
 let harness: WorkerDispatchHarness | undefined;
 afterEach(() => {
   harness?.cleanup();
@@ -99,6 +132,10 @@ describe('worker message start pins', () => {
     expect(sectionBytes(measured, 'Repository merge policies')).toBe(0);
     expect(sectionBytes(measured, 'Ownership')).toBe(81);
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(435);
+    expect(addedBytes(measured, ORDINARY_ADDED_SECTIONS)).toBe(618);
+    expect(addedBytes(measured, ORDINARY_ADDED_SECTIONS)).toBeLessThanOrEqual(
+      WORKER_ADDED_BUDGETS.ordinary
+    );
     expect(message.split(NEO_WORK_GOAL)).toHaveLength(2);
     expect(message.split(NEO_NON_CODING_FILES)).toHaveLength(2);
     expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
@@ -111,7 +148,7 @@ describe('worker message start pins', () => {
     const shortTask = 'Fix the stale cache entry in the session loader and open a PR.';
     const expectedUtf16: Record<string, number> = {
       'claude-code': 7722,
-      'codex-desktop': 8362,
+      'codex-desktop': 8029,
       hyperneo: 7206,
     };
     for (const [index, adapter] of ['claude-code', 'codex-desktop', 'hyperneo'].entries()) {
@@ -130,6 +167,9 @@ describe('worker message start pins', () => {
       expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX - 3_000);
       expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
       expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
+      expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBeLessThanOrEqual(
+        WORKER_ADDED_BUDGETS.coding
+      );
       expect(message).toContain('example/project merge policy: review_bot');
       expect(message).toContain(shortTask);
     }
@@ -147,8 +187,8 @@ describe('worker message start pins', () => {
     const message = await h.start(todo);
     const measured = measureWorkerMessage(message, { task: codingTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(9308);
-    expect(measured.utf16).toBe(9286);
+    expect(measured.totalUtf8).toBe(8975);
+    expect(measured.utf16).toBe(8953);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Delegation worker preferences')).toBe(1540);
@@ -160,6 +200,11 @@ describe('worker message start pins', () => {
     expect(sectionBytes(measured, 'Coding rules')).toBe(889);
     expect(sectionBytes(measured, 'Merge guidance')).toBe(1040);
     expect(sectionBytes(measured, 'Reply and blocker rules')).toBe(1000);
+    expect(Buffer.byteLength(CODEX_WORKER_INSTRUCTIONS)).toBeLessThanOrEqual(410);
+    expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBe(3593);
+    expect(addedBytes(measured, CODING_ADDED_SECTIONS)).toBeLessThanOrEqual(
+      WORKER_ADDED_BUDGETS.coding
+    );
     expect(message).toContain(codingTask);
     expect(message).toContain(NEO_WORK_GOAL_MERGE);
     expect(message).toContain(NEO_WORK_GOAL_PR_EVENTS);
@@ -189,7 +234,7 @@ describe('worker message start pins', () => {
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
     expect(claudeMeasured.totalUtf8).toBe(9311);
-    expect(codexMeasured.totalUtf8).toBe(10050);
+    expect(codexMeasured.totalUtf8).toBe(9717);
     expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(3925);
     expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(3925);
     for (const measured of [claudeMeasured, codexMeasured]) {
@@ -236,15 +281,15 @@ describe('worker message start pins', () => {
     expect(review.totalUtf8).toBe(4902);
     expect(review.utf16).toBe(4900);
     expect(sectionBytes(review, 'Review brief')).toBe(3809);
-    expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(4000);
-    expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(4000);
+    expect(sectionBytes(review, 'Review brief')).toBeLessThanOrEqual(WORKER_ADDED_BUDGETS.review);
+    expect(Buffer.byteLength(CODING_VERIFY_BRIEF)).toBeLessThanOrEqual(WORKER_ADDED_BUDGETS.verify);
     expect(sectionBytes(verify, 'Verify brief')).toBe(3876);
-    expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(4000);
-    expect(verify.totalUtf8).toBe(5609);
-    expect(verify.utf16).toBe(5609);
+    expect(sectionBytes(verify, 'Verify brief')).toBeLessThanOrEqual(WORKER_ADDED_BUDGETS.verify);
+    expect(verify.totalUtf8).toBe(5276);
+    expect(verify.utf16).toBe(5276);
     expect(sectionBytes(review, 'Runtime identity and PR copy rules')).toBe(354);
     expect(sectionBytes(verify, 'Runtime identity and PR copy rules')).toBe(255);
-    expect(sectionBytes(verify, 'Codex driver instructions')).toBe(738);
+    expect(sectionBytes(verify, 'Codex driver instructions')).toBe(405);
     expect(stages[0]!.message).not.toContain(REVIEWER_SYSTEM_CONTRACT);
     expect(stages[0]!.message).not.toContain('{{');
     expect(stages[0]!.message).toContain('A new PR head needs a new assignment and verdict.');
@@ -351,7 +396,9 @@ describe('measurePlanCheckSample', () => {
     const measured = measureWorkerMessage(sample.message, { plan: sample.plan });
     expect(sumSections(measured)).toBe(Buffer.byteLength(sample.message));
     expect(measured.totalUtf8).toBe(1321);
-    expect(measured.totalUtf8 - Buffer.byteLength(sample.plan)).toBeLessThanOrEqual(1100);
+    expect(measured.totalUtf8 - Buffer.byteLength(sample.plan)).toBeLessThanOrEqual(
+      WORKER_ADDED_BUDGETS.planCheck
+    );
     expect(
       Math.abs(sectionBytes(measured, 'Plan-check rubric and reporting') - 746)
     ).toBeLessThanOrEqual(50);
@@ -372,6 +419,12 @@ describe('measureWakeSample', () => {
     expect(measured.totalUtf8).toBe(71);
     expect(sumSections(measured)).toBe(71);
     expectMessageSnapshot('wake', message);
+  });
+});
+
+describe('claudeRelayPrompt', () => {
+  test('Claude relay keeps its fixed wrapper overhead pinned', () => {
+    expect(Buffer.byteLength(claudeRelayPrompt('"worker-1"', 'hello')) - 14).toBe(354);
   });
 });
 
