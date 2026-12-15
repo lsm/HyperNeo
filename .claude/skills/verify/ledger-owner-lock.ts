@@ -103,21 +103,28 @@ const otherWriter = setInterval(() => {
 const started = performance.now();
 const facts = await ledger.readOwnerFacts();
 const readMs = Math.round(performance.now() - started);
+const repeatMs: number[] = [];
+for (let i = 0; i < 2; i++) {
+  const start = performance.now();
+  const next = await ledger.readOwnerFacts();
+  repeatMs.push(Math.round(performance.now() - start));
+  if (JSON.stringify(next) !== JSON.stringify(facts)) throw new Error('Owner facts changed on replay');
+}
 const saving = performance.now();
 await ledger.write('assignOwners', facts);
 const saveMs = Math.round(performance.now() - saving);
 clearInterval(otherWriter);
 const owned = db
-  .prepare('SELECT count(*) AS n FROM pack_coding_pr_ledger WHERE owner IS NOT NULL')
+  .prepare(`SELECT count(*) AS n FROM pack_coding_pr_ledger WHERE json_extract(owner, '$.id') = 'worker-' || (CASE WHEN number = ${PRS} THEN 0 ELSE (number - 1) % ${SESSIONS} END)`)
   .get() as { n: number };
-const evidence = { prs: PRS, turns: TURNS, deliveries: DELIVERIES, owned: owned.n, readMs, saveMs, longestWriteWaitMs };
+const evidence = { prs: PRS, turns: TURNS, deliveries: DELIVERIES, owned: owned.n, readMs, repeatMs, saveMs, longestWriteWaitMs };
 mkdirSync(join(run, 'evidence'), { recursive: true });
 writeFileSync(join(run, 'evidence', 'ledger-owner-lock.json'), JSON.stringify(evidence, null, 2));
 console.log(JSON.stringify(evidence));
 await gateway.close();
 db.close();
 if (owned.n !== PRS) throw new Error(`FAIL: ${owned.n} of ${PRS} pull requests got an owner`);
-if (readMs >= 250) throw new Error(`FAIL: owner read took ${readMs} ms`);
+if (Math.max(readMs, ...repeatMs) >= 250) throw new Error('FAIL: owner read took at least 250 ms');
 if (longestWriteWaitMs > WAIT_BUDGET_MS)
   throw new Error(`FAIL: another write waited ${longestWriteWaitMs} ms, budget ${WAIT_BUDGET_MS} ms`);
 console.log('PASS: every pull request got its owner while other writes kept going');

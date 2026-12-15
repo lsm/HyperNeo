@@ -13,4 +13,5 @@ The helper fills a fresh synthetic database with 5,000 pull requests, 120,000
 worker turns, 30,000 deliveries and 20,000 todos. It runs the owner step through
 the real database workers while a second connection keeps writing. It needs no
 daemon, model or network. It passes when all 5,000 pull requests get an owner,
-the owner read finishes in under 250 ms and no other write waits more than 250 ms (`longestWriteWaitMs`).
+the first read and two identical replays each finish in under 250 ms, and no
+other write waits more than 250 ms (`longestWriteWaitMs`).

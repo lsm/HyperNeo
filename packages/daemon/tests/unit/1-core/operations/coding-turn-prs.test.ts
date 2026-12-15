@@ -114,6 +114,28 @@ describe('coding turn PRs', () => {
     db.close();
   });
 
+  test('batched lookups keep each opening time and return turns in request order', () => {
+    const { db, record } = setup();
+    const other = `${url}9`;
+    const alias = url.replace('https:', 'http:');
+    record(
+      fact('first', ['input'], [url], 100),
+      fact('second', [], [`${url}?view=1`, `${url}/files`], 200),
+      fact('third', [], [other], 300),
+      fact('late', [], [url], 400)
+    );
+    const turns = new WorkTurnRepository(db).mentioning(
+      [other, alias, url],
+      new Map([
+        [alias, 210],
+        [url, 100],
+      ])
+    );
+    expect(turns.map(({ id }) => id)).toEqual(['third', 'second', 'first']);
+    expect(turns[1].previous).toMatchObject({ id: 'first', ended: 'success', inputs: ['input'] });
+    db.close();
+  });
+
   test('a turn showing two looked-up URLs comes back once', () => {
     const { db, record } = setup();
     const other = 'https://github.com/acme/app/pull/8';

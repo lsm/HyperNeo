@@ -102,28 +102,37 @@ export class WorkTurnRepository {
     prefixes: readonly string[],
     runningAt: ReadonlyMap<string, number> = new Map()
   ): WorkTurnMention[] {
-    const find = this.db.prepare(`SELECT DISTINCT work_turns.ref AS ref, ${TURN_COLUMNS}
-      FROM work_turn_urls JOIN work_turns
-        ON work_turns.ref = work_turn_urls.ref AND work_turns.id = turn_id
-      WHERE url >= ?1 AND url <= ?2
-        AND substr(url, length(?1) + 1, 1) NOT BETWEEN '0' AND '9'
-        AND (?3 IS NULL OR (started_at <= ?3 AND ended_at >= ?3))`);
-    const before = this.db.prepare(`SELECT ${TURN_COLUMNS} FROM work_turns
+    const candidates = `SELECT ref, turn_id, atTime, position, url
+      FROM requested CROSS JOIN work_turn_urls`;
+    const find = this.db.prepare(`WITH requested AS MATERIALIZED (
+        SELECT key AS position, value ->> 0 AS prefix, value ->> 1 AS atTime FROM json_each(?1)
+      ), candidates AS MATERIALIZED (
+        ${candidates} WHERE url >= prefix AND url < prefix || '0'
+        UNION ALL
+        ${candidates} WHERE url >= prefix || ':' AND url <= prefix || '\uffff'
+        ORDER BY ref, turn_id
+      )
+      SELECT work_turns.ref AS ref, ${TURN_COLUMNS}
+      FROM candidates c CROSS JOIN work_turns
+      WHERE work_turns.ref = c.ref AND work_turns.id = c.turn_id
+        AND (c.atTime IS NULL OR (started_at <= c.atTime AND ended_at >= c.atTime))
+      ORDER BY c.position, c.url, c.ref, c.turn_id`);
+    const before = this.db.prepare(`SELECT id, ended, inputs FROM work_turns
       WHERE ref = ? AND ended_at < ? ORDER BY ended_at DESC LIMIT 1`);
-    const found = prefixes.flatMap((url) => {
-      const prefix = urlKey(url);
-      return find.all(prefix, `${prefix}\uffff`, runningAt.get(url) ?? null) as (TurnRow & {
-        ref: string;
-      })[];
-    });
+    const found = find.all(
+      JSON.stringify(prefixes.map((url) => [urlKey(url), runningAt.get(url)]))
+    ) as (TurnRow & { ref: string })[];
     const unique = new Map(found.map((row) => [`${row.ref}\n${row.id}`, row]));
     return [...unique.values()].map(({ ref, ...row }) => {
       const fact = readTurnRow(row);
-      const previous = before.get(ref, fact.endedAt) as TurnRow | null;
+      const previous = before.get(ref, fact.endedAt) as Pick<
+        TurnRow,
+        'id' | 'ended' | 'inputs'
+      > | null;
       return {
         ...fact,
         ref: JSON.parse(ref) as WorkRef,
-        previous: previous ? readTurnRow(previous) : null,
+        previous: previous ? { ...previous, inputs: JSON.parse(previous.inputs) } : null,
       };
     });
   }
