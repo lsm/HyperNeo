@@ -18,7 +18,7 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const statePath = join(run, 'synthetic.sqlite');
 const source = new SQLite(statePath);
-const total = 120000;
+const total = 350000;
 const open: string[] = [];
 const closed: string[] = [];
 try {
@@ -105,6 +105,7 @@ try {
   }
   console.log({ total, reads, unusedRows });
   assert.equal(unusedRows, 0);
+  assert(reads.every((ms) => ms < 250), "Session sync read exceeded 250 ms");
 } finally {
   await db.close();
 }
