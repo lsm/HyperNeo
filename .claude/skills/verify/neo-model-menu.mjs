@@ -84,6 +84,13 @@ try {
     await page.screenshot({ path: `${run}/evidence/neo-model-menu-${width}.png`, animations: 'disabled' });
     evidence.observations.push({ width, pickedSelected: true, thinkingLabel: label, menuFits: true });
   }
+  await option(start).click();
+  await assertEventually(() => preference().model === start.id);
+  await page.goto(`${base}/settings?tab=neo-model`);
+  for (const index of [1, 2]) {
+    const field = page.getByLabel(`Neo model ${index} auto-compact percentage`, { exact: true });
+    assert.equal(await field.inputValue(), '30');
+  }
   console.log('PASS: /neo menu lists models and thinking only, picks save Neo preferences keeping the auto-compact percent on a thinking change, selection survives reload at 1280/390 px.');
 } finally {
   writeFileSync(`${run}/evidence/neo-model-menu.json`, JSON.stringify(evidence, null, 2));

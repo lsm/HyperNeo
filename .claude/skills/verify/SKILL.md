@@ -43,6 +43,8 @@ require this Vitest entry point when running the home operation contracts.
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older
