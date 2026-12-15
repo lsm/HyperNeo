@@ -315,7 +315,7 @@ function keywordWorkChats(
            FROM message_search_content mk
            ${short ? '' : 'JOIN message_search_fts ON mk.id = message_search_fts.rowid'}
           WHERE ${short ? `mk.title LIKE ? ESCAPE '\\'` : 'message_search_fts MATCH ?'} AND ${kindFilter('mk.kind', kinds)}
-          ORDER BY mk.id DESC LIMIT ${MATCH_CAP}
+          ORDER BY ${short ? 'mk.id' : 'message_search_fts.rowid'} DESC LIMIT ${MATCH_CAP}
        ),
        hits AS (
          SELECT m.id, m.score, msc.kind, COALESCE(msc.task_id, msc.session_id) AS chat,
