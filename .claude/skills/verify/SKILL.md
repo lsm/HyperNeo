@@ -484,3 +484,5 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).
 
 For coding actor placement, follow [Verify without a local project folder](journeys/coding-project-folders.md).
+
+For concurrent work searches, follow [sparse search families](journeys/work-search-sparse-families.md).

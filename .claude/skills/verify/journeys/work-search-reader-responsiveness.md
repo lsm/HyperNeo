@@ -66,7 +66,8 @@ stay under 250 ms, as must the pending-turn reads. A concurrent status read must
 
 For adapter fan-out pass `1200 native fanout` (or `1200 bridge fanout`). The
 helper creates only synthetic Codex state and Claude project directories in its
-empty HOME, activating the three search families. One work.find must return the
+empty HOME, activating the three search families. Include closed sessions because
+the indexed Claude history has no live transcript. One work.find must return the
 retained HyperNeo and Claude semantic matches with no unreachable adapter, and
 all 10,021 complete indexed bodies/embeddings must retain their hash. The two-slot
 baseline drops claude-code as queue-full; three slots admit this normal fan-out.

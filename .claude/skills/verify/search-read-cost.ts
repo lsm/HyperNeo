@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Database as AppDatabase } from '../../../packages/daemon/src/storage/index.ts';
 import { createReactiveDatabase } from '../../../packages/daemon/src/storage/reactive-database.ts';
 
+const sparse = process.argv.includes('sparse');
 const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
 mkdirSync(join(run, 'evidence'), { recursive: true });
@@ -24,7 +25,7 @@ raw.transaction(() => {
     VALUES (?, '${model}', ${dimensions}, ?, 1)`);
   const embeddings = Array.from({ length: 500 }, (_, i) => Buffer.from(vector(i).buffer));
   for (let i = 1; i <= turns; i++) {
-    const kind = i > turns - 50 ? 'claude' : i % 2 ? 'codex' : 'message';
+    const kind = i > turns - 50 ? 'claude' : (sparse ? i > 50 : i % 2) ? 'codex' : 'message';
     content.run(i, kind, `turn-${i}`, `turn-${i}`, `session-${i % 2000}`, i % 2 ? 'user' : 'assistant', `${i} synthetic words `.repeat(90), start + i);
     if (i <= turns - 50) embedded.run(i, embeddings[i % 500]!);
   }
@@ -55,7 +56,7 @@ const timed = async <T>(name: string, read: () => Promise<T>) => {
   console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
   return { name, ms, hash };
 };
-const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'mixed terms': 250, 'message status': 250 };
+const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'three families': 250, 'mixed terms': 250, 'message status': 250 };
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
@@ -65,6 +66,18 @@ try {
   results.push(await timed('readPendingTurns', () => db.readPendingTurnsAsync(model, dimensions, 10)));
   results.push(await timed('message status', () => db.getNeoMessageStatusFactsAsync(asked)));
   results.push(await timed('search', () => db.searchWorkChatsAsync('zzz', 20, semantic)));
+  results.push(await timed('three families', async () => {
+    const groups = await Promise.all([
+      db.searchWorkChatsAsync('synthetic words', 20, semantic, ['message', 'task']),
+      db.searchWorkChatsAsync('synthetic words', 20, semantic, ['codex']),
+      db.searchWorkChatsAsync('synthetic words', 20, semantic, ['claude']),
+    ]);
+    for (const [i, kind] of ['message', 'codex', 'claude'].entries()) {
+      assert.equal(groups[i].length, 20);
+      assert(groups[i].every(hit => hit.kind === kind && hit.snippets[0]?.match === 'exact'));
+    }
+    return groups;
+  }));
   results.push(await timed('common terms', async () => {
     const hits = await db.searchWorkChatsAsync('synthetic words', 20, semantic);
     assert.equal(hits.length, 20);

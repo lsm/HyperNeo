@@ -312,7 +312,7 @@ function keywordWorkChats(
     ? 'message_search_content mk'
     : 'message_search_fts CROSS JOIN message_search_content mk ON mk.id = message_search_fts.rowid';
   const bounds =
-    !short && kinds.length === 1
+    !short && kinds.length < WORK_CHAT_KINDS.length
       ? `AND message_search_fts.rowid BETWEEN
          (SELECT min(id) FROM message_search_content WHERE ${kindFilter('kind', kinds)}) AND
          (SELECT max(id) FROM message_search_content WHERE ${kindFilter('kind', kinds)})`
