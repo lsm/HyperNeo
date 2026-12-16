@@ -56,10 +56,34 @@ describe('the coding merge sign-off card', () => {
 
   test('checks linked views and labels even when review wording omits UI', async () => {
     const proposal = { kind: 'choice' as const, text: `Please review PR ${url}` };
-    const ask = (data: unknown) => checkUiCard(proposal, async () => ({ ok: true, data }));
+    const ask = (data: unknown) =>
+      checkUiCard(
+        proposal,
+        async () => ({ ok: true, data }),
+        async () => ['O/R']
+      );
     expect(await ask({ files: [{ path: 'Panel.tsx' }] })).toContain('ui_screenshots_required');
     expect(await ask({ labels: [{ name: 'ui' }] })).toContain('ui_screenshots_required');
     expect(await ask({ files: [{ path: 'server.ts' }] })).toBeNull();
+  });
+
+  test('ignores incidental external links while checking watched PRs', async () => {
+    const external = 'https://github.com/other/project/pull/3';
+    const ask = (text: string) =>
+      checkUiCard(
+        { kind: 'choice', text },
+        async (args) => {
+          expect(args).toContain(url);
+          return { ok: true, data: { files: [{ path: 'Panel.tsx' }] } };
+        },
+        async () => ['o/r']
+      );
+    expect(await ask(`Review migration. Reference: ${external}`)).toBeNull();
+    expect(await ask(`Review ${url}. Reference: ${external}`)).toContain('ui_screenshots_required');
+  });
+
+  test('ignores discarded wording on daemon-rendered scope choices', async () => {
+    expect(await checkUiCard({ kind: 'choice', designScope: true, text: 'UI review' })).toBeNull();
   });
 
   test('accepts evidence from the singular PR approval check', async () => {
