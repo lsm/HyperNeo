@@ -797,6 +797,12 @@ export class NeoMatterRepository {
     );
   }
 
+  proposalTodoMatter(sessionId: string, title: string, goalId: string | null): NeoAsk | null {
+    const matter = this.findMatter(sessionId, null, title, goalId);
+    if (matter?.status === 'open' && this.getQuestion(proposalQuestionId(matter.id))) return null;
+    return matter;
+  }
+
   findInputMatter(sessionId: string, messageId: string): Promise<string | null> {
     return gatewayFor(this.db).call(neoMatterInputReads, 'matterOwner', sessionId, messageId);
   }
@@ -2278,6 +2284,7 @@ export const neoTodoReads = defineRepositoryOp(
     'contextOwnerSession',
     'getMatter',
     'findMatter',
+    'proposalTodoMatter',
     'openQuestionChecks',
     'hasOpenQuestion',
     'snapshot',

@@ -283,6 +283,9 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       try {
         const before = h.store.listMatters(null, 100);
+        h.store.findMatter = () => {
+          throw new Error('Unexpected direct eligibility lookup');
+        };
         const todos = ['10000000', 'missing'].map((id, index) => ({
           plan: false,
           after: [],

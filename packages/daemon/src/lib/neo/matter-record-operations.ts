@@ -234,32 +234,21 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (
+      async (
         context: { sessionId: string; projectId: string | null; goalId: string | null },
         input: z.infer<typeof Open>
-      ) => {
-        const hasTodos = input.todos.length > 0;
-        const prior = hasTodos
-          ? store.findMatter(context.sessionId, null, input.title, context.goalId)
-          : null;
-        return {
-          context,
-          hasTodos,
-          proposal: prior
-            ? prior.status === 'open' && !!store.getQuestion(proposalQuestionId(prior.id))
-            : true,
-        };
-      },
+      ) => ({
+        ...context,
+        priorMatter: input.todos.length
+          ? await store.read('proposalTodoMatter', context.sessionId, input.title, context.goalId)
+          : null,
+      }),
       ['outcome', 'input'],
       'proposalFacts'
     )
     .pipe(
-      (facts: {
-        context: { sessionId: string; projectId: string | null; goalId: string | null };
-        hasTodos: boolean;
-        proposal: boolean;
-      }) =>
-        facts.hasTodos && facts.proposal
+      (facts: { priorMatter: NeoAsk | null }, input: z.infer<typeof Open>) =>
+        input.todos.length && !facts.priorMatter
           ? {
               reason: {
                 ok: false as const,
@@ -267,8 +256,8 @@ export function createNeoMatterRecordOperations(
                   'proposal_todos: open the proposal without todos and wait for human approval.',
               },
             }
-          : { value: facts.context },
-      'proposalFacts',
+          : { value: facts },
+      ['proposalFacts', 'input'],
       'result:outcome'
     )
     .pipe(
@@ -289,14 +278,17 @@ export function createNeoMatterRecordOperations(
           sessionId,
           projectId,
           goalId,
-        }: { sessionId: string; projectId: string | null; goalId: string | null },
+          priorMatter,
+        }: {
+          sessionId: string;
+          projectId: string | null;
+          goalId: string | null;
+          priorMatter: NeoAsk | null;
+        },
         input: z.infer<typeof Open>
       ): Promise<OpenReceipt> => {
         const policies = packs();
         const origin = null;
-        const priorMatter = input.todos.length
-          ? store.findMatter(sessionId, origin, input.title, goalId)
-          : null;
         const family = (matter: NeoAsk | null) =>
           matter
             ? [
