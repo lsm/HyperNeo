@@ -74656,6 +74656,239 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "finishedAt": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "humanNamed": {
+            "type": "boolean"
+          },
+          "lastUse": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "ref": {
+            "additionalProperties": false,
+            "properties": {
+              "adapter": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "id"
+            ],
+            "type": "object"
+          },
+          "reuse": {
+            "anyOf": [
+              {
+                "properties": {
+                  "hasFolder": {
+                    "type": "boolean"
+                  },
+                  "matterOpen": {
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "enum": [
+                      "long_lived",
+                      "per_ask",
+                      "per_todo"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mode",
+                  "matterOpen",
+                  "hasFolder"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "searchedAt": {
+            "type": "number"
+          },
+          "sent": {
+            "type": "boolean"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "todoId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "todoId",
+          "sent",
+          "humanNamed",
+          "shared",
+          "finishedAt",
+          "lastUse",
+          "reuse"
+        ],
+        "type": "object"
+      },
+      "name": "work.release",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kept": {
+                "enum": [
+                  "named_by_human",
+                  "bound_to_live_todo",
+                  "sent_to_existing",
+                  "not_started_by_us",
+                  "kept_for_reuse",
+                  "human_input",
+                  "reopened"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kept"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "archivedInApp": {
+                "const": true,
+                "type": "boolean"
+              },
+              "code": {
+                "enum": [
+                  "worker_folder_dirty",
+                  "remote_control_on",
+                  "archive_refused",
+                  "archive_not_delivered",
+                  "input_unverified",
+                  "worktree_in_use",
+                  "worktree_unverified",
+                  "error"
+                ],
+                "type": "string"
+              },
+              "pending": {
+                "type": "string"
+              },
+              "searchedAt": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "pending",
+              "code"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "released": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "ok": {
+                        "const": true,
+                        "type": "boolean"
+                      },
+                      "value": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "archived": {
+                            "type": "boolean"
+                          },
+                          "worktree": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "directory": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "removed": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "directory",
+                              "removed"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "archived"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "ok",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kept": {
+                        "enum": [
+                          "named_by_human",
+                          "bound_to_live_todo",
+                          "sent_to_existing",
+                          "not_started_by_us",
+                          "kept_for_reuse",
+                          "human_input",
+                          "reopened"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kept"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "released"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
           "ref": {
             "properties": {
               "adapter": {

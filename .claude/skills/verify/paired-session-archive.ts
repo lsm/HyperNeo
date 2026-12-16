@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -23,6 +26,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const root = 'neo:archive-proof';
 const desktopId = 'local_archive-proof';
+const todoRelease = process.argv.includes('--todo-release');
 const desktopUnarchive = process.argv.includes('--desktop-unarchive');
 const ref = (id: string) => ({ adapter: 'hyperneo', id });
 const now = new Date().toISOString();
@@ -79,6 +83,22 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
   raw
     .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
     .run(JSON.stringify({ status: 'processing' }), 'running');
+  if (todoRelease) {
+    const checkout = join(run, 'checkout');
+    execFileSync('git', ['init', '-q', checkout]);
+    writeFileSync(join(checkout, '.git/hyperneo-source-checkout'), '');
+    writeFileSync(join(checkout, 'draft'), 'keep');
+    const scratch = join(workerWorkLocations(checkout).scratch, 'probe');
+    mkdirSync(scratch, {recursive:true});
+    await app.db.createSession({ ...session, id:'probe', workspacePath:scratch });
+    for (const id of ['dirty', 'named', 'shared', 'reuse', 'chatted']) {
+      await app.db.createSession({ ...session, id, workspacePath: id === 'dirty' ? checkout : run });
+      recordWorkerStarted(raw, ref(id), {
+        startedBy: root, machine: 'owner', harness: 'hyperneo',
+        ...(id === 'dirty' && { checkout }),
+      });
+    }
+  }
   const todos = new NeoAskTodoRepository(raw);
   const ask = todos.openMatter({
     id: 'guard',
@@ -126,14 +146,15 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
     workspacePath: worktree.worktreePath,
     worktree,
   });
-  await app.db.saveUserMessage('finished', {
-    type: 'user',
-    uuid: crypto.randomUUID(),
-    session_id: 'finished',
-    parent_tool_use_id: null,
-    inputKind: 'human',
-    message: { role: 'user', content: 'Keep this conversation' },
-  });
+  for (const id of todoRelease ? ['finished', 'chatted'] : ['finished'])
+    await app.db.saveUserMessage(id, {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      session_id: id,
+      parent_tool_use_id: null,
+      inputKind: 'human',
+      message: { role: 'user', content: 'Keep this conversation' },
+    });
 }
 
 if (process.argv.includes('--owner')) {
@@ -171,7 +192,7 @@ if (process.argv.includes('--owner')) {
   );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
-  const ownerArgs = [import.meta.path, '--owner', ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const ownerArgs = [import.meta.path, '--owner', ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
   const child = spawn(process.execPath, ownerArgs, {
     env: {
       ...process.env,
@@ -286,16 +307,72 @@ if (process.argv.includes('--owner')) {
     });
     evidence.onward = onward;
     assert.equal((onward as { reason: string }).reason, 'invalid_place');
-    const desktop = await call<Result<WorkArchived | WorkUnarchived>>(
-      desktopUnarchive ? 'neo.session.unarchive' : 'neo.session.archive',
-      { ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' } }
-    );
-    evidence.desktopHandoff = desktop;
-    assert(!desktop.ok && desktop.reason === 'not_delivered', JSON.stringify(desktop));
-    assert.match(desktop.detail, /Desktop handoff failed/);
-    console.log(
-      'PASS: one archive receipt, one kept dirty worktree, one retained conversation, and five lifecycle refusals.'
-    );
+    if (todoRelease) {
+      const raw = caller.db.getDatabase();
+      const todos = new NeoAskTodoRepository(raw);
+      const bindings = new NeoTodoSessionRepository(raw);
+      const matter = todos.openMatter({
+        id: 'release', projectId: null, sessionId: root, originMessageId: null,
+        title: 'Release', request: 'Release', createdAt: 1,
+      });
+      const add = (id: string) => todos.addTodo(id, matter.id, {
+        title: id, instruction: null, check: null, doneWhen: 'Done',
+        named: id === 'named' ? { session: 'Keep' } : null,
+      }, 1);
+      for (const id of ['dirty', 'named', 'shared', 'reuse', 'unowned', 'chatted']) {
+        const todo = add(id);
+        bindings.create(id, {
+          verb: 'start', adapter: 'hyperneo',
+          place: { name: id, machine: 'owner', daemon: 'paired-owner',
+            ...(id === 'reuse' && { folder: dir }) },
+        });
+        bindings.recordRef(id, paired(id));
+        todos.updateTodo(todo, { state: 'done', finishedAt: id === 'chatted' ? 1 : Date.now() }, Date.now());
+      }
+      bindings.recordReleased('dirty', { kept: 'remote_worker' });
+      bindings.recordReleaseKept('chatted', { kept: 'kept_for_reuse' });
+      bindings.bind(add('live').id, paired('shared'), Date.now());
+      const sweep = () => releaseNeoTodoWorkers(bindings,
+        (actor, name, input) => invokeOperation(registry, name, input, actor),
+        (message, error) => console.log(message, error));
+      const fact = (id: string, key: string) => JSON.parse((raw.prepare(
+        "SELECT value_json FROM pack_facts WHERE pack = 'core' AND todo_id = ? AND key = ?"
+      ).get(id, key) as { value_json: string } | null)?.value_json ?? 'null');
+      await sweep();
+      assert.equal(fact('dirty', 'release_pending')?.code, 'worker_folder_dirty');
+      assert.equal(fact('named', 'released')?.kept, 'named_by_human');
+      assert.equal(fact('chatted', 'released')?.kept, 'human_input');
+      assert.equal(fact('unowned', 'released')?.kept, 'not_started_by_us');
+      assert.equal(fact('reuse', 'release_kept')?.kept, 'kept_for_reuse');
+      assert.equal(fact('shared', 'released'), null);
+      for (const id of ['dirty', 'named', 'shared', 'reuse', 'unowned', 'chatted'])
+        assert.equal(await getStatus(id), 'active', id);
+      assert.equal(await getStatus('probe'), 'archived');
+      const request = { ref: ref('chatted'), todoId: 'chatted', sent: false, shared: false, humanNamed: false, finishedAt: 1, lastUse: 1, reuse: null };
+      await assert.rejects(() => local!.rpc('operation.invoke', { name: 'work.release', input: request }),
+        /requires a paired daemon/);
+      await assert.rejects(() => remoteDaemons.invoke('paired-owner', 'work.release',
+        { ...request, ref: paired('chatted') }), /daemon/);
+      const draft = join(dir, 'checkout/draft');
+      assert.equal(readFileSync(draft, 'utf8'), 'keep');
+      unlinkSync(draft);
+      await sweep();
+      assert.equal(await getStatus('dirty'), 'archived');
+      assert.equal(fact('dirty', 'released')?.value?.archived, true);
+      evidence.release = { archived: 1, kept: 5, dirtyRetried: true, scratchProbeArchived: true };
+      console.log('PASS: host archived a scratch probe and one worker after cleanup, five protected sessions active.');
+    } else {
+      const desktop = await call<Result<WorkArchived | WorkUnarchived>>(
+        desktopUnarchive ? 'neo.session.unarchive' : 'neo.session.archive',
+        { ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' } }
+      );
+      evidence.desktopHandoff = desktop;
+      assert(!desktop.ok && desktop.reason === 'not_delivered', JSON.stringify(desktop));
+      assert.match(desktop.detail, /Desktop handoff failed/);
+      console.log(
+        'PASS: one archive receipt, one kept dirty worktree, one retained conversation, and five lifecycle refusals.'
+      );
+    }
   } finally {
     try {
       remoteDaemons.forget('paired-owner');

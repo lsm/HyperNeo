@@ -14,6 +14,7 @@ export type OperationCallerRole =
   | 'universal_read';
 
 export interface OperationCaller {
+  readonly releaseSince?: number;
   readonly consumedInputId?: string;
   readonly planCheckAttempt?: string;
   readonly desktopTurn?: DesktopTurn | null;

@@ -572,3 +572,5 @@ For proposals with todos, check [approval before dispatch](journeys/proposal-tod
 For proposals without todos, check [matter title reads](journeys/matter-title-read.md).
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
+
+For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).

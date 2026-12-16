@@ -19,6 +19,7 @@ import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import {
   markWorkUnusable,
   readStartedIdentity,
+  readReleaseState,
   readStartedWork,
   readCleanWorkerRecord,
   readSameMatterWorkers,
@@ -1009,7 +1010,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               LEFT JOIN work_started_sessions owned
                 ON owned.adapter = json_extract(s.ref, '$.adapter')
                 AND owned.id = json_extract(s.ref, '$.id')
-                AND owned.kind = 'worker'
+                AND owned.kind = 'worker' AND json_extract(s.ref, '$.daemon') IS NULL
               WHERE t.state IN ('done', 'removed') AND s.ref IS NOT NULL
                 AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
                   OR EXISTS (SELECT 1 FROM pack_facts f
@@ -1042,6 +1043,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             WHERE NOT EXISTS (SELECT 1 FROM pack_facts f
               WHERE f.todo_id = s.todo_id AND f.pack = 'core'
                 AND f.key = 'released' || COALESCE(s.releaseScope, '')
+                AND (json_extract(s.ref, '$.daemon') IS NULL OR json_extract(f.value_json, '$.kept') IS NOT 'remote_worker')
                 AND (json_extract(s.ref, '$.adapter') IS NOT 'claude-desktop'
                   OR json_extract(f.value_json, '$.kept') IS NOT 'manual_archive'))
             ORDER BY t.created_at, t.rowid, s.releaseScope`
@@ -1072,6 +1074,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       archivedAt: row.archivedAt,
       pending: row.pending ? JSON.parse(row.pending) : null,
     }));
+  }
+
+  releaseState(ref: WorkRef) {
+    return {
+      humanNamed: this.wasNamedByHuman(ref),
+      shared: !!this.doingTodoOn(ref, null, LIVE_TODO_STATES),
+      ...readReleaseState(this.db, ref),
+    };
   }
 
   fenceWorkerRelease(
@@ -1308,6 +1318,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'syncedActivity',
     'syncedLive',
     'wasNamedByHuman',
+    'releaseState',
     'doingTodoOn',
     'finishedWorkers',
     'otherReleases',

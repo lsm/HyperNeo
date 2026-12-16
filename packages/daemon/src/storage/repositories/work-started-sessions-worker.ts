@@ -622,16 +622,29 @@ export const workStartedSessionWrites = defineRepositoryOp(
   ['recordStarted', 'markUnusable', 'recordArchived']
 );
 
+export function readReleaseState(db: BunDatabase, ref: StartedWork) {
+  const row = db
+    .prepare(
+      "SELECT released_at, archived_at FROM work_started_sessions WHERE adapter = ? AND id = ? AND kind = 'worker'"
+    )
+    .get(ref.adapter, ref.id) as {
+    released_at: number | null;
+    archived_at: number | null;
+  } | null;
+  return { owned: !!row, released: row?.released_at != null, archivedAt: row?.archived_at ?? null };
+}
+
 export function readReleaseReuseRow(db: BunDatabase, todoId: string) {
   return db
     .prepare(
       `SELECT a.status = 'open' AS matterOpen, a.project_id AS projectId,
            EXISTS (SELECT 1 FROM neo_todo_sessions o
-             JOIN work_started_sessions w ON w.adapter = json_extract(o.ref, '$.adapter')
+             LEFT JOIN work_started_sessions w ON w.adapter = json_extract(o.ref, '$.adapter')
                AND w.id = json_extract(o.ref, '$.id') AND w.kind = 'worker' AND w.released_at IS NULL
              WHERE json_extract(o.ref, '$.adapter') = json_extract(s.ref, '$.adapter')
                AND json_extract(o.ref, '$.id') = json_extract(s.ref, '$.id')
-               AND json_extract(o.ref, '$.daemon') IS NULL
+               AND json_extract(o.ref, '$.daemon') IS json_extract(s.ref, '$.daemon')
+               AND (w.id IS NOT NULL OR json_extract(o.ref, '$.daemon') IS NOT NULL)
                AND json_extract(o.target, '$.place.folder') IS NOT NULL) AS hasFolder
          FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
          JOIN neo_matters a ON a.id = t.matter_id

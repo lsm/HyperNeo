@@ -176,11 +176,12 @@ import { uncertainHandoffMessage } from '../../drivers/uncertain-handoff.ts';
 import { renderAddress } from '../../mailbox/address.ts';
 import { createWorkerOwnershipBackfillOperations } from '../../neo/worker-ownership-backfill.ts';
 import { createWorkReconfigureOperation } from '../../drivers/work-reconfigure.ts';
+import { createWorkerReleaseOperation } from '../../neo/todo-release.ts';
 import { createNeoSessionArchiveOperation } from '../../neo/session-archive-operation.ts';
 import { createNeoSessionUnarchiveOperation } from '../../neo/session-unarchive-operation.ts';
 import { reject } from '../../drivers/work-operations.ts';
 import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
-import { invokeOperation } from '../../operations/invoke.ts';
+import { createOperationInvoker, invokeOperation } from '../../operations/invoke.ts';
 import type { OperationCaller, OperationDefinition } from '../../operations/registry.ts';
 import { neoFolder } from '../../neo/folder.ts';
 import { neoStartPlace } from '../../neo/start-place.ts';
@@ -1428,6 +1429,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       sessions: context.deps.sessionManager,
       readBinding,
     }),
+    createWorkerReleaseOperation(
+      () => new NeoTodoSessionRepository(db()),
+      createOperationInvoker(() => context.deps.sessionManager.getOperationRegistry()),
+      (id) => currentAdapters().find((adapter) => adapter.id === id)
+    ),
     createNeoSessionArchiveOperation({
       ...deps,
       db: context.deps.db,

@@ -24,6 +24,7 @@ import { releaseNeoTodoWorkers } from '../../../../src/lib/neo/todo-release.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { remoteDaemons } from '../../../../src/lib/remote-daemons/registry.ts';
 import { workerWorkLocations } from '../../../../src/lib/work-locations.ts';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -282,6 +283,63 @@ const started: NeoDriverTarget = {
 };
 
 describe('neo todo runner refresh releases finished workers', () => {
+  test('asks the paired worker host to release and retries after folder cleanup', async () => {
+    const h = setup();
+    const send = spyOn(remoteDaemons, 'invoke')
+      .mockResolvedValueOnce({ pending: 'draft', code: 'worker_folder_dirty' })
+      .mockResolvedValueOnce({ released: { ok: true, value: { archived: true } } });
+    try {
+      const ref = { ...worker, daemon: 'peer' };
+      const todo = h.add({
+        verb: 'start',
+        adapter: ref.adapter,
+        place: { machine: 'peer', name: 'work', daemon: ref.daemon },
+      });
+      h.sessions.recordRef(todo.id, ref);
+      const finishedAt = Date.now();
+      h.store.updateTodo(todo, { state: 'done', finishedAt }, finishedAt);
+      h.setOnStatus(() => {
+        throw new Error('Status belongs on the worker host');
+      });
+      await h.refresh();
+      expect(send.mock.calls[0]?.slice(0, 3)).toEqual([
+        'peer',
+        'work.release',
+        expect.objectContaining({ ref: worker, finishedAt, todoId: todo.id }),
+      ]);
+      expect(h.released()).toHaveLength(0);
+      expect(h.sent.map((notice) => notice.ref)).toEqual([ref]);
+      await h.refresh();
+      await h.refresh();
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(h.released()).toHaveLength(1);
+      expect(h.archived).toEqual([]);
+      expect(h.searches).toEqual([]);
+      expect(readStartedWork(h.db, null, undefined, worker)[0]?.releasedAt).toBeNull();
+    } finally {
+      send.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('keeps a paired worker pending when the host cannot run release', async () => {
+    const h = setup();
+    const send = spyOn(remoteDaemons, 'invoke').mockRejectedValue(new Error('unavailable'));
+    try {
+      const ref = { ...worker, daemon: 'peer' };
+      const todo = h.add({ verb: 'send', ref });
+      h.sessions.recordRef(todo.id, ref);
+      h.store.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+      await h.refresh();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(h.released()).toHaveLength(0);
+      expect(h.sessions.finishedWorkers(0)[0]?.pending?.code).toBe('error');
+    } finally {
+      send.mockRestore();
+      h.db.close();
+    }
+  });
+
   test('archives the worker a finished todo started, once', async () => {
     const h = setup();
     try {
