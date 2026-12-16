@@ -4,6 +4,39 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-16
+
+### Chat and approvals
+
+- Standalone proposals appear in the main chat. Pending choices stay at the bottom, and every open question has a Remove action (#13520, #13579, #13584).
+- The Inbox shows who owns each task. Design approvals link to a Markdown preview, and merge approvals show screenshots for UI changes (#13360, #13499, #13507, #13581).
+- Video previews now accept worker recordings up to 100 MiB (#13363).
+
+### Desktop and voice
+
+- Desktop finishes one action before starting the next. It keeps window leases for the worker slot, checks that the approved window is in front, and tells a waiting worker how an approval ended (#13457, #13587, #13590, #13599, #13620).
+- When two microphones hear the same words, Neo saves one message. Live voice filters out Neo's own reply and resumes interrupted speech after a reconnect (#13322, #13327, #13331, #13354).
+
+### Configuration and workers
+
+- The daemon reads settings from `config.json` in its data directory. Use `hyperneo config show` to inspect settings and `hyperneo config migrate` to migrate them (#13336, #13344, #13347, #13348, #13352).
+- Workers can send a structured question with `hyperneo send --question`. Oversized instructions are rejected before a worker starts so the task stays intact (#13365, #13374).
+- Neo considers usage across time windows when ranking providers and picks a model within each provider based on task size (#13320, #13324, #13332).
+- Codex chats over OXAP support steering a running turn and native compaction. A chat's `/autocompact` setting overrides the model default (#13357, #13358, #13418, #13440).
+
+### Responsiveness
+
+- Long todo cards open 50 rows at a time. The Inbox, sidebar and chat skip updates to unchanged rows (#13377, #13380, #13382, #13384, #13392).
+- Work searches can run in parallel and stop once they have enough recent matches. Rewinding a chat and opening file previews leave the daemon free to answer other requests (#13432, #13479, #13493, #13511, #13513).
+- More database work runs in the background, including session lookups, worker status checks and proposal approvals (#13487, #13565, #13606).
+
+### API compatibility
+
+- Compared with v0.69.0, the report lists 32 breaking, 0 risky and 22 safe changes. The pinned phone inventory (0.9.23) has 1 breaking operation and 2 safe ones.
+- Pass both `args.pid` and `args.window_id` for `click`, `double_click`, `right_click`, `drag`, `press_key`, `scroll`, `set_value` and `type_text`. This applies to `desktop.call` and to `message.send` questions containing a desktop action. Older clients that omit either field will see their requests rejected (#13620).
+- `message.send` accepts another desktop action, and `neo.speech.ack` and `neo.speech.listen` accept the last applied publication sequence. Speech acknowledgments also accept `audio_end`.
+- `desktop.call` adds an action and reports queue occupancy. `neo.model.rank` accepts task details and returns sizing and routing information. Todos can reference a ranking, and `neo.open` and `neo.snapshot` include task owners and steps.
+
 ## [0.69.0] - 2026-12-13
 
 ### Clipboard approvals
