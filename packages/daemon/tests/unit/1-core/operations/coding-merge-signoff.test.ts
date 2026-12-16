@@ -54,6 +54,39 @@ describe('the coding merge sign-off card', () => {
     );
   });
 
+  test('checks the final page of a large PR against the same revision', async () => {
+    const files = Array.from({ length: 100 }, (_, i) => ({ path: `src/${i}.ts` }));
+    const revision = { headRefOid: head, baseRefOid: 'b'.repeat(40) };
+    const page = (nodes: typeof files, hasNextPage: boolean) => ({
+      data: {
+        repository: {
+          pullRequest: {
+            ...revision,
+            files: {
+              nodes,
+              pageInfo: { hasNextPage, endCursor: hasNextPage ? 'next' : null },
+            },
+          },
+        },
+      },
+    });
+    const proposal = { kind: 'choice' as const, text: `Review ${url}` };
+    const ask = (last: string) =>
+      checkUiCard(
+        proposal,
+        async (args) => ({
+          ok: true,
+          data: args.includes('--paginate')
+            ? [page(files, true), page([{ path: last }], false)]
+            : { ...revision, files, changedFiles: 101 },
+        }),
+        async () => ['o/r']
+      );
+    expect(await ask('Panel.tsx')).toContain('ui_screenshots_required');
+    expect(await ask('server.ts')).toBeNull();
+    await expect(ask(files[0].path)).rejects.toThrow();
+  });
+
   test('checks linked views and labels even when review wording omits UI', async () => {
     const proposal = { kind: 'choice' as const, text: `Please review PR ${url}` };
     const ask = (data: unknown) =>
