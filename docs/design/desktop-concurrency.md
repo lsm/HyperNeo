@@ -78,11 +78,12 @@ redirect keystrokes or move another window under a pending click. Even a
 background click can raise a window. Extend the existing foreground lock
 to cover the whole driver action, including preflight, hidden-window reads,
 launch, clipboard access and any foreground retry. Acquire once after the
-worker slot and target lease. Only passive listings outside
-Locked Use may overlap.
-Keep the lock through completion or confirmed stop. A second worker can
-raise its window after the first read finishes. Neither worker can assume
-its window is still frontmost on the next call.
+worker slot and target lease. Hold the lock until the action finishes or
+the driver confirms it stopped. Only passive window listings may overlap,
+and only outside Locked Use.
+
+A second worker can raise its window after the first read finishes.
+Each worker must recheck focus before its next input.
 
 After waiting, recheck cancellation, grants, the exact window and current
 UI revision. Require fresh focus and hit checks before foreground input.
