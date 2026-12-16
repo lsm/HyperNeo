@@ -365,7 +365,7 @@
     "db": 2
   },
   "packages/daemon/src/lib/sdk-session-file-manager.ts": {
-    "io": 16
+    "io": 14
   },
   "packages/daemon/src/lib/session/session-lifecycle.ts": {
     "io": 2

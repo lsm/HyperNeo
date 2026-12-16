@@ -18,7 +18,7 @@ Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses. Builtin-module spies and matcher semantics
 require this Vitest entry point when running the home operation contracts.
 
-For conversation rewind, follow [the resume point check](journeys/rewind-resume-read.md).
+For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
 ## Rules
 

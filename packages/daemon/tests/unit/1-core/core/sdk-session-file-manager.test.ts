@@ -1324,10 +1324,10 @@ describe('SDK Session File Manager', () => {
       ['before', true],
       ['cut', false],
       ['after', false],
-    ])('checks resume point %s against only the retained prefix', (uuid, expected) => {
+    ])('checks resume point %s against only the retained prefix', async (uuid, expected) => {
       const rows = ['before', 'cut', 'after'].map((id) => JSON.stringify({ uuid: id }));
       writeFileSync(testTruncateSessionFile, rows.join('\n'));
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'cut',
@@ -1337,7 +1337,7 @@ describe('SDK Session File Manager', () => {
     });
 
     test('should return {truncated: false, linesRemoved: 0} when file does not exist (no sdkSessionId)', async () => {
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         '/nonexistent/workspace',
         null,
         'message-uuid-123'
@@ -1348,7 +1348,7 @@ describe('SDK Session File Manager', () => {
     });
 
     test('should return {truncated: false, linesRemoved: 0} when file does not exist (nonexistent workspace)', async () => {
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         '/nonexistent/workspace',
         'nonexistent-sdk-session',
         'message-uuid-123'
@@ -1373,7 +1373,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'nonexistent-uuid-999'
@@ -1406,7 +1406,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'message-uuid-2'
@@ -1436,7 +1436,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'message-uuid-1'
@@ -1456,7 +1456,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'message-uuid-special'
@@ -1470,6 +1470,18 @@ describe('SDK Session File Manager', () => {
       expect(lines).toHaveLength(1);
     });
 
+    test('preserves multibyte text and CRLF before the checkpoint byte for byte', async () => {
+      const prefix = '{"uuid":"first","text":"☕🌙"}\r\n';
+      writeFileSync(testTruncateSessionFile, prefix + '{"uuid":"cut"}');
+      const result = await truncateSessionFileAtMessage(
+        testTruncateWorkspacePath,
+        testTruncateSdkSessionId,
+        'cut'
+      );
+      expect(result.truncated).toBe(true);
+      expect(readFileSync(testTruncateSessionFile, 'utf8')).toBe(prefix);
+    });
+
     test('should preserve all lines before the truncation point', async () => {
       const messages = [
         JSON.stringify({ type: 'user', uuid: 'msg-1', message: { content: 'First' } }),
@@ -1480,7 +1492,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'msg-4'
@@ -1503,7 +1515,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'first-msg'
@@ -1524,7 +1536,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testTruncateSessionFile, messages.join('\n') + '\n\n\n', 'utf-8');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'msg-3'
@@ -1553,7 +1565,7 @@ describe('SDK Session File Manager', () => {
       const originalContent = readFileSync(testTruncateSessionFile, 'utf-8');
       const originalLines = originalContent.split('\n');
 
-      const result = truncateSessionFileAtMessage(
+      const result = await truncateSessionFileAtMessage(
         testTruncateWorkspacePath,
         testTruncateSdkSessionId,
         'msg-3'
@@ -1567,7 +1579,7 @@ describe('SDK Session File Manager', () => {
       expect(newLines).toHaveLength(2);
     });
 
-    test.skip('should handle errors gracefully (read-only file scenario)', () => {
+    test.skip('should handle errors gracefully (read-only file scenario)', async () => {
       const messages = [
         JSON.stringify({ type: 'user', uuid: 'msg-1' }),
         JSON.stringify({ type: 'assistant', uuid: 'msg-2' }),
@@ -1578,7 +1590,7 @@ describe('SDK Session File Manager', () => {
         const fs = require('node:fs');
         fs.chmodSync(testTruncateSessionFile, 0o444);
 
-        const result = truncateSessionFileAtMessage(
+        const result = await truncateSessionFileAtMessage(
           testTruncateWorkspacePath,
           testTruncateSdkSessionId,
           'msg-2'
