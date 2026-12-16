@@ -91,8 +91,30 @@ try {
   assert.equal((await call('artifact.file.get', { artifactId: next.artifact.artifactId })).metadata.revision.commitSha, nextSha);
   assert.equal((await call('artifact.file.get', { artifactId: captured.artifact.artifactId })).metadata.revision.commitSha, sha);
   writeFileSync(join(run, 'pr.json'), JSON.stringify(pr));
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at)
+    SELECT 'prior-'||i,'synthetic-neo','Prior','Synthetic',i,i FROM n`);
+  const prepare = db.prepare;
+  let direct = 0;
+  db.prepare = function (sql, options) {
+    if (/FROM neo_(todos|matters) WHERE id = \?/.test(sql)) {
+      if (++direct === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+    }
+    return prepare.call(this, sql, options);
+  };
+  const start = performance.now();
+  let tickMs = 0;
+  const tick = new Promise<void>((resolve) => setTimeout(() => {
+    tickMs = performance.now() - start;
+    resolve();
+  }, 0));
   const todo = await call('neo.coding.pr.file', { ...input, context: { kind: 'todo', id: 'synthetic-todo' }, pr: pr.url, requestId: randomUUID() });
   assert(todo.accepted, JSON.stringify(todo));
+  db.prepare = prepare;
+  await tick;
+  console.log(JSON.stringify({ direct, tickMs, elapsedMs: performance.now() - start }));
+  assert.equal(direct, 0);
+  assert(tickMs < 250);
   const caller = { source: 'mcp' as const, role: 'neo' as const, sessionId: 'synthetic-neo' };
   const beforeRaces = (db.prepare('SELECT COUNT(*) AS n FROM artifact_files').get() as { n: number }).n;
   const op = createCodingPrFileOperation(() => db, join(run, 'data'), join(run, 'home'), undefined, async (target) => {
