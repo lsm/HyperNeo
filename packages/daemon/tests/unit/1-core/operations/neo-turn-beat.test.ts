@@ -317,6 +317,30 @@ describe('the Neo attention round and one-day card', () => {
     expect(cards()).toHaveLength(1);
   });
 
+  test('only an open question for this todo covers its notification', async () => {
+    add('todo-1');
+    add('todo-2');
+    store.askQuestion(
+      'region',
+      'ask-1',
+      {
+        text: 'Which region?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: ['todo-1'],
+      },
+      T0
+    );
+    expect(await store.read('hasOpenQuestion', 'todo-1')).toBe(true);
+    expect(await store.read('hasOpenQuestion', 'todo-2')).toBe(false);
+    expect(await store.read('hasOpenQuestion', 'missing')).toBe(false);
+    store.answerQuestion(store.listQuestions('ask-1')[0], ['East'], 'button', T0 + MINUTE);
+    expect(await store.read('hasOpenQuestion', 'todo-1')).toBe(false);
+  });
+
   test('a stuck step whose matter already has an open card raises that card once and opens none', async () => {
     add('todo-1');
     store.askQuestion(

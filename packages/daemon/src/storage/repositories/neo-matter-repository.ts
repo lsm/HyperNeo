@@ -2132,6 +2132,11 @@ export class NeoMatterRepository {
     return this.listQuestionsForMatters(ask.parentId ? [ask.parentId, ask.id] : [ask.id]);
   }
 
+  hasOpenQuestion(id: string): boolean {
+    const todo = this.getTodo(id);
+    return !!todo && neoTodoCovered(todo, this.todoCards(todo));
+  }
+
   todoCards(todo: Pick<NeoTodo, 'askId'>): AttachedQuestion[] {
     const ask = this.getMatter(todo.askId);
     return ask ? this.gateQuestions(ask) : [];
@@ -2273,6 +2278,7 @@ export const neoTodoReads = defineRepositoryOp(
     'contextOwnerSession',
     'getMatter',
     'openQuestionChecks',
+    'hasOpenQuestion',
     'snapshot',
     'planContext',
     'planCheckFacts',
