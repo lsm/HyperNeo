@@ -161,6 +161,8 @@ with channel.makefile('rb') as stream:
 log.write('eof\\n')
 hold = os.path.join(os.path.dirname(home), 'hold-stop')
 if os.path.exists(hold):
+    if os.path.exists(os.path.join(os.path.dirname(home), 'delay-lock-release')):
+        subprocess.Popen(['/bin/sleep', '0.5'], close_fds=False)
     open(os.path.join(home, 'd.stopping'), 'w').close()
     while os.path.exists(hold):
         time.sleep(0.01)
@@ -789,6 +791,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.process.stdout.readline().strip(), 'ready')
 
     def test_restart_retires_leftover_driver_before_serving_requests(self):
+        (self.work / 'delay-lock-release').touch()
         old = self.start()['pid']
         hold = self.work / 'hold-stop'
         hold.touch()
