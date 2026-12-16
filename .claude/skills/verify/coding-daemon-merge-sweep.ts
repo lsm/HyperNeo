@@ -1,3 +1,4 @@
+import { createNeoPlanSignoffCard } from '../../../packages/daemon/src/lib/neo/plan-signoff-card.ts';
 import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -750,6 +751,25 @@ try{
      }, { source: 'internal', role: 'direct_task_worker', sessionId: 'signoff-checker' });
      assert(verdict.kind === 'completed', JSON.stringify(verdict));
      assert.deepEqual(verdict.value, { kind: 'recorded', todoId: 'breakdown-plan' });
+     if (process.argv.includes('preview-worker')) {
+       const post = createNeoPlanSignoffCard({ store: neo.todos, changed: () => {} }, () => [pack]);
+       const prepare = db.prepare;
+       let direct = 0;
+       db.prepare = function (sql, options) {
+         if (!db.inTransaction && /FROM (pack_coding_todo_prs|neo_todos|neo_questions)\b/.test(sql) && ++direct === 1)
+           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+         return prepare.call(this, sql, options);
+       };
+       const start = performance.now();
+       try {
+         await post('breakdown-plan');
+       } finally {
+         db.prepare = prepare;
+       }
+       console.log(JSON.stringify({ direct, signoffMs: performance.now() - start }));
+       assert.equal(direct, 0);
+       assert(neo.todos.listQuestions('breakdown-ask').some((q) => q.cause === 'plan-signoff' && q.state === 'open'));
+     }
      await refresh();
      await refresh();
      const { entry } = await hub.request('operation.invoke', { name: 'neo.matter.read', input: { matterId: 'breakdown-ask' } });
