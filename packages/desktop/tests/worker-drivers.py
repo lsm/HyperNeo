@@ -1561,6 +1561,9 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         other = self.work / 'other'
         other.mkdir()
+        queued = self.dispatch('click', {'pid': pid}, worker='worker-b', workDir=str(other))['result']
+        self.assertEqual((queued['reason'], queued['occupied'], queued['dispatched']),
+                         ('desktop_queued', 1, False))
         lines, replies = self.overlapping(
             lambda timeline: self.dispatch('click', {'pid': pid, 'fixture_timeline': timeline},
                                            workDir=str(self.work)),

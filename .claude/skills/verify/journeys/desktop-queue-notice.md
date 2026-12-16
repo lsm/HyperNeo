@@ -6,6 +6,9 @@ the normal deadline. Each first call should immediately return
 `desktop_queued`, `occupied: 1` and no dispatch. Retry the last worker with
 the fixture deadline. Check the same count, then end the first todo and
 confirm FIFO handoff. Cancel and stop waiting retries in separate runs.
+In `test_stop_keeps_the_window_until_the_running_input_ends`, queue the
+second worker before racing its retry against Stop. Expect the first
+input to finish before the second starts.
 
 Use the isolated daemon and desktop socket setup from `desktop-copy.ts`.
 Connect the human WebSocket as in `desktop-call.ts`. Set the synthetic
