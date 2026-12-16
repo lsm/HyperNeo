@@ -288,6 +288,28 @@ try{
      evidence.legacyPlan = { attempt: starts[0], completed: true };
      evidence.verified = true;
    } else {
+   if (process.argv.includes('brief-failure')) {
+     db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+       INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
+       SELECT 'prior-'||i,'Prior','synthetic','now','now','archived','{}','{}' FROM n`);
+     const gateway = app.db.gateway;
+     const call = gateway.call;
+     const failure = new Error('Synthetic design link lookup failed');
+     gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (args[0].name === 'coding.todoPrReads' && args[1] === 'planUrls') throw failure;
+       return call.apply(gateway, args);
+     }) as typeof call;
+     const started = performance.now();
+     try {
+       await assert.rejects(refresh, (error: Error) => error.cause === failure);
+     } finally {
+       gateway.call = call;
+     }
+     const saved = neo.todos.getTodo('check-plan')?.planCheck;
+     console.log(JSON.stringify({ briefFailed: true, ms: performance.now() - started, starts: starts.length, saved: !!saved }));
+     assert.equal(starts.length, 0);
+     assert(!saved, 'a failed brief read must not reserve a checker attempt');
+   }
    await refresh();
    assert.equal(mergeCalls().length, 0, 'the daemon must hold the design until sign-off');
    assert.equal(starts.length, 1, 'the daemon must start the checker before the design merges');
