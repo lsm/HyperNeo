@@ -483,7 +483,7 @@ For Claude Desktop start attribution, follow [preparation cost](journeys/claude-
 
 For notices without a todo, follow [starter credit after a notice](journeys/unbound-notice-starter.md).
 
-For plan breakdowns, verify [eligibility reads](journeys/plan-breakdown-reads.md).
+For plan breakdowns, verify [eligibility reads during concurrent worker startup](journeys/plan-breakdown-reads.md).
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

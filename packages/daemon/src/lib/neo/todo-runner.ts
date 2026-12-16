@@ -2489,10 +2489,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(readBreakdownReadiness, 'plan', 'ready')
     .pipe(decidePlanBreakdown, ['ready', 'jobs'], 'decision')
     .pipe(
-      (decision: PlanBreakdownDecision, planId: string) => {
-        const busy = [...starting.values()].some(
-          (id) => store.getTodo(id)?.breakdown?.planId === planId
-        );
+      async (decision: PlanBreakdownDecision, planId: string) => {
+        if (!starting.size) return decision;
+        const pending = await store.read('getTodos', [...starting.values()]);
+        const busy = pending.some((todo) => todo.breakdown?.planId === planId);
         return busy ? { remove: [], add: null, restart: [] } : decision;
       },
       ['decision', 'planId'],

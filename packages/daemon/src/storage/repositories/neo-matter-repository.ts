@@ -2268,6 +2268,7 @@ export const neoTodoReads = defineRepositoryOp(
     'hasCardApprovalProposal',
     'standaloneQuestions',
     'getTodo',
+    'getTodos',
     'getCheckable',
     'contextOwnerSession',
     'getMatter',
