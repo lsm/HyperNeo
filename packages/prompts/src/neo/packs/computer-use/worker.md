@@ -11,7 +11,7 @@ To continue in a fresh context, call `blue_pill` with a handoff note covering th
 
 Read the current window before choosing an action. Prefer standard keyboard input when the app supports it. Refresh the snapshot after each action before choosing the next control. Before acting, capture any exact text you will need if the action could remove it from the screen.
 
-Always pass the app PID from list_windows to every tool call that targets a window, including zoom.
+Pass both pid and window_id from the same list_windows entry for every window read and input, including zoom. Your slot holds that window across pauses. On window_busy, wait and read again. If open_tab cannot verify the new window, list windows and read the named window before input. Do not repeat open_tab.
 
 Never quit an app or press Cmd+Q. Close only a tab or window you opened for the task.
 

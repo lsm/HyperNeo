@@ -211,7 +211,7 @@ fn owner(window: u32) -> Option<i32> {
     })
 }
 
-pub(super) fn alive(instance: &Value, window: Option<u64>) -> bool {
+pub(super) fn alive(instance: &Value, window: u32) -> bool {
     let Some(pid) = instance["pid"]
         .as_i64()
         .and_then(|pid| i32::try_from(pid).ok())
@@ -224,13 +224,7 @@ pub(super) fn alive(instance: &Value, window: Option<u64>) -> bool {
     if born.as_ref() != Some(instance) {
         return false;
     }
-    #[cfg(test)]
-    let _ = window;
-    #[cfg(not(test))]
-    if let Some(window) = window.and_then(|window| u32::try_from(window).ok()) {
-        return owner(window) == Some(pid);
-    }
-    true
+    owner(window) == Some(pid)
 }
 
 pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -> Value {
@@ -282,9 +276,6 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     else {
         return refuse("target_unverified");
     };
-    if tool == "bring_to_front" && !arguments["window_id"].as_u64().is_some_and(|id| id > 0) {
-        return refuse("target_unverified");
-    }
     let Some(before) = started_at(pid) else {
         return refuse("target_unverified");
     };
@@ -310,12 +301,20 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     };
     let refuse =
         |reason: &str| json!({"reason": reason, "class": class, "bundle_id": signer.bundle_id});
-    let window = match &arguments["window_id"] {
-        Value::Null => None,
-        value => match value.as_u64().and_then(|window| u32::try_from(window).ok()) {
-            Some(window) => Some(window),
-            None => return refuse("target_unverified"),
-        },
+    let window = if matches!(
+        tool,
+        "list_windows" | "clipboard_status" | "clipboard_clear" | "clipboard_save" | "open_tab"
+    ) {
+        None
+    } else {
+        let Some(id) = arguments["window_id"]
+            .as_u64()
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|id| *id > 0)
+        else {
+            return refuse("target_unverified");
+        };
+        Some(id)
     };
     if let Some(window) = window {
         match owner(window) {
