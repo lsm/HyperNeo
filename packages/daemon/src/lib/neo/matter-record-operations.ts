@@ -639,11 +639,19 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      async (matter: NeoAsk, input: z.infer<typeof TopicInput>): Promise<LegacyMatterReceipt> => ({
-        ok: true,
-        ask: store.setMatterTopic(matter.id, input.topic, Date.now()),
-        todos: await store.read('listTodosForMatters', [matter.id]),
-      }),
+      async (
+        matter: NeoAsk,
+        input: z.infer<typeof TopicInput>
+      ): Promise<LegacyMatterReceipt | Rejection> => {
+        const ask = store.setMatterTopic(matter.id, input.topic, Date.now());
+        if (!ask) {
+          const current = requireNeoOpenAsk(await store.read('getMatter', matter.id));
+          return 'reason' in current
+            ? current.reason
+            : { ok: false, reason: 'ask_changed: retry the topic edit.' };
+        }
+        return { ok: true, ask, todos: await store.read('listTodosForMatters', [matter.id]) };
+      },
       ['outcome', 'input'],
       'outcome'
     )

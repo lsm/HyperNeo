@@ -1044,6 +1044,29 @@ describe('ask topics', () => {
       expect(() => h.ops['neo.matter.propose'].inputSchema.parse({ ...opening, topic })).toThrow();
   });
 
+  test('rejects a topic edit when the matter settles after the ownership check', async () => {
+    const h = setup();
+    const opened = h.approve(
+      await h.call<ProposalReceipt>(
+        'neo.matter.propose',
+        { sourcePlan: null, title: 'Review', request: 'Review the draft' },
+        turn('m1')
+      )
+    );
+    const edit = h.store.setMatterTopic.bind(h.store);
+    h.store.setMatterTopic = (...args) => {
+      h.store.settleMatter(opened, 'done', 'Reviewed', 4);
+      return edit(...args);
+    };
+    const result = await h.call(
+      'neo.matter.topic',
+      { matterId: opened.id, topic: 'Draft' },
+      turn('m2')
+    );
+    expect(result).toEqual({ ok: false, reason: 'ask_settled: this ask is done.' });
+    expect(h.store.getMatter(opened.id)?.topic).toBe(opened.topic);
+  });
+
   test('neo.matter.topic sets and changes an open ask topic and refuses a settled ask', async () => {
     const h = setup();
     const opened = h.approve(

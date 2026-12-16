@@ -195,9 +195,10 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   deliveryScope: 'delivery_scope',
 };
 
-const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
+const ASK_COLUMNS = `id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
-  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_matters`;
+  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt`;
+const ASK_SELECT = `SELECT ${ASK_COLUMNS} FROM neo_matters`;
 
 const ASK_ATTENTION = `SELECT id FROM neo_matters WHERE status = 'open'
   UNION SELECT matter_id FROM neo_todos WHERE state NOT IN ('done', 'removed')
@@ -881,12 +882,14 @@ export class NeoMatterRepository {
     return this.getMatter(id);
   }
 
-  setMatterTopic(id: string, topic: string, now: number): NeoAsk {
-    this.db
-      .prepare("UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open'")
-      .run(topic, now, id);
-    this.changed();
-    return this.getMatter(id)!;
+  setMatterTopic(id: string, topic: string, now: number): NeoAsk | null {
+    const row = this.db
+      .prepare(
+        `UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
+      )
+      .get(topic, now, id) as AskRow | null;
+    if (row) this.changed();
+    return foundAsk(row);
   }
 
   mergeTopic(from: string, to: string): number {
