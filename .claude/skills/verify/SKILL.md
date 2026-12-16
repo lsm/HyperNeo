@@ -516,3 +516,5 @@ For session watcher reads, follow [model hold refreshes](journeys/watch-working.
 For live working-list changes, follow [session events](journeys/working-events.md).
 
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
+
+For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).

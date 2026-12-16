@@ -1336,7 +1336,7 @@ export function NeoPublicConversation({
           questions && !inlineQuestions.has(entry.question.id) ? (
             <ChatQuestionRow
               key={entry.key}
-              title={entry.entry.ask.title}
+              title={entry.entry?.ask.title ?? t('queue.state.you')}
               question={entry.question}
               actions={questions}
               onOpenCard={onOpenWork && (() => onOpenWork(`neo-ref-question-${entry.question.id}`))}
