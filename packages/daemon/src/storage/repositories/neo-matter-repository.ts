@@ -808,6 +808,7 @@ export class NeoMatterRepository {
     return {
       ask: this.getMatter(id),
       todos: this.proposalTodos(id),
+      hasQuestion: Boolean(card),
       cardId: card?.state === 'open' ? card.id : null,
     };
   }
