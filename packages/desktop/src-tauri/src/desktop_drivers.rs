@@ -146,7 +146,7 @@ struct Drivers {
     show_setup: Arc<dyn Fn() + Send + Sync>,
     leases: StdMutex<leases::Leases>,
     desk: StdMutex<desk::Desk>,
-    clipboard_count: StdMutex<Option<(String, isize)>>,
+    clipboard_counts: StdMutex<BTreeMap<String, isize>>,
     foreground: Arc<Mutex<()>>,
     /// The foreground lock, owned by the worker using it rather than by its request, so a
     /// cancelled request cannot drop it; a held worker keeps it until retired.
@@ -372,7 +372,7 @@ impl Control {
             show_setup,
             leases: StdMutex::default(),
             desk: StdMutex::default(),
-            clipboard_count: StdMutex::default(),
+            clipboard_counts: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -1255,9 +1255,7 @@ impl Drivers {
                         {
                             return Ok(Some(finish(bundle, class, "refused", json!("unverifiable"), false)));
                         }
-                        if !self.clipboard_count.lock().unwrap().as_ref()
-                            .is_some_and(|(owner, count)| owner == &worker_id && Some(*count) == before)
-                        {
+                        if before.is_none() || self.clipboard_counts.lock().unwrap().get(&worker_id).copied() != before {
                             return Ok(Some(finish(bundle, class, "refused", json!("clipboard_changed"), false)));
                         }
                         if approval.is_some()
@@ -1287,8 +1285,9 @@ impl Drivers {
                         let reason = if status.is_some() { Value::Null } else { json!("unverifiable") };
                         let mut reply = finish(bundle, class, "allowed", reason, sent);
                         if let Some(status) = status {
-                            *self.clipboard_count.lock().unwrap() = status["change_count"].as_i64()
-                                .map(|count| (worker_id.clone(), count as isize));
+                            if let Some(count) = status["change_count"].as_i64() {
+                                self.clipboard_counts.lock().unwrap().insert(worker_id.clone(), count as isize);
+                            }
                             reply["structuredContent"] = status;
                         }
                         return Ok(Some(reply));
@@ -1311,10 +1310,7 @@ impl Drivers {
                         let mut reply = finish(bundle, class, "allowed", reason, false);
                         if let Some(status) = status {
                             if let Some(count) = status["change_count"].as_i64() {
-                                let mut owner = self.clipboard_count.lock().unwrap();
-                                if owner.as_ref().is_none_or(|(_, previous)| *previous != count as isize) {
-                                    *owner = Some((worker_id.clone(), count as isize));
-                                }
+                                self.clipboard_counts.lock().unwrap().insert(worker_id.clone(), count as isize);
                             }
                             reply["structuredContent"] = status;
                         }
@@ -1570,7 +1566,7 @@ impl Drivers {
                             clipboard = json!("unverifiable");
                         }
                         if let Some(count) = clipboard.as_object_mut().and_then(|v| v.remove("count")).and_then(|v| v.as_i64()) {
-                            *self.clipboard_count.lock().unwrap() = Some((worker_id.clone(), count as isize));
+                            self.clipboard_counts.lock().unwrap().insert(worker_id.clone(), count as isize);
                         }
                         if copy_step {
                             reply["clipboard_changed"] = json!(clipboard::proves_copy(&clipboard));
@@ -1821,10 +1817,7 @@ impl Drivers {
                 }
                 self.leases.lock().unwrap().release(worker_id);
                 self.desk.lock().unwrap().leave(worker_id);
-                self.clipboard_count
-                    .lock()
-                    .unwrap()
-                    .take_if(|(owner, _)| owner == worker_id);
+                self.clipboard_counts.lock().unwrap().remove(worker_id);
                 self.foreground_owner.lock().unwrap().remove(worker_id);
                 self.unconfirmed.lock().unwrap().remove(worker_id);
                 Ok(())
@@ -1938,7 +1931,7 @@ mod peer_tests {
             show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
-            clipboard_count: StdMutex::default(),
+            clipboard_counts: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -1989,7 +1982,7 @@ mod peer_tests {
             show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
-            clipboard_count: StdMutex::default(),
+            clipboard_counts: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -2319,7 +2312,7 @@ mod peer_tests {
             show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
-            clipboard_count: StdMutex::default(),
+            clipboard_counts: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),

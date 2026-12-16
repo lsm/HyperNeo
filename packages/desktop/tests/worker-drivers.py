@@ -2109,7 +2109,10 @@ if CommandLine.arguments.count == 2 {
         self.assertTrue(cleared['dispatched'], cleared)
         self.assertGreater(cleared['structuredContent']['change_count'], first['change_count'])
         self.assertEqual(run('worker-a', 'clipboard_clear')['reason'], 'clipboard_changed')
-        self.assertTrue(self.call('stop', worker='worker-b')['ok'])
+        failed = self.dispatch('get_window_state', {'pid': pid, 'fixture_bad_reply': True},
+                               worker='worker-b', todos=['todo-worker-b'], workDir=str(self.work))
+        self.assertTrue(failed['result']['reason'], failed)
+        self.assertEqual(self.call('status', worker='worker-b')['result']['state'], 'stopped')
         self.assertEqual(run('worker-b', 'clipboard_clear')['reason'], 'clipboard_changed')
 
     def test_an_approved_clipboard_card_acts_only_at_its_count_and_destination(self):
@@ -2167,10 +2170,12 @@ if CommandLine.arguments.count == 2 {
                 'clipboard_changed')
         self.assertFalse((work / 'other.txt').exists() or output.exists())
         self.assertEqual(status()['change_count'], count)
-        saved = run('clipboard_save', {'filename': output.name}, **card)
+        second = {'worker': 'worker-b', 'todos': ['todo-worker-b']}
+        self.assertEqual(run('clipboard_status', {}, **second)['structuredContent']['change_count'], count)
+        saved = run('clipboard_save', {'filename': output.name}, **second, **card)
         self.assertEqual((saved['reason'], saved['structuredContent']), (None, {'byte_length': 11}), saved)
         self.assertEqual(output.read_bytes(), b'card secret')
-        self.assertIsNone(status()['type'])
+        self.assertIsNone(run('clipboard_status', {}, todos=['todo-worker-a'])['structuredContent']['type'])
 
         subprocess.run([str(writer), self.pasteboard], check=True)
         count = status()['change_count']

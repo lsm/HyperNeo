@@ -17,6 +17,10 @@ Keep the human desktop and clipboard out of the run.
 5. Return an uncertain result after a single press. Check the event count
    stays at one even for a repeatable action. Change the test pasteboard
    after a status read. Confirm clear refuses and the newer value remains.
+6. Have two workers read the same named pasteboard, then let the first
+   read again. The second can clear while idle. The first must read again
+   before clearing. Retire the second driver after a failed read and confirm
+   its old count no longer works.
 
 The embedded host in `packages/desktop/tests/worker-drivers.py` can exercise
 these boundaries with a disposable driver, named pasteboard and recorded
