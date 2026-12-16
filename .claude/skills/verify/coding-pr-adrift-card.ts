@@ -96,6 +96,9 @@ try {
   assert.equal(watched.ok, true);
 
   const db = app.db.getDatabase();
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO neo_questions(id, session_id, text, kind, state, created_at)
+    SELECT 'past-'||i, '${sessionId}', 'Earlier question', 'reply', 'retired', i FROM n`);
   const start = Date.now();
   const insert = db.prepare(
     `INSERT INTO pack_coding_pr_ledger
@@ -106,9 +109,24 @@ try {
   insert.run(repo, 8, 'Another conflict', 'c'.repeat(40), start - 30 * MIN, start);
   const coding = neo.builtinPacks.find((pack) => pack.id === 'coding');
   assert(coding?.sweep);
+  const prepare = db.prepare;
+  const times: number[] = [];
+  let direct = 0;
   const sweep = async (when: number) => {
     db.prepare('UPDATE pack_coding_pr_ledger SET read_at = ?').run(when);
-    await coding.sweep!(when);
+    db.prepare = new Proxy(prepare, {
+      apply(target, receiver, args) {
+        if (String(args[0]).includes('FROM neo_questions WHERE id = ?')) direct++;
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+    const began = performance.now();
+    try {
+      await coding.sweep!(when);
+    } finally {
+      db.prepare = prepare;
+      times.push(performance.now() - began);
+    }
   };
   const adrift = () =>
     (
@@ -216,6 +234,8 @@ try {
   assert.equal(since(7), due + 3 * HOUR);
   assert.equal(adrift(), 7);
   evidence.newHeadNewEpisode = true;
+  console.log(JSON.stringify({direct, times}));
+  assert.equal(direct, 0);
   evidence.passed = true;
   console.log('PASS: three taken reminders opened one card per pull request, in both languages');
 } finally {
