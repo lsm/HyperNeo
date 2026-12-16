@@ -6,45 +6,62 @@ Tap **After** on a merge card and swipe back to **Before**, just as in chat. Sho
 
 ## What the client receives
 
-A question mentions the same screenshot twice and includes a video. The client can count one image and one video before checking the live file.
+Each item carries this projection. Array order is display order. Count by kind, including unavailable entries. An empty list means zero.
 
-```json
-{
-  "display": { "text": "Compare the layout with the recording." },
-  "media": [
-    { "id": "a", "kind": "image", "caption": "Layout", "source": "layout.png", "byteLength": null, "availability": "unchecked" },
-    { "id": "b", "kind": "video", "caption": "Recording", "source": "demo.mp4", "byteLength": 825400, "availability": "available" }
-  ]
+```ts
+type MediaItem = {
+  id: string
+  kind: 'image' | 'video'
+  caption: string | null
+  source: string
+  byteLength: number | null
+  width: number | null
+  height: number | null
+  thumbnail: { mediaType: string, data: string } | null
+} & (
+  | { availability: 'unchecked' | 'available', reason: null }
+  | { availability: 'unavailable', reason: string }
+)
+
+type MediaDisplay = {
+  display: Partial<Record<string, string>>
+  media: MediaItem[]
 }
 ```
 
-Array position is the order. Count by kind, including unavailable entries. An empty list means zero. Derive the stable ID from the item and the original upload slot, saved ID or exact reference and owner. Keep it when pages move or a read fails. Source is the permitted path, URL or attachment label for More. A handoff exposes only its public name.
+Unknown sizes and missing thumbnails are null. Dimensions are pixels, thumbnail data is base64 and a refusal reason is a code for localized text. More shows the permitted path, URL or attachment label from `source`.
+
+Key `display` overrides by original field name. Apply each independently, including empty strings, and keep omitted fields unchanged. Collect in field order across a publication’s `shortText` and `fullText`, a question’s `text` and `document`, or a todo’s visible `title`, `status`, `doneWhen`, `instruction`, `report`, `evidence`, `blockedReason` and `nextAction`. Deduplicate across those fields. Project each publication revision separately from its own text. Historical revisions have no attachment array, so never inherit current attachments.
 
 ## How every source becomes a gallery
 
 On paired reads, including history, run one synchronous [superpipe](../adr/0004-superpipe-pipelines.md) pipeline named `media.present`. Its four functions are pure. They receive visible fields and authorized metadata. They never query storage, open a file or fetch a URL.
 
-1. `collectMedia` gathers sent photos, staged videos, session and Read tool images, cited snapshots, saved artifacts (including PR screenshots) and verified handoffs. Walk visible text once for bare paths, inline code paths, links, Markdown images and quoted HTML `img src`. Skip fenced code.
+1. `collectMedia` gathers sent photos, staged videos, session and Read tool images, cited snapshots, and saved artifacts (including PR screenshots). Skip Markdown parsing when the field has no path, media extension, link or image markup hint. Otherwise walk bare paths, inline code paths, links, Markdown images and quoted HTML `img src` once. Skip fenced code.
 2. `normalizeMedia` assigns the same fields to every candidate. Use known metadata first. A path or markup hint starts `unchecked` with unknown size. Mark known refusals `unavailable` with a reason. Suppress only video markers matched to stored attachments.
-3. `orderMedia` preserves sent slots, then text order, then attachment order. Collapse repeated mentions of the same reference. Preserve repeated uploads and different paths with the same filename. Keep nested cards separate.
-4. `presentMedia` returns the list and overrides only display fields containing media. Replace image syntax and paths with previews, retaining captions, surrounding prose and non-media links. Preserve stored text for authorization, editing and workers. Recompute on edits, expansion and late captures.
+3. `orderMedia` preserves sent slots, then text order, then attachment order. Collapse repeated mentions of the same reference. Derive each ID from the item and original upload slot, saved ID or exact owner-bound reference. Preserve repeated uploads and different paths with the same filename. Keep nested cards separate.
+4. `presentMedia` returns the list and overrides only display fields containing media. Remove standalone paths. In a sentence, replace a path with its caption or a short label such as “Image 2” matching the numbered preview. Preserve surrounding prose and non-media links. Preserve stored text for authorization, editing and workers. Recompute on edits, expansion and late captures.
 
-Extend paired `file.reference.read` to accept an item, revision and media ID in place of a literal reference. The handler rechecks membership and the caller's access, then delegates to the original reader. Return one chunk format. Keep live version checks, immutable snapshots, handoff hashes and video ranges. Resolve bound Git files only on tap. Keep the six-image limit specific to PR capture. Never execute HTML or let the daemon fetch arbitrary URLs. Allowed external images load on tap without credentials. Blocked sources keep a labeled tile. Embedded document contents stay in their existing viewers.
+Extend paired `file.reference.read` to accept an item, revision and media ID in place of a literal reference. IDs are derived. On each read, reload the authorized item, rebuild its list with `media.present` and match the ID. Refuse stale or missing matches. Delegate to the existing reader with the same caller. Keep live version checks, immutable snapshots and video ranges. Resolve bound Git files only on tap. Keep the six-image limit specific to PR capture.
+
+Show external images as labeled link tiles (`unavailable` with reason `external_link` and the permitted URL in `source`). Never fetch them automatically or execute HTML. Keep document embeds in their existing viewers. Card handoffs remain Markdown and HTML only. Adding media handoffs would change admission and is out of scope.
 
 Reuse thumbnails or check visible tiles and load images up to 4 MiB. Larger images show dimensions when known and open on tap. Recheck on each visit. Keep failures in place with Retry. Swipe at fit, stop at both ends and show position. Keep web arrows, phone pinch to 10×, pan and Fit. Show a poster or play tile for video and pause it when leaving its page.
 
-## Four PRs
+## Six PRs
 
-The 16-PR plan repeated source handling across clients. The eight-PR revision still gave photos and videos different paths. One media contract removes the source-by-source rollout and the proposed image-only reader. Ship the contract with its producer, then one PR per client. The daemon change is larger and must ship first. Existing fields keep older apps working. Updated clients remove source-specific media parsing, rows and tap handlers. Only `media` drives the gallery for delivered items. Drafts keep local previews until delivery.
+Keep one pipeline and one PR per client. Split the daemon at the two delivery routes so the reader can be checked before either uses it. Merge in order through step 3, then ship the clients independently. Older apps keep their existing fields. Updated clients remove source-specific media rows, parsing and tap handlers. Draft previews stay local until delivery.
 
 | PR | Change | Budget |
 | --- | --- | --- |
-| 1 · Daemon and shared types | Return `display` and `media` from both conversation readers, publications, question and todo reads, and sessions before output capping. Supply both chat paths with photo refs and staged video facts before splitting the blocks, so mixed sends keep their order. Reuse `artifact-reference.ts` for text spans. Extend `readCardArtifactFacts` and `createCardHandoffRead` to admit validated media. Add media selection to `createLiveFileRead`. | Estimate: 16 files, 330 lines, 240 test lines |
-| 2 · iPhone | Decode the list in `PublicConversation`, `AskEntry` and `SessionTranscript`. Use `PhotoGallery` with `ArtifactVideoDocument` for video pages. Remove separate photo, path, video and saved-image taps from messages, questions and todos. | Estimate: 9 files, 230 lines, 125 test lines |
-| 3 · Android | Decode the list in `decodeChatPage`, `AskEntry` and `transcriptTurns`. Replace picture, video and media file rows with `FullScreenPicture` and `MessageVideo`. Bound thumbnail work to eight rows while paging across the full list. | Estimate: 8 files, 220 lines, 120 test lines |
-| 4 · Web | Use `PhotoLightbox` with `ArtifactVideo` for conversation, question, todo and session views, including SDK and Read blocks. Remove per-source gallery builders and media rows. Keep document rows. | Estimate: 10 files, 250 lines, 140 test lines |
+| 1 · Build | Define the shared types and `media.present`. Reuse `artifact-reference.ts` for spans. Extend `createLiveFileRead` with media selection, including the authorized reload, list rebuild, ID lookup and reader dispatch. Leave response producers unchanged. | Estimate: 10 files, 295 lines, 230 test lines |
+| 2 · Conversations and cards | Wire both conversation readers, publications and revisions, standalone and settled questions, summaries and full todos. Supply photo refs and staged video facts before splitting blocks so mixed sends keep their order. | Estimate: 13 files, 255 lines, 180 test lines |
+| 3 · Sessions | Capture visible media metadata before `messages.bySession.compact` → `mapThinMessageRow` → `thinMessage` strips tool results and before `messages.bySession` / `message.sdkMessages` → `capSdkMessage` → `capMessageOutput` drops oversized tool images. Preserve nested Read references without restoring dropped bytes. | Estimate: 8 files, 185 lines, 155 test lines |
+| 4 · iPhone | Decode in `PublicConversation`, `AskEntry` and `SessionTranscript`. Use `PhotoGallery` with `ArtifactVideoDocument`. Build More with source, Copy and export. | Estimate: 12 files, 620 lines, 210 test lines |
+| 5 · Android | Decode in `decodeChatPage`, `AskEntry` and `transcriptTurns`. Use `FullScreenPicture` with `MessageVideo`. Build More with source and Copy. Limit thumbnail work to eight rows while paging across the list. | Estimate: 11 files, 590 lines, 200 test lines |
+| 6 · Web | Use `PhotoLightbox` with `ArtifactVideo` in conversation, card, todo and session views including SDK and Read blocks. Build More with source and Copy. Keep document rows. | Estimate: 12 files, 430 lines, 170 test lines |
 
-**Acceptance check.** Compare counts, order and IDs on all three clients before any file loads. Open the second sign-off screenshot and swipe back. Repeat on a mixed card with duplicate paths, markup, a saved image, a handoff and video. Check that paths appear only in More. Verify zoom, video pause, the ninth tile and retry after restoring a missing file. Close back to the same row with answer buttons intact.
+**Acceptance check.** For step 3, compare both feeds before and after on the same long session. Record page latency, payload bytes and Markdown parse counts, including zero parses for plain text without hints. Confirm identical IDs for nested Read images. On each client compare counts and order, swipe from After to Before and check a mixed card with repeated paths, markup, saved images and video. Verify More, zoom, video pause, the ninth tile, retry and return to the same row.
 
 ## Why the taps differ
 
