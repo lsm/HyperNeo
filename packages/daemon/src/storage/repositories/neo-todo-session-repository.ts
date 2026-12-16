@@ -6,7 +6,7 @@ import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
 import type { NeoAttentionEvent } from '../../lib/neo/attention/decide.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoPlanAttention } from '../../lib/neo/todo-follow-up.ts';
-import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
+import { neoTodoStartRefusal, neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
 import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
 import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
 import {
@@ -848,6 +848,31 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return todo?.title ?? null;
   }
 
+  queuedTarget(id: string) {
+    return { todo: new NeoAskTodoRepository(this.db).getTodo(id), target: this.get(id) };
+  }
+
+  workerTargetContext(id: string, hold: string | null, packs: readonly string[]) {
+    const { todo, target } = this.queuedTarget(id);
+    if (
+      !todo?.instruction ||
+      !todo.check ||
+      !packs.includes(todo.check.pack) ||
+      todo.state !== 'todo' ||
+      todo.startedAt !== null ||
+      (target?.verb !== 'start' && target?.verb !== 'send')
+    )
+      return null;
+    const store = new NeoAskTodoRepository(this.db);
+    const ask = store.getMatter(todo.askId);
+    if (
+      ask?.status !== 'open' ||
+      neoTodoStartRefusal(todo, store.listFamilyTodos(ask.id), store.gateQuestions(ask), hold)
+    )
+      return null;
+    return { todo, ask, target };
+  }
+
   stopContext(id: string) {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(id);
@@ -1158,6 +1183,8 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'nudgeContext',
     'nudgeFacts',
     'stopContext',
+    'queuedTarget',
+    'workerTargetContext',
     'queueFacts',
     'neoStepFacts',
     'workerName',
