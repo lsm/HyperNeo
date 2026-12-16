@@ -20,10 +20,14 @@ import {
   admitSessionArchive,
   NEO_TODO_RELEASE_PRINCIPAL,
 } from '../../../../src/lib/neo/session-archive-operation.ts';
+import { createPrepareSendOperation } from '../../../../src/lib/neo/todo-prepare-send.ts';
 import { releaseNeoTodoWorkers } from '../../../../src/lib/neo/todo-release.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
-import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
-import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation, type OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
 import { remoteDaemons } from '../../../../src/lib/remote-daemons/registry.ts';
 import { workerWorkLocations } from '../../../../src/lib/work-locations.ts';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager.ts';
@@ -1545,6 +1549,106 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker]);
     } finally {
+      h.db.close();
+    }
+  });
+
+  test.each(['compacted', 'fresh'] as const)(
+    'prepares the send on the paired worker host and records %s',
+    async (action) => {
+      const h = setup();
+      const ref = { ...worker, daemon: 'peer' };
+      const peer = setup();
+      recordWorkerStarted(peer.db, worker, {
+        startedBy: 'neo',
+        machine: 'peer',
+        folder: h.folder(),
+        harness: worker.adapter,
+        provider: 'synthetic',
+        model: 'model',
+        effort: 'high',
+      });
+      const registry = createOperationRegistry([
+        createPrepareSendOperation(
+          () => peer.sessions,
+          () => ({
+            compact: async (local) => {
+              expect(local).toEqual(worker);
+              h.events.push('prepare on peer');
+              return {
+                ok: true,
+                value: { compacted: action === 'compacted', turnId: 'peer-turn' },
+              };
+            },
+          })
+        ),
+      ]);
+      const remote = spyOn(remoteDaemons, 'invoke').mockImplementation(async (_, name, input) => {
+        const result = await invokeOperation(registry, name, input, {
+          source: 'rpc',
+          device: { deviceId: 'peer', kind: 'daemon' },
+        });
+        if (result.kind !== 'completed') throw new Error(result.message);
+        return result.value;
+      });
+      try {
+        const previous = h.add(started);
+        h.sessions.recordRef(previous.id, ref);
+        h.store.updateTodo(previous, { state: 'done', finishedAt: Date.now() }, Date.now());
+        const next = h.add({ verb: 'send', ref });
+        let replacement: Record<string, unknown> | undefined;
+        h.setOnStart((input) => {
+          replacement = input;
+          return { ok: true, value: { ref: { ...ref, id: 'fresh' } } };
+        });
+        await h.start(next.id);
+        expect(remote.mock.calls[0]?.slice(0, 3)).toEqual([
+          'peer',
+          'work.prepareSend',
+          expect.objectContaining({ ref: worker, sameMatter: true }),
+        ]);
+        expect(h.compacted).toEqual([]);
+        if (action === 'compacted') {
+          expect(h.events).toEqual(['prepare on peer', `send ${worker.id}`]);
+          expect(h.sessions.readRef(next.id)).toEqual(ref);
+          const turn = { id: 'peer-turn', inputs: [] };
+          expect(planTurnTodo(turn, readTurnTodoFacts(h.db, ref))?.todo).toBe(next.id);
+          expect(planTurnTodo(turn, readTurnTodoFacts(h.db, worker))?.todo).not.toBe(next.id);
+        } else {
+          expect(h.events).toEqual(['prepare on peer']);
+          expect(replacement).toMatchObject({
+            place: { daemon: 'peer', machine: 'peer', folder: h.folder() },
+            excludeRefs: [ref],
+            model: 'model',
+            provider: 'synthetic',
+            effort: 'high',
+          });
+          expect(h.sessions.readRef(next.id)).toEqual({ ...ref, id: 'fresh' });
+        }
+      } finally {
+        remote.mockRestore();
+        peer.db.close();
+        h.db.close();
+      }
+    }
+  );
+
+  test('does not repeat preparation or send when the paired worker host loses its reply', async () => {
+    const h = setup();
+    const ref = { ...worker, daemon: 'peer' };
+    const remote = spyOn(remoteDaemons, 'invoke').mockRejectedValue(new Error('reply lost'));
+    try {
+      const previous = h.add(started);
+      h.sessions.recordRef(previous.id, ref);
+      h.store.updateTodo(previous, { state: 'done', finishedAt: Date.now() }, Date.now());
+      const next = h.add({ verb: 'send', ref });
+      await h.start(next.id);
+      expect(remote).toHaveBeenCalledTimes(1);
+      expect(h.events).toEqual([]);
+      expect(h.store.getTodo(next.id)?.state).toBe('blocked');
+      expect(h.sessions.readRef(next.id)).toBeNull();
+    } finally {
+      remote.mockRestore();
       h.db.close();
     }
   });

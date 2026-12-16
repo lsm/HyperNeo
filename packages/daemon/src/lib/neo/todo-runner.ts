@@ -12,7 +12,6 @@ import { neoTrackerReads } from '../../storage/repositories/neo-tracker-mirror.t
 import { neoTrackerMarker } from './tracker-mirror-plan.ts';
 import { planNeoTrackerStarts } from './tracker-start-gate.ts';
 import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
-import { gitWorktreeProject } from '../drivers/worktree-project.ts';
 import { withWorkerDeliveryId } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
 import {
@@ -109,7 +108,7 @@ import {
   decidePlanBreakdown,
   type PlanBreakdownDecision,
 } from './plan-breakdown.ts';
-import { compactBeforeReuse, planCleanWorker } from '../drivers/worker-compaction.ts';
+import { prepareWorkerSend } from './todo-prepare-send.ts';
 import { releaseNeoTodoWorkers, type WorkerCompact } from './todo-release.ts';
 import { neoTurnOrigin } from './turn-origin.ts';
 import { deliverNeoTurnReport } from './turn-report.ts';
@@ -645,36 +644,34 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           'Start a new worker for this todo. The session uses a different worker template.'
         );
       const facts = await sessions.read('cleanWorkerFacts', todo.id);
-      const compact = deps.workerCompact?.(target.ref.adapter)?.compact;
-      let decision = planCleanWorker({
-        sameTodo: facts?.sameTodo ?? false,
-        named: facts?.named ?? false,
-        started: !!facts?.record,
-        remote: !!target.ref.daemon,
-        sameMatter: facts?.sameMatter ?? false,
-        released: !!facts?.record?.releasedAt,
-        otherTodo: facts?.otherTodo ?? false,
-        canCompact: !!compact,
+      const decision = await prepareWorkerSend(
+        target.ref,
+        facts,
+        caller(ask),
+        deps.workerCompact,
+        compacting.get(todo.id)
+      ).catch((error: unknown) => {
+        log.warn('Worker preparation failed', { todoId: todo.id }, error);
+        return null;
       });
-      if (decision.action === 'compact') {
-        compacting.get(todo.id)?.();
-        const confirmed = await compactBeforeReuse(
-          { ref: target.ref, sameMatter: true, compact },
-          caller(ask),
-          (text, error) => log.warn(text, { todoId: todo.id }, error)
-        );
-        if (!confirmed) decision = { action: 'fresh', reason: 'not_confirmed' };
-        else
-          await sessions.write('recordWorkerReuse', todo.id, {
-            worker: target.ref,
-            result: 'compacted',
-            ...confirmed,
-          });
-      }
+      if (decision?.action === 'compacted')
+        await sessions.write('recordWorkerReuse', todo.id, {
+          worker: target.ref,
+          result: 'compacted',
+          turnId: decision.turnId,
+        });
       const current = store.getTodo(todo.id);
       if (current && current.state !== 'doing') return { ok: true as const, todo: current };
-      if (decision.action === 'fresh' && facts?.record) {
-        const record = facts.record;
+      if (!decision) {
+        const failure =
+          'Could not confirm worker preparation on its host. Check the worker before retrying.';
+        return {
+          ok: true as const,
+          todo: await finish(todo, ask, planNeoTodoFailure(todo, failure), Date.now()),
+        };
+      }
+      if (decision.action === 'fresh') {
+        const { record } = decision;
         const old = target.ref;
         await sessions.write('recordWorkerReuse', todo.id, {
           worker: old,
@@ -699,14 +696,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         }
         if (!record.folder || !record.machine)
           return startFailed(todo, ask, 'The worker start record has no folder or machine.');
-        const folder = await gitWorktreeProject(record.folder);
+        const folder = record.folder;
         excluded = old;
         replaced = old;
         moved = `The previous worker could not be reused cleanly; the daemon moved this todo to a fresh worker.`;
         target = {
           verb: 'start',
           adapter: old.adapter,
-          place: { machine: record.machine, folder, name: folder },
+          place: { machine: record.machine, folder, name: folder, daemon: old.daemon },
           ...(record.provider ? { provider: record.provider } : {}),
           ...(record.model ? { model: record.model } : {}),
           ...(record.effort ? { effort: record.effort } : {}),
@@ -971,7 +968,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (todo?.state !== 'todo' || todo.startedAt !== null || target?.verb !== 'send')
       return { value: null };
     const clean = await sessions.read('cleanWorkerFacts', todoId);
-    if (clean?.record && !clean.sameTodo && !clean.named && !target.ref.daemon) {
+    if (clean?.record && !clean.sameTodo && !clean.named) {
       await recordWaits({ waits: [{ id: todoId, reason: null }] }, Date.now());
       return { value: null };
     }

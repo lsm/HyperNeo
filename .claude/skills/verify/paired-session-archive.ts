@@ -8,6 +8,8 @@ import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelc
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { COMPACT_SUMMARY_COMMAND } from '../../../packages/daemon/src/lib/agent/message-queue.ts';
+import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
@@ -29,6 +31,8 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const root = 'neo:archive-proof';
 const desktopId = 'local_archive-proof';
+const compact = process.argv.includes('--compact');
+const deliveryId = compact ? 'compact-worker' : 'doing';
 const todoRelease = process.argv.includes('--todo-release');
 const desktopUnarchive = process.argv.includes('--desktop-unarchive');
 const ref = (id: string) => ({ adapter: 'hyperneo', id });
@@ -176,6 +180,26 @@ if (process.argv.includes('--owner')) {
   const owner = await start();
   try {
     await seedOwner(owner);
+    if (compact) {
+      await owner.db.createSession({ ...session, id: deliveryId, workspacePath: run });
+      recordWorkerStarted(owner.db.getDatabase(), ref(deliveryId), {
+        startedBy: root, machine: 'owner', folder: run, harness: 'hyperneo',
+      });
+      const live = await owner.sessionManager.getSessionForControl(deliveryId);
+      assert(live);
+      const queue = live.messageQueue;
+      const enqueue = queue.enqueueWithId;
+      const running = queue.isRunning;
+      queue.isRunning = () => true;
+      queue.enqueueWithId = async (_, command, internal, options) => {
+        assert.equal(command, COMPACT_SUMMARY_COMMAND);
+        assert(internal && options?.durable && options.prepend);
+        writeFileSync(join(run, 'compacted'), command, { flag: 'wx' });
+        queue.enqueueWithId = enqueue;
+        queue.isRunning = running;
+        await owner.internalEventBus.publish('session.compacted', { sessionId: deliveryId });
+      };
+    }
     process.on('message', async (action) => {
       if (action !== 'deliver') return;
       const jobs = owner.jobQueue.dequeue('mailbox', 5);
@@ -190,7 +214,7 @@ if (process.argv.includes('--owner')) {
       const messages = owner.db.getDatabase().prepare(
         `SELECT ${sdkMessageBodyAt('m.rowid')} AS body FROM sdk_messages m
          WHERE session_id = ? AND message_type = 'user' ORDER BY seq`
-      ).all('doing') as { body: string }[];
+      ).all(deliveryId) as { body: string }[];
       process.send!({ count: jobs.length, messages: messages.map(({ body }) => hyperneoInputText(body)) });
     });
     const stop = new Promise<void>((done) => process.once('SIGTERM', done));
@@ -212,7 +236,7 @@ if (process.argv.includes('--owner')) {
   );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
-  const ownerArgs = [import.meta.path, '--owner', ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const ownerArgs = [import.meta.path, '--owner', ...(compact ? ['--compact'] : []), ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
   const child = spawn(process.execPath, ownerArgs, {
     env: {
       ...process.env,
@@ -327,7 +351,7 @@ if (process.argv.includes('--owner')) {
     });
     evidence.onward = onward;
     assert.equal((onward as { reason: string }).reason, 'invalid_place');
-    if (process.argv.includes('--follow-up')) {
+    if (compact || process.argv.includes('--follow-up')) {
       const raw = caller.db.getDatabase();
       const todos = new NeoAskTodoRepository(raw);
       const bindings = new NeoTodoSessionRepository(raw);
@@ -339,7 +363,7 @@ if (process.argv.includes('--owner')) {
         title: 'Check notes', instruction: 'Original request', check: null,
         doneWhen: 'Notes received', named: null, approvedAt: Date.now(),
       }, Date.now());
-      const target = paired('doing');
+      const target = paired(deliveryId);
       bindings.create(todo.id, {
         verb: 'start', adapter: target.adapter,
         place: { machine: 'owner', name: 'Project', daemon: target.daemon },
@@ -363,38 +387,77 @@ if (process.argv.includes('--owner')) {
         ).all(todo.id)));
         return result.messages.join('\n') as string;
       };
-      const early = await call('neo.todo.continue', { todoId: todo.id, message: 'Early follow-up' });
-      assert.match(JSON.stringify(early), /waits for the worker to start/);
-      await tick();
-      assert.equal(todos.claimStart(todo, Date.now())?.state, 'doing');
-      assert.equal(bindings.readRef(todo.id), null);
-      const during = await call('neo.todo.continue', { todoId: todo.id, message: 'During startup' });
-      assert.match(JSON.stringify(during), /waits for the worker to start/);
-      await tick();
-      bindings.recordRef(todo.id, target);
-      await tick();
-      assert.doesNotMatch(await inbox(0), /Early follow-up|During startup/);
-      const initial = await invokeOperation(registry, 'work.send', {
-        ref: target, message: todo.instruction, todoId: todo.id,
-      }, { source: 'internal', role: 'neo', sessionId: root });
-      assert.match(JSON.stringify(initial), /"delivered":false/);
-      await tick();
-      const first = await inbox(1);
-      assert.match(first, /Original request/);
-      assert.doesNotMatch(first, /Early follow-up|During startup/);
-      await tick();
-      const second = await inbox(1);
-      assert.match(second, /Early follow-up/);
-      assert.doesNotMatch(second, /During startup/);
-      await tick();
-      const received = (await inbox(1)).match(/Original request|Early follow-up|During startup/g);
-      assert.deepEqual(received, ['Original request', 'Early follow-up', 'During startup']);
-      const outcomes = raw.prepare('SELECT outcome FROM work_delivery_inputs WHERE todo_id = ?')
-        .all(todo.id) as { outcome: string }[];
-      assert.equal(outcomes.length, 3);
-      for (const row of outcomes) assert.equal(JSON.parse(row.outcome)?.ref?.daemon, target.daemon);
-      evidence.followUp = { early, during, initial, received, outcomes };
-      console.log('PASS: three ordered inputs received once each by the paired worker.');
+      if (compact) {
+        const prepare = (id: string) => remoteDaemons.invoke(target.daemon, 'work.prepareSend', {
+          ref: ref(id), sameMatter: true, otherTodo: false,
+        });
+        assert.deepEqual(await prepare('unowned'), { action: 'send' });
+        assert.equal((await prepare('doing') as { reason: string }).reason, 'other_todo');
+        await assert.rejects(() => local!.rpc('operation.invoke', {
+          name: 'work.prepareSend', input: { ref: ref(deliveryId), sameMatter: true, otherTodo: false },
+        }), /requires a paired daemon/);
+        bindings.recordRef(todo.id, target);
+        todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+        const next = todos.addTodo('next-todo', matter.id, {
+          title: 'Check again', instruction: 'Next paired task', check: null,
+          doneWhen: 'Checked', named: null, approvedAt: Date.now(),
+        }, Date.now());
+        bindings.create(next.id, { verb: 'send', ref: target });
+        const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+        try {
+          const started = await neo.todoRunner.start(next.id);
+          assert.deepEqual(bindings.readRef(next.id), target, JSON.stringify(started));
+          const command = readFileSync(join(dir, 'compacted'), 'utf8');
+          assert.equal(command, COMPACT_SUMMARY_COMMAND);
+          const fact = raw.prepare(
+            "SELECT value_json FROM pack_facts WHERE pack = 'core' AND key = 'worker_reuse' AND todo_id = ?"
+          ).get(next.id) as { value_json: string };
+          const reuse = JSON.parse(fact.value_json);
+          assert.equal(reuse.result, 'compacted');
+          assert.deepEqual(reuse.worker, target);
+          assert.equal(await inbox(0), '');
+          await tick();
+          const received = (await inbox(1)).match(/Next paired task/g);
+          assert.deepEqual(received, ['Next paired task']);
+          evidence.compact = { command, reuse, received };
+          console.log('PASS: one paired compaction confirmed before one new todo delivery.');
+        } finally {
+          await neo.dispose();
+        }
+      } else {
+        const early = await call('neo.todo.continue', { todoId: todo.id, message: 'Early follow-up' });
+        assert.match(JSON.stringify(early), /waits for the worker to start/);
+        await tick();
+        assert.equal(todos.claimStart(todo, Date.now())?.state, 'doing');
+        assert.equal(bindings.readRef(todo.id), null);
+        const during = await call('neo.todo.continue', { todoId: todo.id, message: 'During startup' });
+        assert.match(JSON.stringify(during), /waits for the worker to start/);
+        await tick();
+        bindings.recordRef(todo.id, target);
+        await tick();
+        assert.doesNotMatch(await inbox(0), /Early follow-up|During startup/);
+        const initial = await invokeOperation(registry, 'work.send', {
+          ref: target, message: todo.instruction, todoId: todo.id,
+        }, { source: 'internal', role: 'neo', sessionId: root });
+        assert.match(JSON.stringify(initial), /"delivered":false/);
+        await tick();
+        const first = await inbox(1);
+        assert.match(first, /Original request/);
+        assert.doesNotMatch(first, /Early follow-up|During startup/);
+        await tick();
+        const second = await inbox(1);
+        assert.match(second, /Early follow-up/);
+        assert.doesNotMatch(second, /During startup/);
+        await tick();
+        const received = (await inbox(1)).match(/Original request|Early follow-up|During startup/g);
+        assert.deepEqual(received, ['Original request', 'Early follow-up', 'During startup']);
+        const outcomes = raw.prepare('SELECT outcome FROM work_delivery_inputs WHERE todo_id = ?')
+          .all(todo.id) as { outcome: string }[];
+        assert.equal(outcomes.length, 3);
+        for (const row of outcomes) assert.equal(JSON.parse(row.outcome)?.ref?.daemon, target.daemon);
+        evidence.followUp = { early, during, initial, received, outcomes };
+        console.log('PASS: three ordered inputs received once each by the paired worker.');
+      }
     } else if (todoRelease) {
       const raw = caller.db.getDatabase();
       const todos = new NeoAskTodoRepository(raw);

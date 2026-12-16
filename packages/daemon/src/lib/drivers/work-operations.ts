@@ -1343,7 +1343,6 @@ export async function reuseIdleWorker(
       sameTodo: !todoId || prior?.id === work.ref.id || canShare(work.ref.id),
       named: false,
       started: true,
-      remote: false,
       sameMatter: sameMatter(work.ref.id),
       released: false,
       otherTodo: false,

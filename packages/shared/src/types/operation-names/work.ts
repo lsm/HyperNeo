@@ -5,6 +5,7 @@ export const WORK_OPERATION_NAMES = [
   'work.find',
   'work.folder.status',
   'work.health',
+  'work.prepareSend',
   'work.project.addFolder',
   'work.queue',
   'work.read',

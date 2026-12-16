@@ -176,6 +176,7 @@ import { uncertainHandoffMessage } from '../../drivers/uncertain-handoff.ts';
 import { renderAddress } from '../../mailbox/address.ts';
 import { createWorkerOwnershipBackfillOperations } from '../../neo/worker-ownership-backfill.ts';
 import { createWorkReconfigureOperation } from '../../drivers/work-reconfigure.ts';
+import { createPrepareSendOperation } from '../../neo/todo-prepare-send.ts';
 import { createWorkerReleaseOperation } from '../../neo/todo-release.ts';
 import { createNeoSessionArchiveOperation } from '../../neo/session-archive-operation.ts';
 import { createNeoSessionUnarchiveOperation } from '../../neo/session-unarchive-operation.ts';
@@ -1430,6 +1431,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       sessions: context.deps.sessionManager,
       readBinding,
     }),
+    createPrepareSendOperation(
+      () => new NeoTodoSessionRepository(db()),
+      (id) => currentAdapters().find((adapter) => adapter.id === id)
+    ),
     createWorkerReleaseOperation(
       () => new NeoTodoSessionRepository(db()),
       createOperationInvoker(() => context.deps.sessionManager.getOperationRegistry()),

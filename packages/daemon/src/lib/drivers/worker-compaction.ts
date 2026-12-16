@@ -19,13 +19,12 @@ export function planCleanWorker(facts: {
   sameTodo: boolean;
   named: boolean;
   started: boolean;
-  remote: boolean;
   sameMatter: boolean;
   released: boolean;
   otherTodo: boolean;
   canCompact: boolean;
 }): WorkerReuseDecision {
-  if (facts.sameTodo || facts.named || !facts.started || facts.remote) return { action: 'send' };
+  if (facts.sameTodo || facts.named || !facts.started) return { action: 'send' };
   if (!facts.sameMatter) return { action: 'fresh', reason: 'other_ask' };
   if (facts.released) return { action: 'fresh', reason: 'released' };
   if (facts.otherTodo) return { action: 'fresh', reason: 'other_todo' };
@@ -44,7 +43,7 @@ export function planReuseCompaction({
   sameMatter,
   compact,
 }: ReusedWorker): { value: { ref: WorkRef; compact: Compact } } | { reason: null } {
-  return sameMatter && compact && !ref.daemon ? { value: { ref, compact } } : { reason: null };
+  return sameMatter && compact ? { value: { ref, compact } } : { reason: null };
 }
 
 export const compactBeforeReuse = (superpipe({})('work-reuse-compaction') as PipelineAPI)
