@@ -336,7 +336,22 @@ try{
    assert.equal(first.outcome, null);
    assert.equal(first.key.revision, head);
    assert.deepEqual(await send(first.id, 'pass', root), rejected);
-   assert.deepEqual(await recheck('Previous attempt is open'), { accepted: false, reason: 'plan_check_not_retryable' });
+   const prepare = db.prepare;
+   let direct = 0;
+   db.prepare = function (sql, options) {
+     if (/FROM (pack_coding_todo_prs|neo_matters|neo_todos)\b/.test(sql) && ++direct === 1)
+       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+     return prepare.call(this, sql, options);
+   };
+   const recheckStart = performance.now();
+   try {
+     assert.deepEqual(await recheck('Previous attempt is open'), { accepted: false, reason: 'plan_check_not_retryable' });
+   } finally {
+     db.prepare = prepare;
+   }
+   console.log(JSON.stringify({ direct, recheckMs: performance.now() - recheckStart }));
+   assert.equal(direct, 0);
+   assert.equal(starts.length, 1);
    const port = app.server.port;
    await transport.close();
    transport = undefined;
