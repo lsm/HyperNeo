@@ -54,6 +54,12 @@ describe('the coding merge sign-off card', () => {
     );
   });
 
+  test('offers local evidence when an untracked PR cannot be read', async () => {
+    const proposal = { kind: 'choice' as const, text: `Review the UI in ${url}` };
+    const unreadable = async () => ({ ok: false as const, error: 'not found' });
+    expect(await checkUiCard(proposal, unreadable)).toContain('ui_screenshot_pr_unreadable');
+  });
+
   test('propagates GitHub read failures instead of requesting new screenshots', async () => {
     const proposal = { kind: 'choice' as const, text: `Phone QA ${url}` };
     await expect(
