@@ -43,13 +43,13 @@ import {
   NeoSessionMessageRepository,
   WORKER_BATCH_SENDER,
 } from '../../storage/repositories/neo-session-message-repository.ts';
+import { heldNeoNotes } from '../../storage/repositories/neo-attention-round-read.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database as SqliteDatabase } from '../../storage/sqlite-compat.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import {
   NeoWakeQueueRepository,
   neoWakeQueueWrite,
-  readHeldNeoNotes,
 } from '../../storage/repositories/neo-wake-queue-repository.ts';
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { sessionEventSubmission } from '../external-events/session-event-delivery.ts';
@@ -516,12 +516,6 @@ export class NeoService {
       const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
       return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
     };
-    const matterOf = ({ type, id }: { type: string; id: string }) => {
-      if (type === 'ask') return id;
-      if (type === 'question') return this.todos.getQuestion(id)?.askId;
-      if (type === 'todo' || type === 'step' || type === 'request_reply')
-        return this.todos.getTodo(id)?.askId;
-    };
     const attentionKinds = () => [
       ...NEO_ATTENTION_KINDS,
       ...this.installedPacks().flatMap((pack) => pack.attention?.kinds ?? []),
@@ -599,11 +593,9 @@ export class NeoService {
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy,
-      held: (id, legacyOnly) =>
-        readHeldNeoNotes(attentionDb, id, legacyOnly).map((row) => ({
+      held: async (sessionId, legacyOnly) =>
+        (await this.runDbOp(heldNeoNotes, { sessionId, legacyOnly })).map((row) => ({
           ...row,
-          covered: covered(row.subject),
-          matterId: matterOf(row.subject),
           chore: attentionKinds().find(({ id }) => id === row.kind)?.chore,
         })),
       named: this.matterHolds.name,

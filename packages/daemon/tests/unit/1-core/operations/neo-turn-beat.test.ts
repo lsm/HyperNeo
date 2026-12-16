@@ -9,11 +9,9 @@ import {
 import { neoTurnEffects, planNeoStuckCards } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoStatusLine } from '../../../../src/lib/neo/status-codes.ts';
 import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
+import { heldNeoNotes } from '../../../../src/storage/repositories/neo-attention-round-read.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
-import {
-  NeoWakeQueueRepository,
-  readHeldNeoNotes,
-} from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
+import { NeoWakeQueueRepository } from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
@@ -107,6 +105,7 @@ describe('the Neo attention round and one-day card', () => {
     store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
 
   test('a chore that turns five minutes old goes to the helper by itself, without a sweep', async () => {
+    add('todo-1');
     const started = Promise.withResolvers<string>();
     const run = gatewayFor(db).run.bind(gatewayFor(db));
     const heldAt = Date.now() - 5 * MINUTE + 200;
@@ -128,6 +127,10 @@ describe('the Neo attention round and one-day card', () => {
       latestOnly: false,
     };
     new NeoWakeQueueRepository(db).holdOnce(entry, 'worker.report:todo-1', attention);
+    expect(await run(heldNeoNotes, { sessionId: ROOT, legacyOnly: true })).toEqual([]);
+    expect(await run(heldNeoNotes, { sessionId: ROOT, legacyOnly: false })).toMatchObject([
+      { covered: false, matterId: 'ask-1', text: 'The worker finished' },
+    ]);
     const round = createNeoAttentionRound({
       sessions,
       packs: () => [],
@@ -136,12 +139,10 @@ describe('the Neo attention round and one-day card', () => {
       messages: async () => [],
       session: () => ROOT,
       busy: () => true,
-      held: () =>
-        readHeldNeoNotes(db, ROOT).map((row) => ({
+      held: async () =>
+        (await run(heldNeoNotes, { sessionId: ROOT, legacyOnly: false })).map((row) => ({
           ...row,
           heldAt,
-          covered: false,
-          matterId: 'ask-1',
           chore: true,
         })),
       now: () => Date.now(),
@@ -184,7 +185,7 @@ describe('the Neo attention round and one-day card', () => {
       },
       session: () => ROOT,
       busy: () => true,
-      held: () => [],
+      held: async () => [],
       now: () => T0,
       named: () => {},
       clone: {
