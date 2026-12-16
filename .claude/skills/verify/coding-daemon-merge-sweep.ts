@@ -477,6 +477,28 @@ try{
    await runSweep();
    assert.equal(ledger.list()[0]?.head, head);
    assert.equal(mergeCalls().length, 0, 'the design still needs human sign-off');
+   if (process.argv.includes('preview-worker')) {
+     db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+       INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
+       SELECT 'prior-'||i,'Prior','synthetic','now','now','archived','{}','{}' FROM n`);
+     const todo = neo.todos.getTodo('breakdown-plan')!;
+     const ready = await pack.todos!.plan!.ready(todo, 'signoff');
+     assert('ready' in ready && ready.preview);
+     const prepare = db.prepare;
+     let direct = 0;
+     db.prepare = function (sql, options) {
+       if (sql.includes('FROM pack_coding_todo_prs WHERE todo_id = ?') && ++direct === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+       return prepare.call(this, sql, options);
+     };
+     const start = performance.now();
+     const preview = await ready.preview();
+     const elapsedMs = performance.now() - start;
+     db.prepare = prepare;
+     console.log(JSON.stringify({ direct, elapsedMs, kind: preview.artifacts?.[0]?.kind }));
+     assert.equal(preview.artifacts?.[0]?.kind, 'markdown');
+     assert.equal(direct, 0);
+   }
    await refresh();
    const read = async () => (await hub.request<{ entry: { todos: NeoTodo[] } }>(
      'operation.invoke', { name: 'neo.matter.read', input: { matterId: 'breakdown-ask' } }
