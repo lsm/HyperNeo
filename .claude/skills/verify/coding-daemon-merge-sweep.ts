@@ -756,7 +756,7 @@ try{
        const prepare = db.prepare;
        let direct = 0;
        db.prepare = function (sql, options) {
-         if (!db.inTransaction && /FROM (pack_coding_todo_prs|neo_todos|neo_questions)\b/.test(sql) && ++direct === 1)
+         if (/FROM (pack_coding_todo_prs|neo_todos|neo_questions)\b/.test(sql) && ++direct === 1)
            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
          return prepare.call(this, sql, options);
        };
