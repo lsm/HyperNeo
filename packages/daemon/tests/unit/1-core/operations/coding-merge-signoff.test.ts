@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { signoffImages } from '../../../../src/lib/neo/packs/coding/merge-preview.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -38,6 +41,37 @@ const policy = {
 } as const;
 
 describe('the coding merge sign-off card', () => {
+  test('holds UI sign-off until the PR links screenshots', () => {
+    const ui = { ...facts, files: ['src/Panel.tsx'] };
+    expect(codingMergeNeedsOnlySignoff(ui, policy)).toBe(false);
+    expect(
+      codingMergeNeedsOnlySignoff({ ...ui, body: '![Panel](https://example.org/p.png)' }, policy)
+    ).toBe(true);
+    expect(codingMergeNeedsOnlySignoff({ ...facts, labels: ['human-merge', 'ui'] }, policy)).toBe(
+      false
+    );
+  });
+
+  test('requires a local screenshot for UI review and phone tests', () => {
+    const ask = (text: string) =>
+      codingMergeCardPolicy({} as Parameters<typeof codingMergeCardPolicy>[0], {
+        kind: 'open',
+        proposal: { kind: 'choice', text },
+      });
+    const dir = mkdtempSync(join(tmpdir(), 'card-'));
+    try {
+      const path = join(dir, 'screen shot.jpeg');
+      expect(ask('Review the UI design?')).toMatchObject({ kind: 'reject' });
+      expect(ask('Phone test: screen.png')).toMatchObject({ kind: 'reject' });
+      expect(ask(`Phone test: ${path}`)).toMatchObject({ kind: 'reject' });
+      writeFileSync(path, '');
+      expect(ask(`Phone test: ${path}`)).toBeNull();
+      expect(ask('Review the migration?')).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   test('opens only when human sign-off is the one gate left', () => {
     expect(codingMergeNeedsOnlySignoff(facts, policy)).toBe(true);
     expect(codingMergeNeedsOnlySignoff({ ...facts, labels: [] }, policy)).toBe(false);
