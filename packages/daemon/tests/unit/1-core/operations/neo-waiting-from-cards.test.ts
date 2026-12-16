@@ -2,6 +2,7 @@ import type { MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { type WorkRef, WorkRefSchema } from '../../../../src/lib/drivers/types.ts';
+import { createWorkerInputDelivery } from '../../../../src/lib/drivers/worker-input-delivery.ts';
 import {
   type DaemonInternalEventMap,
   InternalEventBus,
@@ -461,10 +462,36 @@ test('neo.todo.continue sends the worker on and retires its unanswered card', as
   expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
   expect(received).toEqual([]);
   expect(await invoke('neo.todo.continue', { todoId, message })).toMatchObject({
-    value: { ok: true },
+    value: { ok: true, records: [expect.stringContaining('queued:')] },
   });
+  expect(received).toEqual([]);
+  expect(await readCard(questionId)).toMatchObject({ value: { question: { state: 'open' } } });
+  expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
 
-  expect(received).toEqual([{ ref: worker, message: expect.stringContaining(message) }]);
+  const delivery = createWorkerInputDelivery(
+    db.getDatabase(),
+    {
+      adapters: () => [],
+      daemonName: 'origin',
+      remote: {
+        list: () => [{ daemonId: worker.daemon }],
+        invoke: async (host, name, input) => {
+          expect(host).toBe(worker.daemon);
+          const result = await invokeOperation(registry, name, input, { source: 'rpc' });
+          if (result.kind !== 'completed') throw new Error(result.message);
+          return result.value;
+        },
+      },
+    },
+    async (_id, detail) => {
+      throw new Error(detail);
+    }
+  );
+  const [job] = db.getJobQueueRepo().dequeue('worker_input', 1);
+  expect(await delivery.run(job)).toMatchObject({ inputId: job.payload.inputId });
+  expect(received).toEqual([
+    { ref: { adapter: worker.adapter, id: worker.id }, message: expect.stringContaining(message) },
+  ]);
   expect(await readCard(questionId)).toMatchObject({
     value: { question: { state: 'retired', answer: null } },
   });

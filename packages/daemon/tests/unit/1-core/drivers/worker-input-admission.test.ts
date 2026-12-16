@@ -43,7 +43,8 @@ test('busy worker follow-up is kept for delivery after the turn', async () => {
   });
 });
 
-test('a remote busy-worker send keeps its existing admission behavior', async () => {
+test('a paired busy-worker follow-up enters the same queue before checking status', async () => {
+  const saved: unknown[] = [];
   const calls: string[] = [];
   const waiting: string[] = [];
   const ref = { adapter: 'codex-desktop', id: 'synthetic-worker', daemon: 'synthetic-remote' };
@@ -68,8 +69,9 @@ test('a remote busy-worker send keeps its existing admission behavior', async ()
           : { ok: true, value: { delivered: true } };
       },
     },
-    queueInput: async () => {
-      throw new Error('Unexpected local admission');
+    queueInput: async (input: unknown) => {
+      saved.push(input);
+      return 'synthetic-input';
     },
     todoWorker: {
       on: () => false,
@@ -88,8 +90,9 @@ test('a remote busy-worker send keeps its existing admission behavior', async ()
   );
   expect(reply).toMatchObject({
     kind: 'completed',
-    value: { ok: false, reason: 'worker_busy', notSent: true },
+    value: { ok: true, value: { delivered: false, inputId: 'synthetic-input' } },
   });
-  expect(waiting).toEqual(['Remote follow-up']);
-  expect(calls).toEqual(['work.status']);
+  expect(saved).toMatchObject([{ ref, todoId: 'synthetic-todo', message: 'Remote follow-up' }]);
+  expect(waiting).toEqual([]);
+  expect(calls).toEqual([]);
 });
