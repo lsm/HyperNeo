@@ -7,7 +7,7 @@ import type { NeoPack, NeoPackStuck } from '../pack-contract.ts';
 import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
-import { type NeoStepFacts, nextStepOwner } from './owner.ts';
+import { hasActiveWorker, type NeoStepFacts, nextStepOwner } from './owner.ts';
 import { type NeoTurnEntry, neoTurnList } from './turn-list.ts';
 
 export type NeoStepRow = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo'> };
@@ -102,6 +102,7 @@ export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards'
       row.todo.id,
       {
         ...owner(row),
+        workerActive: hasActiveWorker(row.todo, row.facts.worker),
         place: neoStepPlace({
           ...row.facts,
           todo: row.todo,
