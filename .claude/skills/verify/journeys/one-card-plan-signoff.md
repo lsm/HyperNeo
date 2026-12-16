@@ -10,7 +10,7 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh "$EVIDENCE/signoff" 
 The daemon binds an ephemeral loopback port. The journey uses synthetic GitHub
 responses, a controlled worker-start boundary, the real CLI breakdown report,
 and the human answer RPC. It verifies one design-only card with no steps.
-Changing scope retires it. A ready implementation plan drafts its steps and
+Remove retires it without consent. Two runner refreshes leave it retired with no replacement or merge. A ready implementation plan drafts its steps and
 starts a checker before merge. A passing report opens one card with at most 400 characters,
 even when one step title alone would overflow the prompt. Both steps appear
 only in details. Read the registered Markdown through `artifact.file.read`

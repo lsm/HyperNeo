@@ -699,7 +699,7 @@ export function createNeoOperations(
         : await service.runDbOp(neoProjectAliasReads, { requested, detailed, pageOnly });
     const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map(
       (question) => ({
-        ...projectNeoCardActions(question, service.installedPacks()),
+        ...projectNeoCardActions(question),
         ...neoSystemCardCodes(question, [], service.installedPacks()),
       })
     );

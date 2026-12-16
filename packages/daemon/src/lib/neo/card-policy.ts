@@ -12,10 +12,12 @@ export function neoCardPolicy(
   return null;
 }
 
-export function projectNeoCardActions<T extends NeoQuestion>(
-  question: T,
-  packs: readonly Pick<NeoPack, 'cardPolicy'>[]
-): T {
-  const decision = question.state === 'open' && neoCardPolicy(packs, { kind: 'discard', question });
-  return decision && decision.kind === 'discard' ? { ...question, discardAction: true } : question;
+export const HUMAN_QUESTION_DECLINE = 'The human declined to answer: ';
+
+export function canDiscardNeoQuestion(question: NeoQuestion): boolean {
+  return question.state === 'open';
+}
+
+export function projectNeoCardActions<T extends NeoQuestion>(question: T): T {
+  return canDiscardNeoQuestion(question) ? { ...question, discardAction: true } : question;
 }
