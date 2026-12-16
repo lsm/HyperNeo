@@ -134,12 +134,18 @@ try {
           check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
         }],
       });
-      db.prepare = prepare;
       console.log(JSON.stringify({ recheckMs: performance.now() - recheck, mainTodoReads }));
-      assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
       assert.equal(repeated.ok, true, JSON.stringify(repeated));
       assert.deepEqual(repeated.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Recheck recorded work in the worker');
+      const topicStart = performance.now();
+      const edited = await invoke('change topic', 'neo.matter.topic', { matterId: matter.id, topic: 'Review' });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ topicMs: performance.now() - topicStart, mainTodoReads }));
+      assert.equal(edited.matter.topic, 'Review');
+      assert.deepEqual(edited.todos.map((todo: { id: string }) => todo.id), ['existing']);
+      assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
+      assert.equal(mainTodoReads, 0, 'Load the topic receipt in the worker');
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
