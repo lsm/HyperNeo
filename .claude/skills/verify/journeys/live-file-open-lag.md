@@ -1,10 +1,10 @@
-# Identify a blocked file open
+# Check responsiveness during a slow file open
 
-Run the [live file text journey](live-file-text-read-a2.md) with a fresh
-evidence directory. The isolated daemon pauses once for 1,350 ms inside
-the native open call while serving a WebSocket preview.
+Run the [live file text journey](live-file-text-read-a2.md) using a fresh
+evidence directory. The proof seeds 20,000 archived sessions and injects
+one 1,350 ms pause inside the native open call. The delay applies on
+either the daemon thread or the file worker.
 
-Require an unchanged response and at least 1,000 ms of reported lag.
-The longest synchronous phase must be `artifact:open` for at least 1,300 ms.
-The phase name must contain no path. The injected delay demonstrates
-attribution only and does not measure real storage latency.
+Require an unchanged WebSocket preview response, at least 1,300 ms elapsed,
+and no event-loop lag report of 1,000 ms or more. The reported zero means
+no such report was recorded. Check the final safety and cleanup assertions.

@@ -41,15 +41,43 @@ await writeFile(join(workspace, '.env.txt'), 'synthetic secret');
 await symlink(report, join(workspace, 'linked.md'));
 const chunked = Buffer.from('🦊 text\n'.repeat(50000));
 await writeFile(join(workspace, 'chunked.txt'), chunked);
-let delayOpen = false;
+const delay = join(run, 'delay-open');
+const preload = join(run, 'slow-open.ts');
+await writeFile(preload, `
+  import * as ffi from 'bun:ffi';
+  import { existsSync, unlinkSync } from 'node:fs';
+  import { spyOn } from 'bun:test';
+  const load = ffi.dlopen;
+  const marker = ${JSON.stringify(delay)};
+  spyOn(ffi, 'dlopen').mockImplementation((path, definitions) => {
+    const loaded = load(path, definitions);
+    if (definitions.openat) {
+      const open = loaded.symbols.openat;
+      loaded.symbols.openat = (...args) => {
+        if (existsSync(marker)) {
+          unlinkSync(marker);
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
+        }
+        return open(...args);
+      };
+    }
+    return loaded;
+  });
+`);
+const NativeWorker = globalThis.Worker;
+globalThis.Worker = class extends NativeWorker {
+  constructor(url, options) {
+    super(url, String(url).endsWith('artifact-open-worker.ts') ? { ...options, preload: [preload] } : options);
+  }
+};
 const load = ffi.dlopen;
 const library = spyOn(ffi, 'dlopen').mockImplementation((path, definitions) => {
   const loaded = load(path, definitions);
   if (definitions.openat) {
     const open = loaded.symbols.openat;
     loaded.symbols.openat = (...args) => {
-      if (delayOpen) {
-        delayOpen = false;
+      if (existsSync(delay)) {
+        fs.unlinkSync(delay);
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
       }
       return open(...args);
@@ -125,22 +153,21 @@ try {
     if (event.message === 'event_loop.lag_activity') reports.push(event.metadata);
   });
   try {
-    delayOpen = true;
+    await writeFile(delay, 'once');
     const began = performance.now();
     assert.deepEqual(await tap('report.md'), control);
-    assert.equal(delayOpen, false);
+    assert.equal(existsSync(delay), false);
     const elapsedMs = performance.now() - began;
     await new Promise(done => setTimeout(done, 300));
     const report = reports.find(item => Number(item.lagMs) >= 1000);
-    assert(report);
-    const phase = report.longestSyncPhase as { name: string; durationMs: number } | undefined;
-    console.log(JSON.stringify({ elapsedMs, lagMs: report.lagMs, phase }));
-    assert.equal(phase?.name, 'artifact:open');
-    assert(phase.durationMs >= 1300);
+    console.log(JSON.stringify({ elapsedMs, lagMs: report?.lagMs ?? 0, phase: report?.longestSyncPhase }));
+    assert(elapsedMs >= 1300);
+    assert.equal(report, undefined);
   } finally {
     unsubscribe();
     stop();
     library.mockRestore();
+    globalThis.Worker = NativeWorker;
   }
   const inode = fs.statSync(report, { bigint: true }).ino.toString();
   const stat = fs.fstatSync;

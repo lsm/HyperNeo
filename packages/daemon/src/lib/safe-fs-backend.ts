@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { constants, fstat, fstatSync, realpathSync, type Stats } from 'node:fs';
+import { close, constants, fstat, fstatSync, realpathSync, type Stats } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import { promisify } from 'node:util';
 import { measureLagSync } from './event-loop-activity.ts';
+import { openArtifact, type ArtifactOpen } from './artifact-open.ts';
 
+const closeDescriptor = promisify(close);
 const statDescriptor = promisify(fstat);
 const DIRECTORY_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -408,6 +410,44 @@ async function replaceWorkspaceFile(
   }
 }
 
+export async function acquireArtifact(root: string, segments: string[]): Promise<ArtifactOpen> {
+  const backend = await getSafeFsBackend().catch(() => null);
+  if (!backend) return { accepted: false, reason: 'safe_open_unavailable' };
+  try {
+    validateSegments(segments);
+    if (!root.startsWith('/') || root.includes('\0')) throw new Error('invalid_root');
+    if (root !== '/') validateSegments(root.split('/').filter(Boolean));
+  } catch {
+    return { accepted: false, reason: 'unsafe_path' };
+  }
+  let errno: number | undefined;
+  const failed = () => {
+    errno ??= backend.errno();
+    return { accepted: false as const, reason: 'unsafe_path' as const, errno };
+  };
+  const { symbols, atFdcwd } = backend;
+  const cloexec = process.platform === 'darwin' ? 0x1000000 : 0x80000;
+  let directoryFd = openRootDirectory(symbols, atFdcwd, root, cloexec, failed);
+  if (directoryFd < 0) return failed();
+  try {
+    for (const segment of segments.slice(0, -1)) {
+      const nextFd = openDirectory(symbols, directoryFd, segment, cloexec);
+      if (nextFd < 0) return failed();
+      closeFile(symbols, directoryFd);
+      directoryFd = nextFd;
+    }
+    const fd = symbols.openat(
+      directoryFd,
+      cString(segments[segments.length - 1]),
+      constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW | cloexec,
+      0
+    );
+    return fd < 0 ? failed() : { accepted: true, fd };
+  } finally {
+    closeFile(symbols, directoryFd);
+  }
+}
+
 async function withRegularArtifactDescriptor<Value>(
   root: string,
   segments: string[],
@@ -418,50 +458,19 @@ async function withRegularArtifactDescriptor<Value>(
   | { accepted: true; value: Value }
   | { accepted: false; reason: 'safe_open_unavailable' | 'unsafe_path' }
 > {
-  const backend = await getSafeFsBackend().catch(() => null);
-  if (!backend) return { accepted: false, reason: 'safe_open_unavailable' };
-  try {
-    validateSegments(segments);
-    if (!root.startsWith('/') || root.includes('\0')) throw new Error('invalid_root');
-    if (root !== '/') validateSegments(root.split('/').filter(Boolean));
-  } catch {
-    return { accepted: false, reason: 'unsafe_path' };
+  const result = await openArtifact(root, segments);
+  if (!result.accepted) {
+    if (result.errno !== undefined) onOpenError?.(result.errno);
+    return { accepted: false, reason: result.reason };
   }
-  const failed = () => {
-    onOpenError?.(backend.errno());
-    return { accepted: false as const, reason: 'unsafe_path' as const };
-  };
-  const { symbols, atFdcwd } = backend;
-  const cloexec = process.platform === 'darwin' ? 0x1000000 : 0x80000;
-  let directoryFd = -1;
-  let fileFd = -1;
+  const fileFd = result.fd;
   try {
-    const failure = measureLagSync('artifact:open', () => {
-      directoryFd = openRootDirectory(symbols, atFdcwd, root, cloexec, failed);
-      if (directoryFd < 0) return failed();
-      for (const segment of segments.slice(0, -1)) {
-        const nextFd = openDirectory(symbols, directoryFd, segment, cloexec);
-        if (nextFd < 0) return failed();
-        closeFile(symbols, directoryFd);
-        directoryFd = nextFd;
-      }
-      fileFd = symbols.openat(
-        directoryFd,
-        cString(segments[segments.length - 1]),
-        constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW | cloexec,
-        0
-      );
-      if (fileFd < 0) return failed();
-      return null;
-    });
-    if (failure) return failure;
     const initial = await statDescriptor(fileFd);
     if (!initial.isFile() || initial.nlink < 1 || initial.nlink > maxLinks)
       return { accepted: false, reason: 'unsafe_path' };
     return { accepted: true, value: await consume(fileFd, initial) };
   } finally {
-    closeFile(symbols, fileFd);
-    closeFile(symbols, directoryFd);
+    await closeDescriptor(fileFd);
   }
 }
 
