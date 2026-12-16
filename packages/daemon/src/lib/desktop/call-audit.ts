@@ -102,6 +102,11 @@ export async function dispatchAuditedDesktopCall(
     await record(outcome);
     throw error;
   });
+  if (input.tool === 'bring_to_front' && reply.reason === 'tool_not_allowed') {
+    reply.reason = 'bring_to_front_unavailable';
+    reply.content = undefined;
+    reply.structuredContent = undefined;
+  }
   const clipboardTool = observesClipboard(input.tool);
   const completed =
     clipboardTool && reply.decision === 'allowed' && reply.reason === null && reply.dispatched;

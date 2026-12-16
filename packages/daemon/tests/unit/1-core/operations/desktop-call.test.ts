@@ -18,6 +18,7 @@ import {
   describeOperationDefinition,
 } from '../../../../src/lib/operations/discovery.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
+import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
 import {
   createOperationRegistry,
@@ -144,6 +145,45 @@ const audit = () =>
     params_summary: string;
     timestamp: number;
   }>;
+
+test('worker tools require an exact raise target and never strip a requested delivery mode', async () => {
+  const schemas = new Map<string, z.ZodObject>();
+  registerOperationMcpTools(
+    (name, _, shape) => schemas.set(name, z.object(shape)),
+    registry(),
+    () => caller,
+    undefined,
+    'desktop'
+  );
+  const args = { pid: 123, window_id: 7 };
+  expect(schemas.get('click')!.safeParse({ ...args, delivery_mode: 'foreground' }).success).toBe(
+    false
+  );
+  const raise = schemas.get('bring_to_front')!;
+  expect(raise.parse(args)).toEqual(args);
+  for (const missing of [{ pid: 123 }, { window_id: 7 }]) {
+    expect(raise.safeParse(missing).success).toBe(false);
+  }
+  expect(await call(caller, { tool: 'bring_to_front', args })).toMatchObject({
+    kind: 'completed',
+    value: { ok: true },
+  });
+  expect(requests).toMatchObject([
+    { tool: 'bring_to_front', arguments: args, apps: ['org.example.app'] },
+  ]);
+});
+
+test('a host without window raising reports it without suggesting an unavailable tool', async () => {
+  reason = 'tool_not_allowed';
+  dispatched = false;
+  body = { structuredContent: { hint: 'Try bring_to_front.' } };
+  const outcome = await call(caller, { tool: 'bring_to_front', args: { pid: 123, window_id: 7 } });
+  expect(outcome).toMatchObject({
+    kind: 'completed',
+    value: { ok: false, reason: 'bring_to_front_unavailable', dispatched: false },
+  });
+  expect(JSON.stringify(outcome)).not.toContain('Try bring_to_front.');
+});
 
 test('desktop results include a timestamp and elapsed milliseconds even when refused', async () => {
   const handler = createOperationMcpHandler(registry(), () => caller);

@@ -66,6 +66,14 @@ with channel.makefile('rb') as stream:
             else:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
         arguments = request.get('arguments') or {}
+        if name == 'bring_to_front':
+            pid, window = arguments['pid'], arguments['window_id']
+            result = {'structuredContent': {'pid': pid, 'window_id': window, 'activated': True,
+                      'exact_window_effect': {'verified': True},
+                      'observed': {'frontmost_pid': pid, 'focused_window_id': window + int(bool(arguments.get('fixture_sibling'))),
+                                   'occluding_window': {'pid': 99, 'window_id': 9}}}}
+            if arguments.get('fixture_unavailable'):
+                result = {'isError': True, 'structuredContent': {'code': 'unknown_tool', 'hint': 'Try bring_to_front.'}}
         escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
         if escalated and arguments.get('fixture_background_wait'):
             open(arguments['fixture_background_wait'], 'w').close()
@@ -81,6 +89,8 @@ with channel.makefile('rb') as stream:
                     'suggestion': 'Retry this action with delivery_mode:"foreground".',
                     'hint': 'Retry with delivery_mode:"foreground" if the user allows it.',
                     'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
+        if arguments.get('delivery_mode') == 'foreground':
+            result['structuredContent'] = {'delivery': {'mode': arguments.get('fixture_actual', 'foreground')}}
         if arguments.get('fixture_result') and arguments.get('delivery_mode') == 'background':
             result = arguments['fixture_result']
         if (arguments.get('fixture_copy') and
@@ -1849,8 +1859,12 @@ esac
         def modes(calls, count):
             return [call['delivery_mode'] for call in calls[-count:]]
 
-        reply, calls = click(delivery_mode='foreground')
+        reply, calls = click()
         self.assertEqual(modes(calls, 1), ['background'], calls)
+        reply, after = click(delivery_mode='foreground')
+        self.assertFalse(reply['dispatched'], reply)
+        self.assertEqual(reply['reason'], 'delivery_mode_not_allowed')
+        self.assertEqual(after, calls)
         for effect, away in (('suspected_noop', True), ('unverifiable', True), ('refused', False)):
             before = len(calls)
             reply, calls = click(fixture_effect=effect, fixture_away=away)
@@ -1869,6 +1883,10 @@ esac
             self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
             self.assertTrue(all('repeatable' not in attempt for attempt in calls[-2:]), calls)
             self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+            self.assertEqual(reply['structuredContent']['delivery'], {'mode': 'foreground'})
+        reply, calls = click(fixture_effect='refused', fixture_away=True, fixture_actual='background')
+        self.assertEqual(reply['structuredContent']['delivery']['mode'], 'background')
+        self.assertIn('Foreground requested', reply['structuredContent']['delivery']['warning'])
         for args in ({'fixture_away': True}, {'fixture_away': False, 'repeatable': True},
                      {'fixture_away': True, 'repeatable': True, 'action': 'focus'},
                      {'fixture_away': True, 'repeatable': True, 'button': 'right'}):
@@ -2425,6 +2443,39 @@ if CommandLine.arguments.count == 2 {
                                            'fixture_away': True, 'delivery_mode': 'foreground'}])
         print('pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground')
 
+    def test_raise_requires_an_idle_granted_window_and_reports_exact_focus(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        tool = 'bring_to_front'
+
+        def send(args, **params):
+            return self.dispatch(tool, args, workDir=str(self.work), **params)['result']
+
+        self.assertEqual(send({'pid': pid})['reason'], 'target_unverified')
+        self.assertEqual(send({'window_id': window})['reason'], 'target_unverified')
+        dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
+        self.assertEqual(send(dict(target, pid=dock))['reason'], 'target_mismatch')
+        self.assertEqual(send(target, apps=[])['reason'], 'app_not_in_todo_scope')
+        self.assertFalse(send(target)['dispatched'])
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.assertFalse(send(target)['dispatched'])
+        args = dict(target, fixture_away=True)
+        reply = send(args)
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertTrue(reply['structuredContent']['activated'])
+        self.assertEqual(reply['structuredContent']['frontmost'], target)
+        self.assertNotIn('occluding_window', json.dumps(reply))
+        sibling = send(dict(args, fixture_sibling=True))
+        self.assertEqual(sibling['reason'], 'driver_error')
+        self.assertFalse(sibling['structuredContent']['activated'])
+        self.assertEqual(sibling['structuredContent']['frontmost'], dict(target, window_id=window + 1))
+        missing = send(dict(args, fixture_unavailable=True))
+        self.assertIn('bring_to_front_unavailable', json.dumps(missing))
+        self.assertNotIn('hint', json.dumps(missing))
+        print('raise=exact sibling=unverified unavailable=explicit')
+
     def test_a_hidden_window_comes_forward_before_a_read_only_while_away(self):
         pid = finder()
         window = owned_window(pid)
@@ -2550,7 +2601,8 @@ if CommandLine.arguments.count == 2 {
         reply = self.dispatch('click', {'pid': pid, 'fixture_nudge': True}, workDir=str(self.work))['result']
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         self.assertEqual(reply['content'], [{'type': 'text', 'text': 'Clicked.'}], reply)
-        self.assertEqual(reply['structuredContent'], {'effect': 'confirmed'}, reply)
+        self.assertEqual(reply['structuredContent'], {'effect': 'confirmed', 'delivery': {'mode': 'unknown'},
+                                                        'frontmost': None}, reply)
         print('run_steps_hints=dropped')
 
     def test_busy_worker_returns_busy_instead_of_waiting_for_owner(self):
@@ -2692,7 +2744,8 @@ if CommandLine.arguments.count == 2 {
         reply = self.dispatch('click', {'pid': pid, 'fixture_error': True}, workDir=str(self.work))['result']
         self.assertEqual((reply['decision'], reply['reason']), ('allowed', 'driver_error'))
         self.assertEqual(reply['content'], [{'type': 'text', 'text': 'Call get_window_state first'}])
-        self.assertEqual(reply['structuredContent'], {'code': 'no_screenshot'})
+        self.assertEqual(reply['structuredContent'], {'code': 'no_screenshot', 'delivery': {'mode': 'unknown'},
+                                                        'frontmost': None})
         self.assertEqual(self.call('status')['result']['state'], 'running')
         print('driver_error=reported body=returned driver_kept=1')
 

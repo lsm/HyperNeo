@@ -119,7 +119,87 @@ pub(super) fn wants_foreground(
         }
 }
 
-/// Driver tools HyperNeo does not expose, which driver hints still name.
+pub(super) fn raise_receipt(body: &mut Value, target: &Value) {
+    let result = &body["structuredContent"];
+    let pid = &target["instance"]["pid"];
+    let window = &target["window_id"];
+    let observed = &result["observed"];
+    let focused = &observed["focused_window_id"];
+    let frontmost = (observed["frontmost_pid"] == *pid
+        && focused.as_u64().is_some_and(|id| id > 0))
+    .then(|| json!({"pid": pid, "window_id": focused}));
+    let verified = body["isError"] != true
+        && result["pid"] == *pid
+        && result["window_id"] == *window
+        && result["activated"] == true
+        && result["exact_window_effect"]["verified"] == true
+        && frontmost.is_some()
+        && focused == window;
+    let code = match result["code"].as_str() {
+        _ if verified => "bring_to_front_exact_window_verified",
+        Some("screen_locked") => "screen_locked",
+        Some(code)
+            if code.starts_with("bring_to_front_")
+                && code != "bring_to_front_exact_window_verified"
+                && result["activated"] == false =>
+        {
+            code
+        }
+        _ if result["activated"].is_boolean() => "bring_to_front_exact_window_unverified",
+        _ => "bring_to_front_unavailable",
+    };
+    *body = json!({"isError": !verified, "structuredContent": {
+        "code": code, "activated": verified, "frontmost": frontmost,
+        "unobstructed": result["exact_window_effect"]["unobstructed"],
+    }, "content": [{"type": "text", "text": code}]});
+}
+
+fn focused_window(pid: i32) -> Option<Value> {
+    use platform_macos::{apps::frontmost_pid, ax::bindings::focused_window_id_of_pid};
+    #[cfg(test)]
+    if !live_proof() {
+        return None;
+    }
+    if frontmost_pid() != Some(pid) {
+        return None;
+    }
+    let window = focused_window_id_of_pid(pid)?.own;
+    (frontmost_pid() == Some(pid)).then(|| json!({"pid": pid, "window_id": window}))
+}
+
+pub(super) async fn input_receipt(
+    body: &mut Value,
+    target: &Value,
+    foreground: bool,
+    deadline: tokio::time::Instant,
+) {
+    let Some(pid) = target["instance"]["pid"].as_i64() else {
+        return;
+    };
+    let by = deadline.min(tokio::time::Instant::now() + std::time::Duration::from_millis(300));
+    let frontmost = tokio::time::timeout_at(
+        by,
+        tokio::task::spawn_blocking(move || focused_window(pid as i32)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .flatten();
+    let result = &mut body["structuredContent"];
+    if !result.is_object() {
+        *result = json!({});
+    }
+    result["frontmost"] = json!(frontmost);
+    if !result["delivery"]["mode"].is_string() {
+        result["delivery"] = json!({"mode": "unknown"});
+    }
+    if foreground && result["delivery"]["mode"] != "foreground" {
+        result["delivery"]["warning"] =
+            json!("Foreground requested but not confirmed. Check the effect before retrying.");
+    }
+}
+
+/// Driver advice that cannot be followed unconditionally.
 const HIDDEN: [&str; 30] = [
     "run_steps",
     "run_script",
@@ -279,7 +359,7 @@ pub(super) fn drop_hidden_tools(tool: &str, body: &mut Value) {
             structured.remove("next_call");
         }
     }
-    if !chosen(tool) {
+    if !chosen(tool) && tool != "set_value" {
         return;
     }
     for block in body

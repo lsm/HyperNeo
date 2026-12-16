@@ -62,9 +62,15 @@ const ordinarySearch = {
 const ordinarySteps = [ordinarySearch, ...ordinaryCalls];
 const reportText = 'Calculator observation recorded.';
 const previousReport = 'Calculator was open. The previous worker stopped before pressing a key.';
+const foreground = process.argv.includes('--foreground');
+const targetWindow = { pid: 123, window_id: 7 };
 const toolCalls = [
   { name: 'get_window_state', input: { pid: 123, window_id: 7, timeout_ms: 1000, since: 'latest' } },
   { name: 'launch_app', input: { bundle_id: otherApp } },
+  ...(foreground ? [
+    { name: 'bring_to_front', input: targetWindow },
+    { name: 'click', input: { ...targetWindow, x: 1, y: 1, delivery_mode: 'foreground' } },
+  ] : []),
   { name: 'report', input: { kind: 'done', text: reportText } },
 ];
 const modelRequest = Promise.withResolvers<{ tools: string[]; zoomRequired?: string[]; system: string; brief: string }>();
@@ -170,7 +176,9 @@ const host = createServer(socket => {
       socket.end(JSON.stringify({ ok: true, result: { call_id: request.callId, bundle_id: request.arguments.bundle_id, class: null, decision: 'refused', reason: 'app_not_in_todo_scope', dispatched: false } }) + '\n');
       return;
     }
-    const body = secretObservation
+    const body = request.tool === 'bring_to_front'
+      ? { reason: null, structuredContent: { activated: true, frontmost: targetWindow } }
+      : secretObservation
       ? { reason: null, content: [{ type: 'text', text: token }, driverError.content[1]], structuredContent: { accessibilityTree: token } }
       : request.tool === 'get_window_state' ? { reason: 'driver_error', ...driverError } : { reason: null };
     socket.end(JSON.stringify({ ok: true, result: { call_id: request.callId, bundle_id: request.apps[0], class: 'pointer', decision: 'allowed', dispatched: true, ...body } }) + '\n');
@@ -209,50 +217,52 @@ try {
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
     JSON.parse((await neo({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   app.jobProcessor.start();
-  const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
-  assert(ordinary.ok, JSON.stringify(ordinary));
   const ask = new NeoAskTodoRepository(sql);
   const pressYes = (questionId: string) => hub.request<{ ok: boolean }>('operation.invoke', {
     name: 'neo.question.answer', input: { questionId, answer: 'yes' },
   });
-  const ordinaryMatter = await approveStandaloneProposal(ask, ordinary, pressYes);
-  const ordinaryTodo = await fromNeo('neo.todo.add', {
-    askId: ordinaryMatter.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
-    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'ordinary') } },
-    target: { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
-  });
-  assert(ordinaryTodo.ok && ordinaryTodo.todo, JSON.stringify(ordinaryTodo));
-  const ordinaryBrief = await Promise.race([
-    ordinaryRequest.promise,
-    delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No model request for the ordinary todo'); }),
-  ]);
-  const ordinaryText = (JSON.parse(ordinaryBrief) as { role: string; content: { text?: string }[] }[])
-    .flatMap(({ content }) => content.map(({ text }) => text ?? '')).join('\n')
-    .split('\n# Environment')[0]
-    .replaceAll(root, '<sender>')
-    .replaceAll(run, '<run>')
-    .replaceAll(ordinaryTodo.todo.id, '<task>')
-    .replace(/Worker delivery: [0-9a-f-]+/, 'Worker delivery: <delivery>');
-  writeFileSync(join(run, 'evidence/ordinary-worker-brief.txt'), ordinaryText);
-  assert.match(ordinaryText, /use report \{kind, text\} for milestones/);
-  assert.match(ordinaryText, /Use operations_list to find operations, operations_describe \{name\} for their schemas/);
-  const ordinaryToolResults = await Promise.race([
-    ordinaryResults.promise,
-    delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No ordinary worker tool results reached the model'); }),
-  ]);
-  writeFileSync(join(run, 'evidence/ordinary-worker-results.json'), JSON.stringify(ordinaryToolResults, null, 2));
-  assert.equal(ordinaryToolResults.length, ordinarySteps.length);
-  assert(ordinaryToolResults.every(({ is_error }) => !is_error));
-  const [searchResult, ...directResults] = ordinaryToolResults;
-  assert(Array.isArray(searchResult.content));
-  assert.deepEqual(searchResult.content.map(({ tool_name }) => tool_name), ordinaryCalls.map(({ name }) => name));
-  const [listResult, describeResult, reportResult] = directResults.map(({ content }) =>
-    typeof content === 'string' ? content : content?.map(({ text }) => text).join('') ?? ''
-  );
-  assert(JSON.parse(listResult).some(({ name }: { name: string }) => name === 'message.send'));
-  assert.equal(JSON.parse(describeResult).found, true);
-  assert.equal(reportResult, 'Report received.');
-  console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
+  if (!foreground) {
+    const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
+    assert(ordinary.ok, JSON.stringify(ordinary));
+    const ordinaryMatter = await approveStandaloneProposal(ask, ordinary, pressYes);
+    const ordinaryTodo = await fromNeo('neo.todo.add', {
+      askId: ordinaryMatter.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'ordinary') } },
+      target: { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
+    });
+    assert(ordinaryTodo.ok && ordinaryTodo.todo, JSON.stringify(ordinaryTodo));
+    const ordinaryBrief = await Promise.race([
+      ordinaryRequest.promise,
+      delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No model request for the ordinary todo'); }),
+    ]);
+    const ordinaryText = (JSON.parse(ordinaryBrief) as { role: string; content: { text?: string }[] }[])
+      .flatMap(({ content }) => content.map(({ text }) => text ?? '')).join('\n')
+      .split('\n# Environment')[0]
+      .replaceAll(root, '<sender>')
+      .replaceAll(run, '<run>')
+      .replaceAll(ordinaryTodo.todo.id, '<task>')
+      .replace(/Worker delivery: [0-9a-f-]+/, 'Worker delivery: <delivery>');
+    writeFileSync(join(run, 'evidence/ordinary-worker-brief.txt'), ordinaryText);
+    assert.match(ordinaryText, /use report \{kind, text\} for milestones/);
+    assert.match(ordinaryText, /Use operations_list to find operations, operations_describe \{name\} for their schemas/);
+    const ordinaryToolResults = await Promise.race([
+      ordinaryResults.promise,
+      delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No ordinary worker tool results reached the model'); }),
+    ]);
+    writeFileSync(join(run, 'evidence/ordinary-worker-results.json'), JSON.stringify(ordinaryToolResults, null, 2));
+    assert.equal(ordinaryToolResults.length, ordinarySteps.length);
+    assert(ordinaryToolResults.every(({ is_error }) => !is_error));
+    const [searchResult, ...directResults] = ordinaryToolResults;
+    assert(Array.isArray(searchResult.content));
+    assert.deepEqual(searchResult.content.map(({ tool_name }) => tool_name), ordinaryCalls.map(({ name }) => name));
+    const [listResult, describeResult, reportResult] = directResults.map(({ content }) =>
+      typeof content === 'string' ? content : content?.map(({ text }) => text).join('') ?? ''
+    );
+    assert(JSON.parse(listResult).some(({ name }: { name: string }) => name === 'message.send'));
+    assert.equal(JSON.parse(describeResult).found, true);
+    assert.equal(reportResult, 'Report received.');
+    console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
+  }
   await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
   const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
@@ -292,15 +302,15 @@ try {
     });
     assert(started.ok, JSON.stringify(started));
   }
+  const outbound = await Promise.race([
+    modelRequest.promise,
+    delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No model request for the Calculator todo'); }),
+  ]);
   const ref = new NeoTodoSessionRepository(sql).readRef(added.todo.id);
   assert(ref, JSON.stringify(added));
   const templated = await app.sessionManager.getSessionAsync(ref.id);
   assert(templated);
   assert.equal(templated.getSessionData().metadata.workerTemplate, 'worker.desktop');
-  const outbound = await Promise.race([
-    modelRequest.promise,
-    delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No model request for the Calculator todo'); }),
-  ]);
   console.log('Desktop zoom required fields', outbound.zoomRequired);
   assert(outbound.zoomRequired?.includes('pid'));
   assert.deepEqual([...outbound.tools].sort(), [...modelTools].sort());
@@ -381,8 +391,19 @@ try {
   assert.doesNotMatch(outbound.system + outbound.brief, /deep-research|statusline-setup|Available agent types/i);
   assert.equal(templated.getSessionData().config.systemPrompt, undefined, 'Desktop session stores a second system prompt');
   console.log(`desktop worker inventory PASS sdk_tools=${init.tools.length} model_tools=${outbound.tools.length} skills=0 slash_commands=0 agents=0 composer_commands=0`);
-  assert.equal(results.length, 3);
-  const [capture, refusal, sent] = results;
+  assert.equal(results.length, toolCalls.length);
+  const [capture, refusal] = results;
+  const sent = results.at(-1)!;
+  if (foreground) {
+    const [, , raise, click] = results;
+    assert(Array.isArray(raise.content));
+    assert.deepEqual(JSON.parse(raise.content[0].text ?? '').structuredContent, { activated: true, frontmost: targetWindow });
+    assert(click.is_error, JSON.stringify(click));
+    assert.match(JSON.stringify(click.content), /delivery_mode/);
+    assert(!requests.some(request => request.tool === 'click'));
+    writeFileSync(join(run, 'evidence/desktop-foreground.json'), JSON.stringify({ raise, click }, null, 2));
+    console.log('desktop foreground PASS exact_raise=1 foreground_click_dispatches=0');
+  }
   assert(Array.isArray(refusal.content));
   const refused = JSON.parse(refusal.content[0].text ?? '');
   assert(Array.isArray(sent.content));
@@ -412,7 +433,7 @@ try {
   assert.match(stored, /Desktop observation redacted because it contains a possible secret/);
   assert(!stored.includes('get_window_state pid=123 window_id=7 ok'));
   assert.deepEqual(requests.map(({ tool, arguments: args, apps }) => ({ tool, args, apps })),
-    toolCalls.slice(0, 2).map(({ name, input }) => {
+    toolCalls.slice(0, foreground ? 3 : 2).map(({ name, input }) => {
       const { since, ...full } = 'since' in input ? input : { ...input, since: undefined };
       return { tool: name, args: collapse ? full : input, apps: [bundleId] };
     }));
