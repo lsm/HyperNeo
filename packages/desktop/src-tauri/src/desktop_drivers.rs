@@ -839,19 +839,23 @@ impl Drivers {
                 .is_some_and(|args| args["fixture_screen_locked"] == true);
             move || locked
         };
+        let _seat;
         if request.action == "dispatch" {
             let todo = request.todo.as_deref().unwrap_or_default();
             let todos = request.todos.as_deref().unwrap_or_default();
             if todo.is_empty() || !todos.iter().any(|live| live == todo) {
                 return Ok(stopped());
             }
+            if screen_locked() {
+                self.retry_held().await;
+            }
+            let mut snapshot = Some(todos);
             let line_by = deadline + call_budget * QUEUE_WAITS;
             loop {
                 let stopped_worker =
                     record::ensure_enabled(&self.records.join("workers").join(&request.worker))
                         .is_err();
                 if stopped_worker || self.unconfirmed.lock().unwrap().contains(&request.worker) {
-                    self.desk.lock().unwrap().leave(&request.worker);
                     if stopped_worker {
                         return Err("Desktop worker is stopped".into());
                     }
@@ -863,26 +867,26 @@ impl Drivers {
                         false,
                     ));
                 }
-                let ended = {
+                let (ended, admission) = {
                     let mut desk = self.desk.lock().unwrap();
                     let now = Instant::now();
-                    let ended = desk.end(todos, now);
+                    let held = self.unconfirmed.lock().unwrap();
+                    let ended = desk.end(snapshot.take(), now, |worker| held.contains(worker));
                     self.leases
                         .lock()
                         .unwrap()
                         .retain_slots(|worker, todo| desk.holds(worker, todo, now));
-                    ended
+                    (ended, desk.take(&request.worker, todo, now))
                 };
                 for worker in ended {
                     self.locked.leave(&worker).await;
                 }
-                let Err(wait) =
-                    self.desk
-                        .lock()
-                        .unwrap()
-                        .take(&request.worker, todo, Instant::now())
-                else {
-                    break;
+                let wait = match admission {
+                    Ok(seat) => {
+                        _seat = Some(seat);
+                        break;
+                    }
+                    Err(wait) => wait,
                 };
                 if wait.first || Instant::now() + LEASE_POLL >= line_by {
                     let mut reply =
@@ -893,14 +897,13 @@ impl Drivers {
                 tokio::select! {
                     _ = tokio::time::sleep(LEASE_POLL) => {}
                     _ = Call::cancelled(&mut call) => {
-                        self.desk.lock().unwrap().leave(&request.worker);
+                        self.desk.lock().unwrap().cancel_wait(&request.worker);
                         return Ok(stopped());
                     }
                 }
             }
-            if screen_locked() {
-                self.retry_held().await;
-            }
+        } else if request.action == "stop" {
+            _seat = self.desk.lock().unwrap().pin(&request.worker);
         }
         let deadline = deadline.max(Instant::now() + call_budget);
         let mut ticket = None;
@@ -1021,10 +1024,7 @@ impl Drivers {
             }
         }
         if matches!(request.action.as_str(), "start" | "dispatch") {
-            if let Err(error) = record::ensure_enabled(&directory) {
-                self.desk.lock().unwrap().leave(&request.worker);
-                return Err(error);
-            }
+            record::ensure_enabled(&directory)?;
         }
         let worker_id = request.worker.clone();
         let slot = {
@@ -1627,8 +1627,7 @@ impl Drivers {
                         .and_then(|active| active.channel.running().then_some(active.channel.pid));
                     if let Some(pid) = running {
                         if let Err(error) = record::verify(&directory, pid) {
-                            self.unconfirmed.lock().unwrap().insert(worker_id.clone());
-                            self.desk.lock().unwrap().leave(&worker_id);
+                            self.hold(&worker_id);
                             return Err(format!("stop_unconfirmed: {error}").into());
                         }
                     }
@@ -1853,7 +1852,6 @@ impl Drivers {
             .unwrap()
             .insert(worker_id.to_owned());
         self.leases.lock().unwrap().pin(worker_id);
-        self.desk.lock().unwrap().leave(worker_id);
         self.locked.hold(worker_id);
     }
 

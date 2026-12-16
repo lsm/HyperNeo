@@ -49,6 +49,8 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
+For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
+
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
