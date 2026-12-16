@@ -8,7 +8,7 @@ import { type CodingReminderState, planCodingReminder } from './pr-reminder.ts';
 import { codingReminderStates } from './pr-reminder-worker.ts';
 import { Logger } from '../../../logger.ts';
 import { codingCanonicalRepo } from './watched-repos.ts';
-import { type CodingIssueCards, codingIssueCard, planCodingIssueCard } from './issue-card.ts';
+import { codingIssueCard, planCodingIssueCard } from './issue-card.ts';
 import {
   type CodingIssueWatch,
   codingIssueWatchReads,
@@ -177,7 +177,6 @@ type CodingIssueSweepDeps = {
   attend: CodingAttend;
   neoSessionId: string | null;
   run: LedgerQuotaRun;
-  cards?: CodingIssueCards;
 };
 type CodingIssueReminder = { number: number; subject: string; since: number; got: number };
 type CodingIssueEpisode = { number: number; subject: string; since: number };
@@ -248,26 +247,26 @@ async function settleCodingIssueCard(
   watch: CodingIssueWatch & { repo: string },
   now: number
 ): Promise<CodingIssueWatch & { repo: string; blocked: boolean }> {
-  const id = await gatewayFor(deps.db).call(codingIssueWatchReads, 'latestCard', watch.repo);
-  const card = (id && deps.cards?.read(id)) || null;
+  const gateway = gatewayFor(deps.db);
+  const card = await gateway.call(codingIssueWatchReads, 'latestCard', watch.repo);
   const { episodes, retire, blocked } = planCodingIssueCard(card, watch.episodes, now);
-  if (retire && card) deps.cards?.retire(card, now);
+  if (retire && card) await gateway.call(codingIssueWatchWrites, 'retireCard', card.id, now);
   const restarted = Object.entries(watch.episodes)
     .filter(([number, since]) => episodes[number] !== since)
     .map(([number, since]) => codingIssueSubject(watch.repo, Number(number), since));
   const next = { ...watch, episodes };
   if (restarted.length)
-    await gatewayFor(deps.db).call(codingIssueWatchWrites, 'save', watch.repo, next, restarted);
+    await gateway.call(codingIssueWatchWrites, 'save', watch.repo, next, restarted);
   return { ...next, blocked };
 }
 
-function openCodingIssueCard(
+async function openCodingIssueCard(
   deps: CodingIssueSweepDeps,
   watch: CodingIssueWatch & { repo: string; blocked: boolean },
   canonical: string,
   episodes: readonly { episode: CodingIssueEpisode; states: readonly CodingReminderState[] }[],
   now: number
-): boolean {
+): Promise<boolean> {
   if (watch.blocked || !deps.neoSessionId) return false;
   const due = episodes
     .filter(
@@ -275,8 +274,16 @@ function openCodingIssueCard(
     )
     .map(({ episode }) => episode);
   const card = codingIssueCard(deps.host, canonical, watch.repo, due);
-  if (card) deps.cards?.open(card.id, deps.neoSessionId, card.draft, now);
-  return !!card;
+  if (!card) return false;
+  return gatewayFor(deps.db).call(
+    codingIssueWatchWrites,
+    'openCard',
+    watch.repo,
+    card.id,
+    deps.neoSessionId,
+    card.draft,
+    now
+  );
 }
 
 export function planCodingIssueReminders(

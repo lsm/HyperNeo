@@ -2,7 +2,6 @@ import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
 import { codingPrAdriftCards } from './pr-adrift-write.ts';
-import { codingIssueCards } from './issue-card.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
@@ -530,7 +529,6 @@ export function createCodingPack(deps: {
         attend,
         neoSessionId: prSweepDeps.neoSessionId?.() ?? null,
         run: threadQuota,
-        cards: codingIssueCards(new NeoMatterRepository(deps.database())),
       });
       if (!deps.readLedgerRepo)
         for (const repo of await sweepRepos())
