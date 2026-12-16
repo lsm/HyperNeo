@@ -180,7 +180,7 @@ export function presentNeoPublicConversation({
         (question): NeoPublicEntry => ({
           kind: 'question',
           key: JSON.stringify([asks.conversationId, 'question', question.id]),
-          at: Math.max(question.createdAt, from - 0.001),
+          at: entry ? Math.max(question.createdAt, from - 0.001) : question.createdAt,
           entry,
           question,
         })
@@ -226,8 +226,10 @@ export function presentNeoPublicConversation({
   const rank = { ask: 0, publication: 1, notices: 2, wake: 3, question: 4, answer: 5 };
   const sortId = (entry: NeoPublicEntry) =>
     entry.kind === 'answer' ? entry.answer.questionId : entry.key;
+  const standalone = (entry: NeoPublicEntry) => entry.kind === 'question' && !entry.entry;
   entries.sort(
     (a, b) =>
+      Number(standalone(a)) - Number(standalone(b)) ||
       at(a) - at(b) ||
       (a.kind === b.kind ? sequence(a) - sequence(b) : rank[a.kind] - rank[b.kind]) ||
       (sortId(a) < sortId(b) ? -1 : sortId(a) > sortId(b) ? 1 : 0)
