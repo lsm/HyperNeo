@@ -46,6 +46,7 @@ function harness(
     reuse?: 'long_lived' | 'per_ask' | 'per_todo';
     sameMatter?: string[];
     compact?: boolean | 'throws' | 'unconfirmed';
+    preparation?: StartRequest['preparation'];
     copilotClients?: WorkAdapter['copilotClients'];
   },
   history?: ReadonlyMap<string, { sameMatterAt: number | null; settledAt: number | null }>,
@@ -66,6 +67,7 @@ function harness(
   const compaction = config && 'compact' in config ? config.compact : true;
   const adapter: WorkAdapter = {
     id: config?.adapter ?? 'claude-desktop',
+    supportsStartPreparation: !!config?.preparation,
     copilotClients: config?.copilotClients,
     ...(noIdentity ? {} : { identity: { fixedProvider: 'anthropic', configurable: !recorded } }),
     resolveStartConfiguration: config
@@ -182,6 +184,17 @@ function harness(
             )
           : new Set(free),
       workerTemplate: (ref) => workers.find(({ id }) => id === ref.id)?.workerTemplate,
+      roleContext: config?.preparation
+        ? async (_, _adapter, pack) => ({
+            roles: [],
+            shares: {},
+            preparations: free.map((id) => ({
+              id,
+              preparation: JSON.stringify(config.preparation),
+            })),
+            perRoundFields: pack === 'coding' ? ['head'] : [],
+          })
+        : undefined,
       markUnusable: (ref) => void unusable.push(ref),
       ...{
         reusePolicy: async () => ({
@@ -943,19 +956,27 @@ describe('work.start independent worker reuse', () => {
 });
 
 describe('work.start remote actor exclusions', () => {
-  test.each(['done', 'running'] as const)(
+  test.each(['done', 'running', 'prepared'] as const)(
     'the assigning matter selects its %s worker on the paired host',
     async (status) => {
       const adapter = 'claude-desktop';
       const id = `paired-${status}`;
       const target = { adapter, id, daemon: 'peer' };
+      const preparation = (head: string) => ({
+        pack: 'coding',
+        parameters: { head, target: 'dev' },
+      });
       const host = harness(
         [
           { id: 'other', status: 'done' },
-          { id, status },
+          { id, status: status === 'prepared' ? 'done' : status },
         ],
         ['other', id],
-        { adapter, reuse: 'per_todo' }
+        {
+          adapter,
+          reuse: 'per_todo',
+          preparation: status === 'prepared' ? preparation('first') : undefined,
+        }
       );
       const rpc = createOperationRpcHandler(host.registry, () => ({
         device: { kind: 'daemon', deviceId: 'origin' },
@@ -1000,13 +1021,14 @@ describe('work.start remote actor exclusions', () => {
           place: { ...place, daemon: 'peer' },
           todoId: 'next',
           title: 'Second step',
+          ...(status === 'prepared' && { preparation: preparation('second') }),
           message: 'Continue.',
           model: 'gpt-6.1-sol',
           effort: 'high',
         },
         neo
       );
-      if (status === 'done') {
+      if (status !== 'running') {
         expect(result).toMatchObject({ value: { ok: true, value: { ref: target, reused: true } } });
         expect(host.events).toEqual([`compact ${id}`, `send ${id}`]);
         expect(compacted).toEqual([target]);
