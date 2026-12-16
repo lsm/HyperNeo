@@ -141,6 +141,80 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
 }
 
 describe('todo and ask bookkeeping records through MCP', () => {
+  test('a missing dependency is refused before dispatch without direct todo list reads', async () => {
+    const h = setup();
+    try {
+      const unexpected = () => {
+        throw new Error('Unexpected direct planning read');
+      };
+      h.store.proposalTodos = unexpected;
+      h.store.listFamilyTodos = unexpected;
+      const reply = await h.call('neo.matter.propose', {
+        title: h.ask.title,
+        request: h.ask.request,
+        sourcePlan: null,
+        todos: [
+          {
+            title: 'Follow up',
+            instruction: 'Verify the result',
+            plan: false,
+            check: pendingTodoCheck,
+            after: ['missing'],
+          },
+        ],
+      });
+      expect(reply).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('dependency_not_found:'),
+      });
+      expect(h.store.listTodos(h.ask.id)).toEqual([h.todo]);
+      expect(h.calls).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a proposal without new todos returns the approved matter without a direct title lookup', async () => {
+    const h = setup();
+    try {
+      for (const id of ['z', 'a']) {
+        h.store.openMatter({
+          id,
+          parentId: h.ask.id,
+          projectId: null,
+          sessionId: h.ask.sessionId,
+          originMessageId: null,
+          title: id,
+          sourcePlan: null,
+          request: 'Filed work',
+          createdAt: 2,
+        });
+        h.store.addTodo(
+          id,
+          id,
+          { title: id, doneWhen: 'Done', check: null, instruction: null, named: null },
+          2
+        );
+      }
+      h.store.findMatter = () => {
+        throw new Error('Unexpected direct title lookup');
+      };
+      const reply = await h.call('neo.matter.propose', {
+        title: h.ask.title,
+        request: h.ask.request,
+        sourcePlan: null,
+      });
+      expect(reply).toMatchObject({
+        ok: true,
+        matter: { id: h.ask.id },
+        todos: [{ id: h.todo.id }, { id: 'z' }, { id: 'a' }],
+      });
+      expect(h.calls).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test.each(['open', 'done'] as const)(
     'reopening a %s ask does not revalidate an already-recorded worker',
     async (state) => {
@@ -185,6 +259,9 @@ describe('todo and ask bookkeeping records through MCP', () => {
         }
         const before = h.store.listTodos(first.matter.id);
         gone = true;
+        h.store.proposalTodos = () => {
+          throw new Error('Unexpected direct todo refresh');
+        };
         const again = await h.call('neo.matter.propose', input);
         expect(again).toMatchObject({
           ok: true,
@@ -261,6 +338,9 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       try {
         const before = h.store.listMatters(null, 100);
+        h.store.findMatter = () => {
+          throw new Error('Unexpected direct eligibility lookup');
+        };
         const todos = ['10000000', 'missing'].map((id, index) => ({
           plan: false,
           after: [],

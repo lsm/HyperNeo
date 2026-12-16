@@ -38,8 +38,49 @@ try {
     };
     const open = () => db.prepare("SELECT id FROM neo_matters WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
 
+    const large = process.argv.includes('large');
+    let outside = 0, inside = 0;
+    const prepare = db.prepare;
+    if (large) {
+      db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_matters (id, session_id, title, request, status, outcome, created_at, updated_at)
+        SELECT 'closed-'||i, '${sender}', 'Closed '||i, 'Synthetic request', 'done', 'Finished', i, i FROM n`);
+      db.prepare = function (sql, options) {
+        if (sql.includes('origin_message_id IS ?2') && sql.includes('title = ?3')) {
+          if (db.inTransaction) inside++;
+          else outside++;
+        }
+        return prepare.call(this, sql, options);
+      };
+    }
+    const started = performance.now();
     const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
+    const elapsed = performance.now() - started;
+
     assert.equal(first.ok, true, JSON.stringify(first));
+    if (large) {
+      console.log(JSON.stringify({ outside, inside, elapsed }));
+      assert.equal(inside, 1, 'Keep the transaction check before creating the proposal');
+      assert.equal(outside, 0, 'No synchronous proposal lookup before the transaction');
+    }
+    if (large) {
+      const start = performance.now();
+      const blocked = await invoke('try adding work before approval', 'neo.matter.propose', {
+        title: 'Review the fix', sourcePlan: null, request: 'Review the change',
+        todos: [{
+          title: 'Check the result', instruction: 'Check the evidence.', plan: false, after: [],
+          named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
+        }],
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ todoCheckMs: performance.now() - start, outside, inside }));
+      assert.equal(blocked.ok, false);
+      assert.match(blocked.reason, /^proposal_todos:/);
+      assert.equal(outside, 0, 'Proposal eligibility must not query the main thread');
+      assert.equal(inside, 1, 'Refusing todos must not enter another write transaction');
+      assert.deepEqual(open(), []);
+    }
     const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(second.ok, false);
     assert(second.reason.startsWith('ask_open:'), second.reason);
@@ -55,6 +96,51 @@ try {
     const store = new NeoAskTodoRepository(db);
     const matter = await approveStandaloneProposal(store, first);
     assert.deepEqual(open(), [matter.id]);
+    if (large) {
+      db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
+        VALUES ('existing', ?, 1, 'Existing work', 'Done', 'done', 1, 1)`).run(matter.id);
+      let mainTodoReads = 0;
+      db.prepare = function (sql, options) {
+        if (sql.includes('matter_id AS askId, position') && sql.includes('WHERE matter_id')) mainTodoReads++;
+        return prepare.call(this, sql, options);
+      };
+      const start = performance.now();
+      const approved = await invoke('retry after approval', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null,
+      });
+      console.log(JSON.stringify({ receiptMs: performance.now() - start, mainTodoReads }));
+      assert.equal(approved.matter.id, matter.id);
+      assert.deepEqual(approved.todos.map((todo: { id: string }) => todo.id), ['existing']);
+      assert.equal(mainTodoReads, 0, 'Read the approved proposal receipt in the worker');
+      const planning = performance.now();
+      const invalid = await invoke('add work with a missing dependency', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null,
+        todos: [{
+          title: 'Follow up', instruction: 'Check the evidence.', plan: false, after: ['missing'],
+          named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
+        }],
+      });
+      console.log(JSON.stringify({ planningMs: performance.now() - planning, mainTodoReads }));
+      assert.equal(invalid.ok, false);
+      assert.match(invalid.reason, /^dependency_not_found:/);
+      assert.equal(mainTodoReads, 0, 'Check proposal dependencies off the main thread');
+      const recheck = performance.now();
+      const repeated = await invoke('repeat an existing todo', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null,
+        todos: [{
+          title: 'Existing work', instruction: 'Check the evidence.', plan: false, after: [],
+          named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
+        }],
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ recheckMs: performance.now() - recheck, mainTodoReads }));
+      assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
+      assert.equal(repeated.ok, true, JSON.stringify(repeated));
+      assert.deepEqual(repeated.todos.map((todo: { id: string }) => todo.id), ['existing']);
+      assert.equal(mainTodoReads, 0, 'Recheck recorded work in the worker');
+    }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
     const again = await invoke('ask for the pull request after the first is settled', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });

@@ -9,19 +9,14 @@ cd packages/daemon && bunx vitest run tests/unit/1-core/desktop/mcp-proxy.test.t
 ```
 
 The host starts pointer and keyboard actions with `delivery_mode:"background"`.
-After five seconds without keyboard or mouse input, it can retry once if the
-driver recommends foreground delivery for a refusal, a suspected no-op on
-an accessibility press, or an unverifiable Chromium or Electron key sent to
-a verified window. Retrying a press or key with an uncertain outcome requires
-`repeatable: true`. Use it only if sending the action twice has the same
-effect as sending it once. The host consumes the flag before dispatch.
-Approval cards reject it.
+After five idle seconds, the host may retry once if the driver explicitly
+refused the action and recommended foreground delivery. A suspected no-op
+or an unverifiable result may mean input already reached the app. Neither
+permits a retry, even with `repeatable: true`. The host removes the flag
+before dispatch. Approval cards reject it.
 
-An unverifiable Chromium element press with a `copy_step` and `repeatable: true`
-can also retry once after five idle seconds if the clipboard count is
-unchanged. When the driver names an escalation route, it must be foreground.
-Follow the [desktop copy journey](desktop-copy.md) to verify the retry and
-clipboard change.
+Follow the [desktop copy journey](desktop-copy.md) to check clipboard evidence
+when the driver cannot verify a Chromium button press.
 
 Foreground advice becomes
 "Check the window for the expected change before repeating the action."
@@ -38,24 +33,24 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_host_chooses_the_delivery_mode \
-  WorkerDrivers.test_a_chromium_key_retries_once_for_a_verified_window_while_away \
+  WorkerDrivers.test_an_uncertain_chromium_key_is_never_replayed \
   WorkerDrivers.test_a_stopped_turn_never_retries_in_the_foreground \
   WorkerDrivers.test_foreground_calls_on_different_apps_take_turns
 ```
 
-A turn stopped, or an app shutting down, while the background attempt runs
-keeps the background result: the stop wins over the foreground lock, and the
-retry checks the stop, shutdown and unconfirmed-driver state after the lock.
-Pass prints `stopped_turn=no_foreground_retry`.
+The host holds the input lock through the background attempt and any
+foreground retry. A stop, shutdown, unconfirmed driver exit or returning
+person prevents the retry. Check for these lines and a final `OK`.
 
-Pass prints `delivery=host_chosen missed_hint=reworded
-foreground=refusal_or_missed_press_while_away returned=stayed_background` and
-`chromium_key=one_foreground_retry native_key=background present=background no_window=background`
-and `foreground=serialized`, then `OK`. The host checks idle time again just before
-a foreground retry, so a person who came back while the call waited keeps
-background input. The foreground lock is taken only for that retry, so a
-worker whose action goes in the background never waits for it. The fake driver
-returns the 0.67 contract escalation, `{target: "foreground", reason}`. The fixture stands in for idle time with `fixture_away`
+```text
+stopped_turn=no_foreground_retry
+delivery=host_chosen missed_hint=reworded foreground=refusal_while_away returned=stayed_background
+chromium_key=no_retry native_key=background present=background no_window=background
+foreground=serialized
+```
+
+The fake driver returns `{target: "foreground", reason}` for escalation.
+The fixture stands in for idle time with `fixture_away`
 (a flag, or a file that the fake driver deletes during the background attempt).
 The release host reads the HID idle time instead.
 
@@ -73,24 +68,23 @@ bash .claude/skills/verify/resource-check.sh && \
 APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY" \
   python3 .claude/skills/verify/desktop-press-retry.py \
   "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
-  "$DRIVER_ARCHIVE" "$RUN/evidence" 1
+  "$DRIVER_ARCHIVE" "$RUN/evidence" 0
 ```
 
 Use the pinned archive named in `packages/desktop/prepare-cua-driver.sh`.
 The helper uses the real HID idle time. It reads the button in its own Firefox
 window and switches focus to Finder before pressing the button once through
-the host. The page increments only when focused. Pass shows `Press count: 0`
-before and `Press count: 1` after, with foreground delivery in `click.json`.
-Inspect `before.png` and `after.png` for the visible counter. Passing `0` as
-the last argument checks the original failure, a `suspected_noop` with the
-counter still at zero. A missing screenshot or locked screen stops the journey.
+the host. The page increments only when focused. Confirm `Press count: 0`
+in both screenshots and `suspected_noop` in `click.json`. A missing
+screenshot or locked screen stops the journey.
 
 For the key path, use a local page in a Chrome window opened by `open_tab`.
 Give the page a focus-gated key handler that sets a visible status on Return.
-Read the window before switching focus away. After five idle seconds, send
-Return through `press_key` with the observed window ID and `repeatable: true`.
-The status must change. Read the window again and retain the reply and both
-screenshots. Check the reply for unsupported foreground advice and arguments.
+Read the window before switching focus to a disposable blank window. After
+five idle seconds, send Return through `press_key` with the observed window
+ID and `repeatable: true`. For an unverifiable background result, confirm
+the host leaves focus in the blank window and the page status stays unchanged.
+Retain the reply and both screenshots.
 
 ## Safari window reads
 
@@ -180,11 +174,11 @@ check refuses.
 Firefox stops painting while other windows cover all of it, so a background
 read keeps returning the same frame and `ui_tree_revision`. Before a
 `get_window_state`, while nobody is at the Mac, the host lists windows and,
-when the window sits on another desktop or other apps' layer-0 windows above it
-cover the whole window, takes the
-foreground lock and calls the driver's `bring_to_front` for that window, then
-reads. A partly visible window, unknown stacking or bounds, or a person at the
-Mac (checked again after the lock) leaves the window behind.
+when the window sits on another desktop or layer-0 windows above it
+cover the whole window, calls the driver's `bring_to_front` for that window,
+then reads. The input lock covers the listing, raise and read. A partly
+visible window, unknown stacking or bounds, or a person at the Mac when
+the host rechecks idle time leaves the window behind.
 
 ```bash
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml aim

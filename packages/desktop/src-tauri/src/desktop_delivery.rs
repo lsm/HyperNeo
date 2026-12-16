@@ -57,66 +57,19 @@ fn escalates(structured: &Value) -> bool {
     escalation["target"] == "foreground" || escalation["recommended"] == "foreground"
 }
 
-fn element_press(tool: &str, arguments: &Value) -> bool {
-    tool == "click"
-        && arguments["element_token"].is_string()
-        && arguments["button"]
-            .as_str()
-            .is_none_or(|button| button == "left")
-        && arguments["action"].as_str().is_none_or(|action| {
-            ["press", "click", "AXPress", "AXClick"]
-                .iter()
-                .any(|press| action.eq_ignore_ascii_case(press))
-        })
-}
-
-fn chromium_browser(bundle: &str) -> bool {
-    matches!(
-        bundle.to_ascii_lowercase().as_str(),
-        "org.chromium.chromium"
-            | "com.google.chrome"
-            | "com.google.chrome.beta"
-            | "com.google.chrome.dev"
-            | "com.google.chrome.canary"
-            | "company.thebrowser.browser"
-            | "com.microsoft.edgemac"
-            | "com.brave.browser"
-            | "com.vivaldi.vivaldi"
-            | "com.operasoftware.opera"
-    )
-}
-
-/// A sampled copy press can use clipboard evidence when the driver cannot verify its effect.
-pub(super) fn wants_foreground(
-    tool: &str,
-    arguments: &Value,
-    body: &Value,
-    repeatable: bool,
-    copy_target: Option<&str>,
-) -> bool {
+pub(super) fn wants_foreground(body: &Value) -> bool {
     let structured = &body["structuredContent"];
-    let escalation = &structured["escalation"];
-    if repeatable
-        && structured["effect"] == "unverifiable"
-        && escalation
-            .get("target")
-            .or_else(|| escalation.get("recommended"))
-            .is_none_or(|route| route == "foreground")
-        && copy_target.is_some_and(chromium_browser)
-        && element_press(tool, arguments)
-    {
+    structured["effect"] == "refused" && escalates(structured)
+}
+
+pub(super) fn focus_matches(tool: &str, args: &Value) -> bool {
+    if !matches!(tool, "press_key" | "type_text") {
         return true;
     }
-    escalates(structured)
-        && match structured["effect"].as_str() {
-            Some("refused") => true,
-            Some("suspected_noop") if repeatable => element_press(tool, arguments),
-            // The driver gives an unverifiable key a foreground escalation only for Chromium/Electron.
-            Some("unverifiable") if repeatable => {
-                tool == "press_key" && arguments["window_id"].is_u64()
-            }
-            _ => false,
-        }
+    let Some(pid) = args["pid"].as_i64() else {
+        return false;
+    };
+    focused_window(pid as i32).is_some_and(|focus| focus["window_id"] == args["window_id"])
 }
 
 pub(super) fn raise_receipt(body: &mut Value, target: &Value) {
@@ -402,13 +355,7 @@ mod tests {
             json!({"tool": "get_window_state", "arguments": {"pid": 42, "window_id": 7}})
         );
         assert_eq!(body["structuredContent"]["summary"], "No change.");
-        assert!(!wants_foreground(
-            "click",
-            &json!({"element_token": "s00000001:2"}),
-            &body,
-            true,
-            None,
-        ));
+        assert!(!wants_foreground(&body));
     }
 
     #[test]
@@ -467,9 +414,9 @@ mod tests {
     }
 
     #[test]
-    fn foreground_escalation_covers_refusals_and_missed_presses() {
+    fn foreground_escalation_requires_refusal() {
         let refused = |effect: &str| json!({"structuredContent": {"effect": effect, "escalation": {"recommended": "foreground"}}});
-        let foreground = |body: &Value| wants_foreground("click", &Value::Null, body, false, None);
+        let foreground = wants_foreground;
         assert!(foreground(&refused("refused")));
         assert!(!foreground(&refused("unverifiable")));
         let contract = |effect: &str, reason: &str| {
@@ -479,9 +426,7 @@ mod tests {
         assert!(foreground(&contract("refused", "delivery_failed")));
         assert!(!foreground(&contract("unverifiable", "delivery_failed")));
         let mut noop = contract("suspected_noop", "suspected_noop");
-        let press = json!({"element_token": "s00000001:2"});
-        assert!(!wants_foreground("click", &press, &noop, false, None));
-        assert!(wants_foreground("click", &press, &noop, true, None));
+        assert!(!foreground(&noop));
         reword("click", &mut noop);
         assert_eq!(
             noop["structuredContent"],
@@ -492,7 +437,7 @@ mod tests {
         assert!(!foreground(&other));
         let mut pixel = contract("suspected_noop", "suspected_noop");
         pixel["structuredContent"]["escalation"]["target"] = json!("pixel");
-        assert!(!wants_foreground("click", &press, &pixel, true, None));
+        assert!(!foreground(&pixel));
         let unchanged = pixel.clone();
         reword("click", &mut pixel);
         assert_eq!(pixel, unchanged);

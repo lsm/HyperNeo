@@ -49,6 +49,8 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
+For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
+
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
 
 ## Launch
@@ -529,6 +531,8 @@ For approval policy lookups, follow [approval checks](journeys/approval-policy-r
 
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).
 
+For manual merge notifications, follow [merge notice delivery](journeys/merge-notice-conversation.md).
+
 For stalled pull requests, follow [sweep card reads](journeys/adrift-question-reads.md).
 
 For coding actor placement, follow [Verify without a local project folder](journeys/coding-project-folders.md).
@@ -550,5 +554,14 @@ For session watcher reads, follow [model hold refreshes](journeys/watch-working.
 For live working-list changes, follow [session events](journeys/working-events.md).
 
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
+
+For missing dependencies, check [proposal planning](journeys/proposal-dependencies.md).
+For retries with existing work, check [proposal rechecks](journeys/proposal-recheck.md).
+
+For retries after approval, check [proposal receipts](journeys/proposal-receipt.md).
+
+For proposals with todos, check [approval before dispatch](journeys/proposal-todo-check.md).
+
+For proposals without todos, check [matter title reads](journeys/matter-title-read.md).
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).

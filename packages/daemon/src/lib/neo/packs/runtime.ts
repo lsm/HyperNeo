@@ -1,6 +1,5 @@
 import { codingLedgerPollReads } from './coding/ledger-poll-db.ts';
 import { publishCodingHumanMerge } from './coding/human-merge-notice.ts';
-import { neoPublicationWrites } from '../../../storage/repositories/neo-publication-repository.ts';
 import { NEO_DEFAULT_PACKS } from './index.ts';
 import { createNeoProjectTreeOperations } from './coding/project-tree-operations.ts';
 import { NeoService } from '../service.ts';
@@ -145,9 +144,7 @@ export function createNeoService(...args: NeoServiceArgs) {
           human: (key, text) =>
             publishCodingHumanMerge(
               {
-                conversation: () => configured.repo.conversationId(),
-                append: (input) =>
-                  configured.db.gateway.call(neoPublicationWrites, 'append', input),
+                gateway: configured.db.gateway,
                 notify: configured.notifyPublicationsChanged,
               },
               key,

@@ -797,6 +797,28 @@ export class NeoMatterRepository {
     );
   }
 
+  proposalTodos(id: string): NeoTodo[] {
+    const ids = [id, ...this.listChildMatters(id).map((child) => child.id)];
+    const byMatter = Map.groupBy(this.listTodosForMatters(ids), (todo) => todo.askId);
+    return ids.flatMap((matterId) => byMatter.get(matterId) ?? []);
+  }
+
+  proposalReceipt(id: string) {
+    const card = this.getQuestion(proposalQuestionId(id));
+    return {
+      ask: this.getMatter(id),
+      todos: this.proposalTodos(id),
+      hasQuestion: Boolean(card),
+      cardId: card?.state === 'open' ? card.id : null,
+    };
+  }
+
+  proposalTodoMatter(sessionId: string, title: string, goalId: string | null): NeoAsk | null {
+    const matter = this.findMatter(sessionId, null, title, goalId);
+    if (matter?.status === 'open' && this.getQuestion(proposalQuestionId(matter.id))) return null;
+    return matter;
+  }
+
   findInputMatter(sessionId: string, messageId: string): Promise<string | null> {
     return gatewayFor(this.db).call(neoMatterInputReads, 'matterOwner', sessionId, messageId);
   }
@@ -2277,6 +2299,10 @@ export const neoTodoReads = defineRepositoryOp(
     'getCheckable',
     'contextOwnerSession',
     'getMatter',
+    'findMatter',
+    'proposalTodoMatter',
+    'proposalReceipt',
+    'proposalTodos',
     'openQuestionChecks',
     'hasOpenQuestion',
     'snapshot',
