@@ -746,6 +746,7 @@ try{
      const currentTurn = process.argv.includes('report-cards');
      let cardsMs = 0;
      let receiptCalls = 0;
+     let queueReads = 0;
      let observationKey = '';
      if (currentTurn) {
        const inputs = new WorkDeliveryInputRepository(db);
@@ -779,6 +780,8 @@ try{
      db.prepare = function (sql, options) {
        if (wakeStart && !wakeMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++wakeReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+       if (currentTurn && cardsMs && !replyMs && /SELECT \* FROM job_queue\s+WHERE queue = \? AND status IN/.test(sql) && ++queueReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (currentTurn && cardsMs && !replyMs && /message_send_receipts/.test(sql) && ++receiptCalls === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (reportMs && !replyMs && !cardsMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|neo_questions|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
@@ -794,11 +797,12 @@ try{
        gateway.call = call;
        db.prepare = prepare;
      }
-     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads, cardsMs, receiptCalls }));
+     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads, cardsMs, receiptCalls, queueReads }));
      if (currentTurn) {
        assert(cardsMs > 0);
        assert(db.prepare("SELECT 1 FROM message_send_receipts WHERE key = ? AND fingerprint = 'v2'").get(observationKey));
        assert.equal(receiptCalls, 0);
+       assert.equal(queueReads, 0);
      }
      console.log(JSON.stringify({ wakeMs, wakeReads }));
      assert(wakeMs > 0);
