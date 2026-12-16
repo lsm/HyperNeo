@@ -47,12 +47,12 @@ export function missingScreenshots({
 }
 
 export async function checkUiCard(
-  proposal: Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal']
+  proposal: Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal'],
+  read: typeof runCodingGh = runCodingGh
 ) {
   if (proposal.archive || proposal.confirm) return null;
   const card = [
     proposal.text,
-
     proposal.document,
     ...Object.values(proposal.details ?? {}),
     ...(proposal.options ?? []),
@@ -62,7 +62,7 @@ export async function checkUiCard(
   const approval = proposal.intent?.pack === 'coding' && proposal.intent.kind === 'merge_approval';
   if (!required && !approval) return null;
   for (const match of card.matchAll(
-    /(?:^|[\s(`"'<>:])(\/(?!\/)[^\r\n`"<>]*?\.(?:png|jpe?g))(?=$|[\s)`"',.>])/gi
+    /(?:^|[\s(`"'<>:])(\/(?!\/)(?:(?!\s\/)[^\r\n`"<>])*?\.(?:png|jpe?g))(?=$|[\s)`"',.>])/gi
   )) {
     try {
       if ((await stat(match[1])).isFile()) return null;
@@ -72,12 +72,11 @@ export async function checkUiCard(
   const url =
     Array.isArray(urls) && urls.length === 1
       ? urls[0]
-      : card.match(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/i)?.[0];
+      : card
+          .match(/https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+/gi)
+          ?.find((link) => codingApprovalUrl(link));
   if (typeof url !== 'string' || !codingApprovalUrl(url)) return required ? screenshotReason : null;
-  const result = await runCodingGh(
-    ['gh', 'pr', 'view', url, '--json', 'body,files,labels'],
-    'graphql'
-  );
+  const result = await read(['gh', 'pr', 'view', url, '--json', 'body,files,labels'], 'graphql');
   const pr = z
     .object({
       body: z.string(),

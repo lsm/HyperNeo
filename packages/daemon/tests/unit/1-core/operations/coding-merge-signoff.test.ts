@@ -53,6 +53,29 @@ describe('the coding merge sign-off card', () => {
     );
   });
 
+  test('reads screenshot links from the configured GitHub host for phone QA', async () => {
+    const host = process.env.GH_HOST;
+    process.env.GH_HOST = 'git.example.org';
+    try {
+      const pr = 'https://git.example.org/o/r/pull/7';
+      const proposal = {
+        kind: 'choice' as const,
+        nonApprovalPurpose: 'Phone QA',
+        text: `Check ${pr}`,
+      };
+      const ask = (body: string) =>
+        checkUiCard(proposal, async (args) => {
+          expect(args).toContain(pr);
+          return { ok: true, data: { body } };
+        });
+      expect(await ask('No screenshots yet')).toContain('ui_screenshots_required');
+      expect(await ask('![Panel](https://example.org/p.png)')).toBeNull();
+    } finally {
+      if (host === undefined) delete process.env.GH_HOST;
+      else process.env.GH_HOST = host;
+    }
+  });
+
   test('requires a local screenshot for UI review and phone tests', async () => {
     const ask = (text: string) => checkUiCard({ kind: 'choice', text });
     const dir = mkdtempSync(join(tmpdir(), 'card-'));

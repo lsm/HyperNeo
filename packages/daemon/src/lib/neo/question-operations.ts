@@ -430,7 +430,7 @@ const AskKinds = z.discriminatedUnion('kind', [
     kind: z.literal('choice'),
     options: z.array(Text).min(1).max(6),
     nonApprovalPurpose: Text.optional().describe(
-      'What this choice checks without granting approval, such as phone QA.'
+      'What this choice checks without granting approval, such as release timing. Phone QA requires screenshot evidence.'
     ),
     signoff: z.literal(true).optional().describe('Ask the human to sign off on a plan.'),
     designScope: z
