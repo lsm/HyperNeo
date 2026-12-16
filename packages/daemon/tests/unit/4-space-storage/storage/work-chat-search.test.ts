@@ -264,14 +264,34 @@ describe('vectorWorkChats', () => {
       statements.push(sql);
       return prepare(sql);
     }) as typeof db.prepare;
-    const chats = vectorWorkChats(db, tables, new Float32Array([1, 0, 0]), 'm', 5);
-    expect(chats.map((chat) => [chat.sessionId, chat.hits])).toEqual([['live', 200]]);
-    const plan = prepare(
-      `EXPLAIN QUERY PLAN ${statements.find((sql) => sql.includes(') newest'))}`
-    ).all('message', 'm', 3) as { detail: string }[];
-    expect(
-      plan.filter(({ detail }) => / (msc|message_search_content) USING INT/.test(detail))
-    ).toEqual([]);
+    const held = new Map();
+    for (const cold of [true, false]) {
+      statements.length = 0;
+      const chats = vectorWorkChats(
+        db,
+        tables,
+        new Float32Array([1, 0, 0]),
+        'm',
+        5,
+        undefined,
+        held
+      );
+      expect(chats.map((chat) => [chat.sessionId, chat.hits])).toEqual([['live', 200]]);
+      const sql = statements.find((query) =>
+        query.includes('FROM message_search_content WHERE kind')
+      );
+      expect(sql).toBeDefined();
+      const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all('message', 'm', 3) as {
+        detail: string;
+      }[];
+      expect(
+        plan.filter(({ detail }) => / (msc|message_search_content) USING INT/.test(detail))
+      ).toEqual([]);
+      if (cold)
+        expect(plan.some(({ detail }) => /SEARCH v USING INTEGER PRIMARY KEY/.test(detail))).toBe(
+          true
+        );
+    }
     db.close();
   });
 

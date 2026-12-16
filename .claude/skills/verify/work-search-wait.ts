@@ -6,7 +6,7 @@ export function installWorkSearchWait(run: string, waitMs: number, thread: strin
   let first = true;
   Database.prototype.prepare = function (sql, options) {
     const statement = prepare.call(this, sql, options);
-    const finds = sql.startsWith('SELECT v.content_id AS id FROM');
+    const finds = sql.startsWith('SELECT v.content_id AS id');
     if (!finds && !sql.startsWith('SELECT content_id AS id, embedding')) return statement;
     return new Proxy(statement, {
       get(target, property) {

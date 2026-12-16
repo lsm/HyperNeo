@@ -56,7 +56,7 @@ const timed = async <T>(name: string, read: () => Promise<T>) => {
   console.log(`${String(ms).padStart(8)} ms  ${name}  ${hash}`);
   return { name, ms, hash };
 };
-const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'three families': 250, 'mixed terms': 250, 'message status': 250 };
+const limits: Record<string, number> = { 'first search': 250, 'repeat search': 250, countPendingTurns: 250, readPendingTurns: 250, search: 250, 'common terms': 250, 'one kind': 250, 'three families': 250, 'mixed terms': 250, 'message status': 250 };
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
