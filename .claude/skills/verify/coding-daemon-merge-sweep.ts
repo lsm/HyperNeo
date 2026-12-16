@@ -120,10 +120,18 @@ try{
  }
  if(ciRetry){await app.db.updateGlobalSettings({neo:{packs:[]}});neo=createNeoService(app.db,app.sessionManager,app.messageHub,app.internalEventBus);}
  let humanDelivery=false;
+ let conversationReads=0, measureHandoff=false;
+ if(process.argv.includes('handoff-worker')){
+ db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50000)
+ INSERT INTO neo_publications(conversation_id,publication_id,payload_json,created_at)
+ SELECT 'other','notice-'||i,'{}','2026-01-01' FROM n`);
+ }
  if(humanDefault){
  const prepare=db.prepare.bind(db),runSql=db.run.bind(db);
  db.run=((sql:string,...args:unknown[])=>{if(/UPDATE pack_coding_pr_ledger SET state='waiting_human'/.test(sql))throw new Error('Handoff writes must not run on daemon main');return runSql(sql,...args);}) as typeof db.run;
- db.prepare=((sql:string)=>{if(/UPDATE pack_coding_pr_ledger SET state='waiting_human'|INSERT INTO neo_publications/.test(sql))throw new Error('Handoff writes must not run on daemon main');return prepare(sql);}) as typeof db.prepare;
+ db.prepare=((sql:string)=>{
+ if(measureHandoff && /SELECT id FROM neo_conversation/.test(sql))conversationReads++;
+ if(/UPDATE pack_coding_pr_ledger SET state='waiting_human'|INSERT INTO neo_publications/.test(sql))throw new Error('Handoff writes must not run on daemon main');return prepare(sql);}) as typeof db.prepare;
  }
 
 
@@ -1428,10 +1436,18 @@ try{
  await runSweep();
  assert.equal(mergeCalls().length,0,'No checks and no bot must not daemon-merge');
  assert.equal((await page()).items.length,0,'Failed delivery must remain retryable');
- humanDelivery=true;await makePack().sweep!(tick+=61_000);
+ humanDelivery=true;measureHandoff=true;
+ const handoffStart=performance.now();
+ await makePack().sweep!(tick+=61_000);
+ const handoffMs=performance.now()-handoffStart;
+ measureHandoff=false;
  const visible=await page();assert(visible.ok);assert.equal(visible.items.length,1);
  assert(visible.items[0].fullText.includes(url)&&visible.items[0].fullText.includes('manual merge'));
  assert.equal(ledger.list()[0].state,'waiting_human');
+ if(process.argv.includes('handoff-worker')){
+ console.log({conversationReads,handoffMs,visibleNotices:visible.items.length});
+ assert.equal(conversationReads,0,'Merge notices must resolve the conversation off main');
+ }
  const settledReadCount=readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).length,settledStateSince=ledger.list()[0].stateSince;
  await runSweep();assert.equal((await page()).items.length,1);assert.equal(humanNotices.length,1);
  if(humanWaiting||humanSibling)assert.equal(ledger.list()[0].stateSince,settledStateSince,'A settled handoff must not flap through reconcile');else assert.equal(readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).length,settledReadCount,'Settled handoffs must make no more GitHub calls');
