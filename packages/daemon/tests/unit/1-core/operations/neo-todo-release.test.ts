@@ -20,10 +20,14 @@ import {
   admitSessionArchive,
   NEO_TODO_RELEASE_PRINCIPAL,
 } from '../../../../src/lib/neo/session-archive-operation.ts';
+import { createPrepareSendOperation } from '../../../../src/lib/neo/todo-prepare-send.ts';
 import { releaseNeoTodoWorkers } from '../../../../src/lib/neo/todo-release.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
-import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
-import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation, type OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
 import { remoteDaemons } from '../../../../src/lib/remote-daemons/registry.ts';
 import { workerWorkLocations } from '../../../../src/lib/work-locations.ts';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager.ts';
@@ -1554,22 +1558,38 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     async (action) => {
       const h = setup();
       const ref = { ...worker, daemon: 'peer' };
-      const remote = spyOn(remoteDaemons, 'invoke').mockImplementation(async () => {
-        h.events.push('prepare on peer');
-        return action === 'compacted'
-          ? { action, turnId: 'peer-turn' }
-          : {
-              action,
-              reason: 'not_confirmed',
-              record: {
-                machine: 'peer',
-                folder: h.folder(),
-                provider: 'synthetic',
-                model: 'model',
-                effort: 'high',
-                preparation: false,
-              },
-            };
+      const peer = setup();
+      recordWorkerStarted(peer.db, worker, {
+        startedBy: 'neo',
+        machine: 'peer',
+        folder: h.folder(),
+        harness: worker.adapter,
+        provider: 'synthetic',
+        model: 'model',
+        effort: 'high',
+      });
+      const registry = createOperationRegistry([
+        createPrepareSendOperation(
+          () => peer.sessions,
+          () => ({
+            compact: async (local) => {
+              expect(local).toEqual(worker);
+              h.events.push('prepare on peer');
+              return {
+                ok: true,
+                value: { compacted: action === 'compacted', turnId: 'peer-turn' },
+              };
+            },
+          })
+        ),
+      ]);
+      const remote = spyOn(remoteDaemons, 'invoke').mockImplementation(async (_, name, input) => {
+        const result = await invokeOperation(registry, name, input, {
+          source: 'rpc',
+          device: { deviceId: 'peer', kind: 'daemon' },
+        });
+        if (result.kind !== 'completed') throw new Error(result.message);
+        return result.value;
       });
       try {
         const previous = h.add(started);
@@ -1607,6 +1627,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
         }
       } finally {
         remote.mockRestore();
+        peer.db.close();
         h.db.close();
       }
     }

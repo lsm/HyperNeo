@@ -668,13 +668,8 @@ export function markReviewedWorkers(db: BunDatabase, refs: StartedWork[]): void 
   for (const ref of refs) update.run(ref.adapter, ref.id);
 }
 
-export function readCleanWorkerRecord(
-  db: BunDatabase,
-  todoId: string,
-  matterId: string,
-  ref: StartedWork
-) {
-  const record = db
+export function readSendRecord(db: BunDatabase, ref: StartedWork) {
+  return db
     .prepare(`SELECT machine, folder, provider, model, effort, preparation,
       released_at AS releasedAt FROM work_started_sessions
       WHERE adapter = ? AND id = ? AND kind = 'worker'`)
@@ -687,14 +682,25 @@ export function readCleanWorkerRecord(
     preparation: string | null;
     releasedAt: number | null;
   } | null;
-  const role = db
-    .prepare('SELECT 1 FROM neo_todo_roles WHERE todo_id = ? AND adapter = ? AND id = ? LIMIT 1')
-    .get(todoId, ref.adapter, ref.id);
+}
+
+export function readCleanWorkerRecord(
+  db: BunDatabase,
+  todoId: string,
+  matterId: string,
+  ref: StartedWork & { daemon?: string }
+) {
+  const record = ref.daemon ? null : readSendRecord(db, ref);
+  const role =
+    !ref.daemon &&
+    db
+      .prepare('SELECT 1 FROM neo_todo_roles WHERE todo_id = ? AND adapter = ? AND id = ? LIMIT 1')
+      .get(todoId, ref.adapter, ref.id);
   const sameMatter = db
     .prepare(`SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
       WHERE t.matter_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
-      AND json_extract(s.ref, '$.id') = ? AND json_extract(s.ref, '$.daemon') IS NULL LIMIT 1`)
-    .get(matterId, todoId, ref.adapter, ref.id);
+      AND json_extract(s.ref, '$.id') = ? AND json_extract(s.ref, '$.daemon') IS ? LIMIT 1`)
+    .get(matterId, todoId, ref.adapter, ref.id, ref.daemon ?? null);
   return { record, role, sameMatter };
 }
 

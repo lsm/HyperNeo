@@ -73708,6 +73708,150 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "otherTodo": {
+            "type": "boolean"
+          },
+          "ref": {
+            "additionalProperties": false,
+            "properties": {
+              "adapter": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "id"
+            ],
+            "type": "object"
+          },
+          "sameMatter": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "sameMatter",
+          "otherTodo"
+        ],
+        "type": "object"
+      },
+      "name": "work.prepareSend",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "send",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "compacted",
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "fresh",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "other_ask",
+                  "released",
+                  "other_todo",
+                  "cannot_compact",
+                  "not_confirmed"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "additionalProperties": false,
+                "properties": {
+                  "effort": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "folder": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "machine": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "preparation": {
+                    "type": "boolean"
+                  },
+                  "provider": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "machine",
+                  "folder",
+                  "provider",
+                  "model",
+                  "effort",
+                  "preparation"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "action",
+              "reason",
+              "record"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
           "path": {
             "minLength": 1,
             "type": "string"

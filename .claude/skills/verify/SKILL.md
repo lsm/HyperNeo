@@ -578,3 +578,5 @@ For proposal buttons before a matter exists, follow [standalone cards in chat](j
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 
 For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).
+
+For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).

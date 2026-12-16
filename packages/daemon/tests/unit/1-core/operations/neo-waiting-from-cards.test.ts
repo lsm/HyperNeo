@@ -1,5 +1,5 @@
 import type { MessageHub } from '@hyperneo/shared';
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { z } from 'zod';
 import { type WorkRef, WorkRefSchema } from '../../../../src/lib/drivers/types.ts';
 import { createWorkerInputDelivery } from '../../../../src/lib/drivers/worker-input-delivery.ts';
@@ -13,6 +13,7 @@ import {
   createOperationRegistry,
   defineOperation,
 } from '../../../../src/lib/operations/registry.ts';
+import { remoteDaemons } from '../../../../src/lib/remote-daemons/registry.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 import { createNeoOperations, createNeoService } from '../../helpers/neo-service.ts';
@@ -518,9 +519,20 @@ test('an unstarted step waits for its covering card and starts after the answer'
   expect(await readTodo()).toMatchObject({ value: { todo: { startedAt: null } } });
   expect(received).toEqual([]);
 
-  expect(await answerCard(card.id, 'The next release')).toMatchObject({
-    value: { ok: true, question: { state: 'answered' } },
-  });
+  const peer = spyOn(remoteDaemons, 'invoke').mockResolvedValue({ action: 'send' });
+  try {
+    expect(await answerCard(card.id, 'The next release')).toMatchObject({
+      value: { ok: true, question: { state: 'answered' } },
+    });
+    expect(peer).toHaveBeenCalledWith(
+      worker.daemon,
+      'work.prepareSend',
+      expect.objectContaining({ sameMatter: false }),
+      expect.anything()
+    );
+  } finally {
+    peer.mockRestore();
+  }
 
   expect(received).toEqual([
     { ref: worker, message: expect.stringContaining('Deploy the release.') },
