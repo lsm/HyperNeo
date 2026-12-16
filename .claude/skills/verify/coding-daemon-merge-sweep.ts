@@ -496,6 +496,11 @@ try{
      console.log(JSON.stringify({ needed, direct, consentMs: performance.now() - consentStart }));
      assert.equal(needed, true);
      assert.equal(direct, 0);
+     const briefStart = performance.now();
+     const brief = await pack.todos!.plan!.breakdownBrief!(todo, head);
+     console.log(JSON.stringify({ direct, briefMs: performance.now() - briefStart }));
+     assert.equal(brief, `Read the design at ${url} head ${head}.`);
+     assert.equal(direct, 0);
      const start = performance.now();
      const preview = await ready.preview();
      const elapsedMs = performance.now() - start;
