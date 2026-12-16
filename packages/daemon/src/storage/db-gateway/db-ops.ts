@@ -221,6 +221,7 @@ import {
 } from '../repositories/agent-child-process-repository.ts';
 import {
   recordNeoSessionMessage,
+  recordTurnObservation,
   sentDuringTurn,
 } from '../repositories/neo-session-message-repository.ts';
 import { todoAccountReads } from '../repositories/neo-todo-account-worker.ts';
@@ -504,6 +505,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     recordAgentChild,
     forgetAgentChildren,
     recordNeoSessionMessage,
+    recordTurnObservation,
     sentDuringTurn,
     workerInputReads,
     workerInputWrites,

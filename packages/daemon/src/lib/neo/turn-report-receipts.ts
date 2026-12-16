@@ -1,21 +1,19 @@
 import type { NeoTurnReportFacts } from './turn-report-plan.ts';
 import type { WorkRef } from '../drivers/types.ts';
-import { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import { sentDuringTurn } from '../../storage/repositories/neo-session-message-repository.ts';
+import {
+  recordTurnObservation,
+  sentDuringTurn,
+} from '../../storage/repositories/neo-session-message-repository.ts';
 import { qualifyRemoteOrigin, renderAddress } from '../mailbox/address.ts';
 
 type Live = { status: string; waitingFor?: string; turnQuestion?: unknown } | null;
-type Observation = { live: Live; facts?: NeoTurnReportFacts; focused?: boolean };
+export type TurnObservation = { live: Live; facts?: NeoTurnReportFacts; focused?: boolean };
 
 export class NeoTurnReportReceipts {
-  private readonly receipts: JobQueueRepository;
-
-  constructor(private readonly db: Database) {
-    this.receipts = new JobQueueRepository(db);
-  }
+  constructor(private readonly db: Database) {}
 
   async observe(
     todoId: string,
@@ -33,8 +31,8 @@ export class NeoTurnReportReceipts {
     focused: boolean,
     facts?: NeoTurnReportFacts
   ) {
-    const observation = this.receipts.commitSubmissionReceipt<Observation>(
-      neoDerivedId(
+    const observation = await gatewayFor(this.db).run(recordTurnObservation, {
+      key: neoDerivedId(
         JSON.stringify([
           'neo-turn-observed-v2',
           todoId,
@@ -45,9 +43,8 @@ export class NeoTurnReportReceipts {
           turn.id,
         ])
       ),
-      'v2',
-      () => ({ live, facts, focused })
-    );
+      observation: { live, facts, focused },
+    });
     const localSender = ref.adapter === 'hyperneo' ? ref.id : `${ref.adapter}:${ref.id}`;
     const sender = ref.daemon
       ? qualifyRemoteOrigin(

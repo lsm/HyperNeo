@@ -3,6 +3,15 @@ import type { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import type { TurnObservation } from '../../lib/neo/turn-report-receipts.ts';
+import { JobQueueRepository } from './job-queue-repository.ts';
+
+export const recordTurnObservation = defineDbOp({
+  name: 'neo.turnReport.observe',
+  mode: 'write',
+  run: (db: Database, input: { key: string; observation: TurnObservation }) =>
+    new JobQueueRepository(db).commitSubmissionReceipt(input.key, 'v2', () => input.observation),
+});
 
 const SELECT = `SELECT message_id AS messageId, conversation_id AS conversationId, sequence,
   from_session AS fromSession, from_name AS fromName, to_session AS toSession, to_name AS toName,
