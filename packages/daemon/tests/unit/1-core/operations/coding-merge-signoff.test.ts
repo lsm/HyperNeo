@@ -63,12 +63,16 @@ describe('the coding merge sign-off card', () => {
   test('propagates GitHub read failures instead of requesting new screenshots', async () => {
     const proposal = { kind: 'choice' as const, text: `Phone QA ${url}` };
     await expect(
-      checkUiCard(proposal, async () => ({
-        ok: false,
-        error: 'rate limited',
-        retryable: true,
-        retryAfterMs: 5000,
-      }))
+      checkUiCard(
+        proposal,
+        async () => ({
+          ok: false,
+          error: 'rate limited',
+          retryable: true,
+          retryAfterMs: 5000,
+        }),
+        async () => ['O/R']
+      )
     ).rejects.toMatchObject({ message: 'rate limited', retryable: true, retryAfterMs: 5000 });
     await expect(checkUiCard(proposal, async () => ({ ok: true, data: null }))).rejects.toThrow();
   });

@@ -31,7 +31,7 @@ For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"ht
 
 Whenever you ask the human to look at, review, or test a UI change, including on
 merge, phone-test, and design cards, include before and after simulator or browser
-screenshots for every affected card kind. List their absolute file paths on the card.
+screenshots for every affected card kind. Use captures of the change under review. List their absolute file paths on the card.
 The daemon refuses UI cards without an existing PNG or JPEG path or screenshot links in the PR body.
 If any screenshots are missing, ask the worker for them first and do not send the card.
 

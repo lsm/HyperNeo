@@ -291,7 +291,7 @@ export function createCodingPack(deps: {
     buttonOnlyCard: async ({ id, cause }) =>
       cause === CODING_MERGE_SIGNOFF ||
       (await gatewayFor(deps.database()).run(homeGithubProposalRead, null))?.question_id === id,
-    checkCard: (proposal) => checkUiCard(proposal, deps.readCardPr),
+    checkCard: (proposal) => checkUiCard(proposal, deps.readCardPr, sweepRepos),
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,

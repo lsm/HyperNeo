@@ -48,7 +48,8 @@ export function missingScreenshots({
 
 export async function checkUiCard(
   proposal: Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal'],
-  read: typeof runCodingGh = runCodingGh
+  read: typeof runCodingGh = runCodingGh,
+  watchedRepos: () => Promise<readonly string[]> = async () => []
 ) {
   if (proposal.archive || proposal.confirm) return null;
   const card = [
@@ -75,14 +76,19 @@ export async function checkUiCard(
       : card
           .match(/https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+/gi)
           ?.find((link) => codingApprovalUrl(link));
-  if (typeof url !== 'string' || !codingApprovalUrl(url)) return required ? screenshotReason : null;
+  const target = codingApprovalUrl(url);
+  if (typeof url !== 'string' || !target) return required ? screenshotReason : null;
   const result = await read(['gh', 'pr', 'view', url, '--json', 'body,files,labels'], 'graphql');
-  if (!result.ok)
+  if (!result.ok) {
+    const repo = `${target.owner}/${target.repo}`.toLowerCase();
+    if (!approval && !(await watchedRepos()).some((name) => name.toLowerCase() === repo))
+      return 'ui_screenshot_pr_unreadable: could not verify screenshots on an untracked PR. List existing absolute PNG or JPEG paths on the card.';
     throw Object.assign(new Error(result.error), {
       retryable: result.retryable,
       retryAfterMs: result.retryAfterMs,
       rateLimited: result.rateLimited,
     });
+  }
   const pr = z
     .object({
       body: z
