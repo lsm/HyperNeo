@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import promises from 'node:fs/promises';
 import { mock, spyOn } from 'bun:test';
 import { dirname, join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -15,6 +16,34 @@ const workspacePath = join(run, 'workspace');
 fs.mkdirSync(workspacePath);
 const sdkSessionId = 'synthetic-history';
 let reads = 0;
+let asyncReads = 0;
+let reading = 0;
+let announce!: () => void;
+const started = new Promise<void>((resolve) => {
+  announce = () => {
+    reading = performance.now();
+    resolve();
+  };
+});
+const delayMs = 350;
+mock.module('node:fs/promises', () => ({
+  ...promises, default: promises,
+  open: new Proxy(promises.open, {
+    async apply(target, self, args) {
+      const handle = await Reflect.apply(target, self, args);
+      if (String(args[0]).endsWith('/' + sdkSessionId + '.jsonl')) {
+        const read = handle.readFile.bind(handle);
+        handle.readFile = async (...options: unknown[]) => {
+          asyncReads++;
+          announce();
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          return read(...options);
+        };
+      }
+      return handle;
+    },
+  }),
+}));
 let syncMs = 0;
 const original = fs.readFileSync;
 mock.module('node:fs', () => ({
@@ -24,7 +53,8 @@ mock.module('node:fs', () => ({
       if (!String(args[0]).endsWith('/' + sdkSessionId + '.jsonl')) return Reflect.apply(target, self, args);
       const start = performance.now();
       reads++;
-      if (reads === 2) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+      announce();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
       const result = Reflect.apply(target, self, args);
       syncMs += performance.now() - start;
       return result;
@@ -77,15 +107,22 @@ try {
   Object.assign(agent, { queryObject: {}, firstMessageReceived: true });
   const restart = spyOn(agent.lifecycleManager, 'restart').mockResolvedValue(undefined);
   const start = performance.now();
-  const { result } = await hub.request('rewind.execute', { sessionId, checkpointId: 'discard', mode: 'conversation' });
+  const rewind = hub.request<{result: {success: boolean}}>('rewind.execute', { sessionId, checkpointId: 'discard', mode: 'conversation' });
+  await Promise.race([started, rewind]);
+  const read = await hub.request<{session: {id: string}}>('session.get', { sessionId });
+  const readMs = performance.now() - reading;
+  assert.equal(read.session.id, sessionId);
+  const { result } = await rewind;
   const elapsedMs = performance.now() - start;
   Object.assign(agent, { queryObject: null });
-  console.log(JSON.stringify({ result, elapsedMs, reads, syncMs, resume: agent.peekPendingResumeSessionAt() }));
+  console.log(JSON.stringify({ result, elapsedMs, reads, asyncReads, readMs, syncMs, resume: agent.peekPendingResumeSessionAt() }));
   assert.equal(result.success, true);
   assert.equal(restart.mock.calls.length, 1);
   assert.equal(agent.peekPendingResumeSessionAt(), 'keep');
   assert.equal(original(target, 'utf8'), rows.slice(0, -1).join('\n') + '\n');
-  assert(reads <= 1);
+  assert(readMs < 250);
+  assert.equal(reads, 0);
+  assert.equal(asyncReads, 1);
 } finally {
   mock.restore();
   await transport.close();
