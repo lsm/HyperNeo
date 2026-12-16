@@ -1000,7 +1000,9 @@ test('merge approval operations enforce the tracked head and retire without cons
         },
       },
     });
-    expect(retiredNotices(db)).toEqual([expect.stringContaining('Reissue question legacy')]);
+    expect(retiredNotices(db)).toEqual([
+      expect.stringContaining('declined to answer question legacy'),
+    ]);
 
     tracking.record(todo.id, [{ ...pr, blockers: [] }], 5);
     expect(await call('neo.question.ask', approval)).toMatchObject({
@@ -1096,7 +1098,7 @@ test('merge approval operations enforce the tracked head and retire without cons
       const question = store.listQuestions('pr-matter').at(-1)!;
       expect(await call('neo.question.get', { questionId: question.id })).toMatchObject({
         kind: 'completed',
-        value: { ok: true, question: expect.not.objectContaining({ discardAction: true }) },
+        value: { ok: true, question: { discardAction: true } },
       });
       expect(
         await call('neo.question.answer', { questionId: question.id, answer: 'Keep note' }, human)
@@ -1105,6 +1107,31 @@ test('merge approval operations enforce the tracked head and retire without cons
         value: { ok: true, question: { answer: ['Keep note'] } },
       });
     }
+    const choice = store.askQuestion(
+      'choice',
+      'pr-matter',
+      {
+        text: 'When?',
+        kind: 'choice',
+        options: ['Tonight', 'Later'],
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+        todoId: tracked.id,
+      },
+      10
+    );
+    const input = { questionId: choice.id, reason: 'Discard requested from the card' };
+    expect(await call('neo.question.discard', input, human)).toMatchObject({ value: { ok: true } });
+    expect(store.getQuestion(choice.id)).toMatchObject({
+      state: 'retired',
+      answer: null,
+      answeredAt: null,
+      retiredReason: expect.stringContaining('declined to answer'),
+    });
+    expect(
+      retiredNotices(db).filter((text) => text.includes('declined to answer question choice'))
+    ).toHaveLength(1);
   } finally {
     db.close();
   }
