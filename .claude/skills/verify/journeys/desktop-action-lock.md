@@ -1,0 +1,23 @@
+# Check desktop input isolation
+
+Use an isolated Mac with a signed Desktop build, the pinned driver, two
+disposable data directories and a local page that counts input events.
+Keep the human desktop and clipboard out of the run.
+
+1. Start both hosts. Only the first should publish a control socket. Stop
+   it cleanly and restart the second. Confirm the second can now serve calls.
+2. Through the worker, read the page with `get_window_state`. Hold a
+   background action open and request cleanup of a different ended todo's
+   recorded tab. Confirm no close during input and one close on the next sweep.
+3. Hold an unconfirmed driver exit. Dispatch to a different app until
+   `desktop_busy`. Check zero new events. Confirm Stop before continuing.
+4. Change a row between read and click. Send the old `ui_tree_revision`.
+   Expect `stale_revision` and zero clicks. Change key focus before a
+   foreground retry. Neither window should receive the key.
+5. Return an uncertain result after a single press. Check the event count
+   stays at one even for a repeatable action. Change the test pasteboard
+   after a status read. Confirm clear refuses and the newer value remains.
+
+The embedded host in `packages/desktop/tests/worker-drivers.py` can exercise
+these boundaries with a disposable driver, named pasteboard and recorded
+events. Report fixture and signed desktop evidence separately.

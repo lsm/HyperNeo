@@ -124,6 +124,7 @@ struct Worker {
     _directory: TempDir,
     /// The last screenshot frame for each driver session and window.
     frames: BTreeMap<(String, u64), aim::Frame>,
+    views: BTreeMap<u64, (Value, Value)>,
 }
 
 impl Worker {
@@ -145,6 +146,7 @@ struct Drivers {
     show_setup: Arc<dyn Fn() + Send + Sync>,
     leases: StdMutex<leases::Leases>,
     desk: StdMutex<desk::Desk>,
+    clipboard_count: StdMutex<Option<(String, isize)>>,
     foreground: Arc<Mutex<()>>,
     /// The foreground lock, owned by the worker using it rather than by its request, so a
     /// cancelled request cannot drop it; a held worker keeps it until retired.
@@ -215,6 +217,7 @@ pub(crate) struct Control {
     task: StdMutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
     lock: File,
+    _machine: File,
 }
 
 #[derive(serde::Deserialize)]
@@ -305,6 +308,19 @@ impl Control {
             }
             return Err(error.into());
         }
+        #[cfg(not(test))]
+        let path = PathBuf::from("/private/tmp/io.hyperneo.desktop.lock");
+        #[cfg(test)]
+        let path = PathBuf::from(std::env::var_os("HOME").unwrap()).join("machine.lock");
+        let machine = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CREAT)
+            .mode(0o644)
+            .open(path)?;
+        if !machine.metadata()?.is_file() {
+            return Err("Invalid Desktop host lock".into());
+        }
+        machine.try_lock()?;
         // A nonempty control lock records a crash or an instance whose exit is still unknown.
         let unclean_marker = lock.metadata()?.len() != 0;
         lock.set_len(1)?;
@@ -356,6 +372,7 @@ impl Control {
             show_setup,
             leases: StdMutex::default(),
             desk: StdMutex::default(),
+            clipboard_count: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -451,6 +468,7 @@ impl Control {
             task: StdMutex::new(Some(task)),
             socket,
             lock,
+            _machine: machine,
         }))
     }
     pub(crate) async fn shutdown(&self) {
@@ -1087,6 +1105,14 @@ impl Drivers {
                         }
                     }
                     let tool = request.tool.as_deref().unwrap_or_default();
+                    let acquired = tokio::select! {
+                        biased;
+                        _ = Call::cancelled(&mut call) => return Ok(Some(stopped())),
+                        acquired = self.take_foreground(&worker_id, deadline) => acquired,
+                    };
+                    if !acquired {
+                        return Ok(Some(finish(bundle, class, "refused", json!("desktop_busy"), false)));
+                    }
                     if worker.is_none()
                         && !matches!(tool, "clipboard_status" | "clipboard_clear" | "clipboard_save")
                     {
@@ -1101,15 +1127,7 @@ impl Drivers {
                     if Call::stopped(&call) {
                         return Ok(Some(stopped()));
                     }
-                    if tool == "bring_to_front" {
-                        let acquired = tokio::select! {
-                            biased;
-                            _ = Call::cancelled(&mut call) => return Ok(Some(stopped())),
-                            acquired = self.take_foreground(&worker_id, deadline) => acquired,
-                        };
-                        if !acquired {
-                            return Ok(Some(finish(bundle, class, "refused", json!("desktop_busy"), false)));
-                        }
+                    if !unscoped_windows {
                         if let Err(reason) = grants::check(
                             bundle.as_str().unwrap_or_default(),
                             observed["requirement"].as_str().unwrap_or_default(),
@@ -1237,6 +1255,11 @@ impl Drivers {
                         {
                             return Ok(Some(finish(bundle, class, "refused", json!("unverifiable"), false)));
                         }
+                        if !self.clipboard_count.lock().unwrap().as_ref()
+                            .is_some_and(|(owner, count)| owner == &worker_id && Some(*count) == before)
+                        {
+                            return Ok(Some(finish(bundle, class, "refused", json!("clipboard_changed"), false)));
+                        }
                         if approval.is_some()
                             && target::resolve(tool, arguments, observed.get("instance"))["value"] != observed
                         {
@@ -1264,6 +1287,8 @@ impl Drivers {
                         let reason = if status.is_some() { Value::Null } else { json!("unverifiable") };
                         let mut reply = finish(bundle, class, "allowed", reason, sent);
                         if let Some(status) = status {
+                            *self.clipboard_count.lock().unwrap() = status["change_count"].as_i64()
+                                .map(|count| (worker_id.clone(), count as isize));
                             reply["structuredContent"] = status;
                         }
                         return Ok(Some(reply));
@@ -1285,17 +1310,21 @@ impl Drivers {
                         };
                         let mut reply = finish(bundle, class, "allowed", reason, false);
                         if let Some(status) = status {
+                            if let Some(count) = status["change_count"].as_i64() {
+                                let mut owner = self.clipboard_count.lock().unwrap();
+                                if owner.as_ref().is_none_or(|(_, previous)| *previous != count as isize) {
+                                    *owner = Some((worker_id.clone(), count as isize));
+                                }
+                            }
                             reply["structuredContent"] = status;
                         }
                         return Ok(Some(reply));
                     }
                     let active = worker.as_mut().unwrap();
                     let mut arguments = request.arguments.clone();
-                    let repeatable = arguments
-                        .as_mut()
-                        .and_then(Value::as_object_mut)
-                        .and_then(|fields| fields.remove("repeatable"))
-                        .is_some_and(|value| value == true);
+                    if let Some(fields) = arguments.as_mut().and_then(Value::as_object_mut) {
+                        fields.remove("repeatable");
+                    }
                     let copy_step = arguments
                         .as_mut()
                         .and_then(Value::as_object_mut)
@@ -1310,6 +1339,14 @@ impl Drivers {
                     }
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
+                    }
+                    if let Some(args) = arguments.as_ref().filter(|args| !args["ui_tree_revision"].is_null()) {
+                        let by = deadline.min(Instant::now() + limit);
+                        let view = args["window_id"].as_u64().and_then(|id| active.views.get(&id));
+                        if let Err(reason) = action_guard::revision(&mut active.channel, args, view, by).await {
+                            acting.settled = reason == "stale_revision" || self.retire(&worker_id, &mut worker).await.is_ok();
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        }
                     }
                     if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
                         let frame = active.frame(args);
@@ -1357,11 +1394,6 @@ impl Drivers {
                             .ok()
                             .and_then(|listing| listing.ok())
                             .is_some_and(|listing| aim::hidden(&listing, window))
-                            && tokio::select! {
-                                biased;
-                                _ = Call::cancelled(&mut call) => false,
-                                available = self.take_foreground(&worker_id, by) => available,
-                            }
                             && !Call::stopped(&call)
                             && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
@@ -1414,22 +1446,11 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        let copy_target = before_copy.filter(|_| copy_step).and(bundle.as_str());
-                        #[cfg(test)]
-                        let copy_target = copy_target.map(|bundle| {
-                            arguments["fixture_copy_bundle"].as_str().unwrap_or(bundle)
-                        });
-                        // Recheck for the person, stop and shutdown after the foreground wait.
                         if request.approved_card.is_none()
                             && clipboard["changed"] != true
-                            && delivery::wants_foreground(tool, arguments, body, repeatable, copy_target)
+                            && delivery::wants_foreground(body)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
-                            && tokio::select! {
-                                biased;
-                                _ = Call::cancelled(&mut call) => false,
-                                available = self.take_foreground(&worker_id, deadline) => available,
-                            }
                             && match point {
                                 Some((Some(window), Some(frame), pixels)) => timeout_at(
                                     deadline.min(Instant::now() + limit),
@@ -1465,6 +1486,8 @@ impl Drivers {
                                     && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                                     && delivery::person_away(arguments)
                                     && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
+                                    && delivery::focus_matches(tool, arguments)
+                                    && target::resolve(tool, arguments, observed.get("instance"))["value"] == observed
                                     && Instant::now() < by =>
                                 {
                                     arguments["delivery_mode"] = json!("foreground");
@@ -1504,6 +1527,10 @@ impl Drivers {
                         }
                     }
                     if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
+                        let tree = &body["structuredContent"];
+                        if let (Some(id), Some(args)) = (tree["window_id"].as_u64(), arguments.as_ref()) {
+                            active.views.insert(id, (tree["ui_tree_revision"].clone(), args.clone()));
+                        }
                         if let Some((window, frame)) = aim::frame(&body) {
                             let session = arguments.as_ref().and_then(|args| args["session"].as_str());
                             active.frames.insert((session.unwrap_or_default().to_owned(), window), frame);
@@ -1541,6 +1568,9 @@ impl Drivers {
                     if clipboard::tracks(tool) {
                         if !sent || !reply["reason"].is_null() || Call::stopped(&call) {
                             clipboard = json!("unverifiable");
+                        }
+                        if let Some(count) = clipboard.as_object_mut().and_then(|v| v.remove("count")).and_then(|v| v.as_i64()) {
+                            *self.clipboard_count.lock().unwrap() = Some((worker_id.clone(), count as isize));
                         }
                         if copy_step {
                             reply["clipboard_changed"] = json!(clipboard::proves_copy(&clipboard));
@@ -1687,6 +1717,10 @@ impl Drivers {
                 .iter()
                 .cloned()
             {
+                let Ok(_input) = self.foreground.try_lock() else {
+                    kept.push(record);
+                    continue;
+                };
                 let skip = tabs::keep_open(&record, live, &self.dispatched.lock().unwrap());
                 if skip {
                     kept.push(record);
@@ -1787,6 +1821,10 @@ impl Drivers {
                 }
                 self.leases.lock().unwrap().release(worker_id);
                 self.desk.lock().unwrap().leave(worker_id);
+                self.clipboard_count
+                    .lock()
+                    .unwrap()
+                    .take_if(|(owner, _)| owner == worker_id);
                 self.foreground_owner.lock().unwrap().remove(worker_id);
                 self.unconfirmed.lock().unwrap().remove(worker_id);
                 Ok(())
@@ -1853,6 +1891,7 @@ impl Drivers {
                 channel,
                 _directory: directory,
                 frames: BTreeMap::new(),
+                views: BTreeMap::new(),
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;
@@ -1899,6 +1938,7 @@ mod peer_tests {
             show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
+            clipboard_count: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -1949,6 +1989,7 @@ mod peer_tests {
             show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
+            clipboard_count: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
@@ -2278,6 +2319,7 @@ mod peer_tests {
             show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
+            clipboard_count: StdMutex::default(),
             foreground: Arc::default(),
             foreground_owner: StdMutex::default(),
             closing: Default::default(),
