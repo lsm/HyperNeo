@@ -64,6 +64,16 @@ describe('coding PR complete-file attachment', () => {
       f.db.close();
     }
   });
+  test('a missing todo cannot borrow ownership from a matter with the same id', async () => {
+    const f = setup();
+    try {
+      const request = { ...input, context: { kind: 'todo' as const, id: input.context.id } };
+      expect(await f.op.execute(request, neo)).toEqual({ accepted: false, reason: 'unavailable' });
+      expect(f.reads()).toBe(0);
+    } finally {
+      f.db.close();
+    }
+  });
   test('refuses a stale head or unlisted path before fetching bytes', async () => {
     const f = setup();
     try {

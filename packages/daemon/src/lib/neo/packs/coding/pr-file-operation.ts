@@ -104,22 +104,11 @@ export function createCodingPrFileOperation(
   readPr = prFileSummary,
   readGit = prFileGitBlob
 ) {
-  function owns(input: Input, caller: OperationCaller) {
-    const repo = new NeoAskTodoRepository(database());
-    const todo = input.context.kind === 'todo' ? repo.getTodo(input.context.id) : null;
-    const ask =
-      input.context.kind === 'todo'
-        ? todo && repo.getMatter(todo.askId)
-        : repo.getMatter(input.context.id);
-    return (
-      caller.source === 'mcp' &&
-      caller.role === 'neo' &&
-      !!ask &&
-      ask.sessionId === caller.sessionId
-    );
-  }
   async function plan(input: Input, caller: OperationCaller) {
-    if (!owns(input, caller)) return { reason: refused('unavailable') };
+    if (caller.source !== 'mcp' || caller.role !== 'neo') return { reason: refused('unavailable') };
+    const work = new NeoAskTodoRepository(database());
+    const session = await work.read('contextOwnerSession', input.context);
+    if (session === null || session !== caller.sessionId) return { reason: refused('unavailable') };
     const [, owner, repo, number] =
       /^(?:https:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+)(?:#|\/pull\/)([1-9]\d*)$/.exec(input.pr)!;
     const repository = `github.com/${owner}/${repo}`.toLowerCase();

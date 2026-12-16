@@ -483,6 +483,8 @@ For Claude Desktop start attribution, follow [preparation cost](journeys/claude-
 
 For notices without a todo, follow [starter credit after a notice](journeys/unbound-notice-starter.md).
 
+For PR file capture, check [ownership reads](journeys/coding-pr-file-owner.md).
+
 For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).
 
 For file preview stalls, follow [slow native open responsiveness](journeys/live-file-open-lag.md).
