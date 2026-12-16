@@ -66,6 +66,15 @@ describe('neoPackBriefs', () => {
     expect(prompt).toContain('load its guidance skill: coding-pack.');
   });
 
+  test('requires screenshot evidence before sending UI cards', () => {
+    const guidance = NEO_PACK_CODING_INSTRUCTIONS.replace(/\s+/g, ' ');
+    expect(guidance).toContain('merge, phone-test, and design cards');
+    expect(guidance).toContain('before and after simulator or browser screenshots');
+    expect(guidance).toContain('every affected card kind');
+    expect(guidance).toContain('absolute file paths on the card');
+    expect(guidance).toContain('ask the worker for them first and do not send the card');
+  });
+
   test('publishes approval checks for both todos and question retirement in the coding guidance', () => {
     const guidance = NEO_PACK_CODING_INSTRUCTIONS.replace(/\s+/g, ' ');
     expect(guidance).toContain('kind:"pr_approved",params:{url:');
