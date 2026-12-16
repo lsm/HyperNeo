@@ -54,6 +54,31 @@ describe('the coding merge sign-off card', () => {
     );
   });
 
+  test('propagates GitHub read failures instead of requesting new screenshots', async () => {
+    const proposal = { kind: 'choice' as const, text: `Phone QA ${url}` };
+    await expect(
+      checkUiCard(proposal, async () => ({
+        ok: false,
+        error: 'rate limited',
+        retryable: true,
+        retryAfterMs: 5000,
+      }))
+    ).rejects.toMatchObject({ message: 'rate limited', retryable: true, retryAfterMs: 5000 });
+    await expect(checkUiCard(proposal, async () => ({ ok: true, data: null }))).rejects.toThrow();
+  });
+
+  test('checks UI files on merge approvals even when the PR body is null', async () => {
+    const proposal = {
+      kind: 'choice' as const,
+      intent: { pack: 'coding', kind: 'merge_approval' },
+      text: `Merge ${url}?`,
+    };
+    const ask = (path: string) =>
+      checkUiCard(proposal, async () => ({ ok: true, data: { body: null, files: [{ path }] } }));
+    expect(await ask('Panel.tsx')).toContain('ui_screenshots_required');
+    expect(await ask('server.ts')).toBeNull();
+  });
+
   test('reads screenshot links from the configured GitHub host for phone QA', async () => {
     const host = process.env.GH_HOST;
     process.env.GH_HOST = 'git.example.org';
