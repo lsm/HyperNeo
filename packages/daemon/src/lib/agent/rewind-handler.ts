@@ -230,6 +230,27 @@ export class RewindHandler {
     }
   }
 
+  private async rewindTranscript(checkpointId: string | undefined): Promise<void> {
+    const { session, db } = this.ctx;
+    const workspace = sessionSdkPath(session);
+    if (!workspace) {
+      throw new Error('Cannot rewind unbound session without a workspace path');
+    }
+    const previous = db.getUserMessages(session.id).at(-1);
+    const result = checkpointId
+      ? truncateSessionFileAtMessage(workspace, session.sdkSessionId, checkpointId, previous?.uuid)
+      : undefined;
+    if (
+      previous &&
+      (result?.canResume ??
+        (await messageUuidExistsInSessionFile(workspace, session.sdkSessionId, previous.uuid)))
+    ) {
+      this.ctx.setPendingResumeSessionAt(previous.uuid);
+    } else {
+      this.ctx.clearPendingResumeSessionAt();
+    }
+  }
+
   private async executeConversationRewind(
     checkpointId: string,
     rewindPoint: RewindPoint
@@ -238,35 +259,7 @@ export class RewindHandler {
 
     const messagesDeleted = await db.deleteMessagesAtAndAfter(session.id, rewindPoint.timestamp);
 
-    const sdkWorkspacePath = sessionSdkPath(session);
-    if (!sdkWorkspacePath) {
-      throw new Error('Cannot rewind unbound session without a workspace path');
-    }
-    const _jsonlResult = truncateSessionFileAtMessage(
-      sdkWorkspacePath,
-      session.sdkSessionId,
-      checkpointId
-    );
-
-    const remainingUserMessages = db.getUserMessages(session.id);
-    const previousUserMessage =
-      remainingUserMessages.length > 0
-        ? remainingUserMessages[remainingUserMessages.length - 1]
-        : null;
-
-    if (
-      previousUserMessage &&
-      messageUuidExistsInSessionFile(
-        sdkWorkspacePath,
-        session.sdkSessionId,
-        previousUserMessage.uuid
-      )
-    ) {
-      this.ctx.setPendingResumeSessionAt(previousUserMessage.uuid);
-    } else {
-      this.ctx.clearPendingResumeSessionAt();
-    }
-
+    await this.rewindTranscript(checkpointId);
     await lifecycleManager.restart();
 
     return { success: true, conversationRewound: true, messagesDeleted };
@@ -527,39 +520,7 @@ export class RewindHandler {
       if (mode === 'conversation' || mode === 'both') {
         messagesDeleted = await db.deleteMessagesAtAndAfter(session.id, earliestTimestamp);
 
-        const rewindSdkPath = sessionSdkPath(session);
-        if (!rewindSdkPath) {
-          throw new Error('Cannot rewind unbound session without a workspace path');
-        }
-
-        const jsonlUuid = (earliestMessage as { uuid?: string }).uuid;
-        if (jsonlUuid) {
-          const _jsonlResult = truncateSessionFileAtMessage(
-            rewindSdkPath,
-            session.sdkSessionId,
-            jsonlUuid
-          );
-        }
-
-        const remainingUserMessages = db.getUserMessages(session.id);
-        const previousUserMessage =
-          remainingUserMessages.length > 0
-            ? remainingUserMessages[remainingUserMessages.length - 1]
-            : null;
-
-        if (
-          previousUserMessage &&
-          messageUuidExistsInSessionFile(
-            rewindSdkPath,
-            session.sdkSessionId,
-            previousUserMessage.uuid
-          )
-        ) {
-          this.ctx.setPendingResumeSessionAt(previousUserMessage.uuid);
-        } else {
-          this.ctx.clearPendingResumeSessionAt();
-        }
-
+        await this.rewindTranscript(earliestMessage.uuid);
         await lifecycleManager.restart();
       }
 
