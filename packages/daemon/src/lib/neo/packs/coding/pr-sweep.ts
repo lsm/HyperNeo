@@ -221,14 +221,14 @@ async function remindCodingPrAdrift(
   const card =
     row.adriftSince === null
       ? null
-      : (deps.cards?.read(codingPrAdriftCardId(url, row.adriftSince)) ?? null);
+      : ((await deps.cards?.read(codingPrAdriftCardId(url, row.adriftSince))) ?? null);
   const { adriftSince, quiet, retire } = planCodingPrAdriftCard(
     card,
     planCodingPrAdrift(row, now),
     row.head,
     now
   );
-  if (retire && card) deps.cards?.retire(card, now);
+  if (retire && card) await deps.cards?.retire(card, now);
   if (adriftSince !== row.adriftSince) await repo.markAdriftLater(row, adriftSince);
   const neoSessionId = deps.neoSessionId?.();
   if (quiet || adriftSince === null || !neoSessionId || now - row.readAt > CODING_PR_FRESH_MS)
@@ -241,9 +241,10 @@ async function remindCodingPrAdrift(
     neoSessionId,
   });
   const plan = planCodingReminder(states, CODING_PR_REMINDER_GAPS, now);
-  if (plan.send === 'card' && !deps.cards?.othersOpen(url))
-    deps.cards?.open(
+  if (plan.send === 'card')
+    await deps.cards?.open(
       codingPrAdriftCardId(url, adriftSince),
+      url,
       neoSessionId,
       codingPrAdriftCard(url, row.title, row.head),
       now

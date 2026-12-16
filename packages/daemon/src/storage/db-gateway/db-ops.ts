@@ -117,6 +117,7 @@ import {
   modelRoutingCooldownReads,
   modelRoutingHeldLineWrites,
 } from '../../lib/neo/packs/model-routing/cooldowns.ts';
+import { codingAdriftCardWrites } from '../../lib/neo/packs/coding/pr-adrift-card.ts';
 import { codingMergeSignoffWrites } from '../../lib/neo/packs/coding/merge-signoff-write.ts';
 import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
 import {
@@ -417,6 +418,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     modelRoutingHeldLineWrites,
     codingReminderStates,
     codingMarkAdrift,
+    codingAdriftCardWrites,
     codingIssueWatchReads,
     codingIssueWatchWrites,
     neoMatterInputReads,

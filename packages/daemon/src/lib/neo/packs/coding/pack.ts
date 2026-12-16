@@ -520,7 +520,7 @@ export function createCodingPack(deps: {
         {
           ...prSweepDeps,
           attend,
-          cards: codingPrAdriftCards(new NeoMatterRepository(deps.database())),
+          cards: codingPrAdriftCards(deps.database()),
         },
         now
       );
