@@ -56,12 +56,30 @@ try {
     const started = performance.now();
     const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
     const elapsed = performance.now() - started;
-    if (large) db.prepare = prepare;
+
     assert.equal(first.ok, true, JSON.stringify(first));
     if (large) {
       console.log(JSON.stringify({ outside, inside, elapsed }));
       assert.equal(inside, 1, 'Keep the transaction check before creating the proposal');
       assert.equal(outside, 0, 'No synchronous proposal lookup before the transaction');
+    }
+    if (large) {
+      const start = performance.now();
+      const blocked = await invoke('try adding work before approval', 'neo.matter.propose', {
+        title: 'Review the fix', sourcePlan: null, request: 'Review the change',
+        todos: [{
+          title: 'Check the result', instruction: 'Check the evidence.', plan: false, after: [],
+          named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
+        }],
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ todoCheckMs: performance.now() - start, outside, inside }));
+      assert.equal(blocked.ok, false);
+      assert.match(blocked.reason, /^proposal_todos:/);
+      assert.equal(outside, 0, 'Proposal eligibility must not query the main thread');
+      assert.equal(inside, 1, 'Refusing todos must not enter another write transaction');
+      assert.deepEqual(open(), []);
     }
     const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(second.ok, false);
