@@ -1254,7 +1254,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const exists = messageUuidExistsInSessionFile(
+      const exists = await messageUuidExistsInSessionFile(
         testWorkspacePath,
         testSdkSessionId,
         'message-uuid-2'
@@ -1270,7 +1270,7 @@ describe('SDK Session File Manager', () => {
         'utf-8'
       );
 
-      const exists = messageUuidExistsInSessionFile(
+      const exists = await messageUuidExistsInSessionFile(
         testWorkspacePath,
         testSdkSessionId,
         'missing-message-uuid'
@@ -1289,7 +1289,7 @@ describe('SDK Session File Manager', () => {
         'utf-8'
       );
 
-      const exists = messageUuidExistsInSessionFile(
+      const exists = await messageUuidExistsInSessionFile(
         testWorkspacePath,
         undefined,
         'fallback-message-uuid'
@@ -1318,6 +1318,22 @@ describe('SDK Session File Manager', () => {
           rmSync(testTruncateSessionDir, { recursive: true, force: true });
         } catch {}
       }
+    });
+
+    test.each([
+      ['before', true],
+      ['cut', false],
+      ['after', false],
+    ])('checks resume point %s against only the retained prefix', (uuid, expected) => {
+      const rows = ['before', 'cut', 'after'].map((id) => JSON.stringify({ uuid: id }));
+      writeFileSync(testTruncateSessionFile, rows.join('\n'));
+      const result = truncateSessionFileAtMessage(
+        testTruncateWorkspacePath,
+        testTruncateSdkSessionId,
+        'cut',
+        uuid
+      );
+      expect(result.canResume).toBe(expected);
     });
 
     test('should return {truncated: false, linesRemoved: 0} when file does not exist (no sdkSessionId)', async () => {

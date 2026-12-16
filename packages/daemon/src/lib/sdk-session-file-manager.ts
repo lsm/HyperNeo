@@ -17,7 +17,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
-import { access, copyFile, link, mkdir, open, readdir, realpath, unlink } from 'node:fs/promises';
+import {
+  access,
+  copyFile,
+  link,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  unlink,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../storage/database.ts';
@@ -845,8 +855,9 @@ export function rewriteSessionFileForProviderSwitch(
 export function truncateSessionFileAtMessage(
   workspacePath: string,
   sdkSessionId: string | null | undefined,
-  messageUuid: string
-): { truncated: boolean; linesRemoved: number } {
+  messageUuid: string,
+  resumeUuid?: string
+): { truncated: boolean; linesRemoved: number; canResume?: boolean } {
   const filePath = resolveSDKSessionFilePath(workspacePath, sdkSessionId);
   if (!filePath) {
     return { truncated: false, linesRemoved: 0 };
@@ -886,35 +897,27 @@ export function truncateSessionFileAtMessage(
     const newContent = keptLines.length > 0 ? `${keptLines.join('\n')}\n` : '';
     rewriteSessionFile(filePath, newContent);
 
-    return { truncated: true, linesRemoved };
+    return {
+      truncated: true,
+      linesRemoved,
+      canResume: resumeUuid !== undefined && containsMessage(keptLines, resumeUuid),
+    };
   } catch {
     return { truncated: false, linesRemoved: 0 };
   }
 }
 
-export function messageUuidExistsInSessionFile(
+export async function messageUuidExistsInSessionFile(
   workspacePath: string,
   sdkSessionId: string | null | undefined,
   messageUuid: string
-): boolean {
-  const messageUuids = readMessageUuidsFromSessionFile(workspacePath, sdkSessionId);
-  return messageUuids?.has(messageUuid) ?? false;
-}
-
-function readMessageUuidsFromSessionFile(
-  workspacePath: string,
-  sdkSessionId: string | null | undefined
-): Set<string> | null {
-  const filePath = resolveSDKSessionFilePath(workspacePath, sdkSessionId);
-  if (!filePath) {
-    return null;
-  }
-
+): Promise<boolean> {
+  if (!sdkSessionId) return false;
   try {
-    const content = readFileSync(filePath, 'utf-8');
-    return extractMessageUuids(content);
+    const path = await transcriptPath(workspacePath, sdkSessionId);
+    return containsMessage((await readFile(path, 'utf-8')).split('\n'), messageUuid);
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -927,23 +930,22 @@ function resolveSDKSessionFilePath(
   return existsSync(filePath) ? filePath : null;
 }
 
-function extractMessageUuids(content: string): Set<string> {
-  const messageUuids = new Set<string>();
-  for (const line of content.split('\n')) {
+function containsMessage(lines: string[], uuid: string): boolean {
+  for (const line of lines) {
     if (!line.trim()) {
       continue;
     }
     try {
       const parsed = JSON.parse(line) as { uuid?: unknown };
       if (typeof parsed.uuid === 'string') {
-        messageUuids.add(parsed.uuid);
+        if (parsed.uuid === uuid) return true;
         continue;
       }
     } catch {}
 
     for (const match of line.matchAll(/"uuid"\s*:\s*"([^"]+)"/g)) {
-      messageUuids.add(match[1]);
+      if (match[1] === uuid) return true;
     }
   }
-  return messageUuids;
+  return false;
 }
