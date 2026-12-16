@@ -78,7 +78,7 @@ export function createNeoHomeGithubOperation(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof Input>) => {
+      async (input: z.infer<typeof Input>) => {
         if ('questionId' in input) {
           const row = prior();
           const q = row?.question_id === input.questionId ? boundQuestion(row) : null;
@@ -94,7 +94,7 @@ export function createNeoHomeGithubOperation(
                 'confirmation_required: use the bound root-Neo question where the human picked Create private repo.'
               );
         }
-        const ask = service.todos.getMatter(input.askId);
+        const ask = await service.todos.read('getMatter', input.askId);
         return ask?.status === 'open' &&
           !!service.defaultSessionId() &&
           ask.sessionId === service.defaultSessionId()
