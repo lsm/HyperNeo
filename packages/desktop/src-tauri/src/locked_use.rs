@@ -83,15 +83,17 @@ pub(crate) struct Gatekeeper {
 enum Message {
     Shutdown(oneshot::Sender<bool>),
     Gate {
-        worker: String,
+        request: Pending,
         locked: bool,
-        call: Option<Call>,
-        reply: oneshot::Sender<GateReply>,
     },
-    Unclaimed {
-        session: u64,
+    Receipt {
+        worker: String,
+        ticket: u64,
+        claimed: bool,
     },
     Act {
+        ticket: Option<u64>,
+        call: Option<Call>,
         worker: String,
         reply: oneshot::Sender<Option<Acting>>,
     },
@@ -106,6 +108,7 @@ enum Message {
     Release {
         worker: String,
         retired: bool,
+        stop: bool,
         reply: oneshot::Sender<()>,
     },
 }
@@ -127,23 +130,20 @@ enum State {
         since: Option<Instant>,
     },
     Starting {
-        worker: String,
-        call: Option<Call>,
-        session: u64,
+        pending: Vec<Pending>,
+        covered: bool,
         guardian: LockedUse,
         lines: Events,
         until: Instant,
-        reply: oneshot::Sender<GateReply>,
     },
     Owned {
-        worker: String,
-        session: u64,
+        workers: BTreeMap<String, Member>,
         guardian: LockedUse,
         lines: Events,
     },
     /// The guardian's input is closed; it stays here until the guardian process exits.
     Releasing {
-        worker: String,
+        workers: BTreeSet<String>,
         lines: Events,
     },
 }
@@ -170,18 +170,64 @@ impl Drop for Acting {
 
 /// A yes to a gate. One that hands over the Mac returns it to the actor unless received.
 pub(crate) struct Grant {
-    handback: Option<(mpsc::UnboundedSender<Message>, u64)>,
+    ticket: u64,
+    handback: Option<(mpsc::UnboundedSender<Message>, String)>,
+    claimed: bool,
 }
 
 impl Drop for Grant {
     fn drop(&mut self) {
-        if let Some((messages, session)) = self.handback.take() {
-            let _ = messages.send(Message::Unclaimed { session });
+        if let Some((messages, worker)) = self.handback.take() {
+            let _ = messages.send(Message::Receipt {
+                worker,
+                ticket: self.ticket,
+                claimed: self.claimed,
+            });
         }
     }
 }
 
-const YES: GateReply = Ok(Grant { handback: None });
+struct Member {
+    ticket: u64,
+    // Until one caller claims admission, count grants still in transit.
+    outstanding: Option<usize>,
+}
+
+struct Pending {
+    worker: String,
+    call: Option<Call>,
+    reply: oneshot::Sender<GateReply>,
+}
+
+impl Pending {
+    fn join(
+        self,
+        workers: &mut BTreeMap<String, Member>,
+        ids: &mut u64,
+        own: &mpsc::WeakUnboundedSender<Message>,
+        enabled: &impl Fn(&str) -> bool,
+    ) {
+        if Call::stopped(&self.call) || self.reply.is_closed() || !enabled(&self.worker) {
+            return;
+        }
+        let member = workers.entry(self.worker.clone()).or_insert_with(|| {
+            *ids += 1;
+            Member {
+                ticket: *ids,
+                outstanding: Some(0),
+            }
+        });
+        let handback = member.outstanding.as_mut().and_then(|count| {
+            *count += 1;
+            own.upgrade().map(|messages| (messages, self.worker))
+        });
+        let _ = self.reply.send(Ok(Grant {
+            ticket: member.ticket,
+            handback,
+            claimed: false,
+        }));
+    }
+}
 
 impl Gatekeeper {
     pub(crate) fn new(
@@ -209,25 +255,34 @@ impl Gatekeeper {
         worker: &str,
         locked: bool,
         call: Option<Call>,
-    ) -> Result<(), &'static str> {
+    ) -> Result<u64, &'static str> {
         let (reply, answer) = oneshot::channel();
         let gate = Message::Gate {
-            worker: worker.to_owned(),
+            request: Pending {
+                worker: worker.to_owned(),
+                call,
+                reply,
+            },
             locked,
-            call,
-            reply,
         };
         if self.messages.send(gate).is_err() {
             return Err(SCREEN_LOCKED);
         }
         let mut grant = answer.await.unwrap_or(Err(SCREEN_LOCKED))?;
-        grant.handback = None;
-        Ok(())
+        grant.claimed = true;
+        Ok(grant.ticket)
     }
 
-    pub(crate) async fn act(&self, worker: &str) -> Option<Acting> {
+    pub(crate) async fn act(
+        &self,
+        worker: &str,
+        ticket: Option<u64>,
+        call: Option<Call>,
+    ) -> Option<Acting> {
         let (reply, answer) = oneshot::channel();
         let act = Message::Act {
+            ticket,
+            call,
             worker: worker.to_owned(),
             reply,
         };
@@ -243,20 +298,25 @@ impl Gatekeeper {
         });
     }
 
-    /// Clears the worker's marks and ends its session; true once its guardian has exited.
+    /// Clear a confirmed driver's marks and leave the session.
     pub(crate) async fn retired(&self, worker: &str) -> bool {
-        self.wait_for_release(worker, true).await
+        self.wait_for_release(worker, true, false).await
     }
 
     pub(super) async fn cancel_turn(&self, worker: &str) -> bool {
-        self.wait_for_release(worker, false).await
+        self.wait_for_release(worker, false, true).await
     }
 
-    async fn wait_for_release(&self, worker: &str, retired: bool) -> bool {
+    pub(super) async fn leave(&self, worker: &str) -> bool {
+        self.wait_for_release(worker, false, false).await
+    }
+
+    async fn wait_for_release(&self, worker: &str, retired: bool, stop: bool) -> bool {
         let (reply, answer) = oneshot::channel();
         let release = Message::Release {
             worker: worker.to_owned(),
             retired,
+            stop,
             reply,
         };
         self.messages.send(release).is_ok()
@@ -268,42 +328,36 @@ impl Gatekeeper {
 
 fn release(state: State) -> State {
     match state {
-        State::Starting {
-            worker,
+        State::Starting { pending, lines, .. } => State::Releasing {
+            workers: pending.into_iter().map(|p| p.worker).collect(),
             lines,
-            reply,
-            ..
-        } => {
-            let _ = reply.send(Err(SCREEN_LOCKED));
-            State::Releasing { worker, lines }
-        }
-        State::Owned { worker, lines, .. } => State::Releasing { worker, lines },
+        },
+        State::Owned { workers, lines, .. } => State::Releasing {
+            workers: workers.into_keys().collect(),
+            lines,
+        },
         other => other,
     }
 }
 
-fn release_for(state: State, worker: &str) -> State {
-    match &state {
-        State::Starting { worker: owner, .. } | State::Owned { worker: owner, .. }
-            if owner == worker =>
-        {
-            release(state)
+fn depart(mut state: State, worker: &str, stop: bool) -> State {
+    match &mut state {
+        State::Starting { pending, .. } if pending.iter().any(|p| p.worker == worker) => {
+            if (!stop || pending[0].worker != worker) && pending.iter().any(|p| p.worker != worker)
+            {
+                pending.retain(|p| p.worker != worker);
+                return state;
+            }
         }
-        _ => state,
-    }
-}
-
-fn refusal(state: &State, worker: &str) -> &'static str {
-    match state {
-        State::Starting { worker: owner, .. }
-        | State::Owned { worker: owner, .. }
-        | State::Releasing { worker: owner, .. }
-            if owner != worker =>
-        {
-            DESKTOP_BUSY
+        State::Owned { workers, .. } if workers.contains_key(worker) => {
+            if !stop && workers.len() > 1 {
+                workers.remove(worker);
+                return state;
+            }
         }
-        _ => SCREEN_LOCKED,
+        _ => return state,
     }
+    release(state)
 }
 
 pub(super) fn opens_setup(reason: &str) -> bool {
@@ -392,12 +446,15 @@ async fn run(
         startup_state(read(), unlock_required, Instant::now())
     });
     if matches!(state, State::Suppressed { .. }) && !unlock_required {
-        log::info!("Locked Use suppressed at startup: waiting for quiet period and confirmed lock state");
+        log::info!(
+            "Locked Use suppressed at startup: waiting for quiet period and confirmed lock state"
+        );
     }
     let mut owner_input = false;
     let mut blocked = BTreeSet::new();
     let mut acting: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
     let mut ids = 0u64;
+    let mut idle_ticket = 0;
     let mut waiting: Vec<oneshot::Sender<()>> = Vec::new();
     loop {
         let (message, line) = match &mut state {
@@ -412,69 +469,69 @@ async fn run(
             State::Starting { lines, until, .. } => {
                 let until = *until;
                 tokio::select! {
-                    message = inbox.recv() => (message, None),
+                    biased;
                     line = lines.recv() => (None, Some(line)),
                     _ = tokio::time::sleep_until(until) => {
                         state = release(state);
                         continue;
                     }
+                    message = inbox.recv() => (message, None),
                 }
             }
             State::Owned { lines, .. } | State::Releasing { lines, .. } => tokio::select! {
-                message = inbox.recv() => (message, None),
+                biased;
                 line = lines.recv() => (None, Some(line)),
+                message = inbox.recv() => (message, None),
             },
         };
         if let Some(line) = line {
             state = match (state, line) {
                 (
                     State::Starting {
-                        worker,
-                        call,
-                        session,
+                        pending,
+                        covered,
                         guardian,
                         lines,
                         until,
-                        reply,
                     },
                     Some(GuardianEvent::Line(line)),
                 ) => {
-                    if line == "unlocked" && !Call::stopped(&call) {
-                        let grant =
-                            own.upgrade()
-                                .filter(|_| enabled(&worker))
-                                .map(|messages| Grant {
-                                    handback: Some((messages, session)),
-                                });
-                        match grant.map(|grant| reply.send(Ok(grant))) {
-                            Some(Ok(())) => State::Owned {
-                                worker,
-                                session,
-                                guardian,
-                                lines,
-                            },
-                            Some(Err(mut back)) => {
-                                if let Ok(grant) = back.as_mut() {
-                                    grant.handback = None;
-                                }
-                                State::Releasing { worker, lines }
-                            }
-                            None => State::Releasing { worker, lines },
+                    if line == "unlocked" && covered {
+                        let mut workers = BTreeMap::new();
+                        for request in pending {
+                            request.join(&mut workers, &mut ids, &own, &enabled);
+                        }
+                        let empty = workers.is_empty();
+                        let owned = State::Owned {
+                            workers,
+                            guardian,
+                            lines,
+                        };
+                        if empty {
+                            release(owned)
+                        } else {
+                            owned
                         }
                     } else if let Some(reasons) = line.strip_prefix("ended ") {
-                        let _ = reply.send(Err(setup_refusal(reasons)));
-                        State::Releasing { worker, lines }
+                        for request in pending {
+                            let _ = request.reply.send(Err(setup_refusal(reasons)));
+                        }
+                        State::Releasing {
+                            workers: BTreeSet::new(),
+                            lines,
+                        }
                     } else {
+                        let covered = line
+                            .strip_prefix("covered ")
+                            .map_or(covered, |n| n.parse::<usize>().is_ok_and(|count| count > 0));
                         let starting = State::Starting {
-                            worker,
-                            call,
-                            session,
+                            pending,
+                            covered,
                             guardian,
                             lines,
                             until,
-                            reply,
                         };
-                        if line == "unlocked" || line == "owner_input" {
+                        if line == "unlocked" || line == "owner_input" || line == "ending" {
                             owner_input |= line == "owner_input";
                             release(starting)
                         } else {
@@ -483,8 +540,12 @@ async fn run(
                     }
                 }
                 (state, Some(GuardianEvent::Line(line))) => {
-                    if line == "owner_input" {
-                        owner_input = true;
+                    owner_input |= line == "owner_input";
+                    if owner_input
+                        || line == "ending"
+                        || line.starts_with("ended ")
+                        || line == "covered 0"
+                    {
                         release(state)
                     } else {
                         state
@@ -493,6 +554,8 @@ async fn run(
                 (state, event) => {
                     let crashed = !matches!(event, Some(GuardianEvent::Exited { crashed: false }));
                     drop(release(state));
+                    ids += 1;
+                    idle_ticket = ids;
                     let state = if crashed {
                         unlock_required = true;
                         observe_lock(
@@ -537,12 +600,8 @@ async fn run(
                 let _ = reply.send(confirmed);
                 return;
             }
-            Message::Gate {
-                worker,
-                locked,
-                call,
-                reply,
-            } => match if matches!(state, State::Suppressed { .. }) {
+            Message::Gate { request, locked } => match if matches!(state, State::Suppressed { .. })
+            {
                 observe_lock(
                     state,
                     lock_state.map_or(Some(locked), |read| read()),
@@ -552,12 +611,16 @@ async fn run(
             } else {
                 state
             } {
-                state if Call::stopped(&call) => {
-                    let _ = reply.send(Err(SCREEN_LOCKED));
+                state if Call::stopped(&request.call) || request.reply.is_closed() => {
+                    let _ = request.reply.send(Err(SCREEN_LOCKED));
                     state
                 }
                 State::Idle if !locked => {
-                    let _ = reply.send(YES);
+                    let _ = request.reply.send(Ok(Grant {
+                        ticket: idle_ticket,
+                        claimed: false,
+                        handback: None,
+                    }));
                     State::Idle
                 }
                 State::Idle => {
@@ -566,65 +629,86 @@ async fn run(
                     let relock = lock_screen;
                     #[cfg(test)]
                     let relock = || {};
-                    let started = (quiet && path.exists() && enabled(&worker))
+                    let started = (quiet && path.exists() && enabled(&request.worker))
                         .then(|| start(&path, IDLE_SECONDS, relock).ok())
                         .flatten();
                     match started {
                         Some((guardian, lines)) => State::Starting {
-                            worker,
-                            call,
-                            session: {
-                                ids += 1;
-                                ids
-                            },
+                            pending: vec![request],
+                            covered: false,
                             guardian,
                             lines,
                             until: Instant::now() + UNLOCK,
-                            reply,
                         },
                         None => {
-                            let _ = reply.send(Err(SCREEN_LOCKED));
+                            let _ = request.reply.send(Err(SCREEN_LOCKED));
                             State::Idle
                         }
                     }
                 }
-                State::Owned {
-                    worker: owner,
-                    session,
-                    mut guardian,
-                    lines,
-                } if owner == worker => {
-                    if !locked && guardian.keep_alive().is_ok() {
-                        let _ = reply.send(YES);
-                        State::Owned {
-                            worker: owner,
-                            session,
-                            guardian,
-                            lines,
+                mut state => {
+                    match &mut state {
+                        State::Starting { pending, .. } => pending.push(request),
+                        State::Owned { workers, .. }
+                            if !locked || lock_state.is_some_and(|read| read() == Some(false)) =>
+                        {
+                            request.join(workers, &mut ids, &own, &enabled);
                         }
-                    } else {
-                        let _ = reply.send(Err(SCREEN_LOCKED));
-                        State::Releasing {
-                            worker: owner,
-                            lines,
+                        State::Owned { .. } => state = release(state),
+                        State::Releasing { workers, .. } if !workers.contains(&request.worker) => {
+                            let _ = request.reply.send(Err(DESKTOP_BUSY));
                         }
+                        _ => {}
                     }
-                }
-                state => {
-                    let _ = reply.send(Err(refusal(&state, &worker)));
                     state
                 }
             },
-            Message::Unclaimed { session } => match state {
-                State::Owned { session: owned, .. } if owned == session => release(state),
-                state => state,
-            },
-            Message::Act { worker, reply } => {
-                let allowed = match &state {
-                    State::Idle => true,
-                    State::Owned { worker: owner, .. } => *owner == worker,
-                    _ => false,
-                };
+            Message::Receipt {
+                worker,
+                ticket,
+                claimed,
+            } => {
+                if let State::Owned { workers, .. } = &mut state {
+                    if let Some(member) = workers.get_mut(&worker).filter(|m| m.ticket == ticket) {
+                        if claimed {
+                            member.outstanding = None;
+                        } else if let Some(count) = &mut member.outstanding {
+                            *count -= 1;
+                            if *count == 0 {
+                                state = depart(state, &worker, false);
+                            }
+                        }
+                    }
+                }
+                state
+            }
+            Message::Act {
+                worker,
+                ticket,
+                call,
+                reply,
+            } => {
+                let valid = |current| ticket == Some(current) || (cfg!(test) && ticket.is_none());
+                let allowed = !Call::stopped(&call)
+                    && !reply.is_closed()
+                    && enabled(&worker)
+                    && match &mut state {
+                        State::Idle => valid(idle_ticket),
+                        State::Owned {
+                            workers, guardian, ..
+                        } if acting.is_empty()
+                            && blocked.is_empty()
+                            && workers.get(&worker).is_some_and(|m| valid(m.ticket)) =>
+                        {
+                            if guardian.keep_alive().is_err() {
+                                state = release(state);
+                                false
+                            } else {
+                                true
+                            }
+                        }
+                        _ => false,
+                    };
                 let admission = allowed.then(|| own.upgrade()).flatten().map(|messages| {
                     ids += 1;
                     acting.entry(worker.clone()).or_default().insert(ids);
@@ -650,29 +734,31 @@ async fn run(
                     acting.remove(&worker);
                 }
                 if live && !settled {
+                    state = release(state);
                     blocked.insert(worker);
                 }
                 state
             }
             Message::Hold { worker } => {
-                let state = release_for(state, &worker);
+                let state = release(state);
                 blocked.insert(worker);
                 state
             }
             Message::Release {
                 worker,
                 retired,
+                stop,
                 reply,
             } => {
                 if retired {
                     blocked.remove(&worker);
                     acting.remove(&worker);
                 }
-                let state = release_for(state, &worker);
+                let state = depart(state, &worker, stop);
                 match &state {
-                    State::Releasing {
-                        worker: releasing, ..
-                    } if *releasing == worker => waiting.push(reply),
+                    State::Releasing { workers, .. } if workers.contains(&worker) => {
+                        waiting.push(reply)
+                    }
                     _ => {
                         let _ = reply.send(());
                     }
@@ -892,7 +978,7 @@ mod tests {
         assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
         IDLE.store(600, Ordering::SeqCst);
         tokio::time::resume();
-        assert_eq!(gate.gate("first", true, None).await, Ok(()));
+        assert!(gate.gate("first", true, None).await.is_ok());
         assert!(gate.retired("first").await);
     }
 
@@ -906,7 +992,7 @@ mod tests {
             );
             let (gate, task) = Gatekeeper::new(guardian, |_| true, None, false);
             tokio::spawn(task);
-            assert_eq!(gate.gate("worker", true, None).await, Ok(()));
+            assert!(gate.gate("worker", true, None).await.is_ok());
             assert_eq!(gate.shutdown().await, confirmed);
             assert_eq!(gate.gate("worker", true, None).await, Err(SCREEN_LOCKED));
         }
@@ -933,26 +1019,57 @@ mod tests {
         tokio::time::resume();
         assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
         LOCKED.store(false, Ordering::SeqCst);
-        assert_eq!(gate.gate("first", false, None).await, Ok(()));
+        assert!(gate.gate("first", false, None).await.is_ok());
         LOCKED.store(true, Ordering::SeqCst);
-        assert_eq!(gate.gate("first", true, None).await, Ok(()));
+        assert!(gate.gate("first", true, None).await.is_ok());
         assert!(gate.retired("first").await);
     }
 
     #[tokio::test]
-    async fn another_worker_holding_locked_use_answers_busy_not_locked() {
+    async fn startup_waiters_share_one_guardian_and_leave_independently() {
         let dir = tempfile::tempdir().unwrap();
         let guardian = guardian_script(
             dir.path(),
-            "echo 'covered 1'\necho unlocked\nwhile read line; do :; done\necho 'ended stopped'",
+            "echo 'covered 1'; sleep 0.1; echo unlocked; while read line; do :; done; echo 'ended stopped'",
         );
         let (gate, task) = Gatekeeper::new(guardian, |_| true, None, false);
         tokio::spawn(task);
-        assert_eq!(gate.gate("first", true, None).await, Ok(()));
-        assert_eq!(gate.gate("second", true, None).await, Err(DESKTOP_BUSY));
-        assert_eq!(gate.gate("second", false, None).await, Err(DESKTOP_BUSY));
-        assert!(gate.retired("first").await);
-        assert_eq!(gate.gate("second", true, None).await, Ok(()));
+        let (first, second) = tokio::join!(
+            gate.gate("first", true, None),
+            gate.gate("second", true, None)
+        );
+        let first = Some(first.unwrap());
+        let second = Some(second.unwrap());
+        let mut action = gate.act("first", first, None).await.unwrap();
+        assert!(gate.act("second", second, None).await.is_none());
+        action.settled = true;
+        drop(action);
+        assert!(gate.leave("first").await);
+        assert!(gate.act("first", first, None).await.is_none());
+        let mut action = gate.act("second", second, None).await.unwrap();
+        action.settled = true;
+        drop(action);
+        assert!(gate.leave("second").await);
+        assert!(gate.act("second", second, None).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn stop_invalidates_every_participant_even_after_rejoining() {
+        let dir = tempfile::tempdir().unwrap();
+        let guardian = guardian_script(
+            dir.path(),
+            "echo 'covered 1'; echo unlocked; while read line; do :; done; echo 'ended stopped'",
+        );
+        let (gate, task) = Gatekeeper::new(guardian, |worker| worker != "disabled", None, false);
+        tokio::spawn(task);
+        gate.gate("first", true, None).await.unwrap();
+        assert!(gate.gate("disabled", false, None).await.is_err());
+        let old = gate.gate("second", false, None).await.unwrap();
+        assert!(gate.cancel_turn("first").await);
+        let next = gate.gate("second", true, None).await.unwrap();
+        assert!(gate.act("second", Some(old), None).await.is_none());
+        drop(gate.act("second", Some(next), None).await.unwrap());
+        assert!(gate.act("second", Some(next), None).await.is_none());
         assert!(gate.retired("second").await);
     }
 

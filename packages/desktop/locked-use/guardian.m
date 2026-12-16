@@ -1,7 +1,7 @@
 // Locked Use guardian. HyperNeo Desktop starts it while the screen is locked.
 // It covers every display, asks the signed authorization plugin for a one-time
 // unlock, keeps the display awake so the cover stays visible, and locks the screen
-// again on local input, stdin EOF, "stop", or when no stdin line arrives for argv[1] seconds. Its stdout reports: covered <n>, unlocked, ended <reason>.
+// again on local input, stdin EOF, "stop", or when no stdin line arrives for argv[1] seconds. Its stdout reports: covered <n>, unlocked, ending, ended <reason>.
 // While Touch ID can unlock, the login window hides its password field, so the guardian
 // also clicks the lock screen's prompt label to bring the field back before submitting.
 #import <AppKit/AppKit.h>
@@ -321,6 +321,7 @@ static void clickPrompt(CGPoint point) {
 - (void)end:(NSString *)reason {
     if (self.ending) return;
     self.ending = YES;
+    if (self.unlocked) say(@"ending");
     self.armed = NO;
     unlink(self.socketPath.fileSystemRepresentation);
     BOOL locked = screenLocked();
