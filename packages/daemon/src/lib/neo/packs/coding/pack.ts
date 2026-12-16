@@ -262,7 +262,7 @@ export function createCodingPack(deps: {
           url,
           revision,
           paths,
-          async () => deps.todoPrs.planRevision(todo) === revision,
+          async () => (await deps.todoPrs.readPlanRevision(todo)) === revision,
           undefined
         ),
     };
