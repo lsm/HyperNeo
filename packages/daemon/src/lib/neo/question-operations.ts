@@ -1126,7 +1126,7 @@ export function createNeoQuestionOperations(
     reason: 'no_worker_question: this todo has no worker question to relay.',
   }),
   language: () => LanguageSetting | undefined = () => undefined,
-  buttonOnlyCard: (question: NeoQuestion) => boolean = (question) =>
+  buttonOnlyCard: (question: NeoQuestion) => boolean | Promise<boolean> = (question) =>
     isNeoButtonOnlyCard(question, store),
   readReply: (
     messageId: string
@@ -1377,7 +1377,7 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (plan: QuestionPlan, input: Bound, reply: { context: NeoCardReplyContext | null }) => {
+      async (plan: QuestionPlan, input: Bound, reply: { context: NeoCardReplyContext | null }) => {
         const current = input.replaces ? store.getQuestion(input.replaces) : null;
         const replaced = requireNeoQuestionReplaceable(
           current,
@@ -1386,7 +1386,7 @@ export function createNeoQuestionOperations(
                 current.inputMessageId === input.standalone.inputMessageId
             : current?.askId === plan.ask?.id,
           input.replaces,
-          !!current && current.state === 'open' && buttonOnlyCard(current)
+          !!current && current.state === 'open' && (await buttonOnlyCard(current))
         );
         if ('reason' in replaced) return replaced;
         const replyTo = reply.context
@@ -1507,15 +1507,15 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (
+      async (
         question: NeoQuestion,
         caller: OperationCaller
-      ): Gate<NeoQuestion> | { reason: QuestionReceipt } => {
+      ): Promise<Gate<NeoQuestion> | { reason: QuestionReceipt }> => {
         if (question.sessionId !== undefined && question.sessionId !== caller.sessionId)
           return fail('other_session: only the Neo session that owns the card can retire it.');
         if (question.state !== 'open') return { reason: { ok: true, question } };
         if (
-          (question.cause === NEO_PLAN_SIGNOFF || buttonOnlyCard(question)) &&
+          (question.cause === NEO_PLAN_SIGNOFF || (await buttonOnlyCard(question))) &&
           neoCardPolicy(policies(), { kind: 'withdraw', question })?.kind !== 'withdraw'
         )
           return fail('human_decision_required: the human must answer this card.');
@@ -1554,10 +1554,10 @@ export function createNeoQuestionOperations(
       ['outcome', 'input'],
       'outcome'
     )
-    .end('outcome') as (
+    .endAsync('outcome') as (
     input: z.infer<typeof Retire>,
     caller: OperationCaller
-  ) => QuestionReceipt | Rejection;
+  ) => Promise<QuestionReceipt | Rejection>;
 
   const discard = (superpipe({})('neo.question.discard') as PipelineAPI)
     .input(['input', 'caller'])
@@ -1678,8 +1678,8 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (question: NeoQuestion) =>
-        buttonOnlyCard(question) ? buttonRequired() : { value: question },
+      async (question: NeoQuestion) =>
+        (await buttonOnlyCard(question)) ? buttonRequired() : { value: question },
       'outcome',
       'result:outcome'
     )

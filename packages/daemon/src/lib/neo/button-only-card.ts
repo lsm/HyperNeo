@@ -25,18 +25,15 @@ const hasButtonOnlyBinding = (question: NeoQuestion) =>
   question.cause === NEO_HOME_CONFLICT ||
   question.askId === neoDerivedId(`codex-setup:${question.id}`);
 
-export function isNeoButtonOnlyCard(
+export async function isNeoButtonOnlyCard(
   question: NeoQuestion,
   store: NeoAskTodoRepository,
   packs: readonly NeoPack[] = []
-): boolean {
-  return (
-    hasButtonOnlyBinding(question) ||
-    isHumanWorkDecision(
-      question,
-      !!question.sessionId && !!store.matterProposals.getMatterProposal(question.id)
-    ) ||
-    store.hasCardApprovalProposal(question.id) ||
-    packs.some((pack) => pack.buttonOnlyCard?.(question))
-  );
+): Promise<boolean> {
+  if (hasButtonOnlyBinding(question) || isHumanWorkDecision(question)) return true;
+  if (await store.read('hasCardApprovalProposal', question.id, !!question.sessionId)) return true;
+  for (const pack of packs) {
+    if (await pack.buttonOnlyCard?.(question)) return true;
+  }
+  return false;
 }

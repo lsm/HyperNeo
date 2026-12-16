@@ -93,6 +93,16 @@ try {
     assert.equal(todos.getQuestion(questionId)?.state, 'open');
     writeFileSync(join(run, 'evidence/policy.json'), JSON.stringify({ policyReads, ms }));
     assert.equal(policyReads, 0);
+    db.prepare = prepare;
+    const ordinary = todos.askQuestion(crypto.randomUUID(), 'ask-20000', {
+      text: 'Synthetic follow-up', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null,
+    }, Date.now());
+    const allowed = await invokeOperation(operations, 'neo.question.retire', {
+      questionId: ordinary.id, reason: 'No longer needed',
+    }, { source: 'mcp', role: 'neo', sessionId: 'synthetic' });
+    assert.equal(allowed.kind, 'completed');
+    assert.equal(allowed.value.ok, true);
+    assert.equal(todos.getQuestion(ordinary.id)?.state, 'retired');
   } finally {
     db.prepare = prepare;
     await neo.dispose();
