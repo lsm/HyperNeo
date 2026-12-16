@@ -499,6 +499,7 @@ Check [report question reads](journeys/worker-report-cards.md) for the current d
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.
 Check [pending note reads](journeys/worker-held-notes.md) when a turn triggers attention.
 Check [open questions before notification](journeys/worker-notification-questions.md) after a report.
+Check [unmatched pull requests](journeys/unmatched-turns.md) before assigning owners.
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

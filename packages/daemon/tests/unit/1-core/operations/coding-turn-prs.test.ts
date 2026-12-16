@@ -405,7 +405,7 @@ describe('coding turn PRs', () => {
     db.close();
   });
 
-  test('mentions reads the context resets once for all workers', () => {
+  test('reads context resets once for matching workers and never for missing workers', () => {
     const { db } = setup();
     const sessions = new NeoTodoSessionRepository(db);
     const workers = ['one', 'two', 'three'].map((id) => ({ adapter: 'hyperneo', id }));
@@ -431,7 +431,11 @@ describe('coding turn PRs', () => {
         return { all: (...args: never[]) => ((reads += 1), statement.all(...args)) };
       },
     });
-    const { turns, todos } = new CodingTurnPrRepository(counted).mentions([url]);
+    const repository = new CodingTurnPrRepository(counted);
+    expect(repository.own('missing')).toEqual([]);
+    expect(repository.mentions([url + '9'])).toEqual({ turns: [], todos: {} });
+    expect(reads).toBe(0);
+    const { turns, todos } = repository.mentions([url]);
     expect(turns).toHaveLength(3);
     for (const worker of workers)
       expect(todos[codingTurnSessionKey(worker)]!.keys).toEqual({
