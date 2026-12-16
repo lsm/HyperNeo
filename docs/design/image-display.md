@@ -1,8 +1,57 @@
 # One image gallery per message, card or todo
 
-Tap **After** on a merge card and swipe back to **Before**, just as in chat. Keep captions in the body. Put the path or source and Copy in **More**.
+Tap **After** on a merge card and swipe back to **Before**, just as in chat. Show the previews and captions in the body. Put the path or source and Copy in **More**.
 
-**Why these taps differ.** The [original preview design](in-app-artifacts.md) gave each saved document its own [Open preview row](https://github.com/lsm/HyperNeo/pull/8038). [Working files moved to live reads](https://github.com/lsm/HyperNeo/pull/9566). [Neo learned to list each screenshot path](https://github.com/lsm/HyperNeo/pull/11491) because a folder has no preview and an HTML bundle can exceed the document limit.
+**The daemon builds one ordered list per item.** Each client displays it with one row of previews and its existing pager.
+
+The original 16 PRs would fix sign-off sooner. They also made three clients parse the same text, reconcile separate galleries and add support for each new source. Eight PRs move that work to the daemon. Estimated production changes fall from about 2,100 lines to 1,450. The first visible fix comes later because the daemon must ship first.
+
+## One item, one list
+
+A question names the **Before** screenshot twice and attaches a saved **After** image. All three clients get the same result.
+
+```json
+{
+  "display": { "text": "Compare these" },
+  "images": [
+    { "ref": "…A", "caption": "Before" },
+    { "ref": "…B", "caption": "After" }
+  ]
+}
+```
+
+Derive both fields on paired reads, including history. Override only display fields that contain image paths or markup. Preserve captions, prose, non-image links and code examples. Keep original text for authorization, editing and workers. Saving every path as an artifact would freeze edits and duplicate storage.
+
+Put sent photos first, then references in reading order, then attachments in array order. Collapse repeated mentions by owner and exact reference. Preserve repeated uploads and same-named files at different paths. Rebuild on edits and late attachments. Keep nested cards separate. A summary includes only visible fields. Expanding it restores the full document and todo evidence.
+
+Pass each ref unchanged to one paired `image.read` operation. Bind it to the item, revision and source. Recheck membership and permissions with the original caller on every read. Keep live versions, saved snapshots and handoff hashes intact. Return source details for More only after authorization.
+
+Build lists without opening files. Reuse existing thumbnails or read visible pictures up to 4 MiB. Larger tiles show dimensions when known and load on tap. Use the live reader’s metadata, chunks, version and refusal format. Recheck on every visit. Keep failed pages in place with a reason and retry.
+
+Recognize Markdown images and literal quoted HTML `img src` outside code. Resolve bound Git links on tap. Keep the six-image limit on PR capture. Never execute markup or fetch arbitrary URLs in the daemon. An allowed external image loads on explicit tap without credentials. Refused sources show an unavailable tile.
+
+A tile or caption opens its page. Swipe at fit, show position and stop at either end. Keep web arrows, phone pinch to 10×, pan while zoomed and Fit. Videos keep their players. Embedded document images stay under the viewer’s Markdown and sandboxed HTML policies.
+
+## Change plan
+
+One row per PR. Deploy steps 1–5 before switching clients. Keep existing fields for older apps. Once `images` is present, even empty, it replaces all client image discovery and grouping. Local drafts last until the sent item arrives.
+
+| PR | Change | Budget |
+| --- | --- | --- |
+| 1 · Daemon | Add one image projection to `presentNeoPublications` in `publication-presentation.ts`. Derive display text and ordered refs from one walk of `artifact-reference.ts` plus saved attachments. | Estimate: 5 files, 180 lines, 120 test lines |
+| 2 · Daemon | Register `image.read` in `database-catalog.ts`. Route live files, saved images and bound Git selections to `file.reference.read`, `artifact.file.get`, `artifact.file.read` and `artifact.reference.resolve`. Normalize replies and reject mismatched sources. | Estimate: 6 files, 190 lines, 140 test lines |
+| 3 · Daemon | Apply the projection to questions and todos through `projectNeoMatterEntries`, `summarizeNeoMatterEntry`, completed pages and `readNeoQuestion`. Include open, standalone and settled cards. Sign-off needs no special case. | Estimate: 5 files, 105 lines, 85 test lines |
+| 4 · Daemon | Add sent photos and cited snapshots at `presentNeoPreviewAsk`, and session images before `capSdkMessage` drops bytes. Reuse `readNeoConversationImage`. Extend `messageImageAt` to address nested Read images by block. | Estimate: 8 files, 195 lines, 125 test lines |
+| 5 · Daemon | Admit PNG, JPEG, GIF and WebP handoffs on questions and publications. Reuse `prepareLiveFileContent` at admission and read, extend `createCardHandoffRead` and feed the same list and reader. | Estimate: 5 files, 110 lines, 100 test lines |
+| 6 · Web | Bind the list to `PhotoLightbox` in conversation, question, todo and session views, including SDK and Read blocks. Use display text and one tile row. Retire separate photo, file and saved-image taps there. | Estimate: 10 files, 245 lines, 140 test lines |
+| 7 · iPhone | Decode the display fields in `PublicConversation`, `AskEntry` and `SessionTranscript`. Give `MessageView`, open and settled questions and todo rows one `PhotoGallery` with the shared loader, More and export. | Estimate: 9 files, 220 lines, 125 test lines |
+| 8 · Android | Decode the same fields in `decodeChatPage`, `AskEntry` and `transcriptTurns`. Use `FullScreenPicture` for chat, questions, todos and turns. Limit thumbnail work to eight visible rows while swiping across the whole list. | Estimate: 8 files, 210 lines, 120 test lines |
+
+**Acceptance check.** On all three clients, open the second sign-off screenshot and swipe back. Repeat with a mixed item containing a duplicate path, inline image, saved attachment, handoff and video. Check identical order, More, zoom, both ends and the ninth picture. Delete and restore a live file, retry, then close back to the same row. Check that answers still work and old messages need no resend.
+
+## Why the taps differ
+
+The [original preview design](in-app-artifacts.md) gave each saved document its own [Open preview row](https://github.com/lsm/HyperNeo/pull/8038). [Working files moved to live reads](https://github.com/lsm/HyperNeo/pull/9566). [Neo learned to list each screenshot path](https://github.com/lsm/HyperNeo/pull/11491) because a folder has no preview and an HTML bundle can exceed the document limit.
 
 The [file access design](file-preview-access.md#gallery) explicitly left saved attachments alone. The [web gallery](https://github.com/lsm/HyperNeo/pull/13286) grouped photos and checked paths separately. On iPhone, photos and rows gained paging first. A follow-up routed inline paths out of the static sheet into that pager. Android added paging, then limited checks to eight rows to avoid downloading an entire long card. [Merge sign-off](https://github.com/lsm/HyperNeo/pull/13499) later reused saved documents to keep the summary short and the screenshots pinned. Those images never enter the path list.
 
@@ -19,38 +68,3 @@ The [file access design](file-preview-access.md#gallery) explicitly left saved a
 | **Worker handoff.** `handoffs/operations.ts` → `createHandoffOperations` publishes a file. `message-send.ts` → `prepareHandoff` can carry it between sessions. Only [verified Markdown and HTML](https://github.com/lsm/HyperNeo/pull/10212) pass `card-artifact-admission.ts` → `readCardArtifactFacts` and `handoffs/card-read.ts` → `createCardHandoffRead` on publications and questions. | `ArtifactCards` → `live-file-client.ts` → `readLiveFile` via `file.handoff.read` | `ArtifactRef` expects a saved file, no handoff reader | No handoff reader |
 | **Inline markup outside sign-off.** Authors can write image syntax in message or card text. The file scanner skips image nodes, HTML and fenced code. | `MarkdownRenderer.tsx` → `transformMarkdownUrlNodes` links admitted images. `markdown-escape.ts` → `escapeRawHtmlBlocks` escapes HTML. | `MarkdownText.swift` → `inline` renders text. `FileCardReferences.parse` skips image and HTML runs. | `NeoMarkdown.kt` → `inlines` links image labels and prints HTML |
 | **Videos.** `staged-video.ts` → `acceptStagedVideos` saves MP4/MOV for Neo. Live files and saved copies play separately. `file-contracts.ts` → `unregisteredArtifact` rejects video as new card evidence. | `NeoPreviewReference` or file pane → `ArtifactVideo` | `MessageView` video tile or file preview → `ArtifactVideoDocument` | `MessageVideo.kt` plays sent videos. Live video rows show an unsupported message. |
-
-Keep paths in stored text because the daemon checks that text before authorizing reads. `matter-entries.ts` → `summarizeNeoMatterEntry` also omits todo attachments and truncates long question documents. Use the full matter when expanded.
-
-## Display rule
-
-Keep each reader and its checks. Give each existing viewer one list per item, even for a single picture. Show sent photos first, then images in reading order, then attached files in array order. Collapse repeat references by owner and exact source identity, never by filename. Preserve repeated uploads. A row, caption and thumbnail open the same page. Swipe at fit, stop at either end and show position. On phones pinch up to 10×, pan while zoomed and use Fit to resume swiping. Rebuild on revision change. Keep nested cards separate.
-
-Replace only the displayed image token with its preview. Preserve surrounding prose, alt text, code samples and stored text. More shows the available source, including revision where known. Never manufacture a path for an upload or handoff. Keep videos in their players. Embedded images inside a document stay in its viewer under the existing Markdown and sandboxed HTML policies.
-
-Reuse the 4 MiB thumbnail budget. Larger images get a tile with dimensions when known. Tap to load the preview in place in the pager. Recheck live versions on every visit. Keep unavailable pages in place with a reason and retry. Resolve Git only on user action. Never execute HTML or grant a file read from arbitrary markup. For external images, offer Load only where the client permits that URL. Fetch without credentials on tap. Otherwise show a labeled unavailable tile.
-
-## Change plan
-
-One row per PR. Estimates cover production and test changes separately. The first three fix sign-off without daemon changes. Keep the six-image limit specific to PR capture.
-
-| Client | Change | Budget |
-| --- | --- | --- |
-| iPhone | Show question thumbnails and feed saved images from `ArtifactPreview.load` into `PhotoViewer.swift` → `PhotoGallery`, including history. Retain owner checks and export. | Estimate: 4 files, 105 lines, 65 test lines |
-| Web | Render saved image tiles in `ArtifactCards` with `readMediaPreview` and `PhotoLightbox`. Add retry in `LoadedPhoto`. Keep document rows. | Estimate: 3 files, 110 lines, 80 test lines |
-| Android | Show question thumbnails. Decode saved refs in `AskEntry`. Check owner, kind, size and chunks via `artifact.file.get` and `artifact.file.read`. Feed `PicturePage` to `PictureGallery.kt` → `FullScreenPicture`. | Estimate: 5 files, 185 lines, 95 test lines |
-| iPhone | Join photos, paths, saved refs and available preview context in `MessageView`. Use the same list for rows and inline taps on questions and todos. | Estimate: 7 files, 170 lines, 90 test lines |
-| Web | Share the list in `PublicEntry`, `QuestionBox`, history and `TodoRow`. Include image context after checking its snapshot. Route inline taps and singletons to it. | Estimate: 7 files, 175 lines, 100 test lines |
-| Android | Carry publication refs and preview context through `decodeChatPage`. Combine photos and files in `MessageBubble` and `QuestionView`. Keep eight visible rows and load the next batch on swipe. | Estimate: 5 files, 150 lines, 90 test lines |
-| Android | Pass todo IDs, evidence and refs to `TodoRow` from `neo.matter.read`. | Estimate: 4 files, 85 lines, 55 test lines |
-| Web | Reuse the message list for SDK user, assistant, synthetic and Read blocks. Keep large linked bytes lazy. | Estimate: 6 files, 125 lines, 80 test lines |
-| Daemon/shared | In `artifact-reference.ts`, teach `previewReferenceCandidates` and `previewLinkedReferenceSpans` to recognize exact Markdown image destinations and literal quoted `img src` outside code. Keep existing source and Git checks. Keep sign-off capture unchanged. | Estimate: 3 files, 85 lines, 100 test lines |
-| Web | Use parsed image spans in `MarkdownRenderer` and `CardFileText`. Add More, hide path labels and include resolved Git pages. Use message IDs for session files. | Estimate: 6 files, 165 lines, 95 test lines |
-| iPhone | Match image spans in `FileCardReferences` and `MarkdownText`. Add More and pass pinned image links through `resolveArtifact`. | Estimate: 5 files, 150 lines, 85 test lines |
-| Android | Match spans in `FileReferences.kt` and `NeoMarkdown`. Add More, resolve pinned image links and include session file rows in `SessionScreen`. | Estimate: 6 files, 180 lines, 95 test lines |
-| Daemon | Accept raster handoffs on the same two card types. Validate bytes and limits with `prepareLiveFileContent` at admission and read. Extend the result schema, retaining attachment and hash checks. | Estimate: 4 files, 85 lines, 110 test lines |
-| Web | Use `readLiveFile` for handoff image pages with the exact card source. | Estimate: 2 files, 40 lines, 45 test lines |
-| iPhone | Decode handoffs separately in `AskEntry` and `PublicConversation`. Read image pages with `file.handoff.read`. | Estimate: 5 files, 140 lines, 80 test lines |
-| Android | Decode handoffs in `AskEntry` and `decodeChatPage`. Read image pages with `file.handoff.read`. | Estimate: 4 files, 125 lines, 80 test lines |
-
-**Acceptance check.** Open the second of two sign-off screenshots, swipe back, then repeat on a mixed card with a repeated path, saved image and live video. Check More, web arrows and phone gestures. Cross the eighth file, remove a live file, retry after restore and close back to the same row. Confirm paths appear only in More and the answer buttons still work.
