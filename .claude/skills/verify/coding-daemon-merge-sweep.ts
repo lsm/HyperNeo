@@ -606,6 +606,13 @@ try{
        pr.files = [{ path: 'design.md' }];
      } else assert.equal(designCard.artifacts?.[0]?.kind, 'markdown');
      assert.match(designCard.text, /No implementation follows/);
+     assert((await rpc('neo.question.discard', { questionId: designCard.id, reason: 'Discard requested from the card' })).ok);
+     await refresh();
+     await refresh();
+     const signoffs = neo.todos.listQuestions('breakdown-ask').filter(q => q.cause === 'plan-signoff');
+     assert.deepEqual(signoffs.map(q => [q.id, q.state, q.answer]), [[designCard.id, 'retired', null]]);
+     assert.equal(mergeCalls().length, 0);
+     console.log('Two refreshes after Remove: one retired sign-off, zero replacements and zero merges.');
    }
    db.prepare("UPDATE neo_todos SET delivery_scope='implementation' WHERE id='breakdown-plan'").run();
    if (restartBreakdown) {
