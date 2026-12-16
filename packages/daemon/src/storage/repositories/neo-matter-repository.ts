@@ -1513,6 +1513,20 @@ export class NeoMatterRepository {
     );
   }
 
+  planCheckFacts(todoId: string, sessionId?: string) {
+    const todo = this.getCheckable(todoId);
+    if (
+      !todo?.plan ||
+      todo.approvedAt === null ||
+      todo.blockedBy === 'failure' ||
+      todo.deliveryScope === 'design'
+    )
+      return null;
+    const ask = this.getMatter(todo.askId);
+    if (!ask || (sessionId !== undefined && ask.sessionId !== sessionId)) return null;
+    return { ...this.planFacts(todo), ask };
+  }
+
   planFacts(
     todo: NeoTodo,
     cards: readonly NeoQuestion[] = [],
@@ -2209,6 +2223,7 @@ export const neoTodoReads = defineRepositoryOp(
     'openQuestionChecks',
     'snapshot',
     'planContext',
+    'planCheckFacts',
     'doneTodoFacts',
     'matterFacts',
     'planTodoPlacement',
