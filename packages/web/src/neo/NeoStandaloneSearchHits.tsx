@@ -57,23 +57,38 @@ export function NeoStandaloneSearchHits({
         </button>
       ))}
       {closed && (
-        <Modal
-          isOpen
+        <NeoClosedQuestion
+          question={closed}
           onClose={() => {
             setClosed(null);
             opener.current?.focus();
           }}
-          title={t(closed.state === 'answered' ? 'ask.answered' : 'ask.retired')}
-        >
-          <MarkdownRenderer content={neoQuestionText(closed)} class="neo-markdown break-words" />
-          {closed.document && <MarkdownRenderer content={closed.document} class="neo-markdown" />}
-          <p class="mt-3 text-sm text-fg-muted">
-            {closed.state === 'answered'
-              ? neoQuestionAnswerLabel(closed, [])
-              : closed.retiredReason}
-          </p>
-        </Modal>
+        />
       )}
     </div>
+  );
+}
+
+export function NeoClosedQuestion({
+  question,
+  onClose,
+}: {
+  question: SearchQuestion;
+  onClose: () => void;
+}) {
+  return (
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={t(question.state === 'answered' ? 'ask.answered' : 'ask.retired')}
+    >
+      <MarkdownRenderer content={neoQuestionText(question)} class="neo-markdown break-words" />
+      {question.document && <MarkdownRenderer content={question.document} class="neo-markdown" />}
+      <p class="mt-3 text-sm text-fg-muted">
+        {question.state === 'answered'
+          ? neoQuestionAnswerLabel(question, [])
+          : question.retiredReason}
+      </p>
+    </Modal>
   );
 }

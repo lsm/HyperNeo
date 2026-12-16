@@ -19,7 +19,7 @@ export const NeoAnsweredCardsSchema = z
     z
       .object({
         questionId: z.string(),
-        askId: z.string(),
+        askId: z.string().optional(),
         answeredAt: z.number(),
         answeredBy: z.enum(['button', 'chat']),
         kind: z.enum(['yesno', 'choice', 'reply', 'start']),
@@ -70,9 +70,8 @@ export function fitNeoAnsweredCard(card: NeoAnsweredCard): NeoAnsweredCard {
 }
 
 type AnsweredQuestion = Pick<
-  Extract<NeoQuestion, { askId: string }>,
+  NeoQuestion,
   | 'id'
-  | 'askId'
   | 'todoId'
   | 'text'
   | 'yesLabel'
@@ -83,7 +82,7 @@ type AnsweredQuestion = Pick<
   | 'options'
   | 'answer'
 > &
-  Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'>;
+  Pick<NeoAnsweredCard, 'askId' | 'kind' | 'answeredAt' | 'answeredBy'>;
 
 export function previewNeoAnsweredCard(
   question: AnsweredQuestion,
@@ -108,7 +107,7 @@ export function previewNeoAnsweredCard(
   });
   return fitNeoAnsweredCard({
     questionId: id,
-    askId,
+    ...(askId === undefined ? {} : { askId }),
     answeredAt,
     answeredBy,
     kind,

@@ -13,14 +13,16 @@ export const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id 
     q.answered_at AS answeredAt, q.answered_by AS answeredBy
   FROM neo_questions q
   WHERE q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
-    AND EXISTS (SELECT 1 ${MATTER_FAMILY_IN_CONVERSATION} AND a.id = q.matter_id)
+    AND ((q.matter_id IS NULL AND (q.session_id = ?1 OR substr(q.session_id, 1, 4) <> 'neo:'))
+      OR EXISTS (SELECT 1 ${MATTER_FAMILY_IN_CONVERSATION} AND a.id = q.matter_id))
   ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
 
 type RecentAnswerRow = Pick<
-  Extract<NeoQuestion, { askId: string }>,
-  'id' | 'askId' | 'todoId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
+  NeoQuestion,
+  'id' | 'todoId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'> & {
+    askId: string | null;
     options: string | null;
     subject: string | null;
     todos: string;

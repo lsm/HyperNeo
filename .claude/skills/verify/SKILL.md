@@ -575,6 +575,8 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
+For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
+
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 
 For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).
