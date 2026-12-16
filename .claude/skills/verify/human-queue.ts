@@ -82,6 +82,46 @@ try {
   assert.equal(items.unapproved.owner, 'neo', 'an unapproved todo is Neo\'s to review');
   assert.equal(items.unapproved.step, 'working');
   assert.deepEqual(humanQueue.counts, { 'ask-a': { you: 1, working: 1, waiting: 1, held: 0 }, 'ask-b': { you: 0, working: 1, waiting: 0, held: 1 }, 'ask-c': { you: 0, working: 2, waiting: 1, held: 0 } });
+  const now = Date.now();
+  const ref = JSON.stringify({ adapter: 'codex-desktop', id: 'synthetic-worker' });
+  db.prepare("UPDATE neo_todos SET state='blocked', blocked_by='waiting', wait_json=? WHERE id='pr'")
+    .run(JSON.stringify({ since: now - 2000, reviewAt: now + 600000 }));
+  db.prepare("UPDATE neo_todo_sessions SET ref=?, live_status='done', live_since=? WHERE todo_id='pr'").run(ref, now - 3000);
+  db.prepare("INSERT INTO work_sessions (adapter,id,name,status,updated_at,last_activity_at) VALUES ('codex-desktop','synthetic-worker','Worker','running',?,?)").run(now, now - 3000);
+  async function checkWorker(expected: string) {
+    const { humanQueue: queue } = await rpc('neo.snapshot', {});
+    const rows = queue.items.filter((row: {todoId?: string}) => row.todoId === 'pr');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].step, expected);
+    assert.equal(queue.counts['ask-c'].working, expected === 'working' ? 3 : 2);
+    assert.equal(queue.counts['ask-c'].waiting, expected === 'waiting' ? 1 : 0);
+    if (expected === 'working') assert.equal(rows[0].owner, 'worker');
+  }
+  await checkWorker('waiting');
+  db.prepare("UPDATE work_sessions SET last_activity_at=? WHERE id='synthetic-worker'").run(now);
+  await checkWorker('working');
+  db.prepare("UPDATE work_sessions SET status='done' WHERE id='synthetic-worker'").run();
+  await checkWorker('waiting');
+  card('approval', 'ask-c', 'pr');
+  for (const links of [[], ['pr']]) {
+    db.prepare("UPDATE neo_questions SET todos=?,todo_id=? WHERE id='approval'")
+      .run(JSON.stringify(links), links.length ? null : 'pr');
+    for (const held of [false, true]) {
+      await rpc('neo.question.hold', { questionId: 'approval', held, requestId: crypto.randomUUID() });
+      for (const status of ['running', 'done']) {
+        db.prepare("UPDATE work_sessions SET status=? WHERE id='synthetic-worker'").run(status);
+        const { humanQueue: queue } = await rpc('neo.snapshot', {});
+        assert.equal(queue.items.some((row: {todoId?: string}) => row.todoId === 'pr'), false);
+        const approval = queue.items.find((row: {questionId?: string}) => row.questionId === 'approval');
+        assert.equal(approval.step, held ? 'held' : 'you');
+        assert.deepEqual(approval.todos, [{
+          id: 'pr', title: 'Title pr',
+          ...(status === 'running' && { owner: 'worker', step: 'working' }),
+        }]);
+        assert.deepEqual(queue.counts['ask-c'], { you: held ? 0 : 1, working: 2, waiting: 0, held: held ? 1 : 0 });
+      }
+    }
+  }
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts }, null, 2));
   console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo in its four-state place (Neo turns, including a step with no instruction or no target despite an unmet pack check, under Working; prerequisite and pack with its status line under Waiting), counted by ask');
 } finally {

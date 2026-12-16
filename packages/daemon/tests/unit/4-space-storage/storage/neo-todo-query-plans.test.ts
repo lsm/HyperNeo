@@ -69,12 +69,20 @@ describe('Neo todo query plans at observed row counts', () => {
         { adapter: 'codex-desktop', id: 'missing' },
       ]);
       expect(rows).toEqual([
-        { adapter: 'codex-desktop', id: 'asked', status: 'done', at: 5, pendingQuestionId: null },
+        {
+          adapter: 'codex-desktop',
+          id: 'asked',
+          status: 'done',
+          archived: 0,
+          at: 5,
+          pendingQuestionId: null,
+        },
         {
           adapter: 'hyperneo',
           id: 'waiting',
           status: 'done',
           at: 5,
+          archived: 0,
           pendingQuestionId: 'question',
         },
       ]);

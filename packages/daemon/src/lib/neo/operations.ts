@@ -174,7 +174,14 @@ const SnapshotOk = z.object({
             askId: z.string().optional(),
             questionId: z.string(),
             text: z.string(),
-            todos: z.array(z.object({ id: z.string(), title: z.string() })),
+            todos: z.array(
+              z.object({
+                id: z.string(),
+                title: z.string(),
+                owner: z.literal('worker').optional(),
+                step: z.literal('working').optional(),
+              })
+            ),
           }),
           z.object({
             askId: z.string(),

@@ -58,7 +58,7 @@ export const neoStepPlace = (superpipe({})('neo.step.place') as PipelineAPI)
 
 const UNFINISHED: readonly NeoTodo['state'][] = ['todo', 'doing', 'blocked'];
 
-type StepOwner = NeoStepOwner & { place: NeoStepPlace };
+type StepOwner = NeoStepOwner & { place: NeoStepPlace; workerActive?: boolean };
 type QueueTodo = Extract<NeoHumanQueueItem, { todoId: string }>;
 
 type HeldTodo = Pick<NeoTodo, 'blockedBy' | 'blockedReason'>;
@@ -100,14 +100,25 @@ export const neoStepParked = (
 export function neoHumanQueue(input: {
   questions: readonly Pick<
     NeoQuestion,
-    'id' | 'askId' | 'state' | 'text' | 'todos' | 'heldAt' | 'createdAt'
+    'id' | 'askId' | 'state' | 'text' | 'todos' | 'todoId' | 'heldAt' | 'createdAt'
   >[];
   todos: readonly (Pick<NeoTodo, 'id' | 'askId' | 'title' | 'state' | 'named'> &
     Partial<HeldTodo>)[];
   owners: ReadonlyMap<string, StepOwner>;
   packStatus?: (todoId: string) => string | null;
 }): NeoHumanQueue {
-  const cards = input.questions.filter((card) => card.state === 'open');
+  const cards = input.questions
+    .filter((card) => card.state === 'open')
+    .map((card) =>
+      card.todoId &&
+      !card.todos.length &&
+      input.todos.some(
+        (todo) =>
+          todo.id === card.todoId && todo.askId === card.askId && UNFINISHED.includes(todo.state)
+      )
+        ? { ...card, todos: [card.todoId] }
+        : card
+    );
   const items: NeoHumanQueueItem[] = [
     ...[...cards]
       .sort(
@@ -123,7 +134,11 @@ export function neoHumanQueue(input: {
         text: card.text,
         todos: input.todos
           .filter((todo) => card.todos.includes(todo.id))
-          .map(({ id, title }) => ({ id, title })),
+          .map(({ id, title }) =>
+            input.owners.get(id)?.workerActive
+              ? { id, title, owner: 'worker' as const, step: 'working' as const }
+              : { id, title }
+          ),
       })),
     ...input.todos
       .filter(

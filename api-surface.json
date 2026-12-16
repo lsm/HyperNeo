@@ -36793,6 +36793,14 @@
                                   "id": {
                                     "type": "string"
                                   },
+                                  "owner": {
+                                    "const": "worker",
+                                    "type": "string"
+                                  },
+                                  "step": {
+                                    "const": "working",
+                                    "type": "string"
+                                  },
                                   "title": {
                                     "type": "string"
                                   }
@@ -50942,6 +50950,14 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "id": {
+                                    "type": "string"
+                                  },
+                                  "owner": {
+                                    "const": "worker",
+                                    "type": "string"
+                                  },
+                                  "step": {
+                                    "const": "working",
                                     "type": "string"
                                   },
                                   "title": {
