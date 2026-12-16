@@ -19,7 +19,8 @@ const waitMs = Number(process.argv[3] ?? 1200);
 const bridge = process.argv[4] === 'bridge';
 const priority = process.argv[5] === 'priority';
 const recovery = process.argv[5] === 'recovery';
-const fanout = process.argv[5] === 'fanout' || recovery;
+const families = process.argv[5] === 'families';
+const fanout = families || process.argv[5] === 'fanout' || recovery;
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -40,7 +41,7 @@ const NativeWorker = globalThis.Worker;
 const warm = WorkerAgentMemoryEmbedder.prototype.warm;
 WorkerAgentMemoryEmbedder.prototype.warm = () => {};
 const fixtureWorker = pathToFileURL(join(run, 'reader.ts')).href;
-writeFileSync(join(run, 'reader.ts'), `import { installWorkSearchWait } from ${JSON.stringify(pathToFileURL(resolve('.claude/skills/verify/work-search-wait.ts')).href)}; installWorkSearchWait(${JSON.stringify(run)}, ${waitMs}, 'worker', ${priority}); const pending=[]; globalThis.onmessage=e=>pending.push(e); await import(${JSON.stringify(pathToFileURL(resolve('packages/daemon/src/storage/sdk-status-worker.ts')).href)}); const dispatch=globalThis.onmessage; for(const event of pending) dispatch(event);`);
+writeFileSync(join(run, 'reader.ts'), `import { installWorkSearchWait } from ${JSON.stringify(pathToFileURL(resolve('.claude/skills/verify/work-search-wait.ts')).href)}; installWorkSearchWait(${JSON.stringify(run)}, ${waitMs}, 'worker', ${priority}, ${recovery}); const pending=[]; globalThis.onmessage=e=>pending.push(e); await import(${JSON.stringify(pathToFileURL(resolve('packages/daemon/src/storage/sdk-status-worker.ts')).href)}); const dispatch=globalThis.onmessage; for(const event of pending) dispatch(event);`);
 globalThis.Worker = class extends NativeWorker {
   constructor(url: string | URL, options?: WorkerOptions) {
     if (bridge && String(url).endsWith('/sdk-status-worker.ts'))
@@ -101,6 +102,16 @@ try {
   await Bun.sleep(20);
   const started = performance.now();
   const requestSearch = (text: string) => hub.request<{ places: PlaceGroup[]; unreachable: { source: string; reason: string }[] }>('operation.invoke', { name: 'work.find', input: { text, localOnly: true, includeClosed: fanout, adapters: fanout ? ['hyperneo', 'codex-desktop', 'claude-code'] : ['hyperneo'], limit: 20 } });
+  const familyMs: Record<string, number> = {};
+  if (families) {
+    const search = app.db.searchWorkChatsAsync.bind(app.db);
+    app.db.searchWorkChatsAsync = async (...args) => {
+      const hits = await search(...args);
+      familyMs[args[3]!.join(',')] = performance.now() - started;
+      return hits;
+    };
+    evidence.familyMs = familyMs;
+  }
   const firstSearch = requestSearch('unmatched quokka');
   const retries: Awaited<ReturnType<typeof requestSearch>>[] = [];
   let rejectedAt = 0;
@@ -145,6 +156,13 @@ try {
   assert.equal(before, after);
   if (fanout) { assert.deepEqual(found.unreachable, []); assert(ids.includes('synthetic-claude'), 'Claude search result lost from fanout'); }
   if (recovery) { assert(retries[0].unreachable.some(r => r.reason.includes('queue full'))); assert(retryAfterMs! < 2000); assert.deepEqual(retries[1].unreachable, []); const ids = retries[1].places.flatMap(g => g.work.map(w => w.ref.id)); assert(ids.includes(sessionId) && ids.includes('synthetic-claude')); }
+  if (families) {
+    assert.deepEqual(Object.keys(familyMs).sort(), ['claude', 'codex', 'message,task']);
+    if (waitMs) {
+      assert(familyMs['message,task'] >= waitMs);
+      assert(Math.max(familyMs.claude, familyMs.codex) < waitMs, 'Independent searches queued behind the message read');
+    }
+  }
   assert(lagMs < 1000, 'work.find blocked the event loop >=1s');
   if (waitMs) { assert.equal(health.data.status, 'ok'); assert(health.ms < 250, 'Independent health blocked behind work.find'); }
   else { assert(rpcMs < 250, 'Natural work.find exceeded250ms'); assert(reads.every(r => r.sqlMs < 250)); }

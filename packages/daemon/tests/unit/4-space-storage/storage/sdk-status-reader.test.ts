@@ -54,7 +54,7 @@ const page = {
   total: 31,
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-function fixture(timeoutMs = 1000) {
+function fixture(timeoutMs = 1000, admission?: { active: number }) {
   const workers: TestWorker[] = [];
   const reader = new SDKStatusReader(
     '/synthetic.db',
@@ -66,7 +66,10 @@ function fixture(timeoutMs = 1000) {
       );
       return worker as unknown as Worker;
     },
-    timeoutMs
+    timeoutMs,
+    undefined,
+    undefined,
+    admission
   );
   return { reader, workers };
 }
@@ -518,6 +521,26 @@ test('memory work search retains semantic output and every stored body', async (
   } finally {
     await db.close();
   }
+});
+
+test('independent search readers share admission and release slots on failure', async () => {
+  const admission = { active: 0 };
+  const families = Array.from({ length: 3 }, () => fixture(1000, admission));
+  const search = { query: 'shared', limit: 1 };
+  const reads = families.map(({ reader }) => reader.readWorkChats(search));
+  await tick();
+  await expect(families[0].reader.readWorkChats(search)).rejects.toThrow('queue full');
+  const failed = expect(reads[0]).rejects.toThrow('synthetic failure');
+  families[0].workers[0].crash();
+  await failed;
+  const retry = families[1].reader.readWorkChats(search);
+  for (const { workers } of families.slice(1)) workers[0].reply(workers[0].requests[0], []);
+  await Promise.all(reads.slice(1));
+  await tick();
+  const worker = families[1].workers[0];
+  worker.reply(worker.requests[1], []);
+  await expect(retry).resolves.toEqual([]);
+  await Promise.all(families.map(({ reader }) => reader.close()));
 });
 
 test('search backpressure preserves SDK admission and queued SDK reads finish first', async () => {

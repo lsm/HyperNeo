@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
-export function installWorkSearchWait(run: string, waitMs: number, thread: string, repeat = false): void {
+export function installWorkSearchWait(run: string, waitMs: number, thread: string, repeat = false, allFamilies = false): void {
   const prepare = Database.prototype.prepare;
   let first = true;
   Database.prototype.prepare = function (sql, options) {
@@ -13,10 +13,10 @@ export function installWorkSearchWait(run: string, waitMs: number, thread: strin
         const value = Reflect.get(target, property, target);
         if (property !== 'all') return typeof value === 'function' ? value.bind(target) : value;
         return (...args: unknown[]) => {
-          const delay = finds && (first || repeat) && args[0] === 'message' ? waitMs : 0;
+          const delay = finds && (first || repeat) && (allFamilies || args[0] === 'message') ? waitMs : 0;
           if (finds) first = false;
           if (delay) {
-            writeFileSync(`${run}/read-started`, thread);
+            if (args[0] === 'message') writeFileSync(`${run}/read-started`, thread);
             Bun.sleepSync(delay);
           }
           const started = performance.now();

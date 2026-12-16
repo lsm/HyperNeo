@@ -212,7 +212,6 @@ export class SDKStatusReader {
   private readonly ready = new WeakSet<Worker>();
   private queue: Promise<unknown> = Promise.resolve();
   private waiting = 0;
-  private searches = 0;
   private running = false;
   private pending: { search: boolean; run: () => Promise<void> }[] = [];
   private epoch = 0;
@@ -238,7 +237,8 @@ export class SDKStatusReader {
       ),
     private readonly timeoutMs = 30_000,
     private readonly queryObservability?: SQLiteQueryObservabilityOptions,
-    private readonly beforeRead?: (args: SDKReadArgs) => Promise<void>
+    private readonly beforeRead?: (args: SDKReadArgs) => Promise<void>,
+    private readonly searchAdmission = { active: 0 }
   ) {}
 
   read(args: SDKStatusArgs): Promise<SDKStatusPage> {
@@ -364,11 +364,11 @@ export class SDKStatusReader {
     if (this.beforeRead) await this.beforeRead(args);
     if (this.closing) return Promise.reject(new Error('SDK reader closed'));
     const search = 'query' in args || 'cardQuery' in args;
-    if ((search ? this.searches : this.waiting) >= (search ? 3 : 16))
+    if ((search ? this.searchAdmission.active : this.waiting) >= (search ? 3 : 16))
       return Promise.reject(new Error('SDK reader queue full'));
     const epoch = this.epoch,
       queuedAt = performance.now();
-    if (search) this.searches++;
+    if (search) this.searchAdmission.active++;
     else this.waiting++;
     return new Promise((resolve, reject) => {
       this.pending.push({
@@ -380,7 +380,7 @@ export class SDKStatusReader {
           } catch (error) {
             reject(error);
           } finally {
-            if (search) this.searches--;
+            if (search) this.searchAdmission.active--;
             else this.waiting--;
           }
         },
