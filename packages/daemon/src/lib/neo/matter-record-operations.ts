@@ -289,7 +289,7 @@ export function createNeoMatterRecordOperations(
       ): Promise<OpenReceipt> => {
         const policies = packs();
         const origin = null;
-        const recorded = priorMatter ? store.proposalTodos(priorMatter.id) : [];
+        const recorded = priorMatter ? await store.read('proposalTodos', priorMatter.id) : [];
         const readScope: NeoTodoPolicyScope = { ask: priorMatter };
         const storedScopes = new Map<string, NeoTodoPolicyScope>();
         const recordedRow = (
@@ -341,7 +341,9 @@ export function createNeoMatterRecordOperations(
           })
           .find((planned) => 'reason' in planned);
         if (refused && 'reason' in refused) return refused.reason;
-        const existing = priorMatter ? store.listFamilyTodos(priorMatter.id) : [];
+        const existing = priorMatter?.parentId
+          ? await store.read('listFamilyTodos', priorMatter.id)
+          : recorded;
         const badAfter = input.todos
           .map((todo, index) => {
             const row = recordedRow(todo);

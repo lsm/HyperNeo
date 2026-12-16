@@ -553,6 +553,8 @@ For live working-list changes, follow [session events](journeys/working-events.m
 
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
 
+For missing dependencies, check [proposal planning](journeys/proposal-dependencies.md).
+
 For retries after approval, check [proposal receipts](journeys/proposal-receipt.md).
 
 For proposals with todos, check [approval before dispatch](journeys/proposal-todo-check.md).

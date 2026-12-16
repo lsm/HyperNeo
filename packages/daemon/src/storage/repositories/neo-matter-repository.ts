@@ -2301,6 +2301,7 @@ export const neoTodoReads = defineRepositoryOp(
     'findMatter',
     'proposalTodoMatter',
     'proposalReceipt',
+    'proposalTodos',
     'openQuestionChecks',
     'hasOpenQuestion',
     'snapshot',
