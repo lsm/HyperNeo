@@ -106,7 +106,7 @@ function reader(
     state.duringDecision();
     return { ok: true, data: args[2] === 'checks' ? state.checks : state.pages };
   };
-  return { state, run, check: () => checkCodingPrApproved(url, () => state.policy, run) };
+  return { state, run, check: () => checkCodingPrApproved(url, async () => state.policy, run) };
 }
 
 test('saved configured-bot approval passes and records its exact head', async () => {
@@ -120,7 +120,9 @@ test('saved configured-bot approval passes and records its exact head', async ()
           "INSERT INTO neo_pack_preferences VALUES ('coding','repo','Synthetic/Project',?,?, 'human',1)"
         )
         .run(key, JSON.stringify(value));
-    expect(await checkCodingPrApproved(url, (repo) => ledger.policy(repo), r.run)).toMatchObject({
+    expect(
+      await checkCodingPrApproved(url, (repo) => ledger.policyCurrent(repo), r.run)
+    ).toMatchObject({
       done: true,
       evidence: expect.stringContaining(headA),
     });
@@ -455,9 +457,9 @@ test('a saved cross-model review is part of approval, even when CI alone approve
   const approved = () =>
     checkCodingPrApproved(
       url,
-      () => policy,
+      async () => policy,
       run,
-      () => facts as never
+      async () => facts as never
     );
   expect(await approved()).toEqual({ done: false, evidence: null });
   facts.push({
