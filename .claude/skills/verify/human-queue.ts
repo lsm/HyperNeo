@@ -103,20 +103,23 @@ try {
   db.prepare("UPDATE work_sessions SET status='done' WHERE id='synthetic-worker'").run();
   await checkWorker('waiting');
   card('approval', 'ask-c', 'pr');
-  db.prepare("UPDATE neo_questions SET todos='[]',todo_id='pr' WHERE id='approval'").run();
-  for (const held of [false, true]) {
-    if (held) await rpc('neo.question.hold', { questionId: 'approval', held, requestId: crypto.randomUUID() });
-    for (const status of ['running', 'done']) {
-      db.prepare("UPDATE work_sessions SET status=? WHERE id='synthetic-worker'").run(status);
-      const { humanQueue: queue } = await rpc('neo.snapshot', {});
-      assert.equal(queue.items.some((row: {todoId?: string}) => row.todoId === 'pr'), false);
-      const approval = queue.items.find((row: {questionId?: string}) => row.questionId === 'approval');
-      assert.equal(approval.step, held ? 'held' : 'you');
-      assert.deepEqual(approval.todos, [{
-        id: 'pr', title: 'Title pr',
-        ...(status === 'running' && { owner: 'worker', step: 'working' }),
-      }]);
-      assert.deepEqual(queue.counts['ask-c'], { you: held ? 0 : 1, working: 2, waiting: 0, held: held ? 1 : 0 });
+  for (const links of [[], ['pr']]) {
+    db.prepare("UPDATE neo_questions SET todos=?,todo_id=? WHERE id='approval'")
+      .run(JSON.stringify(links), links.length ? null : 'pr');
+    for (const held of [false, true]) {
+      await rpc('neo.question.hold', { questionId: 'approval', held, requestId: crypto.randomUUID() });
+      for (const status of ['running', 'done']) {
+        db.prepare("UPDATE work_sessions SET status=? WHERE id='synthetic-worker'").run(status);
+        const { humanQueue: queue } = await rpc('neo.snapshot', {});
+        assert.equal(queue.items.some((row: {todoId?: string}) => row.todoId === 'pr'), false);
+        const approval = queue.items.find((row: {questionId?: string}) => row.questionId === 'approval');
+        assert.equal(approval.step, held ? 'held' : 'you');
+        assert.deepEqual(approval.todos, [{
+          id: 'pr', title: 'Title pr',
+          ...(status === 'running' && { owner: 'worker', step: 'working' }),
+        }]);
+        assert.deepEqual(queue.counts['ask-c'], { you: held ? 0 : 1, working: 2, waiting: 0, held: held ? 1 : 0 });
+      }
     }
   }
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts }, null, 2));
