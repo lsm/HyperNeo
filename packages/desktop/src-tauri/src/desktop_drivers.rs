@@ -842,6 +842,9 @@ impl Drivers {
         if request.action == "dispatch" {
             let todo = request.todo.as_deref().unwrap_or_default();
             let todos = request.todos.as_deref().unwrap_or_default();
+            if todo.is_empty() || !todos.iter().any(|live| live == todo) {
+                return Ok(stopped());
+            }
             let line_by = deadline + call_budget * QUEUE_WAITS;
             loop {
                 let stopped_worker =
@@ -871,7 +874,7 @@ impl Drivers {
                     ended
                 };
                 for worker in ended {
-                    self.locked.cancel_turn(&worker).await;
+                    self.locked.leave(&worker).await;
                 }
                 let Err(wait) =
                     self.desk
@@ -900,19 +903,23 @@ impl Drivers {
             }
         }
         let deadline = deadline.max(Instant::now() + call_budget);
+        let mut ticket = None;
         if request.action == "dispatch" {
-            if let Err(reason) = self
+            match self
                 .locked
                 .gate(&request.worker, screen_locked(), call.clone())
                 .await
             {
-                if Call::stopped(&call) {
-                    return Ok(stopped());
+                Ok(id) => ticket = Some(id),
+                Err(reason) => {
+                    if Call::stopped(&call) {
+                        return Ok(stopped());
+                    }
+                    if locked_use::opens_setup(reason) {
+                        (self.show_setup)();
+                    }
+                    return Ok(finish(bundle, class, "refused", json!(reason), false));
                 }
-                if locked_use::opens_setup(reason) {
-                    (self.show_setup)();
-                }
-                return Ok(finish(bundle, class, "refused", json!(reason), false));
             }
         }
         if request.action == "dispatch" && !(self.desktop_ready)() {
@@ -1008,6 +1015,10 @@ impl Drivers {
         }
         if request.action == "stop" {
             record::latch(&directory)?;
+            if !self.locked.cancel_turn(&request.worker).await {
+                self.hold(&request.worker);
+                return Err("stop_unconfirmed: Locked Use guardian did not exit".into());
+            }
         }
         if matches!(request.action.as_str(), "start" | "dispatch") {
             if let Err(error) = record::ensure_enabled(&directory) {
@@ -1217,7 +1228,11 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let mut admission = self.may_act(&worker_id).await;
+                    let todo = request.todo.as_deref().unwrap_or_default();
+                    if !self.desk.lock().unwrap().holds(&worker_id, todo, Instant::now()) {
+                        return Ok(Some(finish(bundle, class, "refused", json!("turn_stopped"), false)));
+                    }
+                    let mut admission = self.locked.act(&worker_id, ticket, call.clone()).await;
                     if Call::stopped(&call) {
                         if let Some(acting) = &mut admission {
                             acting.settled = true;
@@ -1826,8 +1841,9 @@ impl Drivers {
         }
     }
 
+    #[cfg(test)]
     async fn may_act(&self, worker: &str) -> Option<locked_use::Acting> {
-        self.locked.act(worker).await
+        self.locked.act(worker, None, None).await
     }
 
     /// Marks a worker unconfirmed: no start or input, and its leases stay pinned.
@@ -2071,7 +2087,7 @@ mod peer_tests {
     }
 
     #[tokio::test]
-    async fn locked_use_gives_a_locked_mac_to_one_worker_until_it_stops() {
+    async fn locked_use_renews_only_for_admitted_actions() {
         let directory = tempfile::tempdir().unwrap();
         let seen = directory.path().join("seen");
         let drivers = locked_use_drivers(
@@ -2082,8 +2098,12 @@ mod peer_tests {
             )),
         );
         assert!(drivers.locked_use("owner", true).await);
-        assert!(!drivers.locked_use("other", false).await);
+        assert!(drivers.locked_use("other", false).await);
         assert!(drivers.locked_use("owner", false).await);
+        let mut action = drivers.may_act("other").await.unwrap();
+        action.settled = true;
+        drop(action);
+        assert!(drivers.locked.leave("other").await);
         drivers.retire("owner", &mut None).await.unwrap();
         assert!(released(&drivers, "other").await);
         for _ in 0..50 {
@@ -2330,8 +2350,8 @@ mod peer_tests {
         tokio::time::sleep(Duration::from_millis(100)).await;
         starting.abort();
         let _ = starting.await;
-        assert!(!drivers.locked_use("other", true).await);
-        assert!(released(&drivers, "other").await);
+        assert!(drivers.locked_use("other", true).await);
+        assert!(drivers.locked.leave("other").await);
         assert!(exited.exists(), "released before the guardian exited");
         assert!(drivers.may_act("other").await.is_some());
     }

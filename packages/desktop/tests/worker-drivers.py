@@ -294,6 +294,7 @@ class WorkerDrivers(unittest.TestCase):
         self.process = subprocess.Popen(
             [str(RUNNER), str(self.root), str(self.binary), self.path],
             env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test', 'FIXTURE_PARENT_ONLY': 'scrub-me',
+                 **({'FIXTURE_TWO_SLOTS': '1'} if self._testMethodName == 'test_shared_guardian_handoff' else {}),
                  'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json'),
                  'FIXTURE_CHROME_PID': str(finder()), 'FIXTURE_CHROME_WINDOWS': str(self.root / 'windows.json'),
                  'FIXTURE_PASTEBOARD': self.pasteboard},
@@ -1830,6 +1831,55 @@ esac
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('stopped_waiter=left_line next_worker=dispatched')
+
+    def test_shared_guardian_handoff(self):
+        linger = self.root / 'linger'
+        linger.touch()
+        self.addCleanup(lambda: linger.unlink(missing_ok=True))
+        started, exited = self.turn_guardian(wait_for_unlock=True, linger=linger)
+        guardian = self.binary.parents[1] / 'Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use'
+        releasing, events = self.root / 'releasing', self.root / 'events'
+        guardian.write_text(guardian.read_text().replace(
+            'echo unlocked', f'echo unlock >> "{events}"; echo unlocked').replace(
+            'while read line; do :; done',
+            f'for i in 1 2 3 4 5; do read line || exit 1; echo "$line" >> "{events}"; done; '
+            f'echo owner_input; echo ending; while read line; do :; done; touch "{releasing}"'))
+        other = self.work / 'other'
+        other.mkdir()
+        def listing(**args):
+            return self.dispatch('list_windows', args, worker='worker-b', workDir=str(other))['result']
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(self.dispatch_call, 'start', fixture_screen_locked=True)
+            wait_until(started.exists)
+            self.assertTrue(listing()['dispatched'])
+            self.assertEqual(first.result(timeout=5)['reason'], 'screen_locked')
+        lines, replies = self.overlapping(
+            lambda path: self.dispatch_call('a', fixture_timeline=path),
+            [lambda path: listing(fixture_timeline=path)])
+        self.assertTrue(all(reply['dispatched'] for reply in replies), replies)
+        self.assertEqual(lines, ['begin', 'end', 'begin', 'end'])
+        for worker in ('worker-a', 'worker-b'):
+            self.pids.append(json.loads((self.lifecycle(worker) / 'driver.json').read_text())['pid'])
+        solo = self.dispatch('list_windows', {}, worker='worker-b', workDir=str(other),
+                             todos=['todo-worker-b'])['result']
+        self.assertTrue(solo['dispatched'], solo)
+        self.assertEqual(events.read_text().split(), ['unlock'] + ['alive'] * 4)
+        stale = self.dispatch('list_windows', {}, workDir=str(self.work), todos=['todo-worker-b'])['result']
+        self.assert_turn_stopped(stale)
+        rejoined = self.dispatch('list_windows', {}, workDir=str(self.work), todo='next',
+                                 todos=['next', 'todo-worker-b'])['result']
+        self.assertTrue(rejoined['dispatched'], rejoined)
+        wait_until(releasing.exists)
+        refused = self.dispatch('list_windows', {}, worker='worker-b', workDir=str(other),
+                                todos=['next', 'todo-worker-b'])['result']
+        self.assertEqual((refused['reason'], refused['dispatched']), ('screen_locked', False))
+        self.assertFalse(exited.exists())
+        linger.unlink()
+        wait_until(exited.exists)
+        self.cancel_turn()
+        self.assertEqual(events.read_text().split(), ['unlock'] + ['alive'] * 5)
+        print('one unlock, five serialized listings, independent departure, human input halted handoff')
 
     def test_a_finished_workers_locked_use_passes_to_the_next_worker(self):
         _, exited = self.turn_guardian()

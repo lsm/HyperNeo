@@ -56,12 +56,15 @@ impl Desk {
                 true
             }
         };
-        if self.line.front().is_some_and(|seat| seat.worker == worker) {
+        let slots = 1;
+        #[cfg(test)]
+        let slots = slots + usize::from(std::env::var_os("FIXTURE_TWO_SLOTS").is_some());
+        if self.line.iter().take(slots).any(|seat| seat.worker == worker) {
             Ok(())
         } else {
             Err(Wait {
                 first,
-                occupied: self.line.len().min(1),
+                occupied: self.line.len().min(slots),
             })
         }
     }
