@@ -282,6 +282,30 @@ const started: NeoDriverTarget = {
 };
 
 describe('neo todo runner refresh releases finished workers', () => {
+  test('retries a dirty paired worker and archives it once without touching local work', async () => {
+    const h = setup();
+    try {
+      const ref = { ...worker, daemon: 'peer' };
+      const todo = h.add({ ...started, place: { ...started.place!, daemon: ref.daemon } });
+      h.sessions.recordRef(todo.id, ref);
+      h.store.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+      h.setArchive(() => ({ ok: false, reason: 'worker_folder_dirty', detail: 'draft' }));
+      await h.refresh();
+      expect(h.archived).toEqual([ref]);
+      expect(h.released()).toHaveLength(0);
+      expect(h.sent.map((notice) => notice.ref)).toEqual([ref]);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      await h.refresh();
+      expect(h.archived).toEqual([ref, ref]);
+      expect(h.released()).toHaveLength(1);
+      expect(h.searches).toEqual([]);
+      expect(readStartedWork(h.db, null, undefined, worker)[0]?.releasedAt).toBeNull();
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('archives the worker a finished todo started, once', async () => {
     const h = setup();
     try {
