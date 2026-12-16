@@ -49,6 +49,8 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
+For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older
