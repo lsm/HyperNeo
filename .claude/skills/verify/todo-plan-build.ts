@@ -8,6 +8,7 @@ import type { Result, WorkRef, WorkStarted } from '../../../packages/daemon/src/
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
+import { CodingTodoPrRepository, createCodingTodoPack } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { neoPlanRefusal, neoPlanSubject } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
@@ -99,10 +100,27 @@ try {
   const stage = new CodingStageFactsRepository(db);
   stage.observeHead(design, revision, 1);
   if (process.argv.includes('daemon-check')) {
-    store.addTodo('verify', 'ask', { title: 'Verify expiry', doneWhen: 'Verified', check: null, instruction: 'Check expired keys', named: null, dependsOn: ['step'] }, 2);
-    const stepIds = ['step', 'verify'];
+    const implementationPr = 'https://github.com/example/designs/pull/9';
+    const issueCheck = { pack: 'coding', kind: 'issue_closed', params: { issue: 'example/designs#10' } };
+    const verify = store.addTodo('verify', 'ask', {
+      title: 'Verify expiry', doneWhen: 'example/designs#10 completed', check: issueCheck,
+      instruction: `Check expired keys and merge ${implementationPr}`, named: null, dependsOn: ['step'],
+    }, 2);
+    db.prepare("UPDATE neo_todos SET position = CASE id WHEN 'verify' THEN 1 ELSE 2 END WHERE id IN ('step', 'verify')").run();
+    const stepIds = ['verify', 'step'];
+    const designCheck = { pack: 'coding', kind: 'pr_merged', params: { urls: [design] } };
     db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 'plan'")
-      .run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [design] } }));
+      .run(JSON.stringify(designCheck));
+    const pack = createCodingTodoPack(new CodingTodoPrRepository(db), async () => []);
+    const premature = pack.judge(verify, {
+      observedAt: 3,
+      prs: [{ url: implementationPr, state: 'OPEN', checks: 'pending', review: 'none' }],
+      issue: {
+        url: 'https://github.com/example/designs/issues/10', kind: 'issue', state: 'CLOSED',
+        at: 2, done: true, closedBy: null, stateReason: 'COMPLETED',
+      },
+    });
+    assert.equal(premature.state, 'done', 'the issue check can pass with its implementation PR open');
     const ledger = new CodingPrLedgerRepository(db);
     const at = Date.now();
     const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url: design, head: revision, actor: 'daemon:fixture', at });
@@ -127,6 +145,18 @@ try {
     assert(delivery.message.includes('Preserve cache keys'));
     assert(delivery.message.includes('Check expired keys'));
     assert(delivery.message.includes(revision));
+    const planJson = delivery.message.split('\n\n').find((section) => section.startsWith('{\n'));
+    assert(planJson, 'the checker receives the recorded plan');
+    const brief = JSON.parse(planJson);
+    assert.equal(brief.scope, subject?.scope, 'the checker receives the recorded scope');
+    assert.equal(brief.id, 'plan');
+    assert.deepEqual(brief.check, designCheck);
+    assert.deepEqual(brief.steps.map(({ id, dependsOn }: { id: string; dependsOn: string[] }) => ({ id, dependsOn })), [
+      { id: 'verify', dependsOn: ['step'] },
+      { id: 'step', dependsOn: ['plan'] },
+    ]);
+    assert(delivery.message.includes('Verify expiry (verify): coding.issue_closed'));
+    observed.designPrerequisites = { scope: brief.scope, check: brief.check, steps: brief.steps, premature };
     const worker = delivery.outcome.ref.id;
     assert(db.prepare("SELECT 1 FROM neo_todo_roles WHERE todo_id = 'plan' AND role = 'check' AND id = ?").get(worker));
     const cli = Bun.spawn([
