@@ -29,13 +29,18 @@ class CodingMergeSignoffRepository {
     });
   }
 
-  attach(url: string, head: string, askId: string, files: ArtifactRef[]) {
-    const owner = new CodingTodoPrRepository(this.db).mergePreviewOwner(url, head, files.length);
+  attach(url: string, head: string, askId: string, count: number, files: ArtifactRef[]) {
+    const owner = new CodingTodoPrRepository(this.db).mergePreviewOwner(url, head, count);
     if (owner !== askId) return false;
+    const id = codingMergeSignoffId(url, head);
+    const saved = this.store.getQuestion(id)?.artifacts ?? [];
+    const byId = new Map(saved.map((file) => [file.artifactId, file]));
+    for (const file of files) byId.set(file.artifactId, file);
+    if (byId.size <= saved.length || byId.size > count) return false;
     return this.store.attachQuestionFiles(
-      codingMergeSignoffId(url, head),
+      id,
       askId,
-      files,
+      files.length === count ? files : [...byId.values()],
       Date.now()
     );
   }

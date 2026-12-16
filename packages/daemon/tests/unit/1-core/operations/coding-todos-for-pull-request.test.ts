@@ -242,13 +242,14 @@ describe('asking the human to sign a merge', () => {
     return {
       ...f,
       store: new NeoAskTodoRepository(f.db),
-      attach: (askId: string, titles: string[]) =>
+      attach: (askId: string, titles: string[], count = titles.length) =>
         gateway.call(
           codingMergeSignoffWrites,
           'attach',
           url(7),
           head,
           askId,
+          count,
           titles.map((title) => ({
             daemonId: 'daemon',
             artifactId: title,
@@ -301,6 +302,24 @@ describe('asking the human to sign a merge', () => {
           id: codingMergeSignoffId(url(7), head),
           state: 'open',
           artifacts: [{ title: 'Before' }, { title: 'After' }],
+        },
+      ]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('keeps previously saved images across disjoint partial refreshes', async () => {
+    const f = asking();
+    f.todo('match', 'open', [pr(7)]);
+    try {
+      expect(await f.ask()).toBe(true);
+      expect(await f.attach('open', ['Before'], 3)).toBe(true);
+      expect(await f.attach('open', ['Before'], 3)).toBe(false);
+      expect(await f.attach('open', ['After', 'Detail'], 3)).toBe(true);
+      expect(f.store.listQuestions('open')).toMatchObject([
+        {
+          artifacts: [{ title: 'Before' }, { title: 'After' }, { title: 'Detail' }],
         },
       ]);
     } finally {

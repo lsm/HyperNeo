@@ -27,6 +27,7 @@ export async function refreshMergePreview(db: Database, url: string, head: strin
     if (file?.kind === 'image') files.push(file);
   }
   return (
-    files.length > 0 && gateway.call(codingMergeSignoffWrites, 'attach', url, head, askId, files)
+    files.length > 0 &&
+    gateway.call(codingMergeSignoffWrites, 'attach', url, head, askId, images.length, files)
   );
 }
