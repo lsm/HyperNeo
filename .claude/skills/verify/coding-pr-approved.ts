@@ -89,7 +89,28 @@ try {
   const card = await ask('question');
   assert.deepEqual(card.todos, [waiting.id]);
   const readTodo = (todoId: string) => rpc('neo.todo.read', { todoId });
-  const sweep = async () => { await service!.todoRunner.checkNow([added.todo!.id], (message, error) => { throw new Error(`${message}: ${error}`); }); await service!.sweepPacks(); };
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO neo_pack_preferences(pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+    SELECT 'coding', 'repo', 'synthetic/repo-'||i, 'mergePolicy', '"ci_only"', 'human', i FROM n`);
+  const prepare = db.prepare;
+  let direct = 0;
+  const times: number[] = [];
+  const sweep = async () => {
+    db.prepare = new Proxy(prepare, {
+      apply(target, receiver, args) {
+        if (String(args[0]).includes('SELECT scope_key FROM neo_pack_preferences')) direct++;
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+    const start = performance.now();
+    try {
+      await service!.todoRunner.checkNow([added.todo!.id], (message, error) => { throw new Error(`${message}: ${error}`); });
+    } finally {
+      db.prepare = prepare;
+      times.push(performance.now() - start);
+    }
+    await service!.sweepPacks();
+  };
   await sweep();
   assert.notEqual(store.getTodo(added.todo.id)?.state, 'done'); assert.equal(store.getQuestion(card.id)?.state, 'open');
   setFacts({ approvedHead: headA, bot: 'another-bot' }); await sweep();
@@ -131,6 +152,8 @@ try {
   facts = JSON.parse(readFileSync(factsPath, 'utf8')); setFacts({ approvedHead: headC }); await service.sweepPacks();
   const recovered = await rpc('neo.question.get', { questionId: failure.id }); assert.equal(recovered.question?.state, 'retired'); assert(recovered.question?.retiredReason?.includes(headC));
   receipts.push({ before, after, todoDone, retired, newHeadPassed, ciPassed, humanOpen, recovered, isolatedPort: app.server.port });
+  console.log(JSON.stringify({direct, times}));
+  assert.equal(direct, 0);
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ passed: true, receipts, limits: 'Actual isolated daemon, pack check/runner, question sweep, saved preferences and WebSocket operation receipts; gh metadata is synthetic. No live GitHub, provider, browser or live database.' }, null, 2));
   console.log('PASS: saved-policy approval completes a todo and retires its unlinked card with exact-head evidence; wrong bots, stale/new heads, pending/failed CI, human policy and failed reads stay unmet.');
 } finally {
