@@ -55,6 +55,17 @@ describe('Neo publication ledger', () => {
     });
   });
 
+  test('a pending notice follows the first Neo binding without duplicating on retry', () => {
+    const { conversationId, ...notice } = input;
+    expect(repo.appendToCurrent(notice)).toBeNull();
+    db.prepare("INSERT INTO neo_session_bindings(session_id, kind) VALUES (?, 'neo')").run(
+      `neo:${conversationId}`
+    );
+    expect(repo.appendToCurrent(notice)).toMatchObject({ accepted: true, created: true });
+    expect(repo.appendToCurrent(notice)).toMatchObject({ accepted: true, created: false });
+    expect(repo.list(conversationId)).toMatchObject([input]);
+  });
+
   test('a daemon message keeps its text codes', () => {
     const textCodes = [{ code: 'question.overdueStep', params: { title: 'Ship it' } }];
     expect(repo.append({ ...input, textCodes })).toMatchObject({ accepted: true, created: true });
