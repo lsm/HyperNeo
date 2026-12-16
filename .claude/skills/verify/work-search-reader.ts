@@ -41,7 +41,7 @@ const NativeWorker = globalThis.Worker;
 const warm = WorkerAgentMemoryEmbedder.prototype.warm;
 WorkerAgentMemoryEmbedder.prototype.warm = () => {};
 const fixtureWorker = pathToFileURL(join(run, 'reader.ts')).href;
-writeFileSync(join(run, 'reader.ts'), `import { installWorkSearchWait } from ${JSON.stringify(pathToFileURL(resolve('.claude/skills/verify/work-search-wait.ts')).href)}; installWorkSearchWait(${JSON.stringify(run)}, ${waitMs}, 'worker', ${priority}); const pending=[]; globalThis.onmessage=e=>pending.push(e); await import(${JSON.stringify(pathToFileURL(resolve('packages/daemon/src/storage/sdk-status-worker.ts')).href)}); const dispatch=globalThis.onmessage; for(const event of pending) dispatch(event);`);
+writeFileSync(join(run, 'reader.ts'), `import { installWorkSearchWait } from ${JSON.stringify(pathToFileURL(resolve('.claude/skills/verify/work-search-wait.ts')).href)}; installWorkSearchWait(${JSON.stringify(run)}, ${waitMs}, 'worker', ${priority}, ${recovery}); const pending=[]; globalThis.onmessage=e=>pending.push(e); await import(${JSON.stringify(pathToFileURL(resolve('packages/daemon/src/storage/sdk-status-worker.ts')).href)}); const dispatch=globalThis.onmessage; for(const event of pending) dispatch(event);`);
 globalThis.Worker = class extends NativeWorker {
   constructor(url: string | URL, options?: WorkerOptions) {
     if (bridge && String(url).endsWith('/sdk-status-worker.ts'))

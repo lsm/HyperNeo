@@ -130,7 +130,8 @@ export class Database {
   private agentMemoryRepo!: AgentMemoryRepository;
   private readonly embedder = new WorkerAgentMemoryEmbedder();
   private sdkStatusReader: SDKStatusReader | null = null;
-  private searchReader: SDKStatusReader | null = null;
+  private readonly searchReaders = new Map<string, SDKStatusReader>();
+  private readonly searchAdmission = { active: 0 };
   private appReader: SDKStatusReader | null = null;
   private dbGateway: DbGateway | null = null;
   private evolutionRepo!: EvolutionRepository;
@@ -505,7 +506,7 @@ export class Database {
   ) {
     if (this.getDbPath() === ':memory:')
       return this.sdkMessageRepo.searchWorkChats(query, limit, semantic, kinds);
-    return this.getSearchReader().readWorkChats({
+    return this.getSearchReader(kinds).readWorkChats({
       query,
       limit,
       semantic: semantic
@@ -599,15 +600,22 @@ export class Database {
     return (this.sdkStatusReader ??= this.openReader());
   }
 
-  private getSearchReader() {
-    return (this.searchReader ??= this.openReader());
+  private getSearchReader(kinds?: readonly WorkChatKind[]) {
+    const kind = kinds?.length === 1 ? kinds[0] : undefined;
+    const family = kind === 'codex' || kind === 'claude' ? kind : 'shared';
+    let reader = this.searchReaders.get(family);
+    if (!reader) {
+      reader = this.openReader(this.searchAdmission);
+      this.searchReaders.set(family, reader);
+    }
+    return reader;
   }
 
   private getAppReader() {
     return (this.appReader ??= this.openReader());
   }
 
-  private openReader() {
+  private openReader(searchAdmission?: { active: number }) {
     return new SDKStatusReader(
       this.getDbPath(),
       undefined,
@@ -625,7 +633,8 @@ export class Database {
                     ? args.hyperneoTurnFacts.sessionId
                     : undefined,
               false
-            )
+            ),
+      searchAdmission
     );
   }
 
@@ -864,10 +873,10 @@ export class Database {
       this.messageSearchIndexTimer = null;
     }
     const gateway = this.dbGateway?.close();
-    if (this.sdkStatusReader || this.searchReader || this.appReader || gateway)
+    if (this.sdkStatusReader || this.searchReaders.size || this.appReader || gateway)
       return Promise.all([
         this.sdkStatusReader?.close(),
-        this.searchReader?.close(),
+        ...Array.from(this.searchReaders.values(), (reader) => reader.close()),
         this.appReader?.close(),
         gateway,
       ])
