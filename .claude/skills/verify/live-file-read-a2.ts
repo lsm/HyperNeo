@@ -1,3 +1,5 @@
+import { spyOn } from 'bun:test';
+import * as fs from 'node:fs';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, unlink, rename, symlink, truncate } from 'node:fs/promises';
@@ -44,6 +46,9 @@ try {
   assert.notEqual(app.server.port, 8399);
   await app.db.createSession({ id: 'worker', title: 'Synthetic', workspacePath: workspace, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { model: 'synthetic' }, metadata: {} } as never);
   const db = app.db.getDatabase();
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
+    SELECT 'past-'||i,'Synthetic','synthetic','now','now','archived','{}','{}' FROM n`);
   const uuid = crypto.randomUUID();
   const text = ['report.md', report, `file://${report}`, '~/probe.txt', 'empty.txt', 'notes.txt', 'locked.txt', 'large.txt', 'bad.txt', 'unsupported.pdf', '.env.txt', 'linked.md', 'chunked.txt', '../escape.md', 'gone/report.md'].map(p => `\`${p}\``).join('\n');
   app.db.getSDKMessageRepo().saveSDKMessage('worker', { type: 'assistant', uuid, session_id: 'worker', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text }] } } as never);
@@ -92,7 +97,26 @@ try {
   for (const ref of [report, `file://${report}`]) assert.equal(Buffer.from((await tap(ref)).data!, 'base64').toString(), original);
   assert.equal(Buffer.from((await tap('~/probe.txt')).data!, 'base64').toString(), 'home text');
   assert.deepEqual(await tap('empty.txt'), { accepted: true, path: join(workspace,'empty.txt'), kind: 'text', version: (await tap('empty.txt')).version, byteLength: 0, nextOffset: 0, complete: true, data: '' });
+  const controlStart = performance.now();
+  const control = await tap('report.md');
+  const controlMs = performance.now() - controlStart;
+  const inode = fs.statSync(report, { bigint: true }).ino.toString();
+  const stat = fs.fstatSync;
+  let direct = 0;
+  const probe = spyOn(fs, 'fstatSync').mockImplementation((fd, options) => {
+    const info = stat(fd, options);
+    if (info.ino.toString() === inode) {
+      direct++;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+    return info;
+  });
+  const start = performance.now();
   const a = await tap('report.md');
+  const elapsedMs = performance.now() - start;
+  probe.mockRestore();
+  assert.deepEqual(a, control);
+  console.log(JSON.stringify({direct, elapsedMs, controlMs}));
   assert.equal(a.accepted, true);
   assert.equal(a.kind, 'markdown');
   assert.equal(Buffer.from(a.data!, 'base64').toString(), original);
@@ -178,6 +202,7 @@ try {
   evidence.chunks = chunks.length;
   evidence.noRowsOrBlobs = true;
   evidence.safetyAndReauthorization = true;
+  assert.equal(direct, 0);
   evidence.passed = true;
 } finally {
   ws?.close();
