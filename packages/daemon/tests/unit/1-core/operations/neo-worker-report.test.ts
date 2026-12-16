@@ -504,6 +504,23 @@ test('a worker question in the configured locale reaches Neo', async () => {
   }
 });
 
+test('a refused UI relay leaves the worker question staged', async () => {
+  const { db, service, send } = await setup();
+  try {
+    await send({ ...input, text: 'Review the UI changes' });
+    const words = { todoId: 'todo', title: 'Ready to proceed?', options: ['Yes', 'No'] };
+    expect(await service.relayWorkerQuestion(words, 'neo')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('ui_screenshots_required'),
+    });
+    expect(service.todos.listQuestions('ask')).toHaveLength(0);
+    expect(service.todoSessions.readNudge('todo')?.workerQuestion).toBeDefined();
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
 test('a relay uses the staged question once, whatever the language is by then', async () => {
   const { db, service, send } = await setup();
   try {

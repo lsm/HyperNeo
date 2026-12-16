@@ -119,6 +119,19 @@ describe('the coding merge sign-off card', () => {
     expect(await checkUiCard({ kind: 'choice', designScope: true, text: 'UI review' })).toBeNull();
   });
 
+  test('stops reading references once the reviewed PR supplies evidence', async () => {
+    const proposal = {
+      kind: 'choice' as const,
+      text: 'Review UI. Related: https://github.com/other/project/pull/3',
+      retireWhen: { pack: 'coding', kind: 'pr_approved', params: { url } },
+    };
+    const result = await checkUiCard(proposal, async (args) => {
+      expect(args).toContain(url);
+      return { ok: true, data: { body: '![View](https://example.org/view.png)' } };
+    });
+    expect(result).toBeNull();
+  });
+
   test('accepts evidence from the singular PR approval check', async () => {
     const proposal = {
       kind: 'choice' as const,
