@@ -490,7 +490,7 @@ export function createCodingPack(deps: {
       ...todos,
       plan: {
         ready: planReady,
-        consentNeeded: (todo) => deps.todoPrs.planConsentNeeded(todo),
+        consentNeeded: (todo) => deps.todoPrs.readPlanConsentNeeded(todo),
         breakdownBrief: (todo, revision) =>
           `Read the design at ${deps.todoPrs.planUrls(todo)[0]} head ${revision}.`,
       },

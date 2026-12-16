@@ -16,7 +16,9 @@ export function createNeoPlanSignoffCard(
       async (todoId: string) => {
         const todo = store.getCheckable(todoId);
         const policy = todo && breakdownPolicy(todo, packs());
-        return todo && policy?.consentNeeded(todo) ? policy.ready(todo, 'signoff') : null;
+        return todo && policy && (await policy.consentNeeded(todo))
+          ? policy.ready(todo, 'signoff')
+          : null;
       },
       'todoId',
       'ready'
