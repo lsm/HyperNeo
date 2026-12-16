@@ -1638,6 +1638,12 @@ export class NeoMatterRepository {
     return row.inputMessageId ? { ...question, inputMessageId: row.inputMessageId } : question;
   }
 
+  questionWithMatterOwner(id: string) {
+    const question = this.getQuestion(id);
+    if (!question?.askId) return null;
+    return { question, sessionId: this.getMatter(question.askId)?.sessionId ?? null };
+  }
+
   reopenChatApproval(question: NeoQuestion, options: readonly string[], now: number): void {
     this.inTransaction(() => {
       const current = this.getQuestion(question.id);
@@ -2192,6 +2198,7 @@ export const neoTodoReads = defineRepositoryOp(
   },
   [
     'getQuestion',
+    'questionWithMatterOwner',
     'standaloneQuestions',
     'getTodo',
     'getCheckable',
