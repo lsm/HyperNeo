@@ -46,19 +46,20 @@ export function createNeoHomeGithubOperation(
           questionId: row.question_id,
           repository: row.repository,
         };
-  const boundQuestion = (row: ReturnType<typeof prior>) => {
+  const boundQuestion = async (row: ReturnType<typeof prior>) => {
     if (!row?.question_id || !row.repository) return null;
-    const card = service.todos.getQuestion(row.question_id);
-    const sessionId = service.defaultSessionId();
-    return card &&
-      sessionId &&
-      card.text === row.question_text &&
-      card.text === homeRepositoryText(row.repository) &&
-      service.todos.getMatter(card.askId)?.sessionId === sessionId
-      ? card
+    const bound = await service.todos.read('questionWithMatterOwner', row.question_id);
+    return bound?.sessionId &&
+      bound.sessionId === service.defaultSessionId() &&
+      bound.question.text === row.question_text &&
+      bound.question.text === homeRepositoryText(row.repository)
+      ? bound.question
       : null;
   };
-  const reopenProposal = (row: ReturnType<typeof prior>, card = boundQuestion(row)) => {
+  const reopenProposal = (
+    row: ReturnType<typeof prior>,
+    card: Awaited<ReturnType<typeof boundQuestion>>
+  ) => {
     if (row?.state === 'proposed' && card?.answeredBy === 'chat' && humanPickedApply(card))
       service.todos.reopenChatApproval(card, card.options!, Date.now());
   };
@@ -81,7 +82,7 @@ export function createNeoHomeGithubOperation(
       async (input: z.infer<typeof Input>) => {
         if ('questionId' in input) {
           const row = prior();
-          const q = row?.question_id === input.questionId ? boundQuestion(row) : null;
+          const q = row?.question_id === input.questionId ? await boundQuestion(row) : null;
           if (q) reopenProposal(row, q);
           return row?.question_id === input.questionId &&
             q &&
@@ -111,7 +112,7 @@ export function createNeoHomeGithubOperation(
         let row = prior();
         if ('askId' in input) {
           if (row) {
-            reopenProposal(row);
+            if (row.state === 'proposed') reopenProposal(row, await boundQuestion(row));
             return receipt(row);
           }
           const initialized = await home.init();
