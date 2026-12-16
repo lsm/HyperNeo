@@ -1156,6 +1156,13 @@ export function createNeoQuestionOperations(
         : null)
     );
   };
+  const checkCard = async (input: z.infer<typeof Ask>) => {
+    for (const pack of policies()) {
+      const reason = await pack.checkCard?.(input);
+      if (reason) return reason;
+    }
+    return null;
+  };
   const openStandalone = async (
     input: z.infer<typeof Ask>,
     caller: OperationCaller,
@@ -1215,11 +1222,10 @@ export function createNeoQuestionOperations(
       async (input: z.infer<typeof Ask>, caller: OperationCaller) => {
         const decision = cardScope(input);
         if (decision?.kind === 'reject') return fail(decision.reason);
-        for (const pack of policies()) {
-          const reason = await pack.checkCard?.(input);
-          if (reason) return fail(reason);
+        if (decision?.kind === 'standalone') {
+          const reason = await checkCard(input);
+          return reason ? fail(reason) : openStandalone(input, caller, decision);
         }
-        if (decision?.kind === 'standalone') return openStandalone(input, caller, decision);
         const scope = decision?.kind === 'scope' ? decision : null;
         if (
           scope &&
@@ -1357,7 +1363,7 @@ export function createNeoQuestionOperations(
         const installed = policies();
         const facts =
           input.kind === 'choice' && input.signoff && todo ? store.planFacts(todo) : undefined;
-        return planNeoQuestion(
+        const plan = planNeoQuestion(
           current.value,
           owned ? store.listQuestions(owned.id) : [],
           input,
@@ -1366,6 +1372,10 @@ export function createNeoQuestionOperations(
           installed,
           facts
         );
+        if ('reason' in plan) return plan;
+        const inherited = plan.value.draft.todoId && !input.retireWhen && todo?.check;
+        const reason = await checkCard(inherited ? { ...input, retireWhen: inherited } : input);
+        return reason ? fail(reason) : plan;
       },
       ['outcome', 'input'],
       'result:outcome'

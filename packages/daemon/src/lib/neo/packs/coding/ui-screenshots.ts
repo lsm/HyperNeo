@@ -1,3 +1,4 @@
+import { codingPrFileArgs, CodingPrFilePages, codingPrFilePagesMatch } from './pr-files.ts';
 import { stat } from 'node:fs/promises';
 import type { NeoCardPolicyRequest } from '../../pack-contract.ts';
 import { runCodingGh } from './ledger-quota.ts';
@@ -70,8 +71,9 @@ export async function checkUiCard(
     } catch {}
   }
   const check = proposal.retireWhen;
+  const linked = check?.pack === 'coding' ? codingNamedPrKeys({ check }) : [];
   const urls = new Set([
-    ...(check?.pack === 'coding' ? codingNamedPrKeys({ check }) : []),
+    ...linked,
     ...(card.match(/https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+/gi) ?? []),
   ]);
   let watched: Set<string> | undefined;
@@ -84,10 +86,13 @@ export async function checkUiCard(
     const target = codingApprovalUrl(url);
     if (!target) continue;
     const repo = `${target.owner}/${target.repo}`;
-    if (!required && !approval && !(await tracks(repo))) continue;
-    const result = await read(['gh', 'pr', 'view', url, '--json', 'body,files,labels'], 'graphql');
+    if (!required && !approval && !linked.includes(url) && !(await tracks(repo))) continue;
+    const result = await read(
+      ['gh', 'pr', 'view', url, '--json', 'body,files,labels,changedFiles,headRefOid,baseRefOid'],
+      'graphql'
+    );
     if (!result.ok) {
-      if (!approval && !(await tracks(repo)))
+      if (!approval && !linked.includes(url) && !(await tracks(repo)))
         return 'ui_screenshot_pr_unreadable: could not verify screenshots on an untracked PR. List existing absolute PNG or JPEG paths on the card.';
       throw Object.assign(new Error(result.error), {
         retryable: result.retryable,
@@ -101,17 +106,36 @@ export async function checkUiCard(
           .string()
           .nullish()
           .transform((body) => body ?? ''),
+        changedFiles: z.number().int().nonnegative().optional(),
+        headRefOid: z.string().optional(),
+        baseRefOid: z.string().optional(),
         files: z.array(z.object({ path: z.string() })).optional(),
         labels: z.array(z.object({ name: z.string() })).optional(),
       })
       .parse(result.data);
-    if (hasScreenshotLink(pr.body)) needsEvidence = false;
-    else if (
-      missingScreenshots({
-        files: pr.files?.map((file) => file.path),
-        labels: pr.labels?.map((label) => label.name),
-      })
-    )
+    if (hasScreenshotLink(pr.body)) {
+      needsEvidence = false;
+      continue;
+    }
+    let files = pr.files?.map((file) => file.path) ?? [];
+    if (pr.changedFiles !== undefined && new Set(files).size !== pr.changedFiles) {
+      const pages = await read(codingPrFileArgs(target), 'graphql');
+      if (!pages.ok) throw Object.assign(new Error(pages.error), pages);
+      const data = CodingPrFilePages.parse(pages.data);
+      const { headRefOid, baseRefOid } = pr;
+      files = data.flatMap((page) =>
+        page.data.repository.pullRequest.files.nodes.map((file) => file.path)
+      );
+      if (
+        !headRefOid ||
+        !baseRefOid ||
+        !codingPrFilePagesMatch(data, { headRefOid, baseRefOid }) ||
+        files.length !== pr.changedFiles ||
+        new Set(files).size !== pr.changedFiles
+      )
+        throw new Error('Incomplete or stale pull request files. Retry the review request.');
+    }
+    if (missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }))
       return screenshotReason;
   }
   return needsEvidence ? screenshotReason : null;
