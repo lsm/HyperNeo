@@ -622,6 +622,9 @@ try{
      let busyMs = 0;
      let followStart = 0;
      let followMs = 0;
+     let folderStart = 0;
+     let folderMs = 0;
+     let folderReads = 0;
      let followReads = 0;
      let dispatchStart = 0;
      let dispatchMs = 0;
@@ -636,6 +639,10 @@ try{
        if (followStart && args[0].name === 'coding.turnPrReads' && args[1] === 'own') {
          followMs = performance.now() - followStart;
          followStart = 0;
+       }
+       if (folderStart && args[1] === 'nudgeContext') {
+         folderMs = performance.now() - folderStart;
+         folderStart = 0;
        }
        if (args[1] === 'breakdownPlan' && dispatchStart) {
          dispatchMs = performance.now() - dispatchStart;
@@ -656,10 +663,14 @@ try{
          dispatchReads = 0;
        }
        if (args[1] === 'postPlanSignoff' && breakdownMs && !followMs) followStart = performance.now();
+       if (args[1] === 'getCheckable' && followMs && !folderStart && !folderMs)
+         folderStart = performance.now();
        if (args[1] === 'listLiveBreakdowns') start = performance.now();
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
+       if (folderStart && /FROM neo_(todos|matters)\b/.test(sql) && ++folderReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (followStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++followReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (dispatchStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++dispatchReads === 1)
@@ -680,6 +691,9 @@ try{
      }
      console.log(JSON.stringify({ direct, breakdownMs, busyMs, dispatchReads, dispatchMs }));
      console.log(JSON.stringify({ followMs, followReads }));
+     console.log(JSON.stringify({ folderMs, folderReads }));
+     assert(folderMs > 0);
+     assert.equal(folderReads, 0);
      assert(followMs > 0);
      assert.equal(followReads, 0);
      assert(dispatchMs > 0);
