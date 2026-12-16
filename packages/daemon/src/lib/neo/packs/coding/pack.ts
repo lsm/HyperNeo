@@ -1,7 +1,7 @@
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
-import { codingPrAdriftCards } from './pr-adrift-card.ts';
+import { codingPrAdriftCards } from './pr-adrift-write.ts';
 import { codingIssueCards } from './issue-card.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';

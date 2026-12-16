@@ -19,8 +19,8 @@ import { SendWorkInputSchema } from '../../../../src/lib/drivers/work-operations
 import {
   CODING_PR_ADRIFT,
   codingPrAdriftCardId,
-  codingPrAdriftCards,
 } from '../../../../src/lib/neo/packs/coding/pr-adrift-card.ts';
+import { codingPrAdriftCards } from '../../../../src/lib/neo/packs/coding/pr-adrift-write.ts';
 import type { CodingReminderState } from '../../../../src/lib/neo/packs/coding/pr-reminder.ts';
 import { codingSystemCards } from '../../../../src/lib/neo/packs/coding/system-cards.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';

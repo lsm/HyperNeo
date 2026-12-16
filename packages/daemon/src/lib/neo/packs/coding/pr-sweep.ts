@@ -14,11 +14,11 @@ import { CodingStageFactsRepository, codingCrossModelFindings } from './stage-fa
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
 import { codingPrKey } from './pr-key.ts';
 import {
-  type CodingPrAdriftCards,
   codingPrAdriftCard,
   codingPrAdriftCardId,
   planCodingPrAdriftCard,
 } from './pr-adrift-card.ts';
+import { type CodingPrAdriftCards } from './pr-adrift-write.ts';
 import {
   CODING_PR_REMINDER_GAPS,
   type CodingPrCaretaker,
