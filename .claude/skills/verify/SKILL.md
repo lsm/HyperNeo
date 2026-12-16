@@ -492,6 +492,7 @@ Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
+Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

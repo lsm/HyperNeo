@@ -1208,6 +1208,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return { anchor: this.readFollowAnchor(id), sentReceipt: this.readSent(id)?.receipt };
   }
 
+  turnReportFacts(id: string, ref: WorkRef) {
+    if (neoWorkerKey(this.readRef(id)) !== neoWorkerKey(ref)) return null;
+    const store = new NeoAskTodoRepository(this.db);
+    const todo = store.getTodo(id);
+    if (!todo) return null;
+    return { todo, questionOpen: neoTodoCovered(todo, store.todoCards(todo)) };
+  }
+
   turnContext(id: string, ref: WorkRef) {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(id);
@@ -1281,6 +1289,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'reportContext',
     'turnCursor',
     'turnContext',
+    'turnReportFacts',
     'isContinuing',
     'hasUncheckedStatus',
     'nudgeContext',

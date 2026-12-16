@@ -495,8 +495,10 @@ try{
      } };
      if (entry.name === 'work.status') return { ...entry, execute: async (input: { ref: { id: string } }) => {
        const history = input.ref.id === 'worker-1' && onStatus && process.argv.includes('turn-history');
+       const report = input.ref.id === 'worker-1' && onStatus && process.argv.includes('report-cards');
        if (input.ref.id === 'worker-1') onStatus?.();
        return { ok: true, value: { ref: input.ref, place, title: 'Draft steps',
+         ...(report ? { turnEnds: [{ id: 'current-turn', at: Date.now(), message: 'Draft prepared' }] } : {}),
          ...(history ? { turnEnds: [
            { id: 'prior-one', at: 1, message: 'Earlier draft' },
            { id: 'prior-two', at: 2, message: 'Previous draft' },
@@ -741,6 +743,13 @@ try{
      const prepare = db.prepare;
      let start = 0;
      let reportMs = 0;
+     const currentTurn = process.argv.includes('report-cards');
+     let cardsMs = 0;
+     if (currentTurn) {
+       const inputs = new WorkDeliveryInputRepository(db);
+       const delivery = await inputs.accept(job.id, root, { verb: 'todo', todoId: job.id }, 'Prepare draft', Date.now());
+       await inputs.recordOutcome(delivery, { ref: { adapter: 'hyperneo', id: 'worker-1' } }, Date.now());
+     }
      let reportReads = 0;
      let replyReads = 0;
      let replyMs = 0;
@@ -764,7 +773,9 @@ try{
      db.prepare = function (sql, options) {
        if (wakeStart && !wakeMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++wakeReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
-       if (reportMs && !replyMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
+       if (currentTurn && reportMs && !cardsMs && /FROM message_send_receipts/.test(sql))
+         cardsMs = performance.now() - start - reportMs;
+       if (reportMs && !replyMs && !cardsMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|neo_questions|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
@@ -777,7 +788,8 @@ try{
        gateway.call = call;
        db.prepare = prepare;
      }
-     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads }));
+     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads, cardsMs }));
+     if (currentTurn) assert(cardsMs > 0);
      console.log(JSON.stringify({ wakeMs, wakeReads }));
      assert(wakeMs > 0);
      assert.equal(wakeReads, 0);
