@@ -205,6 +205,17 @@ export async function stageNeoWorkerQuestion(
 export const NO_STAGED_WORKER_QUESTION =
   'no_worker_question: this todo has no worker question to relay.';
 
+async function checkCard(
+  packs: readonly Pick<NeoPack, 'checkCard'>[],
+  input: Parameters<NonNullable<NeoPack['checkCard']>>[0]
+) {
+  for (const pack of packs) {
+    const reason = await pack.checkCard?.(input);
+    if (reason) return reason;
+  }
+  return null;
+}
+
 export function createNeoWorkerQuestionWriter(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -214,7 +225,8 @@ export function createNeoWorkerQuestionWriter(
   cause?: string,
   answerInApp = false,
   turnStage?: TurnQuestionStage,
-  snapshot?: ActionFacts
+  snapshot?: ActionFacts,
+  packs: readonly Pick<NeoPack, 'checkCard'>[] = []
 ) {
   const schema = answerInApp
     ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
@@ -256,7 +268,30 @@ export function createNeoWorkerQuestionWriter(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof WorkerQuestion>, ref: WorkRef, source: NeoQuestionSource) => {
+      async (input: z.infer<typeof WorkerQuestion>, ref: WorkRef, source: NeoQuestionSource) => {
+        const inChinese = input.language === 'zh-Hans';
+        const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
+        const { text, options } = action
+          ? workerActionCard(action, input.language)
+          : answerInApp
+            ? {
+                text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
+                options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
+              }
+            : { text: input.title, options: input.options };
+        const document = action
+          ? null
+          : answerInApp
+            ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
+            : input.report;
+        const reason = await checkCard(packs, {
+          kind: 'choice',
+          text,
+          options,
+          document: document ?? undefined,
+          retireWhen: store.getTodo(input.todoId)?.check ?? undefined,
+        });
+        if (reason) return fail(reason).reason;
         let rejection = 'report_assignment: choose a current todo assigned to this worker.';
         const id = crypto.randomUUID();
         const question = store.writeCardReply(null, id, () => {
@@ -282,21 +317,6 @@ export function createNeoWorkerQuestionWriter(
           const open = store
             .listQuestions(todo.askId)
             .filter((q) => q.todoId === todo.id && q.state === 'open');
-          const inChinese = input.language === 'zh-Hans';
-          const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
-          const { text, options } = action
-            ? workerActionCard(action, input.language)
-            : answerInApp
-              ? {
-                  text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
-                  options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
-                }
-              : { text: input.title, options: input.options };
-          const document = action
-            ? null
-            : answerInApp
-              ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
-              : input.report;
           const existing =
             open.find(
               (q) =>
@@ -1156,13 +1176,6 @@ export function createNeoQuestionOperations(
         : null)
     );
   };
-  const checkCard = async (input: z.infer<typeof Ask>) => {
-    for (const pack of policies()) {
-      const reason = await pack.checkCard?.(input);
-      if (reason) return reason;
-    }
-    return null;
-  };
   const openStandalone = async (
     input: z.infer<typeof Ask>,
     caller: OperationCaller,
@@ -1223,7 +1236,7 @@ export function createNeoQuestionOperations(
         const decision = cardScope(input);
         if (decision?.kind === 'reject') return fail(decision.reason);
         if (decision?.kind === 'standalone') {
-          const reason = await checkCard(input);
+          const reason = await checkCard(policies(), input);
           return reason ? fail(reason) : openStandalone(input, caller, decision);
         }
         const scope = decision?.kind === 'scope' ? decision : null;
@@ -1374,7 +1387,10 @@ export function createNeoQuestionOperations(
         );
         if ('reason' in plan) return plan;
         const inherited = plan.value.draft.todoId && !input.retireWhen && todo?.check;
-        const reason = await checkCard(inherited ? { ...input, retireWhen: inherited } : input);
+        const reason = await checkCard(
+          installed,
+          inherited ? { ...input, retireWhen: inherited } : input
+        );
         return reason ? fail(reason) : plan;
       },
       ['outcome', 'input'],

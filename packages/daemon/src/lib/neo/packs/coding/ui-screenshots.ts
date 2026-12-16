@@ -81,7 +81,6 @@ export async function checkUiCard(
     watched ??= new Set((await watchedRepos()).map((name) => name.toLowerCase()));
     return watched.has(repo.toLowerCase());
   };
-  let needsEvidence = required;
   for (const url of urls) {
     const target = codingApprovalUrl(url);
     if (!target) continue;
@@ -113,10 +112,7 @@ export async function checkUiCard(
         labels: z.array(z.object({ name: z.string() })).optional(),
       })
       .parse(result.data);
-    if (hasScreenshotLink(pr.body)) {
-      needsEvidence = false;
-      continue;
-    }
+    if (hasScreenshotLink(pr.body)) return null;
     let files = pr.files?.map((file) => file.path) ?? [];
     if (pr.changedFiles !== undefined && new Set(files).size !== pr.changedFiles) {
       const pages = await read(codingPrFileArgs(target), 'graphql');
@@ -138,5 +134,5 @@ export async function checkUiCard(
     if (missingScreenshots({ files, labels: pr.labels?.map((label) => label.name) }))
       return screenshotReason;
   }
-  return needsEvidence ? screenshotReason : null;
+  return required ? screenshotReason : null;
 }
