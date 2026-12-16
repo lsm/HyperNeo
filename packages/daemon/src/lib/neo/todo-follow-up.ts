@@ -15,6 +15,7 @@ import type {
 } from '@hyperneo/shared/types/neo-ask';
 import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
 import type { WorkRef } from '../drivers/types.ts';
@@ -305,7 +306,7 @@ export function signoffSubject(facts: PlanFacts) {
       (card) =>
         card.cause === NEO_PLAN_SIGNOFF &&
         card.subject != null &&
-        (card.state === 'open' || card.state === 'answered') &&
+        (card.state !== 'retired' || card.retiredReason?.startsWith(HUMAN_QUESTION_DECLINE)) &&
         currentPlanCard(card, facts)
     )
   )

@@ -12,6 +12,8 @@ export function neoCardPolicy(
   return null;
 }
 
+export const HUMAN_QUESTION_DECLINE = 'The human declined to answer: ';
+
 export function canDiscardNeoQuestion(question: NeoQuestion): boolean {
   return question.state === 'open';
 }

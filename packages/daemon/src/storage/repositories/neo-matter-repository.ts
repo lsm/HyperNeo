@@ -1,5 +1,5 @@
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
-import { neoCardPolicy } from '../../lib/neo/card-policy.ts';
+import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy.ts';
 import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
 import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
@@ -1638,7 +1638,7 @@ export class NeoMatterRepository {
   }
 
   discardQuestion(question: NeoQuestion, reason: string, now: number): NeoQuestion | null {
-    const evidence = `The human declined to answer: ${reason}`;
+    const evidence = `${HUMAN_QUESTION_DECLINE}${reason}`;
     return this.inTransaction(() =>
       this.retireQuestionAndNotify(
         question,
