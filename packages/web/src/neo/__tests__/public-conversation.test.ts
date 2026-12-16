@@ -89,10 +89,14 @@ describe('card questions in the conversation', () => {
     const sources = {
       asks: asks([]),
       publications: publications([]),
-      standaloneQuestions: standalone,
+      standaloneQuestions: [
+        ...standalone,
+        { ...standalone[0], id: 'worker', sessionId: 'worker' },
+        { ...standalone[0], id: 'other', sessionId: 'neo:other' },
+      ],
     };
     const result = presentNeoPublicConversation(sources);
-    expect(keys(result)).toEqual(['q-0']);
+    expect(keys(result)).toEqual(['q-0', 'worker']);
   });
 
   it('places each open question where it was asked, leaving out answered and held ones', () => {

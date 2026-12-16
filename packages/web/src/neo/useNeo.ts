@@ -282,7 +282,8 @@ export function useNeo() {
     snapshot?.sessionNoticeGroups,
     snapshot?.wakes,
     snapshot?.todoAsks,
-    snapshot?.answeredCards
+    snapshot?.answeredCards,
+    snapshot?.standaloneQuestions
   );
   return {
     publicConversation,

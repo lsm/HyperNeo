@@ -27,6 +27,7 @@ try {
   try {
     for (const id of [declined, approved]) {
       await page.locator(`#neo-ref-question-${id}`).waitFor({ state: 'attached' });
+      await card(id).waitFor({ timeout: 15000 });
       assert.equal(await card(id).count(), 1);
     }
     await no.waitFor({ timeout: 15000 });
