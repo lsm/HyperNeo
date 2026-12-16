@@ -232,18 +232,15 @@ export class SessionScheduleRepository {
     return row ? toSchedule(row) : null;
   }
 
-  list(target?: WorkRef): SessionSchedule[] {
-    const rows = (
-      target
-        ? this.db
-            .prepare(
-              `SELECT * FROM session_schedules
-               WHERE json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?
-               ORDER BY created_at`
-            )
-            .all(target.adapter, target.id)
-        : this.db.prepare('SELECT * FROM session_schedules ORDER BY created_at').all()
-    ) as Row[];
+  list(target?: WorkRef, progressOnly = false): SessionSchedule[] {
+    const filters: string[] = [];
+    if (progressOnly) filters.push("status = 'active' AND due_count > 0");
+    if (target)
+      filters.push("json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?");
+    const where = filters.length ? ` WHERE ${filters.join(' AND ')}` : '';
+    const rows = this.db
+      .prepare(`SELECT * FROM session_schedules${where} ORDER BY created_at`)
+      .all(...(target ? [target.adapter, target.id] : [])) as Row[];
     return rows.map(toSchedule);
   }
 

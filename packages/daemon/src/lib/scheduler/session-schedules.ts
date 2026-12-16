@@ -163,10 +163,12 @@ export class SessionScheduler {
     .endAsync('progress') as (schedule: SessionSchedule) => Promise<boolean>;
 
   async refreshProgress(sessionId?: string): Promise<void> {
-    for (const row of this.repo.list(
-      sessionId ? { adapter: 'hyperneo', id: sessionId } : undefined
-    )) {
-      if (row.status !== 'active' || !row.dueCount) continue;
+    const rows = await gatewayFor(this.db).call(
+      sessionScheduleProgressReads,
+      'candidates',
+      sessionId
+    );
+    for (const row of rows) {
       const key = await this.progressDigest(row, null);
       if (sessionId && this.messageProgress.has(row.id) && this.messageProgress.get(row.id) === key)
         continue;

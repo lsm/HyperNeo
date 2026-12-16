@@ -161,6 +161,34 @@ try {
   evidence.mainSqlAttempts = mainSqlAttempts; assert.equal(mainSqlAttempts, 0);
   evidence.maxLoopLagMs = maxLoopLagMs; assert(maxLoopLagMs < 1000);
   evidence.latencyUnder250ms = [evidence.coldMs, evidence.concurrentWarmMs, evidence.healthWhileHeldMs, evidence.heldWriteMs].every((ms) => Number(ms) < 250); assert.equal(evidence.latencyUnder250ms, true);
+  if (process.argv.includes('progress')) {
+    measuring = false;
+    const { SessionScheduler } = await import('../../../packages/daemon/src/lib/scheduler/session-schedules.ts');
+    const scheduler = new SessionScheduler(raw, app.db.getJobQueueRepo());
+    raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO session_schedules(id,target,source_kind,source_id,cadence_kind,every_ms,created_at,updated_at)
+      SELECT 'idle-'||i,'{"adapter":"hyperneo","id":"schedule-recipient"}','reminder','idle-'||i,'every',3600000,i,i FROM n`);
+    const id = first.schedule.id;
+    raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
+    let directLists = 0;
+    const original = raw.prepare;
+    raw.prepare = function(sql, options) {
+      if (/FROM session_schedules[\s\S]*ORDER BY created_at/i.test(sql)) directLists++;
+      return original.call(this, sql, options);
+    };
+    const started = performance.now();
+    try {
+      await scheduler.refreshProgress('another-session');
+      assert.equal(scheduler.repo.get(id)?.dueCount, 2);
+      await scheduler.refreshProgress(session.id);
+      assert.equal(scheduler.repo.get(id)?.lastOutcome, 'progress');
+      assert.equal(scheduler.repo.get(id)?.dueCount, 0);
+      await scheduler.refreshProgress();
+    } finally { raw.prepare = original; }
+    const progressMs = performance.now() - started;
+    console.log(JSON.stringify({ progressMs, directLists }));
+    assert.equal(directLists, 0);
+  }
   evidence.rssBytes = process.memoryUsage().rss; evidence.walBytes = statSync(`${app.db.getDbPath()}-wal`).size;
 } finally {
   measuring = false; if (timer) clearInterval(timer); if (lock) { try { lock.exec('ROLLBACK'); } catch {} lock.close(); }
