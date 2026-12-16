@@ -745,9 +745,13 @@ try{
      let reportMs = 0;
      const currentTurn = process.argv.includes('report-cards');
      let cardsMs = 0;
+     let receiptCalls = 0;
+     let observationKey = '';
      if (currentTurn) {
        const inputs = new WorkDeliveryInputRepository(db);
        const delivery = await inputs.accept(job.id, root, { verb: 'todo', todoId: job.id }, 'Prepare draft', Date.now());
+       const { neoDerivedId } = await import('../../../packages/daemon/src/lib/neo/derived-id.ts');
+       observationKey = neoDerivedId(JSON.stringify(['neo-turn-observed-v2', job.id, delivery, 'hyperneo', 'worker-1', null, 'current-turn']));
        await inputs.recordOutcome(delivery, { ref: { adapter: 'hyperneo', id: 'worker-1' } }, Date.now());
      }
      let reportReads = 0;
@@ -765,6 +769,8 @@ try{
        if (reportMs && !replyMs && args[1] === 'listCheckable')
          replyMs = performance.now() - start - reportMs;
        const result = await call.apply(gateway, args);
+       if (currentTurn && reportMs && !cardsMs && args[1] === 'turnReportFacts')
+         cardsMs = performance.now() - start - reportMs;
        if (args[1] === 'followContext' && args[2] === job.id && !wakeStart)
          wakeStart = performance.now();
        if (args[1] === 'syncedActivity') start = performance.now();
@@ -773,8 +779,8 @@ try{
      db.prepare = function (sql, options) {
        if (wakeStart && !wakeMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++wakeReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
-       if (currentTurn && reportMs && !cardsMs && /FROM message_send_receipts/.test(sql))
-         cardsMs = performance.now() - start - reportMs;
+       if (currentTurn && cardsMs && !replyMs && /message_send_receipts/.test(sql) && ++receiptCalls === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (reportMs && !replyMs && !cardsMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|neo_questions|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
@@ -788,8 +794,12 @@ try{
        gateway.call = call;
        db.prepare = prepare;
      }
-     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads, cardsMs }));
-     if (currentTurn) assert(cardsMs > 0);
+     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads, cardsMs, receiptCalls }));
+     if (currentTurn) {
+       assert(cardsMs > 0);
+       assert(db.prepare("SELECT 1 FROM message_send_receipts WHERE key = ? AND fingerprint = 'v2'").get(observationKey));
+       assert.equal(receiptCalls, 0);
+     }
      console.log(JSON.stringify({ wakeMs, wakeReads }));
      assert(wakeMs > 0);
      assert.equal(wakeReads, 0);
