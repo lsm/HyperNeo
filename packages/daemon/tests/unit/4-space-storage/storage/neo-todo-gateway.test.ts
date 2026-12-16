@@ -186,6 +186,17 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     sessions.recordCardCheck('t1', { checkedAt: 11, unchecked: false });
     expect(await sessions.read('hasUncheckedStatus', ['t0', 't1'])).toBe(false);
     sessions.recordFollowAnchor('t0', 42);
+    expect(await sessions.read('turnContext', 't0', ref)).toMatchObject({
+      todo: { id: 't0' },
+      ask: { id: 'a' },
+      cursor: { anchor: 42 },
+    });
+    sessions.recordFollowAnchor('t0', 43);
+    expect(await sessions.read('turnCursor', 't0', ref)).toMatchObject({ anchor: 43 });
+    const other = { ...ref, daemon: 'other' };
+    expect(await sessions.read('turnContext', 't0', other)).toBeNull();
+    expect(await sessions.read('turnCursor', 't0', other)).toBeNull();
+    sessions.recordFollowAnchor('t0', 42);
     sessions.recordNudge('t1', {
       ...newer,
       turnQuestion: 'question',

@@ -1554,20 +1554,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const observe = async (id: string, outcome: OperationOutcome, ref: WorkRef) => {
     const turns = readDriverTurnEnds(outcome);
     if (!turns.length) return;
-    const todo = store.getTodo(id);
-    const ask = todo && store.getMatter(todo.askId);
-    const current = sessions.readRef(id);
-    if (
-      !todo ||
-      !ask ||
-      ask.status !== 'open' ||
-      current?.adapter !== ref.adapter ||
-      current.id !== ref.id ||
-      current.daemon !== ref.daemon
-    )
-      return;
-    const inputs = sessions.inputs.list(ref);
-    const priorStatus = sessions.readLiveStatus(id);
+    const context = await sessions.read('turnContext', id, ref);
+    if (!context) return;
+    const { todo, ask, inputs, priorStatus } = context;
+    let cursor: typeof context.cursor | null = context.cursor;
     const latestAt = Math.max(...turns.map((turn) => turn.at));
     for (const turn of turns) {
       const temporalDispatch = inputs.findLast((input) => {
@@ -1581,7 +1571,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           result.ref.daemon === ref.daemon
         );
       });
-      const anchor = sessions.readFollowAnchor(id) ?? todo.startedAt ?? todo.createdAt;
+      cursor ??= await sessions.read('turnCursor', id, ref);
+      if (!cursor) return;
+      const anchor = cursor.anchor ?? todo.startedAt ?? todo.createdAt;
       const previous = turns
         .filter((item) => item.at < turn.at)
         .reduce((at, item) => Math.max(at, item.at), -Infinity);
@@ -1590,7 +1582,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? [{ inputId: item.outcome.receipt.inputId, dispatchId: item.id }]
           : []
       );
-      const sentReceipt = sessions.readSent(id)?.receipt;
+      const { sentReceipt } = cursor;
       if (sentReceipt)
         receipts.push({
           inputId: sentReceipt.inputId,
@@ -1618,6 +1610,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           sessions.turnReports
         );
         await sessions.write('recordFollowAnchor', id, turn.at);
+        cursor = null;
         continue;
       }
       const dispatch = origin.dispatchId
@@ -1637,6 +1630,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
               ).until
             : undefined;
         if (blocker && (blocker.kind !== 'waiting' || until)) {
+          cursor = null;
           const receipt = (await deps.write(neoTodoRunnerWrites, {
             method: 'blocker',
             args: [todo, ref, dispatch.id, turn, now, until ? { ...blocker, until } : blocker],
@@ -1646,6 +1640,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       }
       const notice = dispatch && 'todoId' in dispatch && dispatch.todoId === null;
       if (dispatch && (notice || !('todoId' in dispatch) || dispatch.todoId === id)) {
+        cursor = null;
         const reportTodo = store.getTodo(todo.id) ?? todo;
         const questions = store.todoCards(reportTodo);
         await deliverNeoTurnReport(

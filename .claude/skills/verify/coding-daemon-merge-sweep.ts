@@ -494,8 +494,13 @@ try{
        return { ok: true, value: { ref, place, title: 'Draft steps', status: 'running', lastActivityAt: Date.now() } };
      } };
      if (entry.name === 'work.status') return { ...entry, execute: async (input: { ref: { id: string } }) => {
+       const history = input.ref.id === 'worker-1' && onStatus && process.argv.includes('turn-history');
        if (input.ref.id === 'worker-1') onStatus?.();
        return { ok: true, value: { ref: input.ref, place, title: 'Draft steps',
+         ...(history ? { turnEnds: [
+           { id: 'prior-one', at: 1, message: 'Earlier draft' },
+           { id: 'prior-two', at: 2, message: 'Previous draft' },
+         ] } : {}),
          status: stops.includes(input.ref.id) ? 'stopped' : 'running', lastActivityAt: Date.now() } };
      } };
      if (entry.name === 'work.stop') return { ...entry, execute: async (input: { ref: { id: string } }) => {
@@ -759,7 +764,7 @@ try{
      db.prepare = function (sql, options) {
        if (wakeStart && !wakeMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++wakeReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
-       if (reportMs && !replyMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++replyReads === 1)
+       if (reportMs && !replyMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
