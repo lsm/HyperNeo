@@ -5,6 +5,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { describe, expect, it } from 'vitest';
 import {
   admitNeoPublicSources,
+  presentNeoPublicConversation,
   projectNeoPublicConversation,
   requireNeoPublicIdentities,
 } from '../public-conversation.ts';
@@ -80,6 +81,19 @@ describe('card questions in the conversation', () => {
               ? entry.answer.questionId
               : entry.key
     );
+
+  it('includes standalone decisions without a matter or publication', () => {
+    const standalone = card([{}, { heldAt: 1 }, { state: 'answered' }]).questions.map(
+      ({ askId: _askId, ...question }) => ({ ...question, sessionId: root })
+    );
+    const sources = {
+      asks: asks([]),
+      publications: publications([]),
+      standaloneQuestions: standalone,
+    };
+    const result = presentNeoPublicConversation(sources);
+    expect(keys(result)).toEqual(['q-0']);
+  });
 
   it('places each open question where it was asked, leaving out answered and held ones', () => {
     const later = { ...ask(2), createdAt: '2026-09-30T20:00:01.000Z' };

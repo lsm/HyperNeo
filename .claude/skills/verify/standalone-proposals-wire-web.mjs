@@ -21,10 +21,14 @@ try {
     new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
   );
   await page.goto(`http://127.0.0.1:${port}/neo`);
-  const card = (id) => page.locator(`#neo-ref-question-${id}`);
+  const card = (id) => page.locator(`main [data-chat-question="${id}"]`);
   const no = card(declined).getByRole('button', { name: 'Skip', exact: true });
   const yes = card(approved).getByRole('button', { name: 'Start', exact: true });
   try {
+    for (const id of [declined, approved]) {
+      await page.locator(`#neo-ref-question-${id}`).waitFor({ state: 'attached' });
+      assert.equal(await card(id).count(), 1);
+    }
     await no.waitFor({ timeout: 15000 });
     await yes.waitFor({ timeout: 15000 });
     await page.screenshot({ path: join(run, 'evidence/proposals-before.png'), animations: 'disabled' });
