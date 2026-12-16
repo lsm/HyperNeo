@@ -141,6 +141,28 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
 }
 
 describe('todo and ask bookkeeping records through MCP', () => {
+  test('a proposal without new todos returns the approved matter without a direct title lookup', async () => {
+    const h = setup();
+    try {
+      h.store.findMatter = () => {
+        throw new Error('Unexpected direct title lookup');
+      };
+      const reply = await h.call('neo.matter.propose', {
+        title: h.ask.title,
+        request: h.ask.request,
+        sourcePlan: null,
+      });
+      expect(reply).toMatchObject({
+        ok: true,
+        matter: { id: h.ask.id },
+        todos: [{ id: h.todo.id }],
+      });
+      expect(h.calls).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test.each(['open', 'done'] as const)(
     'reopening a %s ask does not revalidate an already-recorded worker',
     async (state) => {

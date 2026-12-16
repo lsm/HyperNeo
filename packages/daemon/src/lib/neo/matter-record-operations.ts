@@ -238,10 +238,13 @@ export function createNeoMatterRecordOperations(
         context: { sessionId: string; projectId: string | null; goalId: string | null },
         input: z.infer<typeof Open>
       ) => {
-        const prior = store.findMatter(context.sessionId, null, input.title, context.goalId);
+        const hasTodos = input.todos.length > 0;
+        const prior = hasTodos
+          ? store.findMatter(context.sessionId, null, input.title, context.goalId)
+          : null;
         return {
           context,
-          hasTodos: input.todos.length > 0,
+          hasTodos,
           proposal: prior
             ? prior.status === 'open' && !!store.getQuestion(proposalQuestionId(prior.id))
             : true,
@@ -291,7 +294,9 @@ export function createNeoMatterRecordOperations(
       ): Promise<OpenReceipt> => {
         const policies = packs();
         const origin = null;
-        const priorMatter = store.findMatter(sessionId, origin, input.title, goalId);
+        const priorMatter = input.todos.length
+          ? store.findMatter(sessionId, origin, input.title, goalId)
+          : null;
         const family = (matter: NeoAsk | null) =>
           matter
             ? [
@@ -389,7 +394,7 @@ export function createNeoMatterRecordOperations(
         }
         const current = priorMatter
           ? store.getMatter(priorMatter.id)
-          : store.findMatter(sessionId, origin, input.title, goalId);
+          : await store.read('findMatter', sessionId, origin, input.title, goalId);
         if (priorMatter && !current) return { ok: false, reason: 'not_found: no such ask.' };
         if (
           input.todos.length &&
