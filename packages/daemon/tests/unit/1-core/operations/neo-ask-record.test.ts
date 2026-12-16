@@ -1053,12 +1053,17 @@ describe('ask topics', () => {
         turn('m1')
       )
     );
+    const listTodos = h.store.listTodos;
+    h.store.listTodos = () => {
+      throw new Error('Unexpected direct topic receipt read');
+    };
     const set = await h.call(
       'neo.matter.topic',
       { matterId: opened.id, topic: ' 大学申请 ' },
       turn('m2')
     );
     expect(set).toMatchObject({ ok: true, matter: { id: opened.id, topic: '大学申请' } });
+    h.store.listTodos = listTodos;
     await h.call('neo.matter.topic', { matterId: opened.id, topic: 'OAP' }, turn('m3'));
     expect(h.store.getMatter(opened.id)?.topic).toBe('OAP');
     expect(

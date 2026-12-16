@@ -555,6 +555,7 @@ For the snapshot working list, follow [active sessions](journeys/snapshot-workin
 
 For missing dependencies, check [proposal planning](journeys/proposal-dependencies.md).
 For retries with existing work, check [proposal rechecks](journeys/proposal-recheck.md).
+For topic edits, check the [topic receipt](journeys/topic-receipt.md).
 
 For retries after approval, check [proposal receipts](journeys/proposal-receipt.md).
 

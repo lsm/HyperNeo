@@ -627,7 +627,8 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof TopicInput>) => requireNeoOpenAsk(store.getMatter(input.askId)),
+      async (input: z.infer<typeof TopicInput>) =>
+        requireNeoOpenAsk(await store.read('getMatter', input.askId)),
       'input',
       'result:outcome'
     )
@@ -638,18 +639,18 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (matter: NeoAsk, input: z.infer<typeof TopicInput>): LegacyMatterReceipt => ({
+      async (matter: NeoAsk, input: z.infer<typeof TopicInput>): Promise<LegacyMatterReceipt> => ({
         ok: true,
         ask: store.setMatterTopic(matter.id, input.topic, Date.now()),
-        todos: store.listTodos(matter.id),
+        todos: await store.read('listTodosForMatters', [matter.id]),
       }),
       ['outcome', 'input'],
       'outcome'
     )
-    .end('outcome') as (
+    .endAsync('outcome') as (
     input: z.infer<typeof TopicInput>,
     caller: OperationCaller
-  ) => LegacyMatterReceipt | Rejection;
+  ) => Promise<LegacyMatterReceipt | Rejection>;
 
   const mergeTopic = (superpipe({})('neo.topic.merge') as PipelineAPI)
     .input(['input', 'caller'])
