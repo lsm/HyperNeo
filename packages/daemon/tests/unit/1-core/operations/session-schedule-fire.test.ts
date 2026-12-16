@@ -372,7 +372,7 @@ describe('session schedule firing', () => {
   test('a run starts, ends and refreshes without touching its facts or state on the main connection', async () => {
     const row = create();
     const onMain = (
-      ['countDue', 'recordRun', 'recordOutcome', 'setPending', 'progressKey'] as const
+      ['countDue', 'recordRun', 'recordOutcome', 'setPending', 'progressKey', 'list'] as const
     ).map((method) => spyOn(scheduler.repo, method));
     const fired = await fire(row.id);
     const quiet = await fire(row.id);
@@ -388,7 +388,7 @@ describe('session schedule firing', () => {
     ]);
     expect(jobs.getJob(quiet.pendingJobId!)).toBeNull();
     expect(jobs.getJob(refreshed.pendingJobId!)?.status).toBe('pending');
-    expect(calls).toEqual([0, 0, 0, 0, 0]);
+    expect(calls).toEqual([0, 0, 0, 0, 0, 0]);
   });
   test('a run that ends after its schedule was paused changes nothing', async () => {
     const stale = create();

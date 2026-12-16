@@ -693,7 +693,7 @@
     "db": 84
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
-    "db": 44
+    "db": 42
   },
   "packages/daemon/src/storage/repositories/session-tool-selection-migration.ts": {
     "db": 10
