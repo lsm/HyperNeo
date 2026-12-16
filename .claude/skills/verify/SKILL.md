@@ -488,6 +488,7 @@ and [dispatch reads](journeys/plan-dispatch-reads.md).
 Check [coding follow-up reads](journeys/plan-follow-reads.md) and
 [folder rechecks](journeys/plan-folder-recheck.md) after sign-off.
 Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the queue.
+Check [report context reads](journeys/worker-report-context.md) once the worker starts.
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

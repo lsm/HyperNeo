@@ -1312,9 +1312,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     todoId: string,
     ref: WorkRef,
     read: () => Promise<T>,
-    confirmingStop = false
+    confirmingStop = false,
+    stage = turnQuestionStage(sessions.readNudge(todoId))
   ) => {
-    const stage = turnQuestionStage(sessions.readNudge(todoId));
     const outcome = await read();
     const live = outcome && readDriverLive(outcome);
     const stopped = !!live && ['done', 'failed', 'stopped'].includes(live.status);
@@ -1374,26 +1374,29 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     await continueCut(todoId, ref, cutAt).finally(() => continuingCuts.delete(todoId));
   };
 
+  type ReportContext = NonNullable<ReturnType<NeoTodoSessionRepository['reportContext']>>;
   const settleDeps = (
-    ask: NeoAsk,
+    { ask, todo, startedAt, sent, nudge }: ReportContext,
     wasCardWait: boolean,
     refuse: () => void,
     refused: () => boolean
   ): NeoDriverSettleDeps => ({
-    readStartedAt: (id) => sessions.readStartedAt(id),
-    readSent: (id) => {
-      const todo = store.getTodo(id);
-      return neoCardSent(sessions.readSent(id), todo ? neoTodoCard(todo, ask) : null);
-    },
+    readStartedAt: () => startedAt,
+    readSent: () => neoCardSent(sent, neoTodoCard(todo, ask)),
     isContinuing: (id) =>
       sessions.get(id)?.verb === 'send' || sessions.readFollowAnchor(id) !== null,
     readStatus: async (card, ref, since, receipt) => {
-      const { outcome, ended } = await readWaitStatus(card.id, ref, () =>
-        deps.invoke(caller(ask), 'work.status', {
-          ref,
-          ...(since !== null ? { since } : {}),
-          ...(receipt ? { receipt } : {}),
-        })
+      const { outcome, ended } = await readWaitStatus(
+        card.id,
+        ref,
+        () =>
+          deps.invoke(caller(ask), 'work.status', {
+            ref,
+            ...(since !== null ? { since } : {}),
+            ...(receipt ? { receipt } : {}),
+          }),
+        false,
+        turnQuestionStage(nudge)
       );
       const cutAt = readDriverTurnCut(outcome);
       if (ended === 'stale' || cutAt === null) refuse();
@@ -1434,23 +1437,21 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     },
   });
 
-  const settle = async (todoId: string, ref: WorkRef) => {
-    const todo = store.getTodo(todoId);
-    const ask = todo ? store.getMatter(todo.askId) : null;
+  const settle = async (context: ReportContext) => {
+    const { todo, ask, ref } = context;
     let refused = false;
-    if (todo && ask)
-      await settleNeoDriverWork(
-        settleDeps(
-          ask,
-          isNeoCardWait(todo),
-          () => {
-            refused = true;
-          },
-          () => refused
-        ),
-        neoTodoCard(todo, ask),
-        ref
-      );
+    await settleNeoDriverWork(
+      settleDeps(
+        context,
+        isNeoCardWait(todo),
+        () => {
+          refused = true;
+        },
+        () => refused
+      ),
+      neoTodoCard(todo, ask),
+      ref
+    );
     return !refused;
   };
 
@@ -2599,11 +2600,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         todoId: string,
         ref: WorkRef,
         read: () => Promise<unknown>,
-        staged: readonly string[] = [todoId]
+        staged: readonly string[] = [todoId],
+        wake = staged.some((id) => sessions.readNudge(id)?.turnQuestionWake)
       ) => {
         const key = `${kind}:${todoId}`;
         const fact = synced.get(neoWorkerKey(ref) ?? '');
-        if (staged.some((id) => sessions.readNudge(id)?.turnQuestionWake)) {
+        if (wake) {
           statusSeen.delete(key);
           await read();
         } else if (neoWorkerStatusDue(fact, statusSeen.get(key))) {
@@ -2613,14 +2615,19 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         }
       };
       for (const { todoId, ref } of awaiting) {
-        const todo = store.getTodo(todoId);
-        if (todo && isNeoTodoWorking(todo)) {
-          const landing = sessions.readStartedAt(todoId) === null;
-          await (landing
-            ? settle(todoId, ref)
-            : whenChanged('settle', todoId, ref, () => settle(todoId, ref))
+        const context = await sessions.read('reportContext', todoId, ref).catch((error) => {
+          warn('Todo report context pending', error);
+          return null;
+        });
+        if (!context) continue;
+        const { todo, ask, startedAt, nudge } = context;
+        if (isNeoTodoWorking(todo)) {
+          const read = () => settle(context);
+          await (startedAt === null
+            ? read()
+            : whenChanged('settle', todoId, ref, read, [todoId], !!nudge?.turnQuestionWake)
           ).catch((error) => warn('Todo session refresh pending', error));
-        } else if (todo) candidates.push({ todo, ref, ask: store.getMatter(todo.askId)! });
+        } else candidates.push({ todo, ref, ask });
       }
       const plan = planNeoTurnReportSweep(candidates, reportCursor);
       reportCursor = plan.next;

@@ -746,7 +746,7 @@ try{
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
-       if (start && !reportMs && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++reportReads === 1)
+       if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        return prepare.call(this, sql, options);
      };
