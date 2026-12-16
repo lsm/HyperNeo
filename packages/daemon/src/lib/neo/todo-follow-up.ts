@@ -520,17 +520,26 @@ export async function neoPackPlanFacts(
 export function neoPlanCheckBrief(
   todo: NeoTodo,
   steps: readonly NeoTodo[],
+  scope: NeoPlanSubject['scope'],
   notes: string,
   facts: readonly string[],
   report?: { id: string; to: string }
 ): string {
   const plan = {
+    scope,
+    id: todo.id,
     title: todo.title,
     instruction: todo.instruction,
     doneWhen: todo.doneWhen,
+    check: todo.check,
     artifacts: todo.artifacts ?? [],
     evidence: todo.evidence,
-    steps: steps.map(({ id, title, instruction }) => ({ id, title, instruction })),
+    steps: steps.map(({ id, title, instruction, dependsOn }) => ({
+      id,
+      title,
+      instruction,
+      dependsOn: dependsOn ?? [],
+    })),
   };
   const reporting = report
     ? fillPrompt(NEO_WORK_PLAN_CHECK_ATTEMPT, {

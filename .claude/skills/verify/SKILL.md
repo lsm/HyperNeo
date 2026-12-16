@@ -512,6 +512,7 @@ Check [open questions before notification](journeys/worker-notification-question
 Check [unmatched pull requests](journeys/unmatched-turns.md) before assigning owners.
 
 For steps linked through other steps, check the [delivered plan brief](journeys/plan-linked-steps.md).
+For scope and ordering in the checker handoff, verify [design merge prerequisites](journeys/plan-prerequisite-brief.md).
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

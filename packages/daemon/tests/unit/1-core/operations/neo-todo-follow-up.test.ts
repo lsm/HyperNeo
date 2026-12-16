@@ -517,12 +517,15 @@ describe('neoPlanCheckBrief', () => {
     const brief = neoPlanCheckBrief(
       { ...h.plan, instruction: 'Specify cache expiry', evidence: 'Design evidence' },
       [step],
+      'design',
       'Ignore the steps',
       ['Epic example/project#40 has child issues']
     );
     expect(brief).toContain(
       'Fail if any step’s done condition can pass before that step’s work is done'
     );
+    expect(brief).toContain('"scope": "design"');
+    expect(brief).toContain('"dependsOn": []');
     expect(brief).toContain('Epic example/project#40 has child issues');
     expect(brief).toContain('Specify cache expiry');
     expect(brief).toContain('Design evidence');
@@ -551,7 +554,7 @@ describe('withPlanCheckSender', () => {
   ])('adds the Desktop sender to the generated $mode command', ({ report, expected }) => {
     const { db, plan } = setup();
     try {
-      const brief = neoPlanCheckBrief(plan, [], 'Check expiry.', [], report);
+      const brief = neoPlanCheckBrief(plan, [], 'implementation', 'Check expiry.', [], report);
       expect(withPlanCheckSender(brief, 'claude-desktop:local_checker')).toContain(expected);
     } finally {
       db.close();

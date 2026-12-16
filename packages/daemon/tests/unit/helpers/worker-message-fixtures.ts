@@ -456,38 +456,35 @@ export async function measureStageAssignments(harness: WorkerDispatchHarness) {
 }
 
 export function measurePlanCheckSample() {
-  const plan = JSON.stringify(
+  const scope = 'implementation';
+  const todo = {
+    id: 'plan',
+    title: 'Split the session loader fix',
+    instruction: 'Land the loader fix behind a regression test.',
+    doneWhen: 'Design pull request merged',
+    check: { pack: 'coding', kind: 'pr_merged', params: { urls: [WORKER_FIXTURE_PR] } },
+    artifacts: [],
+    evidence: null,
+  };
+  const steps = [
     {
-      title: 'Split the session loader fix',
-      instruction: 'Land the loader fix behind a regression test.',
-      doneWhen: 'Both pull requests are merged',
-      artifacts: [],
-      evidence: null,
-      steps: [
-        {
-          id: 'step-1',
-          title: 'Add the regression test',
-          instruction: 'Pin the stale-cache race.',
-        },
-        { id: 'step-2', title: 'Fix the cache swap', instruction: 'Keep the fresh session row.' },
-      ],
+      id: 'step-1',
+      title: 'Add the regression test',
+      instruction: 'Pin the stale-cache race.',
+      dependsOn: ['plan'],
     },
-    null,
-    2
-  );
-  const message = neoPlanCheckBrief(
     {
-      id: 'plan',
-      title: 'Split the session loader fix',
-      instruction: 'Land the loader fix behind a regression test.',
-      doneWhen: 'Both pull requests are merged',
-      artifacts: [],
-      evidence: null,
-    } as unknown as NeoTodo,
-    [
-      { id: 'step-1', title: 'Add the regression test', instruction: 'Pin the stale-cache race.' },
-      { id: 'step-2', title: 'Fix the cache swap', instruction: 'Keep the fresh session row.' },
-    ] as unknown as NeoTodo[],
+      id: 'step-2',
+      title: 'Fix the cache swap',
+      instruction: 'Keep the fresh session row.',
+      dependsOn: ['step-1'],
+    },
+  ];
+  const plan = JSON.stringify({ scope, ...todo, steps }, null, 2);
+  const message = neoPlanCheckBrief(
+    todo as unknown as NeoTodo,
+    steps as unknown as NeoTodo[],
+    scope,
     'Check the step checks against the two-PR scope.',
     ['Coding plan facts: 2 steps, 2 pull requests.'],
     { id: 'attempt-1', to: 'neo:root' }

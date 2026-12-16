@@ -1110,6 +1110,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           message: neoPlanCheckBrief(
             todo,
             facts.steps,
+            facts.subject.scope,
             input.message,
             packFacts,
             attempt && caller.sessionId ? { id: attempt.id, to: caller.sessionId } : undefined
