@@ -38,8 +38,31 @@ try {
     };
     const open = () => db.prepare("SELECT id FROM neo_matters WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
 
+    const large = process.argv.includes('large');
+    let outside = 0, inside = 0;
+    const prepare = db.prepare;
+    if (large) {
+      db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_matters (id, session_id, title, request, status, outcome, created_at, updated_at)
+        SELECT 'closed-'||i, '${sender}', 'Closed '||i, 'Synthetic request', 'done', 'Finished', i, i FROM n`);
+      db.prepare = function (sql, options) {
+        if (sql.includes('origin_message_id IS ?2') && sql.includes('title = ?3')) {
+          if (db.inTransaction) inside++;
+          else outside++;
+        }
+        return prepare.call(this, sql, options);
+      };
+    }
+    const started = performance.now();
     const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
+    const elapsed = performance.now() - started;
+    if (large) db.prepare = prepare;
     assert.equal(first.ok, true, JSON.stringify(first));
+    if (large) {
+      console.log(JSON.stringify({ outside, inside, elapsed }));
+      assert.equal(inside, 1, 'Keep the transaction check before creating the proposal');
+      assert.equal(outside, 0, 'No synchronous proposal lookup before the transaction');
+    }
     const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(second.ok, false);
     assert(second.reason.startsWith('ask_open:'), second.reason);
