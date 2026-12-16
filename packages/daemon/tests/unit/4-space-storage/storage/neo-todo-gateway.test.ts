@@ -191,6 +191,12 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       ask: { id: 'a' },
       cursor: { anchor: 42 },
     });
+    const turn = { id: 'turn', at: now };
+    const observe = (status: string, focused: boolean) =>
+      sessions.turnReports.observe('t0', 'dispatch', ref, { status }, turn, 'recipient', focused);
+    const first = await observe('running', true);
+    expect(first).toMatchObject({ live: { status: 'running' }, focused: true });
+    expect(await observe('done', false)).toEqual(first);
     sessions.recordFollowAnchor('t0', 43);
     expect(await sessions.read('turnCursor', 't0', ref)).toMatchObject({ anchor: 43 });
     const other = { ...ref, daemon: 'other' };
