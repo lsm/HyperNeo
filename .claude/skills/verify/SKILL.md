@@ -483,7 +483,9 @@ For Claude Desktop start attribution, follow [preparation cost](journeys/claude-
 
 For notices without a todo, follow [starter credit after a notice](journeys/unbound-notice-starter.md).
 
-For design sign-off, check [eligibility](journeys/plan-consent-read.md) and [revision reads](journeys/plan-preview-revision.md).
+For failed design link reads, verify [immediate checker retry](journeys/checker-brief-retry.md).
+
+For design sign-off, check [eligibility](journeys/plan-consent-read.md), [worker instructions](journeys/design-brief-read.md) and [revision reads](journeys/plan-preview-revision.md).
 
 For button-only decisions, verify [card withdrawal](journeys/card-withdrawal-reads.md).
 

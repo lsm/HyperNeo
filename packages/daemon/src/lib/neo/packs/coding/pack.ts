@@ -491,8 +491,10 @@ export function createCodingPack(deps: {
       plan: {
         ready: planReady,
         consentNeeded: (todo) => deps.todoPrs.readPlanConsentNeeded(todo),
-        breakdownBrief: (todo, revision) =>
-          `Read the design at ${deps.todoPrs.planUrls(todo)[0]} head ${revision}.`,
+        breakdownBrief: async (todo, revision) => {
+          const [url] = await deps.todoPrs.readPlanUrls(todo);
+          return `Read the design at ${url} head ${revision}.`;
+        },
       },
       planFacts: createCodingPlanFacts(),
       schema(db) {

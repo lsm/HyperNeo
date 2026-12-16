@@ -136,6 +136,10 @@ export function createNeoPlanChecker(
     .pipe(
       async (facts: CheckFacts & { ask: NeoAsk }, attempt: NeoPlanAttempt | null) => {
         const { todo, ask } = facts;
+        const brief =
+          attempt?.outcome === null
+            ? await breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision)
+            : undefined;
         if (attempt) {
           if (
             !(await write(neoPlanCheckWrites, {
@@ -186,9 +190,7 @@ export function createNeoPlanChecker(
                 role: 'check',
                 todoId: todo.id,
                 title: planNeoWorkerName(adapter, naming?.place, naming?.taken ?? []),
-                message:
-                  breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision) ??
-                  todo.title,
+                message: brief ?? todo.title,
               }
             );
           };
