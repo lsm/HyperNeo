@@ -96,14 +96,15 @@
   },
   {
     "name": "open_tab",
-    "description": "Open a managed Chrome window and return its pid and window ID. Use this for Chrome pages so they close with the todo. automation_not_allowed means the human declined.",
+    "description": "Open a managed Chrome window. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
     "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
   },
   {
     "name": "click",
-    "description": "Click or focus in an approved window. Read get_window_state first. Use screenshot pixels. Secure and credential surfaces are refused. Returns clipboard change metadata only.",
+    "description": "Click or focus after get_window_state. Use screenshot pixels. Secure and credential surfaces are refused. Returns clipboard metadata only.",
     "inputSchema": {
       "type": "object",
+      "required": ["pid", "window_id"],
       "properties": {
         "pid": { "type": "integer" },
         "window_id": { "type": "integer" },
@@ -132,6 +133,7 @@
     "description": "Double-click after get_window_state. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
+      "required": ["pid", "window_id"],
       "properties": {
         "pid": { "type": "integer" },
         "window_id": { "type": "integer" },
@@ -149,6 +151,7 @@
     "description": "Open a context menu after get_window_state. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
+      "required": ["pid", "window_id"],
       "properties": {
         "pid": { "type": "integer" },
         "window_id": { "type": "integer" },
@@ -178,12 +181,12 @@
         "session": { "type": "string" }
       },
       "additionalProperties": false,
-      "required": ["from_x", "from_y", "to_x", "to_y"]
+      "required": ["pid", "window_id", "from_x", "from_y", "to_x", "to_y"]
     }
   },
   {
     "name": "type_text",
-    "description": "Insert ordinary text into a verified nonsecure field in the authorized target window. Credentials and fields whose safety cannot be established are refused.",
+    "description": "Type ordinary text into a verified nonsecure field. Credentials are refused.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -195,12 +198,12 @@
         "session": { "type": "string" }
       },
       "additionalProperties": false,
-      "required": ["text"]
+      "required": ["pid", "window_id", "text"]
     }
   },
   {
     "name": "press_key",
-    "description": "Check focus and effect before sending a key. For shifted symbols send the base key plus shift (US * is shift+8). Unknown keys return driver_error. Credential entry, clipboard and process-launch shortcuts are refused. Returns clipboard change metadata only.",
+    "description": "Check focus and effect. Send shifted symbols as base key plus shift (US * is shift+8). Unknown keys return driver_error. Credential, clipboard and launch shortcuts are refused. Returns clipboard metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -222,7 +225,7 @@
         "session": { "type": "string" }
       },
       "additionalProperties": false,
-      "required": ["key"]
+      "required": ["pid", "window_id", "key"]
     }
   },
   {
@@ -239,7 +242,7 @@
         "session": { "type": "string" }
       },
       "additionalProperties": false,
-      "required": ["value"]
+      "required": ["pid", "window_id", "value"]
     }
   },
   {
@@ -258,7 +261,7 @@
         "session": { "type": "string" }
       },
       "additionalProperties": false,
-      "required": ["direction"]
+      "required": ["pid", "window_id", "direction"]
     }
   },
   {

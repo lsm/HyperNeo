@@ -24,6 +24,12 @@ pub(super) struct Wait {
 }
 
 impl Desk {
+    pub(super) fn holds(&self, worker: &str, todo: &str, now: Instant) -> bool {
+        self.line
+            .iter()
+            .any(|seat| seat.worker == worker && seat.todo == todo && seat.seen + IDLE > now)
+    }
+
     /// Removes the workers whose todos have ended or who went idle, and returns them.
     pub(super) fn end(&mut self, live_todos: &[String], now: Instant) -> Vec<String> {
         let (live, ended): (VecDeque<Seat>, VecDeque<Seat>) = std::mem::take(&mut self.line)

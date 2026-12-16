@@ -232,7 +232,7 @@ def finder():
     return int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Finder']).split()[0])
 
 
-def owned_window(pid):
+def owned_window(pid, required=True):
     graphics = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
     foundation = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
     graphics.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
@@ -255,7 +255,8 @@ def owned_window(pid):
         info = foundation.CFArrayGetValueAtIndex(windows, index)
         if number(info, 'kCGWindowOwnerPID') == pid:
             return number(info, 'kCGWindowNumber')
-    raise AssertionError(f'no window owned by {pid}')
+    if required:
+        raise AssertionError(f'no window owned by {pid}')
 
 
 def window_ids():
@@ -294,6 +295,7 @@ class WorkerDrivers(unittest.TestCase):
             [str(RUNNER), str(self.root), str(self.binary), self.path],
             env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test', 'FIXTURE_PARENT_ONLY': 'scrub-me',
                  'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json'),
+                 'FIXTURE_CHROME_PID': str(finder()), 'FIXTURE_CHROME_WINDOWS': str(self.root / 'windows.json'),
                  'FIXTURE_PASTEBOARD': self.pasteboard},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(self.cleanup)
@@ -320,6 +322,15 @@ class WorkerDrivers(unittest.TestCase):
              'version': 'test', 'startedAt': started_at if started_at is not None else birth_ms}))
 
     def call(self, action, worker='worker-a', **params):
+        args = params.get('arguments', {})
+        if (params.get('tool') in ('click', 'type_text', 'get_window_state', 'press_key', 'double_click')
+                and 'pid' in args and 'window_id' not in args):
+            window = owned_window(args['pid'], required=False)
+            if window is not None:
+                params['arguments'] = dict(args, window_id=window)
+        return self.request(action, worker, **params)
+
+    def request(self, action, worker, **params):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(30)
             client.connect(str(self.root / 'desktop/control.sock'))
@@ -1094,6 +1105,17 @@ open(sys.argv[2], 'w').write(reply.decode())
                        check=True, capture_output=True)
         return self.spawn(app / 'Contents/MacOS/Fixture')
 
+    def test_pid_only_input_never_reaches_the_driver(self):
+        pid = finder()
+        self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
+        for tool in ('click', 'double_click', 'right_click', 'drag', 'scroll', 'type_text', 'press_key', 'set_value'):
+            reply = self.request('dispatch', 'worker-a', tool=tool, arguments={'pid': pid, 'key': 'Return'},
+                                 apps=['com.apple.finder'], todo='todo', todos=['todo'],
+                                 callId='missing-' + tool, workDir=str(self.work))['result']
+            self.assertEqual((reply['reason'], reply['dispatched']), ('target_unverified', False), reply)
+        self.assertFalse(list(self.work.glob('d-*')))
+        print('pid_only_refused=8 drivers_started=0')
+
     def test_resolve_verified_process_returns_exact_app_and_class(self):
         pid = finder()
         target = self.resolve('click', {'pid': pid})['value']
@@ -1228,7 +1250,7 @@ open(sys.argv[2], 'w').write(reply.decode())
 
     def test_host_never_offers_a_grant_for_itself(self):
         base = self.dialogs('allow')
-        reason = self.resolve('click', {'pid': self.process.pid}, action='resolve').get('reason')
+        reason = self.resolve('list_windows', {'pid': self.process.pid}, action='resolve').get('reason')
         if SIGNED:
             self.assertEqual(reason, 'app_not_grantable')
         else:
@@ -1488,7 +1510,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         home = next(self.work.glob('d-*'))
         entry = (home.parent / f'log-{home.name}').read_text().splitlines()[-1]
         self.assertTrue(entry.startswith('call click '), entry)
-        self.assertEqual(json.loads(entry[len('call click '):]), {'pid': pid, 'delivery_mode': 'background'})
+        self.assertEqual(json.loads(entry[len('call click '):]), {'pid': pid, 'window_id': owned_window(pid), 'delivery_mode': 'background'})
         again = self.dispatch('click', {'pid': pid}, workDir=str(self.work))
         self.assertTrue(again['result']['dispatched'])
         self.assertTrue(alive(record['pid']))
@@ -1635,6 +1657,37 @@ case "$4" in
 esac
 '''
 
+    def test_open_tab_leases_the_created_window_until_todo_end(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='open_tab', arguments={'pid': pid})
+        script = self.bin / 'osascript'
+        script.write_text(self.OSASCRIPT + """
+case "$4" in
+ *windows.push*)
+   token=$(echo "$4" | cut -d '"' -f 2)
+   printf '{"%s":[%s]}' "$token" """ + str(window) + """ > "$(dirname "$0")/../windows.json"
+   echo 123 ;;
+esac
+""")
+        script.chmod(0o700)
+        reply = self.dispatch('open_tab', {}, workDir=str(self.work))['result']
+        self.assertIsNone(reply['reason'], reply)
+        self.assertEqual(reply['structuredContent']['window_id'], window)
+        records = self.lifecycle() / 'opened.json'
+        record, = json.loads(records.read_text())
+        self.assertGreater(record['createdAt'], 0)
+        self.assertEqual(record['instance']['pid'], pid)
+        self.assertEqual(record['tab'], 123)
+        sweep = lambda: self.call('closeEnded', worker=None, todos=[])['result']['closed']
+        self.assertFalse(self.call('closeEnded', worker=None)['ok'])
+        self.assertEqual(sweep(), 0)
+        self.assertTrue(records.exists())
+        self.assertEqual(sweep(), 1)
+        self.assertFalse(records.exists())
+        self.assertEqual((self.root / 'osascript.log').read_text().count('.close()'), 1)
+        print('created=1 recent_dispatch=kept ended_closed=1')
+
     def test_cleanup_defers_during_background_input(self):
         osascript = self.bin / 'osascript'
         osascript.write_text(self.OSASCRIPT)
@@ -1642,10 +1695,11 @@ esac
         records = self.lifecycle('worker-0') / 'opened.json'
         records.parent.mkdir(mode=0o700, parents=True)
         records.parent.parent.chmod(0o700)
-        records.write_text(json.dumps([{'todo': 'ended', 'pid': os.getpid(), 'token': 'hn-done', 'tab': 2}]))
+        (self.root / 'windows.json').write_text(json.dumps({'hn-done': [owned_window(finder())]}))
+        records.write_text(json.dumps([{'todo': 'ended', 'pid': finder(), 'token': 'hn-done', 'tab': 2}]))
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
-        sweep = lambda: self.call('closeEnded', worker=None, todos=[])
+        sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-worker-a'])
         lines, replies = self.overlapping(
             lambda timeline: self.dispatch('click', {'pid': pid, 'fixture_timeline': timeline},
                                            workDir=str(self.work)), [lambda _: sweep()])
@@ -1653,8 +1707,11 @@ esac
         self.assertEqual(lines, ['begin', 'end'])
         self.assertTrue(replies[0]['result']['dispatched'])
         self.assertEqual(replies[1]['result']['closed'], 0)
+        self.assertEqual(sweep()['result']['closed'], 0)
         self.assertFalse((self.root / 'osascript.log').exists())
+        self.assertTrue(self.call('stop')['ok'])
         self.assertEqual(sweep()['result']['closed'], 1)
+        print('busy=deferred leased=deferred after_stop=1')
 
     def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
         osascript = self.bin / 'osascript'
@@ -1666,29 +1723,33 @@ esac
         self.assertFalse(events.exists())
         quit_chrome = subprocess.Popen(['/usr/bin/true'])
         quit_chrome.wait()
-        chrome = os.getpid()
+        chrome = finder()
         opened = [{'todo': todo, 'pid': pid, 'token': token, 'tab': tab} for todo, pid, token, tab in [
             ('todo-live', chrome, 'hn-live', 1), ('todo-done', chrome, 'hn-done', 2),
             ('todo-again', chrome, 'hn-again', '3'), ('todo-denied', chrome, 'hn-denied', 4),
             ('todo-moved', chrome, 'hn-failed', 5), ('todo-quit', quit_chrome.pid, 'hn-failed', 6)]]
         self.lifecycle().parent.mkdir(mode=0o700, exist_ok=True)
         self.lifecycle().mkdir(mode=0o700)
+        ids = {r['token']: [owned_window(chrome)] for r in opened}
+        ids['hn-ambiguous'] = [owned_window(chrome)] * 2
+        (self.root / 'windows.json').write_text(json.dumps(ids))
+        opened.append(dict(todo='ended', pid=chrome, token='hn-ambiguous', tab=7))
         (self.lifecycle() / 'opened.json').write_text(json.dumps(opened))
         broken = self.lifecycle('worker-0') / 'opened.json'
         broken.parent.mkdir(mode=0o700)
         broken.write_text('[{"todo": "todo-done", "unknown": 1}]')
         refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
         self.assertEqual(refused['result']['dispatched'], False, refused)
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 2}})
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
         lines = events.read_text().splitlines()
         self.assertEqual(lines[0], f'-l JavaScript Application({chrome}).windows.whose({{givenName: "hn-done"}})'
                                    ".tabs.whose({id: 2}).close(); ''")
-        self.assertEqual([line.split('"')[1] for line in lines], ['hn-done', 'hn-denied', 'hn-failed', 'hn-failed'])
+        self.assertEqual([line.split('"')[1] for line in lines], ['hn-done', 'hn-denied', 'hn-failed'])
         kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
-        self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved'])
+        self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
-        self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[4])
-        self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved'])
+        self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[3])
+        self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
         print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
 
@@ -2026,12 +2087,10 @@ esac
         self.assertEqual(calls, ['background'] * 2)
         self.assertEqual(modes(chromium, False, window_id=window), calls + ['background'])
         calls += ['background']
-        self.assertEqual(modes(chromium, True), calls + ['background'])
-        calls += ['background']
         self.assertEqual(modes(chromium, True, repeatable=False, window_id=window), calls + ['background'])
         calls += ['background']
         self.assertEqual(modes(chromium, True, window_id=window), calls + ['background'])
-        print('chromium_key=no_retry native_key=background present=background no_window=background')
+        print('chromium_key=no_retry native_key=background present=background')
 
     def test_saves_clipboard_to_a_new_private_file_before_clearing(self):
         writer = self.root / 'seed-clipboard'
@@ -2685,12 +2744,6 @@ if CommandLine.arguments.count == 2 {
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call double_click ')]
         self.assertEqual(modes, ['background'], modes)
-        self.dispatch('double_click', {'pid': pid, 'x': 400, 'y': 230, 'fixture_effect': 'refused',
-                                       'fixture_away': True}, workDir=str(self.work))
-        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
-                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
-                 if line.startswith('call double_click ')]
-        self.assertEqual(modes, ['background', 'background'], modes)
         print('no_screenshot_frame=no_foreground_retry')
 
     def test_a_stopped_turn_never_retries_in_the_foreground(self):

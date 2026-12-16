@@ -39,17 +39,19 @@ test('tool list under the token budget', async () => {
   const tools = await fixture().proxy.list();
   const serialized = JSON.stringify(tools);
   expect(tools).toHaveLength(17);
-  expect(Buffer.byteLength(serialized)).toBe(7983);
+  expect(Buffer.byteLength(serialized)).toBe(7977);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    '4157f1ae695740ccabd08d0528d640b9a68b1275bae8630dafa60ec87ed9816c'
+    '434d54eb8916475a4e96d186cea58057a13d4b0d96b4885de050cdba45688c84'
   );
 });
 
 test('audit has no typed values', async () => {
   const { proxy, audit, dispatch } = fixture();
   const secret = 'synthetic-private-value-do-not-record';
-  expect(await proxy.call('type_text', { text: secret })).toMatchObject({ isError: true });
+  expect(await proxy.call('type_text', { pid: 42, window_id: 7, text: secret })).toMatchObject({
+    isError: true,
+  });
   expect(audit).toHaveBeenCalledTimes(1);
   const [line] = audit.mock.calls[0];
   expect(line).not.toContain(secret);
@@ -189,7 +191,7 @@ test.each(['app_action_not_authorized', 'app_action_declined'] as const)(
       audit: () => {},
       authorize: async () => ({ reason }),
     });
-    const result = await proxy.call('click', { pid: 42 });
+    const result = await proxy.call('click', { pid: 42, window_id: 7 });
     expect(result.structuredContent?.explanation).not.toContain('action class');
     expect(result.structuredContent?.explanation).toContain('app');
   }

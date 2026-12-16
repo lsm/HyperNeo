@@ -48,7 +48,7 @@ const caller: OperationCaller = {
   sessionId: 'worker-a',
   role: 'universal_read',
 };
-const input = { tool: 'click', args: { pid: 123 } };
+const input = { tool: 'click', args: { pid: 123, window_id: 7 } };
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'desktop-call-'));
   workspace = root;
@@ -326,7 +326,7 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
         worker: 'worker-a',
         workDir: root,
         tool: 'click',
-        arguments: { pid: 123 },
+        arguments: { pid: 123, window_id: 7 },
       }),
     ]);
     expect(audit()).toHaveLength(1);
@@ -552,6 +552,7 @@ test('missing workspace and unlisted tools cannot reach resolve or a grant dialo
   for (const args of [
     { tool: 'kill_app', args: {} },
     { tool: 'click', args: { pid: 'not-a-pid' } },
+    { tool: 'press_key', args: { pid: 123, key: 'Return' } },
     { tool: 'type_text', args: {} },
   ]) {
     expect(await call(caller, args)).toMatchObject({ kind: 'failed', code: 'invalid_input' });

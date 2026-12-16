@@ -514,7 +514,7 @@ try {
   assert(described.includes('"filename"'));
   assert(described.includes('shift+8'));
   assert.match(described, /Unknown keys? (?:names? )?return driver_error/);
-  const input = { tool: 'click', args: { pid: 123, x: 5, y: 7 } };
+  const input = { tool: 'click', args: { ...targetWindow, x: 5, y: 7 } };
   sql.prepare("UPDATE neo_todos SET desktop_apps=NULL WHERE id='todo'").run();
   const noScope = JSON.parse((await call({ name: 'desktop.call', input })).content[0].text);
   assert.equal(noScope.reason, 'desktop_not_enabled');
