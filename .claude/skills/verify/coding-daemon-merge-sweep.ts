@@ -610,7 +610,34 @@ try{
      seedChecker();
      evidence.restartBreakdown = { job: refused.id, refusedStarts, blockedBefore: refused.blockedReason };
    }
-   await refresh();
+   if (process.argv.includes('preview-worker')) {
+     const gateway = app.db.gateway;
+     const call = gateway.call;
+     const prepare = db.prepare;
+     let start = 0;
+     let direct = 0;
+     let breakdownMs = 0;
+     gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (args[1] === 'queueBreakdown' && start) breakdownMs = performance.now() - start;
+       const result = await call.apply(gateway, args);
+       if (args[1] === 'listLiveBreakdowns') start = performance.now();
+       return result;
+     }) as typeof call;
+     db.prepare = function (sql, options) {
+       if (start && !breakdownMs && /FROM neo_(todos|matters)\b/.test(sql) && ++direct === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+       return prepare.call(this, sql, options);
+     };
+     try {
+       await refresh();
+     } finally {
+       gateway.call = call;
+       db.prepare = prepare;
+     }
+     console.log(JSON.stringify({ direct, breakdownMs }));
+     assert(breakdownMs > 0);
+     assert.equal(direct, 0);
+   } else await refresh();
    const before = await read();
    evidence.readyPlanTodos = before;
    const [job] = before.filter(({ id }) => id !== 'breakdown-plan');
