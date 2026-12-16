@@ -293,13 +293,11 @@ export function createCodingPack(deps: {
     linkExists: createCodingLinkExists(),
     tracker: createCodingIssueTracker({
       facts: (askIds) => deps.todoPrs.readTrackerFacts(askIds),
-      createdAt: (marker) => {
+      createdAt: async (marker) => {
         const [, kind, id] = marker.split(':');
         if (!id) return null;
-        return (
-          (kind === 'ask' ? trackerOwners().getMatter(id) : trackerOwners().getTodo(id))
-            ?.createdAt ?? null
-        );
+        const owner = await trackerOwners().read(kind === 'ask' ? 'getMatter' : 'getTodo', id);
+        return owner?.createdAt ?? null;
       },
     }),
     workKinds: CODING_WORK_KINDS,

@@ -107,6 +107,28 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       assert.deepEqual(external().links['example/one#1'], [2, 3]);
       await neo.sweepPacks();
       assert.deepEqual(external().links['example/one#1'], [2, 3]);
+      const db = app.db.getDatabase();
+      db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_matters(id, session_id, title, request, status, created_at, updated_at)
+        SELECT 'prior-'||i, 'synthetic', 'Prior', 'Synthetic', 'done', i, i FROM n`);
+      const tracker = neo.pack('coding')!.tracker!;
+      const prepare = db.prepare;
+      let direct = 0;
+      db.prepare = (...args: Parameters<typeof prepare>) => {
+        if (/FROM neo_(matters|todos) WHERE id = \?/.test(args[0]) && ++direct === 1)
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+        return Reflect.apply(prepare, db, args);
+      };
+      const started = performance.now();
+      try {
+        assert.equal(await tracker.find('hyperneo:ask:ask', 'example/one'), 'example/one#1');
+        assert.equal(await tracker.find('hyperneo:todo:one', 'example/one'), 'example/one#2');
+      } finally {
+        db.prepare = prepare;
+      }
+      const timing = { direct, lookupMs: performance.now() - started };
+      writeFileSync(join(run, 'evidence/tracker-owner-reads.json'), JSON.stringify(timing));
+      assert.equal(direct, 0);
       add('late', 'example/one');
       await neo.sweepPacks();
       await neo.sweepPacks();
