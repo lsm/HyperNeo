@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
 import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -45,6 +46,7 @@ type Reply = {
   matter?: NeoAsk;
   question?: NeoQuestion;
   standaloneQuestions?: NeoQuestion[];
+  answeredCards?: NeoAnsweredCard[];
   todoAsks?: { ask: NeoAsk }[];
 };
 const human = async (name: string, input: unknown) => {
@@ -61,8 +63,8 @@ const neo = async (name: string, input: unknown): Promise<Reply> => {
   return JSON.parse((reply.content[0] as { text: string }).text);
 };
 
-const propose = (title: string, request: string, replaces?: string) =>
-  neo('neo.matter.propose', { title, request, replaces, sourcePlan: null, yesLabel: 'Start', noLabel: 'Skip' });
+const propose = (title: string, request: string, replaces?: string, yesLabel = 'Start') =>
+  neo('neo.matter.propose', { title, request, replaces, sourcePlan: null, yesLabel, noLabel: 'Skip' });
 const answer = (questionId: string, choice: 'yes' | 'no') =>
   human('neo.question.answer', { questionId, answer: choice });
 const snapshot = async () => {
@@ -77,7 +79,7 @@ const verifyBrowser = async () => {
   });
   assert(pairing.ok);
   const declined = await propose('Organize drafts', 'Organize the draft files?');
-  const approved = await propose('Review notes', 'Review the notes?');
+  const approved = await propose('Review notes', 'Review the notes?', undefined, '去做');
   assert(declined.proposal && approved.proposal);
   const before = await snapshot();
   const browserTitles = ['Organize drafts', 'Review notes'];
@@ -90,6 +92,38 @@ const verifyBrowser = async () => {
     ['Review notes']
   );
   console.log('PASS: paired web UI displayed both standalone cards and their labels. Skip removed its card. Start created one matter.');
+};
+
+const verifyRecentRecords = async (yesId: string, noId: string, askId: string) => {
+  const records = (await snapshot()).answeredCards ?? [];
+  for (const [id, value, label] of [[yesId, 'yes', '去做'], [noId, 'no', 'Skip']]) {
+    const record = records.find(({ questionId }) => questionId === id);
+    assert(record, `The human snapshot must include the ${value} proposal answer`);
+    assert(!Object.hasOwn(record, 'askId'));
+    assert.equal(record.answeredBy, 'button');
+    assert.deepEqual(record.picked, [{ value }]);
+    assert.equal(value === 'yes' ? record.yesLabel : record.noLabel, label);
+  }
+
+  const db = app.db.getDatabase();
+  const seed = db.prepare(`INSERT INTO neo_questions
+    (id, matter_id, session_id, text, kind, state, answer, answered_at, answered_by, created_at)
+    VALUES (?, ?, ?, 'Continue?', 'yesno', 'answered', '"yes"', ?, 'button', 1)`);
+  const future = Date.now() + 60_000;
+  db.transaction(() => {
+    for (let i = 0; i < 30; i++)
+      seed.run(`attached-${String(i).padStart(2, '0')}`, askId, null, future + Math.max(i, 1));
+    seed.run('worker-answer', null, 'worker:synthetic', future + 30);
+    seed.run('other-neo-answer', null, `neo:${crypto.randomUUID()}`, future + 31);
+  })();
+  const recent = (await snapshot()).answeredCards ?? [];
+  assert.deepEqual(recent.map(({ questionId }) => questionId), [
+    ...Array.from({ length: 29 }, (_, index) => `attached-${String(index + 1).padStart(2, '0')}`),
+    'worker-answer',
+  ]);
+  assert(recent.slice(0, 29).every((record) => record.askId === askId));
+  evidence.push({ proposals: records.filter(({ questionId }) => [yesId, noId].includes(questionId)), recent });
+  console.log(`Observed both proposal answers and ${recent.length} newest records: 29 attached, one worker, zero from another Neo.`);
 };
 
 try {
@@ -116,7 +150,7 @@ try {
   const store = new NeoAskTodoRepository(db);
   const title = 'Review the fix';
   const request = 'Review https://github.com/synthetic/proof/pull/7';
-  const first = await propose(title, request);
+  const first = await propose(title, request, undefined, '去做');
   const before = await snapshot();
   evidence.push({ first, before });
   assert.equal(first.ok, true);
@@ -124,7 +158,7 @@ try {
   assert(id, 'The tool must return a proposal card before opening a matter');
   assert.equal(first.matter, undefined);
   assert.deepEqual(before.todoAsks ?? [], []);
-  assert.equal(before.standaloneQuestions?.find((card) => card.id === id)?.yesLabel, 'Start');
+  assert.equal(before.standaloneQuestions?.find((card) => card.id === id)?.yesLabel, '去做');
   const retry = await propose(title, request);
   assert.equal(retry.proposal?.questionId, id);
   const competitor = await propose('Deploy the fix', 'Deploy synthetic/proof#7');
@@ -139,7 +173,7 @@ try {
   assert.match(recorded.reason ?? '', /^button_required:/);
   assert((await snapshot()).standaloneQuestions?.some((card) => card.id === id));
 
-  const changed = await propose(title, `${request} after CI passes.`, id);
+  const changed = await propose(title, `${request} after CI passes.`, id, '去做');
   const replacementId = changed.proposal?.questionId;
   assert(replacementId && replacementId !== id);
   const afterReplace = await snapshot();
@@ -213,6 +247,9 @@ try {
     console.log('PASS: changing apps requires a new card; the replacement discloses and retains the approved app.');
   }
   if (process.argv.includes('--web')) await verifyBrowser();
+  const approvedMatter = opened.todoAsks?.[0]?.ask.id;
+  assert(approvedMatter);
+  await verifyRecentRecords(replacementId, staleId, approvedMatter);
   evidence.push({ retry, competitor, recorded, afterReplace, yes, opened, staleYes, no, final });
   console.log('PASS: zero matters before approval; retry reused the card; a competing key and chat approval were refused.');
   console.log('PASS: replacement retired the old card; yes created one matter; stale yes kept the card open; no changed no matter.');

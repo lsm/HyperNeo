@@ -23,7 +23,7 @@ try {
   await page.goto(`http://127.0.0.1:${port}/neo`);
   const card = (id) => page.locator(`main [data-chat-question="${id}"]`);
   const no = card(declined).getByRole('button', { name: 'Skip', exact: true });
-  const yes = card(approved).getByRole('button', { name: 'Start', exact: true });
+  const yes = card(approved).getByRole('button', { name: '去做', exact: true });
   try {
     for (const id of [declined, approved]) {
       await page.locator(`#neo-ref-question-${id}`).waitFor({ state: 'attached' });
@@ -39,7 +39,32 @@ try {
     await yes.waitFor({ state: 'hidden' });
     await page.getByText('Review notes', { exact: true }).waitFor();
     assert.equal(await page.getByText('Organize drafts', { exact: true }).count(), 0);
+    const recap = (id) => page.locator(`main [data-chat-answer="${id}"]`);
+    for (const [id, question, label] of [
+      [declined, 'Organize the draft files?', 'Skip'],
+      [approved, 'Review the notes?', '去做'],
+    ]) {
+      const row = recap(id);
+      await row.getByText(`You chose: ${label}`, { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await row.count(), 1);
+      assert.equal(await row.getByText(`Asked: ${question}`, { exact: true }).count(), 1);
+    }
     await page.screenshot({ path: join(run, 'evidence/proposals-after.png'), animations: 'disabled' });
+    for (const [id, question, label] of [
+      [declined, 'Organize the draft files?', 'Skip'],
+      [approved, 'Review the notes?', '去做'],
+    ]) {
+      await recap(id).click();
+      const detail = page.getByRole('dialog', { name: 'Answered' });
+      await detail.getByText(question, { exact: true }).waitFor();
+      assert.equal(await detail.getByText(label, { exact: true }).count(), 1);
+      assert.equal(await detail.getByRole('button', { name: label, exact: true }).count(), 0);
+      if (id === approved)
+        await page.screenshot({ path: join(run, 'evidence/proposals-answered-detail.png'), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+      await detail.waitFor({ state: 'hidden' });
+    }
+    console.log('Observed 2 proposal recaps and opened 2 exact read-only cards.');
   } catch (error) {
     await page.screenshot({ path: join(run, 'evidence/proposals-browser-failure.png') });
     throw error;
