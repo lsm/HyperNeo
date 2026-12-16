@@ -1545,6 +1545,16 @@ test('an external merge after a failed attempt still notifies its owner through 
 
 const FOUR_HOURS = 4 * 3_600_000;
 
+test('a UI sign-off hold asks for evidence in the PR body', async () => {
+  labels = ['human-merge', 'ui'];
+  const { run, wakes } = entry();
+  await run(10);
+  expect(wakes()).toEqual([
+    expect.stringContaining('link before and after screenshots in the PR body'),
+  ]);
+  expect(wakes()[0]).not.toContain('paths on the card');
+});
+
 test('a sign-off hold wakes Neo once per head through the attention entry', async () => {
   labels = ['human-merge'];
   const { run, wakes } = entry();

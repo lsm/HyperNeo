@@ -71,6 +71,7 @@ describe('neoPackBriefs', () => {
     expect(guidance).toContain('merge, phone-test, and design cards');
     expect(guidance).toContain('before and after simulator or browser screenshots');
     expect(guidance).toContain('every affected card kind');
+    expect(guidance).toContain('github.com and the host configured by GH_HOST');
     expect(guidance).toContain('absolute file paths on the card');
     expect(guidance).toContain('ask the worker for them first and do not send the card');
   });
