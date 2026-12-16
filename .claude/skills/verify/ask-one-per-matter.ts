@@ -146,6 +146,21 @@ try {
       assert.deepEqual(edited.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Load the topic receipt in the worker');
+      db.prepare("INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES ('race', ?, 'Race', 'Change topic', 'open', 1, 1)").run(sender);
+      db.prepare = function (sql, options) {
+        if (sql.includes('UPDATE neo_matters SET topic')) {
+          prepare.call(this, "UPDATE neo_matters SET status = 'done' WHERE id = 'race'").run();
+        }
+        return prepare.call(this, sql, options);
+      };
+      const raceStart = performance.now();
+      const raced = await invoke('edit during settlement', 'neo.matter.topic', { matterId: 'race', topic: 'Review' });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ raceMs: performance.now() - raceStart, ok: raced.ok }));
+      assert.equal(store.getMatter('race')?.status, 'done');
+      assert.equal(store.getMatter('race')?.topic, null);
+      assert.equal(raced.ok, false);
+      assert.equal(raced.reason, 'ask_settled: this ask is done.');
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
