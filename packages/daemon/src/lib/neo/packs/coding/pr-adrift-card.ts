@@ -1,15 +1,9 @@
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
-import type {
-  NeoAskTodoRepository,
-  NeoQuestionDraft,
-} from '../../../../storage/repositories/neo-ask-todo-repository.ts';
-import { openDaemonCard } from '../../daemon-card-write.ts';
+import type { NeoQuestionDraft } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import type { NeoSystemCard, NeoSystemCardCodes, NeoSystemCards } from '../../pack-contract.ts';
 import { neoStatusLine } from '../../status-codes.ts';
-import { codingAsksAbout } from './merge-signoff.ts';
-import { codingPrKey } from './pr-key.ts';
 
 export const CODING_PR_ADRIFT = 'coding-pr-adrift';
 const LEAVE = 'Leave it';
@@ -72,24 +66,3 @@ export function planCodingPrAdriftCard(
     return asked === head ? { ...keep, quiet: true } : { ...keep, adriftSince: now };
   return { ...keep, adriftSince: card.answeredAt ?? now };
 }
-
-export type CodingPrAdriftCards = {
-  read(id: string): NeoQuestion | null;
-  othersOpen(url: string): boolean;
-  open(id: string, sessionId: string, draft: NeoQuestionDraft, now: number): void;
-  retire(card: NeoQuestion, now: number): void;
-};
-
-export const codingPrAdriftCards = (store: NeoAskTodoRepository): CodingPrAdriftCards => ({
-  read: (id) => store.getQuestion(id),
-  othersOpen: (url) =>
-    store
-      .openQuestionChecks()
-      .some(({ question }) => codingAsksAbout(question, codingPrKey(url) ?? url)),
-  open: (id, sessionId, draft, now) =>
-    openDaemonCard(store, id, { sessionId }, draft, now, [
-      { systemCards: codingPrAdriftSystemCards },
-    ]),
-  retire: (card, now) =>
-    store.retireQuestion(card, 'Someone took the pull request, or it closed.', null, now),
-});

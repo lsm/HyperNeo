@@ -19,8 +19,8 @@ import { SendWorkInputSchema } from '../../../../src/lib/drivers/work-operations
 import {
   CODING_PR_ADRIFT,
   codingPrAdriftCardId,
-  codingPrAdriftCards,
 } from '../../../../src/lib/neo/packs/coding/pr-adrift-card.ts';
+import { codingPrAdriftCards } from '../../../../src/lib/neo/packs/coding/pr-adrift-write.ts';
 import type { CodingReminderState } from '../../../../src/lib/neo/packs/coding/pr-reminder.ts';
 import { codingSystemCards } from '../../../../src/lib/neo/packs/coding/system-cards.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
@@ -837,7 +837,7 @@ describe('the adrift card', () => {
           tell: async () => true,
           attend: async (event) => (notes.push(String(event.facts.text)), true),
           neoSessionId: () => 'neo',
-          cards: codingPrAdriftCards(store),
+          cards: codingPrAdriftCards(f.db),
         },
         minutes * MIN
       );
@@ -855,7 +855,7 @@ describe('the adrift card', () => {
         state: string;
         sessionId: string;
       }[];
-    const due = async () => {
+    const due = async (overlap = false) => {
       await sweep(20);
       states = [
         { state: 'got', at: 0 },
@@ -863,11 +863,17 @@ describe('the adrift card', () => {
         { state: 'got', at: 6 * HOUR },
       ];
       notes.length = 0;
-      await sweep(25 * 60);
+      await Promise.all(overlap ? [sweep(25 * 60), sweep(25 * 60)] : [sweep(25 * 60)]);
       return store.getQuestion(codingPrAdriftCardId(URL, 20 * MIN))!;
     };
     return { ...f, store, sweep, since, cards, notes, due };
   }
+
+  test('overlapping sweeps open one card for the same episode', async () => {
+    const f = carded();
+    await f.due(true);
+    expect(f.cards()).toHaveLength(1);
+  });
 
   test('a day after the third reminder the human gets one card with language codes, and Neo is not told again', async () => {
     const f = carded();
