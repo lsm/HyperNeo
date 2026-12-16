@@ -1120,7 +1120,7 @@ export function createNeoQuestionOperations(
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
   policies: () => readonly (NeoTodoPolicy &
-    Pick<NeoPack, 'cardPolicy' | 'matterKey' | 'systemCards'>)[] = questionPolicies,
+    Pick<NeoPack, 'checkCard' | 'cardPolicy' | 'matterKey' | 'systemCards'>)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -1215,6 +1215,10 @@ export function createNeoQuestionOperations(
       async (input: z.infer<typeof Ask>, caller: OperationCaller) => {
         const decision = cardScope(input);
         if (decision?.kind === 'reject') return fail(decision.reason);
+        for (const pack of policies()) {
+          const reason = await pack.checkCard?.(input);
+          if (reason) return fail(reason);
+        }
         if (decision?.kind === 'standalone') return openStandalone(input, caller, decision);
         const scope = decision?.kind === 'scope' ? decision : null;
         if (

@@ -1,3 +1,4 @@
+import { checkUiCard } from '../../../../src/lib/neo/packs/coding/ui-screenshots.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -52,21 +53,17 @@ describe('the coding merge sign-off card', () => {
     );
   });
 
-  test('requires a local screenshot for UI review and phone tests', () => {
-    const ask = (text: string) =>
-      codingMergeCardPolicy({} as Parameters<typeof codingMergeCardPolicy>[0], {
-        kind: 'open',
-        proposal: { kind: 'choice', text },
-      });
+  test('requires a local screenshot for UI review and phone tests', async () => {
+    const ask = (text: string) => checkUiCard({ kind: 'choice', text });
     const dir = mkdtempSync(join(tmpdir(), 'card-'));
     try {
       const path = join(dir, 'screen shot.jpeg');
-      expect(ask('Review the UI design?')).toMatchObject({ kind: 'reject' });
-      expect(ask('Phone test: screen.png')).toMatchObject({ kind: 'reject' });
-      expect(ask(`Phone test: ${path}`)).toMatchObject({ kind: 'reject' });
+      expect(await ask('Review the UI design?')).toContain('ui_screenshots_required');
+      expect(await ask('Phone test: screen.png')).toContain('ui_screenshots_required');
+      expect(await ask(`Phone test: ${path}`)).toContain('ui_screenshots_required');
       writeFileSync(path, '');
-      expect(ask(`Phone test: ${path}`)).toBeNull();
-      expect(ask('Review the migration?')).toBeNull();
+      expect(await ask(`Phone test: ${path}`)).toBeNull();
+      expect(await ask('Review the migration?')).toBeNull();
     } finally {
       rmSync(dir, { recursive: true });
     }

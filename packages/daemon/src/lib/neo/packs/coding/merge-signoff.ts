@@ -1,3 +1,4 @@
+import { missingScreenshots } from './ui-screenshots.ts';
 import { signoffSummary } from './merge-preview.ts';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from '../../derived-id.ts';
@@ -19,6 +20,7 @@ export const codingMergeNeedsOnlySignoff = (
   policy: CodingMergePolicy
 ) =>
   facts.ok &&
+  !missingScreenshots(facts) &&
   facts.planConsent === undefined &&
   decideCodingDaemonMerge(facts, policy).kind === 'needs_human_signoff' &&
   decideCodingDaemonMerge({ ...facts, planConsent: true }, policy).kind === 'merge';

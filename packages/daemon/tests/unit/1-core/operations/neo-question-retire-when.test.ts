@@ -1044,7 +1044,7 @@ test('merge approval operations enforce the tracked head and retire without cons
       options: ['Keep note'],
     };
     const note = { ...ordinary, retireWhen: { ...check, params: { urls: [url] } } };
-    const qa = { ...note, nonApprovalPurpose: 'Phone QA' };
+    const qa = { ...note, nonApprovalPurpose: 'Release timing' };
     held = true;
     for (const draft of [
       note,

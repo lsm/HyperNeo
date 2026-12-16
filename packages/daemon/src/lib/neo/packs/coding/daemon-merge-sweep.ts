@@ -1,3 +1,4 @@
+import { missingScreenshots, screenshotReason } from './ui-screenshots.ts';
 import type { CodingMergeConsent } from './todo-prs.ts';
 import { CodingAssignmentsRepository } from './assignments.ts';
 import { type CodingAttend, codingPrHeadEvent } from './attention.ts';
@@ -492,7 +493,9 @@ export function createCodingDaemonMergeSweep(
           'coding.merge_held',
           candidate,
           0,
-          `${candidate.url} requires human sign-off or a resolved merge policy; daemon merge is held.`
+          consented.ok && missingScreenshots(consented)
+            ? `${candidate.url} ${screenshotReason}`
+            : `${candidate.url} requires human sign-off or a resolved merge policy; daemon merge is held.`
         );
         if (!notified) signoffHolds.delete(candidate.url);
       }

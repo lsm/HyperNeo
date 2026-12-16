@@ -1,3 +1,4 @@
+import { missingScreenshots, screenshotReason, checkUiCard } from './ui-screenshots.ts';
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
@@ -248,6 +249,7 @@ export function createCodingPack(deps: {
       );
     const revision = result.value.head;
     const ready: NeoPlanReadiness = { ready: true, revision, ...(manual ? { manual: true } : {}) };
+    if (purpose === 'signoff' && missingScreenshots(facts)) return { reason: screenshotReason };
     if (purpose !== 'signoff' || !facts.files) return ready;
     const paths = facts.files.filter(
       (path) => /\.(md|markdown)$/i.test(path) && !facts.deletedPaths.includes(path)
@@ -273,6 +275,7 @@ export function createCodingPack(deps: {
     buttonOnlyCard: async ({ id, cause }) =>
       cause === CODING_MERGE_SIGNOFF ||
       (await gatewayFor(deps.database()).run(homeGithubProposalRead, null))?.question_id === id,
+    checkCard: checkUiCard,
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,
