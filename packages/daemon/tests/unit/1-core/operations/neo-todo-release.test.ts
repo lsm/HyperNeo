@@ -1612,6 +1612,26 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   );
 
+  test('does not repeat preparation or send when the paired worker host loses its reply', async () => {
+    const h = setup();
+    const ref = { ...worker, daemon: 'peer' };
+    const remote = spyOn(remoteDaemons, 'invoke').mockRejectedValue(new Error('reply lost'));
+    try {
+      const previous = h.add(started);
+      h.sessions.recordRef(previous.id, ref);
+      h.store.updateTodo(previous, { state: 'done', finishedAt: Date.now() }, Date.now());
+      const next = h.add({ verb: 'send', ref });
+      await h.start(next.id);
+      expect(remote).toHaveBeenCalledTimes(1);
+      expect(h.events).toEqual([]);
+      expect(h.store.getTodo(next.id)?.state).toBe('blocked');
+      expect(h.sessions.readRef(next.id)).toBeNull();
+    } finally {
+      remote.mockRestore();
+      h.db.close();
+    }
+  });
+
   test('compacts the worker of the same ask before sending its next todo', async () => {
     const h = setup();
     try {
