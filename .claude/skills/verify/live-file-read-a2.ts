@@ -1,3 +1,6 @@
+import * as ffi from 'bun:ffi';
+import { startDaemonLagDiagnostics } from '../../../packages/daemon/src/lib/event-loop-lag.ts';
+import { subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 import { spyOn } from 'bun:test';
 import * as fs from 'node:fs';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -38,6 +41,22 @@ await writeFile(join(workspace, '.env.txt'), 'synthetic secret');
 await symlink(report, join(workspace, 'linked.md'));
 const chunked = Buffer.from('🦊 text\n'.repeat(50000));
 await writeFile(join(workspace, 'chunked.txt'), chunked);
+let delayOpen = false;
+const load = ffi.dlopen;
+const library = spyOn(ffi, 'dlopen').mockImplementation((path, definitions) => {
+  const loaded = load(path, definitions);
+  if (definitions.openat) {
+    const open = loaded.symbols.openat;
+    loaded.symbols.openat = (...args) => {
+      if (delayOpen) {
+        delayOpen = false;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
+      }
+      return open(...args);
+    };
+  }
+  return loaded;
+});
 const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableWorktrees: true }, standalone: false, verbose: false });
 let ws: WebSocket | undefined;
 const evidence: Record<string, unknown> = {};
@@ -100,6 +119,29 @@ try {
   const controlStart = performance.now();
   const control = await tap('report.md');
   const controlMs = performance.now() - controlStart;
+  const stop = startDaemonLagDiagnostics(app.messageHub, () => {});
+  const reports: Record<string, unknown>[] = [];
+  const unsubscribe = subscribeToStructuredLogs(event => {
+    if (event.message === 'event_loop.lag_activity') reports.push(event.metadata);
+  });
+  try {
+    delayOpen = true;
+    const began = performance.now();
+    assert.deepEqual(await tap('report.md'), control);
+    assert.equal(delayOpen, false);
+    const elapsedMs = performance.now() - began;
+    await new Promise(done => setTimeout(done, 300));
+    const report = reports.find(item => Number(item.lagMs) >= 1000);
+    assert(report);
+    const phase = report.longestSyncPhase as { name: string; durationMs: number } | undefined;
+    console.log(JSON.stringify({ elapsedMs, lagMs: report.lagMs, phase }));
+    assert.equal(phase?.name, 'artifact:open');
+    assert(phase.durationMs >= 1300);
+  } finally {
+    unsubscribe();
+    stop();
+    library.mockRestore();
+  }
   const inode = fs.statSync(report, { bigint: true }).ino.toString();
   const stat = fs.fstatSync;
   let direct = 0;
