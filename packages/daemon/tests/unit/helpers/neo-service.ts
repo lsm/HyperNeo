@@ -48,7 +48,7 @@ export function createNeoStepSweep(
     messages: async () => [],
     session: () => sessionId,
     busy: () => neo.busy,
-    held: () => [],
+    held: async () => [],
     runDbOp: run,
     now: () => now,
     named: () => {},

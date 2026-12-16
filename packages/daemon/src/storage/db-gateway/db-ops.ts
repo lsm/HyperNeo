@@ -154,6 +154,7 @@ import {
   neoAttentionTold,
   neoAttentionLegacySessions,
 } from '../repositories/neo-attention-round-write.ts';
+import { heldNeoNotes } from '../repositories/neo-attention-round-read.ts';
 import { neoWakeQueueWrite } from '../repositories/neo-wake-queue-repository.ts';
 import { externalEventSweeps } from '../repositories/space-external-event-sweep-repository.ts';
 import {
@@ -432,6 +433,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTrackerWrites,
     neoTodoWrites,
     sdkMessageWrites,
+    heldNeoNotes,
     neoWakeQueueWrite,
     neoAttentionCommitRound,
     neoAttentionRecordHelperReport,

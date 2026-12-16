@@ -172,7 +172,7 @@ export function createNeoAttentionRound(deps: {
   messages(now: number): Promise<NeoTurnEntry[]>;
   session(): string | undefined;
   busy(sessionId: string): boolean;
-  held(sessionId: string, legacyOnly: boolean): HeldNeoAttention[];
+  held(sessionId: string, legacyOnly: boolean): Promise<HeldNeoAttention[]>;
   runDbOp: RunDbOp;
   now(): number;
   failed(error: unknown): void;
@@ -192,7 +192,7 @@ export function createNeoAttentionRound(deps: {
         { sessionId, legacyOnly }: Target,
         snapshot?: NeoStepSnapshot
       ): Promise<Facts> => {
-        const held = deps.held(sessionId, legacyOnly);
+        const held = await deps.held(sessionId, legacyOnly);
         if (legacyOnly)
           return { held, entries: [], stalls: [], steps: [], history: [], attentionHistory: [] };
         const [{ facts, steps }, history, messages] = await Promise.all([
