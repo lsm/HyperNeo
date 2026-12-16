@@ -203,7 +203,7 @@ pub(super) fn observe(before: Option<Baseline>, reply: Option<&Value>) -> Value 
             Ordering::Equal => Some(json!({"changed": false, "byte_length": null, "type": null})),
             Ordering::Greater => {
                 let (byte_length, kind) = metadata(&board, after)?;
-                Some(json!({"changed": true, "was_empty": before.empty, "byte_length": byte_length, "type": kind}))
+                Some(json!({"count": after, "changed": true, "was_empty": before.empty, "byte_length": byte_length, "type": kind}))
             }
         }
     })

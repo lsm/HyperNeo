@@ -187,6 +187,36 @@ async fn read(channel: &mut Channel, args: Value, by: Instant) -> Result<Value, 
         .map_err(|_| "driver_error")
 }
 
+pub(super) async fn revision(
+    channel: &mut Channel,
+    args: &Value,
+    view: Option<&(Value, Value)>,
+    by: Instant,
+) -> Result<(), &'static str> {
+    let Some((_, previous)) = view.filter(|(revision, _)| revision == &args["ui_tree_revision"])
+    else {
+        return Err("stale_revision");
+    };
+    let mut lookup = json!({"pid": args["pid"], "window_id": args["window_id"]});
+    for key in ["query", "max_elements", "max_depth"] {
+        if !previous[key].is_null() {
+            lookup[key] = previous[key].clone();
+        }
+    }
+    lookup["session"] = json!("hyperneo-revision-check");
+    lookup["include_screenshot"] = json!(false);
+    let body = read(channel, lookup, by).await?;
+    let current = &body["structuredContent"];
+    if body["isError"] == true
+        || !args["window_id"].is_u64()
+        || current["window_id"] != args["window_id"]
+        || current["ui_tree_revision"] != args["ui_tree_revision"]
+    {
+        return Err("stale_revision");
+    }
+    Ok(())
+}
+
 pub(super) async fn preflight(
     channel: &mut Channel,
     tool: &str,

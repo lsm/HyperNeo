@@ -36,7 +36,11 @@ pub(super) struct Channel {
 }
 
 impl Channel {
-    pub(super) async fn open(binary: &Path, environment: &[(&str, &str)]) -> Result<Self> {
+    pub(super) async fn open(
+        binary: &Path,
+        machine: &std::fs::File,
+        environment: &[(&str, &str)],
+    ) -> Result<Self> {
         let launch = spawn_lock();
         let (host, inherited) = std::os::unix::net::UnixStream::pair()?;
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
@@ -54,9 +58,13 @@ impl Channel {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         let source = inherited.as_raw_fd();
+        let lock = machine.as_raw_fd();
         unsafe {
             command.pre_exec(move || {
-                if libc::dup2(source, TRANSPORT_FD) < 0
+                // Keep the same flock alive through exec and until the last driver exits,
+                // even if the host dies before publishing the driver record.
+                if libc::fcntl(lock, libc::F_DUPFD, TRANSPORT_FD + 1) < 0
+                    || libc::dup2(source, TRANSPORT_FD) < 0
                     || libc::fcntl(TRANSPORT_FD, libc::F_SETFD, 0) < 0
                 {
                     return Err(std::io::Error::last_os_error());
