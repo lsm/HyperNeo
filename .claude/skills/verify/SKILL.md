@@ -495,4 +495,6 @@ For snapshot project links, follow [merged project redirects](journeys/snapshot-
 
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
 
+For live working-list changes, follow [session events](journeys/working-events.md).
+
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
