@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, fstat, fstatSync, realpathSync, type Stats } from 'node:fs';
 import { constants as osConstants } from 'node:os';
 import { promisify } from 'node:util';
+import { measureLagSync } from './event-loop-activity.ts';
 
 const statDescriptor = promisify(fstat);
 const DIRECTORY_MODE = 0o700;
@@ -133,7 +134,7 @@ async function loadSafeFsBackend(): Promise<SafeFsBackend> {
 
     for (const candidate of candidates) {
       try {
-        const library = ffi.dlopen(candidate, definitions);
+        const library = measureLagSync('safe-fs:load', () => ffi.dlopen(candidate, definitions));
         const { symbols } = library;
         return {
           library,
@@ -435,21 +436,25 @@ async function withRegularArtifactDescriptor<Value>(
   let directoryFd = -1;
   let fileFd = -1;
   try {
-    directoryFd = openRootDirectory(symbols, atFdcwd, root, cloexec, failed);
-    if (directoryFd < 0) return failed();
-    for (const segment of segments.slice(0, -1)) {
-      const nextFd = openDirectory(symbols, directoryFd, segment, cloexec);
-      if (nextFd < 0) return failed();
-      closeFile(symbols, directoryFd);
-      directoryFd = nextFd;
-    }
-    fileFd = symbols.openat(
-      directoryFd,
-      cString(segments[segments.length - 1]),
-      constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW | cloexec,
-      0
-    );
-    if (fileFd < 0) return failed();
+    const failure = measureLagSync('artifact:open', () => {
+      directoryFd = openRootDirectory(symbols, atFdcwd, root, cloexec, failed);
+      if (directoryFd < 0) return failed();
+      for (const segment of segments.slice(0, -1)) {
+        const nextFd = openDirectory(symbols, directoryFd, segment, cloexec);
+        if (nextFd < 0) return failed();
+        closeFile(symbols, directoryFd);
+        directoryFd = nextFd;
+      }
+      fileFd = symbols.openat(
+        directoryFd,
+        cString(segments[segments.length - 1]),
+        constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW | cloexec,
+        0
+      );
+      if (fileFd < 0) return failed();
+      return null;
+    });
+    if (failure) return failure;
     const initial = await statDescriptor(fileFd);
     if (!initial.isFile() || initial.nlink < 1 || initial.nlink > maxLinks)
       return { accepted: false, reason: 'unsafe_path' };
