@@ -531,6 +531,8 @@ For approval policy lookups, follow [approval checks](journeys/approval-policy-r
 
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).
 
+For manual merge notifications, follow [merge notice delivery](journeys/merge-notice-conversation.md).
+
 For stalled pull requests, follow [sweep card reads](journeys/adrift-question-reads.md).
 
 For coding actor placement, follow [Verify without a local project folder](journeys/coding-project-folders.md).

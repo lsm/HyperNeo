@@ -15,7 +15,6 @@ process.env.HYPERNEO_SPACE ??= 'on';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { publishCodingHumanMerge } from '../../../packages/daemon/src/lib/neo/packs/coding/human-merge-notice.ts';
-import { neoPublicationWrites } from '../../../packages/daemon/src/storage/repositories/neo-publication-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { configureLogger, LogLevel, subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
 import assert from 'node:assert/strict';
@@ -120,10 +119,18 @@ try{
  }
  if(ciRetry){await app.db.updateGlobalSettings({neo:{packs:[]}});neo=createNeoService(app.db,app.sessionManager,app.messageHub,app.internalEventBus);}
  let humanDelivery=false;
+ let conversationReads=0, measureHandoff=false;
+ if(process.argv.includes('handoff-worker')){
+ db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50000)
+ INSERT INTO neo_publications(conversation_id,publication_id,payload_json,created_at)
+ SELECT 'other','notice-'||i,'{}','2026-01-01' FROM n`);
+ }
  if(humanDefault){
  const prepare=db.prepare.bind(db),runSql=db.run.bind(db);
  db.run=((sql:string,...args:unknown[])=>{if(/UPDATE pack_coding_pr_ledger SET state='waiting_human'/.test(sql))throw new Error('Handoff writes must not run on daemon main');return runSql(sql,...args);}) as typeof db.run;
- db.prepare=((sql:string)=>{if(/UPDATE pack_coding_pr_ledger SET state='waiting_human'|INSERT INTO neo_publications/.test(sql))throw new Error('Handoff writes must not run on daemon main');return prepare(sql);}) as typeof db.prepare;
+ db.prepare=((sql:string)=>{
+ if(measureHandoff && /SELECT id FROM neo_conversation/.test(sql))conversationReads++;
+ if(/UPDATE pack_coding_pr_ledger SET state='waiting_human'|INSERT INTO neo_publications/.test(sql))throw new Error('Handoff writes must not run on daemon main');return prepare(sql);}) as typeof db.prepare;
  }
 
 
@@ -133,7 +140,7 @@ try{
  const raised:string[]=[],seen=new Set<string>();
  const tellNeo=createNeoAttention({kinds:()=>CODING_ATTENTION_KINDS,read:()=>({covered:false,latestReportAt:null}),hold:async({uuid,text})=>{if(!seen.has(uuid)){seen.add(uuid);notices.push(text);}return true;},dropped:()=>{}});
  const snapshot=()=>JSON.parse(readFileSync(join(run,'fixture.json'),'utf8'));
- const makePack=()=>createCodingPack({database:()=>db,readPrs:async()=>linkedIssue||assignedReview?[{url,state:'OPEN',checks:'passing',review:'approved',head:snapshot().pr.headRefOid}]:[],todoPrs:new CodingTodoPrRepository(db),prLedger:ledger,prEvents:new CodingPrEventRepository(db),prSweep:new CodingPrSweepRepository(db),projectRepos:()=>['synthetic/merge'],prSweepDeps:{human:async(key:string,text:string)=>humanDelivery&&publishCodingHumanMerge({conversation:()=>new NeoRepository(db).conversationId(),append:input=>app!.db.gateway.call(neoPublicationWrites,'append',input),notify:()=>{humanNotices.push(text);}},key,text),tell:async(_owner,_key,text)=>{if(stoppedReady){ownerMessages.push(text);return true;}if(external&&deliver){notices.push(text);return true;}return false;},wake:async()=>{throw new Error('Merge wakes must go through the attention entry');}},attend:async event=>{const text=String(event.facts.text);if(rejectSignoff&&text.includes('requires human sign-off')){rejectSignoff=false;throw new Error('Synthetic mailbox unavailable');}if(!deliver)return false;raised.push(text);const told='told' in await tellNeo(event,tick);return ciRetry?!!neo!.defaultSessionId()&&'told' in await neo!.attend(event):told;},readLedgerRepo:async()=>{if(ledgerFails)return {error:'synthetic ledger read unavailable'};
+ const makePack=()=>createCodingPack({database:()=>db,readPrs:async()=>linkedIssue||assignedReview?[{url,state:'OPEN',checks:'passing',review:'approved',head:snapshot().pr.headRefOid}]:[],todoPrs:new CodingTodoPrRepository(db),prLedger:ledger,prEvents:new CodingPrEventRepository(db),prSweep:new CodingPrSweepRepository(db),projectRepos:()=>['synthetic/merge'],prSweepDeps:{human:async(key:string,text:string)=>humanDelivery&&publishCodingHumanMerge({gateway:app!.db.gateway,notify:id=>{assert.equal(id,conversation);humanNotices.push(text);}},key,text),tell:async(_owner,_key,text)=>{if(stoppedReady){ownerMessages.push(text);return true;}if(external&&deliver){notices.push(text);return true;}return false;},wake:async()=>{throw new Error('Merge wakes must go through the attention entry');}},attend:async event=>{const text=String(event.facts.text);if(rejectSignoff&&text.includes('requires human sign-off')){rejectSignoff=false;throw new Error('Synthetic mailbox unavailable');}if(!deliver)return false;raised.push(text);const told='told' in await tellNeo(event,tick);return ciRetry?!!neo!.defaultSessionId()&&'told' in await neo!.attend(event):told;},readLedgerRepo:async()=>{if(ledgerFails)return {error:'synthetic ledger read unavailable'};
  const node={number:7,updatedAt:snapshot().updatedAt??null,body:snapshot().pr.body,title:'Synthetic daemon merge',headRefName:'fixture',headRefOid:snapshot().pr.headRefOid,state:terminal?(external?'MERGED':'CLOSED'):'OPEN',closedAt:terminal?new Date().toISOString():null,isDraft:false,mergeable:'MERGEABLE',reviewDecision:'APPROVED',files:{nodes:largeFiles?allPaths.slice(0,100).map(path=>({path})):[{path:'src/app.ts'}],pageInfo:{hasNextPage:largeFiles}},labels:{nodes:[],pageInfo:{hasNextPage:false}},reviews:{nodes:[{state:'APPROVED',commit:{oid:snapshot().pr.headRefOid},author:{login:'fixture-bot'}}]},commits:{nodes:[{commit:((pendingLedger&&!snapshot().ciReady)||humanWaiting)?{statusCheckRollup:ciStartup?{state:'PENDING'}:null,checkSuites:{totalCount:1}}:(humanSibling||noChecks)?{statusCheckRollup:null,checkSuites:{totalCount:0}}:{statusCheckRollup:{state:'SUCCESS'}}}]}};
  return {data:{rateLimit:{remaining:5000},repository:{nameWithOwner:'synthetic/merge',open:{pageInfo:{hasNextPage:false},nodes:terminal?[]:humanSibling?[node,{...node,number:8,isDraft:true,commits:{nodes:[{commit:{statusCheckRollup:{state:'SUCCESS'}}}]}}]:isolated?[node,{...node,number:8}]:[node]},done:{nodes:terminal?[node]:[]}}}};
  }});
@@ -1428,14 +1435,22 @@ try{
  await runSweep();
  assert.equal(mergeCalls().length,0,'No checks and no bot must not daemon-merge');
  assert.equal((await page()).items.length,0,'Failed delivery must remain retryable');
- humanDelivery=true;await makePack().sweep!(tick+=61_000);
+ humanDelivery=true;measureHandoff=true;
+ const handoffStart=performance.now();
+ await makePack().sweep!(tick+=61_000);
+ const handoffMs=performance.now()-handoffStart;
+ measureHandoff=false;
  const visible=await page();assert(visible.ok);assert.equal(visible.items.length,1);
  assert(visible.items[0].fullText.includes(url)&&visible.items[0].fullText.includes('manual merge'));
  assert.equal(ledger.list()[0].state,'waiting_human');
+ if(process.argv.includes('handoff-worker')){
+ console.log({conversationReads,handoffMs,visibleNotices:visible.items.length});
+ assert.equal(conversationReads,0,'Merge notices must resolve the conversation off main');
+ }
  const settledReadCount=readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).length,settledStateSince=ledger.list()[0].stateSince;
  await runSweep();assert.equal((await page()).items.length,1);assert.equal(humanNotices.length,1);
  if(humanWaiting||humanSibling)assert.equal(ledger.list()[0].stateSince,settledStateSince,'A settled handoff must not flap through reconcile');else assert.equal(readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).length,settledReadCount,'Settled handoffs must make no more GitHub calls');
- const conflicting=await publishCodingHumanMerge({conversation:()=>conversation,append:input=>app!.db.gateway.call(neoPublicationWrites,'append',input),notify:()=>{throw new Error('A conflicting notice must not notify again');}},`coding-no-checks:${url}:${head}`,'Changed wording for the same already-delivered handoff');
+ const conflicting=await publishCodingHumanMerge({gateway:app!.db.gateway,notify:()=>{throw new Error('A conflicting notice must not notify again');}},`coding-no-checks:${url}:${head}`,'Changed wording for the same already-delivered handoff');
  assert.equal(conflicting,false);assert.deepEqual((await page()).items,visible.items);
  await makePack().sweep!(tick+=61_000);assert.deepEqual((await page()).items,visible.items);assert.equal(humanNotices.length,1);evidence.wordingConflictPreservesDeliveredNotice=true;
  assert.equal(readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).length,settledReadCount);evidence.settledHandoffNoGithubReads=true;evidence.stableHumanStateSince=true;
