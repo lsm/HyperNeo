@@ -491,6 +491,7 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
+Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

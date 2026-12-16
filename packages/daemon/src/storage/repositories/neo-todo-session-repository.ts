@@ -1201,6 +1201,35 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     this.writeCoreFact(todoId, `release_pending${scope ?? ''}`, pending);
   }
 
+  turnCursor(id: string, ref: WorkRef) {
+    const current = this.readRef(id);
+    if (current?.adapter !== ref.adapter || current.id !== ref.id || current.daemon !== ref.daemon)
+      return null;
+    return { anchor: this.readFollowAnchor(id), sentReceipt: this.readSent(id)?.receipt };
+  }
+
+  turnContext(id: string, ref: WorkRef) {
+    const store = new NeoAskTodoRepository(this.db);
+    const todo = store.getTodo(id);
+    if (!todo) return null;
+    const ask = store.getMatter(todo.askId);
+    if (ask?.status !== 'open') return null;
+    const cursor = this.turnCursor(id, ref);
+    if (!cursor) return null;
+    return {
+      todo,
+      ask,
+      cursor,
+      priorStatus: this.readLiveStatus(id),
+      inputs: this.inputs.list(ref).map(({ id, todoId, acceptedAt, outcome }) => ({
+        id,
+        todoId,
+        acceptedAt,
+        outcome,
+      })),
+    };
+  }
+
   isContinuing(id: string): boolean {
     return this.get(id)?.verb === 'send' || this.readFollowAnchor(id) !== null;
   }
@@ -1250,6 +1279,8 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'startRecovery',
     'awaitingReports',
     'reportContext',
+    'turnCursor',
+    'turnContext',
     'isContinuing',
     'hasUncheckedStatus',
     'nudgeContext',
