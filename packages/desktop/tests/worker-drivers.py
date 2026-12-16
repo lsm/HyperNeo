@@ -894,12 +894,12 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(stopped, {'state': 'stopped', 'pid': None})
         self.assertFalse(alive(result['result']['pid']))
 
-    def other_host_serves(self):
+    def other_host_serves(self, umask=-1):
         base = self.root / 'second'
         base.mkdir(exist_ok=True)
         with subprocess.Popen([str(RUNNER), str(base), str(self.binary), self.path],
                               env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test'},
-                              stdout=subprocess.PIPE, text=True) as second:
+                              stdout=subprocess.PIPE, text=True, umask=umask) as second:
             try:
                 self.assertTrue(select.select([second.stdout], [], [], 15)[0])
                 self.assertEqual(second.stdout.readline().strip(), 'ready')
@@ -907,6 +907,17 @@ open(sys.argv[2], 'w').write(reply.decode())
             finally:
                 second.send_signal(signal.SIGINT)
                 second.wait(timeout=10)
+
+    def test_restrictive_umask_keeps_machine_lock_readable(self):
+        self.process.send_signal(signal.SIGINT)
+        self.assertEqual(self.process.wait(timeout=10), 0)
+        lock = self.root / 'machine.lock'
+        lock.unlink()
+        self.assertTrue(self.other_host_serves(umask=0o077))
+        created = lock.stat()
+        self.assertEqual(created.st_mode & 0o777, 0o644)
+        self.assertTrue(self.other_host_serves())
+        self.assertEqual(lock.stat().st_ino, created.st_ino)
 
     def test_another_data_directory_cannot_serve_desktop_calls(self):
         self.assertFalse(self.other_host_serves())
