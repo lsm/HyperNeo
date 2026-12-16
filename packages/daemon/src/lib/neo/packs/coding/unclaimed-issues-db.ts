@@ -3,7 +3,12 @@ import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { retireCodingReminders } from './pr-reminder-worker.ts';
 import type { CodingIssueTodo } from './unclaimed-issues.ts';
-import { CODING_ISSUES_UNCLAIMED } from './issue-card.ts';
+import {
+  NeoMatterRepository,
+  type NeoQuestionDraft,
+} from '../../../../storage/repositories/neo-matter-repository.ts';
+import { openDaemonCard } from '../../daemon-card-write.ts';
+import { CODING_ISSUES_UNCLAIMED, codingIssueSystemCards } from './issue-card.ts';
 
 export type CodingIssueWatch = {
   startedAt: number;
@@ -64,14 +69,28 @@ class CodingIssueWatchRepository {
     ).map(({ alias }) => alias);
   }
 
-  latestCard(repo: string): string | null {
+  latestCard(repo: string) {
     const row = this.db
       .prepare(
         `SELECT id FROM neo_questions WHERE cause = ? AND subject_json ->> '$.params.repo' = ?
           ORDER BY created_at DESC, rowid DESC LIMIT 1`
       )
       .get(CODING_ISSUES_UNCLAIMED, repo) as { id: string } | undefined;
-    return row?.id ?? null;
+    return row ? new NeoMatterRepository(this.db).getQuestion(row.id) : null;
+  }
+
+  openCard(repo: string, id: string, sessionId: string, draft: NeoQuestionDraft, now: number) {
+    const store = new NeoMatterRepository(this.db);
+    if (this.latestCard(repo)?.state === 'open' || store.getQuestion(id)) return false;
+    openDaemonCard(store, id, { sessionId }, draft, now, [{ systemCards: codingIssueSystemCards }]);
+    return true;
+  }
+
+  retireCard(id: string, now: number) {
+    const store = new NeoMatterRepository(this.db);
+    const card = store.getQuestion(id);
+    if (card?.state === 'open')
+      store.retireQuestion(card, 'Someone took each issue on it, or it closed.', null, now);
   }
 
   openTodos(): CodingIssueTodo[] {
@@ -99,5 +118,5 @@ export const codingIssueWatchWrites = defineRepositoryOp(
   'coding.issue.watch.write',
   'write',
   CodingIssueWatchRepository,
-  ['save']
+  ['save', 'openCard', 'retireCard']
 );

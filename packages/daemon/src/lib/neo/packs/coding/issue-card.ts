@@ -1,9 +1,5 @@
 import type { NeoQuestion, NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
-import type {
-  NeoAskTodoRepository,
-  NeoQuestionDraft,
-} from '../../../../storage/repositories/neo-ask-todo-repository.ts';
-import { openDaemonCard } from '../../daemon-card-write.ts';
+import type { NeoQuestionDraft } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import type { NeoSystemCard, NeoSystemCardCodes, NeoSystemCards } from '../../pack-contract.ts';
@@ -101,17 +97,3 @@ function codingIssueCardCodes({ subject }: NeoSystemCard): NeoSystemCardCodes {
 export const codingIssueSystemCards: NeoSystemCards = {
   [CODING_ISSUES_UNCLAIMED]: { codes: codingIssueCardCodes },
 };
-
-export type CodingIssueCards = {
-  read(id: string): NeoQuestion | null;
-  open(id: string, sessionId: string, draft: NeoQuestionDraft, now: number): void;
-  retire(card: NeoQuestion, now: number): void;
-};
-
-export const codingIssueCards = (store: NeoAskTodoRepository): CodingIssueCards => ({
-  read: (id) => store.getQuestion(id),
-  open: (id, sessionId, draft, now) =>
-    openDaemonCard(store, id, { sessionId }, draft, now, [{ systemCards: codingIssueSystemCards }]),
-  retire: (card, now) =>
-    store.retireQuestion(card, 'Someone took each issue on it, or it closed.', null, now),
-});

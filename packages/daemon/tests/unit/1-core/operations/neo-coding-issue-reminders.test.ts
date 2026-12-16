@@ -14,10 +14,7 @@ import {
   type LedgerQuotaRun,
 } from '../../../../src/lib/neo/packs/coding/ledger-quota.ts';
 import { CODING_ATTENTION_KINDS } from '../../../../src/lib/neo/packs/coding/attention.ts';
-import {
-  CODING_ISSUES_UNCLAIMED,
-  codingIssueCards,
-} from '../../../../src/lib/neo/packs/coding/issue-card.ts';
+import { CODING_ISSUES_UNCLAIMED } from '../../../../src/lib/neo/packs/coding/issue-card.ts';
 import { codingSystemCards } from '../../../../src/lib/neo/packs/coding/system-cards.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { neoQuestionAnsweredNote } from '../../../../src/lib/neo/question-operations.ts';
@@ -152,7 +149,6 @@ describe('coding.unclaimed-issues', () => {
       host: 'github.com',
       neoSessionId,
       run: github,
-      cards: codingIssueCards(new NeoAskTodoRepository(db)),
       attend: async (event) =>
         'told' in
         (await createNeoAttention({
