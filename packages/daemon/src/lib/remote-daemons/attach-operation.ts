@@ -1,4 +1,5 @@
 import { hostname } from 'node:os';
+import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { renderRemoteAddressExample } from '../mailbox/address.ts';
@@ -31,6 +32,7 @@ export const AttachDaemonResultSchema = z.discriminatedUnion('kind', [
     daemonId: z.string(),
     url: z.string(),
     addressExample: z.string(),
+    guidance: z.string().optional(),
   }),
   z.object({ kind: z.literal('rejected'), reason: z.string() }),
 ]);
@@ -118,6 +120,7 @@ export async function attachRemoteDaemon(
     daemonId: input.daemonId,
     url: input.url,
     addressExample: renderRemoteAddressExample(input.daemonId),
+    ...(input.credential ? { guidance: NEO_PAIRED_DAEMON } : {}),
   };
 }
 

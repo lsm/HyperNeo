@@ -1,4 +1,5 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
+import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
@@ -155,7 +156,7 @@ export function registerOperationMcpTools(
   register(
     'invoke',
     neo
-      ? discovery
+      ? `${discovery} ${NEO_PAIRED_DAEMON}`
       : `Invoke {name,input}. ${discovery} message.send acceptance means durable mailbox persistence, not an agent reply.`,
     OperationMcpInvocationSchema.shape,
     invoke
