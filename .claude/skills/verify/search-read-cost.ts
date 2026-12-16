@@ -60,6 +60,17 @@ const limits: Record<string, number> = { countPendingTurns: 250, readPendingTurn
 const semantic = { model, vector: vector(42) };
 const results = [];
 try {
+  if (process.argv.includes('cold')) {
+    const search = () => Promise.all([
+      db.searchWorkChatsAsync('synthetic words', 20, semantic, ['message', 'task']),
+      db.searchWorkChatsAsync('synthetic words', 20, semantic, ['codex']),
+      db.searchWorkChatsAsync('synthetic words', 20, semantic, ['claude']),
+    ]);
+    const first = await timed('first search', search);
+    const repeat = await timed('repeat search', search);
+    assert.equal(first.hash, repeat.hash);
+    results.push(first, repeat);
+  }
   await db.getNeoMessageStatusFactsAsync([]);
   await db.searchWorkChatsAsync('warm', 1);
   results.push(await timed('countPendingTurns', () => db.countPendingTurnsAsync(model, dimensions)));

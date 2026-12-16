@@ -163,6 +163,11 @@ try {
       assert(Math.max(familyMs.claude, familyMs.codex) < waitMs, 'Independent searches queued behind the message read');
     }
   }
+  if (process.argv[5] === 'cold') {
+    const workerReads = reads.filter(row => row.thread === 'worker' && row.rows > 0);
+    console.log(JSON.stringify({ rpcMs, statements: workerReads.length, rows: workerReads.reduce((n, row) => n + row.rows, 0) }));
+    assert.equal(workerReads.length, 1, 'First semantic search fetched the same vector rows twice');
+  }
   assert(lagMs < 1000, 'work.find blocked the event loop >=1s');
   if (waitMs) { assert.equal(health.data.status, 'ok'); assert(health.ms < 250, 'Independent health blocked behind work.find'); }
   else { assert(rpcMs < 250, 'Natural work.find exceeded250ms'); assert(reads.every(r => r.sqlMs < 250)); }
