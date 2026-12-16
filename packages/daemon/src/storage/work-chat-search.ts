@@ -113,19 +113,31 @@ function readNewestVectors(
   dimensions: number,
   held: HeldTurnVectors
 ): HeldVector[] {
+  const space = `${model}:${dimensions}`;
+  const before = held.get(kind);
+  const known = before?.space === space ? before.turns : undefined;
+  const newest = `SELECT id FROM message_search_content WHERE kind = ? ORDER BY id DESC LIMIT ${VECTOR_SCAN_TURNS}`;
+  if (!known?.size) {
+    const rows = readSearchRows(
+      db,
+      `SELECT v.content_id AS id, v.embedding, v.embedded_at AS savedAt
+         FROM message_search_vectors v NOT INDEXED
+         WHERE v.content_id IN (${newest}) AND v.model = ? AND v.dimensions = ?
+         ORDER BY v.content_id DESC`,
+      [kind, model, dimensions]
+    ) as HeldVector[];
+    held.set(kind, { space, turns: new Map(rows.map((row) => [row.id, row])) });
+    return rows;
+  }
   const ids = (
     readSearchRows(
       db,
-      `SELECT v.content_id AS id FROM (
-           SELECT id FROM message_search_content WHERE kind = ? ORDER BY id DESC LIMIT ${VECTOR_SCAN_TURNS}
-         ) newest CROSS JOIN message_search_vectors v ON v.content_id = newest.id
+      `SELECT v.content_id AS id FROM (${newest}) newest
+         CROSS JOIN message_search_vectors v ON v.content_id = newest.id
          WHERE v.model = ? AND v.dimensions = ? ORDER BY newest.id DESC`,
       [kind, model, dimensions]
     ) as Array<{ id: number }>
   ).map(({ id }) => id);
-  const space = `${model}:${dimensions}`;
-  const before = held.get(kind);
-  const known = before?.space === space ? before.turns : new Map<number, HeldVector>();
   const turns = new Map(readVectors(db, ids.slice(0, VECTOR_REREAD_TURNS)));
   const noIdReused = [...turns].some(([id, { savedAt }]) => known.get(id)?.savedAt === savedAt);
   const missing: number[] = [];

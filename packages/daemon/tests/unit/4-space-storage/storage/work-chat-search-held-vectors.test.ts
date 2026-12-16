@@ -7,6 +7,7 @@ import { runMigration408 } from '../../../../src/storage/schema/m408-search-vect
 describe('SDKMessageRepository.searchWorkChats by meaning, one search after another', () => {
   let db: Database;
   let vectorsRead = 0;
+  let vectorQueries = 0;
 
   beforeEach(() => {
     db = new Database(':memory:');
@@ -19,6 +20,7 @@ describe('SDKMessageRepository.searchWorkChats by meaning, one search after anot
     runMigration297(db);
     runMigration408(db);
     vectorsRead = 0;
+    vectorQueries = 0;
     const prepare = db.prepare.bind(db);
     db.prepare = ((sql: string) => {
       const statement = prepare(sql);
@@ -28,6 +30,7 @@ describe('SDKMessageRepository.searchWorkChats by meaning, one search after anot
           if (key !== 'all') return Reflect.get(target, key);
           return (...args: never[]) => {
             const rows = target.all(...args);
+            vectorQueries++;
             vectorsRead += rows.length;
             return rows;
           };
@@ -53,6 +56,17 @@ describe('SDKMessageRepository.searchWorkChats by meaning, one search after anot
     new Uint8Array(Float32Array.from([Math.cos(angle), Math.sin(angle)]).buffer);
   const search = (repository: SDKMessageRepository, model = 'm') =>
     repository.searchWorkChats('zzz', 20, { vector: Float32Array.from([1, 0]), model }, ['codex']);
+
+  test('the first search reads embeddings once and preserves newest-first ties', () => {
+    add(0, 1200, 'chat', 1);
+    db.prepare('UPDATE message_search_vectors SET embedding = ?').run(embedding(0));
+    const repository = new SDKMessageRepository(db);
+    const first = search(repository);
+    expect(first).toHaveLength(20);
+    expect(vectorQueries).toBe(1);
+    expect(vectorsRead).toBe(1200);
+    expect(first).toEqual(search(repository));
+  });
 
   test('reads only the newest vectors again, and finds the same chats', () => {
     add(0, 1200, 'chat', 1);
