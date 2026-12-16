@@ -205,6 +205,17 @@ export async function stageNeoWorkerQuestion(
 export const NO_STAGED_WORKER_QUESTION =
   'no_worker_question: this todo has no worker question to relay.';
 
+async function checkCard(
+  packs: readonly Pick<NeoPack, 'checkCard'>[],
+  input: Parameters<NonNullable<NeoPack['checkCard']>>[0]
+) {
+  for (const pack of packs) {
+    const reason = await pack.checkCard?.(input);
+    if (reason) return reason;
+  }
+  return null;
+}
+
 export function createNeoWorkerQuestionWriter(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -214,7 +225,8 @@ export function createNeoWorkerQuestionWriter(
   cause?: string,
   answerInApp = false,
   turnStage?: TurnQuestionStage,
-  snapshot?: ActionFacts
+  snapshot?: ActionFacts,
+  packs: readonly Pick<NeoPack, 'checkCard'>[] = []
 ) {
   const schema = answerInApp
     ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
@@ -256,7 +268,30 @@ export function createNeoWorkerQuestionWriter(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof WorkerQuestion>, ref: WorkRef, source: NeoQuestionSource) => {
+      async (input: z.infer<typeof WorkerQuestion>, ref: WorkRef, source: NeoQuestionSource) => {
+        const inChinese = input.language === 'zh-Hans';
+        const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
+        const { text, options } = action
+          ? workerActionCard(action, input.language)
+          : answerInApp
+            ? {
+                text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
+                options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
+              }
+            : { text: input.title, options: input.options };
+        const document = action
+          ? null
+          : answerInApp
+            ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
+            : input.report;
+        const reason = await checkCard(packs, {
+          kind: 'choice',
+          text,
+          options,
+          document: document ?? undefined,
+          retireWhen: store.getTodo(input.todoId)?.check ?? undefined,
+        });
+        if (reason) return fail(reason).reason;
         let rejection = 'report_assignment: choose a current todo assigned to this worker.';
         const id = crypto.randomUUID();
         const question = store.writeCardReply(null, id, () => {
@@ -282,21 +317,6 @@ export function createNeoWorkerQuestionWriter(
           const open = store
             .listQuestions(todo.askId)
             .filter((q) => q.todoId === todo.id && q.state === 'open');
-          const inChinese = input.language === 'zh-Hans';
-          const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
-          const { text, options } = action
-            ? workerActionCard(action, input.language)
-            : answerInApp
-              ? {
-                  text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
-                  options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
-                }
-              : { text: input.title, options: input.options };
-          const document = action
-            ? null
-            : answerInApp
-              ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
-              : input.report;
           const existing =
             open.find(
               (q) =>
@@ -430,7 +450,7 @@ const AskKinds = z.discriminatedUnion('kind', [
     kind: z.literal('choice'),
     options: z.array(Text).min(1).max(6),
     nonApprovalPurpose: Text.optional().describe(
-      'What this choice checks without granting approval, such as phone QA.'
+      'What this choice checks without granting approval, such as release timing. Phone QA requires screenshot evidence.'
     ),
     signoff: z.literal(true).optional().describe('Ask the human to sign off on a plan.'),
     designScope: z
@@ -1120,7 +1140,7 @@ export function createNeoQuestionOperations(
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
   policies: () => readonly (NeoTodoPolicy &
-    Pick<NeoPack, 'cardPolicy' | 'matterKey' | 'systemCards'>)[] = questionPolicies,
+    Pick<NeoPack, 'checkCard' | 'cardPolicy' | 'matterKey' | 'systemCards'>)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -1215,7 +1235,10 @@ export function createNeoQuestionOperations(
       async (input: z.infer<typeof Ask>, caller: OperationCaller) => {
         const decision = cardScope(input);
         if (decision?.kind === 'reject') return fail(decision.reason);
-        if (decision?.kind === 'standalone') return openStandalone(input, caller, decision);
+        if (decision?.kind === 'standalone') {
+          const reason = await checkCard(policies(), input);
+          return reason ? fail(reason) : openStandalone(input, caller, decision);
+        }
         const scope = decision?.kind === 'scope' ? decision : null;
         if (
           scope &&
@@ -1353,7 +1376,7 @@ export function createNeoQuestionOperations(
         const installed = policies();
         const facts =
           input.kind === 'choice' && input.signoff && todo ? store.planFacts(todo) : undefined;
-        return planNeoQuestion(
+        const plan = planNeoQuestion(
           current.value,
           owned ? store.listQuestions(owned.id) : [],
           input,
@@ -1362,6 +1385,13 @@ export function createNeoQuestionOperations(
           installed,
           facts
         );
+        if ('reason' in plan) return plan;
+        const inherited = plan.value.draft.todoId && !input.retireWhen && todo?.check;
+        const reason = await checkCard(
+          installed,
+          inherited ? { ...input, retireWhen: inherited } : input
+        );
+        return reason ? fail(reason) : plan;
       },
       ['outcome', 'input'],
       'result:outcome'

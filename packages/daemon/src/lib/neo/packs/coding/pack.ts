@@ -1,3 +1,4 @@
+import { missingScreenshots, signoffScreenshotReason, checkUiCard } from './ui-screenshots.ts';
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
@@ -12,7 +13,12 @@ import { codingMergeSignoffWrites } from './merge-signoff-write.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { CODING_ATTENTION_KINDS, type CodingAttend, scanCodingIdleOpenPrs } from './attention.ts';
+import {
+  CODING_ATTENTION_KINDS,
+  type CodingAttend,
+  codingPrHeadEvent,
+  scanCodingIdleOpenPrs,
+} from './attention.ts';
 import { checkCodingPrApproved } from './pr-approved.ts';
 import { deliverCodingReviewAfterApproval } from './review-after-approval.ts';
 import { checkCodingDeployed } from './deployed.ts';
@@ -97,6 +103,7 @@ export function createCodingPack(deps: {
     (projectId: string): string[];
     (): string[] | Promise<string[]>;
   };
+  readCardPr?: typeof runCodingGh;
   readLedgerRepo?: CodingLedgerRead;
   lines?: CodingLines;
   postReviewComments?: (
@@ -248,6 +255,17 @@ export function createCodingPack(deps: {
       );
     const revision = result.value.head;
     const ready: NeoPlanReadiness = { ready: true, revision, ...(manual ? { manual: true } : {}) };
+    if (purpose === 'signoff' && missingScreenshots(facts)) {
+      await attend(
+        codingPrHeadEvent(
+          'coding.plan_consent_unavailable',
+          { url, head: revision },
+          row.stateSince,
+          `Design sign-off held for ${url}. ${signoffScreenshotReason}`
+        )
+      );
+      return { reason: signoffScreenshotReason };
+    }
     if (purpose !== 'signoff' || !facts.files) return ready;
     const paths = facts.files.filter(
       (path) => /\.(md|markdown)$/i.test(path) && !facts.deletedPaths.includes(path)
@@ -273,6 +291,7 @@ export function createCodingPack(deps: {
     buttonOnlyCard: async ({ id, cause }) =>
       cause === CODING_MERGE_SIGNOFF ||
       (await gatewayFor(deps.database()).run(homeGithubProposalRead, null))?.question_id === id,
+    checkCard: (proposal) => checkUiCard(proposal, deps.readCardPr, sweepRepos),
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,

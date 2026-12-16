@@ -37,28 +37,27 @@ export function readCodingPrFilePages(
   spawn: SpawnFn,
   withSize = false
 ) {
-  return runGhJson(
-    [
-      'gh',
-      'api',
-      'graphql',
-      '--hostname',
-      meta.host,
-      '--paginate',
-      '--slurp',
-      '-f',
-      `owner=${meta.owner}`,
-      '-f',
-      `name=${meta.repo}`,
-      '-F',
-      `number=${meta.number}`,
-      '-f',
-      `query=query CodingMergeFiles($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid files(first:100,after:$endCursor){${withSize ? 'totalCount nodes{path additions deletions}' : 'nodes{path changeType}'} pageInfo{hasNextPage endCursor}}}}}`,
-    ],
-    cwd,
-    spawn,
-    { firstPage: true }
-  );
+  return runGhJson(codingPrFileArgs(meta, withSize), cwd, spawn, { firstPage: true });
+}
+
+export function codingPrFileArgs(meta: ParsedPrUrl, withSize = false) {
+  return [
+    'gh',
+    'api',
+    'graphql',
+    '--hostname',
+    meta.host,
+    '--paginate',
+    '--slurp',
+    '-f',
+    `owner=${meta.owner}`,
+    '-f',
+    `name=${meta.repo}`,
+    '-F',
+    `number=${meta.number}`,
+    '-f',
+    `query=query CodingMergeFiles($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid files(first:100,after:$endCursor){${withSize ? 'totalCount nodes{path additions deletions}' : 'nodes{path changeType}'} pageInfo{hasNextPage endCursor}}}}}`,
+  ];
 }
 
 export function codingPrFilePagesMatch(

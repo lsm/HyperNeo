@@ -1118,7 +1118,8 @@ export class NeoService {
       cause,
       answerInApp,
       turnStage,
-      snapshot
+      snapshot,
+      this.installedPacks()
     )(ref, report);
   }
 
