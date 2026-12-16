@@ -463,6 +463,7 @@ try{
    seedChecker();
    const stops: string[] = [];
    const place = { machine: 'fixture', folder: run, name: 'workspace' };
+   let holdStart: (() => Promise<void>) | undefined;
    function installWorkerFixture() {
    assert(app);
    const workerDb = app.db.getDatabase();
@@ -478,6 +479,7 @@ try{
          refusedStarts += 1;
          return { ok: false, reason: 'unsupported_model', detail: `${refusedModel} is refused by this fixture` };
        }
+       await holdStart?.();
        starts.push({ id, message: String(input.message), role: input.role,
          identity: [input.provider, input.model, input.effort] });
        if (input.role === 'check') {
@@ -610,7 +612,54 @@ try{
      seedChecker();
      evidence.restartBreakdown = { job: refused.id, refusedStarts, blockedBefore: refused.blockedReason };
    }
-   await refresh();
+   if (process.argv.includes('preview-worker')) {
+     const gateway = app.db.gateway;
+     const call = gateway.call;
+     const prepare = db.prepare;
+     let start = 0;
+     let direct = 0;
+     let breakdownMs = 0;
+     let busyMs = 0;
+     const started = Promise.withResolvers<void>();
+     const release = Promise.withResolvers<void>();
+     holdStart = () => {
+       started.resolve();
+       return release.promise;
+     };
+     gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (args[1] === 'queueBreakdown' && start) {
+         breakdownMs = performance.now() - start;
+         start = 0;
+       }
+       if (args[1] === 'planCheckFacts' && start && breakdownMs) {
+         busyMs = performance.now() - start;
+         start = 0;
+         release.resolve();
+       }
+       const result = await call.apply(gateway, args);
+       if (args[1] === 'listLiveBreakdowns') start = performance.now();
+       return result;
+     }) as typeof call;
+     db.prepare = function (sql, options) {
+       if (start && /FROM neo_(todos|matters)\b/.test(sql) && ++direct === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+       return prepare.call(this, sql, options);
+     };
+     try {
+       const initial = refresh();
+       await Promise.race([initial, started.promise]);
+       await Promise.all([initial, refresh()]);
+     } finally {
+       release.resolve();
+       holdStart = undefined;
+       gateway.call = call;
+       db.prepare = prepare;
+     }
+     console.log(JSON.stringify({ direct, breakdownMs, busyMs }));
+     assert(busyMs > 0);
+     assert(breakdownMs > 0);
+     assert.equal(direct, 0);
+   } else await refresh();
    const before = await read();
    evidence.readyPlanTodos = before;
    const [job] = before.filter(({ id }) => id !== 'breakdown-plan');
