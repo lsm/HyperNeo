@@ -250,7 +250,8 @@ class WorkCleanupRepository {
 
     const prior = this.db
       .prepare(`SELECT json_extract(value_json, '$.value.worktree.reason') AS reason
-      FROM pack_facts WHERE pack = 'core' AND key = 'released'
+      FROM pack_facts f LEFT JOIN neo_todo_sessions t ON t.todo_id = f.todo_id
+      WHERE f.pack = 'core' AND f.key = 'released' AND json_extract(t.ref, '$.daemon') IS NULL
       AND json_extract(value_json, '$.value.worktree.directory') IN (?, ?)
       UNION ALL SELECT json_extract(metadata, '$.worktreeCleanup.reason')
       FROM sessions WHERE json_extract(metadata, '$.worktreeCleanup.directory') IN (?, ?)`)
@@ -286,7 +287,8 @@ class WorkCleanupRepository {
     return (
       this.db
         .prepare(`SELECT json_extract(value_json, '$.value.worktree.directory') AS path
-        FROM pack_facts WHERE pack = 'core' AND key = 'released'
+        FROM pack_facts f LEFT JOIN neo_todo_sessions t ON t.todo_id = f.todo_id
+        WHERE f.pack = 'core' AND f.key = 'released' AND json_extract(t.ref, '$.daemon') IS NULL
           AND json_extract(value_json, '$.value.worktree.directory') IS NOT NULL
         UNION SELECT path FROM (SELECT CASE WHEN json_valid(metadata)
           THEN json_extract(metadata, '$.archivedWorktree.worktreePath') END AS path FROM sessions)

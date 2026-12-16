@@ -161,6 +161,15 @@ function setup() {
           ref: input.ref,
           execution: { directory: folder, machine: 'laptop' },
           humanInputSince: false,
+          ...(input.release === true && {
+            release: {
+              owned: true,
+              released: false,
+              archivedAt: null,
+              canCompact: true,
+              cacheUntil: null,
+            },
+          }),
           ...(archivedInApp(input.ref as WorkRef) ? { archived: true } : {}),
         },
       });
@@ -286,7 +295,11 @@ describe('neo todo runner refresh releases finished workers', () => {
     const h = setup();
     try {
       const ref = { ...worker, daemon: 'peer' };
-      const todo = h.add({ ...started, place: { ...started.place!, daemon: ref.daemon } });
+      const todo = h.add({
+        verb: 'start',
+        adapter: ref.adapter,
+        place: { machine: 'peer', name: 'work', daemon: ref.daemon },
+      });
       h.sessions.recordRef(todo.id, ref);
       h.store.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
       h.setArchive(() => ({ ok: false, reason: 'worker_folder_dirty', detail: 'draft' }));
@@ -301,6 +314,30 @@ describe('neo todo runner refresh releases finished workers', () => {
       expect(h.released()).toHaveLength(1);
       expect(h.searches).toEqual([]);
       expect(readStartedWork(h.db, null, undefined, worker)[0]?.releasedAt).toBeNull();
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('waits when a paired worker has no release state even if a local ID matches', async () => {
+    const h = setup();
+    try {
+      const ref = { ...worker, daemon: 'peer' };
+      const todo = h.add({ verb: 'send', ref });
+      h.sessions.recordRef(todo.id, ref);
+      h.store.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+      const calls: string[] = [];
+      await releaseNeoTodoWorkers(
+        h.sessions,
+        async (_caller, name) => {
+          calls.push(name);
+          return completed({ ok: true, value: { ref, humanInputSince: false } });
+        },
+        () => {}
+      );
+      expect(calls).toEqual(['work.status']);
+      expect(h.released()).toHaveLength(0);
+      expect(h.sessions.finishedWorkers(0)[0]?.pending?.code).toBe('input_unverified');
     } finally {
       h.db.close();
     }

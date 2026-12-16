@@ -20,7 +20,10 @@ import {
   workStartedSessionWrites,
 } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { isNeoConversationSession } from './publication-read-operation.ts';
-import { neoTodoSessionReads } from '../../storage/repositories/neo-todo-session-repository.ts';
+import {
+  neoTodoSessionReads,
+  neoTodoSessionWrites,
+} from '../../storage/repositories/neo-todo-session-repository.ts';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { requireArchiveApproval } from './session-archive-approval.ts';
 import {
@@ -49,7 +52,10 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
 const ResultSchema = workResultSchema(WorkArchivedSchema);
-const InputSchema = WorkRefInputSchema.extend({ questionId: z.string().min(1).optional() });
+const InputSchema = WorkRefInputSchema.extend({
+  releaseSince: z.number().int().nonnegative().optional(),
+  questionId: z.string().min(1).optional(),
+});
 type Card = { question: NeoQuestion | null; ask: NeoAsk | null };
 type Archived = Result<WorkArchived>;
 type Deps = WorkVerbDeps & {
@@ -64,8 +70,10 @@ const HUMAN_INPUT_ADAPTERS = new Set(['claude-desktop', 'codex-desktop', 'hypern
 
 export const checksArchiveInput = (ref: WorkRef) => HUMAN_INPUT_ADAPTERS.has(ref.adapter);
 
-const isRelease = (caller: OperationCaller) =>
-  caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
+type ArchiveCaller = OperationCaller & { releaseSince?: number };
+const isRelease = (caller: ArchiveCaller) =>
+  (caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL) ||
+  (caller.device?.kind === 'daemon' && caller.releaseSince !== undefined);
 
 const isArchiveHuman = (caller: OperationCaller) =>
   isLocalUser(caller) && caller.device?.kind !== 'daemon';
@@ -91,6 +99,8 @@ async function admitArchiveCaller(
     !isNeoConversationSession(caller, binding)
   )
     return reject('human_only', 'This action needs the user or a bound Neo session.');
+  if (release && (await gatewayFor(db).call(neoTodoSessionReads, 'wasNamedByHuman', ref)))
+    return reject('human_input', 'A person named this session.');
   const todo = await gatewayFor(db).call(
     neoTodoSessionReads,
     'doingTodoOn',
@@ -187,7 +197,7 @@ async function checkOpenWorktreeSessions(
 async function archiveSession(
   route: ArchiveRoute,
   ref: WorkRef,
-  caller: OperationCaller,
+  caller: ArchiveCaller,
   deps: Deps,
   started: boolean,
   raw: RawDatabase,
@@ -199,14 +209,24 @@ async function archiveSession(
       'neo.session.archive',
       {
         ref: { adapter: ref.adapter, id: ref.id },
+        ...(isRelease(caller) && { releaseSince: caller.releaseSince }),
       },
       ResultSchema,
       deps.remote,
       remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
+    if (caller.device?.kind === 'daemon' && isRelease(caller)) {
+      const fence = await gatewayFor(raw).call(
+        neoTodoSessionWrites,
+        'fenceWorkerRelease',
+        ref,
+        Date.now()
+      );
+      if (fence !== 'fenced')
+        return reject('live_todo', 'This worker is no longer available for release.');
+    }
     const admitRelated = async (related: WorkRef) =>
-      !(await gatewayFor(raw).call(neoTodoSessionReads, 'wasNamedByHuman', related)) &&
       !(await admitArchiveCaller(related, caller, raw, approved));
     const admit = async () =>
       (await admitSessionArchive(ref, caller, deps.db, started, approved)) ??
@@ -215,11 +235,9 @@ async function archiveSession(
     const checkInput =
       isRelease(caller) && checksArchiveInput(ref)
         ? async () => {
-            const since = await gatewayFor(raw).call(
-              workStartedSessionReads,
-              'archiveInputSince',
-              ref
-            );
+            const since =
+              caller.releaseSince ??
+              (await gatewayFor(raw).call(workStartedSessionReads, 'archiveInputSince', ref));
             const observed =
               since === null
                 ? null
@@ -256,7 +274,7 @@ async function archiveSession(
           workStartedSessionWrites,
           'recordArchived',
           ref,
-          caller.principal === NEO_TODO_RELEASE_PRINCIPAL ? 'todo release' : 'archive requested'
+          isRelease(caller) ? 'todo release' : 'archive requested'
         );
       } catch (error) {
         log.warn('Archive provenance write failed', ref, error);
@@ -327,7 +345,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   .pipe(syncLocalSessions, ['outcome', 'ref', 'deps'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
-  caller: OperationCaller,
+  caller: ArchiveCaller,
   deps: Deps,
   questionId: string | undefined
 ) => Promise<Archived>;
@@ -339,6 +357,13 @@ export function createNeoSessionArchiveOperation(deps: Deps) {
     inputSchema: InputSchema,
     resultSchema: ResultSchema,
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: (input, caller) => runArchive(input.ref, caller, deps, input.questionId),
+    execute: (input, caller) => {
+      const release = isRelease(caller) || caller.device?.kind === 'daemon';
+      const archiveCaller: ArchiveCaller =
+        release && input.releaseSince !== undefined
+          ? { ...caller, releaseSince: input.releaseSince }
+          : caller;
+      return runArchive(input.ref, archiveCaller, deps, input.questionId);
+    },
   });
 }

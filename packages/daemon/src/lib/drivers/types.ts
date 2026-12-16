@@ -312,6 +312,15 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
     'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
+  release: z
+    .object({
+      owned: z.boolean(),
+      released: z.boolean(),
+      archivedAt: z.number().nullable(),
+      canCompact: z.boolean(),
+      cacheUntil: z.number().nullable(),
+    })
+    .optional(),
   humanInputSince: z
     .boolean()
     .optional()

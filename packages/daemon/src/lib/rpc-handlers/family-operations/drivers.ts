@@ -1218,6 +1218,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           sessionId
         )
       ),
+    releaseState: (ref: WorkRef) =>
+      gatewayFor(db()).call(workStartedSessionReads, 'releaseState', ref),
     workerCheckout: (ref: WorkRef) =>
       gatewayFor(db()).call(workStartedSessionReads, 'workerCheckout', ref),
     startedIdentity: (ref: WorkRef) =>

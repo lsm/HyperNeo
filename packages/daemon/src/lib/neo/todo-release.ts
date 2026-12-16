@@ -59,7 +59,6 @@ type Kept = {
   kept:
     | 'named_by_human'
     | 'bound_to_live_todo'
-    | 'remote_worker'
     | 'sent_to_existing'
     | 'not_started_by_us'
     | 'kept_for_reuse'
@@ -96,11 +95,11 @@ const daemon: OperationCaller = {
 };
 
 export function planNeoTodoRelease(row: FinishedWorker): { value: WorkRef } | { reason: Kept } {
-  if (row.target.verb === 'send' && !row.owned) return { reason: { kept: 'sent_to_existing' } };
+  if (row.target.verb === 'send' && !row.ref.daemon && !row.owned)
+    return { reason: { kept: 'sent_to_existing' } };
   if (row.humanNamed) return { reason: { kept: 'named_by_human' } };
   if (row.shared) return { reason: { kept: 'bound_to_live_todo' } };
-  if (row.ref.daemon) return { reason: { kept: 'remote_worker' } };
-  if (!row.owned) return { reason: { kept: 'not_started_by_us' } };
+  if (!row.ref.daemon && !row.owned) return { reason: { kept: 'not_started_by_us' } };
   return { value: row.ref };
 }
 
@@ -232,14 +231,15 @@ async function readWorkerReleaseStatus(
   row: FinishedWorker,
   invoke: Invoke
 ): Promise<
-  { value: { ref: WorkRef; folder?: string; archived: boolean } } | { reason: Kept | Pending }
+  | { value: { ref: WorkRef; folder?: string; archived: boolean; release?: WorkDetail['release'] } }
+  | { reason: Kept | Pending }
 > {
   const since = checksArchiveInput(ref) ? row.finishedAt : undefined;
-  const outcome = await invoke(
-    daemon,
-    'work.status',
-    since === undefined ? { ref } : { ref, since }
-  ).catch((error: unknown): OperationFailure => {
+  const outcome = await invoke(daemon, 'work.status', {
+    ref,
+    ...(since !== undefined && { since }),
+    ...(ref.daemon && { release: true }),
+  }).catch((error: unknown): OperationFailure => {
     if (since === undefined) throw error;
     return { kind: 'failed', code: 'execution_failed', message: errorMessage(error) };
   });
@@ -252,14 +252,23 @@ async function readWorkerReleaseStatus(
     return refused.reason === 'human_input'
       ? { reason: { kept: 'human_input' } }
       : { reason: { code: 'input_unverified', pending: refused.detail } };
-  const archivedSinceDone = ref === row.ref && (row.archivedAt ?? 0) > row.finishedAt;
+  const release = ref.daemon && status?.ok ? status.value.release : undefined;
+  if (ref.daemon && !release)
+    return { reason: { code: 'input_unverified', pending: 'Worker release state unavailable.' } };
+  if (release && !release.owned)
+    return {
+      reason: { kept: row.target.verb === 'send' ? 'sent_to_existing' : 'not_started_by_us' },
+    };
+  const archivedSinceDone =
+    ref === row.ref && (release?.archivedAt ?? row.archivedAt ?? 0) > row.finishedAt;
   if (archivedSinceDone && status?.ok && !status.value.archived)
     return { reason: { kept: 'reopened' } };
   const directory = status?.ok ? status.value.execution?.directory : undefined;
   return {
     value: {
       ref,
-      folder: directory && existsSync(directory) ? directory : undefined,
+      release,
+      folder: !ref.daemon && directory && existsSync(directory) ? directory : undefined,
       archived: status?.ok === true && status.value.archived === true,
     },
   };
@@ -311,24 +320,25 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   .pipe(readWorkerReleaseStatus, ['release', 'row', 'invoke'], 'result:release')
   .pipe((checked: { ref: WorkRef; folder?: string }) => checked.folder, 'release', 'folder')
   .pipe((checked: { archived: boolean }) => checked.archived, 'release', 'archivedInApp')
-  .pipe((checked: { ref: WorkRef }) => ({ value: checked.ref }), 'release', 'result:release')
   .pipe(
     async (
-      ref: WorkRef,
+      { ref, release }: { ref: WorkRef; release?: WorkDetail['release'] },
       row: FinishedWorker,
       sessions: NeoTodoSessionRepository,
       lookup: WorkerCompact | undefined
     ): Promise<KeptWorker> => {
       const reuse =
-        row.releaseScope === null ? await sessions.read('reuseFacts', row.todoId) : null;
+        row.releaseScope === null && !release?.released
+          ? await sessions.read('reuseFacts', row.todoId)
+          : null;
       const decision = followSessionReuse(reuse, ref);
-      const adapter = 'reason' in decision ? lookup?.(ref.adapter) : undefined;
-      const canCompact = !!adapter?.compact;
-      const cacheUntil = canCompact ? ((await adapter.cacheUntil?.(ref)) ?? null) : null;
+      const adapter = !release && 'reason' in decision ? lookup?.(ref.adapter) : undefined;
+      const canCompact = release?.canCompact ?? !!adapter?.compact;
+      const cacheUntil = release?.cacheUntil ?? (await adapter?.cacheUntil?.(ref)) ?? null;
       return {
         ref,
         decision,
-        hasLookup: !!lookup,
+        hasLookup: !!release || !!lookup,
         canCompact,
         keepsCold: reuse?.mode === 'per_ask',
         lastUse: row.lastUse,
@@ -359,8 +369,16 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     'result:release'
   )
   .pipe(
-    async ({ ref, searchedAt }: Searched, invoke: Invoke, archivedInApp: boolean) => {
-      const outcome = await invoke(daemon, 'neo.session.archive', { ref });
+    async (
+      { ref, searchedAt }: Searched,
+      invoke: Invoke,
+      archivedInApp: boolean,
+      row: FinishedWorker
+    ) => {
+      const outcome = await invoke(daemon, 'neo.session.archive', {
+        ref,
+        ...(ref.daemon && { releaseSince: row.finishedAt }),
+      });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
       if (reason === 'human_input') {
@@ -372,7 +390,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
         ? { reason: { ...archived.reason, searchedAt, ...(archivedInApp && { archivedInApp }) } }
         : archived;
     },
-    ['release', 'invoke', 'archivedInApp'],
+    ['release', 'invoke', 'archivedInApp', 'row'],
     'result:release'
   )
   .pipe(

@@ -50123,6 +50123,11 @@
               "id"
             ],
             "type": "object"
+          },
+          "releaseSince": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
@@ -76129,6 +76134,10 @@
             ],
             "type": "object"
           },
+          "release": {
+            "const": true,
+            "type": "boolean"
+          },
           "since": {
             "maximum": 9007199254740991,
             "minimum": 0,
@@ -76566,6 +76575,40 @@
                     "required": [
                       "adapter",
                       "id"
+                    ],
+                    "type": "object"
+                  },
+                  "release": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "archivedAt": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cacheUntil": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "canCompact": {
+                        "type": "boolean"
+                      },
+                      "owned": {
+                        "type": "boolean"
+                      },
+                      "released": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "owned",
+                      "released",
+                      "archivedAt",
+                      "canCompact",
+                      "cacheUntil"
                     ],
                     "type": "object"
                   },
