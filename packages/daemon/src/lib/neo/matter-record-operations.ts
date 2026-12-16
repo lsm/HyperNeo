@@ -289,14 +289,7 @@ export function createNeoMatterRecordOperations(
       ): Promise<OpenReceipt> => {
         const policies = packs();
         const origin = null;
-        const family = (matter: NeoAsk | null) =>
-          matter
-            ? [
-                ...store.listTodos(matter.id),
-                ...store.listChildMatters(matter.id).flatMap((child) => store.listTodos(child.id)),
-              ]
-            : [];
-        const recorded = family(priorMatter);
+        const recorded = priorMatter ? store.proposalTodos(priorMatter.id) : [];
         const readScope: NeoTodoPolicyScope = { ask: priorMatter };
         const storedScopes = new Map<string, NeoTodoPolicyScope>();
         const recordedRow = (
@@ -330,7 +323,7 @@ export function createNeoMatterRecordOperations(
           return {
             ok: true,
             ask: priorMatter,
-            todos: family(priorMatter),
+            todos: recorded,
             records: [
               `ask_settled: ${priorMatter.title} is settled and "${homeless.title}" has no open card in it; nothing was added. Open a new ask for it with a different title, since this title in this turn reaches the settled request.`,
             ],
@@ -440,7 +433,8 @@ export function createNeoMatterRecordOperations(
             }
             const existing = store.findMatter(sessionId, origin, input.title, goalId);
             if (existing && desktop) return desktopAppRefusal;
-            if (existing) return { ok: true, ask: existing, todos: family(existing) };
+            if (existing)
+              return { ok: true, ask: existing, todos: store.proposalTodos(existing.id) };
             const pending = allPending.filter(({ questionId }) => questionId !== replaced?.id);
             const same = pending.find(
               (item) => item.title === input.title && item.goalId === goalId
@@ -497,7 +491,7 @@ export function createNeoMatterRecordOperations(
           });
         }
         const matter = current;
-        recorded.push(...family(matter));
+        if (drafts.length) recorded.push(...store.proposalTodos(matter.id));
         const records: string[] = [];
         const ids: (string | undefined)[] = [];
         const currentScope = priorMatter?.id === matter.id ? readScope : { ask: matter };
@@ -553,12 +547,12 @@ export function createNeoMatterRecordOperations(
           ids.push(row?.id ?? ('todo' in added ? added.todo?.id : undefined));
           if ('records' in added && added.records) records.push(...added.records);
         }
-        const card = store.getQuestion(proposalQuestionId(matter.id));
-        if (card?.state === 'open') records.unshift(proposalCardRecord(card.id));
+        const receipt = await store.read('proposalReceipt', matter.id);
+        if (receipt.cardId) records.unshift(proposalCardRecord(receipt.cardId));
         return {
           ok: true,
-          ask: store.getMatter(matter.id) ?? matter,
-          todos: family(matter),
+          ask: receipt.ask ?? matter,
+          todos: receipt.todos,
           ...(records.length ? { records } : {}),
         };
       },

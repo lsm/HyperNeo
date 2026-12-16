@@ -144,6 +144,25 @@ describe('todo and ask bookkeeping records through MCP', () => {
   test('a proposal without new todos returns the approved matter without a direct title lookup', async () => {
     const h = setup();
     try {
+      for (const id of ['z', 'a']) {
+        h.store.openMatter({
+          id,
+          parentId: h.ask.id,
+          projectId: null,
+          sessionId: h.ask.sessionId,
+          originMessageId: null,
+          title: id,
+          sourcePlan: null,
+          request: 'Filed work',
+          createdAt: 2,
+        });
+        h.store.addTodo(
+          id,
+          id,
+          { title: id, doneWhen: 'Done', check: null, instruction: null, named: null },
+          2
+        );
+      }
       h.store.findMatter = () => {
         throw new Error('Unexpected direct title lookup');
       };
@@ -155,7 +174,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       expect(reply).toMatchObject({
         ok: true,
         matter: { id: h.ask.id },
-        todos: [{ id: h.todo.id }],
+        todos: [{ id: h.todo.id }, { id: 'z' }, { id: 'a' }],
       });
       expect(h.calls).toEqual([]);
     } finally {
