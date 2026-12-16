@@ -1,0 +1,101 @@
+# Share one Mac across four desktop workers
+
+Proposed. Four workers can plan and work in separate windows while the Mac
+delivers one action at a time. Two Chrome windows can serve two workers.
+Two tabs in one window share focus and must take turns.
+
+## Admission and the reply
+
+Read `HYPERNEO_DESKTOP_MAX_WORKERS` once at Desktop startup. Accept integers
+1–4, default to 4 when unset or invalid. Set 1 for today's single worker.
+Keep one control host per Mac. The current `control.lock` covers one data
+directory, so also take a machine-wide exclusive host lock before serving
+desktop calls. A second host must decline control even with a different
+data directory.
+
+In `desktop_desk.rs`, admit the first N distinct workers in the existing
+FIFO. Retries keep their place. Keep the existing stop, cancellation, ended
+todo and three-minute idle rules. Never recycle a slot during a call or
+while driver exit is uncertain. Locked Use still has one owner.
+
+When full, return `desktop_queued` immediately on the first wait. Include
+the occupied count on every queued reply. Keep the bounded wait on retries.
+For these waits, `desktop.call` publishes a follow-up in the owning matter's Neo
+conversation. Key the publication by todo and wait reason to suppress
+duplicates. With four occupied slots the user sees
+
+> Four workers are already using the desktop. Yours will wait a little.
+
+Substitute the actual count, including “One worker is”. For `window_busy`
+say “Another worker is using that window. Yours will wait a little.”
+For `desktop_busy` say “The desktop is busy. Yours will wait a little.”
+Socket pressure and Locked Use can also return busy. Never infer a count
+from them. Workers retry without asking the user to act.
+
+## One keyboard and pointer
+
+Keep the [host's window leases](computer-use.md) keyed by process instance
+and native window ID. Process-wide operations still conflict with every
+window of that process. Chrome's `open_tab` currently targets the process,
+so one opener would block the next. Under the input lock, respect existing
+process-wide leases but reserve only the newly created window. Verify its
+ID before returning it. If uncertain, require a fresh read.
+
+Spaces share the pointer and keyboard. Raising a window can switch Spaces,
+redirect keystrokes or move another window under a pending click. Even a
+background click can raise a window. Extend the existing foreground lock
+to cover the whole driver action, including preflight, hidden-window reads,
+launch, clipboard access and any foreground retry. Acquire once after the
+worker slot and target lease. Only passive window listing may overlap.
+Keep the lock through completion or confirmed stop.
+
+After waiting, recheck cancellation, grants, the exact window and current
+UI revision. Require fresh focus and hit checks before foreground input.
+Keep the human-idle and approval gates. Refuse stale or ambiguous targets
+and require a fresh read. For cross-call clipboard use, require the same
+worker's verified pasteboard change count. Never replay uncertain input.
+
+## Nightly cleanup
+
+At `memory_review` delivery, before starting the child that reviews memories
+and stuck work, request an inventory from the existing [Chrome sweep](desktop-worker-browser-cleanup.md).
+Keep driver refresh cleanup. Both paths use `closeEnded` with fresh
+`liveDesktopTodos`. Coalesce overlapping sweeps before reading that list.
+Bound the nightly wait and report a skip if Desktop is busy or offline.
+
+List open app windows and running browsers locally, including Chrome windows
+and tab IDs where already authorized. Match against the host's `opened.json`
+records. Add an optional creation time at `open_tab`. Check records at least
+24 hours old first. Missing age gets normal priority. Age alone never
+authorizes a close.
+
+A tab is useless only if its todo is absent from the live list, the todo
+has had no dispatch since the last sweep and no worker leases its window.
+Under the worker slot and input lock, check those guards and close only
+the recorded tab by Chrome process, random window name and tab ID in one
+event. The window disappears if that was its last tab. Leave moved tabs,
+untracked windows, other browsers and uncertain matches alone. Never quit
+an app. Include counts of windows seen, verified tab closures and skips in
+the review details. Exclude titles and URLs. A retired record alone does
+not prove a closure.
+
+## Implementation PRs in merge order
+
+1. Enforce one host and serialize input, including cleanup.
+   Estimate: 4 files, 145 lines, 110 test lines
+2. Publish wait replies from desktop refusals, including the host count.
+   Estimate: 6 files, 95 lines, 85 test lines
+3. Scope Chrome creation to its new window and guard leased tabs during cleanup.
+   Estimate: 4 files, 100 lines, 80 test lines
+4. Enable four FIFO slots and update worker guidance.
+   Estimate: 7 files, 120 lines, 125 test lines
+5. Add inventory and age priority to the host sweep with guarded close counts.
+   Estimate: 4 files, 165 lines, 100 test lines
+6. Include the sweep in nightly review delivery.
+   Estimate: 5 files, 65 lines, 65 test lines
+
+Before shipping four slots, drive two windows of one browser on an isolated Mac.
+Interleave typing, a Space switch and a stopped drag. Verify no input crosses
+windows. Fill four slots and see one reply for the fifth worker, then watch
+it proceed when one leaves. Run nightly review with an old live tab, an
+ended worker tab and a human tab. Only the ended worker tab should close.
