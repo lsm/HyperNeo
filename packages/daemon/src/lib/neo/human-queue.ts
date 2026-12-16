@@ -134,7 +134,12 @@ export function neoHumanQueue(input: {
         text: card.text,
         todos: input.todos
           .filter((todo) => card.todos.includes(todo.id))
-          .map(({ id, title }) => ({ id, title })),
+          .map(({ id, title }) => {
+            const place = input.owners.get(id)?.place;
+            return place?.state === 'working' && place.mover === 'worker'
+              ? { id, title, owner: place.mover, step: place.state }
+              : { id, title };
+          }),
       })),
     ...input.todos
       .filter(

@@ -221,7 +221,7 @@ export type NeoHumanQueueItem =
       askId?: string;
       questionId: string;
       text: string;
-      todos: { id: string; title: string }[];
+      todos: { id: string; title: string; owner?: 'worker'; step?: 'working' }[];
     }
   | {
       askId: string;
