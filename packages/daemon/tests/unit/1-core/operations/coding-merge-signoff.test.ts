@@ -62,6 +62,7 @@ describe('the coding merge sign-off card', () => {
       expect(await ask('Phone test: screen.png')).toContain('ui_screenshots_required');
       expect(await ask(`Phone test: ${path}`)).toContain('ui_screenshots_required');
       writeFileSync(path, '');
+      expect(await ask(`Review /src/Panel.tsx — screenshot ${path}`)).toBeNull();
       expect(await ask(`Phone test: ${path}`)).toBeNull();
       expect(await ask('Review the migration?')).toBeNull();
     } finally {
