@@ -483,6 +483,8 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 
 For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).
 
+For approval policy lookups, follow [approval checks](journeys/approval-policy-reads.md).
+
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).
 
 For stalled pull requests, follow [sweep card reads](journeys/adrift-question-reads.md).

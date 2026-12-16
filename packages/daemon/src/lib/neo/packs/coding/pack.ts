@@ -36,6 +36,7 @@ import type {
 } from '../../pack-contract.ts';
 import { prepareCodingExecution } from './prepare-execution.ts';
 import {
+  codingLedgerReads,
   type CodingLedgerRead,
   type CodingPrLedgerRepository,
   readCodingLedgerRepo,
@@ -168,9 +169,9 @@ export function createCodingPack(deps: {
     async (url, persist) => {
       const result = await checkCodingPrApproved(
         url,
-        (repo) => deps.prLedger.policy(repo),
+        (repo) => deps.prLedger.policyCurrent(repo),
         undefined,
-        (pr) => deps.prLedger.readStageFacts(pr)
+        (pr) => gatewayFor(deps.database()).call(codingLedgerReads, 'readStageFacts', pr)
       );
       const head = codingApprovedHead(url, result.evidence);
       if (persist && head) await workAccounts.captureReview(url, head);

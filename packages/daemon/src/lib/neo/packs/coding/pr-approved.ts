@@ -11,8 +11,8 @@ import { codingMergeGithubSchemas as schema } from './merge-operation.ts';
 import { codingReviewOnHead } from './review.ts';
 import { codingCrossModelReviewed, type CodingStageFact } from './stage-facts.ts';
 
-type ReadPolicy = (repo: string) => CodingMergePolicy;
-type ReadStageFacts = (url: string) => readonly CodingStageFact[];
+type ReadPolicy = (repo: string) => Promise<CodingMergePolicy>;
+type ReadStageFacts = (url: string) => Promise<readonly CodingStageFact[]>;
 type Subject = {
   url: string;
   repo: string;
@@ -38,11 +38,11 @@ export const codingApprovalUrl = (url: unknown) => {
     ? pr
     : null;
 };
-const plan = (url: string, readPolicy: ReadPolicy): Gate<Subject> => {
+const plan = async (url: string, readPolicy: ReadPolicy): Promise<Gate<Subject>> => {
   const pr = codingApprovalUrl(url);
   if (!pr) return pending();
   const repo = `${pr.owner}/${pr.repo}`.toLowerCase(),
-    policy = { ...readPolicy(repo) };
+    policy = { ...(await readPolicy(repo)) };
   if (
     policy.mergePolicy !== 'ci_only' &&
     !(policy.mergePolicy === 'review_bot' && policy.reviewBot)
@@ -98,13 +98,13 @@ const readDecision = async (
   });
   return latest?.state === 'APPROVED' ? { value: head } : pending();
 };
-const readCrossReview = (
+const readCrossReview = async (
   head: Head,
   subject: Subject,
   readStageFacts: ReadStageFacts
-): Gate<Head> =>
+): Promise<Gate<Head>> =>
   !subject.policy.crossModelReview ||
-  codingCrossModelReviewed(head.body, head.headRefOid, readStageFacts(subject.url))
+  codingCrossModelReviewed(head.body, head.headRefOid, await readStageFacts(subject.url))
     ? { value: head }
     : pending();
 const confirm = async (
@@ -114,7 +114,7 @@ const confirm = async (
   run: LedgerQuotaRun
 ): Promise<Gate<Head>> => {
   const current = await readHead(subject, run),
-    policy = readPolicy(subject.repo);
+    policy = await readPolicy(subject.repo);
   return 'value' in current &&
     current.value.headRefOid === head.headRefOid &&
     policy.mergePolicy === subject.policy.mergePolicy &&
@@ -152,7 +152,7 @@ export const checkCodingPrApproved = (
   url: string,
   readPolicy: ReadPolicy,
   run?: LedgerQuotaRun,
-  readStageFacts: ReadStageFacts = () => []
+  readStageFacts: ReadStageFacts = async () => []
 ) =>
   check(
     url,
