@@ -1,5 +1,5 @@
 import { matterSchema, toMatter } from './matter-operation.ts';
-import { findNeoMatterByKey, proposalCardRecord, proposalQuestionId } from './proposal.ts';
+import { findNeoMatterByKey, proposalCardRecord } from './proposal.ts';
 import { neoProposalCard } from './proposal-text.ts';
 import {
   humanCardTooLong,
@@ -379,14 +379,14 @@ export function createNeoMatterRecordOperations(
           if (placeRefusal) return { ok: false, reason: placeRefusal };
           drafts.push(resolved.value);
         }
-        const current = priorMatter
-          ? store.getMatter(priorMatter.id)
+        const refreshed = priorMatter ? await store.read('proposalReceipt', priorMatter.id) : null;
+        const current = refreshed
+          ? refreshed.ask
           : await store.read('findMatter', sessionId, origin, input.title, goalId);
         if (priorMatter && !current) return { ok: false, reason: 'not_found: no such ask.' };
         if (
           input.todos.length &&
-          (!current ||
-            (current.status === 'open' && store.getQuestion(proposalQuestionId(current.id))))
+          (!current || (current.status === 'open' && refreshed?.hasQuestion))
         )
           return {
             ok: false,
@@ -493,7 +493,7 @@ export function createNeoMatterRecordOperations(
           });
         }
         const matter = current;
-        if (drafts.length) recorded.push(...store.proposalTodos(matter.id));
+        if (refreshed) recorded.push(...refreshed.todos);
         const records: string[] = [];
         const ids: (string | undefined)[] = [];
         const currentScope = priorMatter?.id === matter.id ? readScope : { ask: matter };

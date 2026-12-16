@@ -259,6 +259,9 @@ describe('todo and ask bookkeeping records through MCP', () => {
         }
         const before = h.store.listTodos(first.matter.id);
         gone = true;
+        h.store.proposalTodos = () => {
+          throw new Error('Unexpected direct todo refresh');
+        };
         const again = await h.call('neo.matter.propose', input);
         expect(again).toMatchObject({
           ok: true,
