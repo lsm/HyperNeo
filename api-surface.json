@@ -75791,6 +75791,30 @@
             "minLength": 1,
             "type": "string"
           },
+          "matterReuse": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "long_lived",
+                  "per_ask"
+                ],
+                "type": "string"
+              },
+              "sameMatter": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "sameMatter"
+            ],
+            "type": "object"
+          },
           "message": {
             "maxLength": 100000,
             "minLength": 1,
@@ -75939,6 +75963,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "compactionTurnId": {
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -76452,6 +76479,9 @@
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
                 "minLength": 1,
+                "type": "string"
+              },
+              "waitingFor": {
                 "type": "string"
               }
             },

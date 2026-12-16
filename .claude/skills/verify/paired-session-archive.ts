@@ -17,6 +17,7 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { sdkMessageBodyAt } from '../../../packages/daemon/src/storage/repositories/sdk-message-body-read.ts';
@@ -29,9 +30,11 @@ assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
-const root = 'neo:archive-proof';
+const selectWorker = process.argv.includes('--same-matter');
+const root = selectWorker ? `neo:${crypto.randomUUID()}` : 'neo:archive-proof';
+const identity = { provider: 'anthropic', model: 'claude-haiku-5-5', effort: 'high' };
 const desktopId = 'local_archive-proof';
-const compact = process.argv.includes('--compact');
+const compact = selectWorker || process.argv.includes('--compact');
 const deliveryId = compact ? 'compact-worker' : 'doing';
 const todoRelease = process.argv.includes('--todo-release');
 const desktopUnarchive = process.argv.includes('--desktop-unarchive');
@@ -181,7 +184,10 @@ if (process.argv.includes('--owner')) {
   try {
     await seedOwner(owner);
     if (compact) {
-      await owner.db.createSession({ ...session, id: deliveryId, workspacePath: run });
+      await owner.db.createSession({ ...session, id: deliveryId, workspacePath: run,
+        ...(selectWorker && { config: { ...session.config, model: identity.model,
+          provider: identity.provider, thinkingLevel: identity.effort } }),
+      });
       recordWorkerStarted(owner.db.getDatabase(), ref(deliveryId), {
         startedBy: root, machine: 'owner', folder: run, harness: 'hyperneo',
       });
@@ -236,7 +242,7 @@ if (process.argv.includes('--owner')) {
   );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
-  const ownerArgs = [import.meta.path, '--owner', ...(compact ? ['--compact'] : []), ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const ownerArgs = [import.meta.path, '--owner', ...(selectWorker ? ['--same-matter'] : compact ? ['--compact'] : []), ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
   const child = spawn(process.execPath, ownerArgs, {
     env: {
       ...process.env,
@@ -402,7 +408,24 @@ if (process.argv.includes('--owner')) {
           title: 'Check again', instruction: 'Next paired task', check: null,
           doneWhen: 'Checked', named: null, approvedAt: Date.now(),
         }, Date.now());
-        bindings.create(next.id, { verb: 'send', ref: target });
+        if (selectWorker) {
+          const requestId = crypto.randomUUID();
+          const conversationId = new NeoRepository(raw).conversationId()!;
+          assert(new NeoConversationAskRepository(raw).append({
+            conversationId, requestId, askOrigin: { sessionId: root, messageId: requestId },
+            content: `Continue in ${dir}`,
+          }).accepted);
+          await owner.rpc('providers.create', {
+            params: { providerId: identity.provider, displayName: 'Local mock', kind: 'built_in',
+              authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
+            credentials: { apiKey: 'sk-devproxy-test-key' },
+          });
+          await owner.rpc('models.list', { forceRefresh: true });
+          bindings.create(next.id, {
+            verb: 'start', adapter: target.adapter, ...identity,
+            place: { daemon: target.daemon, machine: 'owner', folder: dir, name: 'Project' },
+          });
+        } else bindings.create(next.id, { verb: 'send', ref: target });
         const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
         try {
           const started = await neo.todoRunner.start(next.id);
@@ -415,11 +438,13 @@ if (process.argv.includes('--owner')) {
           const reuse = JSON.parse(fact.value_json);
           assert.equal(reuse.result, 'compacted');
           assert.deepEqual(reuse.worker, target);
-          assert.equal(await inbox(0), '');
-          await tick();
+          if (!selectWorker) {
+            assert.equal(await inbox(0), '');
+            await tick();
+          }
           const received = (await inbox(1)).match(/Next paired task/g);
           assert.deepEqual(received, ['Next paired task']);
-          evidence.compact = { command, reuse, received };
+          evidence.compact = { command, reuse, received, selectWorker };
           console.log('PASS: one paired compaction confirmed before one new todo delivery.');
         } finally {
           await neo.dispose();

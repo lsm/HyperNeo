@@ -1186,9 +1186,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       return false;
     const { ref } = target;
     return (
-      !ref.daemon &&
       !this.doingTodoOn(ref, null, ['doing', 'blocked'], todoId) &&
-      readSameMatterWorkers(this.db, todo.askId, todoId, ref.adapter).some(
+      readSameMatterWorkers(this.db, todo.askId, todoId, ref.adapter, ref.daemon).some(
         ({ id }) => id === ref.id
       )
     );

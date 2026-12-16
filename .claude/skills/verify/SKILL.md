@@ -583,3 +583,5 @@ For finished work across a pairing, check [paired todo release](journeys/paired-
 For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).
 
 For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).
+
+For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
