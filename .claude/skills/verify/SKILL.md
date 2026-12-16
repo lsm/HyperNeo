@@ -509,6 +509,8 @@ Check [pending note reads](journeys/worker-held-notes.md) when a turn triggers a
 Check [open questions before notification](journeys/worker-notification-questions.md) after a report.
 Check [unmatched pull requests](journeys/unmatched-turns.md) before assigning owners.
 
+For steps linked through other steps, check the [delivered plan brief](journeys/plan-linked-steps.md).
+
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 
 For failed design link reads, verify [immediate checker retry](journeys/checker-brief-retry.md).
