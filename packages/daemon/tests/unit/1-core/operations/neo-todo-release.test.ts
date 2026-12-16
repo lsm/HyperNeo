@@ -1549,6 +1549,69 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
+  test.each(['compacted', 'fresh'] as const)(
+    'prepares the send on the paired worker host and records %s',
+    async (action) => {
+      const h = setup();
+      const ref = { ...worker, daemon: 'peer' };
+      const remote = spyOn(remoteDaemons, 'invoke').mockImplementation(async () => {
+        h.events.push('prepare on peer');
+        return action === 'compacted'
+          ? { action, turnId: 'peer-turn' }
+          : {
+              action,
+              reason: 'not_confirmed',
+              record: {
+                machine: 'peer',
+                folder: h.folder(),
+                provider: 'synthetic',
+                model: 'model',
+                effort: 'high',
+                preparation: false,
+              },
+            };
+      });
+      try {
+        const previous = h.add(started);
+        h.sessions.recordRef(previous.id, ref);
+        h.store.updateTodo(previous, { state: 'done', finishedAt: Date.now() }, Date.now());
+        const next = h.add({ verb: 'send', ref });
+        let replacement: Record<string, unknown> | undefined;
+        h.setOnStart((input) => {
+          replacement = input;
+          return { ok: true, value: { ref: { ...ref, id: 'fresh' } } };
+        });
+        await h.start(next.id);
+        expect(remote.mock.calls[0]?.slice(0, 3)).toEqual([
+          'peer',
+          'work.prepareSend',
+          expect.objectContaining({ ref: worker, sameMatter: true }),
+        ]);
+        expect(h.compacted).toEqual([]);
+        if (action === 'compacted') {
+          expect(h.events).toEqual(['prepare on peer', `send ${worker.id}`]);
+          expect(h.sessions.readRef(next.id)).toEqual(ref);
+          const turn = { id: 'peer-turn', inputs: [] };
+          expect(planTurnTodo(turn, readTurnTodoFacts(h.db, ref))?.todo).toBe(next.id);
+          expect(planTurnTodo(turn, readTurnTodoFacts(h.db, worker))?.todo).not.toBe(next.id);
+        } else {
+          expect(h.events).toEqual(['prepare on peer']);
+          expect(replacement).toMatchObject({
+            place: { daemon: 'peer', machine: 'peer', folder: h.folder() },
+            excludeRefs: [ref],
+            model: 'model',
+            provider: 'synthetic',
+            effort: 'high',
+          });
+          expect(h.sessions.readRef(next.id)).toEqual({ ...ref, id: 'fresh' });
+        }
+      } finally {
+        remote.mockRestore();
+        h.db.close();
+      }
+    }
+  );
+
   test('compacts the worker of the same ask before sending its next todo', async () => {
     const h = setup();
     try {
