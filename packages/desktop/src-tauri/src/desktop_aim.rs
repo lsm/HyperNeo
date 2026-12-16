@@ -543,10 +543,24 @@ mod tests {
             &listing(json!([cover(1, 0.0, 0.0, 500.0, 700.0)])),
             7
         ));
-        assert!(!hidden(
+        assert!(hidden(
             &listing(json!([cover(42, 0.0, 0.0, 1000.0, 700.0)])),
             7
         ));
+        assert!(!hidden(
+            &listing(json!([cover(42, 0.0, 0.0, 500.0, 700.0)])),
+            7
+        ));
+        assert!(hidden(
+            &listing(json!([
+                cover(42, 0.0, 0.0, 500.0, 700.0),
+                cover(1, 500.0, 0.0, 500.0, 700.0)
+            ])),
+            7
+        ));
+        let mut duplicate = cover(42, 0.0, 0.0, 1000.0, 700.0);
+        duplicate["window_id"] = json!(7);
+        assert!(!hidden(&listing(json!([duplicate])), 7));
         assert!(!hidden(
             &listing(json!([cover(1, 0.0, 0.0, 1000.0, 700.0)])),
             8
