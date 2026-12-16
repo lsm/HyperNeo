@@ -77,20 +77,28 @@ export async function checkUiCard(
           ?.find((link) => codingApprovalUrl(link));
   if (typeof url !== 'string' || !codingApprovalUrl(url)) return required ? screenshotReason : null;
   const result = await read(['gh', 'pr', 'view', url, '--json', 'body,files,labels'], 'graphql');
+  if (!result.ok)
+    throw Object.assign(new Error(result.error), {
+      retryable: result.retryable,
+      retryAfterMs: result.retryAfterMs,
+      rateLimited: result.rateLimited,
+    });
   const pr = z
     .object({
-      body: z.string(),
+      body: z
+        .string()
+        .nullish()
+        .transform((body) => body ?? ''),
       files: z.array(z.object({ path: z.string() })).optional(),
       labels: z.array(z.object({ name: z.string() })).optional(),
     })
-    .safeParse(result.ok ? result.data : null);
-  if (!pr.success) return required ? screenshotReason : null;
+    .parse(result.data);
   return missingScreenshots({
     card,
     purpose,
-    body: pr.data.body,
-    files: pr.data.files?.map((file) => file.path),
-    labels: pr.data.labels?.map((label) => label.name),
+    body: pr.body,
+    files: pr.files?.map((file) => file.path),
+    labels: pr.labels?.map((label) => label.name),
   })
     ? screenshotReason
     : null;
