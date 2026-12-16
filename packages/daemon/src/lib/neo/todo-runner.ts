@@ -1641,8 +1641,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       const notice = dispatch && 'todoId' in dispatch && dispatch.todoId === null;
       if (dispatch && (notice || !('todoId' in dispatch) || dispatch.todoId === id)) {
         cursor = null;
-        const reportTodo = store.getTodo(todo.id) ?? todo;
-        const questions = store.todoCards(reportTodo);
+        const facts = await sessions.read('turnReportFacts', id, ref);
+        if (!facts) return;
+        const { todo: reportTodo, questionOpen } = facts;
         await deliverNeoTurnReport(
           ask,
           reportTodo,
@@ -1656,7 +1657,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             priorStatus,
             state: reportTodo.state,
             blockedBy: reportTodo.blockedBy,
-            questionOpen: questions.some((question) => neoQuestionCoversTodo(question, reportTodo)),
+            questionOpen,
           },
           latestAt
         );
