@@ -6,6 +6,13 @@ import { type SessionSchedule, SessionScheduleRepository } from './session-sched
 class SessionScheduleProgress {
   constructor(private readonly db: Database) {}
 
+  candidates(sessionId?: string): SessionSchedule[] {
+    return new SessionScheduleRepository(this.db).list(
+      sessionId ? { adapter: 'hyperneo', id: sessionId } : undefined,
+      true
+    );
+  }
+
   digest(schedule: SessionSchedule, facts: string | null): string | null {
     const progress = new SessionScheduleRepository(this.db).progressKey(schedule);
     return (
@@ -21,6 +28,6 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  ['digest'],
-  ['digest']
+  ['digest', 'candidates'],
+  ['digest', 'candidates']
 );
