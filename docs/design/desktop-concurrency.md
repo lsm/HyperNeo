@@ -4,47 +4,30 @@ Allow four workers per Mac, including under Locked Use. Two Chrome windows
 can serve two workers. Two tabs in one window share focus and must take turns.
 The Mac delivers one action at a time.
 
-## Bring a covered browser forward first
+## Read the right window
 
-A newly opened Firefox or Safari window can stop painting behind another
-app under the Locked Use cover. After navigation the screenshot still shows
-New Tab, the accessibility tree has no page content and `ui_tree_revision`
-stays unchanged. A restart can mask this by bringing Firefox to the front.
+One worker's window can cover another in the same browser. A covered
+Firefox or Safari window may still show New Tab after navigation, with
+no page content in the accessibility tree and an unchanged `ui_tree_revision`.
 
-Today `get_window_state` tries to raise off-Space windows and windows it
-can prove are completely covered by other apps. It ignores the raise result.
-Give the worker one explicit recovery on that same read, `raise: true` in
-`tool-catalog.json`. Retry the same window instead of opening another one.
-
-The host consumes the flag. Require a window already leased to this worker
-and todo before the retry. If the lease has ended, require a new ordinary
-read to acquire it. Under the foreground lock, recheck the lease,
-app grant, process instance, native window ID, cancellation and five
-seconds of human inactivity. Call the driver's `bring_to_front` for that
-window even if coverage is partial or unknown.
-
-Under Locked Use, wait for the guardian's covered unlock. Raise the target
-above ordinary app windows only. Keep every display covered throughout.
-Hold the lock through a bounded wait for the exact window to come forward
-and a fresh window capture and accessibility read without `since`. A raise
-alone cannot prove the browser painted. If the window never comes forward,
-fail the read. The worker must see the expected page before acting.
-Never lower the cover to force a repaint.
-
-Prove this first PR on a locked Mac with Firefox and Safari. Obscure the
-browser with another app during navigation to a local page. The retry must
-show its unique heading in both the screenshot and accessibility tree
-without restarting or exposing the desktop. If a browser still cannot
-paint under the cover, report that limitation and stop before input.
+Reuse the automatic `get_window_state` raise for fully covered windows.
+`desktop_aim.rs` currently ignores covering windows with the same PID.
+Exclude only the target window itself so a sibling window counts too.
+Keep the existing grant, lease, cancellation and human-idle checks.
+Under Locked Use, raise the leased window above ordinary apps while
+every display stays covered. Hold the foreground lock through the read.
+If the expected page is still missing, stop before input.
 
 ## Admission and the reply
 
 Read `HYPERNEO_DESKTOP_MAX_WORKERS` once at Desktop startup. Accept integers
 1–4, default to 4 when unset or invalid. Set 1 for today's single worker.
-Keep one control host per Mac. The current `control.lock` covers one data
-directory, so also take a machine-wide exclusive host lock before serving
-desktop calls. A second host must decline control even with a different
-data directory.
+
+Enforce the limit in one control host per Mac. `Control::bind` scopes
+`control.lock` to `HYPERNEO_DATA_DIR`. Two hosts with different directories
+could each admit four workers and independently drive the same pointer.
+Take one exclusive machine-wide lock before serving desktop calls.
+Verify that a second host with another data directory declines control.
 
 In `desktop_desk.rs`, admit the first N distinct workers in the existing
 FIFO. Retries keep their place. Keep the existing stop, cancellation, ended
@@ -66,18 +49,21 @@ while its todo is live. Remove the separate 30-second window expiry.
 Release settled leases on slot departure, todo end or loss of the window
 or process instance. Keep in-flight and unconfirmed actions pinned.
 
-In `desktop_drivers.rs`, choose the lease by operation after checking grants.
+Require `pid` and `window_id` for every input tool in `tool-catalog.json`,
+including `click`, `double_click`, `right_click`, `drag`, `scroll`, `type_text`,
+`press_key` and `set_value`. Enforce this again in `desktop_target.rs`
+before leasing or sending input. Refuse missing IDs and mismatched owners.
+Lease only the verified process instance and native window ID. Remove
+process-wide leases.
 
 - `list_windows` (including by PID) and `clipboard_status` take no lease.
 - `clipboard_clear` and `clipboard_save` take no app or window lease.
   Serialize them with all other clipboard access under the input lock.
   Recheck grants, idle or card requirements and pasteboard change count
   before writing. Refuse a changed clipboard.
-- `open_tab` takes the input lock and immediately refuses with `window_busy`
-  on a conflicting process lease. Create the Chrome window and lease only
-  its verified native ID before returning. Require a fresh read if uncertain.
-- Window actions lease the process instance and native window ID. Only
-  app-wide actions reserve the whole process and conflict with all its windows.
+- `launch_app` and `open_tab` use the input lock. Only `open_tab` takes
+  a lease, on the new Chrome window once verified. Refuse a conflict
+  immediately and require a fresh read if identification fails.
 
 ## One keyboard and pointer
 
@@ -135,7 +121,7 @@ Chrome events. Never raise a window, send keys or prompt. If the lock
 prevents inspection or closing, retain the record for the next refresh
 with access. Skip during guardian startup, relock or suppression.
 
-Only Chrome tabs created by `open_tab` can close automatically. List open
+Nightly cleanup closes only Chrome tabs opened via `open_tab`. List open
 windows and browsers locally. Check every `opened.json` record on every
 sweep, however old. Age and a worker's lease never establish ownership.
 Leave Safari and Firefox windows and tabs opened by shortcut or link
@@ -143,44 +129,49 @@ alone. Count skipped windows by browser.
 
 Under the worker slot and input lock, match the recorded Chrome PID and
 random window name to exactly one native window in a fresh listing.
-Verify its process instance and native ID. Skip missing or ambiguous
-matches. Reserve that window until the close finishes. Skip immediately
-if any window lease on that target or process-wide lease conflicts.
+Retire the record without counting a closure if a complete, successful
+listing confirms the window is gone. Keep uncertain or ambiguous records
+for retry. Verify the process instance and native ID, then reserve the
+window through the close. Skip immediately if another lease conflicts.
 
 A recorded tab is useless when its todo is absent from the live list and
 has had no dispatch since the last sweep. Recheck both before closing
 only the recorded tab by PID, window name and tab ID in one event. A moved
 tab stays open. The window closes with its last tab. Never quit an app.
 Report counts by browser, verified closures and skips without titles or URLs.
-Retiring a record alone does not prove closure.
 
 ## Implementation PRs in merge order
 
-1. Bring a leased browser window to the front on request and read it again.
-   Estimate: 4 files, 65 lines, 80 test lines
+1. Include sibling windows in the existing automatic raise before a read.
+   Estimate: 3 files, 10 lines, 45 test lines
 2. Serialize desktop actions including cleanup. Update `computer-use.md`.
    Estimate: 5 files, 120 lines, 90 test lines
 3. Publish the host count when the desktop queue fills.
    Estimate: 6 files, 80 lines, 65 test lines
-4. Tie leases to slots, exempt listings and clipboard calls, and guard
-   Chrome window creation and cleanup. Update leases in `computer-use.md`.
-   Estimate: 6 files, 145 lines, 115 test lines
-5. Share the guardian across admitted workers with serialized handoff and Stop.
-   Estimate: 3 files, 160 lines, 140 test lines
-6. Enforce one FIFO per Mac with the host lock and four slots by default.
-   Update worker guidance and the admission rules in `computer-use.md`.
+4. Require window IDs for input and tie window leases to slots. Apply the
+   lease rules to Chrome creation and cleanup. Update `worker.md` and
+   `computer-use.md`.
+   Estimate: 9 files, 180 lines, 145 test lines
+5. Share the guardian across admitted workers. Update the Locked Use
+   handoff and Stop rules in `computer-use.md`.
+   Estimate: 4 files, 160 lines, 140 test lines
+6. Enforce one FIFO per Mac with four slots by default. Update admission
+   in `computer-use.md`, Neo's `instructions.md` and `worker-guidance.md`.
    Estimate: 8 files, 145 lines, 145 test lines
 7. Inventory open windows and count verified closures in the host sweep.
    Estimate: 4 files, 135 lines, 90 test lines
 8. Include the sweep in nightly review delivery.
    Estimate: 5 files, 65 lines, 65 test lines
 
-With two Chrome windows, pause one worker for 35 seconds. The other can
-list Chrome by PID, use the clipboard and work in its own window, but
-cannot take the paused worker's window. The first can still raise it.
+With two Chrome windows, try a PID-only `press_key` first. Expect refusal,
+no input and no lease. Pause one worker for 35 seconds. The other can
+list Chrome by PID, use the clipboard and type in its own window, but
+cannot take the paused worker's window.
 
-On a signed build with the Mac locked, fill four slots. Interleave raises
-and typing in two windows. Verify one guardian, continuous cover, correct
+On a signed build with the Mac locked, cover one browser window with a
+sibling during navigation. Verify the new page heading in the screenshot
+and accessibility tree without exposing the desktop. Fill four slots and
+interleave reads and typing. Verify one guardian, continuous cover, correct
 input targets and one queue reply for the fifth worker. End one todo and
 watch the fifth join. Interrupt a handoff with human input and verify
 relock before further work. Run cleanup under cover and fully locked.
