@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import type { NeoCardPolicyRequest } from '../../pack-contract.ts';
 import { runCodingGh } from './ledger-quota.ts';
 import { codingApprovalUrl } from './pr-approved.ts';
@@ -43,13 +43,6 @@ export function missingScreenshots({
     )
   )
     return false;
-  for (const match of card.matchAll(
-    /(?:^|[\s(`"'<>:])(\/(?!\/)[^\r\n`"<>]*?\.(?:png|jpe?g))(?=$|[\s)`"',.>])/gi
-  )) {
-    try {
-      if (statSync(match[1], { throwIfNoEntry: false })?.isFile()) return false;
-    } catch {}
-  }
   return true;
 }
 
@@ -68,6 +61,13 @@ export async function checkUiCard(
   const required = missingScreenshots({ card, purpose });
   const approval = proposal.intent?.pack === 'coding' && proposal.intent.kind === 'merge_approval';
   if (!required && !approval) return null;
+  for (const match of card.matchAll(
+    /(?:^|[\s(`"'<>:])(\/(?!\/)[^\r\n`"<>]*?\.(?:png|jpe?g))(?=$|[\s)`"',.>])/gi
+  )) {
+    try {
+      if ((await stat(match[1])).isFile()) return null;
+    } catch {}
+  }
   const urls = proposal.retireWhen?.pack === 'coding' && proposal.retireWhen.params.urls;
   const url =
     Array.isArray(urls) && urls.length === 1
