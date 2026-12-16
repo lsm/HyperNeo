@@ -34,7 +34,11 @@ import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { TodoEstimate } from '../../lib/neo/todo-work.ts';
 import { neoBreakdownHead, neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
-import { neoPlanSubject, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import {
+  neoPlanSubject,
+  neoRecordedPlanFacts,
+  signoffSubject,
+} from '../../lib/neo/todo-follow-up.ts';
 import { neoSystemCardPacks } from '../../lib/neo/packs/system-cards.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
 import {
@@ -1513,6 +1517,13 @@ export class NeoMatterRepository {
     );
   }
 
+  planSignoffPreview(todoId: string) {
+    const plan = this.getCheckable(todoId);
+    if (!plan || plan.approvedAt === null || plan.blockedBy === 'failure') return null;
+    const subject = signoffSubject(this.planFacts(plan, this.listQuestions(plan.askId)));
+    return { revision: subject?.revision ?? null };
+  }
+
   planCheckFacts(todoId: string, sessionId?: string) {
     const todo = this.getCheckable(todoId);
     if (
@@ -2224,6 +2235,7 @@ export const neoTodoReads = defineRepositoryOp(
     'snapshot',
     'planContext',
     'planCheckFacts',
+    'planSignoffPreview',
     'doneTodoFacts',
     'matterFacts',
     'planTodoPlacement',

@@ -2,19 +2,19 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { breakdownPolicy } from './plan-breakdown.ts';
 import { neoCardPolicy } from './card-policy.ts';
 import { openDaemonCard } from './daemon-card-write.ts';
-import { NEO_PLAN_SIGNOFF, planNeoSignoffCard, signoffSubject } from './todo-follow-up.ts';
+import { NEO_PLAN_SIGNOFF, planNeoSignoffCard } from './todo-follow-up.ts';
 import type { NeoTodoRunnerDeps } from './todo-runner.ts';
 import type { NeoPlanReadiness } from './pack-contract.ts';
 
 export function createNeoPlanSignoffCard(
-  { store, changed }: NeoTodoRunnerDeps,
+  { store, changed }: Pick<NeoTodoRunnerDeps, 'store' | 'changed'>,
   packs: NeoTodoRunnerDeps['packs']
 ) {
   return (superpipe({})('neo.plan.signoff-card') as PipelineAPI)
     .input(['todoId'])
     .pipe(
       async (todoId: string) => {
-        const todo = store.getCheckable(todoId);
+        const todo = await store.read('getCheckable', todoId);
         const policy = todo && breakdownPolicy(todo, packs());
         return todo && policy && (await policy.consentNeeded(todo))
           ? policy.ready(todo, 'signoff')
@@ -26,11 +26,10 @@ export function createNeoPlanSignoffCard(
     .pipe(
       async (todoId: string, ready: NeoPlanReadiness | null) => {
         if (!ready || !('ready' in ready) || ready.merged) return;
-        const plan = store.getCheckable(todoId);
-        if (!plan || plan.approvedAt === null || plan.blockedBy === 'failure') return;
-        const subject = signoffSubject(store.planFacts(plan, store.listQuestions(plan.askId)));
+        const eligibility = await store.read('planSignoffPreview', todoId);
+        if (!eligibility) return;
         const preview =
-          subject?.revision === ready.revision
+          eligibility.revision === ready.revision
             ? await ready.preview?.().catch(() => undefined)
             : undefined;
         const now = Date.now();
