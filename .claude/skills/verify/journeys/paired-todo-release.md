@@ -15,5 +15,6 @@ sweep again. The second daemon must report the session archived through RPC.
 
 Check the release entry in `archive.json` for one archive and five active
 sessions. These cover a human name, human input, a live binding, long-lived
-reuse and missing ownership. A direct release request also checks for human
-input at archive time. Require a zero wrapper exit and a clean peer shutdown.
+reuse and missing ownership. The worker host also archives a session in
+its scratch folder. Check that the new release operation refuses a human RPC
+caller and a second forwarding hop. Require a zero wrapper exit and a clean peer shutdown.

@@ -9,6 +9,7 @@ export const WORK_OPERATION_NAMES = [
   'work.queue',
   'work.read',
   'work.reconfigure',
+  'work.release',
   'work.remoteControl',
   'work.remoteControl.hold',
   'work.rename',

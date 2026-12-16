@@ -148,7 +148,7 @@ import { Logger } from '../logger.ts';
 import { parseRemoteAddress, renderAddress } from '../mailbox/address.ts';
 import type { MailboxMessageContent } from '../mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
-import { invokeOperation } from '../operations/invoke.ts';
+import { createOperationInvoker, invokeOperation } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { onHumanDevicesReset } from '../pairing/human-device-reset.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
@@ -477,8 +477,7 @@ export class NeoService {
           : undefined,
       workerNames: () => this.workerNames ?? fallbackWorkerNames,
       workerCompact: (id) => this.workAdapters?.().find((adapter) => adapter.id === id),
-      invoke: (caller, name, input) =>
-        invokeOperation(this.sessions.getOperationRegistry(), name, input, caller),
+      invoke: createOperationInvoker(() => this.sessions.getOperationRegistry()),
       packs: () => this.installedPacks(),
       enabledPacks: () => this.packs(),
       tell: async (ask, todo, text, messageUuid, kind, since) => {

@@ -134,9 +134,6 @@ export interface WorkVerbDeps {
   startedIdentity?: (
     ref: WorkRef
   ) => Promise<{ provider?: string; model?: string; effort?: string } | null>;
-  releaseState?: (
-    ref: WorkRef
-  ) => Promise<{ owned: boolean; released: boolean; archivedAt: number | null }>;
   workerCheckout?: (ref: WorkRef) => Promise<string | null>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
   reusePolicy?: (
@@ -350,7 +347,6 @@ const WithdrawWorkResultSchema = workResultSchema(
   })
 );
 export const WorkStatusInputSchema = z.object({
-  release: z.literal(true).optional(),
   ref: WorkRefSchema,
   since: z.number().int().min(0).optional(),
   receipt: WorkInputReceiptSchema.optional(),
@@ -1524,26 +1520,16 @@ export async function readWorkStatus(
   input: StatusInput,
   deps: WorkVerbDeps
 ): Promise<StatusResult> {
-  if ('local' in route) {
-    const result = await (input.receipt
+  if ('local' in route)
+    return input.receipt
       ? route.local(input.ref, input.since, input.receipt)
-      : route.local(input.ref, input.since));
-    if (!input.release || !result.ok || !deps.releaseState) return result;
-    const adapter = deps.adapters().find((item) => item.id === input.ref.adapter);
-    const release = {
-      ...(await deps.releaseState(input.ref)),
-      canCompact: !!adapter?.compact,
-      cacheUntil: (await adapter?.cacheUntil?.(input.ref)) ?? null,
-    };
-    return { ok: true, value: { ...result.value, release } };
-  }
+      : route.local(input.ref, input.since);
   const result = await forwardWork(
     route.daemon,
     'work.status',
     {
       ref: localRef(input.ref),
       ...(input.since !== undefined ? { since: input.since } : {}),
-      ...(input.release && { release: true }),
       ...(input.receipt ? { receipt: input.receipt } : {}),
     },
     WorkStatusResultSchema,

@@ -156,6 +156,7 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
     'work.queue',
     'work.read',
     'work.remoteControl',
+    'work.release',
     'work.remoteControl.hold',
     'work.rename',
     'work.send',
@@ -268,3 +269,8 @@ export const invokeOperation = (superpipe({})('invoke-operation') as PipelineAPI
   input: unknown,
   caller: OperationCaller
 ) => Promise<OperationOutcome>;
+
+export function createOperationInvoker(registry: () => OperationRegistry) {
+  return (caller: OperationCaller, name: string, input: Record<string, unknown>) =>
+    invokeOperation(registry(), name, input, caller);
+}

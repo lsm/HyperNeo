@@ -11,6 +11,7 @@ import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { workerWorkLocations } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -87,6 +88,9 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
     execFileSync('git', ['init', '-q', checkout]);
     writeFileSync(join(checkout, '.git/hyperneo-source-checkout'), '');
     writeFileSync(join(checkout, 'draft'), 'keep');
+    const scratch = join(workerWorkLocations(checkout).scratch, 'probe');
+    mkdirSync(scratch, {recursive:true});
+    await app.db.createSession({ ...session, id:'probe', workspacePath:scratch });
     for (const id of ['dirty', 'named', 'shared', 'reuse', 'chatted']) {
       await app.db.createSession({ ...session, id, workspacePath: id === 'dirty' ? checkout : run });
       recordWorkerStarted(raw, ref(id), {
@@ -343,19 +347,20 @@ if (process.argv.includes('--owner')) {
       assert.equal(fact('shared', 'released'), null);
       for (const id of ['dirty', 'named', 'shared', 'reuse', 'unowned', 'chatted'])
         assert.equal(await getStatus(id), 'active', id);
-      const recheck = await remoteDaemons.invoke('paired-owner', 'neo.session.archive', {
-        ref: ref('chatted'), releaseSince: 1,
-      });
-      assert.equal((recheck as { reason: string }).reason, 'human_input');
-      assert.equal(await getStatus('chatted'), 'active');
+      assert.equal(await getStatus('probe'), 'archived');
+      const request = { ref: ref('chatted'), todoId: 'chatted', sent: false, shared: false, humanNamed: false, finishedAt: 1, lastUse: 1, reuse: null };
+      await assert.rejects(() => local!.rpc('operation.invoke', { name: 'work.release', input: request }),
+        /requires a paired daemon/);
+      await assert.rejects(() => remoteDaemons.invoke('paired-owner', 'work.release',
+        { ...request, ref: paired('chatted') }), /daemon/);
       const draft = join(dir, 'checkout/draft');
       assert.equal(readFileSync(draft, 'utf8'), 'keep');
       unlinkSync(draft);
       await sweep();
       assert.equal(await getStatus('dirty'), 'archived');
       assert.equal(fact('dirty', 'released')?.value?.archived, true);
-      evidence.release = { archived: 1, kept: 5, dirtyRetried: true };
-      console.log('PASS: one dirty worker archived after cleanup, five protected sessions active.');
+      evidence.release = { archived: 1, kept: 5, dirtyRetried: true, scratchProbeArchived: true };
+      console.log('PASS: host archived a scratch probe and one worker after cleanup, five protected sessions active.');
     } else {
       const desktop = await call<Result<WorkArchived | WorkUnarchived>>(
         desktopUnarchive ? 'neo.session.unarchive' : 'neo.session.archive',

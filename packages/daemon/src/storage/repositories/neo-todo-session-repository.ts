@@ -19,6 +19,7 @@ import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import {
   markWorkUnusable,
   readStartedIdentity,
+  readReleaseState,
   readStartedWork,
   readCleanWorkerRecord,
   readSameMatterWorkers,
@@ -1075,12 +1076,19 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     }));
   }
 
+  releaseState(ref: WorkRef) {
+    return {
+      humanNamed: this.wasNamedByHuman(ref),
+      shared: !!this.doingTodoOn(ref, null, LIVE_TODO_STATES),
+      ...readReleaseState(this.db, ref),
+    };
+  }
+
   fenceWorkerRelease(
     ref: WorkRef,
     now: number,
     reason = 'finished todo'
   ): 'fenced' | 'live' | 'not_started_by_us' {
-    if (ref.daemon) return this.doingTodoOn(ref, null, LIVE_TODO_STATES) ? 'live' : 'fenced';
     if (readStartedWork(this.db, null, undefined, ref).length === 0) return 'not_started_by_us';
     return this.fenceRelease(ref, now, reason) ? 'fenced' : 'live';
   }
@@ -1310,6 +1318,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'syncedActivity',
     'syncedLive',
     'wasNamedByHuman',
+    'releaseState',
     'doingTodoOn',
     'finishedWorkers',
     'otherReleases',

@@ -524,22 +524,6 @@ class WorkStartedSessionReads {
     return row?.since ?? null;
   }
 
-  releaseState(ref: StartedWork) {
-    const row = this.db
-      .prepare(
-        "SELECT released_at, archived_at FROM work_started_sessions WHERE adapter = ? AND id = ? AND kind = 'worker'"
-      )
-      .get(ref.adapter, ref.id) as {
-      released_at: number | null;
-      archived_at: number | null;
-    } | null;
-    return {
-      owned: !!row,
-      released: row?.released_at != null,
-      archivedAt: row?.archived_at ?? null,
-    };
-  }
-
   startedByUs(ref: StartedWork): boolean {
     return readStartedWork(this.db, null, undefined, ref).length > 0;
   }
@@ -614,7 +598,6 @@ export const workStartedSessionReads = defineRepositoryOp(
   [
     'startedWork',
     'startedByUs',
-    'releaseState',
     'archiveInputSince',
     'trustedWorker',
     'linkedClaudeSession',
@@ -638,6 +621,18 @@ export const workStartedSessionWrites = defineRepositoryOp(
   WorkStartedSessionWrites,
   ['recordStarted', 'markUnusable', 'recordArchived']
 );
+
+export function readReleaseState(db: BunDatabase, ref: StartedWork) {
+  const row = db
+    .prepare(
+      "SELECT released_at, archived_at FROM work_started_sessions WHERE adapter = ? AND id = ? AND kind = 'worker'"
+    )
+    .get(ref.adapter, ref.id) as {
+    released_at: number | null;
+    archived_at: number | null;
+  } | null;
+  return { owned: !!row, released: row?.released_at != null, archivedAt: row?.archived_at ?? null };
+}
 
 export function readReleaseReuseRow(db: BunDatabase, todoId: string) {
   return db
