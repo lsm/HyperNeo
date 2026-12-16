@@ -10,7 +10,9 @@ Keep the human desktop and clipboard out of the run.
    must remain unavailable until the driver exits. A restart in the original
    directory must retire its recorded driver before serving calls. Hold the
    inherited lock briefly past driver exit. Confirm the same restart serves
-   calls once the lock is released.
+   calls once the lock is released. On a fresh test Mac, start the first
+   host with umask 077. Check that the lock mode is 0644 and a second
+   account can acquire the same inode after the first host exits.
 2. Through the worker, read the page with `get_window_state`. Hold a
    background action open and request cleanup of a different ended todo's
    recorded tab. Confirm no close during input and one close on the next sweep.

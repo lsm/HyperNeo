@@ -312,10 +312,22 @@ impl Control {
         let path = PathBuf::from("/private/tmp/io.hyperneo.desktop.lock");
         #[cfg(test)]
         let path = PathBuf::from(std::env::var_os("HOME").unwrap()).join("machine.lock");
+        if !path.try_exists()? {
+            // Set permissions before publishing, without changing the process umask
+            // or replacing the inode another host may already have locked.
+            let pending = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+            pending
+                .as_file()
+                .set_permissions(std::fs::Permissions::from_mode(0o644))?;
+            if let Err(error) = pending.persist_noclobber(&path) {
+                if error.error.kind() != std::io::ErrorKind::AlreadyExists {
+                    return Err(error.error.into());
+                }
+            }
+        }
         let machine = OpenOptions::new()
             .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CREAT)
-            .mode(0o644)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)?;
         if !machine.metadata()?.is_file() {
             return Err("Invalid Desktop host lock".into());
