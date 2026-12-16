@@ -8,11 +8,12 @@ VERIFY_PROOF_PREFIX=p bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 ```
 
 Two isolated daemons pair over RPC. Neo calls `neo.todo.continue` through MCP
-before the worker has a session. The fixture binds the worker and advances the
+before the start claim and again while the todo is doing but has no session.
+The fixture binds the worker and advances the
 registered input and mailbox jobs directly. Binding alone must leave the inbox
-empty. Send the initial instruction through `work.send` and check both delivery
+empty. Send the initial instruction through `work.send` and check all three delivery
 receipts on the assigning daemon.
 
 Require a zero wrapper exit and `ownerExit` of zero in `archive.json`.
-The receiving session's SDK inbox must show `Original request` followed by
-`Early follow-up`, once each, as recorded in `followUp.received`.
+The receiving session's SDK inbox must show `Original request`, `Early follow-up`
+and `During startup` in order, once each, as recorded in `followUp.received`.

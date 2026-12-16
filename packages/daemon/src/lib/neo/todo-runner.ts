@@ -2195,7 +2195,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (
       queueFollowUp &&
       targetAdapter !== 'space' &&
-      pending.todo?.state === 'todo' &&
+      (pending.todo?.state === 'todo' ||
+        (pending.todo?.state === 'doing' &&
+          pending.todo.startedAt !== null &&
+          (pending.target?.verb === 'start' || pending.target?.verb === 'send'))) &&
       pending.ask?.status === 'open' &&
       !pending.ref
     ) {

@@ -347,7 +347,7 @@ if (process.argv.includes('--owner')) {
       const app = caller;
       const tick = async () => {
         raw.exec("UPDATE job_queue SET run_at = 0 WHERE queue = 'worker_input' AND status = 'pending'");
-        const jobs = app.jobQueue.dequeue('worker_input', 5);
+        const jobs = app.jobQueue.dequeueSessionFifo('worker_input', 5);
         assert(jobs.length > 0);
         const handlers = (app.jobProcessor as unknown as {
           handlers: Map<string, { handler: (job: typeof jobs[number]) => Promise<Record<string, unknown>> }>;
@@ -366,10 +366,14 @@ if (process.argv.includes('--owner')) {
       const early = await call('neo.todo.continue', { todoId: todo.id, message: 'Early follow-up' });
       assert.match(JSON.stringify(early), /waits for the worker to start/);
       await tick();
-      bindings.recordRef(todo.id, target);
-      todos.updateTodo(todo, { state: 'doing', startedAt: Date.now() }, Date.now());
+      assert.equal(todos.claimStart(todo, Date.now())?.state, 'doing');
+      assert.equal(bindings.readRef(todo.id), null);
+      const during = await call('neo.todo.continue', { todoId: todo.id, message: 'During startup' });
+      assert.match(JSON.stringify(during), /waits for the worker to start/);
       await tick();
-      assert.doesNotMatch(await inbox(0), /Early follow-up/);
+      bindings.recordRef(todo.id, target);
+      await tick();
+      assert.doesNotMatch(await inbox(0), /Early follow-up|During startup/);
       const initial = await invokeOperation(registry, 'work.send', {
         ref: target, message: todo.instruction, todoId: todo.id,
       }, { source: 'internal', role: 'neo', sessionId: root });
@@ -377,16 +381,20 @@ if (process.argv.includes('--owner')) {
       await tick();
       const first = await inbox(1);
       assert.match(first, /Original request/);
-      assert.doesNotMatch(first, /Early follow-up/);
+      assert.doesNotMatch(first, /Early follow-up|During startup/);
       await tick();
-      const received = (await inbox(1)).match(/Original request|Early follow-up/g);
-      assert.deepEqual(received, ['Original request', 'Early follow-up']);
+      const second = await inbox(1);
+      assert.match(second, /Early follow-up/);
+      assert.doesNotMatch(second, /During startup/);
+      await tick();
+      const received = (await inbox(1)).match(/Original request|Early follow-up|During startup/g);
+      assert.deepEqual(received, ['Original request', 'Early follow-up', 'During startup']);
       const outcomes = raw.prepare('SELECT outcome FROM work_delivery_inputs WHERE todo_id = ?')
         .all(todo.id) as { outcome: string }[];
-      assert.equal(outcomes.length, 2);
+      assert.equal(outcomes.length, 3);
       for (const row of outcomes) assert.equal(JSON.parse(row.outcome)?.ref?.daemon, target.daemon);
-      evidence.followUp = { early, initial, received, outcomes };
-      console.log('PASS: two ordered inputs received once each by the paired worker.');
+      evidence.followUp = { early, during, initial, received, outcomes };
+      console.log('PASS: three ordered inputs received once each by the paired worker.');
     } else if (todoRelease) {
       const raw = caller.db.getDatabase();
       const todos = new NeoAskTodoRepository(raw);
