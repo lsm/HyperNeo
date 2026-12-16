@@ -136,6 +136,10 @@ export function createNeoPlanChecker(
     .pipe(
       async (facts: CheckFacts & { ask: NeoAsk }, attempt: NeoPlanAttempt | null) => {
         const { todo, ask } = facts;
+        const brief =
+          attempt?.outcome === null
+            ? await breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision)
+            : undefined;
         if (attempt) {
           if (
             !(await write(neoPlanCheckWrites, {
@@ -171,9 +175,6 @@ export function createNeoPlanChecker(
               effort: fallback.effortLevels?.[0] ?? 'medium',
             });
           const adapter = 'hyperneo';
-          const brief = identity
-            ? await breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision)
-            : undefined;
           const names = workerNames?.();
           const start = async () => {
             const naming = await names?.(adapter);
