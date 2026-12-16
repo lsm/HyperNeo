@@ -848,6 +848,16 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return todo?.title ?? null;
   }
 
+  stalledContext(id: string) {
+    const store = new NeoAskTodoRepository(this.db);
+    const todo = store.getTodo(id);
+    if (todo?.state !== 'blocked' || todo.blockedBy !== 'stalled') return null;
+    const ask = store.getMatter(todo.askId);
+    if (ask?.status !== 'open') return null;
+    const ref = this.readRef(id);
+    return ref ? { todo, ask, ref } : null;
+  }
+
   folderRecheck(id: string) {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(id);
@@ -1207,6 +1217,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'nudgeContext',
     'nudgeFacts',
     'stopContext',
+    'stalledContext',
     'folderRecheck',
     'followContext',
     'checkedWorkerStatus',
