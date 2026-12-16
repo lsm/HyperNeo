@@ -6,7 +6,10 @@ import { codingApprovalUrl } from './pr-approved.ts';
 import { codingNamedPrKeys } from './turn-owner.ts';
 import { z } from 'zod';
 
-export const screenshotReason =
+export const signoffScreenshotReason =
+  'ui_screenshots_required: ask the worker to link before and after screenshots in the PR body so the daemon can open the sign-off card.';
+
+const screenshotReason =
   'ui_screenshots_required: ask the worker for before and after screenshots. List existing absolute PNG or JPEG paths on the card or link screenshots in the PR body.';
 
 const reviewRequest =

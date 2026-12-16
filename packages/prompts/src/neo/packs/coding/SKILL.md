@@ -32,7 +32,9 @@ For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"ht
 Whenever you ask the human to look at, review, or test a UI change, including on
 merge, phone-test, and design cards, include before and after simulator or browser
 screenshots for every affected card kind. Use captures of the change under review. List their absolute file paths on the card.
-The daemon refuses UI cards without an existing PNG or JPEG path or screenshot links in the PR body.
+For direct requests, include an existing absolute PNG or JPEG path or link screenshots in the PR body.
+For automatic merge or design sign-off, link screenshots in the PR body before the card can open.
+Direct card PR lookups support github.com and the host configured by GH_HOST.
 If any screenshots are missing, ask the worker for them first and do not send the card.
 
 For a design PR, register its URL on the plan todo with

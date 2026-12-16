@@ -1,4 +1,4 @@
-import { missingScreenshots, screenshotReason, checkUiCard } from './ui-screenshots.ts';
+import { missingScreenshots, signoffScreenshotReason, checkUiCard } from './ui-screenshots.ts';
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker } from './issue-tracker.ts';
 import { codingSystemCards } from './system-cards.ts';
@@ -261,10 +261,10 @@ export function createCodingPack(deps: {
           'coding.plan_consent_unavailable',
           { url, head: revision },
           row.stateSince,
-          `Design sign-off held for ${url}. ${screenshotReason}`
+          `Design sign-off held for ${url}. ${signoffScreenshotReason}`
         )
       );
-      return { reason: screenshotReason };
+      return { reason: signoffScreenshotReason };
     }
     if (purpose !== 'signoff' || !facts.files) return ready;
     const paths = facts.files.filter(
