@@ -140,6 +140,7 @@ struct Drivers {
     binary: PathBuf,
     verification_path: String,
     records: PathBuf,
+    machine: File,
     descriptor: PathBuf,
     sidecar: peer::ChildSlot,
     desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -217,7 +218,6 @@ pub(crate) struct Control {
     task: StdMutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
     lock: File,
-    _machine: File,
 }
 
 #[derive(serde::Deserialize)]
@@ -320,6 +320,9 @@ impl Control {
         if !machine.metadata()?.is_file() {
             return Err("Invalid Desktop host lock".into());
         }
+        // The directory lock excludes a live host here. Its orphaned drivers may
+        // still hold the machine lock, so retire them before claiming it.
+        record::retire_leftovers(&directory).await?;
         machine.try_lock()?;
         // A nonempty control lock records a crash or an instance whose exit is still unknown.
         let unclean_marker = lock.metadata()?.len() != 0;
@@ -341,7 +344,6 @@ impl Control {
         if previous_unclean {
             log::info!("Locked Use suppressed at startup: unclean_marker={unclean_marker} leftover_socket={leftover_socket}");
         }
-        record::retire_leftovers(&directory).await?;
         let listener = UnixListener::bind(&socket)?;
         let workers = directory.join("workers");
         #[cfg(not(test))]
@@ -367,6 +369,7 @@ impl Control {
             verification_path,
             descriptor: base.join("runtime.json"),
             records: directory,
+            machine,
             sidecar,
             desktop_ready,
             show_setup,
@@ -468,7 +471,6 @@ impl Control {
             task: StdMutex::new(Some(task)),
             socket,
             lock,
-            _machine: machine,
         }))
     }
     pub(crate) async fn shutdown(&self) {
@@ -1870,6 +1872,7 @@ impl Drivers {
                 .ok_or("Invalid worker directory")?;
             let channel = channel::Channel::open(
                 &self.binary,
+                &self.machine,
                 &[
                     ("HOME", home),
                     ("TMPDIR", home),
@@ -1925,6 +1928,7 @@ mod peer_tests {
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
+            machine: tempfile::tempfile().unwrap(),
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(Some(child))),
             desktop_ready: Arc::new(|| true),
@@ -1976,6 +1980,7 @@ mod peer_tests {
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
+            machine: tempfile::tempfile().unwrap(),
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
@@ -2306,6 +2311,7 @@ mod peer_tests {
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
+            machine: tempfile::tempfile().unwrap(),
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
