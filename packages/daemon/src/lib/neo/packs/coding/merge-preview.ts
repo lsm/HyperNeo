@@ -1,17 +1,16 @@
-import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
-import type { Database } from '../../../../storage/sqlite-compat.ts';
-import { captureSignoffFiles } from './pr-file-operation.ts';
-
 export function signoffSummary(body: string) {
   const lines = body
     .replace(/<!--[\s\S]*?-->|<img\b[^>]*>|!\[[^\]]*\]\([^)]*\)/gi, '')
     .split(/\r?\n/)
     .map((line) => line.replace(/<[^>]*>|\*\*|^\s*[-*#]+\s+/g, '').trim())
+    .map((line) => {
+      const links = /\[([^\]]*)\]\([^)]*\)/g;
+      return /[\p{L}\p{N}]/u.test(line.replace(links, '')) ? line.replace(links, '$1') : '';
+    })
     .filter(
       (line) =>
         line &&
-        !/^(\||Agent\s*:|Closes #|Co-authored-by:|https?:|\/|^\x60?\S+\/\S+\x60?$)/i.test(line) &&
-        !line.includes('](')
+        !/^(\||Agent\s*:|Closes #|Co-authored-by:|https?:|\/|^\x60?\S+\/\S+\x60?$)/i.test(line)
     );
   const verified = lines.find((line) => /^(verified|verification|tested)\b/i.test(line));
   return (
@@ -69,25 +68,4 @@ export function signoffImages(url: string, body: string) {
     }
   }
   return images;
-}
-
-export type MergePreview = { askId: string; artifacts: ArtifactRef[] };
-
-export async function captureMergePreview(
-  db: Database,
-  askId: string,
-  url: string,
-  images: ReturnType<typeof signoffImages>,
-  current: () => Promise<boolean>
-) {
-  const preview: MergePreview = { askId, artifacts: [] };
-  for (const { sha, path, label } of images) {
-    const result = await captureSignoffFiles(db, askId, url, sha, [path], current, label).catch(
-      () => null
-    );
-    const file = result?.artifacts?.[0];
-    if (file?.kind !== 'image') continue;
-    preview.artifacts.push(file);
-  }
-  return preview;
 }

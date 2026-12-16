@@ -2136,6 +2136,17 @@ export class NeoMatterRepository {
     );
   }
 
+  attachQuestionFiles(
+    id: string,
+    askId: string,
+    files: NonNullable<NeoQuestion['artifacts']>,
+    now: number
+  ) {
+    if (!this.changeQuestion(id, { artifacts_json: JSON.stringify(files) }, 'open')) return false;
+    this.touchMatter(askId, now);
+    return true;
+  }
+
   private changeQuestion(
     id: string,
     patch: Record<string, string | number | null>,

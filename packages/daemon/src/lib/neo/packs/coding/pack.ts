@@ -8,7 +8,7 @@ import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
-import { captureMergePreview, signoffImages } from './merge-preview.ts';
+import { refreshMergePreview } from './refresh-merge-preview.ts';
 import { codingMergeSignoffWrites } from './merge-signoff-write.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
@@ -29,11 +29,7 @@ import { withCodingWorkerProvenance } from './worker-provenance.ts';
 import { codingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
 import { createCodingRefReader } from './ref-reader.ts';
 import { NEO_PACK_CODING_INSTRUCTIONS, NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
-import {
-  type CodingTodoPrRepository,
-  codingTodoPrReads,
-  createCodingTodoPack,
-} from './todo-prs.ts';
+import { type CodingTodoPrRepository, createCodingTodoPack } from './todo-prs.ts';
 import type {
   NeoPack,
   NeoPackBrief,
@@ -151,6 +147,7 @@ export function createCodingPack(deps: {
       ...event,
       facts: { text: await notificationContext(String(event.facts.text)) },
     });
+  const previews = new Set<string>();
   const mergeSweep = createCodingDaemonMergeSweep(
     deps.database,
     deps.prLedger,
@@ -161,17 +158,15 @@ export function createCodingPack(deps: {
       signoff: async (url, facts, policy) => {
         const db = deps.database();
         const gateway = gatewayFor(db);
-        const scope = async () => {
-          const rows = await gateway.call(codingTodoPrReads, 'mergeCardReceipts', url, facts.head);
-          return new Set(rows.map((row) => row.askId)).size === 1 ? rows[0].askId : null;
-        };
-        const body = facts.body ?? '';
-        const images = signoffImages(url, body);
-        const askId = images.length ? await scope() : null;
-        const preview = askId
-          ? await captureMergePreview(db, askId, url, images, async () => (await scope()) === askId)
-          : undefined;
-        return gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy, preview);
+        const waiting = await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy);
+        const key = url + ':' + facts.head;
+        if (waiting && facts.body && !previews.has(key)) {
+          previews.add(key);
+          void refreshMergePreview(db, url, facts.head, facts.body)
+            .catch(() => false)
+            .finally(() => previews.delete(key));
+        }
+        return waiting;
       },
     },
     undefined,

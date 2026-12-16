@@ -289,8 +289,8 @@ describe('the coding merge sign-off card', () => {
 
 test('the sign-off document keeps changes and verification without screenshot markup', () => {
   const body = [
-    '- Fix the layout.',
-    'Verified: Checked both themes.',
+    '- Fix [the layout](https://example.org/issue).',
+    'Verified: Checked [both themes](https://example.org/run).',
     '| Before | After |',
     '|---|---|',
     `| <img src="https://github.com/o/r/blob/${head}/old.png?raw=true"> | ![After](https://github.com/o/r/blob/${head}/new.png) |`,

@@ -1,4 +1,5 @@
-import type { MergePreview } from './merge-preview.ts';
+import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
+import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
@@ -16,18 +17,38 @@ import { codingSystemCards } from './system-cards.ts';
 import { CodingTodoPrRepository } from './todo-prs.ts';
 
 class CodingMergeSignoffRepository {
-  constructor(private readonly db: Database) {}
+  private readonly store: NeoMatterRepository;
+
+  constructor(
+    private readonly db: Database,
+    changes?: ReactiveDatabase
+  ) {
+    this.store = new NeoMatterRepository(db, () => {
+      changes?.notifyChange('neo_matters');
+      changes?.notifyChange('neo_questions');
+    });
+  }
+
+  attach(url: string, head: string, askId: string, files: ArtifactRef[]) {
+    const owner = new CodingTodoPrRepository(this.db).mergePreviewOwner(url, head, files.length);
+    if (owner !== askId) return false;
+    return this.store.attachQuestionFiles(
+      codingMergeSignoffId(url, head),
+      askId,
+      files,
+      Date.now()
+    );
+  }
 
   ask(
     url: string,
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
-    policy: CodingMergePolicy,
-    preview?: MergePreview
+    policy: CodingMergePolicy
   ): boolean {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
-    const store = new NeoMatterRepository(this.db);
+    const store = this.store;
     const id = codingMergeSignoffId(key, facts.head);
     const plan = planCodingMergeSignoff(store.getQuestion(id), () =>
       codingMergeSignoffHeldBack(
@@ -41,13 +62,7 @@ class CodingMergeSignoffRepository {
       store,
       id,
       scopes[0].askId,
-      codingMergeSignoffCard(
-        key,
-        facts,
-        scopes[0],
-        policy,
-        preview?.askId === scopes[0].askId ? preview : undefined
-      ),
+      codingMergeSignoffCard(key, facts, scopes[0], policy),
       Date.now(),
       [{ systemCards: codingSystemCards }]
     );
@@ -59,5 +74,5 @@ export const codingMergeSignoffWrites = defineRepositoryOp(
   'coding.mergeSignoffWrites',
   'write',
   CodingMergeSignoffRepository,
-  ['ask']
+  ['ask', 'attach']
 );

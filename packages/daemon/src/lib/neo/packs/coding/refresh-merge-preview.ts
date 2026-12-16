@@ -1,0 +1,32 @@
+import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
+import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
+import { codingTodoPrReads } from './todo-prs.ts';
+import { codingMergeSignoffWrites } from './merge-signoff-write.ts';
+import { captureSignoffFiles } from './pr-file-operation.ts';
+import { signoffImages } from './merge-preview.ts';
+
+export async function refreshMergePreview(db: Database, url: string, head: string, body: string) {
+  const images = signoffImages(url, body);
+  if (!images.length) return false;
+  const gateway = gatewayFor(db);
+  const owner = () =>
+    gateway.call(codingTodoPrReads, 'mergePreviewOwner', url, head, images.length);
+  const askId = await owner();
+  if (!askId) return false;
+  const current = async () => {
+    const active = await owner();
+    return active === askId;
+  };
+  const files: ArtifactRef[] = [];
+  for (const { sha, path, label } of images) {
+    const result = await captureSignoffFiles(db, askId, url, sha, [path], current, label).catch(
+      () => null
+    );
+    const file = result?.artifacts?.[0];
+    if (file?.kind === 'image') files.push(file);
+  }
+  return (
+    files.length > 0 && gateway.call(codingMergeSignoffWrites, 'attach', url, head, askId, files)
+  );
+}

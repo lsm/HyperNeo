@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { bindGateway, DbGateway } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
-import { captureMergePreview, signoffImages } from '../../../packages/daemon/src/lib/neo/packs/coding/merge-preview.ts';
+import { refreshMergePreview } from '../../../packages/daemon/src/lib/neo/packs/coding/refresh-merge-preview.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
@@ -54,22 +54,30 @@ try {
     '#!/bin/bash', 'cd "$(dirname "$0")/.."',
     'echo "$*" >> evidence/gh.log',
     '[[ "$4" =~ ^repos/synthetic/merge/git/(trees|commits|blobs)/[a-f0-9]{40}$ ]] || exit 1',
+    'if [[ "$4" == */blobs/' + entries[1].sha + ' && ! -f recovered ]]; then exit 1; fi',
     'cat "${4##*/}"', '',
   ].join('\n'));
   const root = 'https://github.com/synthetic/merge/blob/' + sha;
   const body = [
-    'Improve contrast on the Save button.', 'Verified: Checked both layouts.',
+    'Improve contrast on the [Save button](https://example.org/change).', 'Verified: Checked [both layouts](https://example.org/run).',
     '| Before | After |', '|---|---|',
     '| <img src="' + root + '/old.png?raw=true"> | ![New](' + root + '/new.png) |',
     'Agent: synthetic',
   ].join('\n');
-  const preview = await captureMergePreview(db, ask.id, url, signoffImages(url, body), async () => true);
-  assert.deepEqual(preview.artifacts.map(file => file.kind), ['image', 'image']);
   const card = openHumanCard(store, codingMergeSignoffId(url, head), ask.id, codingMergeSignoffCard(url, {
     ok: true, body, head, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
     requiredCi: { head, green: true, count: 3 }, threads: { head, unresolved: 0 },
     reviews: [], files: [], labels: ['human-merge'],
-  }, { todoId: todo.id }, { mergePolicy: 'review_bot' }, preview), now);
+  }, { todoId: todo.id }, { mergePolicy: 'review_bot' }), now);
+  const refresh = () => refreshMergePreview(db, url, head, body);
+  const titles = () => store.getQuestion(card.id)?.artifacts?.map(file => file.title);
+  assert.equal(await refresh(), true);
+  assert.deepEqual(titles(), ['Before — old.png']);
+  writeFileSync(run + '/recovered', '');
+  assert.equal(await refresh(), true);
+  assert.deepEqual(titles(), ['Before — old.png', 'After — new.png']);
+  assert.equal(await refresh(), false);
+  assert.equal(store.listQuestions(ask.id).length, 1);
   assert.equal(card.document, 'Improve contrast on the Save button.\nVerified: Checked both layouts.');
   writeFileSync(`${run}/evidence/merge-signoff-card.json`, JSON.stringify({ questionId: card.id, url }, null, 2));
   console.log(card.id);
