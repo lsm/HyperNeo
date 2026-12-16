@@ -196,7 +196,6 @@ import {
   type PlanCheckScope,
 } from './todo-follow-up.ts';
 import { planNeoRemainingRecord, type NeoRemainingReport } from './todo-remaining.ts';
-import { neoTodoCovered } from './todo-state.ts';
 import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
 import { changeSessionToolChoice } from '../tools/change-session-tool-choice.ts';
 import { createNeoPublicationOperation } from './publication-operation.ts';
@@ -512,10 +511,6 @@ export class NeoService {
         hold: this.diskHold,
       }),
     };
-    const covered = (subject: { type: string; id: string }) => {
-      const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
-      return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
-    };
     const attentionKinds = () => [
       ...NEO_ATTENTION_KINDS,
       ...this.installedPacks().flatMap((pack) => pack.attention?.kinds ?? []),
@@ -622,8 +617,9 @@ export class NeoService {
       ],
       tell: (this.attention = createNeoAttention({
         kinds: attentionKinds,
-        read: ({ subject, facts }) => ({
-          covered: covered(subject),
+        read: async ({ subject, facts }) => ({
+          covered:
+            subject.type === 'todo' && (await this.todos.read('hasOpenQuestion', subject.id)),
           latestReportAt: typeof facts.latestAt === 'number' ? facts.latestAt : null,
         }),
         ...neoAttentionDelivery(
