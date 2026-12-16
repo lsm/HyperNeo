@@ -121,12 +121,25 @@ try {
           check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
         }],
       });
-      db.prepare = prepare;
       console.log(JSON.stringify({ planningMs: performance.now() - planning, mainTodoReads }));
       assert.equal(invalid.ok, false);
       assert.match(invalid.reason, /^dependency_not_found:/);
-      assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Check proposal dependencies off the main thread');
+      const recheck = performance.now();
+      const repeated = await invoke('repeat an existing todo', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null,
+        todos: [{
+          title: 'Existing work', instruction: 'Check the evidence.', plan: false, after: [],
+          named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
+        }],
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ recheckMs: performance.now() - recheck, mainTodoReads }));
+      assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
+      assert.equal(repeated.ok, true, JSON.stringify(repeated));
+      assert.deepEqual(repeated.todos.map((todo: { id: string }) => todo.id), ['existing']);
+      assert.equal(mainTodoReads, 0, 'Recheck recorded work in the worker');
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
