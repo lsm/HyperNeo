@@ -185,6 +185,25 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     expect(await sessions.read('hasUncheckedStatus', ['t0', 't1'])).toBe(true);
     sessions.recordCardCheck('t1', { checkedAt: 11, unchecked: false });
     expect(await sessions.read('hasUncheckedStatus', ['t0', 't1'])).toBe(false);
+    sessions.recordFollowAnchor('t0', 42);
+    sessions.recordNudge('t1', {
+      ...newer,
+      turnQuestion: 'question',
+      turnQuestionWait: 17,
+      turnQuestionWake: {
+        kind: 'turn.report',
+        subject: { type: 'todo', id: 't1' },
+        since: 17,
+        facts: {},
+      },
+    });
+    expect((await sessions.read('followContext', 't1')).wake).toBe(true);
+    expect(await sessions.read('turnReportContext', 't0', ['t1', 't0'])).toMatchObject({
+      anchor: 42,
+      wake: true,
+      stages: [{ id: 'question', wait: 17 }, null],
+    });
+    expect((await sessions.read('turnReportContext', 't0', [])).wake).toBe(false);
     const beforeDone = (await sessions.read('nudgeFacts', 't0'))!;
     db.prepare("UPDATE neo_todos SET state='done' WHERE id='t0'").run();
     expect(await sessions.write('claimNudge', beforeDone, reminder)).toBe(false);
