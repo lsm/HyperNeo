@@ -55,7 +55,7 @@ try {
   const prepare = db.prepare;
   let direct = 0;
   db.prepare = (...args: Parameters<typeof prepare>) => {
-    if (/FROM neo_(matters|questions) WHERE id = \?/.test(args[0]) && ++direct === 1)
+    if (/FROM neo_home_github|FROM neo_(matters|questions) WHERE id = \?/.test(args[0]) && ++direct === 1)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
     return Reflect.apply(prepare, db, args);
   };
