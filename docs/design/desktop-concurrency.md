@@ -4,6 +4,34 @@ Proposed. Four workers can plan and work in separate windows while the Mac
 delivers one action at a time. Two Chrome windows can serve two workers.
 Two tabs in one window share focus and must take turns.
 
+## Bring a covered browser forward first
+
+A newly opened Firefox or Safari window can stop painting behind another
+app. After navigation the screenshot still shows New Tab, the accessibility
+tree has no page content and `ui_tree_revision` stays unchanged. A restart can
+mask the problem by bringing Firefox to the front.
+
+Today `get_window_state` tries to raise off-Space windows and windows it
+can prove are completely covered by other apps. It ignores the raise result.
+Give the worker one explicit recovery on that same read, `raise: true` in
+`tool-catalog.json`. Retry the same window instead of opening another one.
+
+The host consumes the flag. Require a window already leased to this worker
+and todo before the retry. Under the foreground lock, recheck the lease,
+app grant, process instance, native window ID, cancellation and five
+seconds of human inactivity. Call the
+driver's `bring_to_front` for that exact window even if coverage is partial
+or unknown. Keep the lock through a bounded wait for it to come forward
+and a fresh full read without `since`. Defer if busy or the person returns.
+Return a failed read if the target never comes forward. The worker must
+see the expected page before acting.
+An unchanged revision alone cannot distinguish a static page from a stale one.
+
+Prove this first fix with a local page showing a unique heading in each
+browser. Cover the window during navigation. The same call must show the
+heading in both the screenshot and accessibility tree without restarting.
+With the person active, focus must stay put.
+
 ## Admission and the reply
 
 Read `HYPERNEO_DESKTOP_MAX_WORKERS` once at Desktop startup. Accept integers
@@ -47,7 +75,9 @@ background click can raise a window. Extend the existing foreground lock
 to cover the whole driver action, including preflight, hidden-window reads,
 launch, clipboard access and any foreground retry. Acquire once after the
 worker slot and target lease. Only passive window listing may overlap.
-Keep the lock through completion or confirmed stop.
+Keep the lock through completion or confirmed stop. A second worker can
+raise its window after the first read finishes. Neither worker can assume
+its window is still frontmost on the next call.
 
 After waiting, recheck cancellation, grants, the exact window and current
 UI revision. Require fresh focus and hit checks before foreground input.
@@ -79,23 +109,32 @@ an app. Include counts of windows seen, verified tab closures and skips in
 the review details. Exclude titles and URLs. A retired record alone does
 not prove a closure.
 
+A lease permits a raise but proves nothing about who opened a window.
+Safari and Firefox lack the Chrome creation record. Count their untracked
+windows by browser in the nightly report and leave them open. Never infer
+ownership from age, title or which window was in front. Reuse the leased
+window throughout recovery so failed reads do not accumulate Safari windows.
+
 ## Implementation PRs in merge order
 
-1. Enforce one host and serialize input, including cleanup.
+1. Bring a leased browser window to the front on request and read it again.
+   Estimate: 4 files, 65 lines, 80 test lines
+2. Enforce one host and serialize input, including cleanup.
    Estimate: 4 files, 145 lines, 110 test lines
-2. Publish wait replies from desktop refusals, including the host count.
+3. Publish wait replies from desktop refusals, including the host count.
    Estimate: 6 files, 95 lines, 85 test lines
-3. Scope Chrome creation to its new window and guard leased tabs during cleanup.
+4. Scope Chrome creation to its new window and guard leased tabs during cleanup.
    Estimate: 4 files, 100 lines, 80 test lines
-4. Enable four FIFO slots and update worker guidance.
+5. Enable four FIFO slots and update worker guidance.
    Estimate: 7 files, 120 lines, 125 test lines
-5. Add inventory and age priority to the host sweep with guarded close counts.
+6. Add inventory and age priority to the host sweep with guarded close counts.
    Estimate: 4 files, 165 lines, 100 test lines
-6. Include the sweep in nightly review delivery.
+7. Include the sweep in nightly review delivery.
    Estimate: 5 files, 65 lines, 65 test lines
 
 Before shipping four slots, drive two windows of one browser on an isolated Mac.
-Interleave typing, a Space switch and a stopped drag. Verify no input crosses
+Interleave raises, typing, a Space switch and a stopped drag. Verify no input crosses
 windows. Fill four slots and see one reply for the fifth worker, then watch
 it proceed when one leaves. Run nightly review with an old live tab, an
-ended worker tab and a human tab. Only the ended worker tab should close.
+ended worker tab, a human tab and untracked Safari windows. Only the ended
+worker tab should close.
