@@ -44654,7 +44654,7 @@
                     "type": "boolean"
                   },
                   "nonApprovalPurpose": {
-                    "description": "What this choice checks without granting approval, such as phone QA.",
+                    "description": "What this choice checks without granting approval, such as release timing. Phone QA requires screenshot evidence.",
                     "minLength": 1,
                     "type": "string"
                   },
