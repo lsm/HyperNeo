@@ -34,7 +34,7 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::BTreeMap,
-    fs::{File, OpenOptions},
+    fs::{File, OpenOptions, TryLockError},
     os::fd::AsRawFd,
     os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -323,9 +323,18 @@ impl Control {
         // The directory lock excludes a live host here. Its orphaned drivers may
         // still hold the machine lock, so retire them before claiming it.
         record::retire_leftovers(&directory).await?;
-        machine.try_lock()?;
-        // A nonempty control lock records a crash or an instance whose exit is still unknown.
         let unclean_marker = lock.metadata()?.len() != 0;
+        // During crash recovery the PID can disappear before the inherited lock is released.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match machine.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if unclean_marker && Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         lock.set_len(1)?;
         lock.sync_data()?;
         let socket = directory.join("control.sock");

@@ -8,7 +8,9 @@ Keep the human desktop and clipboard out of the run.
    it cleanly and restart the second. Confirm the second can now serve calls.
    Repeat with a driver held open during a host crash. The other directory
    must remain unavailable until the driver exits. A restart in the original
-   directory must retire its recorded driver before serving calls.
+   directory must retire its recorded driver before serving calls. Hold the
+   inherited lock briefly past driver exit. Confirm the same restart serves
+   calls once the lock is released.
 2. Through the worker, read the page with `get_window_state`. Hold a
    background action open and request cleanup of a different ended todo's
    recorded tab. Confirm no close during input and one close on the next sweep.
