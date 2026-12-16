@@ -915,6 +915,11 @@ export class NeoMatterRepository {
     );
   }
 
+  contextOwnerSession(context: { kind: 'todo' | 'ask'; id: string }): string | null {
+    const id = context.kind === 'todo' ? this.getTodo(context.id)?.askId : context.id;
+    return this.getMatter(id)?.sessionId ?? null;
+  }
+
   getMatter(id: string | undefined): NeoAsk | null {
     if (id === undefined) return null;
     return foundAsk(this.db.prepare(`${ASK_SELECT} WHERE id = ?`).get(id) as AskRow | null);
@@ -2190,6 +2195,7 @@ export const neoTodoReads = defineRepositoryOp(
     'standaloneQuestions',
     'getTodo',
     'getCheckable',
+    'contextOwnerSession',
     'getMatter',
     'openQuestionChecks',
     'snapshot',
