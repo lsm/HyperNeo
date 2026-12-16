@@ -891,20 +891,38 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(stopped, {'state': 'stopped', 'pid': None})
         self.assertFalse(alive(result['result']['pid']))
 
-    def test_another_data_directory_cannot_serve_desktop_calls(self):
+    def other_host_serves(self):
         base = self.root / 'second'
-        base.mkdir()
+        base.mkdir(exist_ok=True)
         with subprocess.Popen([str(RUNNER), str(base), str(self.binary), self.path],
                               env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test'},
                               stdout=subprocess.PIPE, text=True) as second:
             try:
                 self.assertTrue(select.select([second.stdout], [], [], 15)[0])
                 self.assertEqual(second.stdout.readline().strip(), 'ready')
-                self.assertFalse((base / 'desktop/control.sock').exists())
-                self.assertTrue(self.call('status')['ok'])
+                return (base / 'desktop/control.sock').exists()
             finally:
                 second.send_signal(signal.SIGINT)
                 second.wait(timeout=10)
+
+    def test_another_data_directory_cannot_serve_desktop_calls(self):
+        self.assertFalse(self.other_host_serves())
+        self.assertTrue(self.call('status')['ok'])
+
+    def test_surviving_driver_blocks_another_data_directory(self):
+        old = self.start()['pid']
+        hold = self.work / 'hold-stop'
+        hold.touch()
+        self.addCleanup(lambda: hold.unlink(missing_ok=True))
+        self.process.kill()
+        self.process.wait(timeout=10)
+        wait_until(lambda: bool(list(self.work.glob('d-*/d.stopping'))))
+        self.assertTrue(alive(old))
+        self.assertFalse(self.other_host_serves())
+        self.assertTrue(alive(old))
+        hold.unlink()
+        wait_until(lambda: not alive(old))
+        self.assertTrue(self.other_host_serves())
 
     def test_bind_failure_allows_desktop_setup_to_continue(self):
         self.process.send_signal(signal.SIGINT)
