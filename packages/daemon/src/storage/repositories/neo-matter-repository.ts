@@ -1,3 +1,6 @@
+import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
+import { neoCardPolicy } from '../../lib/neo/card-policy.ts';
+import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
 import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
@@ -35,6 +38,8 @@ import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-con
 import { TodoEstimate } from '../../lib/neo/todo-work.ts';
 import { neoBreakdownHead, neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
 import {
+  NEO_PLAN_SIGNOFF,
+  planNeoSignoffCard,
   neoPlanSubject,
   neoRecordedPlanFacts,
   signoffSubject,
@@ -1517,6 +1522,36 @@ export class NeoMatterRepository {
     );
   }
 
+  postPlanSignoff(input: {
+    todoId: string;
+    revision: string;
+    manual: boolean;
+    preview?: ArtifactProjection;
+    packIds: string[];
+    now: number;
+  }): boolean {
+    const { todoId, revision, manual, preview, packIds, now } = input;
+    return this.inTransaction(() => {
+      const todo = this.getCheckable(todoId);
+      if (!todo?.plan || todo.approvedAt === null || todo.blockedBy === 'failure') return false;
+      const facts = this.planFacts(todo, this.listQuestions(todo.askId));
+      if (!facts.managed || facts.subject?.revision !== revision) return false;
+      let pruned = false;
+      for (const card of facts.cards)
+        if (card.cause === NEO_PLAN_SIGNOFF && card.state === 'open')
+          pruned = this.prunePlanSignoff(card, now) || pruned;
+      const policy = neoCardPolicy(
+        neoTodoPolicies(this.db).filter(({ id }) => packIds.includes(id)),
+        { kind: 'planSignoff', todo, revision }
+      );
+      if (policy?.kind !== 'planSignoff') return pruned;
+      const draft = planNeoSignoffCard(facts, { ...policy, ...preview }, manual);
+      if (!draft) return pruned;
+      openDaemonCard(this, crypto.randomUUID(), todo.askId, draft, now);
+      return true;
+    });
+  }
+
   planSignoffPreview(todoId: string) {
     const plan = this.getCheckable(todoId);
     if (!plan || plan.approvedAt === null || plan.blockedBy === 'failure') return null;
@@ -2260,5 +2295,12 @@ export const neoTodoWrites = defineRepositoryOp(
       super(db, undefined, undefined, undefined, changes);
     }
   },
-  ['commitState', 'retireCheckedQuestion', 'queueBreakdown', 'restartBreakdown', 'recordBreakdown']
+  [
+    'commitState',
+    'retireCheckedQuestion',
+    'queueBreakdown',
+    'restartBreakdown',
+    'recordBreakdown',
+    'postPlanSignoff',
+  ]
 );
