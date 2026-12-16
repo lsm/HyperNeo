@@ -16,6 +16,13 @@ import { neoSettingsPackBriefs } from '../../../../src/lib/neo/packs/index.ts';
 import { neoPrompt } from '../../../../src/lib/neo/prompt.ts';
 
 describe('root Neo system prompt', () => {
+  test('routes named machines through their paired daemons without saved preferences', () => {
+    const guidance =
+      'When the user names a machine with a paired daemon, use that daemon (work.find with daemon, work.start with place.daemon, neo.session.* or invoke with input.daemon) and use SSH only if no daemon operation can do the task.';
+    expect(neoPrompt([])).toContain(guidance);
+    expect(neoToolDescription('work.find')).toContain(guidance);
+    expect(neoToolDescription('work.start')).toContain(guidance);
+  });
   test('never points Neo at a [message id: …] line the intake no longer writes', () => {
     for (const text of [
       neoPrompt([]),

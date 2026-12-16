@@ -6408,6 +6408,9 @@
               "daemonId": {
                 "type": "string"
               },
+              "guidance": {
+                "type": "string"
+              },
               "kind": {
                 "const": "attached",
                 "type": "string"

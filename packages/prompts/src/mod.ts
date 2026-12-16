@@ -38,6 +38,7 @@ import mdgithubSecuritySystemPrompt from './github/security-system-prompt.md' wi
 import mdNeoSystemPackCheck from './neo/system/pack-check.md' with { type: 'text' };
 import mdNeoSystemHumanWork from './neo/system/human-work.md' with { type: 'text' };
 import mdNeoSystemMemory from './neo/system/memory.md' with { type: 'text' };
+import mdNeoSystemPairedDaemon from './neo/system/paired-daemon.md' with { type: 'text' };
 import mdNeoSystemDriverHealth from './neo/system/driver-health.md' with { type: 'text' };
 import mdDriversWorkerProvenanceExactId from './drivers/worker-provenance-exact-id.md' with {
   type: 'text',
@@ -430,6 +431,7 @@ const registry: Record<string, string> = {
   'neo/system/pack-check.md': mdNeoSystemPackCheck,
   'neo/system/human-work.md': mdNeoSystemHumanWork,
   'neo/system/memory.md': mdNeoSystemMemory,
+  'neo/system/paired-daemon.md': mdNeoSystemPairedDaemon,
   'neo/system/driver-health.md': mdNeoSystemDriverHealth,
   'drivers/worker-provenance-exact-id.md': mdDriversWorkerProvenanceExactId,
   'drivers/worker-provenance-team-field.md': mdDriversWorkerProvenanceTeamField,
@@ -604,6 +606,7 @@ export const {
   NEO_PACK_CHECK,
   NEO_HUMAN_WORK,
   NEO_MEMORY,
+  NEO_PAIRED_DAEMON,
   NEO_DRIVER_HEALTH,
   WORKER_PROVENANCE_EXACT_ID,
   WORKER_PROVENANCE_TEAM_FIELD,
@@ -748,7 +751,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/work.reconfigure.md': mdToolWorkReconfigure,
     'neo/tools/work.rename.md': mdToolWorkRename,
     'neo/tools/work.adapters.md': mdToolWorkAdapters,
-    'neo/tools/work.start.md': mdToolWorkStart,
+    'neo/tools/work.start.md': `${mdToolWorkStart}\n${NEO_PAIRED_DAEMON}`,
     'neo/tools/work.send.md': mdToolWorkSend,
     'neo/tools/work.queue.md': mdToolWorkQueue,
     'neo/tools/work.withdraw.md': mdToolWorkWithdraw,
@@ -756,7 +759,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/work.turns.md': mdToolWorkTurns,
     'neo/tools/work.stop.md': mdToolWorkStop,
     'neo/tools/work.remoteControl.md': mdToolWorkRemoteControl,
-    'neo/tools/work.find.md': mdToolWorkFind,
+    'neo/tools/work.find.md': `${mdToolWorkFind}\n${NEO_PAIRED_DAEMON}`,
     'neo/tools/work.folder.status.md': mdToolWorkFolderStatus,
     'neo/tools/work.read.md': mdToolWorkRead,
     'neo/tools/neo.open.md': mdToolOpen,
