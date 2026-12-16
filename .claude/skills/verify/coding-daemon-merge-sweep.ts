@@ -463,6 +463,7 @@ try{
    seedChecker();
    const stops: string[] = [];
    const place = { machine: 'fixture', folder: run, name: 'workspace' };
+   let onStatus: (() => void) | undefined;
    let holdStart: (() => Promise<void>) | undefined;
    function installWorkerFixture() {
    assert(app);
@@ -492,9 +493,11 @@ try{
          workerDb.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic breakdown worker',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(ref.id, run);
        return { ok: true, value: { ref, place, title: 'Draft steps', status: 'running', lastActivityAt: Date.now() } };
      } };
-     if (entry.name === 'work.status') return { ...entry, execute: async (input: { ref: { id: string } }) =>
-       ({ ok: true, value: { ref: input.ref, place, title: 'Draft steps',
-         status: stops.includes(input.ref.id) ? 'stopped' : 'running', lastActivityAt: Date.now() } }) };
+     if (entry.name === 'work.status') return { ...entry, execute: async (input: { ref: { id: string } }) => {
+       if (input.ref.id === 'worker-1') onStatus?.();
+       return { ok: true, value: { ref: input.ref, place, title: 'Draft steps',
+         status: stops.includes(input.ref.id) ? 'stopped' : 'running', lastActivityAt: Date.now() } };
+     } };
      if (entry.name === 'work.stop') return { ...entry, execute: async (input: { ref: { id: string } }) => {
        stops.push(input.ref.id);
        return { ok: true, value: { stopped: true } };
@@ -727,7 +730,37 @@ try{
    assert.match(starts[0].message, new RegExp(head));
    assert(starts[0].message.includes(url));
    if (planSignoff) assert.deepEqual(starts[0].identity, ['anthropic', model, 'medium']);
-   await refresh();
+   if (process.argv.includes('preview-worker')) {
+     const gateway = app.db.gateway;
+     const call = gateway.call;
+     const prepare = db.prepare;
+     let start = 0;
+     let reportMs = 0;
+     let reportReads = 0;
+     onStatus = () => {
+       if (start && !reportMs) reportMs = performance.now() - start;
+     };
+     gateway.call = (async (...args: Parameters<typeof call>) => {
+       const result = await call.apply(gateway, args);
+       if (args[1] === 'syncedActivity') start = performance.now();
+       return result;
+     }) as typeof call;
+     db.prepare = function (sql, options) {
+       if (start && !reportMs && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++reportReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+       return prepare.call(this, sql, options);
+     };
+     try {
+       await refresh();
+     } finally {
+       onStatus = undefined;
+       gateway.call = call;
+       db.prepare = prepare;
+     }
+     console.log(JSON.stringify({ reportMs, reportReads }));
+     assert(reportMs > 0);
+     assert.equal(reportReads, 0);
+   } else await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), before.map(({ id }) => id));
    const draft = { title: 'Build expiry' + (planSignoff ? ' for cached keys'.repeat(24) : ''), instruction: 'Preserve cache keys', doneWhen: 'Expiry is implemented',
      check: { pack: 'coding', kind: 'pr_merged', params: {} }, after: [] };
