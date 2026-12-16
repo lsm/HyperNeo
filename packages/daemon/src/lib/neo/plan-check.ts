@@ -105,18 +105,9 @@ export function createNeoPlanChecker(
     .input(['todoId', 'now', 'reason', 'sessionId'])
     .pipe(
       async (todoId: string, sessionId?: string) => {
-        const todo = store.getCheckable(todoId);
-        const ask = todo && store.getMatter(todo.askId);
-        if (
-          !todo?.plan ||
-          !ask ||
-          todo.approvedAt === null ||
-          todo.blockedBy === 'failure' ||
-          todo.deliveryScope === 'design' ||
-          (sessionId !== undefined && ask.sessionId !== sessionId)
-        )
-          return { reason: unavailable };
-        const facts = store.planFacts(todo);
+        const facts = await store.read('planCheckFacts', todoId, sessionId);
+        if (!facts) return { reason: unavailable };
+        const { todo } = facts;
         const policy = breakdownPolicy(todo, packs());
         const ready = facts.steps.length && (await policy?.ready(todo));
         if (
@@ -126,7 +117,7 @@ export function createNeoPlanChecker(
           ready.revision !== facts.subject?.revision
         )
           return { reason: unavailable };
-        return { value: { ...facts, ask } };
+        return { value: facts };
       },
       ['todoId', 'sessionId'],
       'result:check'
