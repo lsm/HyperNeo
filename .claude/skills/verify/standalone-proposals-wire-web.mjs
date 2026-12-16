@@ -40,20 +40,18 @@ try {
     await page.getByText('Review notes', { exact: true }).waitFor();
     assert.equal(await page.getByText('Organize drafts', { exact: true }).count(), 0);
     const recap = (id) => page.locator(`main [data-chat-answer="${id}"]`);
-    for (const [id, question, label] of [
+    const decisions = [
       [declined, 'Organize the draft files?', 'Skip'],
       [approved, 'Review the notes?', '去做'],
-    ]) {
+    ];
+    for (const [id, question, label] of decisions) {
       const row = recap(id);
       await row.getByText(`You chose: ${label}`, { exact: true }).waitFor({ timeout: 5000 });
       assert.equal(await row.count(), 1);
       assert.equal(await row.getByText(`Asked: ${question}`, { exact: true }).count(), 1);
     }
     await page.screenshot({ path: join(run, 'evidence/proposals-after.png'), animations: 'disabled' });
-    for (const [id, question, label] of [
-      [declined, 'Organize the draft files?', 'Skip'],
-      [approved, 'Review the notes?', '去做'],
-    ]) {
+    for (const [id, question, label] of decisions) {
       await recap(id).click();
       const detail = page.getByRole('dialog', { name: 'Answered' });
       await detail.getByText(question, { exact: true }).waitFor();

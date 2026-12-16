@@ -562,8 +562,9 @@ export class NeoMatterRepository {
 
   private recentAnswers(root: string | null) {
     const rows = readNeoRecentAnswerRows(this.db, root);
-    const questions = rows.reverse().map(({ todoId, subject, ...row }) => ({
+    const questions = rows.reverse().map(({ askId, todoId, subject, ...row }) => ({
       ...row,
+      ...(askId === null ? {} : { askId }),
       ...(subject ? { subject: JSON.parse(subject) as NeoQuestion['subject'] } : {}),
       ...(todoId ? { todoId } : {}),
       options: parsed<string[]>(row.options),

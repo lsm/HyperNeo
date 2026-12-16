@@ -38,7 +38,7 @@ import { NeoAskTodos, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoHumanQueue, type NeoInboxTab, neoHumanQueueHolds } from './NeoHumanQueue.tsx';
 import { NeoWorkSearch, NeoWorkSearchButton, WORK_SEARCH_TRIGGER } from './NeoWorkSearch.tsx';
 import { type MatterSearchHit, useNeoWorkSearch } from './useNeoWorkSearch.ts';
-import { NeoStandaloneSearchHits } from './NeoStandaloneSearchHits.tsx';
+import { NeoClosedQuestion, NeoStandaloneSearchHits } from './NeoStandaloneSearchHits.tsx';
 import {
   fromMatterEntry,
   fromMatterOwner,
@@ -101,7 +101,7 @@ import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
 import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
 
-import { readSearchQuestion } from './standalone-search-question.ts';
+import { readSearchQuestion, type SearchQuestion } from './standalone-search-question.ts';
 const NO_ASKS: NeoAskEntry[] = [];
 const NO_QUESTIONS: NeoQuestionEntry[] = [];
 const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
@@ -117,6 +117,9 @@ async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAs
   if (!result.ok) throw new Error(result.reason);
   return fromMatterEntry(result.entry);
 }
+
+const loadStandaloneQuestion = async (id: string) =>
+  readSearchQuestion(id, await connectionManager.getHub());
 
 async function findNeoWork(
   query: string,
@@ -176,6 +179,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const [cardDetails, setCardDetails] = useState<Record<string, NeoAskEntry>>({});
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [cardOpening, setCardOpening] = useState(false);
+  const [closedQuestion, setClosedQuestion] = useState<SearchQuestion | null>(null);
   const referenceRequest = useRef<object | null>(null);
   const [referenced, setReferenced] = useState<{ scope: string | null; entry: NeoAskEntry } | null>(
     null
@@ -194,6 +198,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     referenceRequest.current = null;
     setCardOpening(false);
     setCardTarget(null);
+    setClosedQuestion(null);
     setCardUnavailable(false);
   }, [scenesOpen]);
   const [chat, setChat] = useState<{ sessionId: string; label?: string } | null>(null);
@@ -304,6 +309,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setLoadingHistory(false);
     setChat(null);
     setCardTarget(null);
+    setClosedQuestion(null);
     setCardUnavailable(false);
     returnToChat.current = null;
   }, [sceneScope]);
@@ -337,7 +343,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     view?.todoAsks ?? NO_ASKS,
     loadNeoAskDetails,
     view?.standaloneQuestions ?? NO_QUESTIONS,
-    async (id) => readSearchQuestion(id, await connectionManager.getHub())
+    loadStandaloneQuestion
   );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
@@ -908,15 +914,25 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setSearchOpen(false);
     setWorkTab('inbox');
     setCardTarget(null);
+    setClosedQuestion(null);
     setCardUnavailable(false);
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    void resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails).then(
+    const standalone = view?.answeredCards?.find(
+      ({ askId, questionId }) => askId === undefined && anchor === `neo-ref-question-${questionId}`
+    );
+    const reference = standalone
+      ? loadStandaloneQuestion(standalone.questionId).then((question) =>
+          question?.state === 'answered' ? { question } : ('unavailable' as const)
+        )
+      : resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails);
+    void reference.then(
       (result) => {
         if (referenceRequest.current !== ticket) return;
         setCardOpening(false);
         if (result === 'unavailable') return setCardUnavailable(true);
+        if ('question' in result) return setClosedQuestion(result.question);
         if (topic && result.entry.ask.topicKey !== topic) chooseTopic(null);
         if (!loadedEntries.some((entry) => entry.ask.id === result.entry.ask.id))
           setReferenced({
@@ -1356,6 +1372,16 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               <p role="status" class="mt-3 text-sm text-fg-muted">
                 {t('chat.cardUnavailable')}
               </p>
+            )}
+            {closedQuestion && (
+              <NeoClosedQuestion
+                question={closedQuestion}
+                onClose={() => {
+                  setClosedQuestion(null);
+                  if (sheet) setScenesOpen(false);
+                  else returnToChat.current?.focus?.focus({ preventScroll: true });
+                }}
+              />
             )}
             {showTab('scheduled') && (
               <>

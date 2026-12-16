@@ -36810,7 +36810,6 @@
                   },
                   "required": [
                     "questionId",
-                    "askId",
                     "answeredAt",
                     "answeredBy",
                     "kind",
@@ -50969,7 +50968,6 @@
                   },
                   "required": [
                     "questionId",
-                    "askId",
                     "answeredAt",
                     "answeredBy",
                     "kind",

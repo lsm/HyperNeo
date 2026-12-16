@@ -91,7 +91,7 @@ const verifyBrowser = async () => {
     after.todoAsks?.filter(({ ask }) => browserTitles.includes(ask.title)).map(({ ask }) => ask.title),
     ['Review notes']
   );
-  console.log('PASS: paired web UI displayed both standalone cards and their labels. Skip removed its card. Start created one matter.');
+  console.log('PASS: both proposals left the open list, and only approval created a matter.');
 };
 
 const verifyRecentRecords = async (yesId: string, noId: string, askId: string) => {
