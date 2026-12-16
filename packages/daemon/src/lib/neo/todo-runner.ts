@@ -2197,9 +2197,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       targetAdapter !== 'space' &&
       pending.todo?.state === 'todo' &&
       pending.ask?.status === 'open' &&
-      !pending.ref &&
-      !(pending.target?.verb === 'start' && pending.target.place?.daemon) &&
-      !(pending.target?.verb === 'send' && pending.target.ref.daemon)
+      !pending.ref
     ) {
       const { todo, ask } = pending;
       return withGoalStepReopened(todo, async () => {
@@ -2224,7 +2222,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return fail(
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
-    if (queueFollowUp && !ref.daemon && ref.adapter !== 'space')
+    if (queueFollowUp && ref.adapter !== 'space')
       return withGoalStepReopened(todo, async () => {
         const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref, continuation);
         return {

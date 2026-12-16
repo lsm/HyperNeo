@@ -1698,7 +1698,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
   deps: WorkVerbDeps
 ) => Promise<StartResult>;
 
-function isOrdinaryLocalInput(
+function isOrdinaryInput(
   input: QueuedInput,
   caller: OperationCaller,
   enabled: boolean
@@ -1706,7 +1706,6 @@ function isOrdinaryLocalInput(
   return (
     'message' in input &&
     caller.role === 'neo' &&
-    !input.ref.daemon &&
     input.ref.adapter !== 'space' &&
     input.mode !== 'steer' &&
     enabled
@@ -1719,7 +1718,7 @@ async function queueOrdinaryInput<Value>(
   route: Value,
   deps: WorkVerbDeps
 ): Promise<{ value: Value } | { reason: SendResult }> {
-  if (!isOrdinaryLocalInput(input, caller, !!deps.queueInput)) return { value: route };
+  if (!isOrdinaryInput(input, caller, !!deps.queueInput)) return { value: route };
   const inputId = await deps.queueInput!(input, selectSendOrigin(input, caller), caller);
   return { reason: { ok: true, value: { delivered: false, inputId } } };
 }

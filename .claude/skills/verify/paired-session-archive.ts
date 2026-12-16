@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
@@ -16,6 +17,8 @@ import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/r
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { sdkMessageBodyAt } from '../../../packages/daemon/src/storage/repositories/sdk-message-body-read.ts';
+import { hyperneoInputText } from '../../../packages/daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
 import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -173,6 +176,23 @@ if (process.argv.includes('--owner')) {
   const owner = await start();
   try {
     await seedOwner(owner);
+    process.on('message', async (action) => {
+      if (action !== 'deliver') return;
+      const jobs = owner.jobQueue.dequeue('mailbox', 5);
+      const handlers = (owner.jobProcessor as unknown as {
+        handlers: Map<string, { handler: (job: typeof jobs[number]) => Promise<Record<string, unknown>> }>;
+      }).handlers;
+      for (const job of jobs) {
+        const receipt = await handlers.get('mailbox')!.handler(job);
+        assert.equal(receipt.terminal, 'delivered');
+        owner.jobQueue.complete(job.id, receipt, job.claimToken);
+      }
+      const messages = owner.db.getDatabase().prepare(
+        `SELECT ${sdkMessageBodyAt('m.rowid')} AS body FROM sdk_messages m
+         WHERE session_id = ? AND message_type = 'user' ORDER BY seq`
+      ).all('doing') as { body: string }[];
+      process.send!({ count: jobs.length, messages: messages.map(({ body }) => hyperneoInputText(body)) });
+    });
     const stop = new Promise<void>((done) => process.once('SIGTERM', done));
     process.send!(owner.server.port);
     await stop;
@@ -307,7 +327,67 @@ if (process.argv.includes('--owner')) {
     });
     evidence.onward = onward;
     assert.equal((onward as { reason: string }).reason, 'invalid_place');
-    if (todoRelease) {
+    if (process.argv.includes('--follow-up')) {
+      const raw = caller.db.getDatabase();
+      const todos = new NeoAskTodoRepository(raw);
+      const bindings = new NeoTodoSessionRepository(raw);
+      const matter = todos.openMatter({
+        id: 'notes', projectId: null, sessionId: root, originMessageId: null,
+        title: 'Worker notes', request: 'Check delivery order', createdAt: Date.now(),
+      });
+      const todo = todos.addTodo('notes-todo', matter.id, {
+        title: 'Check notes', instruction: 'Original request', check: null,
+        doneWhen: 'Notes received', named: null, approvedAt: Date.now(),
+      }, Date.now());
+      const target = paired('doing');
+      bindings.create(todo.id, {
+        verb: 'start', adapter: target.adapter,
+        place: { machine: 'owner', name: 'Project', daemon: target.daemon },
+      });
+      const app = caller;
+      const tick = async () => {
+        raw.exec("UPDATE job_queue SET run_at = 0 WHERE queue = 'worker_input' AND status = 'pending'");
+        const jobs = app.jobQueue.dequeue('worker_input', 5);
+        assert(jobs.length > 0);
+        const handlers = (app.jobProcessor as unknown as {
+          handlers: Map<string, { handler: (job: typeof jobs[number]) => Promise<Record<string, unknown>> }>;
+        }).handlers;
+        for (const job of jobs) await handlers.get('worker_input')!.handler(job);
+      };
+      const inbox = async (count: number) => {
+        const delivered = once(child, 'message', { signal: AbortSignal.timeout(10000) });
+        child.send('deliver');
+        const [result] = await delivered;
+        assert.equal(result.count, count, JSON.stringify(raw.prepare(
+          'SELECT message, outcome FROM work_delivery_inputs WHERE todo_id = ?'
+        ).all(todo.id)));
+        return result.messages.join('\n') as string;
+      };
+      const early = await call('neo.todo.continue', { todoId: todo.id, message: 'Early follow-up' });
+      assert.match(JSON.stringify(early), /waits for the worker to start/);
+      await tick();
+      bindings.recordRef(todo.id, target);
+      todos.updateTodo(todo, { state: 'doing', startedAt: Date.now() }, Date.now());
+      await tick();
+      assert.doesNotMatch(await inbox(0), /Early follow-up/);
+      const initial = await invokeOperation(registry, 'work.send', {
+        ref: target, message: todo.instruction, todoId: todo.id,
+      }, { source: 'internal', role: 'neo', sessionId: root });
+      assert.match(JSON.stringify(initial), /"delivered":false/);
+      await tick();
+      const first = await inbox(1);
+      assert.match(first, /Original request/);
+      assert.doesNotMatch(first, /Early follow-up/);
+      await tick();
+      const received = (await inbox(1)).match(/Original request|Early follow-up/g);
+      assert.deepEqual(received, ['Original request', 'Early follow-up']);
+      const outcomes = raw.prepare('SELECT outcome FROM work_delivery_inputs WHERE todo_id = ?')
+        .all(todo.id) as { outcome: string }[];
+      assert.equal(outcomes.length, 2);
+      for (const row of outcomes) assert.equal(JSON.parse(row.outcome)?.ref?.daemon, target.daemon);
+      evidence.followUp = { early, initial, received, outcomes };
+      console.log('PASS: two ordered inputs received once each by the paired worker.');
+    } else if (todoRelease) {
       const raw = caller.db.getDatabase();
       const todos = new NeoAskTodoRepository(raw);
       const bindings = new NeoTodoSessionRepository(raw);

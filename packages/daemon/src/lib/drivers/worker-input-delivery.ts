@@ -134,11 +134,6 @@ export function createWorkerInputDelivery(
         action: 'wait',
         detail: 'Waiting for the worker to start or an earlier input to finish.',
       };
-    if (facts.ref.daemon)
-      return {
-        action: 'fail',
-        detail: 'A local queued input cannot be dispatched to a remote worker.',
-      };
     const live = facts.status?.ok
       ? readDriverLive({ kind: 'completed', value: facts.status })
       : null;
@@ -154,7 +149,9 @@ export function createWorkerInputDelivery(
       return {
         action: 'wait',
         ...(!live && !facts.payload.caller.quietRefusal ? { report: true as const } : {}),
-        ...(live && facts.ref.adapter === 'hyperneo' ? { busyHyperneoId: facts.ref.id } : {}),
+        ...(live && !facts.ref.daemon && facts.ref.adapter === 'hyperneo'
+          ? { busyHyperneoId: facts.ref.id }
+          : {}),
         detail: live
           ? 'Waiting for the current worker turn to end.'
           : facts.status && !facts.status.ok
