@@ -1498,6 +1498,11 @@ export class NeoMatterRepository {
     return row ? toTodo(row) : null;
   }
 
+  breakdownPlan(planId: string): NeoTodo | null {
+    const plan = this.getCheckable(planId);
+    return plan && needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId)) ? plan : null;
+  }
+
   listLiveBreakdowns(): NeoTodo[] {
     return this.listCheckable(undefined, undefined, true);
   }
@@ -2276,6 +2281,7 @@ export const neoTodoReads = defineRepositoryOp(
     'planTodoPlacement',
     'listCheckable',
     'listLiveBreakdowns',
+    'breakdownPlan',
     'listAwaitingNeoDecision',
     'listOpenMatters',
     'listTodosForMatters',

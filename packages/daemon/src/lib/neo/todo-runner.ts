@@ -107,7 +107,6 @@ import {
   BREAKDOWN_OBSOLETE,
   breakdownPolicy,
   decidePlanBreakdown,
-  needsPlanBreakdown,
   type PlanBreakdownDecision,
 } from './plan-breakdown.ts';
 import { compactBeforeReuse, planCleanWorker } from '../drivers/worker-compaction.ts';
@@ -1035,8 +1034,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
 
   const readBreakdownReadiness = async (plan: NeoTodo | null) => {
     const policy = breakdownPolicy(plan, enabledPacks());
-    if (!plan || !policy || !needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId)))
-      return null;
+    if (!plan || !policy) return null;
     const ready = await policy.ready(plan);
     return 'ready' in ready && ready.merged && (await policy.consentNeeded(plan)) ? null : ready;
   };
@@ -1056,7 +1054,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       async (id: string) => {
         const binding = store.getTodo(id)?.breakdown;
         if (!binding) return { value: null };
-        const ready = await readBreakdownReadiness(store.getCheckable(binding.planId));
+        const plan = await store.read('breakdownPlan', binding.planId);
+        const ready = await readBreakdownReadiness(plan);
         return ready && 'ready' in ready && ready.revision === binding.revision
           ? { value: null }
           : fail('breakdown_design_not_ready');
@@ -2485,26 +2484,26 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   );
 
   const reconcileBreakdown = (superpipe({})('neo.plan.breakdown') as PipelineAPI)
-    .input(['plan', 'jobs'])
+    .input(['planId', 'jobs'])
+    .pipe((planId: string) => store.read('breakdownPlan', planId), 'planId', 'plan')
     .pipe(readBreakdownReadiness, 'plan', 'ready')
     .pipe(decidePlanBreakdown, ['ready', 'jobs'], 'decision')
     .pipe(
-      (decision: PlanBreakdownDecision, plan: NeoTodo | null, jobs: readonly NeoTodo[]) => {
-        const plans = new Set([plan?.id, ...jobs.map(({ breakdown }) => breakdown?.planId)]);
-        plans.delete(undefined);
-        const busy = [...starting.values()].some((id) =>
-          plans.has(store.getTodo(id)?.breakdown?.planId)
+      (decision: PlanBreakdownDecision, planId: string) => {
+        const busy = [...starting.values()].some(
+          (id) => store.getTodo(id)?.breakdown?.planId === planId
         );
         return busy ? { remove: [], add: null, restart: [] } : decision;
       },
-      ['decision', 'plan', 'jobs'],
+      ['decision', 'planId'],
       'decision'
     )
     .pipe(
-      ({ add, restart }: PlanBreakdownDecision, plan: NeoTodo | null) =>
-        plan && (add || restart.length)
-          ? planBreakdownLine(enabledPacks(), store.getMatter(plan.askId)?.projectId)
-          : null,
+      async ({ add, restart }: PlanBreakdownDecision, plan: NeoTodo | null) => {
+        if (!plan || (!add && !restart.length)) return null;
+        const ask = await store.read('getMatter', plan.askId);
+        return planBreakdownLine(enabledPacks(), ask?.projectId);
+      },
       ['decision', 'plan'],
       'line'
     )
@@ -2549,7 +2548,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ['decision', 'plan', 'line'],
       'stored'
     )
-    .endAsync('stored') as (plan: NeoTodo | null, jobs: readonly NeoTodo[]) => Promise<void>;
+    .endAsync('stored') as (planId: string, jobs: readonly NeoTodo[]) => Promise<void>;
 
   return {
     start,
@@ -2667,7 +2666,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       for (const job of jobs) if (job.breakdown) plans.add(job.breakdown.planId);
       for (const id of plans) {
         await reconcileBreakdown(
-          store.getCheckable(id),
+          id,
           jobs.filter(({ breakdown }) => breakdown?.planId === id)
         ).catch((error) => warn('Plan breakdown pending', error));
         await checkPlan(id, Date.now()).catch((error) => warn('Plan checker pending', error));
