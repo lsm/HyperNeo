@@ -30,7 +30,7 @@ interface NeoDriverSettlePlan {
 export interface NeoDriverSettleDeps {
   readStartedAt(workId: string): number | null;
   readSent(workId: string): DriverSent | null;
-  isContinuing(workId: string): boolean;
+  isContinuing(workId: string): boolean | Promise<boolean>;
   readStatus(
     work: NeoWork,
     ref: WorkRef,
@@ -94,7 +94,7 @@ async function readNeoDriverSettleEvidence(
     startedAt,
     sent,
     outcome,
-    continuing: deps.isContinuing(work.id),
+    continuing: await deps.isContinuing(work.id),
     now: Date.now(),
   };
 }

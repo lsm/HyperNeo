@@ -737,15 +737,21 @@ try{
      let start = 0;
      let reportMs = 0;
      let reportReads = 0;
+     let replyReads = 0;
+     let replyMs = 0;
      onStatus = () => {
        if (start && !reportMs) reportMs = performance.now() - start;
      };
      gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (reportMs && !replyMs && args[1] === 'listCheckable')
+         replyMs = performance.now() - start - reportMs;
        const result = await call.apply(gateway, args);
        if (args[1] === 'syncedActivity') start = performance.now();
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
+       if (reportMs && !replyMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++replyReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        return prepare.call(this, sql, options);
@@ -757,7 +763,9 @@ try{
        gateway.call = call;
        db.prepare = prepare;
      }
-     console.log(JSON.stringify({ reportMs, reportReads }));
+     console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads }));
+     assert(replyMs > 0);
+     assert.equal(replyReads, 0);
      assert(reportMs > 0);
      assert.equal(reportReads, 0);
    } else await refresh();
