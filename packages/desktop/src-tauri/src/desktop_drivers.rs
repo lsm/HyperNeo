@@ -869,22 +869,19 @@ impl Drivers {
                 for worker in ended {
                     self.locked.cancel_turn(&worker).await;
                 }
-                if self
-                    .desk
-                    .lock()
-                    .unwrap()
-                    .take(&request.worker, todo, Instant::now())
-                {
+                let Err(wait) =
+                    self.desk
+                        .lock()
+                        .unwrap()
+                        .take(&request.worker, todo, Instant::now())
+                else {
                     break;
-                }
-                if Instant::now() + LEASE_POLL >= line_by {
-                    return Ok(finish(
-                        bundle,
-                        class,
-                        "refused",
-                        json!("desktop_queued"),
-                        false,
-                    ));
+                };
+                if wait.first || Instant::now() + LEASE_POLL >= line_by {
+                    let mut reply =
+                        finish(bundle, class, "refused", json!("desktop_queued"), false);
+                    reply["occupied"] = json!(wait.occupied);
+                    return Ok(reply);
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(LEASE_POLL) => {}

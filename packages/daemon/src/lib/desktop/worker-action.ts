@@ -10,7 +10,7 @@ import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { readDesktopAppBuild } from './app-build.ts';
 import { actionPoint, approvalSnapshot } from './approval-snapshot.ts';
-import { dispatchAuditedDesktopCall } from './call-audit.ts';
+import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
 import { desktopApps, desktopConsent, type DesktopTodoRow } from './opt-in.ts';
@@ -70,6 +70,7 @@ export type WorkerActionScope = {
   workDir: string | null;
   liveTodos: string[];
   dataDir: string;
+  onQueued?: DesktopQueued;
   recordAudit: (entry: CreateMcpAuditLogParams) => Promise<void>;
 };
 
@@ -193,8 +194,8 @@ export const readWorkerActionSnapshot = (
   .pipe(planActionRead, ['action', 'scope', 'session', 'stored'], 'result:read')
   .pipe((plan: ReadPlan) => plan, 'read', 'plan')
   .pipe(
-    (plan: ReadPlan, { dataDir, recordAudit }: WorkerActionScope, deadline?: number) =>
-      dispatchAuditedDesktopCall(dataDir, { ...plan, deadline }, recordAudit, {
+    (plan: ReadPlan, { dataDir, recordAudit, onQueued }: WorkerActionScope, deadline?: number) =>
+      dispatchAuditedDesktopCall(dataDir, { ...plan, deadline, onQueued }, recordAudit, {
         bundle_id: plan.apps[0],
         class: 'observe',
       }),
@@ -253,7 +254,7 @@ export async function prepareWorkerAction(
     perform: () =>
       dispatchAuditedDesktopCall(
         scope.dataDir,
-        { ...plan, tool, approvedCard, deadline, ...call },
+        { ...plan, tool, approvedCard, deadline, ...call, onQueued: scope.onQueued },
         scope.recordAudit,
         { bundle_id: read.plan.apps[0], class: null }
       ),

@@ -79,6 +79,7 @@ describe('Neo MVP', () => {
       },
     };
     db = {
+      gateway: real.gateway,
       getDatabase: () => sqlite,
       getGlobalSettings: () => real.getGlobalSettings(),
       getSession: (id: string) => (active.has(id) ? { id } : null),
@@ -277,6 +278,42 @@ describe('Neo MVP', () => {
     expect(
       await invoke('neo.snapshot', {}, { source: 'mcp', role: 'neo', sessionId: root })
     ).toMatchObject({ value: { projects: [{ context: '' }] } });
+  });
+
+  test('concurrent queue replies publish once per todo in the owning conversation', async () => {
+    const sessionId = await service.open();
+    const ask = service.todos.openMatter({
+      id: 'queue',
+      title: 'Desktop',
+      request: 'Read the page',
+      sessionId,
+      projectId: null,
+      originMessageId: 'request',
+      createdAt: 1,
+    });
+    for (const count of [1, 4]) {
+      const id = `read-${count}`;
+      service.todos.addTodo(
+        id,
+        ask.id,
+        {
+          title: id,
+          doneWhen: 'Read',
+          check: null,
+          instruction: null,
+          named: null,
+        },
+        1
+      );
+      await Promise.all([service.desktopQueued(id, count), service.desktopQueued(id, count)]);
+      await service.desktopQueued(id, 2);
+    }
+    const page = service.publications.list(sessionId.slice(4));
+    expect(page?.map((item) => item.fullText)).toEqual([
+      'One worker is already using the desktop. Yours will wait a little.',
+      'Four workers are already using the desktop. Yours will wait a little.',
+    ]);
+    expect(page?.[0].askOrigin).toEqual({ sessionId, messageId: 'request' });
   });
 
   test('neo.todo.read returns the producesFollowUp marker through result validation', async () => {
