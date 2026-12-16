@@ -1048,6 +1048,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'openPr',
     'prStatusLines',
     'planFacts',
+    'mergeCardReceipts',
     'mergeConsent',
   ],
   ['mergeConsent']

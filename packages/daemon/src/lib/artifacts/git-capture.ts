@@ -17,7 +17,13 @@ import type { StorageAdmission } from './capture-admission.ts';
 import type { GitBlobReader } from './git-blob.ts';
 import { storedKind } from './stored-kind.ts';
 
-type Plan = { repository: string; sha: string; path: string; context: ArtifactContext };
+type Plan = {
+  repository: string;
+  sha: string;
+  path: string;
+  label?: string;
+  context: ArtifactContext;
+};
 export type GitCaptureSteps = {
   capture: ReturnType<SuperPipeFactory>;
   admission: StorageAdmission;
@@ -68,7 +74,10 @@ export function captureGitArtifact(
       {
         daemonId,
         artifactId: randomUUID(),
-        title: plan.path.split('/').at(-1)!.slice(0, 200),
+        title: ((plan.label ? plan.label + ' — ' : '') + plan.path.split('/').at(-1)!).slice(
+          0,
+          200
+        ),
         kind: kind.value,
         byteLength: snapshot.byteLength,
       },

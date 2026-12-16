@@ -1,3 +1,4 @@
+import { signoffImages } from '../../../../src/lib/neo/packs/coding/merge-preview.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { CodingDaemonMergeFacts } from '../../../../src/lib/neo/packs/coding/daemon-merge-gates.ts';
@@ -299,4 +300,20 @@ test('the sign-off document keeps changes and verification without screenshot ma
   expect(codingMergeSignoffCard(url, { ...facts, body }, { todoId: 't' }, policy).document).toBe(
     'Fix the layout.\nVerified: Checked both themes.'
   );
+});
+
+test('sign-off images preserve comparison headings and use only the PR repository', () => {
+  const sha = 'b'.repeat(40);
+  const root = `https://github.com/o/r/blob/${sha}`;
+  const body = [
+    '| Before | After |',
+    '|---|---|',
+    `| <img width="200" src='${root}/old%20view.png?raw=true'> | ![New](${root}/new.png) |`,
+    `![Repeat](${root}/new.png) ![Other](https://github.com/o/other/blob/${sha}/other.png)`,
+    `![Bad](${root}/%zz.png) ![Text](${root}/notes.md)`,
+  ].join('\n');
+  expect(signoffImages(url, body)).toEqual([
+    { sha, path: 'old view.png', label: 'Before' },
+    { sha, path: 'new.png', label: 'After' },
+  ]);
 });

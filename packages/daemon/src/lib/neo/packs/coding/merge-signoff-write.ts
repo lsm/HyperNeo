@@ -1,3 +1,4 @@
+import type { MergePreview } from './merge-preview.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
@@ -20,7 +21,8 @@ class CodingMergeSignoffRepository {
   ask(
     url: string,
     facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
-    policy: CodingMergePolicy
+    policy: CodingMergePolicy,
+    preview?: MergePreview
   ): boolean {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
@@ -39,7 +41,13 @@ class CodingMergeSignoffRepository {
       store,
       id,
       scopes[0].askId,
-      codingMergeSignoffCard(key, facts, scopes[0], policy),
+      codingMergeSignoffCard(
+        key,
+        facts,
+        scopes[0],
+        policy,
+        preview?.askId === scopes[0].askId ? preview : undefined
+      ),
       Date.now(),
       [{ systemCards: codingSystemCards }]
     );

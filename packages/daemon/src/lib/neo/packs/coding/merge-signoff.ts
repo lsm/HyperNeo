@@ -1,3 +1,4 @@
+import { signoffSummary, type MergePreview } from './merge-preview.ts';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
@@ -26,7 +27,8 @@ export function codingMergeSignoffCard(
   url: string,
   facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
   scope: { todoId: string },
-  policy: Pick<CodingMergePolicy, 'mergePolicy'>
+  policy: Pick<CodingMergePolicy, 'mergePolicy'>,
+  preview?: MergePreview
 ) {
   const params = {
     url,
@@ -40,7 +42,8 @@ export function codingMergeSignoffCard(
     subject: { params },
     todoId: scope.todoId,
     todos: [],
-    document: facts.body ?? null,
+    document: signoffSummary(facts.body ?? ''),
+    ...(preview?.artifacts.length ? { artifacts: preview.artifacts } : {}),
     retireWhen: {
       pack: 'coding',
       kind: 'pr_merged',

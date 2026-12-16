@@ -42,17 +42,25 @@ const refused = (reason: 'unavailable' | 'source_changed') => ({
   reason,
 });
 
-function planMarkdown(askId: string, url: string, sha: string, paths: readonly string[]) {
+function planFiles(
+  askId: string,
+  url: string,
+  sha: string,
+  paths: readonly string[],
+  label?: string
+) {
   const pr = parsePrUrl(url);
   if (!pr || pr.host.toLowerCase() !== 'github.com') return [];
   const repository = `${pr.host}/${pr.owner}/${pr.repo}`.toLowerCase();
   const context = { kind: 'ask' as const, id: askId };
-  return paths.slice(0, 16).map((path) => ({ repository, sha, path, context }));
+  return paths
+    .slice(0, 16)
+    .map((path) => ({ repository, sha, path, context, ...(label ? { label } : {}) }));
 }
 
-async function registerMarkdown(
+async function registerFiles(
   db: Database,
-  plans: ReturnType<typeof planMarkdown>,
+  plans: ReturnType<typeof planFiles>,
   current: () => Promise<boolean>
 ) {
   const artifacts = [];
@@ -75,14 +83,19 @@ async function registerMarkdown(
   return artifacts.length ? { artifacts } : {};
 }
 
-export const capturePlanMarkdown = (superpipe({})('neo.coding.plan.preview') as PipelineAPI)
-  .input(['db', 'askId', 'url', 'sha', 'paths', 'current'])
-  .pipe(planMarkdown, ['askId', 'url', 'sha', 'paths'], 'plans')
-  .pipe(registerMarkdown, ['db', 'plans', 'current'], 'preview')
+export const captureSignoffFiles = (superpipe({})('neo.coding.plan.preview') as PipelineAPI)
+  .input(['db', 'askId', 'url', 'sha', 'paths', 'current', 'label'])
+  .pipe(planFiles, ['askId', 'url', 'sha', 'paths', 'label'], 'plans')
+  .pipe(registerFiles, ['db', 'plans', 'current'], 'preview')
   .endAsync('preview') as (
   db: Database,
-  ...args: [...Parameters<typeof planMarkdown>, () => Promise<boolean>]
-) => ReturnType<typeof registerMarkdown>;
+  askId: string,
+  url: string,
+  sha: string,
+  paths: readonly string[],
+  current: () => Promise<boolean>,
+  label?: string
+) => ReturnType<typeof registerFiles>;
 
 export function createCodingPrFileOperation(
   database: () => Database,
