@@ -1779,7 +1779,7 @@ esac
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('queue=fifo holder_todo_done=next_worker')
 
-    def test_a_cancelled_or_unconfirmed_worker_gives_up_its_place_in_line(self):
+    def test_cancellation_leaves_but_unconfirmed_stop_keeps_the_slot(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
         self.call('fixture-admit', tool='click', arguments={'pid': dock})
         todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
@@ -1807,9 +1807,13 @@ esac
         saved['startedAt']['microseconds'] += 1
         record.write_text(json.dumps(saved))
         self.assertFalse(self.call('stop', 'worker-c')['ok'])
-        reply = turn('worker-a', todos)
-        self.assertTrue(reply['dispatched'], reply)
-        print('cancelled_waiter=left_line unconfirmed_stop=left_line')
+        reply = turn('worker-a', todos[:2])
+        self.assertEqual((reply['reason'], reply['occupied']), ('desktop_queued', 1))
+        saved['startedAt']['microseconds'] -= 1
+        record.write_text(json.dumps(saved))
+        self.assertTrue(self.call('stop', 'worker-c')['ok'])
+        self.assertTrue(turn('worker-a', todos[:2])['dispatched'])
+        print('cancelled_waiter=left_line unconfirmed_stop=pinned')
 
     def test_a_worker_stopped_while_it_waits_does_not_rejoin_the_line(self):
         todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']

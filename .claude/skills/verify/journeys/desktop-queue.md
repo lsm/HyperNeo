@@ -20,7 +20,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends \
   WorkerDrivers.test_a_held_worker_stops_keeping_a_locked_mac_once_its_driver_exits \
-  WorkerDrivers.test_a_cancelled_or_unconfirmed_worker_gives_up_its_place_in_line \
+  WorkerDrivers.test_cancellation_leaves_but_unconfirmed_stop_keeps_the_slot \
   WorkerDrivers.test_a_worker_stopped_while_it_waits_does_not_rejoin_the_line \
   WorkerDrivers.test_a_finished_workers_locked_use_passes_to_the_next_worker \
   WorkerDrivers.test_the_next_worker_hears_busy_while_another_worker_holds_locked_use \
@@ -30,7 +30,7 @@ python3 packages/desktop/tests/worker-drivers.py \
 
 Pass prints `queue=fifo holder_todo_done=next_worker`,
 `held_worker=retired locked_mac=next_worker`,
-`cancelled_waiter=left_line unconfirmed_stop=left_line`,
+`cancelled_waiter=left_line unconfirmed_stop=pinned`,
 `stopped_waiter=left_line next_worker=dispatched`,
 `finished_worker=released locked_mac=next_worker`,
 `held_locked_use=desktop_busy after_release=dispatched`,
