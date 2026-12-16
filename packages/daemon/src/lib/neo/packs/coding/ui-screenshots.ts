@@ -51,7 +51,7 @@ export async function checkUiCard(
   read: typeof runCodingGh = runCodingGh,
   watchedRepos: () => Promise<readonly string[]> = async () => []
 ) {
-  if (proposal.archive || proposal.confirm) return null;
+  if (proposal.archive || proposal.confirm || proposal.designScope) return null;
   const card = [
     proposal.text,
     proposal.document,
@@ -74,14 +74,20 @@ export async function checkUiCard(
     ...(check?.pack === 'coding' ? codingNamedPrKeys({ check }) : []),
     ...(card.match(/https?:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+/gi) ?? []),
   ]);
+  let watched: Set<string> | undefined;
+  const tracks = async (repo: string) => {
+    watched ??= new Set((await watchedRepos()).map((name) => name.toLowerCase()));
+    return watched.has(repo.toLowerCase());
+  };
   let needsEvidence = required;
   for (const url of urls) {
     const target = codingApprovalUrl(url);
     if (!target) continue;
+    const repo = `${target.owner}/${target.repo}`;
+    if (!required && !approval && !(await tracks(repo))) continue;
     const result = await read(['gh', 'pr', 'view', url, '--json', 'body,files,labels'], 'graphql');
     if (!result.ok) {
-      const repo = `${target.owner}/${target.repo}`.toLowerCase();
-      if (!approval && !(await watchedRepos()).some((name) => name.toLowerCase() === repo))
+      if (!approval && !(await tracks(repo)))
         return 'ui_screenshot_pr_unreadable: could not verify screenshots on an untracked PR. List existing absolute PNG or JPEG paths on the card.';
       throw Object.assign(new Error(result.error), {
         retryable: result.retryable,
