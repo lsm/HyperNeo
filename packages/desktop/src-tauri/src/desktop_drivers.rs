@@ -177,11 +177,7 @@ impl Drop for Settle<'_> {
             .unwrap()
             .contains(self.worker)
         {
-            self.drivers
-                .leases
-                .lock()
-                .unwrap()
-                .settle(self.worker, Instant::now());
+            self.drivers.leases.lock().unwrap().settle(self.worker);
             self.drivers
                 .foreground_owner
                 .lock()
@@ -617,9 +613,8 @@ impl Drivers {
             }));
         }
         if request.action == "closeEnded" {
-            return self
-                .close_ended(request.todos.as_deref().unwrap_or_default())
-                .await;
+            let live = request.todos.as_deref().ok_or("Missing live desktop todos")?;
+            return self.close_ended(live).await;
         }
         if let Some(todo) = request
             .todo
@@ -865,26 +860,32 @@ impl Drivers {
                         false,
                     ));
                 }
-                let ended = self.desk.lock().unwrap().end(todos, Instant::now());
+                let ended = {
+                    let mut desk = self.desk.lock().unwrap();
+                    let now = Instant::now();
+                    let ended = desk.end(todos, now);
+                    self.leases
+                        .lock()
+                        .unwrap()
+                        .retain_slots(|worker, todo| desk.holds(worker, todo, now));
+                    ended
+                };
                 for worker in ended {
                     self.locked.cancel_turn(&worker).await;
                 }
-                if self
-                    .desk
-                    .lock()
-                    .unwrap()
-                    .take(&request.worker, todo, Instant::now())
-                {
+                let Err(wait) =
+                    self.desk
+                        .lock()
+                        .unwrap()
+                        .take(&request.worker, todo, Instant::now())
+                else {
                     break;
-                }
-                if Instant::now() + LEASE_POLL >= line_by {
-                    return Ok(finish(
-                        bundle,
-                        class,
-                        "refused",
-                        json!("desktop_queued"),
-                        false,
-                    ));
+                };
+                if wait.first || Instant::now() + LEASE_POLL >= line_by {
+                    let mut reply =
+                        finish(bundle, class, "refused", json!("desktop_queued"), false);
+                    reply["occupied"] = json!(wait.occupied);
+                    return Ok(reply);
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(LEASE_POLL) => {}
@@ -1104,7 +1105,6 @@ impl Drivers {
                                 todo,
                                 todos,
                                 &wanted,
-                                Instant::now(),
                                 live,
                             );
                             match taken {
@@ -1438,9 +1438,7 @@ impl Drivers {
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
-                        let todo = request.todo.as_deref().unwrap_or_default();
-                        let by = deadline.min(Instant::now() + limit);
-                        Ok(Ok(self.open_tab(&directory, todo, pid, active, by).await))
+                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"]).await))
                     } else {
                         timeout_at(
                             deadline.min(Instant::now() + limit),
@@ -1448,7 +1446,7 @@ impl Drivers {
                         )
                         .await
                     };
-                    let mut sent = !raises && active.channel.sent;
+                    let mut sent = chrome.is_some() || (!raises && active.channel.sent);
                     let mut clipboard = clipboard::observe(
                         before_copy,
                         outcome
@@ -1667,45 +1665,51 @@ impl Drivers {
     async fn open_tab(
         &self,
         directory: &Path,
-        todo: &str,
+        request: &Request,
         pid: i32,
-        active: &mut Worker,
-        deadline: Instant,
+        instance: &Value,
     ) -> Value {
+        let todo = request.todo.as_deref().unwrap_or_default();
         let token = tabs::token();
         let event = tabs::send(tabs::open_script(pid, &token)).await;
-        let Some(record) = tabs::opened(todo, pid, &token, &event) else {
+        let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
             let code = if event == tabs::Event::Denied {
                 "automation_not_allowed"
             } else {
                 "open_tab_failed"
             };
             return json!({"isError": true, "structuredContent": {"code": code},
-                "content": [{"type": "text", "text": format!("Chrome did not open a window: {code}.")}]});
+                "content": [{"type": "text", "text": format!("Chrome returned {code}. List windows and read again before input. Do not repeat open_tab.")}]});
         };
-        if let Err(error) = tabs::append(directory, record) {
+        record.instance = Some(instance.clone());
+        let failed = |code| {
+            json!({"isError": true, "structuredContent": {"code": code, "name": token},
+            "content": [{"type": "text", "text": format!(
+                "Chrome opened {token}. List windows and read it again before input. Do not repeat open_tab.")}]})
+        };
+        if let Err(error) = tabs::append(directory, record.clone()) {
             log::warn!("Desktop open_tab {token} was not recorded: {error}");
+            return failed("open_tab_unrecorded");
         }
-        let listing = timeout_at(
-            deadline,
-            active
-                .channel
-                .call("list_windows", Some(json!({"pid": pid}))),
-        )
-        .await
-        .ok()
-        .and_then(|listing| listing.ok());
-        let window = listing
-            .as_ref()
-            .and_then(|listing| listing["structuredContent"]["windows"].as_array())
-            .and_then(|windows| {
-                windows.iter().find(|window| {
-                    window["title"]
-                        .as_str()
-                        .is_some_and(|title| title.contains(&token))
-                })
-            })
-            .map_or(Value::Null, |window| window["window_id"].clone());
+        let Some(target) = tabs::window(&record) else {
+            return failed("target_unverified");
+        };
+        if self
+            .leases
+            .lock()
+            .unwrap()
+            .acquire(
+                &request.worker,
+                todo,
+                request.todos.as_deref().unwrap_or_default(),
+                &target,
+                |held| target::alive(&held.instance, held.window),
+            )
+            .is_err()
+        {
+            return failed("window_busy");
+        }
+        let window = target.window;
         json!({"structuredContent": {"pid": pid, "window_id": window, "name": token},
             "content": [{"type": "text", "text": format!(
                 "Opened a Chrome window named {token}: pid {pid}, window_id {window}. Read it with get_window_state, then type the address.")}]})
@@ -1740,13 +1744,34 @@ impl Drivers {
                     kept.push(record);
                     continue;
                 };
-                let skip = tabs::keep_open(&record, live, &self.dispatched.lock().unwrap());
+                let skip = self.dispatched.lock().unwrap().active(&record.todo, live);
                 if skip {
                     kept.push(record);
                     continue;
                 }
+                if !tabs::process_exists(record.pid) {
+                    continue;
+                }
+                let Some(window) = tabs::window(&record) else {
+                    kept.push(record);
+                    continue;
+                };
+                let reserved = {
+                    let dispatched = self.dispatched.lock().unwrap();
+                    let desk = self.desk.lock().unwrap();
+                    let mut leases = self.leases.lock().unwrap();
+                    leases.retain_slots(|worker, todo| {
+                        desk.holds(worker, todo, Instant::now()) && dispatched.active(todo, live)
+                    });
+                    !dispatched.active(&record.todo, live) && leases.reserve(&window)
+                };
+                if !reserved {
+                    kept.push(record);
+                    continue;
+                }
                 let event = tabs::send(tabs::close_script(&record)).await;
-                if tabs::settled(&event, tabs::process_exists(record.pid)) {
+                self.leases.lock().unwrap().finish_close();
+                if matches!(event, tabs::Event::Done(_)) {
                     closed += 1;
                 } else {
                     kept.push(record);

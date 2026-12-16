@@ -1118,7 +1118,8 @@ export class NeoService {
       cause,
       answerInApp,
       turnStage,
-      snapshot
+      snapshot,
+      this.installedPacks()
     )(ref, report);
   }
 
@@ -2091,6 +2092,37 @@ export class NeoService {
     this.notifyChanged();
   }
 
+  readonly desktopQueued = (todoId: string, occupied: number) =>
+    this.publishDesktopWait(todoId, occupied).catch((error) => {
+      this.log.warn('Desktop queue notice could not be published', error);
+    });
+
+  private async publishDesktopWait(todoId: string, occupied: number) {
+    const todo = await this.todos.read('getTodo', todoId);
+    if (!todo || todo.state === 'done' || todo.state === 'removed') return;
+    const matter = await this.todos.read('getMatter', todo.askId);
+    if (!matter || matter.status !== 'open' || !matter.sessionId.startsWith('neo:')) return;
+    const conversationId = matter.sessionId.slice(4);
+    const subject = ['One worker is', 'Two workers are', 'Three workers are', 'Four workers are'][
+      occupied - 1
+    ];
+    const text = `${subject} already using the desktop. Yours will wait a little.`;
+    const receipt = await this.writePublication(
+      {
+        conversationId,
+        publicationId: neoDerivedId(`desktop-queued:${todoId}`),
+        askOrigin: matter.originMessageId
+          ? { sessionId: matter.sessionId, messageId: matter.originMessageId }
+          : undefined,
+        shortText: text,
+        fullText: text,
+        links: [],
+      },
+      undefined
+    );
+    if (receipt.accepted && receipt.created) this.notifyPublicationsChanged(conversationId);
+  }
+
   private async workerActionScope(
     todoId: string | null | undefined,
     workerId: string | undefined
@@ -2100,6 +2132,7 @@ export class NeoService {
     return {
       todo: rows.find((row) => row.id === todoId && row.worker === workerId),
       workDir: worker?.worktree?.worktreePath ?? worker?.workspacePath ?? null,
+      onQueued: this.desktopQueued,
       liveTodos: liveDesktopTodos(rows, (id) => this.db.getSession(id)),
       dataDir: getDataDir(),
       recordAudit: (entry) =>

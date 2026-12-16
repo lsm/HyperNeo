@@ -19,6 +19,10 @@ pub(super) struct Opened {
     pub(super) pid: i32,
     pub(super) token: String,
     pub(super) tab: Value,
+    #[serde(default, rename = "createdAt")]
+    pub(super) created_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) instance: Option<Value>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -45,14 +49,43 @@ impl Dispatched {
     pub(super) fn forget(&mut self, mark: u64) {
         self.todos.retain(|_, seen| *seen > mark);
     }
+    pub(super) fn active(&self, todo: &str, live: &[String]) -> bool {
+        live.iter().any(|id| id == todo) || self.todos.contains_key(todo)
+    }
 }
 
-pub(super) fn keep_open(record: &Opened, live: &[String], dispatched: &Dispatched) -> bool {
-    live.contains(&record.todo) || dispatched.todos.contains_key(&record.todo)
-}
-
-pub(super) fn settled(event: &Event, process_exists: bool) -> bool {
-    matches!(event, Event::Done(_)) || !process_exists
+pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
+    if record.todo.is_empty()
+        || !record.token.starts_with("hn-")
+        || record.token.len() <= 3
+        || !(record.tab.is_number() || record.tab.as_str().is_some_and(|id| !id.is_empty()))
+    {
+        return None;
+    }
+    #[cfg(not(test))]
+    let ids: Vec<_> = platform_macos::windows::all_windows()
+        .into_iter()
+        .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
+        .map(|w| w.window_id)
+        .collect();
+    #[cfg(test)]
+    let ids = {
+        let path = std::env::var_os("FIXTURE_CHROME_WINDOWS")?;
+        let listing: BTreeMap<String, Vec<u32>> =
+            serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        listing.get(&record.token)?.clone()
+    };
+    let [id] = ids.as_slice() else { return None };
+    let resolved = super::target::resolve(
+        "get_window_state",
+        &serde_json::json!({"pid":record.pid, "window_id": id}),
+        record.instance.as_ref(),
+    );
+    #[cfg(not(test))]
+    if resolved["value"]["bundle_id"] != "com.google.Chrome" {
+        return None;
+    }
+    super::leases::Target::of(&resolved["value"])
 }
 
 pub(super) fn opened(todo: &str, pid: i32, token: &str, event: &Event) -> Option<Opened> {
@@ -65,6 +98,11 @@ pub(super) fn opened(todo: &str, pid: i32, token: &str, event: &Event) -> Option
         pid,
         token: token.to_owned(),
         tab,
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64,
+        instance: None,
     })
 }
 
@@ -129,6 +167,10 @@ pub(super) fn process_exists(pid: i32) -> bool {
 
 /// Every running Google Chrome browser process of this user.
 pub(super) fn chrome_pids() -> Vec<i32> {
+    #[cfg(test)]
+    if let Ok(pid) = std::env::var("FIXTURE_CHROME_PID") {
+        return vec![pid.parse().unwrap()];
+    }
     let mut pids = vec![0i32; 8192];
     let size = (pids.len() * std::mem::size_of::<i32>()) as i32;
     let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), size) };
@@ -209,13 +251,18 @@ mod tests {
             pid: 4242,
             token: "hn-00ff".into(),
             tab: json!(1234),
+            created_at: 0,
+            instance: None,
         }
     }
 
     #[test]
     fn open_tab_records_exactly_the_tab_chrome_returned() {
         let made = opened("todo-a", 4242, "hn-00ff", &Event::Done("1234\n".into()));
-        assert_eq!(made, Some(record("todo-a")));
+        let mut made = made.unwrap();
+        assert!(made.created_at > 0);
+        made.created_at = 0;
+        assert_eq!(made, record("todo-a"));
         let text = opened("todo-a", 4242, "hn-00ff", &Event::Done("\"77\"\n".into())).unwrap();
         assert_eq!(text.tab, json!("77"));
         assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Denied), None);
@@ -249,24 +296,15 @@ mod tests {
     fn a_sweep_skips_live_todos_and_todos_that_dispatched_since_the_last_sweep() {
         let mut dispatched = Dispatched::default();
         let live = vec!["todo-live".to_owned()];
-        assert!(keep_open(&record("todo-live"), &live, &dispatched));
-        assert!(!keep_open(&record("todo-done"), &live, &dispatched));
+        assert!(dispatched.active("todo-live", &live));
+        assert!(!dispatched.active("todo-done", &live));
         dispatched.note("todo-done");
         let mark = dispatched.mark();
-        assert!(keep_open(&record("todo-done"), &live, &dispatched));
+        assert!(dispatched.active("todo-done", &live));
         dispatched.note("todo-later");
         dispatched.forget(mark);
-        assert!(!keep_open(&record("todo-done"), &live, &dispatched));
-        assert!(keep_open(&record("todo-later"), &live, &dispatched));
-    }
-
-    #[test]
-    fn a_record_goes_only_when_the_close_succeeded_or_chrome_is_gone() {
-        assert!(settled(&Event::Done(String::new()), true));
-        assert!(!settled(&Event::Denied, true));
-        assert!(!settled(&Event::Failed, true));
-        assert!(settled(&Event::Failed, false));
-        assert!(settled(&Event::Denied, false));
+        assert!(!dispatched.active("todo-done", &live));
+        assert!(dispatched.active("todo-later", &live));
     }
 
     #[test]

@@ -263,6 +263,9 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   readWorkAccounts?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoTodoWorkAccount>>;
   buttonOnlyCard?(question: NeoQuestion): boolean | Promise<boolean>;
   readonly systemCards?: NeoSystemCards;
+  checkCard?(
+    proposal: Extract<NeoCardPolicyRequest, { kind: 'open' }>['proposal']
+  ): Promise<string | null>;
   cardPolicy?(request: NeoCardPolicyRequest): NeoCardPolicyDecision | null;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];

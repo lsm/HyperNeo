@@ -1,3 +1,7 @@
+import { checkUiCard } from '../../../../src/lib/neo/packs/coding/ui-screenshots.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { projectNeoCardActions } from '../../../../src/lib/neo/card-policy.ts';
 import { signoffImages } from '../../../../src/lib/neo/packs/coding/merge-preview.ts';
 import { describe, expect, test } from 'bun:test';
@@ -39,6 +43,190 @@ const policy = {
 } as const;
 
 describe('the coding merge sign-off card', () => {
+  test('holds UI sign-off until the PR links screenshots', () => {
+    const ui = { ...facts, files: ['src/Panel.tsx'] };
+    expect(codingMergeNeedsOnlySignoff(ui, policy)).toBe(false);
+    expect(
+      codingMergeNeedsOnlySignoff({ ...ui, body: '![Panel](https://example.org/p.png)' }, policy)
+    ).toBe(true);
+    expect(codingMergeNeedsOnlySignoff({ ...facts, labels: ['human-merge', 'ui'] }, policy)).toBe(
+      false
+    );
+  });
+
+  test('checks the final page of a large PR against the same revision', async () => {
+    const files = Array.from({ length: 100 }, (_, i) => ({ path: `src/${i}.ts` }));
+    const revision = { headRefOid: head, baseRefOid: 'b'.repeat(40) };
+    const page = (nodes: typeof files, hasNextPage: boolean) => ({
+      data: {
+        repository: {
+          pullRequest: {
+            ...revision,
+            files: {
+              nodes,
+              pageInfo: { hasNextPage, endCursor: hasNextPage ? 'next' : null },
+            },
+          },
+        },
+      },
+    });
+    const proposal = { kind: 'choice' as const, text: `Review ${url}` };
+    const ask = (last: string) =>
+      checkUiCard(
+        proposal,
+        async (args) => ({
+          ok: true,
+          data: args.includes('--paginate')
+            ? [page(files, true), page([{ path: last }], false)]
+            : { ...revision, files, changedFiles: 101 },
+        }),
+        async () => ['o/r']
+      );
+    expect(await ask('Panel.tsx')).toContain('ui_screenshots_required');
+    expect(await ask('server.ts')).toBeNull();
+    await expect(ask(files[0].path)).rejects.toThrow();
+  });
+
+  test('checks linked views and labels even when review wording omits UI', async () => {
+    const proposal = { kind: 'choice' as const, text: `Please review PR ${url}` };
+    const ask = (data: unknown) =>
+      checkUiCard(
+        proposal,
+        async () => ({ ok: true, data }),
+        async () => ['O/R']
+      );
+    expect(await ask({ files: [{ path: 'Panel.tsx' }] })).toContain('ui_screenshots_required');
+    expect(await ask({ labels: [{ name: 'ui' }] })).toContain('ui_screenshots_required');
+    expect(await ask({ files: [{ path: 'server.ts' }] })).toBeNull();
+  });
+
+  test('ignores incidental external links while checking watched PRs', async () => {
+    const external = 'https://github.com/other/project/pull/3';
+    const ask = (text: string) =>
+      checkUiCard(
+        { kind: 'choice', text },
+        async (args) => {
+          expect(args).toContain(url);
+          return { ok: true, data: { files: [{ path: 'Panel.tsx' }] } };
+        },
+        async () => ['o/r']
+      );
+    expect(await ask(`Review migration. Reference: ${external}`)).toBeNull();
+    expect(await ask(`Review ${url}. Reference: ${external}`)).toContain('ui_screenshots_required');
+  });
+
+  test('ignores discarded wording on daemon-rendered scope choices', async () => {
+    expect(await checkUiCard({ kind: 'choice', designScope: true, text: 'UI review' })).toBeNull();
+  });
+
+  test('stops reading references once the reviewed PR supplies evidence', async () => {
+    const proposal = {
+      kind: 'choice' as const,
+      text: 'Review UI. Related: https://github.com/other/project/pull/3',
+      retireWhen: { pack: 'coding', kind: 'pr_approved', params: { url } },
+    };
+    const result = await checkUiCard(proposal, async (args) => {
+      expect(args).toContain(url);
+      return { ok: true, data: { body: '![View](https://example.org/view.png)' } };
+    });
+    expect(result).toBeNull();
+  });
+
+  test('accepts evidence from the singular PR approval check', async () => {
+    const proposal = {
+      kind: 'choice' as const,
+      text: 'Review UI',
+      retireWhen: { pack: 'coding', kind: 'pr_approved', params: { url } },
+    };
+    expect(
+      await checkUiCard(proposal, async (args) => {
+        expect(args).toContain(url);
+        return { ok: true, data: { body: '![View](https://example.org/view.png)' } };
+      })
+    ).toBeNull();
+  });
+
+  test('requires evidence for UI approval', async () => {
+    expect(await checkUiCard({ kind: 'choice', text: 'UI approval' })).toContain(
+      'ui_screenshots_required'
+    );
+  });
+
+  test('offers local evidence when an untracked PR cannot be read', async () => {
+    const proposal = { kind: 'choice' as const, text: `Review the UI in ${url}` };
+    const unreadable = async () => ({ ok: false as const, error: 'not found' });
+    expect(await checkUiCard(proposal, unreadable)).toContain('ui_screenshot_pr_unreadable');
+  });
+
+  test('propagates GitHub read failures instead of requesting new screenshots', async () => {
+    const proposal = { kind: 'choice' as const, text: `Phone QA ${url}` };
+    await expect(
+      checkUiCard(
+        proposal,
+        async () => ({
+          ok: false,
+          error: 'rate limited',
+          retryable: true,
+          retryAfterMs: 5000,
+        }),
+        async () => ['O/R']
+      )
+    ).rejects.toMatchObject({ message: 'rate limited', retryable: true, retryAfterMs: 5000 });
+    await expect(checkUiCard(proposal, async () => ({ ok: true, data: null }))).rejects.toThrow();
+  });
+
+  test('checks UI files on merge approvals even when the PR body is null', async () => {
+    const proposal = {
+      kind: 'choice' as const,
+      intent: { pack: 'coding', kind: 'merge_approval' },
+      text: `Merge ${url}?`,
+    };
+    const ask = (path: string) =>
+      checkUiCard(proposal, async () => ({ ok: true, data: { body: null, files: [{ path }] } }));
+    expect(await ask('Panel.tsx')).toContain('ui_screenshots_required');
+    expect(await ask('server.ts')).toBeNull();
+  });
+
+  test('reads screenshot links from the configured GitHub host for phone QA', async () => {
+    const host = process.env.GH_HOST;
+    process.env.GH_HOST = 'git.example.org';
+    try {
+      const pr = 'https://git.example.org/o/r/pull/7';
+      const proposal = {
+        kind: 'choice' as const,
+        nonApprovalPurpose: 'Phone QA',
+        text: `Check ${pr}`,
+      };
+      const ask = (body: string) =>
+        checkUiCard(proposal, async (args) => {
+          expect(args).toContain(pr);
+          return { ok: true, data: { body } };
+        });
+      expect(await ask('No screenshots yet')).toContain('ui_screenshots_required');
+      expect(await ask('![Panel](https://example.org/p.png)')).toBeNull();
+    } finally {
+      if (host === undefined) delete process.env.GH_HOST;
+      else process.env.GH_HOST = host;
+    }
+  });
+
+  test('requires a local screenshot for UI review and phone tests', async () => {
+    const ask = (text: string) => checkUiCard({ kind: 'choice', text });
+    const dir = mkdtempSync(join(tmpdir(), 'card-'));
+    try {
+      const path = join(dir, 'screen shot.jpeg');
+      expect(await ask('Review the UI design?')).toContain('ui_screenshots_required');
+      expect(await ask('Phone test: screen.png')).toContain('ui_screenshots_required');
+      expect(await ask(`Phone test: ${path}`)).toContain('ui_screenshots_required');
+      writeFileSync(path, '');
+      expect(await ask(`Review /src/Panel.tsx — screenshot ${path}`)).toBeNull();
+      expect(await ask(`Phone test: ${path}`)).toBeNull();
+      expect(await ask('Review the migration?')).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   test('opens only when human sign-off is the one gate left', () => {
     expect(codingMergeNeedsOnlySignoff(facts, policy)).toBe(true);
     expect(codingMergeNeedsOnlySignoff({ ...facts, labels: [] }, policy)).toBe(false);

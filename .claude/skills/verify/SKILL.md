@@ -49,6 +49,10 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
+For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
+
+For desktop queue notices, follow [Check a waiting worker’s reply](journeys/desktop-queue-notice.md).
+
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
@@ -557,6 +561,7 @@ For the snapshot working list, follow [active sessions](journeys/snapshot-workin
 
 For missing dependencies, check [proposal planning](journeys/proposal-dependencies.md).
 For retries with existing work, check [proposal rechecks](journeys/proposal-recheck.md).
+For topic edits, check the [topic receipt](journeys/topic-receipt.md).
 
 For retries after approval, check [proposal receipts](journeys/proposal-receipt.md).
 

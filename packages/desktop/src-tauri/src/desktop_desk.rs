@@ -18,7 +18,18 @@ pub(super) struct Desk {
     line: VecDeque<Seat>,
 }
 
+pub(super) struct Wait {
+    pub first: bool,
+    pub occupied: usize,
+}
+
 impl Desk {
+    pub(super) fn holds(&self, worker: &str, todo: &str, now: Instant) -> bool {
+        self.line
+            .iter()
+            .any(|seat| seat.worker == worker && seat.todo == todo && seat.seen + IDLE > now)
+    }
+
     /// Removes the workers whose todos have ended or who went idle, and returns them.
     pub(super) fn end(&mut self, live_todos: &[String], now: Instant) -> Vec<String> {
         let (live, ended): (VecDeque<Seat>, VecDeque<Seat>) = std::mem::take(&mut self.line)
@@ -28,20 +39,31 @@ impl Desk {
         ended.into_iter().map(|seat| seat.worker).collect()
     }
 
-    /// True when this worker holds the desktop; otherwise it keeps its place in line.
-    pub(super) fn take(&mut self, worker: &str, todo: &str, now: Instant) -> bool {
-        match self.line.iter_mut().find(|seat| seat.worker == worker) {
+    /// Waiting keeps the original place, including after an immediate queue reply.
+    pub(super) fn take(&mut self, worker: &str, todo: &str, now: Instant) -> Result<(), Wait> {
+        let first = match self.line.iter_mut().find(|seat| seat.worker == worker) {
             Some(seat) => {
                 seat.todo = todo.to_owned();
                 seat.seen = now;
+                false
             }
-            None => self.line.push_back(Seat {
-                worker: worker.to_owned(),
-                todo: todo.to_owned(),
-                seen: now,
-            }),
+            None => {
+                self.line.push_back(Seat {
+                    worker: worker.to_owned(),
+                    todo: todo.to_owned(),
+                    seen: now,
+                });
+                true
+            }
+        };
+        if self.line.front().is_some_and(|seat| seat.worker == worker) {
+            Ok(())
+        } else {
+            Err(Wait {
+                first,
+                occupied: self.line.len().min(1),
+            })
         }
-        self.line.front().is_some_and(|seat| seat.worker == worker)
     }
 
     pub(super) fn leave(&mut self, worker: &str) {
@@ -58,16 +80,16 @@ mod tests {
         let mut desk = Desk::default();
         let now = Instant::now();
         let all: Vec<String> = ["t1", "t2", "t3"].map(String::from).into();
-        assert!(desk.take("a", "t1", now));
-        assert!(!desk.take("b", "t2", now));
-        assert!(!desk.take("c", "t3", now));
+        assert!(desk.take("a", "t1", now).is_ok());
+        assert!(desk.take("b", "t2", now).is_err());
+        assert!(desk.take("c", "t3", now).is_err());
         assert!(desk.end(&all, now).is_empty());
-        assert!(desk.take("a", "t1", now));
+        assert!(desk.take("a", "t1", now).is_ok());
         assert_eq!(desk.end(&all[1..], now), ["a"]);
-        assert!(!desk.take("c", "t3", now));
-        assert!(desk.take("b", "t2", now));
+        assert!(desk.take("c", "t3", now).is_err());
+        assert!(desk.take("b", "t2", now).is_ok());
         desk.leave("b");
-        assert!(desk.take("c", "t3", now));
+        assert!(desk.take("c", "t3", now).is_ok());
     }
 
     #[test]
@@ -75,10 +97,10 @@ mod tests {
         let mut desk = Desk::default();
         let now = Instant::now();
         let all: Vec<String> = ["t1", "t2"].map(String::from).into();
-        assert!(desk.take("a", "t1", now));
-        assert!(!desk.take("b", "t2", now + IDLE / 2));
+        assert!(desk.take("a", "t1", now).is_ok());
+        assert!(desk.take("b", "t2", now + IDLE / 2).is_err());
         assert!(desk.end(&all, now + IDLE / 2).is_empty());
         assert_eq!(desk.end(&all, now + IDLE), ["a"]);
-        assert!(desk.take("b", "t2", now + IDLE));
+        assert!(desk.take("b", "t2", now + IDLE).is_ok());
     }
 }

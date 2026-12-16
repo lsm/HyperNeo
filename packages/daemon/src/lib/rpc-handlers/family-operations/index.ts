@@ -29,6 +29,7 @@ export function collectFamilyOperations(context: FamilyOperationContext): Operat
     );
   return [
     createDesktopCallOperation(db, {
+      onQueued: context.desktopQueued,
       getSession: (id) => context.deps.db.getSession(id),
     }),
     createDesktopAccessOperation(),

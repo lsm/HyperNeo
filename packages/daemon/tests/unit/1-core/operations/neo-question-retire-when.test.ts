@@ -1,3 +1,4 @@
+import { checkUiCard } from '../../../../src/lib/neo/packs/coding/ui-screenshots.ts';
 import { NEO_BUTTON_ONLY, NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from '../../../../src/lib/neo/plan-design-scope.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
@@ -860,6 +861,17 @@ test('merge approval operations enforce the tracked head and retire without cons
   const packs = createTodoCheckPacks(db).map((pack) => ({
     ...pack,
     ...(pack.id === 'coding' && {
+      checkCard: (proposal: Parameters<typeof checkUiCard>[0]) =>
+        checkUiCard(
+          proposal,
+          async () => ({
+            ok: true,
+            data: {
+              files: [{ path: proposal.text === 'Review the changes' ? 'Panel.tsx' : 'server.ts' }],
+            },
+          }),
+          async () => ['example/project']
+        ),
       cardPolicy: (request: Parameters<typeof codingMergeCardPolicy>[1]) =>
         codingMergeCardPolicy(tracking, request, async (key) => (key === url ? held : false)),
     }),
@@ -1045,8 +1057,17 @@ test('merge approval operations enforce the tracked head and retire without cons
       text: 'Keep the existing note?',
       options: ['Keep note'],
     };
+    expect(
+      await call('neo.question.ask', {
+        ...ordinary,
+        todoId: tracked.id,
+        text: 'Review the changes',
+      })
+    ).toMatchObject({
+      value: { ok: false, reason: expect.stringContaining('ui_screenshots_required') },
+    });
     const note = { ...ordinary, retireWhen: { ...check, params: { urls: [url] } } };
-    const qa = { ...note, nonApprovalPurpose: 'Phone QA' };
+    const qa = { ...note, nonApprovalPurpose: 'Release timing' };
     held = true;
     for (const draft of [
       note,

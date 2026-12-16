@@ -175,7 +175,7 @@ try {
   await refusal('Value ready');
   db.prepare("UPDATE neo_todos SET instruction = 'Copy the tracking number', done_when = 'Fixture ready' WHERE id = ?").run(todo);
   await refusal('Done, copied it');
-  const clickUnlabeled = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2' });
+  const clickUnlabeled = () => tools.get('click')!({ pid: 123, window_id: 7, element_token: 's00000001:2' });
   db.prepare("UPDATE neo_todos SET instruction = 'Copy the build log into the ticket', done_when = 'Build log copied into the ticket' WHERE id = ?").run(todo);
   nextCopy = false;
   assert.equal(JSON.parse((await clickUnlabeled()).content[0].text).clipboard.changed, false);
@@ -204,7 +204,7 @@ try {
   assert(!JSON.stringify(unlabeled).includes(marker));
   assert.equal((await report('The fixture was copied to the clipboard')).content[0].text, 'Report received.');
   await refusal('No matching attempt yet', ['copy-value']);
-  const click = () => tools.get('click')!({ pid: 123, element_token: 's00000001:2', copy_step: 'copy-value' });
+  const click = () => tools.get('click')!({ pid: 123, window_id: 7, element_token: 's00000001:2', copy_step: 'copy-value' });
   nextCopy = releaseCopy.promise;
   const pending = click();
   await copyArrived.promise;

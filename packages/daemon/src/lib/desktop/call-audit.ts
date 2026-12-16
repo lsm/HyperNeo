@@ -76,9 +76,11 @@ function redactDesktopResult(reply: Reply): Reply {
   };
 }
 
+export type DesktopQueued = (todoId: string, occupied: number) => Promise<void>;
+
 export async function dispatchAuditedDesktopCall(
   dataDir: string,
-  input: Omit<Request, 'callId'>,
+  { onQueued, ...input }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued },
   recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
@@ -102,6 +104,8 @@ export async function dispatchAuditedDesktopCall(
     await record(outcome);
     throw error;
   });
+  if (reply.reason === 'desktop_queued' && !reply.dispatched && reply.occupied)
+    await onQueued?.(input.todo, reply.occupied);
   if (input.tool === 'bring_to_front' && reply.reason === 'tool_not_allowed') {
     reply.reason = 'bring_to_front_unavailable';
     reply.content = undefined;
