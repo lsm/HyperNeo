@@ -71,7 +71,7 @@ const tracker = (
 ) =>
   createCodingIssueTracker({
     facts: (askIds) => new CodingTodoPrRepository(db).readTrackerFacts(askIds),
-    createdAt: (marker) => {
+    createdAt: async (marker) => {
       const [, kind, id] = marker.split(':');
       return (kind === 'ask' ? store.getMatter(id!) : store.getTodo(id!))?.createdAt ?? null;
     },
@@ -278,6 +278,12 @@ test('a later gh subprocess is killed at the shared adapter deadline', async () 
   } finally {
     jest.useRealTimers();
   }
+});
+
+test('recovery stops before listing issues when the owner is gone', async () => {
+  await expect(tracker().find('hyperneo:todo:missing', item.home)).rejects.toThrow(
+    'Tracker owner is unavailable'
+  );
 });
 
 test('marker recovery paginates issues and ignores pull requests', async () => {

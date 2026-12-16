@@ -80,7 +80,7 @@ async function operation<T>(spawn: SpawnFn, action: (api: Api) => Promise<T>): P
 
 export function createCodingIssueTracker(deps: {
   facts: (askIds: readonly string[]) => Promise<CodingTrackerFacts>;
-  createdAt: (marker: string) => number | null;
+  createdAt: (marker: string) => Promise<number | null>;
   spawn?: SpawnFn;
 }): NeoTrackerAdapter {
   const spawn = deps.spawn ?? spawnProcess;
@@ -113,7 +113,7 @@ export function createCodingIssueTracker(deps: {
       }),
     find: (marker, home) =>
       operation(spawn, async (api) => {
-        const createdAt = deps.createdAt(marker);
+        const createdAt = await deps.createdAt(marker);
         if (createdAt === null) throw new Error('Tracker owner is unavailable');
         const since = new Date(Math.floor(createdAt / 1000) * 1000 - 86_400_000)
           .toISOString()
