@@ -103,7 +103,7 @@ test('MCP registration publishes only the bounded list and routes refusals', asy
     await server.connect(serverSide);
     await client.connect(clientSide);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(16);
+    expect(tools).toHaveLength(17);
     expect(tools.find((tool) => tool.name === 'zoom')?.inputSchema.required).toContain('pid');
     expect(tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(['clipboard_clear', 'clipboard_save'])

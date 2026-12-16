@@ -12,6 +12,19 @@
     }
   },
   {
+    "name": "bring_to_front",
+    "description": "Raise an approved window while idle. Verify activated and frontmost before retrying input.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "pid": { "type": "integer", "minimum": 2 },
+        "window_id": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["pid", "window_id"],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "get_window_state",
     "description": "Read the approved window before pointer input. Use fresh tokens or screenshot pixels, not points. Off-Space windows can read blank or stale. This read tries to bring them here when idle. If it cannot, ask the person to move the window.",
     "inputSchema": {
@@ -116,7 +129,7 @@
   },
   {
     "name": "double_click",
-    "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
+    "description": "Double-click after get_window_state. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -133,7 +146,7 @@
   },
   {
     "name": "right_click",
-    "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
+    "description": "Open a context menu after get_window_state. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -150,7 +163,7 @@
   },
   {
     "name": "drag",
-    "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
+    "description": "Drag after get_window_state. Use screenshot pixels.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -214,7 +227,7 @@
   },
   {
     "name": "set_value",
-    "description": "Set an ordinary control value in the authorized target window. Secure fields and credential values are refused.",
+    "description": "Set a control value. Secure fields and credentials are refused.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -231,7 +244,7 @@
   },
   {
     "name": "scroll",
-    "description": "Scroll within the authorized target window after target and sensitive-surface checks.",
+    "description": "Scroll within an approved window.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -250,7 +263,7 @@
   },
   {
     "name": "zoom",
-    "description": "Inspect a cropped region of the authorized target window after the required grants and sensitive-surface checks.",
+    "description": "Inspect a cropped region of an approved window.",
     "inputSchema": {
       "type": "object",
       "properties": {

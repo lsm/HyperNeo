@@ -127,7 +127,11 @@ export function registerOperationMcpTools(
       const schema = z.fromJSONSchema(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
       ) as z.ZodObject;
-      register(name, description, schema.shape, (args) =>
+      const shape =
+        'window_id' in schema.shape
+          ? { ...schema.shape, delivery_mode: z.never().optional() }
+          : schema.shape;
+      register(name, description, shape, (args) =>
         invoke({ name: 'desktop.call', input: { tool: name, args } })
       );
     }

@@ -7264,6 +7264,41 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
+                  "pid": {
+                    "maximum": 9007199254740991,
+                    "minimum": 2,
+                    "type": "integer"
+                  },
+                  "window_id": {
+                    "maximum": 9007199254740991,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "pid",
+                  "window_id"
+                ],
+                "type": "object"
+              },
+              "tool": {
+                "const": "bring_to_front",
+                "description": "Raise an approved window while idle. Verify activated and frontmost before retrying input.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "args"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "additionalProperties": false,
+                "properties": {
                   "capture_mode": {
                     "enum": [
                       "ax",
@@ -7584,7 +7619,7 @@
               },
               "tool": {
                 "const": "double_click",
-                "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
+                "description": "Double-click after get_window_state. Use screenshot pixels.",
                 "type": "string"
               }
             },
@@ -7633,7 +7668,7 @@
               },
               "tool": {
                 "const": "right_click",
-                "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
+                "description": "Open a context menu after get_window_state. Use screenshot pixels.",
                 "type": "string"
               }
             },
@@ -7695,7 +7730,7 @@
               },
               "tool": {
                 "const": "drag",
-                "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
+                "description": "Drag after get_window_state. Use screenshot pixels.",
                 "type": "string"
               }
             },
@@ -7857,7 +7892,7 @@
               },
               "tool": {
                 "const": "set_value",
-                "description": "Set an ordinary control value in the authorized target window. Secure fields and credential values are refused.",
+                "description": "Set a control value. Secure fields and credentials are refused.",
                 "type": "string"
               }
             },
@@ -7924,7 +7959,7 @@
               },
               "tool": {
                 "const": "scroll",
-                "description": "Scroll within the authorized target window after target and sensitive-surface checks.",
+                "description": "Scroll within an approved window.",
                 "type": "string"
               }
             },
@@ -7978,7 +8013,7 @@
               },
               "tool": {
                 "const": "zoom",
-                "description": "Inspect a cropped region of the authorized target window after the required grants and sensitive-surface checks.",
+                "description": "Inspect a cropped region of an approved window.",
                 "type": "string"
               }
             },
@@ -23783,6 +23818,41 @@
                               "args": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "pid": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 2,
+                                    "type": "integer"
+                                  },
+                                  "window_id": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "pid",
+                                  "window_id"
+                                ],
+                                "type": "object"
+                              },
+                              "tool": {
+                                "const": "bring_to_front",
+                                "description": "Raise an approved window while idle. Verify activated and frontmost before retrying input.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "tool",
+                              "args"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "args": {
+                                "additionalProperties": false,
+                                "properties": {
                                   "capture_mode": {
                                     "enum": [
                                       "ax",
@@ -24103,7 +24173,7 @@
                               },
                               "tool": {
                                 "const": "double_click",
-                                "description": "Double-click in the approved window. Read get_window_state first. Use screenshot pixels.",
+                                "description": "Double-click after get_window_state. Use screenshot pixels.",
                                 "type": "string"
                               }
                             },
@@ -24152,7 +24222,7 @@
                               },
                               "tool": {
                                 "const": "right_click",
-                                "description": "Open a context menu in the approved window. Read get_window_state first. Use screenshot pixels.",
+                                "description": "Open a context menu after get_window_state. Use screenshot pixels.",
                                 "type": "string"
                               }
                             },
@@ -24214,7 +24284,7 @@
                               },
                               "tool": {
                                 "const": "drag",
-                                "description": "Drag within the approved window. Read get_window_state first. Use screenshot pixels.",
+                                "description": "Drag after get_window_state. Use screenshot pixels.",
                                 "type": "string"
                               }
                             },
@@ -24376,7 +24446,7 @@
                               },
                               "tool": {
                                 "const": "set_value",
-                                "description": "Set an ordinary control value in the authorized target window. Secure fields and credential values are refused.",
+                                "description": "Set a control value. Secure fields and credentials are refused.",
                                 "type": "string"
                               }
                             },
@@ -24443,7 +24513,7 @@
                               },
                               "tool": {
                                 "const": "scroll",
-                                "description": "Scroll within the authorized target window after target and sensitive-surface checks.",
+                                "description": "Scroll within an approved window.",
                                 "type": "string"
                               }
                             },
@@ -24497,7 +24567,7 @@
                               },
                               "tool": {
                                 "const": "zoom",
-                                "description": "Inspect a cropped region of the authorized target window after the required grants and sensitive-surface checks.",
+                                "description": "Inspect a cropped region of an approved window.",
                                 "type": "string"
                               }
                             },

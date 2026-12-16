@@ -88,7 +88,9 @@ pub(super) fn class(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "list_windows" | "get_window_state" | "clipboard_status" | "zoom" => "observe",
         "launch_app" => "launch",
-        "click" | "double_click" | "right_click" | "drag" | "scroll" => "pointer",
+        "bring_to_front" | "click" | "double_click" | "right_click" | "drag" | "scroll" => {
+            "pointer"
+        }
         "type_text" | "press_key" | "set_value" | "open_tab" | "clipboard_clear"
         | "clipboard_save" => "keyboard",
         _ => return None,
@@ -280,6 +282,9 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     else {
         return refuse("target_unverified");
     };
+    if tool == "bring_to_front" && !arguments["window_id"].as_u64().is_some_and(|id| id > 0) {
+        return refuse("target_unverified");
+    }
     let Some(before) = started_at(pid) else {
         return refuse("target_unverified");
     };

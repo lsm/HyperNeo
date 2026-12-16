@@ -886,6 +886,15 @@ impl Drivers {
         if request.action == "dispatch" && !unscoped_windows {
             let tool = request.tool.as_deref().unwrap_or_default();
             let arguments = request.arguments.clone().unwrap_or(Value::Null);
+            if arguments.get("delivery_mode").is_some() {
+                return Ok(finish(
+                    bundle,
+                    class,
+                    "refused",
+                    json!("delivery_mode_not_allowed"),
+                    false,
+                ));
+            }
             let resolved = target::resolve(tool, &arguments, request.instance.as_ref());
             observed = resolved["value"].clone();
             bundle = observed["bundle_id"].clone();
@@ -1091,6 +1100,23 @@ impl Drivers {
                     }
                     if Call::stopped(&call) {
                         return Ok(Some(stopped()));
+                    }
+                    if tool == "bring_to_front" {
+                        let acquired = tokio::select! {
+                            biased;
+                            _ = Call::cancelled(&mut call) => return Ok(Some(stopped())),
+                            acquired = self.take_foreground(&worker_id, deadline) => acquired,
+                        };
+                        if !acquired {
+                            return Ok(Some(finish(bundle, class, "refused", json!("desktop_busy"), false)));
+                        }
+                        if let Err(reason) = grants::check(
+                            bundle.as_str().unwrap_or_default(),
+                            observed["requirement"].as_str().unwrap_or_default(),
+                            class.as_str().unwrap_or_default(),
+                        ) {
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        }
                     }
                     if screen_locked() {
                         return Ok(Some(finish(
@@ -1352,6 +1378,10 @@ impl Drivers {
                             .await;
                         }
                     }
+                    if tool == "bring_to_front" && !arguments.as_ref().is_some_and(delivery::person_away) {
+                        acting.settled = true;
+                        return Ok(Some(finish(bundle, class, "refused", json!("bring_to_front_requires_idle"), false)));
+                    }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();
                     let mut outcome = if raises {
@@ -1473,12 +1503,14 @@ impl Drivers {
                             Err(error) => reason = json!(error.to_string()),
                         }
                     }
-                    drop(acting);
                     if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
                         if let Some((window, frame)) = aim::frame(&body) {
                             let session = arguments.as_ref().and_then(|args| args["session"].as_str());
                             active.frames.insert((session.unwrap_or_default().to_owned(), window), frame);
                         }
+                    }
+                    if tool == "bring_to_front" {
+                        delivery::raise_receipt(&mut body, &observed);
                     }
                     // The driver reports tool failures in its result, not on the channel.
                     let structured = &body["structuredContent"];
@@ -1491,7 +1523,7 @@ impl Drivers {
                         reason = json!("screen_locked");
                     } else if body["isError"] == true && chrome.is_some() {
                         reason = structured["code"].clone();
-                    } else if body["isError"] == true {
+                    } else if body["isError"] == true && reason.is_null() {
                         reason = json!("driver_error");
                     }
                     if unscoped_windows {
@@ -1500,6 +1532,11 @@ impl Drivers {
                     reads::trim(&bundle, tool, &mut body);
                     delivery::reword(tool, &mut body);
                     delivery::drop_hidden_tools(tool, &mut body);
+                    if delivery::chosen(tool) && sent && reason != "screen_locked" {
+                        let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
+                        delivery::input_receipt(&mut body, &observed, requested, deadline).await;
+                    }
+                    drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
                     if clipboard::tracks(tool) {
                         if !sent || !reply["reason"].is_null() || Call::stopped(&call) {

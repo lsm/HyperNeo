@@ -173,6 +173,18 @@ test('worker tools require an exact raise target and never strip a requested del
   ]);
 });
 
+test('a host without window raising reports it without suggesting an unavailable tool', async () => {
+  reason = 'tool_not_allowed';
+  dispatched = false;
+  body = { structuredContent: { hint: 'Try bring_to_front.' } };
+  const outcome = await call(caller, { tool: 'bring_to_front', args: { pid: 123, window_id: 7 } });
+  expect(outcome).toMatchObject({
+    kind: 'completed',
+    value: { ok: false, reason: 'bring_to_front_unavailable', dispatched: false },
+  });
+  expect(JSON.stringify(outcome)).not.toContain('Try bring_to_front.');
+});
+
 test('desktop results include a timestamp and elapsed milliseconds even when refused', async () => {
   const handler = createOperationMcpHandler(registry(), () => caller);
   const callDesktop = async () =>

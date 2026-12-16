@@ -89,6 +89,8 @@ with channel.makefile('rb') as stream:
                     'suggestion': 'Retry this action with delivery_mode:"foreground".',
                     'hint': 'Retry with delivery_mode:"foreground" if the user allows it.',
                     'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
+        if arguments.get('delivery_mode') == 'foreground':
+            result['structuredContent'] = {'delivery': {'mode': arguments.get('fixture_actual', 'foreground')}}
         if arguments.get('fixture_result') and arguments.get('delivery_mode') == 'background':
             result = arguments['fixture_result']
         if (arguments.get('fixture_copy') and
@@ -1881,6 +1883,10 @@ esac
             self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
             self.assertTrue(all('repeatable' not in attempt for attempt in calls[-2:]), calls)
             self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+            self.assertEqual(reply['structuredContent']['delivery'], {'mode': 'foreground'})
+        reply, calls = click(fixture_effect='refused', fixture_away=True, fixture_actual='background')
+        self.assertEqual(reply['structuredContent']['delivery']['mode'], 'background')
+        self.assertIn('Foreground requested', reply['structuredContent']['delivery']['warning'])
         for args in ({'fixture_away': True}, {'fixture_away': False, 'repeatable': True},
                      {'fixture_away': True, 'repeatable': True, 'action': 'focus'},
                      {'fixture_away': True, 'repeatable': True, 'button': 'right'}):
@@ -2447,6 +2453,9 @@ if CommandLine.arguments.count == 2 {
             return self.dispatch(tool, args, workDir=str(self.work), **params)['result']
 
         self.assertEqual(send({'pid': pid})['reason'], 'target_unverified')
+        self.assertEqual(send({'window_id': window})['reason'], 'target_unverified')
+        dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
+        self.assertEqual(send(dict(target, pid=dock))['reason'], 'target_mismatch')
         self.assertEqual(send(target, apps=[])['reason'], 'app_not_in_todo_scope')
         self.assertFalse(send(target)['dispatched'])
         self.call('fixture-admit', tool='click', arguments=target)
@@ -2592,7 +2601,8 @@ if CommandLine.arguments.count == 2 {
         reply = self.dispatch('click', {'pid': pid, 'fixture_nudge': True}, workDir=str(self.work))['result']
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         self.assertEqual(reply['content'], [{'type': 'text', 'text': 'Clicked.'}], reply)
-        self.assertEqual(reply['structuredContent'], {'effect': 'confirmed'}, reply)
+        self.assertEqual(reply['structuredContent'], {'effect': 'confirmed', 'delivery': {'mode': 'unknown'},
+                                                        'frontmost': None}, reply)
         print('run_steps_hints=dropped')
 
     def test_busy_worker_returns_busy_instead_of_waiting_for_owner(self):
@@ -2734,7 +2744,8 @@ if CommandLine.arguments.count == 2 {
         reply = self.dispatch('click', {'pid': pid, 'fixture_error': True}, workDir=str(self.work))['result']
         self.assertEqual((reply['decision'], reply['reason']), ('allowed', 'driver_error'))
         self.assertEqual(reply['content'], [{'type': 'text', 'text': 'Call get_window_state first'}])
-        self.assertEqual(reply['structuredContent'], {'code': 'no_screenshot'})
+        self.assertEqual(reply['structuredContent'], {'code': 'no_screenshot', 'delivery': {'mode': 'unknown'},
+                                                        'frontmost': None})
         self.assertEqual(self.call('status')['result']['state'], 'running')
         print('driver_error=reported body=returned driver_kept=1')
 
