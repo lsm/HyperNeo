@@ -42,7 +42,7 @@ let mismatchedReply: boolean;
 let malformedReply: string | null;
 let hostError: string | null;
 let workerB: 'active' | 'archived' | 'ended' | 'deleted';
-let body: { content?: Record<string, unknown>[]; structuredContent?: unknown };
+let body: { occupied?: number; content?: Record<string, unknown>[]; structuredContent?: unknown };
 const caller: OperationCaller = {
   source: 'mcp',
   sessionId: 'worker-a',
@@ -109,10 +109,11 @@ afterEach(async () => {
   db.close();
   await rm(root, { recursive: true, force: true });
 });
-function registry() {
+function registry(onQueued?: (todoId: string, occupied: number) => Promise<void>) {
   return createOperationRegistry([
     createDesktopCallOperation(db, {
       dataDir: root,
+      onQueued,
       getSession: (id) =>
         id === 'worker-b'
           ? workerB === 'deleted'
@@ -145,6 +146,23 @@ const audit = () =>
     params_summary: string;
     timestamp: number;
   }>;
+
+test('only a counted desktop queue refusal notifies the bound todo', async () => {
+  const notices: [string, number][] = [];
+  const operations = registry(async (todo, occupied) => {
+    notices.push([todo, occupied]);
+  });
+  dispatched = false;
+  reason = 'desktop_queued';
+  const dispatch = () => invokeOperation(operations, 'desktop.call', input, caller);
+  await dispatch();
+  body = { occupied: 4 };
+  for (reason of ['desktop_busy', 'window_busy']) await dispatch();
+  expect(notices).toEqual([]);
+  reason = 'desktop_queued';
+  expect(await dispatch()).toMatchObject({ value: { reason, occupied: 4, dispatched: false } });
+  expect(notices).toEqual([['todo', 4]]);
+});
 
 test('worker tools require an exact raise target and never strip a requested delivery mode', async () => {
   const schemas = new Map<string, z.ZodObject>();

@@ -553,6 +553,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       neoService.workAdapters = read;
     },
     defaultNeoSession: () => neoService.defaultSessionId(),
+    desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
     neoSessionLinkChanged: neoService.notifySessionLinkChanged,
     ensureNeo: () => neoService.openDefault(),

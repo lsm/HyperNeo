@@ -8,7 +8,7 @@ import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { dispatchAuditedDesktopCall } from './call-audit.ts';
+import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
 import { observesClipboard } from './clipboard-evidence.ts';
 import { DesktopDispatchReply } from './host-dispatch.ts';
@@ -68,6 +68,7 @@ export function createDesktopCallOperation(
   options: {
     getSession: (id: string) => Pick<Session, 'workspacePath' | 'worktree' | 'status'> | null;
     dataDir?: string;
+    onQueued?: DesktopQueued;
   }
 ) {
   const audit = new McpAuditLogRepository(db);
@@ -136,6 +137,7 @@ export function createDesktopCallOperation(
           options.dataDir ?? getDataDir(),
           {
             ...binding,
+            onQueued: options.onQueued,
             todos: liveDesktopTodos(rows, options.getSession),
             tool: input.tool,
             arguments: input.args,

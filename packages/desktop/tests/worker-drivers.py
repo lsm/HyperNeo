@@ -1703,9 +1703,11 @@ esac
         turn = lambda worker, live, **extra: self.dispatch(
             'click', {'pid': dock, **extra}, worker=worker, workDir=str(places[worker]), todos=live)['result']
         for worker in ('worker-b', 'worker-c'):
-            reply = turn(worker, todos, fixture_deadline=True)
+            reply = turn(worker, todos)
+            self.assertEqual(reply['occupied'], 1)
             self.assertEqual((reply['reason'], reply['dispatched']), ('desktop_queued', False), reply)
-        self.assertEqual(turn('worker-c', todos[1:], fixture_deadline=True)['reason'], 'desktop_queued')
+        retry = turn('worker-c', todos[1:], fixture_deadline=True)
+        self.assertEqual((retry['reason'], retry['occupied']), ('desktop_queued', 1))
         self.assertTrue(turn('worker-b', todos[1:])['dispatched'])
         self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
         self.assertTrue(turn('worker-c', todos[2:])['dispatched'])
@@ -1725,6 +1727,7 @@ esac
             **params)['result']
         self.assertTrue(turn('worker-a', todos)['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(turn('worker-b', todos)['reason'], 'desktop_queued')
         with ThreadPoolExecutor(max_workers=1) as pool:
             waiting = pool.submit(turn, 'worker-b', todos, callId='waiting')
             time.sleep(0.5)
@@ -1753,6 +1756,7 @@ esac
             'list_windows', {}, worker=worker, workDir=str(places[worker]), todos=live)
         self.assertTrue(turn('worker-a', todos)['result']['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(turn('worker-b', todos)['result']['reason'], 'desktop_queued')
         with ThreadPoolExecutor(max_workers=1) as pool:
             waiting = pool.submit(turn, 'worker-b', todos)
             time.sleep(0.5)

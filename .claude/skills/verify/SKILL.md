@@ -49,6 +49,8 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
+For desktop queue notices, follow [Check a waiting worker’s reply](journeys/desktop-queue-notice.md).
+
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).

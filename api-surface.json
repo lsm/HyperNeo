@@ -8131,6 +8131,11 @@
               "dispatched": {
                 "type": "boolean"
               },
+              "occupied": {
+                "maximum": 4,
+                "minimum": 1,
+                "type": "integer"
+              },
               "ok": {
                 "type": "boolean"
               },
