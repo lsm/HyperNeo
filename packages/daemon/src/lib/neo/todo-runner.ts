@@ -508,16 +508,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const compacting = new Map<string, () => void>();
   let reportCursor = 0;
   const caller = (ask: NeoAsk) => driverWorkCaller({ originSessionId: ask.sessionId });
-  const readFolder = async (todo: NeoTodo): Promise<NeoWorkerFolder | null> => {
-    const ref = sessions.readRef(todo.id);
-    const ask = store.getMatter(todo.askId);
-    if (!ref || !ask) return null;
+  const folderStatus = async (ask: NeoAsk, ref: WorkRef): Promise<NeoWorkerFolder | null> => {
     const outcome = await deps.invoke(caller(ask), 'work.folder.status', { ref });
     if (outcome.kind !== 'completed') return { state: 'unreadable', error: outcome.message };
     const result = WorkFolderResultSchema.safeParse(outcome.value);
     if (!result.success)
       return { state: 'unreadable', error: 'its daemon sent an unusable reply.' };
     return result.data.ok ? result.data.value : { state: 'unreadable', error: result.data.detail };
+  };
+  const readFolder = async (todo: NeoTodo): Promise<NeoWorkerFolder | null> => {
+    const { ref, ask } = await sessions.read('followContext', todo.id);
+    return ref && ask ? folderStatus(ask, ref) : null;
   };
   const tellLeftovers = async (after: NeoTodo, message: string) => {
     const told = await proceed(after.id, message, false);
@@ -1491,10 +1492,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   };
 
   const recheckFolder = async (todoId: string, passed: boolean, now: number) => {
-    const todo = store.getTodo(todoId);
-    const ask = todo && store.getMatter(todo.askId);
-    if (!ask || todo.state !== 'blocked' || todo.blockedBy !== 'worktree' || passed) return;
-    const folder = todo.check ? await readFolder(todo) : null;
+    if (passed) return;
+    const context = await sessions.read('folderRecheck', todoId);
+    if (!context) return;
+    const { todo, ask, ref } = context;
+    const folder = ref ? await folderStatus(ask, ref) : null;
     await finish(todo, ask, planWorktreeRecheck(todo, folder, now), now);
   };
 
