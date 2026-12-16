@@ -3,6 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { openDaemonCard } from '../../../packages/daemon/src/lib/neo/daemon-card-write.ts';
+import { codingSystemCards } from '../../../packages/daemon/src/lib/neo/packs/coding/system-cards.ts';
+import { homeRepositoryCard } from '../../../packages/daemon/src/lib/neo/packs/coding/home/github-card.ts';
 import { createNeoHomeGithubOperation } from '../../../packages/daemon/src/lib/neo/packs/coding/home/github.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -28,32 +31,41 @@ try {
     SELECT 'ask-'||i, 'synthetic', 'Prior', 'Synthetic', 'done', i, i FROM n;
     UPDATE neo_matters SET status='open' WHERE id='ask-20000';
     INSERT INTO neo_home_github(id,state) VALUES(1,'local')`);
+  const todos = new NeoAskTodoRepository(db);
   const registry = createOperationRegistry([
     createNeoHomeGithubOperation({
       db: app.db,
       repo: new NeoRepository(db),
-      todos: new NeoAskTodoRepository(db),
+      todos,
       defaultSessionId: () => 'synthetic',
     }),
   ]);
-  const propose = async (askId: string) => {
-    const reply = await invokeOperation(registry, 'neo.home.github', { askId }, {
+  const propose = async (input: { askId: string } | { questionId: string }) => {
+    const reply = await invokeOperation(registry, 'neo.home.github', input, {
       source: 'rpc', principal: 'local',
     });
     assert.equal(reply.kind, 'completed');
     return reply.value as { ok: boolean; status?: string; reason?: string };
   };
+  const repository = 'example/neo-home';
+  const card = homeRepositoryCard(repository);
+  const questionId = crypto.randomUUID();
+  openDaemonCard(todos, questionId, 'ask-20000', card, Date.now(), [{ systemCards: codingSystemCards }]);
+  const bind = db.prepare("UPDATE neo_home_github SET question_id=?,repository=?,question_text=?,state='proposed' WHERE id=1");
   const prepare = db.prepare;
   let direct = 0;
   db.prepare = (...args: Parameters<typeof prepare>) => {
-    if (/FROM neo_matters WHERE id = \?/.test(args[0]) && ++direct === 1)
+    if (/FROM neo_(matters|questions) WHERE id = \?/.test(args[0]) && ++direct === 1)
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
     return Reflect.apply(prepare, db, args);
   };
   const started = performance.now();
   try {
-    assert.match((await propose('ask-19999')).reason ?? '', /^open_root_ask_required:/);
-    assert.equal((await propose('ask-20000')).status, 'local');
+    assert.match((await propose({ askId: 'ask-19999' })).reason ?? '', /^open_root_ask_required:/);
+    assert.equal((await propose({ askId: 'ask-20000' })).status, 'local');
+    bind.run(questionId, repository, card.text);
+    assert.match((await propose({ questionId })).reason ?? '', /^confirmation_required:/);
+    assert.equal((await propose({ askId: 'ask-20000' })).status, 'proposed');
   } finally {
     db.prepare = prepare;
   }
