@@ -108,11 +108,25 @@ try {
       const approved = await invoke('retry after approval', 'neo.matter.propose', {
         title: matter.title, request: matter.request, sourcePlan: null,
       });
-      db.prepare = prepare;
       console.log(JSON.stringify({ receiptMs: performance.now() - start, mainTodoReads }));
       assert.equal(approved.matter.id, matter.id);
       assert.deepEqual(approved.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Read the approved proposal receipt in the worker');
+      const planning = performance.now();
+      const invalid = await invoke('add work with a missing dependency', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null,
+        todos: [{
+          title: 'Follow up', instruction: 'Check the evidence.', plan: false, after: ['missing'],
+          named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'pending') } },
+        }],
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ planningMs: performance.now() - planning, mainTodoReads }));
+      assert.equal(invalid.ok, false);
+      assert.match(invalid.reason, /^dependency_not_found:/);
+      assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
+      assert.equal(mainTodoReads, 0, 'Check proposal dependencies off the main thread');
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
