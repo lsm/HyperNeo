@@ -553,4 +553,6 @@ For live working-list changes, follow [session events](journeys/working-events.m
 
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
 
+For proposals without todos, check [matter title reads](journeys/matter-title-read.md).
+
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).

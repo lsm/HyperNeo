@@ -2277,6 +2277,7 @@ export const neoTodoReads = defineRepositoryOp(
     'getCheckable',
     'contextOwnerSession',
     'getMatter',
+    'findMatter',
     'openQuestionChecks',
     'hasOpenQuestion',
     'snapshot',
