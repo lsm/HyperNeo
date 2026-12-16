@@ -27,7 +27,7 @@ import {
   neoQuestionCoversTodo,
 } from './todo-state.ts';
 import { neoStartRetryDue } from './daemon-cards.ts';
-import { neoTodoPrerequisiteRefusal, neoTodoStartRefusal } from './todo-start-gate.ts';
+import { neoTodoPrerequisiteRefusal } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
@@ -966,8 +966,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .endAsync('queue') as (now: number) => Promise<Pick<QueueFacts, 'candidates' | 'running'>>;
 
   const awaitFreeWorker = async (todoId: string) => {
-    const todo = store.getTodo(todoId);
-    const target = sessions.get(todoId);
+    const { todo, target } = await sessions.read('queuedTarget', todoId);
     if (todo?.state !== 'todo' || todo.startedAt !== null || target?.verb !== 'send')
       return { value: null };
     const clean = await sessions.read('cleanWorkerFacts', todoId);
@@ -984,27 +983,25 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return { value: null };
     }
     await recordWaits(planNeoTodoWaits({ ...facts, candidates: [candidate] }, busy), Date.now());
-    return { reason: { ok: true as const, todo: store.getTodo(todoId) ?? todo } };
+    return { reason: { ok: true as const, todo: (await store.read('getTodo', todoId)) ?? todo } };
   };
 
   const chooseTarget = async (
     todoId: string,
     hold: string | null
   ): Promise<Gate<NeoTodoTarget | null> & { note?: string }> => {
-    const todo = store.getTodo(todoId);
-    const ask = todo && store.getMatter(todo.askId);
-    const target = sessions.get(todoId);
-    const pack = deps.packs().find((candidate) => candidate.id === todo?.check?.pack);
-    if (
-      !todo?.instruction ||
-      ask?.status !== 'open' ||
-      !pack?.workerTarget ||
-      todo.state !== 'todo' ||
-      todo.startedAt !== null ||
-      (target?.verb !== 'start' && target?.verb !== 'send') ||
-      neoTodoStartRefusal(todo, store.listFamilyTodos(ask.id), store.gateQuestions(ask), hold)
-    )
-      return { value: null };
+    const packs = deps.packs().filter((pack) => pack.workerTarget);
+    if (!packs.length) return { value: null };
+    const context = await sessions.read(
+      'workerTargetContext',
+      todoId,
+      hold,
+      packs.map((pack) => pack.id)
+    );
+    if (!context) return { value: null };
+    const { todo, ask, target } = context;
+    const pack = packs.find((candidate) => candidate.id === todo.check?.pack);
+    if (!pack?.workerTarget) return { value: null };
     const decision = await pack.workerTarget(todo, target, (ref) =>
       deps.invoke(caller(ask), 'work.status', { ref })
     );
@@ -1052,7 +1049,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(awaitFreeWorker, 'todoId', 'result:outcome')
     .pipe(
       async (id: string) => {
-        const binding = store.getTodo(id)?.breakdown;
+        const binding = (await store.read('getTodo', id))?.breakdown;
         if (!binding) return { value: null };
         const plan = await store.read('breakdownPlan', binding.planId);
         const ready = await readBreakdownReadiness(plan);
@@ -1077,7 +1074,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         replaced?: WorkRef
       ): Promise<Gate<Startable>> => {
         if (receipt.changed) deps.changed();
-        const refused = !receipt.ok && chosen.value?.verb === 'start' && store.getTodo(todoId);
+        const refused =
+          !receipt.ok && chosen.value?.verb === 'start' && (await store.read('getTodo', todoId));
         if (refused)
           await deps
             .packs()

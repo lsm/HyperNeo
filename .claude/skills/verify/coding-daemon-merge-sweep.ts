@@ -620,6 +620,9 @@ try{
      let direct = 0;
      let breakdownMs = 0;
      let busyMs = 0;
+     let dispatchStart = 0;
+     let dispatchMs = 0;
+     let dispatchReads = 0;
      const started = Promise.withResolvers<void>();
      const release = Promise.withResolvers<void>();
      holdStart = () => {
@@ -627,6 +630,10 @@ try{
        return release.promise;
      };
      gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (args[1] === 'breakdownPlan' && dispatchStart) {
+         dispatchMs = performance.now() - dispatchStart;
+         dispatchStart = 0;
+       }
        if (args[1] === 'queueBreakdown' && start) {
          breakdownMs = performance.now() - start;
          start = 0;
@@ -637,10 +644,16 @@ try{
          release.resolve();
        }
        const result = await call.apply(gateway, args);
+       if (args[1] === 'trackerFacts' && breakdownMs && !dispatchMs) {
+         dispatchStart = performance.now();
+         dispatchReads = 0;
+       }
        if (args[1] === 'listLiveBreakdowns') start = performance.now();
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
+       if (dispatchStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++dispatchReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && /FROM neo_(todos|matters)\b/.test(sql) && ++direct === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        return prepare.call(this, sql, options);
@@ -655,7 +668,9 @@ try{
        gateway.call = call;
        db.prepare = prepare;
      }
-     console.log(JSON.stringify({ direct, breakdownMs, busyMs }));
+     console.log(JSON.stringify({ direct, breakdownMs, busyMs, dispatchReads, dispatchMs }));
+     assert(dispatchMs > 0);
+     assert.equal(dispatchReads, 0);
      assert(busyMs > 0);
      assert(breakdownMs > 0);
      assert.equal(direct, 0);
