@@ -1638,13 +1638,13 @@ export class NeoMatterRepository {
   }
 
   discardQuestion(question: NeoQuestion, reason: string, now: number): NeoQuestion | null {
-    const evidence = `Discarded by the human: ${reason}`;
+    const evidence = `The human declined to answer: ${reason}`;
     return this.inTransaction(() =>
       this.retireQuestionAndNotify(
         question,
         evidence,
         now,
-        `${evidence}. Reissue question ${question.id} using current tracking.`
+        `The human declined to answer question ${question.id}. No decision was made. Leave the work unresolved.`
       )
     );
   }

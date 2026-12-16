@@ -236,7 +236,7 @@ export type NeoCardPolicyRequest =
         input?: string;
       };
     }
-  | { kind: 'answer' | 'sweep' | 'discard' | 'withdraw'; question: NeoQuestion };
+  | { kind: 'answer' | 'sweep' | 'withdraw'; question: NeoQuestion };
 
 export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: true };
 
@@ -250,7 +250,6 @@ export type NeoCardPolicyDecision =
       verify: () => Promise<NeoCardPolicyRejection | null>;
     }
   | NeoCardPolicyRejection
-  | { kind: 'discard' }
   | { kind: 'withdraw' };
 
 export type NeoTodoWorkAccount = {

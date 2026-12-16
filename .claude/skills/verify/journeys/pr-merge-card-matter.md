@@ -14,16 +14,16 @@ todo or tracking receipt. The public card projection
 provides the discard action, and the human answer operation refuses a legacy
 card without a bound head. Neo's normal retirement and attempted discard both
 refuse. A paired browser shows the localized Remove action on the legacy card. A second protected
-card has no Remove control, and the discard operation refuses it. Ordinary
+card also offers Remove and retires without an answer. Ordinary
 choices with headless or linked PR retirement conditions still accept answers
 when the PR has no hold. With human-merge on a later label page, the operation
 refuses ordinary choices without nonApprovalPurpose and rejects merge wording
 in a QA question, document or option. Include an ask linked only by its
 matter and a phone check that asks to proceed with merging. Phone QA still works with unreadable
 labels and its answer records no merge consent.
-A historical protected card linked to a todo also does not expose removal. The browser
+A historical protected card linked to a todo also offers removal. The browser
 cancels removal in English, then confirms it in Simplified Chinese. The open card disappears. The public question reader shows the human
-discard reason and no answer. Exactly one reissue notice is queued. The
+discard reason and no answer. Exactly one notice that the human declined to answer is queued. The
 production merge decision still returns `needs_human_signoff` for the synthetic
 `human-merge` label and saved policy.
 

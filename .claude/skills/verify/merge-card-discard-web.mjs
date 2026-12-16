@@ -47,7 +47,7 @@ try {
     });
     const remove = catalog['question.daemonRemove'];
     await protectedCard.getByRole('button', { name: 'Confirm note' }).waitFor();
-    assert.equal(await protectedCard.getByRole('button', { name: remove, exact: true }).count(), 0);
+    assert.equal(await protectedCard.getByRole('button', { name: remove, exact: true }).count(), 1);
     const card = ask.locator('[data-ask-question="legacy"]');
     await card.getByRole('button', { name: '\u5408\u5e76', exact: true }).waitFor();
     const discard = card.getByRole('button', { name: remove, exact: true });

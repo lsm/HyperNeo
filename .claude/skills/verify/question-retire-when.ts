@@ -135,7 +135,7 @@ exit 1
     const closed = await rpc('neo.question.get', { questionId: reissued.question.id });
     assert.equal(closed.question?.answer, null);
     assert.equal(closed.answeredByHuman, false);
-    assert.match(closed.question?.retiredReason ?? '', /Discarded by the human: Wrong approval/);
+    assert.match(closed.question?.retiredReason ?? '', /The human declined to answer: Wrong approval/);
     assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
       'to.sessionId': owner, messageUuid: `neo-question-retired:${reissued.question.id}`,
     }).length, 1);
@@ -256,29 +256,43 @@ exit 1
     console.log('PASS: 7 ordinary approval attempts refused, phone QA answered without label access or merge consent.');
     const plain = await rpc('neo.question.ask', note);
     assert(plain.ok && plain.question, 'a headless PR retirement check must allow an ordinary choice');
-    assert.equal(plain.question.discardAction, undefined);
+    assert.equal(plain.question.discardAction, true);
     assert((await rpc('neo.question.answer', { questionId: plain.question.id, answer: 'Confirm note' })).ok);
     const linked = await rpc('neo.question.ask', { ...note, askId: 'merge', todoId: tracked.id, retireWhen: undefined, buttonOnly: true });
     assert(linked.ok && linked.question, 'a PR todo check must not turn its linked choice into an approval');
-    assert.equal(linked.question.discardAction, undefined);
+    assert.equal(linked.question.discardAction, true);
     assert((await rpc('neo.question.answer', { questionId: linked.question.id, answer: 'Confirm note' })).ok);
+    const choice = store.askQuestion('choice', 'merge', {
+      text: 'When?', kind: 'choice', options: ['Tonight', 'Later'], multiple: false,
+      noLabel: null, yesLabel: null, todoId: tracked.id,
+    }, at);
+    const card = (await rpc('neo.matter.read', { matterId: 'merge' })).entry?.questions.find(q => q.id === choice.id);
+    assert.equal(card?.discardAction, true);
+    assert((await rpc('neo.question.discard', { questionId: choice.id, reason: 'Discard requested from the card' })).ok);
+    const after = (await rpc('neo.matter.read', { matterId: 'merge' })).entry!;
+    const todo = after.todos.find(t => t.id === tracked.id);
+    assert(todo && todo.state !== 'done' && todo.state !== 'removed');
+    const noticesForChoice = app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+      'to.sessionId': owner, messageUuid: 'neo-question-retired:choice',
+    });
+    assert.equal(noticesForChoice.length, 1);
+    assert.match(JSON.stringify(noticesForChoice[0].payload), /declined to answer question choice/);
+    console.log('PASS: ordinary choice removed, linked todo still live, one owner notice.');
     const legacyLinked = store.askQuestion('legacy-linked', 'merge', {
       text: note.text, kind: 'choice', options: note.options, cause: NEO_BUTTON_ONLY,
       multiple: false, noLabel: null, yesLabel: null, todoId: tracked.id, retireWhen: oldCheck,
     }, at);
     const legacyLinkedRead = await rpc('neo.question.get', { questionId: legacyLinked.id });
     assert.equal(legacyLinkedRead.question?.state, 'open');
-    assert.equal(legacyLinkedRead.question.discardAction, undefined);
-    assert.match((await rpc('neo.question.discard', { ...discardInput, questionId: legacyLinked.id })).reason ?? '', /discard_unsupported/);
+    assert.equal(legacyLinkedRead.question.discardAction, true);
     assert((await rpc('neo.question.answer', { questionId: legacyLinked.id, answer: 'Confirm note' })).ok);
     const ordinaryAsked = await rpc('neo.question.ask', { ...note, buttonOnly: true });
     assert(ordinaryAsked.ok && ordinaryAsked.question);
     const ordinary = ordinaryAsked.question;
     const ordinaryRead = await rpc('neo.question.get', { questionId: ordinary.id });
     assert.equal(ordinaryRead.question?.state, 'open');
-    assert.equal(ordinaryRead.question?.discardAction, undefined);
+    assert.equal(ordinaryRead.question?.discardAction, true);
     const ordinaryInput = { ...discardInput, questionId: ordinary.id };
-    assert.match((await rpc('neo.question.discard', ordinaryInput)).reason ?? '', /discard_unsupported/);
     assert.match((await rpc('neo.question.retire', ordinaryInput)).reason ?? '', /human_decision_required/);
 
     for (const [key, value] of Object.entries({ mergeBy: 'daemon', mergePolicy: 'ci_only', humanSignoff: ['label:human-merge'] })) {
@@ -304,20 +318,25 @@ exit 1
     const ordinaryOpen = await rpc('neo.question.get', { questionId: ordinary.id });
     assert.equal(ordinaryOpen.question?.state, 'open');
     assert.equal(ordinaryOpen.question?.answer, null);
-    assert((await rpc('neo.question.answer', { questionId: ordinary.id, answer: 'Confirm note' })).ok);
+    assert((await rpc('neo.question.discard', ordinaryInput)).ok);
+    const removed = await rpc('neo.question.get', { questionId: ordinary.id });
+    assert.equal(removed.question?.state, 'retired');
+    assert.equal(removed.question.answer, null);
+    assert.equal(removed.question.discardAction, undefined);
+    assert.match(removed.question.retiredReason ?? '', /declined to answer/);
     const discardedRead = await rpc('neo.question.get', { questionId: legacy.id });
     assert.equal(discardedRead.question?.state, 'retired');
     assert.equal(discardedRead.question?.answer, null);
     assert.equal(discardedRead.question?.answeredAt, null);
     assert.equal(discardedRead.answeredByHuman, false);
-    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*(?:Misplaced pull request approval card|Discard requested from the card)/);
+    assert.match(discardedRead.question?.retiredReason ?? '', /The human declined to answer.*(?:Misplaced pull request approval card|Discard requested from the card)/);
     assert.deepEqual(ledger.policy('example/project'), policyBefore);
     assert.deepEqual(gate(), gateBefore);
     assert.match((await rpc('neo.question.discard', discardInput)).reason ?? '', /question_closed/);
     const notices = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: 'neo-question-retired:legacy' });
     assert.equal(notices.length, 1);
-    assert.match(JSON.stringify(notices[0].payload), /Reissue question legacy/);
-    receipts.push({ gateBefore, gateAfter: gate(), reissueNotices: notices.length });
+    assert.match(JSON.stringify(notices[0].payload), /declined to answer question legacy/);
+    receipts.push({ gateBefore, gateAfter: gate(), removalNotices: notices.length });
 
     const missingTracking = await rpc('neo.question.ask', input);
     assert.equal(missingTracking.ok, false);
@@ -387,7 +406,7 @@ exit 1
     assert.deepEqual(accepted.question.answer, ['Merge']);
     assert.equal(accepted.question.retireWhen?.params.head, currentHead);
     assert.deepEqual(gate(), gateBefore);
-    console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
+    console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows Remove on both cards and both retire without answers, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);

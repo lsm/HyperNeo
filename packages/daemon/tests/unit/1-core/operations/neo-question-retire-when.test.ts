@@ -996,7 +996,7 @@ test('merge approval operations enforce the tracked head and retire without cons
           state: 'retired',
           answer: null,
           answeredAt: null,
-          retiredReason: 'Discarded by the human: Wrong matter',
+          retiredReason: 'The human declined to answer: Wrong matter',
         },
       },
     });

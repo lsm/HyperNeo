@@ -273,7 +273,7 @@ export function projectNeoMatterEntries(
       todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, statusLines),
       doneCount: todos.filter((todo) => todo.state === 'done').length,
       questions: questions.map((card) => {
-        const question = projectNeoCardActions(card, packs);
+        const question = projectNeoCardActions(card);
         return {
           ...question,
           ...(question.kind === 'choice' && question.options

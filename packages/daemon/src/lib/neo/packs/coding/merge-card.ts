@@ -290,10 +290,6 @@ export function codingMergeCardPolicy(
   if (!check) return null;
   if (request.kind === 'withdraw')
     return question.cause === CODING_MERGE_SIGNOFF ? { kind: 'withdraw' } : null;
-  if (request.kind === 'discard')
-    return question.cause === NEO_PLAN_SIGNOFF || question.cause === CODING_MERGE_SIGNOFF
-      ? null
-      : { kind: 'discard' };
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)

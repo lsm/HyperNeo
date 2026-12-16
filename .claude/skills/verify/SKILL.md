@@ -20,6 +20,8 @@ require this Vitest entry point when running the home operation contracts.
 
 For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
+For question removal, follow [Remove an open question](journeys/remove-open-question.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
