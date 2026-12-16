@@ -31,11 +31,24 @@ export type PlanFacts = {
   subject?: NeoPlanSubject | null;
 };
 
-export function livePlanSteps<T extends Pick<NeoTodo, 'state' | 'dependsOn'>>(
-  todoId: string,
-  todos: readonly T[]
-): T[] {
-  return todos.filter((step) => step.state !== 'removed' && step.dependsOn?.includes(todoId));
+type StepLink = Pick<NeoTodo, 'id' | 'state' | 'dependsOn'>;
+
+export function livePlanSteps<T extends StepLink>(todoId: string, todos: readonly T[]): T[] {
+  const dependents = new Map<string, string[]>();
+  for (const step of todos) {
+    if (step.state === 'removed') continue;
+    for (const parent of step.dependsOn ?? []) {
+      const children = dependents.get(parent);
+      if (children) children.push(step.id);
+      else dependents.set(parent, [step.id]);
+    }
+  }
+  const reachable = new Set([todoId]);
+  for (const id of reachable) {
+    for (const child of dependents.get(id) ?? []) reachable.add(child);
+  }
+  reachable.delete(todoId);
+  return todos.filter((step) => reachable.has(step.id));
 }
 
 export function neoRecordedPlanFacts(
@@ -43,10 +56,13 @@ export function neoRecordedPlanFacts(
   todos: readonly NeoTodo[],
   cards: readonly NeoQuestion[]
 ): PlanFacts {
+  const plan = todo.plan === true && !(todo.planCheck && 'legacy' in todo.planCheck);
   return {
     todo,
-    plan: !(todo.planCheck && 'legacy' in todo.planCheck) && todo.plan === true,
-    steps: livePlanSteps(todo.id, todos),
+    plan,
+    steps: plan
+      ? livePlanSteps(todo.id, todos)
+      : todos.filter((step) => step.state !== 'removed' && step.dependsOn?.includes(todo.id)),
     cards: cards.filter((card) => card.todoId === todo.id),
   };
 }
@@ -361,15 +377,12 @@ export function neoPlanFrozen(
   after: readonly (PlanStep & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
   cards: readonly NeoQuestion[]
 ): string | null {
-  const signed = new Set(
-    cards
-      .filter(
-        (card) =>
-          card.cause === NEO_PLAN_SIGNOFF &&
-          card.state === 'answered' &&
-          card.answeredBy === 'button'
-      )
-      .map(({ todoId }) => todoId)
+  const signed = Map.groupBy(
+    cards.filter(
+      (card) =>
+        card.cause === NEO_PLAN_SIGNOFF && card.state === 'answered' && card.answeredBy === 'button'
+    ),
+    (card) => card.todoId
   );
   const updated = new Map(after.map((todo) => [todo.id, todo]));
   for (const plan of before) {
@@ -381,8 +394,18 @@ export function neoPlanFrozen(
     )
       continue;
     const next = updated.get(plan.id);
-    const steps = livePlanSteps(plan.id, before);
-    const live = new Set(livePlanSteps(plan.id, after).map(({ id }) => id));
+    const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
+    const frozenSteps = <T extends StepLink>(todos: readonly T[]) =>
+      plan.state === 'done'
+        ? todos.filter(
+            (step) =>
+              step.state !== 'removed' &&
+              (signedIds.has(step.id) || step.dependsOn?.includes(plan.id))
+          )
+        : livePlanSteps(plan.id, todos);
+    const steps = frozenSteps(before);
+    const nextSteps = frozenSteps(after);
+    const live = new Set(nextSteps.map(({ id }) => id));
     const retained =
       plan.state === 'done'
         ? before.filter(
@@ -395,7 +418,7 @@ export function neoPlanFrozen(
       !next ||
       (next.state === 'removed' && plan.state !== 'done') ||
       neoPlanFingerprint(retained, plan.deliveryScope ?? 'implementation') !==
-        neoPlanFingerprint(livePlanSteps(plan.id, after), next.deliveryScope ?? 'implementation')
+        neoPlanFingerprint(nextSteps, next.deliveryScope ?? 'implementation')
     )
       return 'plan_step_signed: The signed plan and its steps are frozen.';
   }
