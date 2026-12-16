@@ -625,6 +625,9 @@ try{
      let folderStart = 0;
      let folderMs = 0;
      let folderReads = 0;
+     let rescueStart = 0;
+     let rescueMs = 0;
+     let rescueReads = 0;
      let followReads = 0;
      let dispatchStart = 0;
      let dispatchMs = 0;
@@ -643,6 +646,10 @@ try{
        if (folderStart && args[1] === 'nudgeContext') {
          folderMs = performance.now() - folderStart;
          folderStart = 0;
+       }
+       if (rescueStart && args[1] === 'trackerFacts') {
+         rescueMs = performance.now() - rescueStart;
+         rescueStart = 0;
        }
        if (args[1] === 'breakdownPlan' && dispatchStart) {
          dispatchMs = performance.now() - dispatchStart;
@@ -665,10 +672,14 @@ try{
        if (args[1] === 'postPlanSignoff' && breakdownMs && !followMs) followStart = performance.now();
        if (args[1] === 'getCheckable' && followMs && !folderStart && !folderMs)
          folderStart = performance.now();
+       if (args[1] === 'nudgeContext' && folderMs && !rescueStart && !rescueMs)
+         rescueStart = performance.now();
        if (args[1] === 'listLiveBreakdowns') start = performance.now();
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
+       if (rescueStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++rescueReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (folderStart && /FROM neo_(todos|matters)\b/.test(sql) && ++folderReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (followStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++followReads === 1)
@@ -692,6 +703,9 @@ try{
      console.log(JSON.stringify({ direct, breakdownMs, busyMs, dispatchReads, dispatchMs }));
      console.log(JSON.stringify({ followMs, followReads }));
      console.log(JSON.stringify({ folderMs, folderReads }));
+     console.log(JSON.stringify({ rescueMs, rescueReads }));
+     assert(rescueMs > 0);
+     assert.equal(rescueReads, 0);
      assert(folderMs > 0);
      assert.equal(folderReads, 0);
      assert(followMs > 0);
