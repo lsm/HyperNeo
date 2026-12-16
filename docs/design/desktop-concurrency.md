@@ -17,7 +17,8 @@ Give the worker one explicit recovery on that same read, `raise: true` in
 `tool-catalog.json`. Retry the same window instead of opening another one.
 
 The host consumes the flag. Require a window already leased to this worker
-and todo before the retry. Under the foreground lock, recheck the lease,
+and todo before the retry. If the lease has ended, require a new ordinary
+read to acquire it. Under the foreground lock, recheck the lease,
 app grant, process instance, native window ID, cancellation and five
 seconds of human inactivity. Call the driver's `bring_to_front` for that
 window even if coverage is partial or unknown.
@@ -52,38 +53,43 @@ while driver exit is uncertain.
 
 When full, return `desktop_queued` immediately on the first wait. Include
 the occupied count on every queued reply. Keep the bounded wait on retries.
-For these waits, `desktop.call` publishes a follow-up in the owning matter's Neo
-conversation. Key the publication by todo and wait reason to suppress
-duplicates. With four occupied slots the user sees
+Only `desktop_queued` triggers a reply. Publish it once per todo in the
+owning matter's Neo conversation, using the actual count (“One worker is”
+for one). Retry `window_busy` and `desktop_busy` silently.
 
 > Four workers are already using the desktop. Yours will wait a little.
 
-Substitute the actual count, including “One worker is”. For `window_busy`
-say “Another worker is using that window. Yours will wait a little.”
-For `desktop_busy` say “The desktop is busy. Yours will wait a little.”
-Socket pressure and Locked Use can also return busy. Never infer a count
-from them. Workers retry without asking the user to act.
+## Window leases
+
+Keep each [window lease](computer-use.md) for the worker's entire slot
+while its todo is live. Remove the separate 30-second window expiry.
+Release settled leases on slot departure, todo end or loss of the window
+or process instance. Keep in-flight and unconfirmed actions pinned.
+
+In `desktop_drivers.rs`, choose the lease by operation after checking grants.
+
+- `list_windows` (including by PID) and `clipboard_status` take no lease.
+- `clipboard_clear` and `clipboard_save` take no app or window lease.
+  Serialize them with all other clipboard access under the input lock.
+  Recheck grants, idle or card requirements and pasteboard change count
+  before writing. Refuse a changed clipboard.
+- `open_tab` takes the input lock and immediately refuses with `window_busy`
+  on a conflicting process lease. Create the Chrome window and lease only
+  its verified native ID before returning. Require a fresh read if uncertain.
+- Window actions lease the process instance and native window ID. Only
+  app-wide actions reserve the whole process and conflict with all its windows.
 
 ## One keyboard and pointer
-
-Keep the [host's window leases](computer-use.md) keyed by process instance
-and native window ID. Process-wide operations still conflict with every
-window of that process. Chrome's `open_tab` currently targets the process,
-so one opener would block the next. Under the input lock, respect existing
-process-wide leases but reserve only the newly created window. Verify its
-ID before returning it. If uncertain, require a fresh read.
 
 Spaces share the pointer and keyboard. Raising a window can switch Spaces,
 redirect keystrokes or move another window under a pending click. Even a
 background click can raise a window. Extend the existing foreground lock
 to cover the whole driver action, including preflight, hidden-window reads,
 launch, clipboard access and any foreground retry. Acquire once after the
-worker slot and target lease. Hold the lock until the action finishes or
-the driver confirms it stopped. Only passive window listings may overlap,
-and only outside Locked Use.
-
-A second worker can raise its window after the first read finishes.
-Each worker must recheck focus before its next input.
+worker slot and any required target lease. On timeout return `desktop_busy`
+without sending input. Never wait for a lease while holding the input lock.
+Hold the lock through completion or confirmed stop. Only passive window
+listings outside Locked Use may overlap.
 
 After waiting, recheck cancellation, grants, the exact window and current
 UI revision. Require fresh focus and hit checks before foreground input.
@@ -129,46 +135,49 @@ Chrome events. Never raise a window, send keys or prompt. If the lock
 prevents inspection or closing, retain the record for the next refresh
 with access. Skip during guardian startup, relock or suppression.
 
-List open app windows and running browsers locally, including Chrome windows
-and tab IDs where already authorized. Match against the host's `opened.json`
-records. Add an optional creation time at `open_tab`. Check records at least
-24 hours old first. Missing age gets normal priority. Age alone never
-authorizes a close.
+Only Chrome tabs created by `open_tab` can close automatically. List open
+windows and browsers locally. Check every `opened.json` record on every
+sweep, however old. Age and a worker's lease never establish ownership.
+Leave Safari and Firefox windows and tabs opened by shortcut or link
+alone. Count skipped windows by browser.
 
-A tab is useless only if its todo is absent from the live list, the todo
-has had no dispatch since the last sweep and no worker leases its window.
-Under the worker slot and input lock, check those guards and close only
-the recorded tab by Chrome process, random window name and tab ID in one
-event. The window disappears if that was its last tab. Leave moved tabs,
-untracked windows, other browsers and uncertain matches alone. Never quit
-an app. Include counts of windows seen, verified tab closures and skips in
-the review details. Exclude titles and URLs. A retired record alone does
-not prove a closure.
+Under the worker slot and input lock, match the recorded Chrome PID and
+random window name to exactly one native window in a fresh listing.
+Verify its process instance and native ID. Skip missing or ambiguous
+matches. Reserve that window until the close finishes. Skip immediately
+if any window lease on that target or process-wide lease conflicts.
 
-A lease permits a raise but proves nothing about who opened a window.
-Safari and Firefox lack the Chrome creation record. Count their untracked
-windows by browser in the nightly report and leave them open. Never infer
-ownership from age, title or which window was in front. Reuse the leased
-window throughout recovery so failed reads do not accumulate Safari windows.
+A recorded tab is useless when its todo is absent from the live list and
+has had no dispatch since the last sweep. Recheck both before closing
+only the recorded tab by PID, window name and tab ID in one event. A moved
+tab stays open. The window closes with its last tab. Never quit an app.
+Report counts by browser, verified closures and skips without titles or URLs.
+Retiring a record alone does not prove closure.
 
 ## Implementation PRs in merge order
 
 1. Bring a leased browser window to the front on request and read it again.
    Estimate: 4 files, 65 lines, 80 test lines
-2. Enforce one host and serialize input, including cleanup.
-   Estimate: 4 files, 145 lines, 110 test lines
-3. Publish wait replies from desktop refusals, including the host count.
-   Estimate: 6 files, 95 lines, 85 test lines
-4. Scope Chrome creation to its new window and guard leased tabs during cleanup.
-   Estimate: 4 files, 100 lines, 80 test lines
+2. Serialize desktop actions including cleanup. Update `computer-use.md`.
+   Estimate: 5 files, 120 lines, 90 test lines
+3. Publish the host count when the desktop queue fills.
+   Estimate: 6 files, 80 lines, 65 test lines
+4. Tie leases to slots, exempt listings and clipboard calls, and guard
+   Chrome window creation and cleanup. Update leases in `computer-use.md`.
+   Estimate: 6 files, 145 lines, 115 test lines
 5. Share the guardian across admitted workers with serialized handoff and Stop.
    Estimate: 3 files, 160 lines, 140 test lines
-6. Enable four FIFO slots and update worker guidance.
-   Estimate: 7 files, 120 lines, 125 test lines
-7. Add inventory and age priority to the host sweep with guarded close counts.
-   Estimate: 4 files, 165 lines, 100 test lines
+6. Enforce one FIFO per Mac with the host lock and four slots by default.
+   Update worker guidance and the admission rules in `computer-use.md`.
+   Estimate: 8 files, 145 lines, 145 test lines
+7. Inventory open windows and count verified closures in the host sweep.
+   Estimate: 4 files, 135 lines, 90 test lines
 8. Include the sweep in nightly review delivery.
    Estimate: 5 files, 65 lines, 65 test lines
+
+With two Chrome windows, pause one worker for 35 seconds. The other can
+list Chrome by PID, use the clipboard and work in its own window, but
+cannot take the paused worker's window. The first can still raise it.
 
 On a signed build with the Mac locked, fill four slots. Interleave raises
 and typing in two windows. Verify one guardian, continuous cover, correct
