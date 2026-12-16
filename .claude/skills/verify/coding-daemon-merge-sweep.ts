@@ -784,7 +784,7 @@ try{
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (currentTurn && cardsMs && !replyMs && /message_send_receipts/.test(sql) && ++receiptCalls === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
-       if (reportMs && !replyMs && !cardsMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|neo_questions|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
+       if (reportMs && !replyMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts|neo_questions|work_delivery_inputs)\b/.test(sql) && ++replyReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
