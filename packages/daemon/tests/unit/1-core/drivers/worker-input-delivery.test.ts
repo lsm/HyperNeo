@@ -104,7 +104,10 @@ function fixture(
   } as unknown as WorkAdapter;
   const deps = {
     adapters: () => [adapter],
-    remote: { list: () => [], invoke: async () => ({}) },
+    remote: {
+      list: () => [],
+      invoke: async (_host: string, _name: string, _input: unknown): Promise<unknown> => ({}),
+    },
     daemonName: 'synthetic',
     isOpenTodo: () => true,
     acceptedTodo: () => true,
@@ -157,6 +160,7 @@ function fixture(
     );
   return {
     db,
+    remote: deps.remote,
     sent,
     reports,
     notices,
@@ -837,6 +841,72 @@ describe('durable worker follow-ups', () => {
       h.setStatus('done');
       await h.tick();
       expect(h.sent).toHaveLength(1);
+    }
+  );
+
+  test.each(['start', 'send'] as const)(
+    'paired %s holds follow-ups until the original instruction and current turn finish',
+    async (verb) => {
+      const h = fixture();
+      const { todo, sessions, runner, store } = h.seedTodo();
+      const ref = { ...h.ref, daemon: 'peer' };
+      sessions.create(
+        todo.id,
+        verb === 'start'
+          ? {
+              verb,
+              adapter: ref.adapter,
+              place: { daemon: ref.daemon, machine: 'peer', name: 'Project' },
+            }
+          : { verb, ref },
+        true
+      );
+      const received: string[] = [];
+      h.remote.invoke = async (host, name, input) => {
+        expect(host).toBe(ref.daemon);
+        expect((input as { ref: unknown }).ref).toEqual(h.ref);
+        if (name === 'work.status') return h.adapter.status!(h.ref);
+        expect(name).toBe('work.send');
+        received.push((input as { message: string }).message);
+        return { ok: true, value: { delivered: true, confirmedAt: Date.now() } };
+      };
+      expect(await runner.proceed(todo.id, 'Early note')).toMatchObject({
+        ok: true,
+        records: [expect.stringContaining('queued:')],
+      });
+      await h.tick();
+      sessions.recordRef(todo.id, ref);
+      store.updateTodo(todo, { state: 'doing' }, Date.now());
+      await h.tick();
+      expect(received).toEqual([]);
+      await h.delivery.accept(
+        { todoId: todo.id, ref, message: 'Original instruction' },
+        caller.sessionId,
+        caller
+      );
+      await h.tick();
+      expect(received).toEqual([]);
+      h.setStatus('done');
+      await h.tick();
+      expect(received).toHaveLength(1);
+      h.setStatus('running');
+      expect(await runner.proceed(todo.id, 'Later note')).toMatchObject({
+        ok: true,
+        records: [expect.stringContaining('queued:')],
+      });
+      await h.tick();
+      expect(received).toHaveLength(1);
+      h.setStatus('done');
+      await h.tick();
+      await h.tick();
+      expect(received).toEqual(
+        ['Original instruction', 'Early note', 'Later note'].map((text) =>
+          expect.stringContaining(text)
+        )
+      );
+      expect(h.sent).toEqual([]);
+      expect(h.reports).toEqual([]);
+      expect(sessions.readRef(todo.id)).toMatchObject(ref);
     }
   );
 
