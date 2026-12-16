@@ -113,6 +113,7 @@ export class CodingTurnPrRepository {
       }),
       ...(bound ? [[JSON.stringify(bound), bound] as const] : []),
     ]);
+    if (!refs.size) return [];
     const compactions = readWorkerCompactions(this.db);
     return [...refs.values()].flatMap((ref) => {
       const todos = readTurnTodoFacts(this.db, ref, compactions);
@@ -137,6 +138,7 @@ export class CodingTurnPrRepository {
 
   mentions(urls: readonly string[], runningAt?: ReadonlyMap<string, number>): CodingTurnMentions {
     const found = this.turns.mentioning(urls, runningAt);
+    if (!found.length) return { turns: [], todos: {} };
     const refs = new Map(found.map((turn) => [JSON.stringify(turn.ref), turn.ref]));
     const binds = new Map([...refs].map(([key, ref]) => [key, this.bindsOf(ref)]));
     const compactions = readWorkerCompactions(this.db);

@@ -11,6 +11,7 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker.ts';
 import { readCatchUpWorkers } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
+import { recordWorkTurns } from '../../../../src/storage/repositories/work-turn-repository.ts';
 import { runMigration456 } from '../../../../src/storage/schema/m456-neo-todo-query-indexes.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -179,12 +180,38 @@ describe('Neo todo query plans at observed row counts', () => {
       runMigrations(db, () => {});
       createTables(db);
       createCodingPackTables(db);
+      const url = 'https://github.com/example/repo/pull/1';
+      const ref = { adapter: 'hyperneo', id: 'worker' };
+      db.exec(`INSERT INTO pack_coding_pr_ledger
+        (repo, number, title, branch, head, state, state_since, read_at, created_at)
+        VALUES ('example/repo', 1, 'Change', 'work', 'head', 'waiting_review', 1, 1, 105)`);
+      recordWorkTurns.run(
+        db,
+        {
+          ref,
+          turns: [
+            {
+              id: 'turn',
+              startedAt: 100,
+              endedAt: 110,
+              ended: 'success',
+              inputs: [],
+              urls: [url],
+              finalUrls: [url],
+              complete: true,
+              cursor: '{"seq":1}',
+            },
+          ],
+        },
+        none
+      );
       const statements: string[] = [];
-      codingLedgerReads.run(
+      const facts = codingLedgerReads.run(
         { prepare: (sql: string) => (statements.push(sql), db.prepare(sql)) } as never,
         { method: 'ownerFacts', args: [] },
         none
       );
+      expect(facts).toMatchObject([{ url, producer: ref }]);
       const plan = statements.flatMap((sql) =>
         (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all() as { detail: string }[]).map(
           (row) => row.detail
