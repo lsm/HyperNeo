@@ -2034,21 +2034,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
 
   type Rescue = Stalled & { place: Place };
   const rescueTodo = (superpipe({})('neo.todo.rescue-stalled') as PipelineAPI)
-    .input(['todo', 'now'])
+    .input(['todoId', 'now'])
     .pipe(
-      (listed: NeoTodo): { value: Stalled } | { reason: null } => {
-        const todo = store.getTodo(listed.id) ?? listed;
-        const ask = store.getMatter(todo.askId);
-        const ref = sessions.readRef(todo.id);
-        return !drainingStarts &&
-          todo.state === 'blocked' &&
-          todo.blockedBy === 'stalled' &&
-          ask?.status === 'open' &&
-          ref
-          ? { value: { todo, ask, ref } }
-          : { reason: null };
+      async (todoId: string): Promise<{ value: Stalled } | { reason: null }> => {
+        const stalled = await sessions.read('stalledContext', todoId);
+        return stalled && !drainingStarts ? { value: stalled } : { reason: null };
       },
-      'todo',
+      'todoId',
       'result:rescue'
     )
     .pipe(
@@ -2140,7 +2132,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ['rescue', 'now', 'dispatched'],
       'rescued'
     )
-    .endAsync('rescued') as (todo: NeoTodo, now: number) => Promise<void | null>;
+    .endAsync('rescued') as (todoId: string, now: number) => Promise<void | null>;
 
   const read = (todoId: string) => {
     const todo = store.getTodo(todoId);
@@ -2697,7 +2689,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await queue
           .followThrough(todo.id, Date.now())
           .catch((error) => warn('Todo nudge pending', error));
-        await rescueTodo(todo, Date.now()).catch((error) =>
+        await rescueTodo(todo.id, Date.now()).catch((error) =>
           warn('Stalled todo rescue pending', error)
         );
       }
