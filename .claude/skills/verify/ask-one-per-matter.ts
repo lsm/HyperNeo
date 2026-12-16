@@ -96,6 +96,24 @@ try {
     const store = new NeoAskTodoRepository(db);
     const matter = await approveStandaloneProposal(store, first);
     assert.deepEqual(open(), [matter.id]);
+    if (large) {
+      db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
+        VALUES ('existing', ?, 1, 'Existing work', 'Done', 'done', 1, 1)`).run(matter.id);
+      let mainTodoReads = 0;
+      db.prepare = function (sql, options) {
+        if (sql.includes('matter_id AS askId, position') && sql.includes('WHERE matter_id')) mainTodoReads++;
+        return prepare.call(this, sql, options);
+      };
+      const start = performance.now();
+      const approved = await invoke('retry after approval', 'neo.matter.propose', {
+        title: matter.title, request: matter.request, sourcePlan: null,
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ receiptMs: performance.now() - start, mainTodoReads }));
+      assert.equal(approved.matter.id, matter.id);
+      assert.deepEqual(approved.todos.map((todo: { id: string }) => todo.id), ['existing']);
+      assert.equal(mainTodoReads, 0, 'Read the approved proposal receipt in the worker');
+    }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
     const again = await invoke('ask for the pull request after the first is settled', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
