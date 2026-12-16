@@ -943,6 +943,83 @@ describe('work.start independent worker reuse', () => {
 });
 
 describe('work.start remote actor exclusions', () => {
+  test.each(['done', 'running'] as const)(
+    'the assigning matter selects its %s worker on the paired host',
+    async (status) => {
+      const adapter = 'claude-desktop';
+      const id = `paired-${status}`;
+      const target = { adapter, id, daemon: 'peer' };
+      const host = harness(
+        [
+          { id: 'other', status: 'done' },
+          { id, status },
+        ],
+        ['other', id],
+        { adapter, reuse: 'per_todo' }
+      );
+      const rpc = createOperationRpcHandler(host.registry, () => ({
+        device: { kind: 'daemon', deviceId: 'origin' },
+      }));
+      const queued: WorkRef[] = [];
+      const compacted: WorkRef[] = [];
+      const sender = createOperationRegistry(
+        createWorkVerbOperations({
+          adapters: () => [],
+          daemonName: 'origin',
+          reusePolicy: async () => ({ mode: 'per_ask', sameMatter: [id] }),
+          recordWorkerReuse: async (_, fact) => {
+            if (fact.result === 'compacted') compacted.push(fact.worker);
+          },
+          todoWorker: {
+            on: () => false,
+            wait: async (_, ref) => {
+              queued.push(ref);
+              return 'instruction';
+            },
+          },
+          remote: {
+            list: () => [{ daemonId: 'peer' }],
+            invoke: async (_, name, input) =>
+              rpc(
+                { name, input },
+                {
+                  messageId: 'synthetic',
+                  sessionId: 'global',
+                  method: 'operation.invoke',
+                  timestamp: new Date().toISOString(),
+                }
+              ),
+          },
+        })
+      );
+      const result = await invokeOperation(
+        sender,
+        'work.start',
+        {
+          adapter,
+          place: { ...place, daemon: 'peer' },
+          todoId: 'next',
+          title: 'Second step',
+          message: 'Continue.',
+          model: 'gpt-6.1-sol',
+          effort: 'high',
+        },
+        neo
+      );
+      if (status === 'done') {
+        expect(result).toMatchObject({ value: { ok: true, value: { ref: target, reused: true } } });
+        expect(host.events).toEqual([`compact ${id}`, `send ${id}`]);
+        expect(compacted).toEqual([target]);
+      } else {
+        expect(result).toMatchObject({ value: { ok: false, reason: 'worker_busy' } });
+        expect(queued).toEqual([target]);
+        expect(host.events).toEqual([]);
+      }
+      expect(host.started).toEqual([]);
+      expect(host.waiting).toEqual([]);
+    }
+  );
+
   test('a forwarded start creates a fresh session instead of reusing a remote worker', async () => {
     const destination = harness([{ id: 'other', status: 'done' }], ['other'], {
       adapter: 'claude-desktop',
