@@ -436,7 +436,8 @@ export class NeoMatterRepository {
     return new neoMatterProposalReads.Repository(this.db);
   }
 
-  hasCardApprovalProposal(questionId: string): boolean {
+  hasCardApprovalProposal(questionId: string, standalone: boolean): boolean {
+    if (standalone && this.matterProposals.getMatterProposal(questionId)) return true;
     return !!this.db
       .prepare(
         'SELECT 1 FROM neo_rule_proposals WHERE question_id = ? UNION ALL SELECT 1 FROM neo_pack_preference_proposals WHERE question_id = ? LIMIT 1'
@@ -2199,6 +2200,7 @@ export const neoTodoReads = defineRepositoryOp(
   [
     'getQuestion',
     'questionWithMatterOwner',
+    'hasCardApprovalProposal',
     'standaloneQuestions',
     'getTodo',
     'getCheckable',

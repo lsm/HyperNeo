@@ -1,3 +1,4 @@
+import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -72,6 +73,40 @@ try {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence/reads.json'), JSON.stringify({ direct, ms: performance.now() - started }));
   assert.equal(direct, 0);
+  await app.db.updateGlobalSettings({ neo: { packs: ['coding'] } });
+  const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  try {
+    const operations = createOperationRegistry(createNeoOperations(neo));
+    let policyReads = 0;
+    db.prepare = (...args: Parameters<typeof prepare>) => {
+      if (/FROM neo_(home_github|rule_proposals)/.test(args[0]) && ++policyReads === 1)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
+      return Reflect.apply(prepare, db, args);
+    };
+    const start = performance.now();
+    const result = await invokeOperation(operations, 'neo.question.retire', {
+      questionId, reason: 'Synthetic withdrawal',
+    }, { source: 'mcp', role: 'neo', sessionId: 'synthetic' });
+    const ms = performance.now() - start;
+    assert.equal(result.kind, 'completed');
+    assert.match(result.value.reason, /^human_decision_required:/);
+    assert.equal(todos.getQuestion(questionId)?.state, 'open');
+    writeFileSync(join(run, 'evidence/policy.json'), JSON.stringify({ policyReads, ms }));
+    assert.equal(policyReads, 0);
+    db.prepare = prepare;
+    const ordinary = todos.askQuestion(crypto.randomUUID(), 'ask-20000', {
+      text: 'Synthetic follow-up', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null,
+    }, Date.now());
+    const allowed = await invokeOperation(operations, 'neo.question.retire', {
+      questionId: ordinary.id, reason: 'No longer needed',
+    }, { source: 'mcp', role: 'neo', sessionId: 'synthetic' });
+    assert.equal(allowed.kind, 'completed');
+    assert.equal(allowed.value.ok, true);
+    assert.equal(todos.getQuestion(ordinary.id)?.state, 'retired');
+  } finally {
+    db.prepare = prepare;
+    await neo.dispose();
+  }
 } finally {
   await app.cleanup();
 }

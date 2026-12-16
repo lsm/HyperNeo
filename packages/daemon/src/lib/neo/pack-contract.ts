@@ -262,7 +262,7 @@ type NeoPackRow = Record<string, string | number | null>;
 
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   readWorkAccounts?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoTodoWorkAccount>>;
-  buttonOnlyCard?(question: NeoQuestion): boolean;
+  buttonOnlyCard?(question: NeoQuestion): boolean | Promise<boolean>;
   readonly systemCards?: NeoSystemCards;
   cardPolicy?(request: NeoCardPolicyRequest): NeoCardPolicyDecision | null;
   forgetRepositories?(repos: readonly string[]): void;

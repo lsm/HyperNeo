@@ -4,8 +4,7 @@ import type { NeoPack } from './pack-contract.ts';
 
 export const proposalQuestionId = (askId: string) => neoDerivedId(`neo-proposal:${askId}`);
 
-export const isHumanWorkDecision = (question: NeoQuestion, hasProposal = false) =>
-  hasProposal ||
+export const isHumanWorkDecision = (question: NeoQuestion) =>
   (question.askId !== undefined && question.id === proposalQuestionId(question.askId)) ||
   question.cause === 'relay-session-proposal';
 
