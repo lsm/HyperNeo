@@ -19,7 +19,9 @@ export interface AttachedDaemon {
 type ListResult =
   | { kind: 'listed'; daemons: AttachedDaemon[] }
   | { kind: 'rejected'; reason: string };
-type AttachResult = { kind: 'attached'; daemonId: string } | { kind: 'rejected'; reason: string };
+type AttachResult =
+  | { kind: 'attached'; daemonId: string; guidance?: string }
+  | { kind: 'rejected'; reason: string };
 type DetachResult =
   | { kind: 'detached'; daemonId: string }
   | { kind: 'not_attached'; daemonId: string }
@@ -108,7 +110,9 @@ export function RemoteDaemonsSettings() {
         setFormError(result.reason);
         return;
       }
-      toast.success(`Attached '${result.daemonId}'`);
+      const message = `Attached '${result.daemonId}'`;
+      if (result.guidance) toast.success(`${message}. ${result.guidance}`, 15000);
+      else toast.success(message);
       setDaemonId('');
       setUrl('');
       setCode('');

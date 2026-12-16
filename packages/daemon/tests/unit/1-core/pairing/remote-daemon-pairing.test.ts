@@ -16,6 +16,7 @@ import {
   announceDeviceRevoked,
   createUpgradeAuthenticator,
 } from '../../../../src/lib/pairing/upgrade-auth.ts';
+import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
 import { createAttachDaemonOperation } from '../../../../src/lib/remote-daemons/attach-operation.ts';
 import { createDetachDaemonOperation } from '../../../../src/lib/remote-daemons/manage-operations.ts';
 import { RemoteDaemonRegistry } from '../../../../src/lib/remote-daemons/registry.ts';
@@ -142,7 +143,7 @@ describe('attaching a daemon with a pairing code', () => {
     const attached = await attach({ code: made.code });
     expect(attached).toMatchObject({
       kind: 'completed',
-      value: { kind: 'attached', daemonId: 'b' },
+      value: { kind: 'attached', daemonId: 'b', guidance: NEO_PAIRED_DAEMON },
     });
     const stored = localDb.prepare('SELECT credential FROM remote_daemon_secrets').get() as {
       credential: string;

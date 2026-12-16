@@ -19,6 +19,14 @@ const remoteCode = createCode(remotePort, 'remote', 'daemon');
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
 try {
+  const { sessionId } = JSON.parse(rpc(localPort, 'local', 'neo.open', {})).reply;
+  const { session } = JSON.parse(rpc(localPort, 'local', 'rpc:session.get', { sessionId })).reply;
+  const guidance = session.config.systemPrompt.split('\n').find(line => line.startsWith('When the user names a machine with a paired daemon'));
+  assert(guidance?.includes('SSH only if no daemon operation can do the task'));
+  for (const name of ['work.find', 'work.start']) {
+    const { description } = JSON.parse(rpc(localPort, 'local', 'operations.describe', { name })).reply;
+    assert(description.includes(guidance));
+  }
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const base = `http://127.0.0.1:${localPort}`;
   await page.goto(`${base}/pair#${browserCode}`);
@@ -47,6 +55,9 @@ try {
   await page.getByText('daemon:synthetic::session:<sessionId>').waitFor();
   assert.equal(await page.getByLabel('Pairing code (optional)').inputValue(), '');
   console.log('PASS: wrong code refused visibly; valid code attached and cleared at 1280 and 390 widths');
+  await page.getByText(`Attached 'synthetic'. ${guidance}`, { exact: true }).waitFor({ timeout: 5000 });
+  await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', 'paired-daemon-guidance.png') });
+  console.log('PASS: the root prompt, both work descriptions and pairing confirmation agree');
   const edit = page.getByRole('button', { name: 'Edit', exact: true });
   const editCount = await edit.count();
   console.log(`Paired daemon Edit buttons: ${editCount}`);
