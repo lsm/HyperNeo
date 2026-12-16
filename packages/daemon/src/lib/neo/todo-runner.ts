@@ -1383,8 +1383,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   ): NeoDriverSettleDeps => ({
     readStartedAt: () => startedAt,
     readSent: () => neoCardSent(sent, neoTodoCard(todo, ask)),
-    isContinuing: (id) =>
-      sessions.get(id)?.verb === 'send' || sessions.readFollowAnchor(id) !== null,
+    isContinuing: (id) => sessions.read('isContinuing', id),
     readStatus: async (card, ref, since, receipt) => {
       const { outcome, ended } = await readWaitStatus(
         card.id,
@@ -1553,9 +1552,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .endAsync('ended') as (todoId: string) => Promise<void>;
 
   const observe = async (id: string, outcome: OperationOutcome, ref: WorkRef) => {
-    const todo = store.getTodo(id);
     const turns = readDriverTurnEnds(outcome);
     if (!turns.length) return;
+    const todo = store.getTodo(id);
     const ask = todo && store.getMatter(todo.askId);
     const current = sessions.readRef(id);
     if (
@@ -2610,8 +2609,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           await read();
         } else if (neoWorkerStatusDue(fact, statusSeen.get(key))) {
           const known = (await read()) !== false;
-          const unknown = staged.some((id) => sessions.readCardCheck(id)?.unchecked);
-          if (known && fact && !unknown) statusSeen.set(key, fact);
+          if (known && fact && !(await sessions.read('hasUncheckedStatus', staged)))
+            statusSeen.set(key, fact);
         }
       };
       for (const { todoId, ref } of awaiting) {

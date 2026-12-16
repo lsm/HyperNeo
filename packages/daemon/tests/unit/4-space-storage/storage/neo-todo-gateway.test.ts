@@ -178,6 +178,13 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     sessions.recordNudge('t0', newer);
     await sessions.write('finishNudge', 't0', 0, 1, 3);
     expect(sessions.readNudge('t0')).toEqual(newer);
+    sessions.recordCardCheck('t0', { checkedAt: 10, unchecked: false });
+    sessions.recordCardCheck('t1', { checkedAt: 10, unchecked: true });
+    expect(await sessions.read('hasUncheckedStatus', [])).toBe(false);
+    expect(await sessions.read('hasUncheckedStatus', ['t0'])).toBe(false);
+    expect(await sessions.read('hasUncheckedStatus', ['t0', 't1'])).toBe(true);
+    sessions.recordCardCheck('t1', { checkedAt: 11, unchecked: false });
+    expect(await sessions.read('hasUncheckedStatus', ['t0', 't1'])).toBe(false);
     const beforeDone = (await sessions.read('nudgeFacts', 't0'))!;
     db.prepare("UPDATE neo_todos SET state='done' WHERE id='t0'").run();
     expect(await sessions.write('claimNudge', beforeDone, reminder)).toBe(false);
