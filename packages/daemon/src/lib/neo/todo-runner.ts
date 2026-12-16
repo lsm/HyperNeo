@@ -1458,7 +1458,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       .packs()
       .filter((candidate) => !todo.check || candidate.id === todo.check.pack)
       .flatMap((candidate) => candidate.todos ?? []);
-    const ask = store.getMatter(todo.askId);
+    const ask = await store.read('getMatter', todo.askId);
     let passed = false;
     if (!packs.length || !ask) return passed;
     for (const rule of packs) {
@@ -1676,12 +1676,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ...(prior?.redispatched ? { redispatched: true } : {}),
     });
   };
+  type FollowContext = ReturnType<NeoTodoSessionRepository['followContext']>;
   const follow = (superpipe({})('neo-todo-follow') as PipelineAPI)
-    .input(['todo', 'now'])
+    .input(['todo', 'context', 'now'])
     .pipe(
-      (todo: NeoTodo) => {
-        const ref = sessions.readRef(todo.id);
-        const ask = store.getMatter(todo.askId);
+      (todo: NeoTodo, { ref, ask }: FollowContext) => {
         return ((todo.state === 'doing' && todo.report) ||
           (todo.state === 'blocked' &&
             todo.blockedBy !== 'held' &&
@@ -1691,7 +1690,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? { value: { ref, ask } }
           : { reason: null };
       },
-      'todo',
+      ['todo', 'context'],
       'result:target'
     )
     .pipe(
@@ -1761,7 +1760,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ['todo', 'target', 'now'],
       'followed'
     )
-    .endAsync('followed') as (todo: NeoTodo, now: number) => Promise<void>;
+    .endAsync('followed') as (todo: NeoTodo, context: FollowContext, now: number) => Promise<void>;
 
   type NudgeContext = NonNullable<ReturnType<typeof sessions.nudgeContext>>;
   type NudgeFacts = NonNullable<ReturnType<typeof sessions.nudgeFacts>>;
@@ -2348,14 +2347,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   };
 
   const followLimit = async (
-    todoId: string,
+    { todo, ask, ref, target }: FollowContext,
     health: (ask: NeoAsk, daemon?: string) => ReturnType<typeof readDriverHealth>
   ) => {
-    const todo = store.getTodo(todoId);
-    if (!todo || (todo.state !== 'doing' && !todo.wait?.driverLimit)) return;
-    const ask = store.getMatter(todo.askId);
-    const ref = sessions.readRef(todoId);
-    const target = sessions.get(todoId);
+    if (!todo) return;
     const worker =
       ref ??
       (target?.verb === 'send' ? target.ref : undefined) ??
@@ -2364,7 +2359,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { adapter, daemon } = worker;
     const drivers = await health(ask, daemon);
     if (!drivers) return;
-    const live = sessions.readMany([todoId]).get(todoId)?.live;
+    const live = await sessions.read('checkedWorkerStatus', todo.id);
     const idle = ['done', 'stopped', 'failed'].includes(live ?? '');
     const step = planLimitedTodo(todo, drivers.get(adapter), Date.now(), idle);
     const resume = todo.wait?.driverLimit ?? 'continue';
@@ -2671,16 +2666,29 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         await signoffCard(id).catch((error) => warn('Plan sign-off pending', error));
       }
       for (const listed of checkable) {
-        await followLimit(listed.id, health).catch((error) =>
-          warn('Todo limit wait pending', error)
-        );
-        const todo = store.getTodo(listed.id) ?? listed;
-        const followed = sessions.readRef(todo.id);
-        await (followed
-          ? whenChanged('follow', todo.id, followed, () => follow(todo, Date.now()))
-          : follow(todo, Date.now())
+        let context: FollowContext;
+        try {
+          context = await sessions.read('followContext', listed.id);
+          if (context.todo?.state === 'doing' || context.todo?.wait?.driverLimit) {
+            await followLimit(context, health).catch((error) =>
+              warn('Todo limit wait pending', error)
+            );
+            context = await sessions.read('followContext', listed.id);
+          }
+        } catch (error) {
+          warn('Todo follow context pending', error);
+          continue;
+        }
+        const todo = context.todo;
+        if (!todo) continue;
+        const runFollow = () => follow(todo, context, Date.now());
+        await (context.ref
+          ? whenChanged('follow', todo.id, context.ref, runFollow)
+          : runFollow()
         ).catch((error) => warn('Todo follow pending', error));
-        await check(store.getTodo(todo.id) ?? todo, Date.now())
+        await store
+          .read('getTodo', todo.id)
+          .then((current) => check(current ?? todo, Date.now()))
           .then((passed) => recheckFolder(todo.id, passed, Date.now()))
           .catch((error) => warn('Todo check pending', error));
         await refreshWait(todo.id).catch((error) => warn('Todo wait refresh pending', error));

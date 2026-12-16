@@ -620,6 +620,9 @@ try{
      let direct = 0;
      let breakdownMs = 0;
      let busyMs = 0;
+     let followStart = 0;
+     let followMs = 0;
+     let followReads = 0;
      let dispatchStart = 0;
      let dispatchMs = 0;
      let dispatchReads = 0;
@@ -630,6 +633,10 @@ try{
        return release.promise;
      };
      gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (followStart && args[0].name === 'coding.turnPrReads' && args[1] === 'own') {
+         followMs = performance.now() - followStart;
+         followStart = 0;
+       }
        if (args[1] === 'breakdownPlan' && dispatchStart) {
          dispatchMs = performance.now() - dispatchStart;
          dispatchStart = 0;
@@ -648,10 +655,13 @@ try{
          dispatchStart = performance.now();
          dispatchReads = 0;
        }
+       if (args[1] === 'postPlanSignoff' && breakdownMs && !followMs) followStart = performance.now();
        if (args[1] === 'listLiveBreakdowns') start = performance.now();
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
+       if (followStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++followReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (dispatchStart && /FROM neo_(todos|matters|todo_sessions)\b/.test(sql) && ++dispatchReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && /FROM neo_(todos|matters)\b/.test(sql) && ++direct === 1)
@@ -669,6 +679,9 @@ try{
        db.prepare = prepare;
      }
      console.log(JSON.stringify({ direct, breakdownMs, busyMs, dispatchReads, dispatchMs }));
+     console.log(JSON.stringify({ followMs, followReads }));
+     assert(followMs > 0);
+     assert.equal(followReads, 0);
      assert(dispatchMs > 0);
      assert.equal(dispatchReads, 0);
      assert(busyMs > 0);

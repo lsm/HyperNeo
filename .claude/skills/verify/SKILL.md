@@ -485,6 +485,7 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 
 For plan breakdowns, verify [eligibility reads during concurrent worker startup](journeys/plan-breakdown-reads.md)
 and [dispatch reads](journeys/plan-dispatch-reads.md).
+Check [coding follow-up reads](journeys/plan-follow-reads.md) after sign-off.
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 
