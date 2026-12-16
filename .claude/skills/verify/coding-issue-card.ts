@@ -142,7 +142,27 @@ try {
   ).run(repo, start - 10 * HOUR);
   const coding = neo.builtinPacks.find((pack) => pack.id === 'coding');
   assert(coding?.sweep);
-  const sweep = (when: number) => coding.sweep!(when);
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO neo_questions(id, session_id, text, kind, state, created_at)
+    SELECT 'past-'||i, '${sessionId}', 'Earlier question', 'reply', 'retired', i FROM n`);
+  const prepare = db.prepare;
+  const times: number[] = [];
+  let direct = 0;
+  const sweep = async (when: number) => {
+    db.prepare = new Proxy(prepare, {
+      apply(target, receiver, args) {
+        if (String(args[0]).includes('FROM neo_questions WHERE id = ?')) direct++;
+        return Reflect.apply(target, receiver, args);
+      },
+    });
+    const began = performance.now();
+    try {
+      await coding.sweep!(when);
+    } finally {
+      db.prepare = prepare;
+      times.push(performance.now() - began);
+    }
+  };
   const reminders = () =>
     (
       db
@@ -266,6 +286,8 @@ try {
   assert.equal(state, 'retired');
   assert.equal((await snapshot()).length, 0);
   evidence.takenCardRetired = state;
+  console.log(JSON.stringify({direct, times}));
+  assert.equal(direct, 0);
   evidence.passed = true;
   console.log('PASS: one card per repository with the oldest ten, a next card after the answer');
 } finally {
