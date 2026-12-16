@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { fstatSync, read, type BigIntStats } from 'node:fs';
+import { fstat, read, type BigIntStats } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -58,6 +58,7 @@ export function readRefusal(finding: Finding) {
   if (finding.errno === 2) return refusal('missing');
   return refusal(finding.errno === 1 || finding.errno === 13 ? 'unreadable' : 'forbidden');
 }
+const statDescriptor = promisify(fstat);
 const readEpoch = randomUUID();
 const fileVersion = (stat: BigIntStats) => {
   return createHash('sha256')
@@ -138,7 +139,7 @@ export function createLiveFileRead(
       plan.root,
       plan.relativePath.split('/'),
       async (fd) => {
-        const initial = fstatSync(fd, { bigint: true });
+        const initial = await statDescriptor(fd, { bigint: true });
         if (initial.nlink !== 1n) return refusal('file_changed');
         const size = Number(initial.size);
         const version = fileVersion(initial);
@@ -146,7 +147,7 @@ export function createLiveFileRead(
         if (size > limit) return refusal('size_limit');
         if (videoExtension(extension)) {
           const prepared = await video(fd, size, extension, input);
-          if (fileVersion(fstatSync(fd, { bigint: true })) !== version)
+          if (fileVersion(await statDescriptor(fd, { bigint: true })) !== version)
             return refusal('file_changed');
           return 'reason' in prepared
             ? refusal(prepared.reason)
@@ -159,7 +160,7 @@ export function createLiveFileRead(
         }
         const content = await range(fd, 0, size);
         if (!content) return refusal('file_changed');
-        if (fileVersion(fstatSync(fd, { bigint: true })) !== version)
+        if (fileVersion(await statDescriptor(fd, { bigint: true })) !== version)
           return refusal('file_changed');
         const prepared = prepareLiveFileContent(content, extension);
         if ('reason' in prepared) return refusal(prepared.reason);

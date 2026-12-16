@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { constants, fstatSync, realpathSync, type Stats } from 'node:fs';
+import { constants, fstat, fstatSync, realpathSync, type Stats } from 'node:fs';
 import { constants as osConstants } from 'node:os';
+import { promisify } from 'node:util';
 
+const statDescriptor = promisify(fstat);
 const DIRECTORY_MODE = 0o700;
 const FILE_MODE = 0o600;
 const AT_SYMLINK_NOFOLLOW = process.platform === 'darwin' ? 0x20 : 0x100;
@@ -448,7 +450,7 @@ async function withRegularArtifactDescriptor<Value>(
       0
     );
     if (fileFd < 0) return failed();
-    const initial = fstatSync(fileFd);
+    const initial = await statDescriptor(fileFd);
     if (!initial.isFile() || initial.nlink < 1 || initial.nlink > maxLinks)
       return { accepted: false, reason: 'unsafe_path' };
     return { accepted: true, value: await consume(fileFd, initial) };

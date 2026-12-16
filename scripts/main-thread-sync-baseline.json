@@ -29,9 +29,6 @@
   "packages/daemon/src/lib/artifacts/capture-store.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/artifacts/live-file-read.ts": {
-    "io": 3
-  },
   "packages/daemon/src/lib/artifacts/read-snapshot.ts": {
     "io": 2
   },
@@ -359,7 +356,7 @@
     "io": 7
   },
   "packages/daemon/src/lib/safe-fs-backend.ts": {
-    "io": 4
+    "io": 3
   },
   "packages/daemon/src/lib/schedule/schedule-service.ts": {
     "db": 6
