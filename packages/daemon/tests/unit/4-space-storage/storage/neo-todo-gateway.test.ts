@@ -194,8 +194,10 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     sessions.recordFollowAnchor('t0', 43);
     expect(await sessions.read('turnCursor', 't0', ref)).toMatchObject({ anchor: 43 });
     const other = { ...ref, daemon: 'other' };
+    const reportTodo = todos.getTodo('t0');
+    if (!reportTodo) throw new Error('Expected the worker todo to exist');
     expect(await sessions.read('turnReportFacts', 't0', ref)).toEqual({
-      todo: todos.getTodo('t0'),
+      todo: reportTodo,
       questionOpen: false,
     });
     expect(await sessions.read('turnReportFacts', 't0', other)).toBeNull();
