@@ -285,3 +285,18 @@ describe('the coding merge sign-off card', () => {
     ).toMatchObject({ kind: 'reject', retire: true });
   });
 });
+
+test('the sign-off document keeps changes and verification without screenshot markup', () => {
+  const body = [
+    '- Fix the layout.',
+    'Verified: Checked both themes.',
+    '| Before | After |',
+    '|---|---|',
+    `| <img src="https://github.com/o/r/blob/${head}/old.png?raw=true"> | ![After](https://github.com/o/r/blob/${head}/new.png) |`,
+    '[More paths](https://github.com/o/r/tree/assets) · [other.png](other.png)',
+    'Agent: example',
+  ].join('\n');
+  expect(codingMergeSignoffCard(url, { ...facts, body }, { todoId: 't' }, policy).document).toBe(
+    'Fix the layout.\nVerified: Checked both themes.'
+  );
+});
