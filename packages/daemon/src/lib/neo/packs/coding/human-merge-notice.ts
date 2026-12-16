@@ -1,12 +1,10 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { defineDbOp } from '../../../../storage/db-gateway/db-op.ts';
 import type { DbGateway } from '../../../../storage/db-gateway/db-gateway.ts';
 import { neoDerivedId } from '../../derived-id.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { NeoRepository } from '../../../../storage/repositories/neo-repository.ts';
-import {
-  NeoPublicationRepository,
-  neoPublicationWrites,
-} from '../../../../storage/repositories/neo-publication-repository.ts';
+import { NeoPublicationRepository } from '../../../../storage/repositories/neo-publication-repository.ts';
 import type { CodingLedgerRow } from './pr-ledger.ts';
 
 export function codingHumanHandoffs(db: Database, rows: readonly CodingLedgerRow[]) {
@@ -21,6 +19,22 @@ export function codingHumanHandoffs(db: Database, rows: readonly CodingLedgerRow
     : [];
 }
 
+export const codingHumanMergeNotice = defineDbOp({
+  name: 'coding.humanMergeNotice',
+  mode: 'write',
+  run(db, { key, text }: { key: string; text: string }) {
+    const conversationId = new NeoRepository(db).conversationId();
+    if (!conversationId) return null;
+    return new NeoPublicationRepository(db).append({
+      conversationId,
+      publicationId: neoDerivedId(key),
+      shortText: text,
+      fullText: text,
+      links: [],
+    });
+  },
+});
+
 type Delivery = {
   gateway: DbGateway;
   notify(conversation: string): void;
@@ -29,12 +43,7 @@ export const publishCodingHumanMerge = (superpipe({})('coding.publish-human-merg
   .input(['delivery', 'key', 'text'])
   .pipe(
     async (delivery: Delivery, key: string, text: string) => {
-      const receipt = await delivery.gateway.call(neoPublicationWrites, 'appendToCurrent', {
-        publicationId: neoDerivedId(key),
-        shortText: text,
-        fullText: text,
-        links: [],
-      });
+      const receipt = await delivery.gateway.run(codingHumanMergeNotice, { key, text });
       if (!receipt?.accepted) return false;
       if (receipt.created) delivery.notify(receipt.publication.conversationId);
       return true;

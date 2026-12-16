@@ -1,4 +1,3 @@
-import { NeoRepository } from './neo-repository.ts';
 import { NeoFrontInputRepository } from './neo-front-input-worker.ts';
 import { SettingsRepository } from './settings-repository.ts';
 import { isPublicationSpeaker, frontSessionId } from '../../lib/neo/front-mode.ts';
@@ -372,11 +371,6 @@ export class NeoPublicationRepository {
     });
   }
 
-  appendToCurrent(input: Omit<NeoPublicationInput, 'conversationId'>) {
-    const conversationId = new NeoRepository(this.db).conversationId();
-    return conversationId ? this.append({ ...input, conversationId }) : null;
-  }
-
   append(input: unknown, speaker?: string, options?: AppendOptions): NeoPublicationWriteResult {
     const result = append(input, this.db, speaker, options);
     if (result === 'invalid_publication') return { accepted: false, reason: result };
@@ -483,5 +477,5 @@ export const neoPublicationWrites = defineRepositoryOp(
   'neo.publications.write',
   'write',
   NeoPublicationRepository,
-  ['append', 'appendToCurrent']
+  ['append']
 );
