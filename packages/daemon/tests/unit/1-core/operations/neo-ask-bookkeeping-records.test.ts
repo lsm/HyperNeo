@@ -141,6 +141,39 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
 }
 
 describe('todo and ask bookkeeping records through MCP', () => {
+  test('a missing dependency is refused before dispatch without direct todo list reads', async () => {
+    const h = setup();
+    try {
+      const unexpected = () => {
+        throw new Error('Unexpected direct planning read');
+      };
+      h.store.proposalTodos = unexpected;
+      h.store.listFamilyTodos = unexpected;
+      const reply = await h.call('neo.matter.propose', {
+        title: h.ask.title,
+        request: h.ask.request,
+        sourcePlan: null,
+        todos: [
+          {
+            title: 'Follow up',
+            instruction: 'Verify the result',
+            plan: false,
+            check: pendingTodoCheck,
+            after: ['missing'],
+          },
+        ],
+      });
+      expect(reply).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('dependency_not_found:'),
+      });
+      expect(h.store.listTodos(h.ask.id)).toEqual([h.todo]);
+      expect(h.calls).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('a proposal without new todos returns the approved matter without a direct title lookup', async () => {
     const h = setup();
     try {
