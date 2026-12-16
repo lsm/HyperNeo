@@ -193,6 +193,14 @@ export class CodingTodoPrRepository {
     );
   }
 
+  mergePreviewOwner(url: string, head: string, count: number) {
+    const card = new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
+    if (!card?.askId || card.state !== 'open' || (card.artifacts?.length ?? 0) >= count)
+      return null;
+    const scopes = this.mergeCardReceipts(url, head);
+    return scopes.length && scopes.every((row) => row.askId === card.askId) ? card.askId : null;
+  }
+
   hasMergeSignoffCard(url: string, head: string) {
     const card = new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
     return !!card && codingMergeSignoffWaiting(card);
@@ -1048,6 +1056,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'openPr',
     'prStatusLines',
     'planFacts',
+    'mergePreviewOwner',
     'mergeConsent',
   ],
   ['mergeConsent']

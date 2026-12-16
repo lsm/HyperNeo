@@ -1,3 +1,5 @@
+import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
+import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
@@ -15,7 +17,33 @@ import { codingSystemCards } from './system-cards.ts';
 import { CodingTodoPrRepository } from './todo-prs.ts';
 
 class CodingMergeSignoffRepository {
-  constructor(private readonly db: Database) {}
+  private readonly store: NeoMatterRepository;
+
+  constructor(
+    private readonly db: Database,
+    changes?: ReactiveDatabase
+  ) {
+    this.store = new NeoMatterRepository(db, () => {
+      changes?.notifyChange('neo_matters');
+      changes?.notifyChange('neo_questions');
+    });
+  }
+
+  attach(url: string, head: string, askId: string, count: number, files: ArtifactRef[]) {
+    const owner = new CodingTodoPrRepository(this.db).mergePreviewOwner(url, head, count);
+    if (owner !== askId) return false;
+    const id = codingMergeSignoffId(url, head);
+    const saved = this.store.getQuestion(id)?.artifacts ?? [];
+    const byId = new Map(saved.map((file) => [file.artifactId, file]));
+    for (const file of files) byId.set(file.artifactId, file);
+    if (byId.size <= saved.length || byId.size > count) return false;
+    return this.store.attachQuestionFiles(
+      id,
+      askId,
+      files.length === count ? files : [...byId.values()],
+      Date.now()
+    );
+  }
 
   ask(
     url: string,
@@ -25,7 +53,7 @@ class CodingMergeSignoffRepository {
     const key = codingPrKey(url) ?? url;
     const scopes = new CodingTodoPrRepository(this.db).mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
-    const store = new NeoMatterRepository(this.db);
+    const store = this.store;
     const id = codingMergeSignoffId(key, facts.head);
     const plan = planCodingMergeSignoff(store.getQuestion(id), () =>
       codingMergeSignoffHeldBack(
@@ -51,5 +79,5 @@ export const codingMergeSignoffWrites = defineRepositoryOp(
   'coding.mergeSignoffWrites',
   'write',
   CodingMergeSignoffRepository,
-  ['ask']
+  ['ask', 'attach']
 );

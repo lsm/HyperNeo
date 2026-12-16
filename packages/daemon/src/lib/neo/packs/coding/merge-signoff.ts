@@ -1,3 +1,4 @@
+import { signoffSummary } from './merge-preview.ts';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
@@ -40,7 +41,7 @@ export function codingMergeSignoffCard(
     subject: { params },
     todoId: scope.todoId,
     todos: [],
-    document: facts.body ?? null,
+    document: signoffSummary(facts.body ?? ''),
     retireWhen: {
       pack: 'coding',
       kind: 'pr_merged',

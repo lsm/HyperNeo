@@ -6,14 +6,12 @@ import { createRequire } from 'node:module';
 const [port, run] = process.argv.slice(2);
 assert(port && run && port !== '8399', 'pass isolated port and run directory');
 const base = `http://127.0.0.1:${port}`;
-const env = { ...process.env, NODE_ENV: 'test', VERIFY_PORT: port, HYPERNEO_DATA_DIR: `${run}/data` };
+const env = { ...process.env, HOME: run + '/home', PATH: run + '/bin:' + process.env.PATH, NODE_ENV: 'test', VERIFY_PORT: port, HYPERNEO_DATA_DIR: `${run}/data` };
 const rpc = (name, input = {}) => {
   const { reply } = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', name, JSON.stringify(input)], { encoding: 'utf8', env }));
   return reply.value ?? reply;
 };
 const { sessionId } = rpc('neo.open');
-execFileSync('bun', ['.claude/skills/verify/merge-signoff-card-seed.ts', run, sessionId], { env, stdio: 'inherit' });
-const { questionId, url } = JSON.parse(readFileSync(`${run}/evidence/merge-signoff-card.json`, 'utf8'));
 const pair = rpc('device.pair.create', { kind: 'human' });
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -23,6 +21,14 @@ const expected = {
   'zh-Hans': ['的必需检查已通过', '评审已批准', '合并'],
 };
 try {
+  const sample = await browser.newPage({ viewport: { width: 360, height: 180 } });
+  for (const [file, color] of [['old', '#bbb'], ['new', '#1754ab']]) {
+    await sample.setContent(`<body style="display:grid;place-items:center;background:#f4f6fa"><button style="font:600 22px sans-serif;border:none;border-radius:12px;padding:16px 64px;color:white;background:${color}">Save</button>`);
+    await sample.screenshot({path: run + '/' + file + '.png'});
+  }
+  await sample.close();
+  execFileSync('bun', ['.claude/skills/verify/merge-signoff-card-seed.ts', run, sessionId], { env, stdio: 'inherit' });
+  const { questionId, url } = JSON.parse(readFileSync(`${run}/evidence/merge-signoff-card.json`, 'utf8'));
   const pairing = await browser.newContext();
   const paired = await pairing.request.post(`${base}/pair`, {
     headers: { origin: base }, data: { code: pair.code, name: 'Synthetic sign-off browser' },
@@ -46,6 +52,14 @@ try {
       assert(await button.isEnabled());
       await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
       await page.screenshot({ path: `${run}/evidence/merge-signoff-${language}-${width}.png`, fullPage: true });
+      if (language === 'en') {
+        const name = width === 390 ? 'After — new.png' : 'Before — old.png';
+        await card.getByText(name, {exact: false}).first().click({ timeout: 5000 });
+        const image = page.locator('img[src^="blob:"]').and(page.getByAltText(name));
+        await image.waitFor({timeout: 6000});
+        assert.equal(await image.evaluate(async el => { await el.decode(); return el.naturalWidth; }), 360);
+        await page.screenshot({path: run + '/evidence/preview-' + width + '.png'});
+      }
       if (language === 'zh-Hans' && width === 390) {
         await button.tap();
         await card.waitFor({ state: 'detached' });

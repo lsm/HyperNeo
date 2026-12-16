@@ -242,6 +242,22 @@ describe('asking the human to sign a merge', () => {
     return {
       ...f,
       store: new NeoAskTodoRepository(f.db),
+      attach: (askId: string, titles: string[], count = titles.length) =>
+        gateway.call(
+          codingMergeSignoffWrites,
+          'attach',
+          url(7),
+          head,
+          askId,
+          count,
+          titles.map((title) => ({
+            daemonId: 'daemon',
+            artifactId: title,
+            title,
+            kind: 'image' as const,
+            byteLength: 100,
+          }))
+        ),
       ask: () => gateway.call(codingMergeSignoffWrites, 'ask', url(7), facts, policy),
       close: async () => {
         await gateway.close();
@@ -262,6 +278,48 @@ describe('asking the human to sign a merge', () => {
           cause: CODING_MERGE_SIGNOFF,
           state: 'open',
           todoId: 'match',
+        },
+      ]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('fills a missing comparison on the same open card only for its current owner and head', async () => {
+    const f = asking();
+    f.todo('match', 'open', [pr(7)]);
+    try {
+      expect(await f.ask()).toBe(true);
+      expect(await f.attach('other', ['Before'])).toBe(false);
+      expect(await f.attach('open', ['Before'])).toBe(true);
+      expect(await f.ask()).toBe(true);
+      expect(await f.attach('open', ['Before', 'After'])).toBe(true);
+      expect(await f.attach('open', ['Before'])).toBe(false);
+      f.repo.stageFacts.observeHead(url(7), 'b'.repeat(40), 5);
+      expect(await f.attach('open', ['Before', 'After', 'More'])).toBe(false);
+      expect(f.store.listQuestions('open')).toMatchObject([
+        {
+          id: codingMergeSignoffId(url(7), head),
+          state: 'open',
+          artifacts: [{ title: 'Before' }, { title: 'After' }],
+        },
+      ]);
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('keeps previously saved images across disjoint partial refreshes', async () => {
+    const f = asking();
+    f.todo('match', 'open', [pr(7)]);
+    try {
+      expect(await f.ask()).toBe(true);
+      expect(await f.attach('open', ['Before'], 3)).toBe(true);
+      expect(await f.attach('open', ['Before'], 3)).toBe(false);
+      expect(await f.attach('open', ['After', 'Detail'], 3)).toBe(true);
+      expect(f.store.listQuestions('open')).toMatchObject([
+        {
+          artifacts: [{ title: 'Before' }, { title: 'After' }, { title: 'Detail' }],
         },
       ]);
     } finally {

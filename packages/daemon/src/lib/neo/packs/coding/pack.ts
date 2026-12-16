@@ -7,6 +7,7 @@ import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
+import { refreshMergePreview } from './refresh-merge-preview.ts';
 import { codingMergeSignoffWrites } from './merge-signoff-write.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
@@ -20,7 +21,7 @@ import { withCodingMergeContext, withCodingMergeFallback } from './merge-context
 import { codingLedgerPollReads } from './ledger-poll-db.ts';
 import { initializeCodingWatches } from './watched-repos.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
-import { capturePlanMarkdown, createCodingPrFileOperation } from './pr-file-operation.ts';
+import { captureSignoffFiles, createCodingPrFileOperation } from './pr-file-operation.ts';
 import { runCodingReview } from './review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
@@ -146,6 +147,7 @@ export function createCodingPack(deps: {
       ...event,
       facts: { text: await notificationContext(String(event.facts.text)) },
     });
+  const previews = new Set<string>();
   const mergeSweep = createCodingDaemonMergeSweep(
     deps.database,
     deps.prLedger,
@@ -153,8 +155,19 @@ export function createCodingPack(deps: {
     {
       ...prSweepDeps,
       attend,
-      signoff: (...asked) =>
-        gatewayFor(deps.database()).call(codingMergeSignoffWrites, 'ask', ...asked),
+      signoff: async (url, facts, policy) => {
+        const db = deps.database();
+        const gateway = gatewayFor(db);
+        const waiting = await gateway.call(codingMergeSignoffWrites, 'ask', url, facts, policy);
+        const key = url + ':' + facts.head;
+        if (waiting && facts.body && !previews.has(key)) {
+          previews.add(key);
+          void refreshMergePreview(db, url, facts.head, facts.body)
+            .catch(() => false)
+            .finally(() => previews.delete(key));
+        }
+        return waiting;
+      },
     },
     undefined,
     (url, revision) => deps.todoPrs.readMergeConsent(url, revision)
@@ -243,13 +256,14 @@ export function createCodingPack(deps: {
     return {
       ...ready,
       preview: () =>
-        capturePlanMarkdown(
+        captureSignoffFiles(
           deps.database(),
           todo.askId,
           url,
           revision,
           paths,
-          async () => deps.todoPrs.planRevision(todo) === revision
+          async () => deps.todoPrs.planRevision(todo) === revision,
+          undefined
         ),
     };
   };
