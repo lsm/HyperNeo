@@ -485,7 +485,7 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 
 For review routing on retries, follow [assignment policy](journeys/coding-assignment-policy.md).
 
-For file preview stalls, follow [native open timing](journeys/live-file-open-lag.md).
+For file preview stalls, follow [slow native open responsiveness](journeys/live-file-open-lag.md).
 
 For file preview metadata, follow [descriptor reads](journeys/live-file-stat.md).
 

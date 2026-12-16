@@ -1,6 +1,7 @@
 export const COMPILED_WORKER_ENTRYPOINTS = [
   'packages/daemon/src/lib/db-query/db-query-worker.ts',
   'packages/daemon/src/lib/event-loop-watchdog-worker.ts',
+  'packages/daemon/src/lib/artifact-open-worker.ts',
   'packages/daemon/src/lib/message-search-merge-worker.ts',
   'packages/daemon/src/lib/message-search-worker.ts',
   'packages/daemon/src/lib/neo/packs/coding/project-mirror-worker.ts',
