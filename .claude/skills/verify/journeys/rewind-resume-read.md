@@ -7,9 +7,11 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/rewind
 ```
 
 The isolated daemon receives a conversation rewind over WebSocket with 20,002
-synthetic messages. The provider query and restart are simulated. A second
-synchronous transcript read incurs a modeled 350 ms delay.
+synthetic messages. The provider query and restart are simulated. The
+proof delays the transcript read by 350 ms and sends a concurrent session
+request when the read starts.
 
-Check for exit code 0, one deleted message, resume point `keep` and at most
-one synchronous read. The proof compares the entire retained transcript.
-Compare elapsed times on the same fixture before and after the change.
+Check for exit code 0, one deleted message, resume point `keep`, one async
+read and zero synchronous reads. The session request must finish in under
+250 ms. Compare `readMs` on the same fixture before and after the change.
+The proof also compares the entire retained transcript.

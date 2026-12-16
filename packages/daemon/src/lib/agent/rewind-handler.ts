@@ -238,7 +238,12 @@ export class RewindHandler {
     }
     const previous = db.getUserMessages(session.id).at(-1);
     const result = checkpointId
-      ? truncateSessionFileAtMessage(workspace, session.sdkSessionId, checkpointId, previous?.uuid)
+      ? await truncateSessionFileAtMessage(
+          workspace,
+          session.sdkSessionId,
+          checkpointId,
+          previous?.uuid
+        )
       : undefined;
     if (
       previous &&

@@ -26,6 +26,7 @@ import {
   readdir,
   readFile,
   realpath,
+  stat,
   unlink,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -317,6 +318,10 @@ const sessionFileRewrites = new Map<string, number>();
 
 function rewriteSessionFile(path: string, content: string): void {
   writeFileSync(path, content, 'utf-8');
+  invalidateTranscript(path);
+}
+
+function invalidateTranscript(path: string): void {
   validatedSessionFiles.delete(path);
   sessionFileRewrites.set(path, (sessionFileRewrites.get(path) ?? 0) + 1);
 }
@@ -852,41 +857,42 @@ export function rewriteSessionFileForProviderSwitch(
   return result;
 }
 
-export function truncateSessionFileAtMessage(
+type TranscriptCut = { truncated: boolean; linesRemoved: number; canResume?: boolean };
+
+const truncateTranscript = (superpipe({})('truncate-session-file-at-message') as PipelineAPI)
+  .input(['workspace', 'id', 'checkpoint'])
+  .pipe(transcriptPath, ['workspace', 'id'], 'filePath')
+  .pipe(trimCheckpoint, ['filePath', 'checkpoint'], 'cut')
+  .endAsync('cut') as (
+  workspace: string,
+  id: string,
+  checkpoint: { messageUuid: string; resumeUuid?: string }
+) => Promise<TranscriptCut>;
+
+export async function truncateSessionFileAtMessage(
   workspacePath: string,
   sdkSessionId: string | null | undefined,
   messageUuid: string,
   resumeUuid?: string
-): { truncated: boolean; linesRemoved: number; canResume?: boolean } {
-  const filePath = resolveSDKSessionFilePath(workspacePath, sdkSessionId);
-  if (!filePath) {
+): Promise<TranscriptCut> {
+  if (!sdkSessionId) return { truncated: false, linesRemoved: 0 };
+  try {
+    return await truncateTranscript(workspacePath, sdkSessionId, { messageUuid, resumeUuid });
+  } catch {
     return { truncated: false, linesRemoved: 0 };
   }
+}
 
+async function trimCheckpoint(
+  filePath: string,
+  { messageUuid, resumeUuid }: { messageUuid: string; resumeUuid?: string }
+): Promise<TranscriptCut> {
+  const handle = await open(filePath, 'r+');
   try {
-    const content = readFileSync(filePath, 'utf-8');
-    const lines = content.split('\n');
-
-    let truncateIndex = -1;
-    for (let i = 0; i < lines.length; i++) {
-      if (
-        lines[i].includes(`"uuid":"${messageUuid}"`) ||
-        lines[i].includes(`"uuid": "${messageUuid}"`)
-      ) {
-        truncateIndex = i;
-        break;
-      }
-    }
-
-    if (truncateIndex === -1) {
-      for (let i = 0; i < lines.length; i++) {
-        if (lines[i].includes(messageUuid)) {
-          truncateIndex = i;
-          break;
-        }
-      }
-    }
-
+    const before = await handle.stat();
+    const content = await handle.readFile();
+    const lines = content.toString('utf8').split('\n');
+    const truncateIndex = checkpointLine(lines, messageUuid);
     if (truncateIndex === -1) {
       return { truncated: false, linesRemoved: 0 };
     }
@@ -894,16 +900,29 @@ export function truncateSessionFileAtMessage(
     const keptLines = lines.slice(0, truncateIndex);
     const linesRemoved = lines.length - truncateIndex;
 
-    const newContent = keptLines.length > 0 ? `${keptLines.join('\n')}\n` : '';
-    rewriteSessionFile(filePath, newContent);
-
+    let offset = 0;
+    for (let i = 0; i < truncateIndex; i++) {
+      offset = content.indexOf(10, offset) + 1;
+    }
+    const current = await stat(filePath);
+    if (
+      before.size !== content.length ||
+      current.dev !== before.dev ||
+      current.ino !== before.ino ||
+      current.size !== before.size ||
+      current.mtimeMs !== before.mtimeMs
+    ) {
+      return { truncated: false, linesRemoved: 0 };
+    }
+    await handle.truncate(offset);
+    invalidateTranscript(filePath);
     return {
       truncated: true,
       linesRemoved,
       canResume: resumeUuid !== undefined && containsMessage(keptLines, resumeUuid),
     };
-  } catch {
-    return { truncated: false, linesRemoved: 0 };
+  } finally {
+    await handle.close();
   }
 }
 
@@ -921,13 +940,11 @@ export async function messageUuidExistsInSessionFile(
   }
 }
 
-function resolveSDKSessionFilePath(
-  workspacePath: string,
-  sdkSessionId: string | null | undefined
-): string | null {
-  if (!sdkSessionId) return null;
-  const filePath = getSDKSessionFilePath(workspacePath, sdkSessionId);
-  return existsSync(filePath) ? filePath : null;
+function checkpointLine(lines: string[], messageUuid: string): number {
+  const exact = lines.findIndex(
+    (line) => line.includes(`"uuid":"${messageUuid}"`) || line.includes(`"uuid": "${messageUuid}"`)
+  );
+  return exact === -1 ? lines.findIndex((line) => line.includes(messageUuid)) : exact;
 }
 
 function containsMessage(lines: string[], uuid: string): boolean {
