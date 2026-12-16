@@ -2093,6 +2093,25 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(output.read_bytes(), b'tracking 1Z999AA10123456784 ok!')
         print('mixed_formats observe=text:31 status=text:31 save=31_bytes')
 
+    def test_clipboard_observations_belong_to_each_worker(self):
+        pid = finder()
+        self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
+
+        def run(worker, tool):
+            return self.dispatch(tool, {'pid': pid, 'fixture_away': True}, worker=worker,
+                                 todos=['todo-' + worker], workDir=str(self.work))['result']
+
+        first = run('worker-a', 'clipboard_status')['structuredContent']
+        self.assertEqual(run('worker-b', 'clipboard_clear')['reason'], 'clipboard_changed')
+        self.assertEqual(run('worker-b', 'clipboard_status')['structuredContent'], first)
+        self.assertEqual(run('worker-a', 'clipboard_status')['structuredContent'], first)
+        cleared = run('worker-b', 'clipboard_clear')
+        self.assertTrue(cleared['dispatched'], cleared)
+        self.assertGreater(cleared['structuredContent']['change_count'], first['change_count'])
+        self.assertEqual(run('worker-a', 'clipboard_clear')['reason'], 'clipboard_changed')
+        self.assertTrue(self.call('stop', worker='worker-b')['ok'])
+        self.assertEqual(run('worker-b', 'clipboard_clear')['reason'], 'clipboard_changed')
+
     def test_an_approved_clipboard_card_acts_only_at_its_count_and_destination(self):
         writer = self.root / 'seed-approved'
         source = writer.with_suffix('.swift')
