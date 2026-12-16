@@ -99,6 +99,19 @@ describe('card questions in the conversation', () => {
     expect(keys(result)).toEqual(['q-0', 'worker']);
   });
 
+  it('keeps standalone choices after later messages when their shared source scrolls out', () => {
+    const later = { ...ask(2), createdAt: '2026-09-30T20:00:01.000Z' };
+    const standalone = card([{}, { createdAt: Date.parse(at) + 600 }]).questions.map(
+      ({ askId: _askId, ...question }) => ({ ...question, sessionId: root, replyTo: ['ask-1'] })
+    );
+    const result = presentNeoPublicConversation({
+      asks: { ...asks([later]), hasEarlier: true },
+      publications: publications([]),
+      standaloneQuestions: standalone.reverse(),
+    });
+    expect(keys(result)).toEqual(['ask-2', 'q-0', 'q-1']);
+  });
+
   it('places each open question where it was asked, leaving out answered and held ones', () => {
     const later = { ...ask(2), createdAt: '2026-09-30T20:00:01.000Z' };
     const result = projectNeoPublicConversation(

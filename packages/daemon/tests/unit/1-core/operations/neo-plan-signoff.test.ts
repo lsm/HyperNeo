@@ -188,6 +188,23 @@ describe('planNeoSignoffCard', () => {
   };
   const unsigned = { ...facts, subject, cards: [] };
 
+  test('does not repost a declined sign-off for the same plan or count it as consent', () => {
+    const removed = {
+      ...card,
+      state: 'retired' as const,
+      answer: null,
+      answeredBy: null,
+      retiredReason: 'The human declined to answer: Discard requested from the card',
+    };
+    const declined = { ...unsigned, cards: [removed] };
+    expect(planNeoSignoffCard(declined, policy, false)).toBeNull();
+    expect(neoPlanConsent(declined, revision)).toBe(false);
+    const prior = { ...removed, subject: { ...subject, revision: 'prior' } };
+    expect(planNeoSignoffCard({ ...unsigned, cards: [prior] }, policy, false)).toBeTruthy();
+    const stale = { ...removed, retiredReason: 'Plan changed' };
+    expect(planNeoSignoffCard({ ...unsigned, cards: [stale] }, policy, false)).toBeTruthy();
+  });
+
   test('describes the checked work and offers one button', () => {
     const draft = planNeoSignoffCard(unsigned, policy, false);
     expect(draft).toMatchObject({

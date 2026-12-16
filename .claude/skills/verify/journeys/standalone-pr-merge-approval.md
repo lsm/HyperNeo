@@ -23,7 +23,7 @@ standalone answer once a todo tracks that PR. When a plan takes ownership,
 an attempted answer retires the standalone card without consent.
 It checks that a push retires an
 old card without consent, asks and answers fail when the current head is
-unreadable, and a human discard records a reason and queues a reissue notice
+unreadable, and a human discard records a reason and notifies the owner
 without an answer. Neo's normal retirement remains blocked.
 
 Keep `standalone-approval.png`, `receipts.json`, `proof.log` and

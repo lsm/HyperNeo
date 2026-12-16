@@ -20,6 +20,8 @@ require this Vitest entry point when running the home operation contracts.
 
 For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
+For question removal, follow [Remove an open question](journeys/remove-open-question.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
@@ -491,6 +493,7 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
+Check [schedule progress](journeys/schedule-progress.md) after reminder activity.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.

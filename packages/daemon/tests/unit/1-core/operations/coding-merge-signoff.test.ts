@@ -2,6 +2,7 @@ import { checkUiCard } from '../../../../src/lib/neo/packs/coding/ui-screenshots
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { projectNeoCardActions } from '../../../../src/lib/neo/card-policy.ts';
 import { signoffImages } from '../../../../src/lib/neo/packs/coding/merge-preview.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -227,7 +228,7 @@ describe('the coding merge sign-off card', () => {
         question: { ...question, cause: 'plan-signoff' },
       })
     ).toBeNull();
-    expect(codingMergeCardPolicy(track, { kind: 'discard', question })).toBeNull();
+    expect(projectNeoCardActions(question).discardAction).toBe(true);
   });
 
   test('holds the card back while the step waits or already asks about the pull request', () => {

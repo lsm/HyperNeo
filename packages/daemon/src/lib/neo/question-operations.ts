@@ -54,7 +54,7 @@ import { isNeoButtonOnlyCard, NEO_CARD_BUTTON_ONLY } from './button-only-card.ts
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
 import type { NeoCardPolicyDecision, NeoPack } from './pack-contract.ts';
-import { neoCardPolicy, projectNeoCardActions } from './card-policy.ts';
+import { canDiscardNeoQuestion, neoCardPolicy, projectNeoCardActions } from './card-policy.ts';
 import {
   matchesPlanSubject,
   neoPlanRefusal,
@@ -1190,7 +1190,7 @@ export function createNeoQuestionOperations(
         );
       const question =
         existing ?? openHumanCard(store, crypto.randomUUID(), { sessionId }, draft, now);
-      return { reason: { ok: true, question: projectNeoCardActions(question, policies()) } };
+      return { reason: { ok: true, question: projectNeoCardActions(question) } };
     });
   };
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
@@ -1477,7 +1477,7 @@ export function createNeoQuestionOperations(
         return question
           ? {
               ok: true,
-              question: projectNeoCardActions(question, policies()),
+              question: projectNeoCardActions(question),
               ...(plan.records ? { records: plan.records } : {}),
             }
           : { ok: false, reason };
@@ -1569,10 +1569,9 @@ export function createNeoQuestionOperations(
     .pipe(
       (input: z.infer<typeof Discard>): Gate<NeoQuestion> => {
         const question = store.getQuestion(input.questionId);
-        if (question?.state !== 'open') return fail(QUESTION_CLOSED);
-        return neoCardPolicy(policies(), { kind: 'discard', question })?.kind === 'discard'
+        return question && canDiscardNeoQuestion(question)
           ? { value: question }
-          : fail('discard_unsupported: this card does not support discard.');
+          : fail(QUESTION_CLOSED);
       },
       'input',
       'result:outcome'
@@ -1740,7 +1739,7 @@ export function createNeoQuestionOperations(
     .pipe(readSnapshot, 'input', 'snapshot')
     .pipe(
       ({ question, answerDelivery }: ReturnType<typeof readSnapshot>) => ({
-        ...readNeoQuestion(question && projectNeoCardActions(question, policies()), policies()),
+        ...readNeoQuestion(question && projectNeoCardActions(question), policies()),
         ...(question ? { answerDelivery } : {}),
       }),
       'snapshot',
@@ -1793,8 +1792,7 @@ export function createNeoQuestionOperations(
     }),
     defineOperation({
       name: 'neo.question.discard',
-      description:
-        'Discard a mistaken protected approval card and tell Neo to reissue it. Records no decision on the approval.',
+      description: 'Retire an open question without answering and notify its owner.',
       inputSchema: Discard,
       resultSchema: DiscardResult,
       policy: { safetyClass: 'human_only', caller: 'local_user' },

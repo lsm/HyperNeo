@@ -528,6 +528,8 @@ describe('neo.question operations', () => {
   test('refuses an unreadable source without opening or replacing a question', async () => {
     const { asked, call, store } = setup();
     const original = await asked({ kind: 'reply', text: 'Keep this question?' });
+    const before = store.listQuestions('ask');
+    expect(before.map((question) => question.id)).toEqual([original.id]);
     const refused = await call('neo.question.ask', {
       askId: 'ask',
       kind: 'reply',
@@ -539,7 +541,7 @@ describe('neo.question operations', () => {
       ok: false,
       reason: expect.stringContaining('source_session_unavailable'),
     });
-    expect(store.listQuestions('ask')).toEqual([original]);
+    expect(store.listQuestions('ask')).toEqual(before);
   });
 
   test('keeps the explicitly focused session on the ask after card retirement', async () => {
