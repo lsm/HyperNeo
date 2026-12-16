@@ -60,6 +60,21 @@ function setup(read: (urls: readonly string[]) => Promise<NeoWorkPr[] | null>) {
 }
 
 describe('coding todo pack', () => {
+  test('a preview recheck sees the latest observed design head', async () => {
+    const { db, repo, todo } = setup(async () => []);
+    try {
+      const url = 'https://github.com/example/project/pull/1';
+      const plan = todo({ pack: 'coding', kind: 'pr_merged', params: { urls: [url] } });
+      expect(await repo.readPlanRevision(plan)).toBeNull();
+      for (const [i, head] of ['a'.repeat(40), 'b'.repeat(40)].entries()) {
+        repo.record(plan.id, [pr(1, 'OPEN', { url, head })], i + 1);
+        expect(await repo.readPlanRevision(plan)).toBe(head);
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   test.each(['MERGED', 'OPEN'] as const)(
     'a closed named PR follows its owned %s replacement',
     async (state) => {

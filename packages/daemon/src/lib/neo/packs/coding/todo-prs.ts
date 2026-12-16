@@ -477,6 +477,10 @@ export class CodingTodoPrRepository {
     );
   }
 
+  readPlanRevision(todo: NeoTodo) {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'planRevision', todo);
+  }
+
   planRevision(todo: NeoTodo): string | null {
     if (todo.check?.kind !== 'pr_merged') return '';
     const urls = this.planUrls(todo).toSorted();
@@ -1056,6 +1060,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'openPr',
     'prStatusLines',
     'planFacts',
+    'planRevision',
     'mergePreviewOwner',
     'mergeConsent',
   ],
