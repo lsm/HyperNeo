@@ -13,7 +13,11 @@ export type NeoStepFacts = {
   prerequisites: readonly (Step & Pick<NeoTodo, 'finishedAt'> & { failedAt?: number | null })[];
   answerPending: boolean;
   failedAt: number | null;
-  worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
+  worker: {
+    status: 'running' | 'queued' | 'idle' | 'unknown';
+    since: number;
+    runningAt?: number;
+  } | null;
   target: boolean;
   packWaiting: boolean;
   packStuck?: NeoPackStuck;
@@ -60,6 +64,8 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
   if (facts.held) return { owner: 'nobody' };
   if (todo.blockedBy === 'waiting') {
     const wait = todo.wait;
+    if (wait && worker?.runningAt !== undefined && worker.runningAt > wait.since)
+      return { owner: 'worker' };
     if (wait?.failed) return neo('wait_failed', wait.failed.at);
     if (wait?.reviewAt !== undefined && facts.now >= wait.reviewAt)
       return wait.until || wait.probe ? neo('wait_review', wait.reviewAt) : { owner: 'daemon' };

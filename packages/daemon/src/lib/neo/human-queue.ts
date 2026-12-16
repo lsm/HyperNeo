@@ -100,14 +100,25 @@ export const neoStepParked = (
 export function neoHumanQueue(input: {
   questions: readonly Pick<
     NeoQuestion,
-    'id' | 'askId' | 'state' | 'text' | 'todos' | 'heldAt' | 'createdAt'
+    'id' | 'askId' | 'state' | 'text' | 'todos' | 'todoId' | 'heldAt' | 'createdAt'
   >[];
   todos: readonly (Pick<NeoTodo, 'id' | 'askId' | 'title' | 'state' | 'named'> &
     Partial<HeldTodo>)[];
   owners: ReadonlyMap<string, StepOwner>;
   packStatus?: (todoId: string) => string | null;
 }): NeoHumanQueue {
-  const cards = input.questions.filter((card) => card.state === 'open');
+  const cards = input.questions
+    .filter((card) => card.state === 'open')
+    .map((card) =>
+      card.todoId &&
+      !card.todos.length &&
+      input.todos.some(
+        (todo) =>
+          todo.id === card.todoId && todo.askId === card.askId && UNFINISHED.includes(todo.state)
+      )
+        ? { ...card, todos: [card.todoId] }
+        : card
+    );
   const items: NeoHumanQueueItem[] = [
     ...[...cards]
       .sort(

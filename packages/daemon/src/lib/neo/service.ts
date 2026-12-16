@@ -2281,7 +2281,7 @@ export class NeoService {
   }
 
   async humanQueue(standaloneQuestions: readonly NeoQuestion[] = []) {
-    const facts = await this.todoSessions.read('neoStepFacts');
+    const facts = await this.todoSessions.read('neoStepFacts', { inbox: true });
     const steps = await readNeoSteps(
       facts,
       {

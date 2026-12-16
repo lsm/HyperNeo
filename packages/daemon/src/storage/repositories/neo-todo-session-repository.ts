@@ -63,7 +63,7 @@ type StoredLinks = {
   remote: string | null;
 };
 
-type NeoStepFactsOptions = { includeFinishedAsks?: boolean };
+type NeoStepFactsOptions = { includeFinishedAsks?: boolean; inbox?: boolean };
 
 function storedRefForms({ adapter, id, daemon }: WorkRef): [string, string] {
   return daemon
@@ -438,7 +438,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return { candidates, running, unworked };
   }
 
-  neoStepFacts({ includeFinishedAsks = false }: NeoStepFactsOptions = {}) {
+  neoStepFacts({ includeFinishedAsks = false, inbox = false }: NeoStepFactsOptions = {}) {
     const open = this.openMatterFacts();
     const { store } = open;
     const { candidates, running, unworked } = this.queueFacts({}, open);
@@ -465,9 +465,25 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       family: open.family(ask),
       cards: open.cards(ask),
     }));
+    const waitingRefs = inbox
+      ? open.todos.flatMap((todo) => {
+          const ref = open.ref(todo.id);
+          return todo.blockedBy === 'waiting' && ref && !ref.daemon ? [ref] : [];
+        })
+      : [];
+    const runningAt = new Map<string, number>(
+      waitingRefs.length
+        ? this.syncedActivity(waitingRefs).flatMap((row) =>
+            row.status === 'running' && !row.archived
+              ? [[`${row.adapter}:${row.id}`, row.at] as const]
+              : []
+          )
+        : []
+    );
     const step = (todo: NeoTodo, family: NeoTodo[], cards: NeoQuestion[]): NeoStepRead => {
       const nudge = open.nudge(todo.id);
       const live = open.live(todo.id);
+      const activity = runningAt.get(neoWorkerKey(open.ref(todo.id)) ?? '');
       return {
         todo,
         facts: {
@@ -491,6 +507,10 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           failedAt: failedAt(todo),
           worker: open.ref(todo.id)
             ? {
+                ...(activity !== undefined &&
+                  (live === 'running' || activity > (open.liveSince(todo.id) ?? 0)) && {
+                    runningAt: activity,
+                  }),
                 status:
                   live === 'running' || live === 'queued'
                     ? live
@@ -787,10 +807,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     status: string;
     at: number;
     pendingQuestionId: string | null;
+    archived: number;
   }[] {
     return this.db
       .prepare(
-        `SELECT w.adapter, w.id, w.status, w.last_activity_at AS at,
+        `SELECT w.adapter, w.id, w.status, w.archived, w.last_activity_at AS at,
            CASE WHEN json_valid(s.processing_state) THEN
              CASE WHEN json_extract(s.processing_state, '$.status') = 'waiting_for_input'
                THEN json_extract(s.processing_state, '$.pendingQuestion.toolUseId') END
