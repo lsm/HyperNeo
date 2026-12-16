@@ -31,6 +31,8 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const selectWorker = process.argv.includes('--same-matter');
+const prepared = selectWorker && process.argv.includes('--prepared');
+const preparation = (head: string) => ({ pack: 'coding', parameters: { target: 'dev', head } });
 const root = selectWorker ? `neo:${crypto.randomUUID()}` : 'neo:archive-proof';
 const identity = { provider: 'anthropic', model: 'claude-haiku-5-5', effort: 'high' };
 const desktopId = 'local_archive-proof';
@@ -190,6 +192,7 @@ if (process.argv.includes('--owner')) {
       });
       recordWorkerStarted(owner.db.getDatabase(), ref(deliveryId), {
         startedBy: root, machine: 'owner', folder: run, harness: 'hyperneo',
+        ...(prepared && { preparation: preparation('first') }),
       });
       const live = await owner.sessionManager.getSessionForControl(deliveryId);
       assert(live);
@@ -242,7 +245,7 @@ if (process.argv.includes('--owner')) {
   );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
-  const ownerArgs = [import.meta.path, '--owner', ...(selectWorker ? ['--same-matter'] : compact ? ['--compact'] : []), ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const ownerArgs = [import.meta.path, '--owner', ...(selectWorker ? ['--same-matter'] : compact ? ['--compact'] : []), ...(prepared ? ['--prepared'] : []), ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
   const child = spawn(process.execPath, ownerArgs, {
     env: {
       ...process.env,
@@ -428,7 +431,13 @@ if (process.argv.includes('--owner')) {
         } else bindings.create(next.id, { verb: 'send', ref: target });
         const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
         try {
-          const started = await neo.todoRunner.start(next.id);
+          const started = prepared
+            ? await call('work.start', {
+                todoId: next.id, adapter: target.adapter, ...identity,
+                title: next.title, message: next.instruction, preparation: preparation('second'),
+                place: { daemon: target.daemon, machine: 'owner', folder: dir, name: 'Project' },
+              })
+            : await neo.todoRunner.start(next.id);
           assert.deepEqual(bindings.readRef(next.id), target, JSON.stringify(started));
           const command = readFileSync(join(dir, 'compacted'), 'utf8');
           assert.equal(command, COMPACT_SUMMARY_COMMAND);
@@ -444,7 +453,7 @@ if (process.argv.includes('--owner')) {
           }
           const received = (await inbox(1)).match(/Next paired task/g);
           assert.deepEqual(received, ['Next paired task']);
-          evidence.compact = { command, reuse, received, selectWorker };
+          evidence.compact = { command, reuse, received, selectWorker, prepared };
           console.log('PASS: one paired compaction confirmed before one new todo delivery.');
         } finally {
           await neo.dispose();

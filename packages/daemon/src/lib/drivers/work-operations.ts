@@ -89,6 +89,7 @@ type RoutedVerb =
 type Route<Verb extends RoutedVerb> =
   | {
       daemon: string;
+      supportsStartPreparation?: boolean;
       identity?: AdapterIdentity;
       copilotClients?: z.infer<typeof CopilotClientSchema>[];
     }
@@ -416,6 +417,7 @@ export const WorkAdaptersResultSchema = workResultSchema(
       id: z.string(),
       displayName: z.string().optional(),
       copilotClients: z.array(CopilotClientSchema).optional(),
+      supportsStartPreparation: z.boolean().optional(),
       capabilities: z.array(RoutedCapabilitySchema),
       steerBehavior: z.literal('best_effort').optional(),
       identity: AdapterIdentitySchema.optional(),
@@ -717,6 +719,7 @@ async function readRemoteAdapter(
     value: {
       daemon: route.daemon,
       identity: entry?.identity,
+      supportsStartPreparation: entry?.supportsStartPreparation,
       copilotClients: entry?.copilotClients,
     },
   };
@@ -1151,7 +1154,7 @@ export async function reuseIdleWorker(
   const host: WorkVerbDeps = {
     ...deps,
     reusePolicy: async () => matterReuse,
-    roleContext: roleContext && ((_, adapter) => roleContext(undefined, adapter)),
+    roleContext: roleContext && ((_, adapter, pack) => roleContext(undefined, adapter, pack)),
     freeWorkers: async (adapter) => {
       const free = await deps.freeWorkers?.(adapter);
       const ranked = new Map<string, WorkerReuseFacts>();
@@ -1735,7 +1738,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     (route: Route<'start'>, input: StartInput): Gate<Route<'start'>> => {
       const admitted = workStartPreparation.admit(
         input.preparation,
-        'local' in route && route.supportsStartPreparation === true
+        route.supportsStartPreparation === true
       );
       return 'reason' in admitted ? admitted : { value: route };
     },
@@ -2169,6 +2172,7 @@ async function listWorkAdapters(
           ? { steerBehavior: adapter.steerBehavior }
           : {}),
         ...(adapter?.identity ? { identity: adapter.identity } : {}),
+        ...(adapter?.supportsStartPreparation && { supportsStartPreparation: true }),
         ...(health?.[id] ? { health: health[id] } : {}),
         ...(usage?.[id] ? { usage: usage[id] } : {}),
         ...(adapter?.unsupportedCapabilities

@@ -16,3 +16,7 @@ Require exit zero. In `archive.json`, check that `ownerExit` is zero,
 `compact.selectWorker` is true, `compact.reuse.result` is `compacted`, and
 `compact.received` has one entry. The runner also checks the second todo
 bound to the original paired worker and its inbox received the instruction once.
+
+Repeat with a new evidence directory and append `--prepared` to the command.
+This time Neo calls `work.start` through MCP with the same coding target and
+a new head. Confirm the same results and `compact.prepared` equal to true.

@@ -72448,6 +72448,9 @@
                       "const": "best_effort",
                       "type": "string"
                     },
+                    "supportsStartPreparation": {
+                      "type": "boolean"
+                    },
                     "unsupportedCapabilities": {
                       "additionalProperties": {
                         "type": "string"
