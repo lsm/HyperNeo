@@ -491,6 +491,11 @@ try{
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        return prepare.call(this, sql, options);
      };
+     const consentStart = performance.now();
+     const needed = await pack.todos!.plan!.consentNeeded(todo);
+     console.log(JSON.stringify({ needed, direct, consentMs: performance.now() - consentStart }));
+     assert.equal(needed, true);
+     assert.equal(direct, 0);
      const start = performance.now();
      const preview = await ready.preview();
      const elapsedMs = performance.now() - start;

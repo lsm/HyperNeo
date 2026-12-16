@@ -92,7 +92,7 @@ export interface NeoTodoPack {
   writerAdd?: true;
   plan?: {
     ready(todo: NeoTodo, purpose?: 'signoff'): Promise<NeoPlanReadiness>;
-    consentNeeded(todo: NeoTodo): boolean;
+    consentNeeded(todo: NeoTodo): boolean | Promise<boolean>;
     breakdownBrief?(todo: NeoTodo, revision: string): string;
   };
   planConsentNeeded?(todo: NeoTodo): boolean;

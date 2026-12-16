@@ -420,6 +420,10 @@ export class CodingTodoPrRepository {
     return gatewayFor(this.db).call(codingTodoPrReads, 'planFacts', todo);
   }
 
+  readPlanConsentNeeded(todo: NeoTodo) {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'planConsentNeeded', todo);
+  }
+
   planConsentNeeded(todo: NeoTodo): boolean {
     if (!todo.plan || todo.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged')
       return false;
@@ -1060,6 +1064,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'openPr',
     'prStatusLines',
     'planFacts',
+    'planConsentNeeded',
     'planRevision',
     'mergePreviewOwner',
     'mergeConsent',

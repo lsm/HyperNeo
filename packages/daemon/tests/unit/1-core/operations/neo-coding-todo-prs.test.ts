@@ -60,6 +60,19 @@ function setup(read: (urls: readonly string[]) => Promise<NeoWorkPr[] | null>) {
 }
 
 describe('coding todo pack', () => {
+  test('only design plans require sign-off for an open pull request', async () => {
+    const { db, repo, todo } = setup(async () => []);
+    try {
+      const url = 'https://github.com/example/project/pull/1';
+      const work = todo({ pack: 'coding', kind: 'pr_merged', params: { urls: [url] } });
+      repo.record(work.id, [pr(1, 'OPEN', { url })], 1);
+      expect(await repo.readPlanConsentNeeded(work)).toBe(false);
+      expect(await repo.readPlanConsentNeeded({ ...work, plan: true })).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
   test('a preview recheck sees the latest observed design head', async () => {
     const { db, repo, todo } = setup(async () => []);
     try {
