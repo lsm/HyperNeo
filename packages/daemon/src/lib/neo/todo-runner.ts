@@ -2599,8 +2599,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         todoId: string,
         ref: WorkRef,
         read: () => Promise<unknown>,
-        staged: readonly string[] = [todoId],
-        wake = staged.some((id) => sessions.readNudge(id)?.turnQuestionWake)
+        staged: readonly string[],
+        wake: boolean
       ) => {
         const key = `${kind}:${todoId}`;
         const fact = synced.get(neoWorkerKey(ref) ?? '');
@@ -2631,20 +2631,27 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       const plan = planNeoTurnReportSweep(candidates, reportCursor);
       reportCursor = plan.next;
       for (const { todo, ref, ask, steps, waiting } of plan.selected) {
-        const since = sessions.readFollowAnchor(todo.id) ?? todo.startedAt ?? todo.createdAt;
         const waitingIds = waiting.map(({ id }) => id);
+        const context = await sessions
+          .read('turnReportContext', todo.id, waitingIds)
+          .catch((error) => {
+            warn('Worker human turn report pending', error);
+            return null;
+          });
+        if (!context) continue;
+        const since = context.anchor ?? todo.startedAt ?? todo.createdAt;
         await whenChanged(
           'report',
           steps.map(({ id }) => id).join(','),
           ref,
           async () => {
-            const stages = waitingIds.map((id) => turnQuestionStage(sessions.readNudge(id)));
             const outcome = await deps.invoke(caller(ask), 'work.status', { ref, since });
             await observe(todo.id, outcome, ref);
             for (const [index, id] of waitingIds.entries())
-              await notePromptDuringWait(id, ref, stages[index], outcome);
+              await notePromptDuringWait(id, ref, context.stages[index], outcome);
           },
-          waitingIds
+          waitingIds,
+          context.wake
         ).catch((error) => warn('Worker human turn report pending', error));
       }
       const healthByDaemon = new Map<string, ReturnType<typeof readDriverHealth>>();
@@ -2683,7 +2690,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (!todo) continue;
         const runFollow = () => follow(todo, context, Date.now());
         await (context.ref
-          ? whenChanged('follow', todo.id, context.ref, runFollow)
+          ? whenChanged('follow', todo.id, context.ref, runFollow, [todo.id], context.wake)
           : runFollow()
         ).catch((error) => warn('Todo follow pending', error));
         await store

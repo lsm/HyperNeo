@@ -739,17 +739,26 @@ try{
      let reportReads = 0;
      let replyReads = 0;
      let replyMs = 0;
+     let wakeStart = 0;
+     let wakeMs = 0;
+     let wakeReads = 0;
      onStatus = () => {
        if (start && !reportMs) reportMs = performance.now() - start;
      };
      gateway.call = (async (...args: Parameters<typeof call>) => {
+       if (wakeStart && !wakeMs && args[1] === 'getTodo' && args[2] === job.id)
+         wakeMs = performance.now() - wakeStart;
        if (reportMs && !replyMs && args[1] === 'listCheckable')
          replyMs = performance.now() - start - reportMs;
        const result = await call.apply(gateway, args);
+       if (args[1] === 'followContext' && args[2] === job.id && !wakeStart)
+         wakeStart = performance.now();
        if (args[1] === 'syncedActivity') start = performance.now();
        return result;
      }) as typeof call;
      db.prepare = function (sql, options) {
+       if (wakeStart && !wakeMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++wakeReads === 1)
+         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (reportMs && !replyMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++replyReads === 1)
          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
        if (start && !reportMs && /FROM (neo_todos|neo_matters|neo_todo_sessions|pack_facts)\b/.test(sql) && ++reportReads === 1)
@@ -764,6 +773,9 @@ try{
        db.prepare = prepare;
      }
      console.log(JSON.stringify({ reportMs, reportReads, replyMs, replyReads }));
+     console.log(JSON.stringify({ wakeMs, wakeReads }));
+     assert(wakeMs > 0);
+     assert.equal(wakeReads, 0);
      assert(replyMs > 0);
      assert.equal(replyReads, 0);
      assert(reportMs > 0);

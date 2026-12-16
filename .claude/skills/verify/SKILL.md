@@ -490,6 +490,7 @@ Check [coding follow-up reads](journeys/plan-follow-reads.md) and
 Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the queue.
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
+Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 

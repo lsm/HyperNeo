@@ -866,6 +866,15 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return ask ? { todo, ask, ref: todo.check ? this.readRef(id) : null } : null;
   }
 
+  turnReportContext(id: string, waiting: readonly string[]) {
+    const nudges = this.readNudges(waiting);
+    return {
+      anchor: this.readFollowAnchor(id),
+      wake: waiting.some((key) => nudges.get(key)?.turnQuestionWake),
+      stages: waiting.map((key) => turnQuestionStage(nudges.get(key) ?? null)),
+    };
+  }
+
   followContext(id: string) {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(id);
@@ -875,6 +884,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       ask: todo && store.getMatter(todo.askId),
       ref: session?.ref ?? null,
       target: session?.target ?? null,
+      wake: !!session?.ref && !!this.readNudge(id)?.turnQuestionWake,
     };
   }
 
@@ -1248,6 +1258,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'stalledContext',
     'folderRecheck',
     'followContext',
+    'turnReportContext',
     'checkedWorkerStatus',
     'queuedTarget',
     'workerTargetContext',
