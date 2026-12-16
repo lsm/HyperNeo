@@ -54,6 +54,34 @@ describe('the coding merge sign-off card', () => {
     );
   });
 
+  test('checks linked views and labels even when review wording omits UI', async () => {
+    const proposal = { kind: 'choice' as const, text: `Please review PR ${url}` };
+    const ask = (data: unknown) => checkUiCard(proposal, async () => ({ ok: true, data }));
+    expect(await ask({ files: [{ path: 'Panel.tsx' }] })).toContain('ui_screenshots_required');
+    expect(await ask({ labels: [{ name: 'ui' }] })).toContain('ui_screenshots_required');
+    expect(await ask({ files: [{ path: 'server.ts' }] })).toBeNull();
+  });
+
+  test('accepts evidence from the singular PR approval check', async () => {
+    const proposal = {
+      kind: 'choice' as const,
+      text: 'Review UI',
+      retireWhen: { pack: 'coding', kind: 'pr_approved', params: { url } },
+    };
+    expect(
+      await checkUiCard(proposal, async (args) => {
+        expect(args).toContain(url);
+        return { ok: true, data: { body: '![View](https://example.org/view.png)' } };
+      })
+    ).toBeNull();
+  });
+
+  test('requires evidence for UI approval', async () => {
+    expect(await checkUiCard({ kind: 'choice', text: 'UI approval' })).toContain(
+      'ui_screenshots_required'
+    );
+  });
+
   test('offers local evidence when an untracked PR cannot be read', async () => {
     const proposal = { kind: 'choice' as const, text: `Review the UI in ${url}` };
     const unreadable = async () => ({ ok: false as const, error: 'not found' });
