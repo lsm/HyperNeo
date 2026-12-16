@@ -15,6 +15,7 @@ const matterCalls: Record<string, unknown[]> = {
   contextOwnerSession: [{ kind: "todo", id: "todo-50" }],
   getCheckable: ["todo-50"],
   getMatter: ["ask-50"],
+  proposalReceipt: ["ask-50"],
   proposalTodoMatter: ["neo", "Ask 50", null],
   findMatter: ["neo", null, "Ask 50", null],
   hasOpenQuestion: ["question-50"],
