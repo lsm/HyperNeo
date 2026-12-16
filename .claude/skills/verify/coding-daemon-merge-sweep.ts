@@ -752,11 +752,16 @@ try{
      assert(verdict.kind === 'completed', JSON.stringify(verdict));
      assert.deepEqual(verdict.value, { kind: 'recorded', todoId: 'breakdown-plan' });
      if (process.argv.includes('preview-worker')) {
-       const post = createNeoPlanSignoffCard({ store: neo.todos, changed: () => {} }, () => [pack]);
+       const stale = { todoId: 'breakdown-plan', revision: head, manual: false, packIds: ['coding'], now: Date.now() };
+       assert.notEqual(head, next);
+       assert.equal(await neo.todos.write('postPlanSignoff', stale), false);
+       assert.equal(await neo.todos.write('postPlanSignoff', { ...stale, revision: next, packIds: [] }), false);
+       let notifications = 0;
+       const post = createNeoPlanSignoffCard({ store: neo.todos, changed: () => { notifications++; } }, () => [pack]);
        const prepare = db.prepare;
        let direct = 0;
        db.prepare = function (sql, options) {
-         if (!db.inTransaction && /FROM (pack_coding_todo_prs|neo_todos|neo_questions)\b/.test(sql) && ++direct === 1)
+         if (/FROM (pack_coding_todo_prs|neo_todos|neo_questions)\b/.test(sql) && ++direct === 1)
            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 350);
          return prepare.call(this, sql, options);
        };
@@ -768,6 +773,9 @@ try{
        }
        console.log(JSON.stringify({ direct, signoffMs: performance.now() - start }));
        assert.equal(direct, 0);
+       assert.equal(notifications, 1);
+       await post('breakdown-plan');
+       assert.equal(notifications, 1);
        assert(neo.todos.listQuestions('breakdown-ask').some((q) => q.cause === 'plan-signoff' && q.state === 'open'));
      }
      await refresh();

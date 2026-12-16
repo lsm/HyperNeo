@@ -1,3 +1,5 @@
+import type { NeoPack } from '../pack-contract.ts';
+import { codingMergeCardPolicy } from './coding/merge-card.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { parsePrUrl } from '../../github/parse-pr-url.ts';
 import { CodingPrLedgerRepository } from './coding/pr-ledger.ts';
@@ -8,12 +10,16 @@ import { NeoRepository } from '../../../storage/repositories/neo-repository.ts';
 import { codingMatterKey } from './coding/ask-prs.ts';
 import { createCodingTodoPolicy, CodingTodoPrRepository } from './coding/todo-prs.ts';
 
-export function neoTodoPolicies(db: Database): readonly NeoTodoPolicy[] {
+export function neoTodoPolicies(
+  db: Database
+): readonly (NeoTodoPolicy & Pick<NeoPack, 'cardPolicy'>)[] {
+  const tracking = new CodingTodoPrRepository(db);
   return [
     { id: 'core', todos: coreTodoPolicy },
     {
       id: 'coding',
-      todos: createCodingTodoPolicy(new CodingTodoPrRepository(db)),
+      todos: createCodingTodoPolicy(tracking),
+      cardPolicy: (request) => codingMergeCardPolicy(tracking, request),
       matterKey: (matter) =>
         codingMatterKey(
           matter,

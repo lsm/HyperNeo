@@ -1,8 +1,5 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { breakdownPolicy } from './plan-breakdown.ts';
-import { neoCardPolicy } from './card-policy.ts';
-import { openDaemonCard } from './daemon-card-write.ts';
-import { NEO_PLAN_SIGNOFF, planNeoSignoffCard } from './todo-follow-up.ts';
 import type { NeoTodoRunnerDeps } from './todo-runner.ts';
 import type { NeoPlanReadiness } from './pack-contract.ts';
 
@@ -32,27 +29,17 @@ export function createNeoPlanSignoffCard(
           eligibility.revision === ready.revision
             ? await ready.preview?.().catch(() => undefined)
             : undefined;
-        const now = Date.now();
-        const inserted = store.inTransaction(() => {
-          const todo = store.getCheckable(todoId);
-          if (!todo?.plan || todo.approvedAt === null || todo.blockedBy === 'failure') return false;
-          const facts = store.planFacts(todo, store.listQuestions(todo.askId));
-          if (!facts.managed || facts.subject?.revision !== ready.revision) return false;
-          for (const card of facts.cards)
-            if (card.cause === NEO_PLAN_SIGNOFF && card.state === 'open')
-              store.prunePlanSignoff(card, now);
-          const policy = neoCardPolicy(packs(), {
-            kind: 'planSignoff',
-            todo,
-            revision: ready.revision,
-          });
-          if (policy?.kind !== 'planSignoff') return false;
-          const draft = planNeoSignoffCard(facts, { ...policy, ...preview }, ready.manual === true);
-          if (!draft) return false;
-          openDaemonCard(store, crypto.randomUUID(), todo.askId, draft, now);
-          return true;
+        const updated = await store.write('postPlanSignoff', {
+          todoId,
+          revision: ready.revision,
+          manual: ready.manual === true,
+          preview,
+          packIds: packs()
+            .filter((pack) => pack.cardPolicy)
+            .map((pack) => pack.id),
+          now: Date.now(),
         });
-        if (inserted) changed();
+        if (updated) changed();
       },
       ['todoId', 'ready'],
       'posted'

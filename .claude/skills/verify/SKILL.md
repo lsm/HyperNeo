@@ -487,7 +487,7 @@ For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 
 For failed design link reads, verify [immediate checker retry](journeys/checker-brief-retry.md).
 
-For sign-off card preparation, verify [preview eligibility](journeys/signoff-preview-reads.md).
+For sign-off card preparation, verify [preview eligibility](journeys/signoff-preview-reads.md) and [publication](journeys/signoff-card-write.md).
 
 For design sign-off, check [eligibility](journeys/plan-consent-read.md), [worker instructions](journeys/design-brief-read.md) and [revision reads](journeys/plan-preview-revision.md).
 
