@@ -106,12 +106,18 @@ try {
   db.prepare("UPDATE neo_questions SET todos='[]',todo_id='pr' WHERE id='approval'").run();
   for (const held of [false, true]) {
     if (held) await rpc('neo.question.hold', { questionId: 'approval', held, requestId: crypto.randomUUID() });
-    const { humanQueue: queue } = await rpc('neo.snapshot', {});
-    assert.equal(queue.items.some((row: {todoId?: string}) => row.todoId === 'pr'), false);
-    const approval = queue.items.find((row: {questionId?: string}) => row.questionId === 'approval');
-    assert.equal(approval.step, held ? 'held' : 'you');
-    assert.deepEqual(approval.todos.map((todo: {id: string}) => todo.id), ['pr']);
-    assert.equal(queue.counts['ask-c'].waiting, 0);
+    for (const status of ['running', 'done']) {
+      db.prepare("UPDATE work_sessions SET status=? WHERE id='synthetic-worker'").run(status);
+      const { humanQueue: queue } = await rpc('neo.snapshot', {});
+      assert.equal(queue.items.some((row: {todoId?: string}) => row.todoId === 'pr'), false);
+      const approval = queue.items.find((row: {questionId?: string}) => row.questionId === 'approval');
+      assert.equal(approval.step, held ? 'held' : 'you');
+      assert.deepEqual(approval.todos, [{
+        id: 'pr', title: 'Title pr',
+        ...(status === 'running' && { owner: 'worker', step: 'working' }),
+      }]);
+      assert.deepEqual(queue.counts['ask-c'], { you: held ? 0 : 1, working: 2, waiting: 0, held: held ? 1 : 0 });
+    }
   }
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts }, null, 2));
   console.log('PASS: the RPC snapshot lists the waiting card, the held card and each uncovered todo in its four-state place (Neo turns, including a step with no instruction or no target despite an unmet pack check, under Working; prerequisite and pack with its status line under Waiting), counted by ask');
