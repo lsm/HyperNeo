@@ -6,7 +6,8 @@ import { defineOperation, type OperationCaller } from '../../../../operations/re
 import { neoFolderPath } from '../../../folder.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
-import { readHomeGithubProposal } from './github-proposal.ts';
+import { gatewayFor } from '../../../../../storage/db-gateway/db-gateway.ts';
+import { homeGithubProposalRead, readHomeGithubProposal } from './github-proposal.ts';
 import { openDaemonCard } from '../../../daemon-card-write.ts';
 import { humanPickedApply } from '../../../human-card.ts';
 import { homeRepositoryCard, homeRepositoryText } from './github-card.ts';
@@ -32,8 +33,8 @@ export function createNeoHomeGithubOperation(
   home = new NeoHomeRepository(neoFolderPath(), service.repo, service.todos)
 ) {
   const db = service.db.getDatabase();
-  const prior = () => readHomeGithubProposal(db);
-  const receipt = (row: NonNullable<ReturnType<typeof prior>>) =>
+  const prior = () => gatewayFor(db).run(homeGithubProposalRead, null);
+  const receipt = (row: NonNullable<ReturnType<typeof readHomeGithubProposal>>) =>
     row.state === 'creating'
       ? {
           ok: false as const,
@@ -46,7 +47,7 @@ export function createNeoHomeGithubOperation(
           questionId: row.question_id,
           repository: row.repository,
         };
-  const boundQuestion = async (row: ReturnType<typeof prior>) => {
+  const boundQuestion = async (row: ReturnType<typeof readHomeGithubProposal>) => {
     if (!row?.question_id || !row.repository) return null;
     const bound = await service.todos.read('questionWithMatterOwner', row.question_id);
     return bound?.sessionId &&
@@ -57,7 +58,7 @@ export function createNeoHomeGithubOperation(
       : null;
   };
   const reopenProposal = (
-    row: ReturnType<typeof prior>,
+    row: ReturnType<typeof readHomeGithubProposal>,
     card: Awaited<ReturnType<typeof boundQuestion>>
   ) => {
     if (row?.state === 'proposed' && card?.answeredBy === 'chat' && humanPickedApply(card))
@@ -81,7 +82,7 @@ export function createNeoHomeGithubOperation(
     .pipe(
       async (input: z.infer<typeof Input>) => {
         if ('questionId' in input) {
-          const row = prior();
+          const row = await prior();
           const q = row?.question_id === input.questionId ? await boundQuestion(row) : null;
           if (q) reopenProposal(row, q);
           return row?.question_id === input.questionId &&
@@ -109,7 +110,7 @@ export function createNeoHomeGithubOperation(
     )
     .pipe(
       async (input: z.infer<typeof Input>) => {
-        let row = prior();
+        const row = await prior();
         if ('askId' in input) {
           if (row) {
             if (row.state === 'proposed') reopenProposal(row, await boundQuestion(row));
@@ -123,7 +124,7 @@ export function createNeoHomeGithubOperation(
               ? await home.github(['api', 'user', '--jq', '.login']).catch(() => null)
               : null;
           return db.transaction(() => {
-            const existing = prior();
+            const existing = readHomeGithubProposal(db);
             if (existing) return receipt(existing);
             if (!owner || owner.code || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/i.test(owner.text)) {
               db.prepare("INSERT INTO neo_home_github (id,state) VALUES (1,'local')").run();
@@ -138,7 +139,7 @@ export function createNeoHomeGithubOperation(
                 "INSERT INTO neo_home_github (id,question_id,repository,question_text,state) VALUES (?,?,?,?,'proposed')"
               ).run(1, questionId, repository, card.text);
             }
-            return receipt(prior()!);
+            return receipt(readHomeGithubProposal(db)!);
           }, 'immediate')();
         }
         if (row!.state === 'created') return receipt(row!);
@@ -153,8 +154,7 @@ export function createNeoHomeGithubOperation(
         );
         if (!created.ok) return created;
         db.prepare("UPDATE neo_home_github SET state='created' WHERE id=1").run();
-        row = prior()!;
-        return receipt(row);
+        return receipt({ ...row!, state: 'created' });
       },
       'outcome',
       'outcome'

@@ -485,7 +485,7 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 
 For design sign-off previews, check [revision reads](journeys/plan-preview-revision.md).
 
-For home repository proposals, verify [ask eligibility](journeys/home-proposal-ask.md) and [confirmation ownership](journeys/home-proposal-binding.md).
+For home repository proposals, verify [ask eligibility](journeys/home-proposal-ask.md), [saved decisions](journeys/home-proposal-state.md) and [confirmation ownership](journeys/home-proposal-binding.md).
 
 For mirrored issue recovery, verify [owner timestamps](journeys/tracker-owner-reads.md).
 
