@@ -385,6 +385,10 @@ export class CodingTodoPrRepository {
     return this.openLedger([todoId]).find((pr) => keys.has(codingPrKey(pr.url)))?.url ?? null;
   }
 
+  readPlanUrls(todo: NeoTodo) {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'planUrls', todo);
+  }
+
   planUrls(todo: NeoTodo): string[] {
     const { required, replacements } = codingCheckPrs(todo, this.prs(todo.id));
     const { live } = selectCheckedPrs(required, replacements);
@@ -1064,6 +1068,7 @@ export const codingTodoPrReads = defineRepositoryOp(
     'openPr',
     'prStatusLines',
     'planFacts',
+    'planUrls',
     'planConsentNeeded',
     'planRevision',
     'mergePreviewOwner',

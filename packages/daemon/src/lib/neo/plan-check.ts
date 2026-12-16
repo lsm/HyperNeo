@@ -171,6 +171,9 @@ export function createNeoPlanChecker(
               effort: fallback.effortLevels?.[0] ?? 'medium',
             });
           const adapter = 'hyperneo';
+          const brief = identity
+            ? await breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision)
+            : undefined;
           const names = workerNames?.();
           const start = async () => {
             const naming = await names?.(adapter);
@@ -186,9 +189,7 @@ export function createNeoPlanChecker(
                 role: 'check',
                 todoId: todo.id,
                 title: planNeoWorkerName(adapter, naming?.place, naming?.taken ?? []),
-                message:
-                  breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision) ??
-                  todo.title,
+                message: brief ?? todo.title,
               }
             );
           };

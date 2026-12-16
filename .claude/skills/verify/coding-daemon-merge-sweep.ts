@@ -582,6 +582,7 @@ try{
    assert.equal(job.state, 'doing', JSON.stringify(job));
    assert.deepEqual(starts.map(({ id }) => id), [job.id]);
    assert.match(starts[0].message, new RegExp(head));
+   assert(starts[0].message.includes(url));
    if (planSignoff) assert.deepEqual(starts[0].identity, ['anthropic', model, 'medium']);
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), before.map(({ id }) => id));
@@ -702,6 +703,7 @@ try{
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), final.map(({ id }) => id));
    if (planSignoff) {
+     assert(starts.some((start) => start.role === 'check' && start.message.includes(url)));
      assert(checkAttempt, JSON.stringify({ plan: neo.todos.getTodo('breakdown-plan'), ledger: ledger.list()[0], starts }));
      const registry = app.sessionManager.getOperationRegistry();
      const agent = (name: string, input: unknown) =>
