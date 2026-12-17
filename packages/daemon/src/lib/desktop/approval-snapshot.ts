@@ -225,6 +225,15 @@ export function approvalSnapshot(
     )
     .map(({ role, label, value }) => ({ role, label, value }));
   const item = confirm && deleteItem(window, target, confirm);
+  if (
+    stored &&
+    confirm &&
+    (!item ||
+      item.role !== stored.deleteItem?.role ||
+      item.label !== stored.deleteItem.label ||
+      item.value !== stored.deleteItem.value)
+  )
+    return { reason: 'context_changed' };
   const snapshot: Snapshot = {
     ...(item && {
       deleteItem: { role: item.role, label: item.label, value: item.value, dialogs: [] },

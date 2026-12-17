@@ -14,10 +14,13 @@ replay produce two confirmed clicks and two audit entries on one card.
 
 The verbose read counts visited nodes, including nodes missing from the
 published rows. A gap, an existing dialog or an ambiguous item leaves a
-single-click card. After DELETE, a replaced row, different wording or an
+single-click card. Rename the approved row under the same button before
+DELETE or its stale retry. Neither case confirms any input. After DELETE, a replaced row, different wording or an
 incomplete tree must stop at one confirmed click. The fixture advances the
 monotonic clock at the read and queue boundaries. Only the first click may
-retry a stale revision. Read each outcome through the matter RPC. A lost
+retry a stale revision. A host queue that consumes the last 100 ms must
+refuse the second click. The Desktop fixture also holds the worker slot in
+`test_approved_click_expires_behind_busy_worker` with a fake driver. Read each outcome through the matter RPC. A lost
 confirmation reply tells the human to check the app.
 
 Keep the wrapper exit status, proof log, observed.json and cleanup.json.

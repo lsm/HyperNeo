@@ -267,13 +267,7 @@ async function followDelete(
   let sent = false;
   try {
     const { item } = before;
-    if (
-      !item?.element_token ||
-      !action.snapshot ||
-      !('deleteItem' in action.snapshot) ||
-      JSON.stringify(before.snapshot.deleteItem) !== JSON.stringify(action.snapshot.deleteItem)
-    )
-      return 'refused:item_unverified';
+    if (!item?.element_token) return 'refused:item_unverified';
     const session = `hyperneo-approval-${randomUUID()}`;
     const scope = await readScope();
     const { value: plan } = planActionRead(action, scope, session, action.snapshot);
@@ -296,7 +290,9 @@ async function followDelete(
     if (!button) return 'refused:dialog_mismatch';
     const { value: current } = planActionRead(action, await readScope(), session, action.snapshot);
     if (!current || current.workDir !== plan.workDir) return 'refused:scope_changed';
-    if (performance.now() >= deadline) return 'refused:expired';
+    const now = Date.now();
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return 'refused:expired';
     const { pid, window_id } = action.call.args;
     const onSent = () => {
       sent = true;
@@ -306,6 +302,7 @@ async function followDelete(
       tool: 'click',
       approvedCard,
       deadline,
+      dispatchByMs: now + Math.floor(remaining),
       onSent,
       arguments: { pid, window_id, session, ...button },
     };

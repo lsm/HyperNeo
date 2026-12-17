@@ -85,6 +85,7 @@ export function dispatchDesktopCall(
     expectedChangeCount?: number;
     destination?: string;
     deadline?: number;
+    dispatchByMs?: number;
     turn?: DesktopTurn;
     onSent?: () => void;
     onReply?: () => void;
