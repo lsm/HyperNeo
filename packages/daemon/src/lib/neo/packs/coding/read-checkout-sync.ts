@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -178,19 +178,25 @@ export function createNeoReadCheckoutSync(
         if ((await realpath(parent)) !== join(await realpath(dataDir), relative(dataDir, parent)))
           throw new Error('Neo read checkout must be inside its managed directory');
         if (!exists) {
-          await gitAt(
-            parent,
-            [
-              'clone',
-              '--no-checkout',
-              '--single-branch',
-              '--no-tags',
-              '--',
-              `git@github.com:${repository.owner}/${repository.repo}.git`,
-              path,
-            ],
-            TRANSFER_TIMEOUT_MS
-          );
+          const staging = await mkdtemp(join(parent, '.neo-read-clone-'));
+          try {
+            await gitAt(
+              parent,
+              [
+                'clone',
+                '--no-checkout',
+                '--single-branch',
+                '--no-tags',
+                '--',
+                `git@github.com:${repository.owner}/${repository.repo}.git`,
+                staging,
+              ],
+              TRANSFER_TIMEOUT_MS
+            );
+            await rename(staging, path);
+          } finally {
+            await rm(staging, { recursive: true, force: true });
+          }
         }
         const gitDir = join(path, '.git');
         const objects = join(gitDir, 'objects');

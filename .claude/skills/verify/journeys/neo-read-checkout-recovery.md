@@ -1,4 +1,4 @@
-# A read checkout recovers from interrupted fetches
+# A read checkout recovers from interrupted clones and fetches
 
 Run both scenarios with the shared isolation and cleanup in `../SKILL.md`.
 
@@ -16,7 +16,10 @@ shortens the deadlines and uses a `taskkill.exe` double to exercise the Windows
 command selection on a POSIX host. The local origin and Git packs are real Git
 repositories and objects.
 
-- Each failed poll leaves the previous head readable and removes the pack it
+- An initial clone interrupted after creating `.git` leaves both the final
+  checkout path and the temporary clone absent. The next poll creates a readable
+  detached checkout.
+- Each failed fetch leaves the previous head readable and removes the pack it
   started. The deadline also stops the child process.
 - Maintenance removes the aged temporary pack, preserves the recent one, and
   consolidates 51 packs while preserving their objects.
