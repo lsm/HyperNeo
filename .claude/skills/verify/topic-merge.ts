@@ -65,7 +65,19 @@ try {
       .prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'")
       .run(NEO_TOPICS_REORGANIZE_NIGHTLY).changes;
     assert.equal(moved, 1);
+    db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO neo_matters (id, session_id, title, request, status, outcome, created_at, updated_at, topic)
+      SELECT 'old-'||i, ?, 'Old '||i, 'Synthetic request', 'done', 'Finished', i, i, 'Books' FROM n`).run(neo);
+    const prepare = db.prepare;
+    let mainTopicCounts = 0;
+    db.prepare = function (sql, options) {
+      if (sql.includes('COUNT(*) AS count FROM neo_matters') && sql.includes('GROUP BY topic')) mainTopicCounts++;
+      return prepare.call(this, sql, options);
+    };
+    const start = performance.now();
     await app.jobProcessor.tick();
+    db.prepare = prepare;
+    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts }));
     const nightly = db
       .prepare('SELECT status FROM job_queue WHERE queue = ? ORDER BY created_at')
       .all(NEO_TOPICS_REORGANIZE_NIGHTLY) as { status: string }[];
@@ -80,6 +92,9 @@ try {
     assert.equal(turns.length, 1);
     assert.equal(turns[0].queue, 'mailbox');
     assert.match(turns[0].payload, /Kids 2/);
+    assert.match(turns[0].payload, /Books 20000/);
+    assert.equal(mainTopicCounts, 0, 'Count all-time topics in the database worker');
+    db.exec("DELETE FROM neo_matters WHERE id LIKE 'old-%'");
     assert.match(turns[0].payload, /neo\.topic\.merge/);
     assert.equal(JSON.parse(turns[0].payload).to.sessionId, neo);
 
