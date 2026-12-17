@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
+import { codingCanonicalRepo } from './watched-repos.ts';
 import { retireCodingReminders } from './pr-reminder-worker.ts';
 import type { CodingIssueTodo } from './unclaimed-issues.ts';
 import {
@@ -45,6 +46,11 @@ const saveCodingIssueWatch = (superpipe({})('coding.issue-watch.save') as Pipeli
 
 class CodingIssueWatchRepository {
   constructor(private readonly db: Database) {}
+
+  forSweep(repo: string) {
+    const canonical = codingCanonicalRepo(this.db, repo);
+    return { canonical, watch: this.get(canonical) };
+  }
 
   get(repo: string): (CodingIssueWatch & { repo: string }) | null {
     const key = repo.toLowerCase();
@@ -112,7 +118,7 @@ export const codingIssueWatchReads = defineRepositoryOp(
   'coding.issue.watch.read',
   'read',
   CodingIssueWatchRepository,
-  ['get', 'aliases', 'latestCard', 'openTodos']
+  ['get', 'forSweep', 'aliases', 'latestCard', 'openTodos']
 );
 export const codingIssueWatchWrites = defineRepositoryOp(
   'coding.issue.watch.write',

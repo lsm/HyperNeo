@@ -167,6 +167,8 @@ try {
   db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
     INSERT INTO pack_coding_repo_aliases(alias, canonical)
     SELECT 'synthetic/alias-'||i, 'synthetic/project-'||i FROM n`);
+  const canonical = "synthetic/renamed";
+  db.prepare("INSERT INTO pack_coding_repo_aliases(alias, canonical) VALUES (?, ?)").run(repo, canonical);
   let directAliases = 0;
   const original = db.prepare;
   db.prepare = function(sql, options) {
@@ -182,7 +184,7 @@ try {
   console.log(JSON.stringify({ sweepMs: performance.now() - started, directAliases }));
   const first = notes();
   assert.equal(first.length, 1, JSON.stringify(first));
-  assert(first[0].includes(`github.com/${repo}/issues/41`));
+  assert(first[0].includes(`github.com/${canonical}/issues/41`));
   assert(first[0].includes("reminder 1"));
   const watch = db
     .prepare(
