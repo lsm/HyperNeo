@@ -3,18 +3,22 @@ import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import type { Database } from '../sqlite-compat.ts';
 import { NEO_ANSWERED_CARDS_LIMIT } from '../../lib/neo/answered-cards.ts';
 
-const MATTER_FAMILY_IN_CONVERSATION = `FROM neo_matters a
+const matterFamily = (root: string) => `FROM neo_matters a
   LEFT JOIN neo_matters parent ON parent.id = a.parent_id
-  WHERE (COALESCE(parent.session_id, a.session_id) = ?1
+  WHERE (COALESCE(parent.session_id, a.session_id) = ${root}
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
+const MATTER_FAMILY_IN_CONVERSATION = matterFamily('?1');
+
+export const neoRecentAnswerEligibility = (root: string) =>
+  `q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
+    AND ((q.matter_id IS NULL AND (q.session_id = ${root} OR substr(q.session_id, 1, 4) <> 'neo:'))
+      OR EXISTS (SELECT 1 ${matterFamily(root)} AND a.id = q.matter_id))`;
 
 export const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
     q.cause, q.subject_json AS subject, q.yes_label AS yesLabel, q.no_label AS noLabel, q.answer,
     q.answered_at AS answeredAt, q.answered_by AS answeredBy
   FROM neo_questions q
-  WHERE q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
-    AND ((q.matter_id IS NULL AND (q.session_id = ?1 OR substr(q.session_id, 1, 4) <> 'neo:'))
-      OR EXISTS (SELECT 1 ${MATTER_FAMILY_IN_CONVERSATION} AND a.id = q.matter_id))
+  WHERE ${neoRecentAnswerEligibility('?1')}
   ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
 
 type RecentAnswerRow = Pick<
