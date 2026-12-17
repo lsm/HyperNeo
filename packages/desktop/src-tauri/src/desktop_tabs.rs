@@ -1,3 +1,4 @@
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -165,6 +166,13 @@ pub(super) fn process_exists(pid: i32) -> bool {
     signalled || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
+fn chrome_candidate(
+    path: &[u8],
+    _policy: impl FnOnce() -> Option<NSApplicationActivationPolicy>,
+) -> bool {
+    path.ends_with(CHROME_EXECUTABLE.as_bytes())
+}
+
 /// Every running Google Chrome browser process of this user.
 pub(super) fn chrome_pids() -> Vec<i32> {
     #[cfg(test)]
@@ -194,7 +202,11 @@ pub(super) fn chrome_pids() -> Vec<i32> {
             let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
             let length =
                 unsafe { libc::proc_pidpath(*pid, path.as_mut_ptr().cast(), path.len() as u32) };
-            length > 0 && path[..length as usize].ends_with(CHROME_EXECUTABLE.as_bytes())
+            length > 0
+                && chrome_candidate(&path[..length as usize], || {
+                    NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
+                        .map(|app| app.activationPolicy())
+                })
         })
         .collect()
 }
@@ -254,6 +266,23 @@ mod tests {
             created_at: 0,
             instance: None,
         }
+    }
+
+    #[test]
+    fn open_tab_counts_only_interactive_chrome_processes() {
+        use NSApplicationActivationPolicy as Policy;
+        let installed = b"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+        let clone = b"/clone/Google Chrome.app.bundle/Contents/MacOS/Google Chrome";
+        assert!(chrome_candidate(installed, || Some(Policy::Regular)));
+        assert!(!chrome_candidate(installed, || Some(Policy::Prohibited)));
+        assert!(chrome_candidate(clone, || Some(Policy::Regular)));
+        assert!(!chrome_candidate(clone, || Some(Policy::Prohibited)));
+        assert!(!chrome_candidate(installed, || Some(Policy::Accessory)));
+        assert!(!chrome_candidate(installed, || None));
+        assert!(!chrome_candidate(
+            b"/Other.app/Contents/MacOS/Google Chrome",
+            || Some(Policy::Regular)
+        ));
     }
 
     #[test]
