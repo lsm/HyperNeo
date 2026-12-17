@@ -46,6 +46,7 @@ function harness(
     reuse?: 'long_lived' | 'per_ask' | 'per_todo';
     sameMatter?: string[];
     compact?: boolean | 'throws' | 'unconfirmed';
+    onCompact?: () => string;
     preparation?: StartRequest['preparation'];
     copilotClients?: WorkAdapter['copilotClients'];
   },
@@ -155,7 +156,7 @@ function harness(
             if (compaction === 'throws') throw new Error('Synthetic compaction failure');
             if (compaction === 'unconfirmed') return { ok: true, value: { compacted: false } };
             return compaction
-              ? { ok: true, value: { compacted: true } }
+              ? { ok: true, value: { compacted: true, turnId: config?.onCompact?.() } }
               : { ok: false, reason: 'busy', detail: 'Synthetic refusal' };
           },
     send: async (ref, message) => {
@@ -956,12 +957,13 @@ describe('work.start independent worker reuse', () => {
 });
 
 describe('work.start remote actor exclusions', () => {
-  test.each(['done', 'running', 'prepared'] as const)(
-    'the assigning matter selects its %s worker on the paired host',
+  test.each(['done', 'running', 'prepared', 'closed', 'refused', 'uncertain'] as const)(
+    'the assigning matter handles the %s case on the paired host',
     async (status) => {
       const adapter = 'claude-desktop';
       const id = `paired-${status}`;
       const target = { adapter, id, daemon: 'peer' };
+      let open = true;
       const preparation = (head: string) => ({
         pack: 'coding',
         parameters: { head, target: 'dev' },
@@ -969,12 +971,21 @@ describe('work.start remote actor exclusions', () => {
       const host = harness(
         [
           { id: 'other', status: 'done' },
-          { id, status: status === 'prepared' ? 'done' : status },
+          {
+            id,
+            status: status === 'running' ? 'running' : 'done',
+            refusal:
+              status === 'refused' ? 'not_open' : status === 'uncertain' ? 'uncertain' : undefined,
+          },
         ],
         ['other', id],
         {
           adapter,
           reuse: 'per_todo',
+          onCompact: () => {
+            if (status === 'closed') open = false;
+            return 'summary';
+          },
           preparation: status === 'prepared' ? preparation('first') : undefined,
         }
       );
@@ -982,14 +993,16 @@ describe('work.start remote actor exclusions', () => {
         device: { kind: 'daemon', deviceId: 'origin' },
       }));
       const queued: WorkRef[] = [];
-      const compacted: WorkRef[] = [];
+      const compacted: { worker: WorkRef; turnId?: string }[] = [];
       const sender = createOperationRegistry(
         createWorkVerbOperations({
           adapters: () => [],
           daemonName: 'origin',
+          isOpenTodo: () => open,
           reusePolicy: async () => ({ mode: 'per_ask', sameMatter: [id] }),
           recordWorkerReuse: async (_, fact) => {
-            if (fact.result === 'compacted') compacted.push(fact.worker);
+            if (fact.result === 'compacted')
+              compacted.push({ worker: fact.worker, turnId: fact.turnId });
           },
           todoWorker: {
             on: () => false,
@@ -1028,16 +1041,30 @@ describe('work.start remote actor exclusions', () => {
         },
         neo
       );
-      if (status !== 'running') {
-        expect(result).toMatchObject({ value: { ok: true, value: { ref: target, reused: true } } });
-        expect(host.events).toEqual([`compact ${id}`, `send ${id}`]);
-        expect(compacted).toEqual([target]);
-      } else {
+      if (status === 'running') {
         expect(result).toMatchObject({ value: { ok: false, reason: 'worker_busy' } });
         expect(queued).toEqual([target]);
         expect(host.events).toEqual([]);
+      } else if (status === 'closed') {
+        expect(host.events).toEqual([`compact ${id}`]);
+        expect(result).toMatchObject({
+          value: { ok: false, reason: 'todo_required', notSent: true },
+        });
+      } else {
+        expect(host.events).toEqual([`compact ${id}`, `send ${id}`]);
+        if (status === 'refused')
+          expect(result).toMatchObject({ value: { ok: true, value: { ref: { id: 'fresh' } } } });
+        else if (status === 'uncertain')
+          expect(result).toMatchObject({ value: { ok: false, reason: 'not_delivered' } });
+        else
+          expect(result).toMatchObject({
+            value: { ok: true, value: { ref: target, reused: true } },
+          });
       }
-      expect(host.started).toEqual([]);
+      expect(compacted).toEqual(
+        status === 'running' ? [] : [{ worker: target, turnId: 'summary' }]
+      );
+      expect(host.started).toEqual(status === 'refused' ? ['Second step'] : []);
       expect(host.waiting).toEqual([]);
     }
   );
