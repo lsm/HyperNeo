@@ -242,6 +242,7 @@ import {
 import { recordOperationRefusal } from '../repositories/operation-refusal-repository.ts';
 import {
   messageSearchIndexWrites,
+  messageSearchVectorReads,
   restartRecoveryReads,
 } from '../repositories/sdk-message-repository.ts';
 import { sessionWrites } from '../repositories/session-repository.ts';
@@ -465,6 +466,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     externalEventSweeps,
     workSessionWrites,
     messageSearchIndexWrites,
+    messageSearchVectorReads,
     restartRecoveryReads,
     cleanupJobs,
     ingestSessionEvent,

@@ -3004,6 +3004,13 @@ function parseSearchTimestamp(value: string | null): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+export const messageSearchVectorReads = defineRepositoryOp(
+  'search.vectorReads',
+  'read',
+  SDKMessageRepository,
+  ['hasTurnVectors']
+);
+
 export const messageSearchIndexWrites = defineRepositoryOp(
   'search.indexWrites',
   'write',

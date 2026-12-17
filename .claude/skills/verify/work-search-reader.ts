@@ -155,6 +155,16 @@ try {
   assert.equal(observed.score, expected[0].score);
   assert.equal(observed.lastHitAt, expected[0].lastHitAt);
   assert.deepEqual(observed.snippets?.map(({ match, at, role, text, handle }) => ({ match, at, role, text, messageId: handle.messageId, sessionId: handle.sessionId })), expected[0].snippets);
+  if (process.argv[5] === 'cold') {
+    const model = embedder.model;
+    let embedded = false;
+    embedder.embedQuery = async () => { embedded = true; return vector; };
+    Object.assign(embedder, { model: 'synthetic-unindexed' });
+    const keyword = await requestSearch('retained');
+    Object.assign(embedder, { model });
+    assert.equal(embedded, false);
+    assert(keyword.places.some(place => place.work.some(work => work.ref.id === sessionId)));
+  }
   db.prepare = prepare;
   const after = hash();
   const reads = readFileSync(join(run, 'evidence/vector-reads.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
