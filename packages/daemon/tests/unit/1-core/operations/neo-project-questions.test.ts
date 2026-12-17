@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import type { NeoProject } from '@hyperneo/shared/types/neo-context';
 import { neoReorganizeRuntime } from '../../../../src/lib/neo/operations.ts';
 import type { NeoService } from '../../../../src/lib/neo/service.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -58,17 +59,20 @@ describe('reorganize identities on a real store', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const runtime = () =>
-    neoReorganizeRuntime(
+  const runtime = () => {
+    const gateway = gatewayFor(db);
+    return neoReorganizeRuntime(
       {
         repo,
         db: { getDatabase: () => db },
+        runDbOp: gateway.run.bind(gateway),
         notifyChanged: () => notified.push(1),
         defaultSessionId: () => inbox,
         logReorganize: (line: string) => logged.push(line),
       } as unknown as NeoService,
       codingProjectIdentity
     );
+  };
   test('keeps every title, even a generated one, and records local identity', async () => {
     const uuid = '50028a5f-f9ce-4692-a1ab-63f786f65b1f';
     const save = (id: string, title: string, summary = `Project: ${title}`) =>
