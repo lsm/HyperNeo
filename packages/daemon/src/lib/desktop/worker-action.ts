@@ -215,9 +215,38 @@ export async function prepareWorkerAction(
   approvedCard: string,
   readScope: () => Promise<WorkerActionScope>
 ) {
-  if (!action.snapshot) return { refused: 'context_incomplete' };
   const deadline = performance.now() + APPROVAL_HOST_BUDGET_MS;
+  const prepared = await prepareWorkerActionAttempt(action, approvedCard, readScope, deadline);
+  if (!prepared.perform || action.call.tool !== 'click') return prepared;
+  const { perform, workDir } = prepared;
+  return {
+    perform: async () => {
+      const reply = await perform();
+      if (reply.decision !== 'refused' || reply.reason !== 'stale_revision' || reply.dispatched)
+        return reply;
+      const fresh = await prepareWorkerActionAttempt(
+        action,
+        approvedCard,
+        readScope,
+        deadline,
+        workDir
+      );
+      return fresh.perform ? fresh.perform() : { ...reply, reason: fresh.refused };
+    },
+  };
+}
+
+async function prepareWorkerActionAttempt(
+  action: NeoQuestionAction,
+  approvedCard: string,
+  readScope: () => Promise<WorkerActionScope>,
+  deadline: number,
+  expectedWorkDir?: string
+) {
+  if (!action.snapshot) return { refused: 'context_incomplete' };
   const scope = await readScope();
+  if (expectedWorkDir !== undefined && scope.workDir !== expectedWorkDir)
+    return { refused: 'target_changed' };
   const read = await readWorkerActionSnapshot(action, scope, action.snapshot, deadline).catch(
     () => 'desktop_host_error'
   );
@@ -251,6 +280,7 @@ export async function prepareWorkerAction(
           destination: read.snapshot.file,
         };
   return {
+    workDir: plan.workDir,
     perform: () =>
       dispatchAuditedDesktopCall(
         scope.dataDir,
