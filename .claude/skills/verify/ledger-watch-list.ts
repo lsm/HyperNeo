@@ -1,3 +1,4 @@
+import { readCodingPostableReviews } from '../../../packages/daemon/src/lib/neo/packs/coding/review-comment.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
@@ -53,6 +54,29 @@ try {
   assert.deepEqual(await ledger.read('list'), []);
   console.log({ rows: 20001, visible: visible.length, afterRemoval: 0, checks, ms });
   assert(checks <= 2, 'Repeated watch decisions for the same repository');
+  await save(['chosen/repo', 'other/repo']);
+  db.exec(`UPDATE pack_coding_pr_ledger SET state = CASE WHEN number % 2 = 0 THEN 'merged' ELSE 'closed' END WHERE number > 2`);
+  const url = 'https://github.com/current/repo/pull/1';
+  ledger.stageFacts.observeHead(url, 'head', 1);
+  ledger.recordStage({
+    url, head: 'head', stage: 'review', verdict: 'pass',
+    actor: { kind: 'agent', id: 'reviewer', harness: 'codex-desktop', model: 'synthetic' },
+    ref: { adapter: 'codex-desktop', id: 'reviewer' },
+    acceptanceContract: 'artifact:contract', evidence: ['artifact:proof'],
+  });
+  db.exec('UPDATE pack_coding_pr_ledger SET read_at = 2 WHERE number = 2');
+  const gateway = app!.db.gateway, callWorker = gateway.call.bind(gateway);
+  let largestBatch = 0;
+  gateway.call = (async (...args) => {
+    const result = await callWorker(...args);
+    if (Array.isArray(result)) largestBatch = Math.max(largestBatch, result.length);
+    return result;
+  }) as typeof gateway.call;
+  const started = performance.now();
+  const reviews = await readCodingPostableReviews(db, ledger, 1);
+  console.log({ largestBatch, reviews: reviews.length, reviewMs: performance.now() - started });
+  assert.deepEqual(reviews.map(review => review.url), [url]);
+  assert.equal(largestBatch, 1);
 } finally {
   await close();
 }
