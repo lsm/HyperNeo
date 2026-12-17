@@ -62,14 +62,19 @@ pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
     {
         return None;
     }
+    let live = || {
+        platform_macos::windows::all_windows()
+            .into_iter()
+            .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
+            .map(|w| w.window_id)
+            .collect::<Vec<_>>()
+    };
     #[cfg(not(test))]
-    let ids: Vec<_> = platform_macos::windows::all_windows()
-        .into_iter()
-        .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
-        .map(|w| w.window_id)
-        .collect();
+    let ids = live();
     #[cfg(test)]
-    let ids = {
+    let ids = if super::delivery::live_proof() {
+        live()
+    } else {
         let path = std::env::var_os("FIXTURE_CHROME_WINDOWS")?;
         let listing: BTreeMap<String, Vec<u32>> =
             serde_json::from_slice(&fs::read(path).ok()?).ok()?;
@@ -130,6 +135,9 @@ pub(super) fn process_exists(pid: i32) -> bool {
     signalled || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
+#[path = "desktop_chrome_profile.rs"]
+pub(super) mod profile;
+
 fn chrome_candidate(
     path: &[u8],
     policy: impl FnOnce() -> Option<NSApplicationActivationPolicy>,
@@ -141,7 +149,7 @@ fn chrome_candidate(
         && policy() == Some(NSApplicationActivationPolicy::Regular)
 }
 
-/// Interactive Chrome processes for this user, including those on other Spaces.
+/// Interactive Chrome using this account's normal data directory, even on another Space.
 pub(super) fn chrome_pids() -> Vec<i32> {
     #[cfg(test)]
     if let Ok(pid) = std::env::var("FIXTURE_CHROME_PID") {
@@ -175,6 +183,7 @@ pub(super) fn chrome_pids() -> Vec<i32> {
                     NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
                         .map(|app| app.activationPolicy())
                 })
+                && profile::owns(*pid)
         })
         .collect()
 }

@@ -41,6 +41,7 @@ use std::{
     sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
+use tabs::profile;
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -1467,6 +1468,21 @@ impl Drivers {
                     }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();
+                    let launch_chrome = tool == "launch_app"
+                        && bundle.as_str().is_some_and(|id| id.eq_ignore_ascii_case(profile::BUNDLE));
+                    if launch_chrome {
+                        match profile::plan(&observed["requirement"]) {
+                            Ok(profile::Launch::Start(args)) => arguments = Some(args),
+                            Ok(profile::Launch::Running(pid, instance)) => {
+                                chrome = Some(pid);
+                                observed["instance"] = instance;
+                            }
+                            Err(reason) => {
+                                acting.settled = true;
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                            }
+                        }
+                    }
                     if dispatch_by.is_some_and(|by| Instant::now() >= by) {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
@@ -1605,6 +1621,12 @@ impl Drivers {
                         reason = structured["code"].clone();
                     } else if body["isError"] == true && reason.is_null() {
                         reason = json!("driver_error");
+                    }
+                    if launch_chrome && chrome.is_none() && reason.is_null()
+                        && profile::verified(&body["structuredContent"]["pid"], &observed["requirement"]).is_none()
+                    {
+                        body = Value::Null;
+                        reason = json!("target_mismatch");
                     }
                     if unscoped_windows {
                         let dialog = reason.is_null() && target::system_dialog_visible();

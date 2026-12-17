@@ -354,6 +354,13 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     };
     let refuse =
         |reason: &str| json!({"reason": reason, "class": class, "bundle_id": signer.bundle_id});
+    if signer
+        .bundle_id
+        .eq_ignore_ascii_case(super::tabs::profile::BUNDLE)
+        && !super::tabs::profile::owns(pid)
+    {
+        return refuse("target_mismatch");
+    }
     let window = if matches!(
         tool,
         "list_windows" | "clipboard_status" | "clipboard_clear" | "clipboard_save" | "open_tab"
