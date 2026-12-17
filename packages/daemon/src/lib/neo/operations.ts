@@ -23,6 +23,7 @@ import { createPackPreferenceQuestions } from './preference-questions.ts';
 import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conversation-wake-repository.ts';
 import {
   neoProjectAliasReads,
+  neoProjectCleanupReads,
   neoWakeReads,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
@@ -329,7 +330,7 @@ export function neoReorganizeRuntime(
         await readNeoProjectIdentities(merges.localFolders(hostname()), readWorkspaceIdentity)
       );
     },
-    projectFacts: () => identity.facts(service.repo.projectCleanupFacts()),
+    projectFacts: async () => identity.facts(await service.runDbOp(neoProjectCleanupReads, null)),
     machine: () => hostname(),
     cleanup: createNeoProjectCleanupApply(service),
     mirroredAliases: async (folders) => {

@@ -133,6 +133,7 @@ import { neoTodoReads, neoTodoWrites } from '../repositories/neo-ask-todo-reposi
 import {
   neoAnswerDeliveryReads,
   neoProjectAliasReads,
+  neoProjectCleanupReads,
   neoWakeReads,
   neoWorkingReads,
 } from '../repositories/neo-refresh-reads.ts';
@@ -536,6 +537,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     hyperneoWorkDetailRead,
     neoAnswerDeliveryReads,
     neoProjectAliasReads,
+    neoProjectCleanupReads,
     neoWakeReads,
     neoWorkingReads,
     todoAccountReads,

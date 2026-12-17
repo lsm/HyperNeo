@@ -104,7 +104,7 @@ describe('neo.projects.reorganize', () => {
           : null,
       rootSessionId: () => root,
       recordIdentities: async () => {},
-      projectFacts: () => [],
+      projectFacts: async () => [],
       machine: () => 'here',
       cleanup: async (step) => {
         cleaned.push(step.projectId);
@@ -142,7 +142,7 @@ describe('neo.projects.reorganize', () => {
 
   test('plans the project cleanup as a dry run: it logs and reports, and applies nothing', async () => {
     const { deps, logged } = runtime([], {});
-    deps.projectFacts = () => [
+    deps.projectFacts = async () => [
       {
         id: 'empty',
         title: 'Empty',
@@ -180,7 +180,7 @@ describe('neo.projects.reorganize', () => {
       liveWork: 0,
       aliases: [],
     });
-    deps.projectFacts = () => [empty('empty'), empty('stuck')];
+    deps.projectFacts = async () => [empty('empty'), empty('stuck')];
     expect(await invoke(deps, neoCaller, { apply: true })).toMatchObject({
       ok: true,
       cleanupApplied: true,
