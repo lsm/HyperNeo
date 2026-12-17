@@ -1,5 +1,6 @@
 import { ChatErrorMessage } from '../components/ChatErrorMessage.tsx';
 import { Fragment } from 'preact';
+import { Logger } from '@hyperneo/shared/logger';
 import { NeoSendFlight, type NeoSendFlightRequest } from './NeoSendFlight.tsx';
 import { type NeoPublicEntry, resolveNeoCardReply } from './public-conversation.ts';
 import {
@@ -102,6 +103,7 @@ import { neoQuestionText } from './todo-status.ts';
 import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
 
 import { readSearchQuestion, type SearchQuestion } from './standalone-search-question.ts';
+const inboxLogger = new Logger('hyperneo:web:inbox');
 const NO_ASKS: NeoAskEntry[] = [];
 const NO_QUESTIONS: NeoQuestionEntry[] = [];
 const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
@@ -402,8 +404,14 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       workerActivity={workerActivity}
       focusedItem={cardTarget?.askId === entry.ask.id ? cardTarget : undefined}
       disabled={!connected || !!neo.busyWork || refreshing}
-      onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
-      onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+      onAnswer={(questionId, answer) => {
+        if (!listed) inboxLogger.info('Answer click reached handler', questionId);
+        void neo.answerQuestion(questionId, answer);
+      }}
+      onHold={(questionId, held) => {
+        if (!listed) inboxLogger.info('Hold toggle click reached handler', questionId);
+        void neo.holdQuestion(questionId, held);
+      }}
       onDiscard={(questionId) => void neo.discardQuestion(questionId)}
       onControl={(todo, control) => neo.controlTodo(todo, control)}
       onReply={replyToQuestion}

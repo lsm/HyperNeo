@@ -301,6 +301,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'queue.more': '更多',
   'queue.wholeAsk': '整个事项',
   'queue.hold': '搁置',
+  'queue.refreshing': en['queue.refreshing'],
   'queue.loadFailed': '没能载入完整卡片。',
   'queue.stepFailed': '没能加载这一步。',
   'queue.refreshFailed': '没能刷新列表。',

@@ -406,6 +406,11 @@ export function NeoHumanQueue({
             class={showFull ? undefined : 'rounded-2xl border border-line p-4'}
           >
             {!showFull && <h3 class="text-sm font-medium">{title(id)}</h3>}
+            {showFull && !validated && !failed(id) && (
+              <p role="status" class="mt-2 text-sm text-fg-muted">
+                {t('queue.refreshing')}
+              </p>
+            )}
             {showFull && failed(id) && (
               <p role="alert" class="mt-2 text-sm text-danger">
                 {t('queue.loadFailed')}{' '}
