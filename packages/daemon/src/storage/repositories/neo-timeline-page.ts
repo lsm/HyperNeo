@@ -1,12 +1,20 @@
 import { neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
-import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-conversation-timeline';
 import { z } from 'zod';
 import { snapshotNeoCardQuote } from '../../lib/neo/card-quote.ts';
+import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { frontSessionId } from '../../lib/neo/front-mode.ts';
 import { presentMessageStatuses, type Fact } from '../../lib/neo/message-status.ts';
-import { decodeNeoConversationAsk } from './neo-conversation-ask-repository.ts';
+import {
+  presentStagedVideos,
+  type StagedVideoFact,
+} from '../../lib/neo/staged-video-projection.ts';
+import { stagedVideoText } from '../../lib/neo/staged-video-text.ts';
+import {
+  decodeNeoConversationAsk,
+  type NeoConversationAskImageRow,
+} from './neo-conversation-ask-repository.ts';
 import { decodeNeoPublication } from './neo-publication-repository.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -15,8 +23,7 @@ import { NEO_RECENT_ANSWERS } from './neo-answered-card-read.ts';
 type TimelineRow = NeoConversationTimelinePage['rows'][number];
 type StagedRow =
   | Omit<Extract<TimelineRow, { kind: 'answer' }>, 'answer'>
-  | (Omit<Extract<TimelineRow, { kind: 'human' }>, 'ask'> & { ask: NeoConversationAsk })
-  | Extract<TimelineRow, { kind: 'publication' }>;
+  | Exclude<TimelineRow, { kind: 'answer' }>;
 type ProjectedFacts = {
   kind: TimelineRow['kind'];
   timeMs: number;
@@ -28,6 +35,8 @@ type ProjectedFacts = {
   sourceText: string | null;
   reason: string | null;
   retryIds: string;
+  imagesJson: string;
+  videosJson: string | null;
   replyStatus: Fact['replyStatus'] | null;
 } & Pick<Fact, 'sendStatus' | 'messageDbId' | 'processing'>;
 
@@ -80,7 +89,7 @@ function cursorCondition(
 class NeoTimelinePageReads {
   constructor(private readonly db: Database) {}
 
-  page(input: z.input<typeof inputSchema>) {
+  page(input: z.input<typeof inputSchema>, includeLocalVideos = false) {
     const { conversationId, cursor: encoded, direction, limit } = inputSchema.parse(input);
     const cursor = encoded ? decodeCursor(encoded, conversationId) : null;
     const forward = direction === 'forward';
@@ -96,7 +105,7 @@ class NeoTimelinePageReads {
             AND ${cursorCondition(kind, cursor, forward)}
           ORDER BY created_at ${order}, sequence ${order} LIMIT ?2)`;
     const facts = this.db
-      .prepare(`WITH current_conversation AS MATERIALIZED (
+      .prepare(`WITH RECURSIVE current_conversation AS MATERIALIZED (
         SELECT id FROM neo_conversation WHERE singleton = 1 AND id = substr(?1, 5)
       ), recent_answers AS MATERIALIZED (
         SELECT answers.answeredAt AS answered_at, answers.id
@@ -116,6 +125,31 @@ class NeoTimelinePageReads {
         SELECT a.*, a.payload_json ->> '$.askOrigin.sessionId' AS originSession,
           a.payload_json ->> '$.askOrigin.messageId' AS originId
         FROM page_keys k JOIN neo_conversation_asks a ON k.kind = 'human' AND a.sequence = k.stableId
+      ), retry_chain(sequence, conversation_id, request_id, retry_of) AS (
+        SELECT a.sequence, a.conversation_id, a.request_id, a.payload_json ->> '$.retryOf'
+        FROM page_asks a
+        WHERE ?7 AND EXISTS (
+          SELECT 1 FROM json_each(a.payload_json, '$.content') block
+          WHERE instr(CASE block.type
+            WHEN 'text' THEN block.value
+            WHEN 'object' THEN CASE WHEN block.value ->> '$.type' = 'text'
+              THEN block.value ->> '$.text' END
+          END, ?8) = 1
+        )
+        UNION
+        SELECT chain.sequence, parent.conversation_id, parent.request_id,
+          parent.payload_json ->> '$.retryOf'
+        FROM retry_chain chain JOIN neo_conversation_asks parent
+          ON parent.conversation_id = chain.conversation_id AND parent.request_id = chain.retry_of
+      ), videos AS (
+        SELECT root.sequence, json_group_array(json_object(
+          'artifactId', f.artifact_id, 'sourcePath', f.source_path,
+          'snapshot', f.sha256, 'displayName', f.receipt ->> '$.artifact.title'
+        ) ORDER BY f.created_at, f.artifact_id) AS refs
+        FROM retry_chain root CROSS JOIN artifact_files f
+          ON f.context_kind = 'message' AND f.context_id = root.request_id
+        WHERE root.retry_of IS NULL
+        GROUP BY root.sequence
       ), replies AS (
         SELECT ref.value AS requestId, CASE WHEN MAX(json_extract(p.payload_json, '$.workOn') IS NOT 1)
           THEN 'answered' ELSE 'acknowledged' END AS replyStatus
@@ -143,6 +177,13 @@ class NeoTimelinePageReads {
       SELECT k.kind, k.timeMs, k.stableId, COALESCE(a.payload_json, p.payload_json) AS payloadJson,
         COALESCE(a.created_at, p.created_at) AS createdAt, d.sendStatus, d.messageDbId, d.processing,
         replies.replyStatus, failed.failure_reason AS reason, src.request_id AS sourceId,
+        videos.refs AS videosJson,
+        (SELECT json_group_array(json_object('requestId', i.request_id, 'index', i.block_index,
+          'width', i.width, 'height', i.height, 'thumbnail',
+          json(CASE WHEN length(i.thumbnail_media_type) AND length(i.thumbnail_data)
+            THEN json_object('mediaType', i.thumbnail_media_type, 'data', i.thumbnail_data) END)))
+          FROM neo_conversation_ask_images i
+          WHERE i.conversation_id = a.conversation_id AND i.request_id = a.request_id) AS imagesJson,
         CASE json_type(src.payload_json, '$.content')
           WHEN 'text' THEN src.payload_json ->> '$.content'
           ELSE (SELECT group_concat(block.value ->> '$.text', char(10, 10) ORDER BY CAST(block.key AS INTEGER))
@@ -160,6 +201,7 @@ class NeoTimelinePageReads {
             AND json_extract(retry.payload_json, '$.retryOf') = +failed.message_id) AS retryIds
       FROM page_keys k
       LEFT JOIN page_asks a ON k.kind = 'human' AND a.sequence = k.stableId
+      LEFT JOIN videos ON videos.sequence = a.sequence
       LEFT JOIN deliveries d ON d.sequence = a.sequence
       LEFT JOIN replies ON replies.requestId = a.request_id
       LEFT JOIN neo_front_inputs failed ON d.sendStatus = 'failed'
@@ -175,7 +217,9 @@ class NeoTimelinePageReads {
         cursor ? new Date(cursor.timeMs).toISOString() : null,
         cursor?.timeMs ?? null,
         cursor?.stableId ?? null,
-        frontSessionId(conversationId)
+        frontSessionId(conversationId),
+        Number(includeLocalVideos),
+        stagedVideoText('')
       ) as ProjectedFacts[];
 
     const hasMore = facts.length > limit;
@@ -235,6 +279,13 @@ function presentRow(conversationId: string, fact: ProjectedFacts): StagedRow {
       },
     ]
   );
+  const [withImages] = presentNeoAskImageRefs(
+    [presented],
+    JSON.parse(fact.imagesJson) as NeoConversationAskImageRow[]
+  );
+  const withMedia = fact.videosJson
+    ? presentStagedVideos(withImages, JSON.parse(fact.videosJson) as StagedVideoFact[])
+    : withImages;
   return {
     kind: 'human',
     timeMs,
@@ -242,8 +293,8 @@ function presentRow(conversationId: string, fact: ProjectedFacts): StagedRow {
     key: key('ask', ask.requestId),
     ask:
       ref && fact.quoteText && !(ref.author && ref.excerpt)
-        ? { ...presented, replyTo: snapshotNeoCardQuote(ref, fact.quoteText) }
-        : presented,
+        ? { ...withMedia, replyTo: snapshotNeoCardQuote(ref, fact.quoteText) }
+        : withMedia,
   };
 }
 

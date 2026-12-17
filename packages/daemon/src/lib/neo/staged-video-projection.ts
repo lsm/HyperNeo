@@ -2,16 +2,51 @@ import type {
   NeoConversationAsk,
   NeoConversationAskPageItem,
 } from '@hyperneo/shared/types/neo-conversation-ask';
-import {
-  ArtifactFileReadRepository,
-  type StoredArtifactFile,
-} from '../../storage/repositories/artifact-file-read-repository.ts';
+import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import type { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { hasStagedVideoPrefix, stagedVideoText } from './staged-video-text.ts';
 
 type Ask = NeoConversationAsk | NeoConversationAskPageItem;
 type Block = { type: string; text?: string };
+export type StagedVideoFact = {
+  artifactId: string;
+  sourcePath: string;
+  snapshot: string;
+  displayName: string;
+};
+
+export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly StagedVideoFact[]): T {
+  if (!videos.length || !Array.isArray(ask.content)) return ask;
+  const remaining = videos.map((video) => ({
+    video,
+    current: stagedVideoText(video.sourcePath, video.artifactId),
+    legacy: stagedVideoText(video.sourcePath),
+  }));
+  const ordered: StagedVideoFact[] = [];
+  const content = ask.content.filter((block: Block) => {
+    if (block.type !== 'text' || !block.text) return true;
+    const index = remaining.findIndex(
+      ({ current, legacy }) => block.text === current || block.text === legacy
+    );
+    if (index < 0) return true;
+    const [match] = remaining.splice(index, 1);
+    ordered.push(match.video);
+    return false;
+  });
+  return {
+    ...ask,
+    content,
+    videoAttachments: [...ordered, ...remaining.map(({ video }) => video)].map(
+      ({ artifactId, snapshot, displayName }) => ({
+        artifactId,
+        snapshot,
+        displayName,
+        state: 'available' as const,
+      })
+    ),
+  };
+}
 
 export function stagedVideoProjection(
   database: Database,
@@ -53,32 +88,14 @@ export function stagedVideoProjection(
       undefined,
       Number.MAX_SAFE_INTEGER
     );
-    if (!rows?.length) return ask;
-    const remaining = rows.map((row) => ({
-      row,
-      current: stagedVideoText(row.source_path, row.artifact_id),
-      legacy: stagedVideoText(row.source_path),
-    }));
-    const ordered: StoredArtifactFile[] = [];
-    const content = ask.content.filter((block: Block) => {
-      if (block.type !== 'text' || !block.text) return true;
-      const index = remaining.findIndex(
-        ({ current, legacy }) => block.text === current || block.text === legacy
-      );
-      if (index < 0) return true;
-      const [match] = remaining.splice(index, 1);
-      ordered.push(match.row);
-      return false;
-    });
-    return {
-      ...ask,
-      content,
-      videoAttachments: [...ordered, ...remaining.map(({ row }) => row)].map((row) => ({
+    return presentStagedVideos(
+      ask,
+      (rows ?? []).map((row) => ({
         artifactId: row.artifact_id,
+        sourcePath: row.source_path,
         snapshot: row.sha256,
         displayName: JSON.parse(row.receipt).artifact.title as string,
-        state: 'available' as const,
-      })),
-    };
+      }))
+    );
   };
 }
