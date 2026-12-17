@@ -4,7 +4,10 @@ import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
-import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
+import type {
+  SessionSchedule,
+  SessionScheduleRun,
+} from '../../storage/repositories/session-schedule-repository.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
@@ -219,16 +222,30 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     )
     .end('outcome');
 
-  const runs = byId(superpipe({})('schedule.session.runs'), null)
+  const runs = (superpipe({})('schedule.session.runs') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      (schedule: SessionSchedule, input: z.infer<typeof Runs>) => ({
-        ok: true as const,
-        runs: scheduler.repo.listRuns(schedule.id, input.limit),
+      async (_caller: OperationCaller, input: z.infer<typeof Runs>) => ({
+        history: await gatewayFor(scheduler.db).call(
+          sessionScheduleProgressReads,
+          'runs',
+          input.scheduleId,
+          input.limit
+        ),
       }),
       ['outcome', 'input'],
+      'history'
+    )
+    .pipe(
+      ({ history }: { history: SessionScheduleRun[] | null }) =>
+        history === null
+          ? fail('not_found: no such schedule.').reason
+          : { ok: true as const, runs: history },
+      'history',
       'outcome'
     )
-    .end('outcome');
+    .endAsync('outcome');
 
   const admitSelfWakeCaller = async (caller: OperationCaller): Promise<Gate<OperationCaller>> =>
     caller.sessionId &&
