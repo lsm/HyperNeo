@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/pr
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { locale, t } from '../../lib/i18n/index.ts';
+import { toastsSignal } from '../../lib/toast.ts';
 import * as clipboard from '../../lib/utils.ts';
 import { NeoAskTodos, QuestionBox, neoQuestionAnswerLabel } from '../NeoAskTodos.tsx';
 import { neoAskEntriesInOrder, neoAskEntryGroup, neoDonePageMerge } from '../neo-asks.ts';
@@ -1469,6 +1470,27 @@ describe('combined delete approval', () => {
   }
   afterEach(() => {
     vi.unstubAllGlobals();
+    toastsSignal.value = [];
+  });
+
+  it('keeps the card open and explains how to approve on an older Desktop', async () => {
+    locale.value = 'en';
+    const invoke = vi.fn().mockRejectedValue('Command plugin:approval|confirm not allowed by ACL');
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    vi.stubGlobal('confirm', confirm);
+    const { onAnswer, approve, decline } = show(combined);
+    fireEvent.click(approve);
+    await waitFor(() =>
+      expect(toastsSignal.value.map((toast) => toast.message)).toEqual([
+        'Update HyperNeo Desktop or open this card in a browser to approve both clicks.',
+      ])
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(decline);
+    expect(onAnswer.mock.calls).toEqual([['delete', ['Decline']]]);
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 
   it('keeps Cancel open and sends one confirmed answer across two taps', async () => {
@@ -1525,6 +1547,7 @@ describe('combined delete approval', () => {
     expect(onAnswer).not.toHaveBeenCalled();
     pending.resolve(false);
     await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(false));
+    expect(toastsSignal.value).toEqual([]);
     fireEvent.click(approve);
     await waitFor(() =>
       expect(onAnswer.mock.calls).toEqual([
