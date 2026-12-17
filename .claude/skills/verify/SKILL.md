@@ -27,6 +27,8 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
+For merge sweep inventory, check [open pull requests](journeys/merge-open-rows.md).
+
 For review comment candidates, check [current review heads](journeys/review-heads.md).
 
 For pull request visibility, check [watch list filtering](journeys/ledger-watch-list.md).
