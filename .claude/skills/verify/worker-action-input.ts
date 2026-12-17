@@ -458,6 +458,7 @@ try {
     console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
   }
   if (proveStaleClick) {
+    await app.db.updateGlobalSettings({ language: 'en' });
     const click = {
       ...action,
       kind: 'delete',
@@ -468,6 +469,7 @@ try {
       ['same target', { done: 'Desktop host confirmed the action.' }, 2],
       ['missing target', { not_done: 'target_changed' }, 1],
       ['ambiguous target', { not_done: 'target_changed' }, 1],
+      ['changed context', { not_done: 'context_changed' }, 1],
       ['stale again', { not_done: 'stale_revision' }, 2],
       ['input may have been sent', { not_done: 'stale_revision' }, 1],
     ] as const;
@@ -475,9 +477,11 @@ try {
       revision = 6;
       currentToken = freshToken;
       currentTarget = row.label;
+      currentDraft = draft;
       duplicateTarget = false;
       const fixture = addFixtureTodo(scenario);
-      assert.equal((await report(click, 'en', fixture.id)).kind, 'accepted');
+      const staged = await report(click, 'en', fixture.id);
+      assert.equal(staged.kind, 'accepted', JSON.stringify(staged));
       const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
         { kind: 'relay', todoId: fixture.id, text: 'Review removal', options: [] },
         { source: 'mcp', sessionId: neo, role: 'neo' });
@@ -492,6 +496,7 @@ try {
           currentToken = 's00000007:3';
           if (scenario === 'missing target') currentTarget = 'Different control';
           if (scenario === 'ambiguous target') duplicateTarget = true;
+          if (scenario === 'changed context') currentDraft = 'Different message';
         } else if (scenario !== 'stale again') {
           dispatched++;
           return;
