@@ -237,6 +237,57 @@ mod tests {
     }
 
     #[test]
+    fn chrome_launch_uses_the_account_data_root_without_forcing_a_new_instance() {
+        let account = tempfile::tempdir().unwrap();
+        let data = account
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        fs::create_dir_all(data.join("Default")).unwrap();
+        let launch = profile::launch(account.path()).unwrap();
+        assert_eq!(
+            launch,
+            json!({
+                "bundle_id": "com.google.Chrome",
+                "additional_arguments": [format!("--user-data-dir={}", data.display())]
+            })
+        );
+        assert!(!account
+            .path()
+            .join("Library/Application Support/HyperNeo")
+            .exists());
+    }
+
+    #[test]
+    fn chrome_launch_never_starts_over_an_existing_profile_lock() {
+        use std::os::unix::fs::symlink;
+        let account = tempfile::tempdir().unwrap();
+        let data = account
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        fs::create_dir_all(&data).unwrap();
+        let lock = data.join("SingletonLock");
+        symlink("host-name-4242", &lock).unwrap();
+        assert_eq!(profile::owner(&data, "host-name"), Ok(Some(4242)));
+        assert!(profile::launch(account.path()).is_none());
+        assert!(profile::owner(&data, "different-host").is_err());
+        fs::remove_file(&lock).unwrap();
+        symlink("host-name-invalid", &lock).unwrap();
+        assert!(profile::launch(account.path()).is_none());
+        fs::remove_file(&lock).unwrap();
+        fs::write(&lock, b"").unwrap();
+        assert!(profile::launch(account.path()).is_none());
+    }
+
+    #[test]
+    fn chrome_launch_refuses_a_redirected_data_directory() {
+        let account = tempfile::tempdir().unwrap();
+        let root = account.path().join("Library/Application Support");
+        fs::create_dir_all(root.join("Other/Chrome")).unwrap();
+        std::os::unix::fs::symlink(root.join("Other"), root.join("Google")).unwrap();
+        assert!(profile::launch(account.path()).is_none());
+    }
+
+    #[test]
     fn open_tab_counts_only_interactive_chrome_processes() {
         use NSApplicationActivationPolicy as Policy;
         let installed = b"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
