@@ -31,8 +31,7 @@ import { NeoSessionMessageRepository } from '../../storage/repositories/neo-sess
 import { planNeoSessionMessage } from '../neo/session-messages.ts';
 import { listSessionMessages } from '../session/space-session-reads.ts';
 import { createMessageStatusOperation } from '../messaging/message-status.ts';
-import { MAILBOX_LANE } from '../mailbox/enqueue.ts';
-import { MESSAGE_DELIVERY } from '../job-queue-constants.ts';
+import { messageStatusRead } from '../../storage/repositories/message-status-read.ts';
 import { desktopClipboardReads } from '../../storage/repositories/desktop-clipboard-worker.ts';
 
 type DefaultOperations = (db: Database) => readonly OperationDefinition[];
@@ -125,28 +124,7 @@ export function createDatabaseOperationCatalog(
         readCapabilities: (caller) =>
           listOperationSummaries(registry, caller).map(({ name }) => name),
       }),
-      createMessageStatusOperation({
-        readSendStatus: (sessionId, messageId) => {
-          const note = jobQueue.getLatestByPayload('neo_notes', {
-            'to.sessionId': sessionId,
-            messageUuid: messageId,
-          });
-          if (note && !note.payload.neoBatchUuid) return 'enqueued';
-          const id = note ? String(note.payload.neoBatchUuid) : messageId;
-          return (
-            db.getSDKMessageRepo().getDeliveryContent(sessionId, id)?.sendStatus ??
-            (note ? 'enqueued' : null)
-          );
-        },
-        readMailboxAdmission: (sessionId, messageId) =>
-          jobQueue.getLatestByPayload(MAILBOX_LANE, {
-            'to.sessionId': sessionId,
-            messageUuid: messageId,
-          }),
-        readDeliveryError: (sessionId, messageId) =>
-          jobQueue.getLatestByPayload(MESSAGE_DELIVERY, { sessionId, messageUuid: messageId })
-            ?.error ?? null,
-      }),
+      createMessageStatusOperation((input) => db.gateway.run(messageStatusRead, input)),
       createSessionInspectionOperation({
         readSession: (id) => new DaemonInventoryRepository(db.getDatabase()).readSession(id),
         readMessages: (id, limit, before) =>

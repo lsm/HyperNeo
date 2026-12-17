@@ -270,11 +270,10 @@ export function useNeo() {
     try {
       const hub = await connectionManager.getHub();
       const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, operation, input);
-      if (!result.ok && result.reason === 'needs_second_confirmation') {
-        if (alive.current) toast.error(t('todo.controlFailed'));
+      if (!result.ok) {
+        if (alive.current) toast.info(t('todo.controlFailed'));
         return;
       }
-      if (!result.ok) throw new Error(result.reason);
       await refresh();
     } catch (cause) {
       if (alive.current) setError(cause instanceof Error ? cause.message : failure);

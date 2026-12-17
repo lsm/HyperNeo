@@ -15,9 +15,9 @@ operation door for a missing message and a failed message. An independent child
 measures `system.health` while the daemon measures its event loop. No GUI,
 credentials, model, real DB or production mutation is involved.
 
-`observed.json` retains exact synthetic caller stacks, actual query plans, RPC,
+`observed.json` records any main-thread caller stacks and query plans, RPC,
 health and loop latency, plus full stored payload SHA before/after. Verify requires
-all three latency surfaces below 250ms, the same unknown/failed result and latest
+zero main-thread lookups, all three latency surfaces below 250ms, the same unknown/failed result and latest
 failure reason, and unchanged payloads. The helper closes its child, socket and
 daemon in `finally`. Natural synthetic traversal demonstrates query work; it does
 not establish the physical cause or exact caller of the historical 2.887s query.

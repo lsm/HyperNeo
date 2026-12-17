@@ -31,8 +31,10 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
+For a refused card action, check [question refusal feedback](journeys/question-refusal-feedback.md).
 
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
+For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
 For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).
 For nightly topic counts, check [all-time topic counts](journeys/nightly-topic-counts.md).
@@ -590,6 +592,7 @@ For approval policy lookups, follow [approval checks](journeys/approval-policy-r
 
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).
 
+For delivery receipts, check [message status](journeys/message-status-worker.md).
 For manual merge notifications, follow [merge notice delivery](journeys/merge-notice-conversation.md).
 
 For stalled pull requests, follow [sweep card reads](journeys/adrift-question-reads.md).

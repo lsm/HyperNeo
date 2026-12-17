@@ -78,7 +78,7 @@ const CONTROL_READ: Duration = Duration::from_secs(3);
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
-fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
+fn scoped_windows(mut body: Value, apps: &[String], system_dialog: bool) -> Value {
     let mut owners = BTreeMap::new();
     let mut allowed = |pid: i64| {
         *owners.entry(pid).or_insert_with(|| {
@@ -96,6 +96,10 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    let notice = system_dialog.then(|| {
+        "A macOS dialog is visible. If it blocks this task, report it to Neo for human help."
+            .to_owned()
+    });
     let text = windows
         .iter()
         .map(|window| {
@@ -107,6 +111,7 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
                 window["window_id"]
             )
         })
+        .chain(notice)
         .collect::<Vec<_>>()
         .join("\n");
     body["structuredContent"] = json!({ "windows": windows });
@@ -1602,7 +1607,8 @@ impl Drivers {
                         reason = json!("driver_error");
                     }
                     if unscoped_windows {
-                        body = scoped_windows(body, request.apps.as_deref().unwrap_or_default());
+                        let dialog = reason.is_null() && target::system_dialog_visible();
+                        body = scoped_windows(body, request.apps.as_deref().unwrap_or_default(), dialog);
                     }
                     reads::trim(&bundle, tool, &mut body);
                     delivery::reword(tool, &mut body);
@@ -1988,6 +1994,24 @@ impl Drivers {
 #[cfg(test)]
 mod peer_tests {
     use super::*;
+    #[test]
+    fn system_panel_notice_does_not_disclose_or_target_the_panel() {
+        let listing = json!({
+            "structuredContent": {"windows": [{"pid": -1, "title": "Private", "window_id": 123}]},
+            "content": [{"type":"text", "text":"Private"}]
+        });
+        let quiet = scoped_windows(listing.clone(), &[], false);
+        assert_eq!(quiet["content"][0]["text"], "");
+        let visible = scoped_windows(listing, &[], true);
+        assert_eq!(visible["structuredContent"], json!({"windows":[]}));
+        assert_eq!(
+            visible["content"],
+            json!([{"type":"text", "text":
+                "A macOS dialog is visible. If it blocks this task, report it to Neo for human help."
+            }])
+        );
+    }
+
     #[test]
     fn the_guardian_is_the_bundled_helper_app() {
         assert_eq!(

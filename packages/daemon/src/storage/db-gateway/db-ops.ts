@@ -134,6 +134,7 @@ import {
   neoAnswerDeliveryReads,
   neoProjectAliasReads,
   neoProjectCleanupReads,
+  neoProjectIdentityFolders,
   neoWakeReads,
   neoWorkingReads,
 } from '../repositories/neo-refresh-reads.ts';
@@ -239,6 +240,7 @@ import {
   readQueuedDeliveries,
   retargetWorkDeliveryInput,
 } from '../repositories/work-turn-todo-worker.ts';
+import { messageStatusRead } from '../repositories/message-status-read.ts';
 import { recordOperationRefusal } from '../repositories/operation-refusal-repository.ts';
 import {
   messageSearchIndexWrites,
@@ -502,6 +504,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingReviewAfterReads,
     codingReviewAfterWrites,
     claudeDesktopOutboxWrites,
+    messageStatusRead,
     recordOperationRefusal,
     recordClaudeInboxRoute,
     updateNeoSessionSeen,
@@ -540,6 +543,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoAnswerDeliveryReads,
     neoProjectAliasReads,
     neoProjectCleanupReads,
+    neoProjectIdentityFolders,
     neoWakeReads,
     neoWorkingReads,
     todoAccountReads,

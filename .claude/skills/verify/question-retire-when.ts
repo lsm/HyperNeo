@@ -88,6 +88,10 @@ try {
 if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json url,headRefOid,state" ]; then
   exec cat "${pr}"
 fi
+if [ "$*" = "pr view ${url} --json body,files,labels,changedFiles,headRefOid,baseRefOid" ]; then
+  echo '{"body":"","files":[{"path":"README.md"}],"labels":[],"changedFiles":1}'
+  exit 0
+fi
 exit 1
 `, { mode: 0o700 });
     const mcp = createOperationMcpHandler(
@@ -190,6 +194,12 @@ exit 1
       title: 'Track the project change', doneWhen: 'Merged', check: updated.retireWhen, instruction: null, named: null,
     }, Date.now());
     assert.match((await ask(updated)).reason ?? '', /merge_card_untracked/);
+    if (process.argv.includes('--web')) {
+      const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic refused answer browser' });
+      assert(pair.ok && pair.code);
+      const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+      await verifyAnsweredCardsWeb(app, run, 'zh-Hans', 'refusal', pair.code, 'merge-card-discard-web.mjs');
+    }
     assert.match((await rpc('neo.question.answer', { ...answer, questionId: conflict.question.id })).reason ?? '', /merge_card_scope_conflict/);
     assert.equal((await rpc('neo.question.get', { questionId: conflict.question.id })).question?.answer, null);
     store.addTodo('design', 'ask', {
