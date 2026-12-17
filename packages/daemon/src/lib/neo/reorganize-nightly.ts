@@ -15,7 +15,7 @@ export interface NeoNightlyReorganizeDeps {
   lastHumanAt(): number | null;
   reorganize(): Promise<NeoReorganized>;
   log(line: string): void;
-  topics(): NeoTopicCount[];
+  topics(): Promise<NeoTopicCount[]>;
   wake(key: string, text: string): Promise<boolean>;
 }
 
@@ -91,7 +91,7 @@ export const runNeoNightlyReorganize = (
   )
   .pipe(
     async (deps: NeoNightlyReorganizeDeps, plan: NightlyPlan, result: NightlyResult) => {
-      const list = neoTopicList(deps.topics());
+      const list = neoTopicList(await deps.topics());
       if (list.length > 1)
         await deps.wake(
           `neo-topic-tidy:${plan.lastRunAt}`,

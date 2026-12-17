@@ -703,7 +703,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       },
       reorganize: () => reorganizeTopics({ apply: 'unattended' }),
       log: (line) => neoService.logReorganize(line),
-      topics: () => neoService.todos.pickedTopics(),
+      topics: () => neoService.todos.read('pickedTopics'),
       wake: (key, text) => neoService.wakeNeo(key, text),
     })
   );
