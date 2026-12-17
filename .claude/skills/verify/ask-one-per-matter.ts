@@ -135,8 +135,9 @@ try {
     if (large) {
       db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
         VALUES ('existing', ?, 1, 'Existing work', 'Done', 'done', 1, 1)`).run(matter.id);
-      let mainTodoReads = 0;
+      let mainTodoReads = 0, mainTopicWrites = 0;
       db.prepare = function (sql, options) {
+        if (sql.includes('UPDATE neo_matters SET topic')) mainTopicWrites++;
         if (sql.includes('matter_id AS askId, position') && sql.includes('WHERE matter_id')) mainTodoReads++;
         return prepare.call(this, sql, options);
       };
@@ -177,26 +178,43 @@ try {
       const topicStart = performance.now();
       const edited = await invoke('change topic', 'neo.matter.topic', { matterId: matter.id, topic: 'Review' });
       db.prepare = prepare;
-      console.log(JSON.stringify({ topicMs: performance.now() - topicStart, mainTodoReads }));
+      console.log(JSON.stringify({ topicMs: performance.now() - topicStart, mainTodoReads, mainTopicWrites }));
       assert.equal(edited.matter.topic, 'Review');
       assert.deepEqual(edited.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Load the topic receipt in the worker');
       db.prepare("INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES ('race', ?, 'Race', 'Change topic', 'open', 1, 1)").run(sender);
-      db.prepare = function (sql, options) {
-        if (sql.includes('UPDATE neo_matters SET topic')) {
-          prepare.call(this, "UPDATE neo_matters SET status = 'done' WHERE id = 'race'").run();
+      const gateway = app.db.gateway, send = gateway.call.bind(gateway);
+      let settled = false;
+      gateway.call = (async (...args) => {
+        const result = await send(...args);
+        if (!settled && args[1] === 'getMatter' && args[2] === 'race') {
+          settled = true;
+          db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'race'").run();
         }
-        return prepare.call(this, sql, options);
-      };
+        return result;
+      }) as typeof gateway.call;
       const raceStart = performance.now();
       const raced = await invoke('edit during settlement', 'neo.matter.topic', { matterId: 'race', topic: 'Review' });
-      db.prepare = prepare;
+      gateway.call = send;
       console.log(JSON.stringify({ raceMs: performance.now() - raceStart, ok: raced.ok }));
       assert.equal(store.getMatter('race')?.status, 'done');
       assert.equal(store.getMatter('race')?.topic, null);
       assert.equal(raced.ok, false);
       assert.equal(raced.reason, 'ask_settled: this ask is done.');
+      assert.equal(mainTopicWrites, 0, 'Edit the topic in the worker');
+      gateway.call = (async (...args) => {
+        if (args[1] === 'commitMatterTopic') {
+          db.prepare("UPDATE neo_matters SET session_id = 'other' WHERE id = ?").run(matter.id);
+        }
+        return send(...args);
+      }) as typeof gateway.call;
+      const moved = await invoke('change owner before the topic write', 'neo.matter.topic', { matterId: matter.id, topic: 'Late' });
+      gateway.call = send;
+      assert.equal(moved.ok, false);
+      assert.match(moved.reason, /^ask_changed:/);
+      assert.equal(store.getMatter(matter.id)?.topic, 'Review');
+      db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run(sender, matter.id);
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));

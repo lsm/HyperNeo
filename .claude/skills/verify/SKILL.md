@@ -27,6 +27,8 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
+For matter topic edits, check [worker writes](journeys/topic-worker-write.md).
+
 For recording a focused discussion, check [outcome persistence](journeys/discussion-outcome.md).
 
 For shorthand references across open matters, check [project lookup reuse](journeys/shorthand-project-reads.md).
