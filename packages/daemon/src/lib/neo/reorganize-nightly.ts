@@ -12,7 +12,7 @@ export const NEO_REORGANIZE_EVERY_MS = 20 * 60 * 60 * 1000;
 
 export interface NeoNightlyReorganizeDeps {
   now(): number;
-  lastHumanAt(): number | null;
+  lastHumanAt(): Promise<number | null>;
   reorganize(): Promise<NeoReorganized>;
   log(line: string): void;
   topics(): Promise<NeoTopicCount[]>;
@@ -65,8 +65,8 @@ export const runNeoNightlyReorganize = (
 )
   .input(['job', 'queue', 'deps'])
   .pipe(
-    (job: Job, deps: NeoNightlyReorganizeDeps) =>
-      planNeoNightlyReorganize(deps.now(), deps.lastHumanAt(), readLastRunAt(job)),
+    async (job: Job, deps: NeoNightlyReorganizeDeps) =>
+      planNeoNightlyReorganize(deps.now(), await deps.lastHumanAt(), readLastRunAt(job)),
     ['job', 'deps'],
     'plan'
   )
