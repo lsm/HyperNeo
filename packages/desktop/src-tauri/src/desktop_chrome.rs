@@ -155,11 +155,9 @@ mod fixture {
                 .typeCodeValue(),
             code(field)
         );
-        Some(
-            test.descriptorForKeyword(code(b"obj2"))?
-                .stringValue()?
-                .to_string(),
-        )
+        let operand = test.descriptorForKeyword(code(b"obj2"))?;
+        assert_eq!(operand.descriptorType(), text("").descriptorType());
+        Some(operand.stringValue()?.to_string())
     }
 
     #[test]
@@ -210,7 +208,7 @@ mod fixture {
                     "created"
                 );
                 let id = field.descriptorForKeyword(code(b"seld"))?.typeCodeValue();
-                reply.setParamDescriptor_forKeyword(&text("123"), code(b"----"));
+                reply.setParamDescriptor_forKeyword(&Desc::descriptorWithInt32(123), code(b"----"));
                 json!([
                     sender,
                     pid,
