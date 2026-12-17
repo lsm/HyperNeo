@@ -73,7 +73,7 @@ try {
     return result;
   }) as typeof gateway.call;
   const started = performance.now();
-  const reviews = await readCodingPostableReviews(db, ledger, 1);
+  const reviews = await readCodingPostableReviews(db, 1);
   console.log({ largestBatch, reviews: reviews.length, reviewMs: performance.now() - started });
   assert.deepEqual(reviews.map(review => review.url), [url]);
   assert.equal(largestBatch, 1);

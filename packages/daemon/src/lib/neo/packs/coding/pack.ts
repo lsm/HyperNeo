@@ -541,7 +541,7 @@ export function createCodingPack(deps: {
       );
       if (deps.postReviewComments)
         await deps.postReviewComments(
-          () => readCodingPostableReviews(deps.database(), deps.prLedger, now),
+          () => readCodingPostableReviews(deps.database(), now),
           (fact, marker) => deps.prLedger.write('recordPostedReview', fact.url, marker),
           (host, until) => deps.prLedger.write('recordReviewCommentHold', host, until)
         );

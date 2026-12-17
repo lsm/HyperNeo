@@ -6,6 +6,17 @@ import { codingRepoWatched } from './watched-repos.ts';
 class CodingPrRows {
   constructor(private readonly db: Database) {}
 
+  reviewHeads(readAt: number) {
+    const rows = this.db
+      .prepare(
+        `SELECT repo, number, head FROM pack_coding_pr_ledger
+         WHERE read_at = ? AND state NOT IN ('closed', 'merged')
+         ORDER BY repo, number`
+      )
+      .all(readAt) as { repo: string; number: number; head: string }[];
+    return new CodingPrLedgerRepository(this.db).watchedRows(rows);
+  }
+
   readyCountBefore(cutoff: number): number {
     const counts = this.db
       .prepare(
@@ -37,5 +48,6 @@ class CodingPrRows {
 
 export const codingPrRowReads = defineRepositoryOp('coding.pr.rows', 'read', CodingPrRows, [
   'snapshot',
+  'reviewHeads',
   'readyCountBefore',
 ]);

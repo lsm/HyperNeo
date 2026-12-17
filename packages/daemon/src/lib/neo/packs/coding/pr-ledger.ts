@@ -880,7 +880,7 @@ export class CodingPrLedgerRepository {
     }
   }
 
-  private watchedRows<T extends { repo: string }>(rows: T[]): T[] {
+  watchedRows<T extends { repo: string }>(rows: T[]): T[] {
     const repos = new Set(
       [...new Set(rows.map((row) => row.repo))].filter((repo) => this.watches(repo))
     );
