@@ -51,6 +51,23 @@ test('with-run.sh removes the run dir when the command fails and forwards its ex
   }
 });
 
+test('with-run.sh handles SIGTERM before mktemp returns the run path', () => {
+  const sandbox = join(tmpdir(), `hygiene-probe-${process.pid}`);
+  rmSync(sandbox, { recursive: true, force: true });
+  const child = stub(sandbox, 'child.sh', '#!/bin/sh\ntouch "$TMPDIR/started"\n');
+  const interrupt = 'mktemp() { command mktemp "$@" && kill -TERM "$$"; }; source "$0"';
+  try {
+    const result = spawnSync('/bin/bash', ['-c', interrupt, withRun, child], {
+      env: { PATH: '/usr/bin:/bin', TMPDIR: sandbox },
+    });
+    expect(result.status).toBe(143);
+    expect(runDirLeftovers(sandbox)).toEqual([]);
+    expect(readdirSync(sandbox)).not.toContain('started');
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+});
+
 test('with-run.sh removes the run dir on SIGTERM', async () => {
   const sandbox = join(tmpdir(), `hygiene-probe-${process.pid}`);
   rmSync(sandbox, { recursive: true, force: true });
