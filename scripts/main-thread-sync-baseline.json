@@ -262,9 +262,6 @@
   "packages/daemon/src/lib/neo/packs/coding/query-facts.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/neo/packs/coding/read-checkout-sync.ts": {
-    "io": 2
-  },
   "packages/daemon/src/lib/neo/packs/coding/ref-facts.ts": {
     "db": 6
   },

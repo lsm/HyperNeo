@@ -233,6 +233,10 @@ directories; the helper must close its resources in finally.
 Let the owning parent remove data after the helper process exits; deleting home
 or data inside the helper can race native-worker filesystem teardown.
 
+Git checkout proofs use a synthetic origin and isolated Git configuration.
+Use an injected disk-usage reading to exercise a multi-GiB warning without
+allocating multi-GiB fixture data.
+
 Shell wrappers that own daemon processes must translate INT/TERM to exit 130/143
 as well as registering EXIT cleanup. Preserve cancellation status and evidence
 before `with-run.sh` removes the run; an EXIT trap alone is insufficient. Wait

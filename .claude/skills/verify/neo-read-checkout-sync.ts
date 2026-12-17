@@ -1,7 +1,7 @@
 import { createLocalSocket } from "../../../packages/daemon/src/lib/pairing/local-credential.ts";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -10,7 +10,7 @@ import { GitHubEventExtension } from '../../../packages/daemon/src/lib/external-
 import { getNeoReadCheckoutPath } from '../../../packages/daemon/src/lib/neo/packs/coding/read-checkout-path.ts';
 
 const [mode, directory] = process.argv.slice(2);
-assert(['before', 'verify', 'recovery'].includes(mode));
+assert(['before', 'verify', 'recovery', 'oversized'].includes(mode));
 const run = resolve(directory);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -19,6 +19,9 @@ assert.equal(process.env.GH_TOKEN, undefined);
 assert.equal(process.env.GITHUB_TOKEN, undefined);
 assert(!existsSync(join(run, 'data')));
 for (const name of ['bin', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+if (mode === 'oversized') {
+  writeFileSync(join(run, 'bin', 'du'), '#!/bin/sh\nprintf "5242880\\t.\\n"\n', { mode: 0o700 });
+}
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const origin = join(run, 'origin.git'), publisher = join(run, 'publisher'), human = join(run, 'human');
 git(run, 'init', '--bare', '--initial-branch=main', origin);
@@ -59,6 +62,13 @@ if (args.includes('fetch') && fs.existsSync(${JSON.stringify(join(run, 'interrup
   process.stderr.write('Synthetic interrupted fetch\\n');
   process.exit(1);
 }
+if (args.includes('fetch') && fs.existsSync(${JSON.stringify(join(run, 'stall-fetch'))})) {
+  fs.writeFileSync('.git/objects/pack/tmp_pack_deadline', 'incomplete pack');
+  const child = cp.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {stdio: 'inherit'});
+  fs.writeFileSync(${JSON.stringify(join(run, 'fetch-child'))}, String(child.pid));
+  await new Promise(resolve => child.on('exit', resolve));
+  process.exit(1);
+}
 const result = cp.spawnSync(${JSON.stringify(gitExecutable)}, args, {stdio:'inherit',env:process.env});
 process.exit(result.status ?? 1);
 `, { mode: 0o700 });
@@ -70,19 +80,30 @@ const evidence: Record<string, unknown> = { mode, initial, humanBefore: before }
 try {
  app = await createDaemonApp({config:getConfig({port:0,host:'127.0.0.1',dbPath:join(run,'data/daemon.db')}),verbose:false});
  await app.jobProcessor.stop(); assert.notEqual(app.server.port,8399);
+ const db = app.db.getDatabase();
+ const neo = 'neo:00000000-0000-4000-8000-00000000a773';
+ if (mode === 'oversized') {
+  const now = new Date().toISOString();
+  db.prepare(
+   'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)',
+  ).run(neo, 'Synthetic Neo', 'general', run, now, now, 'active', '{}', '{}');
+  db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(neo);
+ }
  const ext = app.extensionManager.getExtension('github') as GitHubEventExtension;
  ext.repo.upsertWatchedRepo({spaceId:'proof-space',owner:'synthetic',repo:'neo-read-proof',pollingEnabled:true});
  await new ExternalEventExtensionConfigStore(app.db.getDatabase()).setGlobalConfig('github',{source:'github',globallyEnabled:true,capabilities:{polling:true,rpcConfig:true}});
  ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
  await new Promise<void>((done,fail)=>{ws!.onopen=()=>done();ws!.onerror=()=>fail(new Error('RPC unavailable'));});
- const poll = () => new Promise<unknown>((done,fail)=>{
+ const rpc = (method: string, data: Record<string, unknown>) => new Promise<unknown>((done,fail)=>{
   const id=crypto.randomUUID(), timer=setTimeout(()=>fail(new Error('poll RPC deadline')),30000);
   ws!.onmessage=event=>{const m=JSON.parse(String(event.data));if(m.id!==id&&m.requestId!==id)return;clearTimeout(timer);m.error?fail(new Error(JSON.stringify(m.error))):done(m.data);};
-  ws!.send(JSON.stringify({id,type:'REQ',method:'space.github.pollOnce',data:{},sessionId:'global',timestamp:new Date().toISOString(),version:'1.0.0'}));
+  ws!.send(JSON.stringify({id,type:'REQ',method,data,sessionId:'global',timestamp:new Date().toISOString(),version:'1.0.0'}));
  });
+ const poll = () => rpc('space.github.pollOnce', {});
  evidence.firstPoll = await poll();
  const watched=ext.repo.getWatchedRepo('proof-space','synthetic','neo-read-proof');
- assert(watched?.lastPollAt && !watched.pollCursor?.lastPollError && !watched.pollCursor?.lastPartialPollError, JSON.stringify(watched));
+ assert(watched?.lastPollAt && !watched.pollCursor?.lastPollError, JSON.stringify(watched));
+ if (mode !== 'oversized') assert(!watched.pollCursor?.lastPartialPollError, JSON.stringify(watched));
  evidence.pollCursor=watched.pollCursor;
  const path = getNeoReadCheckoutPath('synthetic','neo-read-proof');
  evidence.checkoutPath = path; evidence.created = existsSync(join(path,'.git'));
@@ -97,6 +118,23 @@ try {
  if (mode === 'recovery') {
   const trigger = join(run, 'interrupt-fetch');
   const pack = join(path, '.git', 'objects', 'pack');
+  const stale = join(pack, 'tmp_pack_stale');
+  const recent = join(pack, 'tmp_pack_recent');
+  writeFileSync(stale, 'stale incomplete pack');
+  writeFileSync(recent, 'recent incomplete pack');
+  const old = new Date(Date.now() - 31 * 60_000);
+  utimesSync(stale, old, old);
+  let blob = '';
+  for (let index = 0; index < 51; index++) {
+   blob = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+    cwd: path, encoding: 'utf8', input: `synthetic blob ${index}`,
+   }).trim();
+   execFileSync('git', ['pack-objects', join(pack, 'pack')], {
+    cwd: path, encoding: 'utf8', input: `${blob}\n`,
+   });
+  }
+  const packCount = () => readdirSync(pack).filter((name) => name.endsWith('.pack')).length;
+  evidence.packsBefore = packCount();
   writeFileSync(trigger, '');
   await poll();
   unlinkSync(trigger);
@@ -105,6 +143,36 @@ try {
   assert.equal(git(path, 'rev-parse', 'HEAD'), initial);
   evidence.interruptedPackRemaining = Number(existsSync(join(pack, 'tmp_pack_interrupted')));
   assert.equal(evidence.interruptedPackRemaining, 0, 'Interrupted fetch left a temporary pack');
+  evidence.stalePackRemaining = Number(existsSync(stale));
+  evidence.recentPackRemaining = Number(existsSync(recent));
+  assert.equal(evidence.stalePackRemaining, 0);
+  assert.equal(evidence.recentPackRemaining, 1);
+  evidence.packsAfter = packCount();
+  assert(Number(evidence.packsBefore) > 50 && Number(evidence.packsAfter) < Number(evidence.packsBefore));
+  assert.equal(git(path, 'cat-file', 'blob', blob), 'synthetic blob 50');
+  const stall = join(run, 'stall-fetch');
+  writeFileSync(stall, '');
+  const setTimer = globalThis.setTimeout;
+  globalThis.setTimeout = new Proxy(setTimer, {
+   apply: (target, receiver, [callback, delay, ...params]) =>
+    Reflect.apply(target, receiver, [callback, delay === 300_000 ? 1500 : delay, ...params]),
+  });
+  try {
+   await poll();
+  } finally {
+   globalThis.setTimeout = setTimer;
+   unlinkSync(stall);
+  }
+  const timedOut = ext.repo.getWatchedRepo('proof-space', 'synthetic', 'neo-read-proof');
+  assert.match(timedOut?.pollCursor?.lastPartialPollError ?? '', /timed out after 300s/);
+  assert.equal(git(path, 'rev-parse', 'HEAD'), initial);
+  const child = readFileSync(join(run, 'fetch-child'), 'utf8');
+  assert.match(child, /^\d+$/);
+  const state = execFileSync('ps', ['-o', 'stat=', '-p', `${child},${process.pid}`], { encoding: 'utf8' }).trim().split('\n');
+  assert.equal(state.filter((status) => !status.trimStart().startsWith('Z')).length, 1);
+  evidence.fetchChildStopped = true;
+  evidence.deadlinePackRemaining = Number(existsSync(join(pack, 'tmp_pack_deadline')));
+  assert.equal(evidence.deadlinePackRemaining, 0);
  }
  evidence.originAdvanced = advanced; evidence.secondPoll = await poll();
  evidence.humanAfter = snapshot(); assert.deepEqual(evidence.humanAfter,before);
@@ -121,6 +189,23 @@ try {
  evidence.repeatedPoll = await poll();
  assert.equal(gitCalls().length, beforeRepeat, 'Unchanged head must skip Git operations');
  evidence.repeatedHeadGitCalls = gitCalls().length - beforeRepeat;
+ if (mode === 'oversized') {
+  const health = await rpc('space.github.health', { spaceId: 'proof-space', lightweight: true }) as {
+   polling: { partialErrorRepoCount: number };
+   repositories: { lastPartialPollError: string | null }[];
+  };
+  assert.equal(health.polling.partialErrorRepoCount, 1);
+  const warning = 'Read checkout uses 5.0 GiB of disk space';
+  assert(health.repositories[0].lastPartialPollError?.includes(warning));
+  const notes = db.prepare(
+   `SELECT json_extract(payload, '$.message.message.content') AS text
+      FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.to.sessionId') = ?`,
+  ).all(neo) as { text: string }[];
+  const matchingNotes = notes.filter(({ text }) => text.includes(warning));
+  assert.equal(matchingNotes.length, 1);
+  evidence.sizeWarning = health.repositories[0].lastPartialPollError;
+  evidence.sizeAttentionNotes = matchingNotes.length;
+ }
  renameSync(path, `${path}-safe`);
  symlinkSync(human, path, 'dir');
  writeFileSync(join(publisher, 'answer.txt'), 'version three\n');
