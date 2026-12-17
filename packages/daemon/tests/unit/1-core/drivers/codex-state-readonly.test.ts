@@ -15,11 +15,10 @@ import {
 
 vi.mock('node:fs/promises', { spy: true });
 
-describe('withCodexState', () => {
+describe('readCodexThreads', () => {
   let dir: string;
 
   afterEach(() => {
-    chmodSync(dir, 0o755);
     rmSync(dir, { recursive: true, force: true });
   });
 
@@ -42,6 +41,15 @@ describe('withCodexState', () => {
     db.exec("UPDATE projects SET name = 'Second'");
     expect(readCodexThreads(statePath, ['t1'])[0]?.roots[0].name).toBe('Second');
     db.close();
+  });
+});
+
+describe('withCodexState', () => {
+  let dir: string;
+
+  afterEach(() => {
+    chmodSync(dir, 0o755);
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test('reads a WAL state file that Codex is not running against, from before thread branches', () => {
