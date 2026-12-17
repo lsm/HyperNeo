@@ -169,6 +169,7 @@ try {
       INSERT INTO session_schedules(id,target,source_kind,source_id,cadence_kind,every_ms,created_at,updated_at)
       SELECT 'idle-'||i,'{"adapter":"hyperneo","id":"schedule-recipient"}','reminder','idle-'||i,'every',3600000,i,i FROM n`);
     raw.exec("UPDATE session_schedules SET due_count=1 WHERE created_at <= 1000 AND pending_job_id IS NULL");
+    raw.exec(`UPDATE session_schedules SET target='{"adapter":"hyperneo","id":"list-target"}',note=id WHERE created_at>19000 AND created_at<=19500`);
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
@@ -185,6 +186,10 @@ try {
       assert.deepEqual(await scheduler.source('reminder')!.facts(first.schedule.sourceId), { digest: 'reminder', summary: 'cold reminder' });
       assert.deepEqual(await scheduler.source('self_wake')!.facts('idle-20000'), { digest: 'self_wake', summary: 'Wake up' });
       assert.equal(await scheduler.source('self_wake')!.facts(first.schedule.sourceId), null);
+      const listAt = performance.now();
+      const listed = await hub.request<{ schedules: { sourceLabel: string }[] }>('operation.invoke', { name: 'schedule.session.list', input: { target: { adapter: 'hyperneo', id: 'list-target' } } });
+      console.log(JSON.stringify({ listMs: performance.now() - listAt, directLists, directFacts }));
+      assert.deepEqual(listed.schedules.map(row => row.sourceLabel), Array.from({ length: 500 }, (_, i) => 'idle-' + (19001 + i)));
       await scheduler.refreshProgress('another-session');
       assert.equal(scheduler.repo.get(id)?.dueCount, 2);
       await scheduler.refreshProgress(session.id);
