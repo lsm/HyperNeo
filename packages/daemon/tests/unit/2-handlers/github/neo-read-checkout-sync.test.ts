@@ -41,6 +41,8 @@ describe('Neo reads a current default-branch checkout', () => {
     const result = JSON.parse(output);
     expect(result.created).toBe(true);
     expect(result.failedClonePathsRemaining).toBe(0);
+    expect(result.orphanClonePathsRemaining).toBe(0);
+    expect(result.preservedCloneSiblings).toBe(3);
     expect(result.interruptedPackRemaining).toBe(0);
     expect(result.deadlinePackRemaining).toBe(0);
     expect(result.fetchChildStopped).toBe(true);

@@ -2,9 +2,9 @@ import { spyOn } from 'bun:test';
 import { createLocalSocket } from "../../../packages/daemon/src/lib/pairing/local-credential.ts";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lutimesSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { ExternalEventExtensionConfigStore } from '../../../packages/daemon/src/lib/external-events/extension-config-store.ts';
@@ -136,6 +136,18 @@ try {
  const poll = () => rpc('space.github.pollOnce', {});
  const path = getNeoReadCheckoutPath('synthetic','neo-read-proof');
  if (mode === 'recovery') {
+  const parent = dirname(path);
+  const orphan = join(parent, '.neo-read-clone-orphan');
+  const recent = join(parent, '.neo-read-clone-recent');
+  const unrelated = join(parent, '.neo-read-clone-notes-keep');
+  const link = join(parent, '.neo-read-clone-linked');
+  const old = new Date(Date.now() - 31 * 60_000);
+  mkdirSync(join(orphan, '.git', 'objects', 'pack'), { recursive: true });
+  writeFileSync(join(orphan, '.git', 'objects', 'pack', 'tmp_pack_abandoned'), 'partial clone');
+  mkdirSync(recent);
+  mkdirSync(unrelated);
+  symlinkSync(human, link, 'dir');
+  for (const stale of [orphan, unrelated, link]) lutimesSync(stale, old, old);
   const trigger = join(run, 'stall-clone');
   writeFileSync(trigger, '');
   await withShortGitDeadline(poll);
@@ -145,6 +157,10 @@ try {
   const staging = readFileSync(join(run, 'clone-target'), 'utf8');
   evidence.failedClonePathsRemaining = Number(existsSync(path)) + Number(staging !== path && existsSync(staging));
   assert.equal(evidence.failedClonePathsRemaining, 0, 'Interrupted initial clone left a directory');
+  evidence.orphanClonePathsRemaining = Number(existsSync(orphan));
+  assert.equal(evidence.orphanClonePathsRemaining, 0, 'Poll left an aged abandoned clone');
+  evidence.preservedCloneSiblings = [recent, unrelated, link].filter((sibling) => existsSync(sibling)).length;
+  assert.equal(evidence.preservedCloneSiblings, 3);
  }
  evidence.firstPoll = await poll();
  const watched=ext.repo.getWatchedRepo('proof-space','synthetic','neo-read-proof');
