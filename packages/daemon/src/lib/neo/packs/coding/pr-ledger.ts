@@ -880,12 +880,15 @@ export class CodingPrLedgerRepository {
     }
   }
 
-  ownerFacts(): CodingOwnerFact[] {
-    const rows = this.ownedRows();
+  private watchedRows<T extends { repo: string }>(rows: T[]): T[] {
     const repos = new Set(
       [...new Set(rows.map((row) => row.repo))].filter((repo) => this.watches(repo))
     );
-    const watched = rows.filter((row) => repos.has(row.repo));
+    return rows.filter((row) => repos.has(row.repo));
+  }
+
+  ownerFacts(): CodingOwnerFact[] {
+    const watched = this.watchedRows(this.ownedRows());
     const mentions = new CodingTurnPrRepository(this.db).mentions(
       watched.map(codingLedgerPrUrl),
       new Map(
@@ -1133,7 +1136,7 @@ export class CodingPrLedgerRepository {
            FROM pack_coding_pr_ledger ORDER BY repo, number`
       )
       .all() as (CodingLedgerRow & { stateSince: number; readAt: number })[];
-    return rows.filter((row) => this.watches(row.repo));
+    return this.watchedRows(rows);
   }
 }
 

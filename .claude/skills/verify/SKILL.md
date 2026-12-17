@@ -27,6 +27,8 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
+For pull request visibility, check [watch list filtering](journeys/ledger-watch-list.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
