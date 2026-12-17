@@ -15,6 +15,10 @@ class SessionScheduleProgress {
     return new SessionScheduleRepository(this.db).list(target);
   }
 
+  selfWakes(target: SessionSchedule['target']): SessionSchedule[] {
+    return new SessionScheduleRepository(this.db).list(target, 'self_wake');
+  }
+
   runs(id: string, limit: number) {
     const schedules = new SessionScheduleRepository(this.db);
     return schedules.get(id) ? schedules.listRuns(id, limit) : null;
@@ -23,7 +27,7 @@ class SessionScheduleProgress {
   candidates(sessionId?: string): SessionSchedule[] {
     return new SessionScheduleRepository(this.db).list(
       sessionId ? { adapter: 'hyperneo', id: sessionId } : undefined,
-      true
+      'progress'
     );
   }
 
@@ -42,6 +46,6 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  ['digest', 'candidates', 'facts', 'list', 'runs'],
+  ['digest', 'candidates', 'facts', 'list', 'runs', 'selfWakes'],
   ['digest', 'candidates', 'facts']
 );

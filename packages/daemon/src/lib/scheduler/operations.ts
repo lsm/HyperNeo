@@ -260,11 +260,6 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
       .pipe(admitSelfWakeCaller, 'caller', 'result:outcome');
-  const ownSchedules = (caller: OperationCaller) =>
-    scheduler.repo
-      .list(selfWakeTarget(caller.sessionId as string))
-      .filter((schedule) => schedule.sourceKind === 'self_wake');
-
   const selfCreate = self(superpipe({})('schedule.self.create'))
     .pipe(
       (input: z.infer<typeof SelfCreate>) => requireSelfWakeCadence(input.cadence),
@@ -299,9 +294,15 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
 
   const selfList = self(superpipe({})('schedule.self.list'))
     .pipe(
-      (caller: OperationCaller): SessionScheduleListResult => ({
+      async (caller: OperationCaller): Promise<SessionScheduleListResult> => ({
         ok: true as const,
-        schedules: ownSchedules(caller).map((schedule) => ({
+        schedules: (
+          await gatewayFor(scheduler.db).call(
+            sessionScheduleProgressReads,
+            'selfWakes',
+            selfWakeTarget(caller.sessionId as string)
+          )
+        ).map((schedule) => ({
           ...schedule,
           sourceLabel: schedule.note,
         })),

@@ -177,6 +177,7 @@ try {
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
+    raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='idle-19500' WHERE id='idle-19500'");
     raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
       INSERT INTO session_schedule_runs(schedule_id,due_at,fired_at,outcome)
       SELECT ?,i,i,'fired' FROM n`).run(id);
@@ -222,7 +223,7 @@ try {
     console.log(JSON.stringify({ progressMs, directLists, directFacts }));
     assert.equal(directLists, 0);
     assert.equal(directFacts, 0);
-    assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, true).length, 0);
+    assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, 'progress').length, 0);
     assert.equal(scheduler.repo.listActiveWithoutJob().filter((row) => row.dueCount > 0).length, 1000);
   }
   evidence.rssBytes = process.memoryUsage().rss; evidence.walBytes = statSync(`${app.db.getDbPath()}-wal`).size;
