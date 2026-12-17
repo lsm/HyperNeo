@@ -8,10 +8,9 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { sweepNeoPacks } from '../../../packages/daemon/src/lib/neo/pack-sweep.ts';
-import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 
 const execFile = promisify(execFileCallback), run = resolve(process.argv[2]?.startsWith('/') ? process.argv[2] : process.argv.at(-1)!);
-assert(run.startsWith('/private/tmp/'));
+assert(run.startsWith('/private/tmp/') || process.env.TMPDIR === join(run, 'tmp'));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -23,7 +22,7 @@ const hour = 3_600_000, at = Date.UTC(2026, 9, 24, 12), realNow = Date.now;
 const root = 'neo:00000000-0000-4000-8000-000000008420';
 let clock = at;
 Date.now = () => clock;
-const evidence: Record<string, unknown> = { head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), receipts: [] };
+const evidence: Record<string, unknown> = { head: existsSync('.git') ? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() : null, receipts: [] };
 const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'workspace') });
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined, service: ReturnType<typeof createNeoService> | undefined;
 const open = async () => {
@@ -56,6 +55,7 @@ try {
   await open();
   app!.db.getDatabase().prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)').run(root, 'Synthetic coordinator', 'general', join(run, 'workspace'), new Date(at).toISOString(), new Date(at).toISOString(), 'active', '{}', '{}');
   service!.repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  service!.todos.openMatter({ id: 'recent', sessionId: root, projectId: null, originMessageId: null, title: 'Recent', request: 'Synthetic task', createdAt: at - hour });
   for (const id of ['stalled', 'waiting', 'idle']) {
     service!.todos.openMatter({ id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic task', createdAt: at - 3 * hour });
     if (id !== 'stalled') {
@@ -69,7 +69,22 @@ try {
     }
   }
   app!.db.getDatabase().prepare("UPDATE neo_pack_preferences SET value_json = ? WHERE pack = 'coding' AND key = 'watchedRepos'").run('["synthetic/plan"]');
-  new CodingPrLedgerRepository(app!.db.getDatabase()).replace('synthetic/plan', [ { repo: 'synthetic/plan', number: 1, title: 'Synthetic ready item', branch: 'one', head: 'synthetic-head', state: 'approved_green', closedAt: null } ], at - hour - 1);
+  const db = app!.db.getDatabase();
+  db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=20000)
+    INSERT INTO pack_coding_pr_ledger(repo, number, title, branch, head, state, state_since, read_at, closed_at)
+    SELECT CASE WHEN i=2 THEN 'synthetic/other' ELSE 'synthetic/plan' END, i, 'Item', 'branch', 'head',
+      CASE WHEN i<=4 THEN 'approved_green' ELSE 'waiting_ci' END, ? - (i!=3), 1, CASE WHEN i=4 THEN 1 END FROM n`).run(at-hour);
+  const gateway = app!.db.gateway, call = gateway.call.bind(gateway);
+  let inventoryReads = 0;
+  gateway.call = (async (op, method, ...args) => {
+    if (op.name === 'coding.ledger.read' && method === 'list') inventoryReads++;
+    return call(op, method, ...args);
+  }) as typeof gateway.call;
+  const start = performance.now();
+  const stats = await service!.pack('coding')!.stats!(at);
+  console.log(JSON.stringify({ statsMs: performance.now() - start, inventoryReads, stats }));
+  assert.equal(stats['ready to merge >1h'], 1);
+  assert.equal(inventoryReads, 0);
   await Promise.all([sweepNeoPacks(app!.jobQueue, service!), sweepNeoPacks(app!.jobQueue, service!)]);
   const first = (await read('daily message reaches conversation RPC', 1))[0].publication;
   for (const text of ['stalled asks: 1', 'todos waiting >2h: 1', 'idle workers without a report: 1', 'coding', 'ready to merge >1h: 1']) assert(first.fullText.includes(text), text);
@@ -83,7 +98,7 @@ try {
   const messages = await read('next day keeps history and new counts', 2);
   assert.equal(messages[0].publication.fullText, first.fullText);
   const nextDayStalled = await service!.todos.read('listStalledMatters', clock - 2 * hour);
-  assert.deepEqual(nextDayStalled.map(ask => ask.id), ['idle']);
+  assert.deepEqual(nextDayStalled.map(ask => ask.id), ['recent']);
   evidence.nextDayStalled = nextDayStalled;
   assert(messages[1].publication.fullText.includes('stalled asks: 1'));
   clock += 24 * hour;
