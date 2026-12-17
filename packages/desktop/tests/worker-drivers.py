@@ -1650,27 +1650,17 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertTrue(reply['dispatched'], reply)
         print('unconfirmed_stop=live_child_kept window_and_foreground=blocked_until_exit')
 
-    OSASCRIPT = '''#!/bin/sh
-printf '%s %s %s\\n' "$1" "$2" "$4" >> "$(dirname "$0")/../osascript.log"
-case "$4" in
- *hn-denied*) echo 'execution error: Not authorized to send Apple events to Google Chrome. (-1743)' >&2; exit 1 ;;
- *hn-failed*) echo 'execution error: Error: Invalid index. (-1719)' >&2; exit 1 ;;
-esac
-'''
+    def chrome_events(self):
+        path = self.root / 'chrome-events.jsonl'
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
     def test_open_tab_leases_the_created_window_until_todo_end(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='open_tab', arguments={'pid': pid})
+        (self.root / 'windows.json').write_text(json.dumps({'new': [window]}))
         script = self.bin / 'osascript'
-        script.write_text(self.OSASCRIPT + """
-case "$4" in
- *windows.push*)
-   token=$(echo "$4" | cut -d '"' -f 2)
-   printf '{"%s":[%s]}' "$token" """ + str(window) + """ > "$(dirname "$0")/../windows.json"
-   echo 123 ;;
-esac
-""")
+        script.write_text('#!/bin/sh\ntouch "$(dirname "$0")/../unexpected-child"\nexit 1\n')
         script.chmod(0o700)
         reply = self.dispatch('open_tab', {}, workDir=str(self.work))['result']
         self.assertIsNone(reply['reason'], reply)
@@ -1679,20 +1669,22 @@ esac
         record, = json.loads(records.read_text())
         self.assertGreater(record['createdAt'], 0)
         self.assertEqual(record['instance']['pid'], pid)
-        self.assertEqual(record['tab'], 123)
+        self.assertEqual(record['tab'], '123')
         sweep = lambda: self.call('closeEnded', worker=None, todos=[])['result']['closed']
         self.assertFalse(self.call('closeEnded', worker=None)['ok'])
         self.assertEqual(sweep(), 0)
         self.assertTrue(records.exists())
         self.assertEqual(sweep(), 1)
         self.assertFalse(records.exists())
-        self.assertEqual((self.root / 'osascript.log').read_text().count('.close()'), 1)
+        self.assertFalse((self.root / 'unexpected-child').exists())
+        self.assertEqual(self.chrome_events(), [
+            [self.process.pid, pid, 'crel', record['token']],
+            [self.process.pid, pid, 'getd', 'ID  '],
+            [self.process.pid, pid, 'clos', record['token'], '123'],
+        ])
         print('created=1 recent_dispatch=kept ended_closed=1')
 
     def test_cleanup_defers_during_background_input(self):
-        osascript = self.bin / 'osascript'
-        osascript.write_text(self.OSASCRIPT)
-        osascript.chmod(0o700)
         records = self.lifecycle('worker-0') / 'opened.json'
         records.parent.mkdir(mode=0o700, parents=True)
         records.parent.parent.chmod(0o700)
@@ -1709,19 +1701,15 @@ esac
         self.assertTrue(replies[0]['result']['dispatched'])
         self.assertEqual(replies[1]['result']['closed'], 0)
         self.assertEqual(sweep()['result']['closed'], 0)
-        self.assertFalse((self.root / 'osascript.log').exists())
+        self.assertEqual(self.chrome_events(), [])
         self.assertTrue(self.call('stop')['ok'])
         self.assertEqual(sweep()['result']['closed'], 1)
         print('busy=deferred leased=deferred after_stop=1')
 
     def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
-        osascript = self.bin / 'osascript'
-        osascript.write_text(self.OSASCRIPT)
-        osascript.chmod(0o700)
-        events = self.root / 'osascript.log'
         sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-live'])
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 0}})
-        self.assertFalse(events.exists())
+        self.assertEqual(self.chrome_events(), [])
         quit_chrome = subprocess.Popen(['/usr/bin/true'])
         quit_chrome.wait()
         chrome = finder()
@@ -1742,14 +1730,15 @@ esac
         refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
         self.assertEqual(refused['result']['dispatched'], False, refused)
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
-        lines = events.read_text().splitlines()
-        self.assertEqual(lines[0], f'-l JavaScript Application({chrome}).windows.whose({{givenName: "hn-done"}})'
-                                   ".tabs.whose({id: 2}).close(); ''")
-        self.assertEqual([line.split('"')[1] for line in lines], ['hn-done', 'hn-denied', 'hn-failed'])
+        self.assertEqual(self.chrome_events(), [
+            [self.process.pid, chrome, 'clos', 'hn-done', '2'],
+            [self.process.pid, chrome, 'clos', 'hn-denied', '4'],
+            [self.process.pid, chrome, 'clos', 'hn-failed', '5'],
+        ])
         kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
         self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
-        self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[3])
+        self.assertEqual(self.chrome_events()[3], [self.process.pid, chrome, 'clos', 'hn-again', '3'])
         self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
         print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
