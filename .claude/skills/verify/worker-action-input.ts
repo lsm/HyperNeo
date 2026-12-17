@@ -104,6 +104,7 @@ function snapshotReply(locate: boolean) {
     ],
   };
 }
+let dialogHost: ((read: (typeof requests)[number], socket: import('node:net').Socket) => void) | undefined;
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', (chunk) => {
@@ -117,6 +118,7 @@ const host = createServer((socket) => {
       return;
     }
     requests.push(read);
+    if (dialogHost) return dialogHost(read, socket);
     if (hostDisconnect) {
       socket.end();
       return;
@@ -523,6 +525,148 @@ try {
       if (scenario === 'approved keypress')
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'press_key']);
       console.log(`PASS stale approval ${scenario}: cards=1 attempts=${attempts} confirmed inputs=${dispatched}`);
+    }
+  }
+  if (process.argv.includes('--delete-dialog')) {
+    const item = 'Project Alpha';
+    const confirm = { item, texts: ['Delete Project Alpha?'], buttons: ['Cancel', 'Yes'], press: 'Yes' };
+    const proposal = {
+      kind: 'delete', app: chrome, summary: 'Remove the selected project', confirm,
+      call: { tool: 'click', args: { ...tokenTarget, ui_tree_revision: 5 } },
+    };
+    for (const invalid of [
+      { ...proposal, kind: 'send' }, { ...proposal, call: action.call },
+      { ...proposal, confirm: { ...confirm, press: 'Continue' } },
+      { ...proposal, confirmText: 'Untrusted' },
+    ]) assert.equal((await report(invalid)).kind, 'failed');
+    const plain = ['duplicate item', 'wrong row', 'missing token', 'open sheet', 'no diagnostics',
+      'unreadable container', 'hidden row', 'long text', 'many buttons'];
+    const cases = [...plain, 'exact', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
+      'duplicate yes', 'preexisting', 'unknown role', 'truncated', 'degraded', 'no dialog',
+      'wrong pid', 'wrong window', 'wrong app', 'outside button', 'reordered', 'replaced',
+      'missing located', 'stale locate', 'lost delete', 'lost yes', 'missing dispatch', 'stale yes',
+      'early', 'matching expired', 'late', 'queue expired', 'disconnected'];
+    for (const scenario of cases) {
+      const fixture = addFixtureTodo('dialog-' + scenario);
+      const combined = !plain.includes(scenario);
+      const expected = ['exact', 'stale delete', 'early'].includes(scenario) ? 2 : scenario === 'decline' ? 0 : 1;
+      let clicks = 0;
+      let attempts = 0;
+      let reads = 0;
+      let now = performance.now();
+      const original = performance.now;
+      performance.now = () => now;
+      const start = requests.length;
+      dialogHost = (read, socket) => {
+        const observing = read.tool === 'get_window_state';
+        const after = clicks > 0;
+        const reply = (structuredContent: unknown, reason: string | null = null) => socket.end(JSON.stringify({
+          ok: true, result: { call_id: read.callId, class: observing ? 'observe' : 'input',
+            bundle_id: after && scenario === 'wrong app' ? helper : chrome,
+            decision: reason ? 'refused' : 'allowed', reason, structuredContent,
+            dispatched: after && scenario === 'missing dispatch' && !observing ? undefined : !reason },
+        }) + '\n');
+        if (!observing) {
+          attempts++;
+          if ((scenario === 'stale delete' && attempts === 1) || (scenario === 'stale yes' && after))
+            return reply({}, 'stale_revision');
+          if ((!after && scenario === 'lost delete') || (after && scenario === 'lost yes')) return socket.end();
+          if (!(after && scenario === 'missing dispatch')) clicks++;
+          return reply({ effect: 'confirmed' });
+        }
+        reads++;
+        if (after && scenario === 'stale locate') return reply({}, 'stale_token');
+        if (after && scenario === 'disconnected') host.close();
+        if (after && ['early', 'late', 'matching expired', 'queue expired'].includes(scenario)) {
+          now += scenario === 'late' ? 5100 : 4900;
+          let checks = 0;
+          if (scenario.endsWith('expired'))
+            performance.now = () => now + (++checks > (scenario === 'queue expired' ? 2 : 0) ? 100 : 0);
+        }
+        const frame = { x: 0, y: 0, w: 250, h: 40 };
+        const rows: Record<string, unknown>[] = [
+          { role: 'AXWindow', label: 'Projects', depth: 0 },
+          { role: 'AXRow', label: item, depth: 1, frame, element_token: scenario === 'missing token' ? undefined : 's0000000' + reads + ':1' },
+          { role: 'AXButton', label: 'DELETE', depth: 2, element_token: 's0000000' + reads + ':2',
+            frame: { x: 100, y: scenario === 'wrong row' ? 45 : 5, w: 40, h: 20 } },
+        ];
+        if (scenario === 'duplicate item' || scenario === 'wrong row')
+          rows.push({ ...rows[1], label: scenario === 'wrong row' ? 'Beta' : item, frame: { ...frame, y: 40 }, element_token: 's00000001:3' });
+        const sheet = { role: 'AXSheet', label: 'Confirm', depth: 1 };
+        if (scenario === 'open sheet' || (scenario === 'preexisting' && reads === 2)) rows.push(sheet);
+        if (scenario === 'unreadable container') rows.push({ ...sheet, role: 'AXUnknown' });
+        if (after && scenario !== 'no dialog') {
+          rows.push({ ...sheet, role: scenario === 'unknown role' ? 'AXUnknown' : sheet.role });
+          rows.push({ role: 'AXStaticText', depth: 2, value: scenario === 'broader' ? 'Delete everything, including Project Alpha?' : confirm.texts[0] });
+          if (scenario === 'extra text') rows.push({ role: 'AXStaticText', depth: 2, label: 'And all other projects' });
+          const buttons = scenario === 'reordered' ? ['Yes', 'Cancel'] : scenario === 'duplicate yes' ? ['Cancel', 'Yes', 'Yes'] : confirm.buttons;
+          buttons.forEach((label, index) => rows.push({ role: 'AXButton', label,
+            depth: scenario === 'outside button' && index === 1 ? 1 : 2, element_token: 's0000000' + reads + ':' + (index + 3) }));
+          if (scenario === 'two sheets') rows.push(sheet);
+        }
+        rows.forEach((row, i) => { row.walk_order = i; });
+        return reply({
+          ...windowIdentity, ...(after && scenario === 'wrong pid' && { pid: 51 }),
+          ...(after && scenario === 'wrong window' && { window_id: 9 }),
+          window_title: 'Projects', window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
+          ui_tree_revision: reads, truncated: after && scenario === 'truncated', degraded: after && scenario === 'degraded',
+          nodes_visited: scenario === 'no diagnostics' ? undefined : rows.length + Number(scenario === 'hidden row'),
+          located: reads === 1 ? 2 : after && !['missing located', 'replaced'].includes(scenario) ? 1 : undefined,
+          elements: rows.filter(row => row.element_token), observations: rows.filter(row => !row.element_token),
+        });
+      };
+      try {
+        const proposed = scenario === 'long text' ? { ...confirm, texts: [item.repeat(20)] }
+          : scenario === 'many buttons' ? { ...confirm, buttons: [...confirm.buttons, '1','2','3','4','5'] } : confirm;
+        const staged = await report({ ...proposal, confirm: proposed }, 'en', fixture.id);
+        assert.equal(staged.kind, 'accepted', JSON.stringify({ scenario, staged }));
+        const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+          { kind: 'relay', todoId: fixture.id, text: 'Review', options: [] }, { source: 'mcp', sessionId: neo, role: 'neo' });
+        assert(relay.kind === 'completed');
+        const card = (relay.value as { question: { id: string; text: string; action: { confirm?: unknown; confirmText?: string } } }).question;
+        assert.deepEqual(card.action.confirm, combined ? confirm : undefined, scenario);
+        if (combined) {
+          for (const part of [...confirm.buttons, ...confirm.texts]) assert(card.text.includes(part));
+          assert(card.action.confirmText?.includes(item) && card.action.confirmText.includes('Yes'));
+        }
+        const answer = { questionId: card.id, answer: [scenario === 'decline' ? "Don't approve" : 'Approve'] };
+        if (scenario === 'exact') {
+          const missed = await rpc('neo.question.answer', answer);
+          assert.equal(missed.reason, 'needs_second_confirmation');
+          assert.equal((await rpc('neo.question.get', { questionId: card.id })).question.state, 'open');
+          assert.equal(attempts, 0);
+        }
+        const input = { ...answer, ...(combined && scenario !== 'decline' && { confirmedCombined: true }) };
+        await rpc('neo.question.answer', input);
+        if (scenario === 'exact') await rpc('neo.question.answer', input);
+        const matter = await rpc('neo.matter.read', { questionId: card.id });
+        const stored = matter.entry.questions.find((q: { id: string }) => q.id === card.id);
+        assert.equal(stored.state, 'answered', scenario);
+        const outcome = stored.action.outcome;
+        const uncertain = ['lost yes', 'missing dispatch'].includes(scenario);
+        if (expected === 2) assert.equal(outcome.followup, 'done', scenario);
+        else if (uncertain) assert.equal(outcome.followup, 'uncertain', scenario);
+        else if (combined && expected && scenario !== 'lost delete') assert.match(outcome.followup, /^refused:/, scenario);
+        assert.equal(clicks, scenario === 'lost delete' ? 0 : expected, scenario);
+        assert.equal(attempts, expected + Number(uncertain || scenario === 'stale yes' || scenario === 'stale delete'), scenario);
+        assert.equal(reads, scenario === 'decline' ? 1 : !combined || ['lost delete', 'preexisting'].includes(scenario) ? 2 : scenario === 'stale delete' ? 4 : 3, scenario);
+        const calls = requests.slice(start);
+        for (const call of calls.filter(call => call.tool === 'click')) assert.equal(call.approvedCard, card.id);
+        if (expected === 2) {
+          const [before, , after, yes] = calls.slice(-4);
+          const previous = before.arguments as { session: string };
+          const next = after.arguments as { session: string; locate: unknown; verbose: boolean };
+          assert(next.verbose);
+          assert.notEqual(previous.session, next.session);
+          assert.deepEqual(next.locate, { session: previous.session, element_token: 's0000000' + (reads - 1) + ':1' });
+          assert.deepEqual(yes.arguments, { ...windowIdentity, element_token: 's0000000' + reads + ':4', ui_tree_revision: reads, session: next.session });
+        }
+        receipts.push({ scenario, outcome, attempts, clicks, reads });
+        console.log('PASS', scenario, 'cards=1', 'attempts=' + attempts, 'confirmed=' + clicks, JSON.stringify(outcome));
+      } finally {
+        performance.now = original;
+        dialogHost = undefined;
+      }
     }
   }
   if (proveRevision) {
