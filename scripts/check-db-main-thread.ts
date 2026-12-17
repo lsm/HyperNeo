@@ -39,6 +39,7 @@ const workers = new Set([
   'storage/repositories/sdk-yield-delivery-worker.ts',
   'storage/repositories/neo-matter-input-worker.ts',
   'storage/repositories/neo-conversation-page-worker.ts',
+  'storage/repositories/neo-timeline-page.ts',
   'storage/repositories/neo-matter-proposal-worker.ts',
   'storage/repositories/neo-card-action-worker.ts',
   'storage/repositories/neo-answered-card-read.ts',

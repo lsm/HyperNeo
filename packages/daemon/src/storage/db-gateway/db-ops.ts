@@ -312,6 +312,7 @@ import { publicFileSourceRead } from '../repositories/public-file-source.ts';
 import { neoConversationAskReads } from '../repositories/neo-conversation-ask-repository.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
+import { neoTimelinePageReads } from '../repositories/neo-timeline-page.ts';
 import { githubWatchReads } from '../../lib/neo/packs/coding/github-watch-db.ts';
 import { homeGithubProposalRead } from '../../lib/neo/packs/coding/home/github-proposal.ts';
 import { codingPrRowReads } from '../../lib/neo/packs/coding/pr-rows-worker.ts';
@@ -596,6 +597,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     artifactCaptureReceiptRead,
     sessionNativeIdReads,
     neoConversationPageReads,
+    neoTimelinePageReads,
     githubWatchReads,
     homeGithubProposalRead,
     codingPrRowReads,
