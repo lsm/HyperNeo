@@ -190,7 +190,7 @@ try {
     console.log(JSON.stringify({ progressMs, directLists }));
     assert.equal(directLists, 0);
     assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, true).length, 0);
-    assert.equal(scheduler.repo.get('idle-1')?.dueCount, 1);
+    assert.equal(scheduler.repo.listActiveWithoutJob().filter((row) => row.dueCount > 0).length, 1000);
   }
   evidence.rssBytes = process.memoryUsage().rss; evidence.walBytes = statSync(`${app.db.getDbPath()}-wal`).size;
 } finally {
