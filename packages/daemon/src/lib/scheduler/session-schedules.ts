@@ -73,20 +73,16 @@ export class SessionScheduler {
     this.registerSource({
       kind: 'reminder',
       label: (id) => this.repo.getBySource('reminder', id)?.note ?? null,
-      facts: async (id) => {
-        const row = this.repo.getBySource('reminder', id);
-        return row ? { digest: 'reminder', summary: row.note ?? '' } : null;
-      },
+      facts: (id) =>
+        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'reminder', id),
       message: (_id, change) => change.summary,
     });
     this.registerSource({
       kind: 'self_wake',
       label: (id) => this.repo.getBySource('self_wake', id)?.note ?? null,
       dailyRunLimit: () => 1500,
-      facts: async (id) => {
-        const row = this.repo.getBySource('self_wake', id);
-        return row ? { digest: 'self_wake', summary: row.note ?? '' } : null;
-      },
+      facts: (id) =>
+        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'self_wake', id),
       message: (_id, change) => change.summary,
     });
     this.registerSource({
