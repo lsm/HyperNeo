@@ -17,8 +17,10 @@ try {
     pairBase: `http://127.0.0.1:${daemonPort}`,
     pairCode: readFileSync(0, 'utf8'),
   });
-  if (phase === 'standalone') {
-    const page = await browser.newPage({ storageState, locale: 'en-US', viewport: { width: 1280, height: 900 } });
+  if (phase === 'standalone' || phase === 'refusal') {
+    const locale = phase === 'refusal' ? 'zh-CN' : 'en-US';
+    const catalog = phase === 'refusal' ? zhHans : en;
+    const page = await browser.newPage({ storageState, locale, viewport: { width: 1280, height: 900 } });
     await page.route('**/*', (route) =>
       new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
     );
@@ -29,12 +31,26 @@ try {
     });
     const merge = card.getByRole('button', { name: 'Merge', exact: true });
     await merge.waitFor();
-    assert(await card.getByRole('button', { name: en['question.daemonRemove'], exact: true }).isVisible());
+    assert(await card.getByRole('button', { name: catalog['question.daemonRemove'], exact: true }).isVisible());
     assert.equal(await card.locator('input, textarea').count(), 0);
     assert.equal(await card.evaluate((node) => node.closest('[data-queue-ask]')), null);
-    await page.screenshot({ path: `${run}/evidence/standalone-approval.png`, animations: 'disabled' });
-    await merge.click();
-    await card.waitFor({ state: 'detached' });
+    const reason = page.getByText(/merge_card_scope_conflict|merge_card_untracked/);
+    assert.equal(await reason.count(), 0);
+    if (phase === 'refusal') {
+      const notice = page.getByText(catalog['todo.controlFailed'], { exact: true });
+      await merge.click();
+      await notice.or(reason).first().waitFor();
+      await page.screenshot({ path: `${run}/evidence/refused-answer.png`, animations: 'disabled' });
+      assert.equal(await reason.count(), 0);
+      assert(await notice.isVisible());
+      assert.equal(await page.getByRole('link', { name: catalog['live.settingsLink'] }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: catalog['live.reconnect'], exact: true }).count(), 0);
+      assert(await merge.isEnabled());
+    } else {
+      await page.screenshot({ path: `${run}/evidence/standalone-approval.png`, animations: 'disabled' });
+      await merge.click();
+      await card.waitFor({ state: 'detached' });
+    }
   } else for (const [locale, catalog] of [['en-US', en], ['zh-CN', zhHans]]) {
     const page = await browser.newPage({ storageState, locale, viewport: { width: 1280, height: 900 } });
     await page.route('**/*', (route) =>

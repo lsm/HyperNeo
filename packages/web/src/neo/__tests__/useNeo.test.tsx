@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useNeo } from '../useNeo.ts';
+import ToastContainer from '../../islands/ToastContainer.tsx';
+import { toastsSignal } from '../../lib/toast.ts';
 
 const request = vi.hoisted(() => vi.fn());
 const neoEvents = vi.hoisted(() => ({
@@ -41,6 +43,7 @@ vi.mock('../../lib/session-store.ts', () => ({
 }));
 afterEach(() => {
   cleanup();
+  toastsSignal.value = [];
   vi.clearAllMocks();
   neoEvents.changed = null;
   neoEvents.connection = null;
@@ -201,6 +204,37 @@ describe('useNeo root conversation', () => {
     expect(screen.getByText('Session: none')).toBeTruthy();
     act(() => release());
     await waitFor(() => expect(screen.getByText('Session: root')).toBeTruthy());
+  });
+});
+
+describe('useNeo question actions', () => {
+  it('keeps a refused answer out of the connection alert and tells the human it failed', async () => {
+    request.mockImplementation(async (_method: string, { name }: { name: string }) =>
+      name === 'neo.question.answer'
+        ? { ok: false, reason: 'merge_card_scope_conflict: standalone approval' }
+        : { ok: true, sessionId: 'root', projects: [] }
+    );
+    function AnswerProbe() {
+      const neo = useNeo();
+      return (
+        <>
+          {neo.sessionId && (
+            <button onClick={() => void neo.answerQuestion('q1', ['Merge'])}>Merge</button>
+          )}
+          {neo.error && (
+            <p role="alert" aria-label="Connection">
+              {neo.error}
+            </p>
+          )}
+          <ToastContainer />
+        </>
+      );
+    }
+    render(<AnswerProbe />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Merge' }));
+    expect(await screen.findByText('That change did not go through.')).toBeTruthy();
+    expect(screen.queryByText(/merge_card_scope_conflict/)).toBeNull();
+    expect(screen.queryByRole('alert', { name: 'Connection' })).toBeNull();
   });
 });
 
