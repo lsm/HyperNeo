@@ -76,6 +76,7 @@ try {
     };
     const start = performance.now();
     await app.jobProcessor.tick();
+    await app.jobProcessor.stop();
     db.prepare = prepare;
     console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts }));
     const nightly = db
