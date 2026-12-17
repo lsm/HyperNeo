@@ -92,6 +92,7 @@ import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { messageSearchVectorReads } from '../../../storage/repositories/sdk-message-repository.ts';
 import type { WorkChatKind, WorkChatMatch } from '../../../storage/work-chat-search.ts';
 import {
   workStartedSessionReads,
@@ -763,7 +764,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   >();
   const embedQuery = async (text: string) => {
     const embedder = context.deps.db.getEmbedder();
-    if (!context.deps.db.getSDKMessageRepo().hasTurnVectors(embedder.model)) return undefined;
+    const indexed = await context.deps.db.gateway.call(
+      messageSearchVectorReads,
+      'hasTurnVectors',
+      embedder.model
+    );
+    if (!indexed) return undefined;
     const vector = await embedQueryOrNull(embedder, text);
     return vector ? { vector, model: embedder.model } : undefined;
   };
@@ -786,9 +792,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   ): Promise<readonly WorkChatMatch[]> => {
     const key = `${kinds.join(',')}:${text}`;
     return recent<{ chats: Promise<readonly WorkChatMatch[]> }>(recentSearches, key, () => {
-      const chats = recent(recentVectors, text, () => ({
-        semantic: embedQuery(text),
-      })).semantic.then((vectors) =>
+      const chats = recent(recentVectors, text, () => {
+        const semantic = embedQuery(text);
+        void semantic.catch(() => {
+          if (recentVectors.get(text)?.semantic === semantic) recentVectors.delete(text);
+        });
+        return { semantic };
+      }).semantic.then((vectors) =>
         context.deps.db.searchWorkChatsAsync(text, WORK_CHAT_LIMIT, vectors, kinds)
       );
       void chats.catch(() => {

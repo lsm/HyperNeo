@@ -89,6 +89,12 @@ try {
   const expected = app.db.getSDKMessageRepo().searchWorkChats('unmatched quokka', 200, { model: embedder.model, vector }, ['message', 'task']);
   assert.equal(expected[0].sessionId, sessionId);
   installWorkSearchWait(run, waitMs, 'main', priority);
+  const prepare = db.prepare;
+  let mainVectorChecks = 0;
+  db.prepare = function (sql, options) {
+    if (sql.includes('SELECT 1 FROM message_search_vectors WHERE model')) mainVectorChecks++;
+    return prepare.call(this, sql, options);
+  };
   let output = '', errors = '';
   if (waitMs) {
     probe = spawn(process.execPath, ['-e', `import {existsSync} from 'node:fs';const ws=new WebSocket('ws://127.0.0.1:${app.server.port}/ws',{headers:{authorization:'Bearer '+process.env.PROBE_CREDENTIAL}});let at;ws.onopen=()=>{console.log('READY');const t=setInterval(()=>{if(existsSync(${JSON.stringify(join(run, 'read-started'))})){clearInterval(t);at=performance.now();ws.send(JSON.stringify({id:'health',type:'REQ',method:'system.health',data:{},sessionId:'global',version:'1.0.0',timestamp:new Date().toISOString()}));}},1);};ws.onmessage=e=>{const r=JSON.parse(e.data);if(r.requestId==='health'){console.log(JSON.stringify({ms:performance.now()-at,data:r.data}));ws.close();}};`], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, PROBE_CREDENTIAL: readLocalCredential(join(run, 'data/local-rpc.credential')) } });
@@ -149,11 +155,23 @@ try {
   assert.equal(observed.score, expected[0].score);
   assert.equal(observed.lastHitAt, expected[0].lastHitAt);
   assert.deepEqual(observed.snippets?.map(({ match, at, role, text, handle }) => ({ match, at, role, text, messageId: handle.messageId, sessionId: handle.sessionId })), expected[0].snippets);
+  if (process.argv[5] === 'cold') {
+    const model = embedder.model;
+    let embedded = false;
+    embedder.embedQuery = async () => { embedded = true; return vector; };
+    Object.assign(embedder, { model: 'synthetic-unindexed' });
+    const keyword = await requestSearch('retained');
+    Object.assign(embedder, { model });
+    assert.equal(embedded, false);
+    assert(keyword.places.some(place => place.work.some(work => work.ref.id === sessionId)));
+  }
+  db.prepare = prepare;
   const after = hash();
   const reads = readFileSync(join(run, 'evidence/vector-reads.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  Object.assign(evidence, { sessionId, retainedRows: fanout ? 10021 : 10020, before, after, rpcMs, lagMs, health, reads, result: found, runtime: Bun.version });
+  Object.assign(evidence, { sessionId, mainVectorChecks, retainedRows: fanout ? 10021 : 10020, before, after, rpcMs, lagMs, health, reads, result: found, runtime: Bun.version });
   console.log(JSON.stringify(evidence, null, 2));
   assert.equal(before, after);
+  assert.equal(mainVectorChecks, 0, 'Check vector availability off the main thread');
   if (fanout) { assert.deepEqual(found.unreachable, []); assert(ids.includes('synthetic-claude'), 'Claude search result lost from fanout'); }
   if (recovery) { assert(retries[0].unreachable.some(r => r.reason.includes('queue full'))); assert(retryAfterMs! < 2000); assert.deepEqual(retries[1].unreachable, []); const ids = retries[1].places.flatMap(g => g.work.map(w => w.ref.id)); assert(ids.includes(sessionId) && ids.includes('synthetic-claude')); }
   if (families) {
