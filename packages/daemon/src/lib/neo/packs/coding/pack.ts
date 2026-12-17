@@ -573,12 +573,11 @@ export function createCodingPack(deps: {
       await workAccounts.captureMerged();
     },
     stats: async (now) => ({
-      'ready to merge >1h': (await deps.prLedger.read('list')).filter(
-        (row) =>
-          row.state === 'approved_green' &&
-          row.closedAt === null &&
-          row.stateSince < now - 60 * 60 * 1000
-      ).length,
+      'ready to merge >1h': await gatewayFor(deps.database()).call(
+        codingPrRowReads,
+        'readyCountBefore',
+        now - 60 * 60 * 1000
+      ),
     }),
     snapshotRows: (repos, now, openTodoIds) =>
       gatewayFor(deps.database()).call(codingPrRowReads, 'snapshot', repos, now, openTodoIds),

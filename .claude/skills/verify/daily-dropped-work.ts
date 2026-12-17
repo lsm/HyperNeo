@@ -55,6 +55,7 @@ try {
   await open();
   app!.db.getDatabase().prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)').run(root, 'Synthetic coordinator', 'general', join(run, 'workspace'), new Date(at).toISOString(), new Date(at).toISOString(), 'active', '{}', '{}');
   service!.repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  service!.todos.openMatter({ id: 'recent', sessionId: root, projectId: null, originMessageId: null, title: 'Recent', request: 'Synthetic task', createdAt: at - hour });
   for (const id of ['stalled', 'waiting', 'idle']) {
     service!.todos.openMatter({ id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic task', createdAt: at - 3 * hour });
     if (id !== 'stalled') {
@@ -97,7 +98,7 @@ try {
   const messages = await read('next day keeps history and new counts', 2);
   assert.equal(messages[0].publication.fullText, first.fullText);
   const nextDayStalled = await service!.todos.read('listStalledMatters', clock - 2 * hour);
-  assert.deepEqual(nextDayStalled.map(ask => ask.id), ['idle']);
+  assert.deepEqual(nextDayStalled.map(ask => ask.id), ['recent']);
   evidence.nextDayStalled = nextDayStalled;
   assert(messages[1].publication.fullText.includes('stalled asks: 1'));
   clock += 24 * hour;
