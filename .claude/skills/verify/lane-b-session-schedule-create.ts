@@ -170,6 +170,10 @@ try {
       SELECT 'idle-'||i,'{"adapter":"hyperneo","id":"schedule-recipient"}','reminder','idle-'||i,'every',3600000,i,i FROM n`);
     raw.exec("UPDATE session_schedules SET due_count=1 WHERE created_at <= 1000 AND pending_job_id IS NULL");
     raw.exec(`UPDATE session_schedules SET target='{"adapter":"hyperneo","id":"list-target"}',note=id WHERE created_at>19000 AND created_at<=19500`);
+    const { recordStartedWork } = await import('../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts');
+    const { createOperationMcpHandler } = await import('../../../packages/daemon/src/lib/operations/mcp-adapter.ts');
+    recordStartedWork(raw, { adapter: 'hyperneo', id: session.id }, Date.now(), false, false, undefined, 'worker');
+    const worker = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: session.id, role: 'universal_read' }));
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
@@ -188,6 +192,11 @@ try {
     };
     const started = performance.now();
     try {
+      const selfAt = performance.now();
+      const own = JSON.parse((await worker({ name: 'schedule.self.list', input: {} })).content[0].text);
+      console.log(JSON.stringify({ selfMs: performance.now() - selfAt, directLists }));
+      assert.deepEqual(own.schedules.map((row: { sourceLabel: string }) => row.sourceLabel), ['Wake up']);
+      assert.equal(directLists, 0);
       const runsAt = performance.now();
       const history = (scheduleId: string) => hub.request<{ ok: boolean; runs: { firedAt: number }[]; reason?: string }>('operation.invoke', { name: 'schedule.session.runs', input: { scheduleId, limit: 2 } });
       assert.deepEqual((await history(id)).runs.map(row => row.firedAt), [20000, 19999]);
