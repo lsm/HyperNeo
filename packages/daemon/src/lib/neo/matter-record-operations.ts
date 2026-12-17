@@ -582,7 +582,8 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof Outcome>) => requireNeoOpenAsk(store.getMatter(input.askId)),
+      async (input: z.infer<typeof Outcome>) =>
+        requireNeoOpenAsk(await store.read('getMatter', input.askId)),
       'input',
       'result:outcome'
     )
@@ -606,18 +607,24 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (matter: NeoAsk, input: z.infer<typeof Outcome>): LegacyMatterReceipt => ({
-        ok: true,
-        ask: store.recordMatterOutcome(matter.id, input.outcome, Date.now()),
-        todos: store.listTodos(matter.id),
-      }),
+      async (
+        matter: NeoAsk,
+        input: z.infer<typeof Outcome>
+      ): Promise<LegacyMatterReceipt | Rejection> => {
+        const receipt = await store.saveFocusedOutcome(matter, input.outcome, Date.now());
+        if (receipt) return { ok: true, ...receipt };
+        const current = requireNeoOpenAsk(await store.read('getMatter', matter.id));
+        return 'reason' in current
+          ? current.reason
+          : { ok: false, reason: 'ask_changed: retry the discussion outcome.' };
+      },
       ['outcome', 'input'],
       'outcome'
     )
-    .end('outcome') as (
+    .endAsync('outcome') as (
     input: z.infer<typeof Outcome>,
     caller: OperationCaller
-  ) => LegacyMatterReceipt | Rejection;
+  ) => Promise<LegacyMatterReceipt | Rejection>;
 
   const setTopic = (superpipe({})('neo.matter.topic') as PipelineAPI)
     .input(['input', 'caller'])

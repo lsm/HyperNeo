@@ -150,7 +150,21 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('settles done with Neo’s written outcome once the wake turn ends', async () => {
     add('first', 'done');
     add('second', 'removed', { reason: 'Superseded' });
-    store.recordMatterOutcome('ask', 'Shipped the work', 3);
+    store.focusMatter(
+      'ask',
+      {
+        adapter: 'hyperneo',
+        id: 'discussion',
+        name: 'Discussion',
+        label: 'Discussion',
+        provider: 'Anthropic',
+        link: '/session/discussion',
+      },
+      2
+    );
+    const matter = store.getMatter('ask')!;
+    const receipt = await store.saveFocusedOutcome(matter, 'Shipped the work', 3);
+    expect(receipt?.ask.outcome).toBe('Shipped the work');
     consumedWake('ask');
     expect(await sweep()).toEqual(['ask']);
     expect(store.getMatter('ask')).toMatchObject({ status: 'done', outcome: 'Shipped the work' });

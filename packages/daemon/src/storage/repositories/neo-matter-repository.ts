@@ -439,6 +439,8 @@ export interface NeoCardReplyContext {
 
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
 
+type FocusedMatter = Pick<NeoAsk, 'id' | 'sessionId' | 'focusedSession'>;
+
 type CommittedTodo = { todo: NeoTodo | null; startNext: string | null; leftovers?: string };
 
 export class NeoMatterRepository {
@@ -903,15 +905,50 @@ export class NeoMatterRepository {
     return readNeoTopicCounts(this.db, 0);
   }
 
-  recordMatterOutcome(id: string, outcome: string, now: number): NeoAsk {
-    this.db
-      .prepare(
-        "UPDATE neo_matters SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open'"
-      )
-      .run(outcome, now, id);
-    this.changed();
-    return this.getMatter(id)!;
+  async saveFocusedOutcome(matter: NeoAsk, outcome: string, now: number) {
+    const { id, sessionId, focusedSession } = matter;
+    const receipt = await this.write(
+      'commitFocusedOutcome',
+      { id, sessionId, focusedSession },
+      outcome,
+      now
+    );
+    if (receipt) this.changed();
+    return receipt;
   }
+
+  readonly commitFocusedOutcome = (superpipe({})('neo.db.record-focused-outcome') as PipelineAPI)
+    .input(['expected', 'outcome', 'now'])
+    .pipe((expected: FocusedMatter) => this.getMatter(expected.id), 'expected', 'current')
+    .pipe(
+      (expected: FocusedMatter, current: NeoAsk | null) =>
+        current?.status === 'open' &&
+        current.sessionId === expected.sessionId &&
+        current.focusedSession &&
+        current.focusedSession.id === expected.focusedSession?.id &&
+        current.focusedSession.adapter === expected.focusedSession.adapter
+          ? { value: current.id }
+          : { reason: null },
+      ['expected', 'current'],
+      'result:receipt'
+    )
+    .pipe(
+      (id: string, outcome: string, now: number) => {
+        const row = this.db
+          .prepare(
+            `UPDATE neo_matters SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
+          )
+          .get(outcome, now, id) as AskRow | null;
+        return row ? { ask: toAsk(row), todos: this.listTodos(id) } : null;
+      },
+      ['receipt', 'outcome', 'now'],
+      'receipt'
+    )
+    .end('receipt') as (
+    expected: FocusedMatter,
+    outcome: string,
+    now: number
+  ) => { ask: NeoAsk; todos: NeoTodo[] } | null;
 
   settleMatter(matter: NeoAsk, status: 'done' | 'dropped', outcome: string, now: number): NeoAsk {
     this.db
@@ -2340,6 +2377,7 @@ export const neoTodoWrites = defineRepositoryOp(
   },
   [
     'commitState',
+    'commitFocusedOutcome',
     'retireCheckedQuestion',
     'queueBreakdown',
     'restartBreakdown',
