@@ -135,8 +135,9 @@ try {
     if (large) {
       db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
         VALUES ('existing', ?, 1, 'Existing work', 'Done', 'done', 1, 1)`).run(matter.id);
-      let mainTodoReads = 0, mainTopicWrites = 0;
+      let mainTodoReads = 0, mainTopicWrites = 0, mainMergeReads = 0;
       db.prepare = function (sql, options) {
+        if (sql.includes('SELECT DISTINCT topic FROM neo_matters')) mainMergeReads++;
         if (sql.includes('UPDATE neo_matters SET topic')) mainTopicWrites++;
         if (sql.includes('matter_id AS askId, position') && sql.includes('WHERE matter_id')) mainTodoReads++;
         return prepare.call(this, sql, options);
@@ -175,6 +176,19 @@ try {
       assert.equal(repeated.ok, true, JSON.stringify(repeated));
       assert.deepEqual(repeated.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Recheck recorded work in the worker');
+      db.exec(`UPDATE neo_matters SET topic = CASE created_at % 4
+        WHEN 0 THEN 'Books' WHEN 1 THEN 'B OOKS' WHEN 2 THEN 'Trips' END WHERE id LIKE 'closed-%'`);
+      const mergeStart = performance.now();
+      const merged = await invoke('merge topic variants', 'neo.topic.merge', { from: 'Books', to: 'Reading' });
+      console.log(JSON.stringify({ mergeMs: performance.now() - mergeStart, mainMergeReads, mainTopicWrites, merged }));
+      assert.equal(merged.merged, 10000);
+      assert.deepEqual(db.prepare(`SELECT topic, count(*) AS n FROM neo_matters
+        WHERE id LIKE 'closed-%' GROUP BY topic ORDER BY topic`).all(), [
+        { topic: null, n: 5000 }, { topic: 'Reading', n: 10000 }, { topic: 'Trips', n: 5000 },
+      ]);
+      const repeat = await invoke('repeat merge', 'neo.topic.merge', { from: 'Books', to: 'Reading' });
+      assert.equal(repeat.merged, 0);
+      assert.equal(mainMergeReads + mainTopicWrites, 0, 'Merge topics in the worker');
       const topicStart = performance.now();
       const edited = await invoke('change topic', 'neo.matter.topic', { matterId: matter.id, topic: 'Review' });
       db.prepare = prepare;

@@ -675,17 +675,17 @@ export function createNeoMatterRecordOperations(
       'result:merged'
     )
     .pipe(
-      (input: z.infer<typeof TopicMerge>) => ({
+      async (input: z.infer<typeof TopicMerge>) => ({
         ok: true as const,
-        merged: store.mergeTopic(input.from, input.to),
+        merged: await store.mergeTopic(input.from, input.to),
       }),
       'input',
       'merged'
     )
-    .end('merged') as (
+    .endAsync('merged') as (
     input: z.infer<typeof TopicMerge>,
     caller: OperationCaller
-  ) => z.infer<typeof TopicMerged>;
+  ) => Promise<z.infer<typeof TopicMerged>>;
 
   const refKey = (ref: WorkRef | null) =>
     ref ? JSON.stringify([ref.adapter, ref.id, ref.daemon ?? null]) : null;
