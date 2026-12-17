@@ -7,7 +7,7 @@ import { coreTodoPolicy } from '../core-todo-checks.ts';
 import type { Database } from '../../../storage/sqlite-compat.ts';
 import type { NeoTodoPolicy } from '../todo-operations.ts';
 import { NeoRepository } from '../../../storage/repositories/neo-repository.ts';
-import { codingMatterKey } from './coding/ask-prs.ts';
+import { createCodingMatterKey } from './coding/ask-prs.ts';
 import { createCodingTodoPolicy, CodingTodoPrRepository } from './coding/todo-prs.ts';
 
 export function neoTodoPolicies(
@@ -20,10 +20,7 @@ export function neoTodoPolicies(
       id: 'coding',
       todos: createCodingTodoPolicy(tracking),
       cardPolicy: (request) => codingMergeCardPolicy(tracking, request),
-      matterKey: (matter) =>
-        codingMatterKey(matter, () =>
-          matter.projectId ? new NeoRepository(db).allRepositories(matter.projectId) : []
-        ),
+      matterKey: () => createCodingMatterKey((id) => new NeoRepository(db).allRepositories(id)),
     },
   ];
 }

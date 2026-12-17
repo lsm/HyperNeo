@@ -3,7 +3,10 @@ import {
   createNeoMatterRecordOperations,
   neoMatterKeyRefusal,
 } from '../../../../src/lib/neo/matter-record-operations.ts';
-import { codingMatterKey } from '../../../../src/lib/neo/packs/coding/ask-prs.ts';
+import {
+  codingMatterKey,
+  createCodingMatterKey,
+} from '../../../../src/lib/neo/packs/coding/ask-prs.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -41,7 +44,7 @@ function setup() {
       () => [],
       () =>
         createTodoCheckPacks(db).map((pack) =>
-          pack.id === 'coding' ? { ...pack, matterKey: codingMatterKey } : pack
+          pack.id === 'coding' ? { ...pack, matterKey: () => codingMatterKey } : pack
         ),
       () => null,
       undefined,
@@ -113,7 +116,10 @@ describe('codingMatterKey', () => {
 });
 
 describe('neoMatterKeyRefusal', () => {
-  const packs = [{}, { matterKey: (ask: { title: string }) => ask.title.split(' ')[0] || null }];
+  const packs = [
+    {},
+    { matterKey: () => (ask: { title: string }) => ask.title.split(' ')[0] || null },
+  ];
   const stored = (id: string, title: string, createdAt: number) => ({
     id,
     title,
@@ -123,6 +129,26 @@ describe('neoMatterKeyRefusal', () => {
     createdAt,
   });
 
+  test('resolves shorthand separately per project and refreshes on the next comparison', () => {
+    const reads: string[] = [];
+    const repos = new Map([['one', ['synthetic/proof']]]);
+    const policy = {
+      matterKey: () =>
+        createCodingMatterKey((id) => {
+          reads.push(id);
+          return repos.get(id) ?? [];
+        }),
+    };
+    const draft = { title: 'Review #7', request: 'Check', projectId: 'one' };
+    const open = ['two', 'two', 'one'].map((projectId, i) => ({
+      ...stored('item-' + i, 'Merge #7', i),
+      projectId,
+    }));
+    expect(neoMatterKeyRefusal(draft, open, [policy])).toContain('(item-2)');
+    expect(reads).toEqual(['one', 'two']);
+    repos.set('two', ['synthetic/proof']);
+    expect(neoMatterKeyRefusal(draft, open, [policy])).toContain('(item-0)');
+  });
   test('names the oldest open ask with the same key and its id', () => {
     const open = [stored('late', 'alpha again', 3), stored('first', 'alpha one', 1)];
     const reason = neoMatterKeyRefusal(

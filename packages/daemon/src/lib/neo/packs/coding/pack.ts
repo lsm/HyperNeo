@@ -31,7 +31,7 @@ import { captureSignoffFiles, createCodingPrFileOperation } from './pr-file-oper
 import { runCodingReview } from './review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
-import { codingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
+import { createCodingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
 import { createCodingRefReader } from './ref-reader.ts';
 import { NEO_PACK_CODING_INSTRUCTIONS, NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
 import { type CodingTodoPrRepository, createCodingTodoPack } from './todo-prs.ts';
@@ -502,8 +502,7 @@ export function createCodingPack(deps: {
     prepareExecution: prepareCodingExecution,
     workerTarget: (todo, target) =>
       decideCodingSessionTarget(deps.database(), todo, target, deps.lines),
-    matterKey: (matter) =>
-      codingMatterKey(matter, () => (matter.projectId ? deps.projectRepos(matter.projectId) : [])),
+    matterKey: () => createCodingMatterKey((id) => deps.projectRepos(id)),
     review: runCodingReview,
     todos: {
       ...todos,

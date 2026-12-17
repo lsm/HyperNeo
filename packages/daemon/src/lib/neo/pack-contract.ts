@@ -283,7 +283,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     target: Parameters<typeof routingRecord>[1];
   }): ReturnType<typeof routingRecord>;
   todos?: NeoTodoPack;
-  matterKey?(matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
+  matterKey?(): (matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>) => string | null;
   tracker?: NeoTrackerAdapter;
   linkExists?(url: string): Promise<boolean | null>;
   sweep?(now: number): Promise<void>;
