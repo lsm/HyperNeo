@@ -31,33 +31,37 @@ Project details for the selected page keys within that statement.
 - For answered cards, read the referenced `neo_todos` by ID and reuse the existing answer preview formatter. PR 4 owns this read.
 - For images, gather `neo_conversation_ask_images` by conversation and request. For local staged videos, follow the selected asks' `retryOf` chains to the original request using the existing unique `(conversation_id, request_id)` index. Stop on missing links or cycles. Join `artifact_files` by the original message context and reuse its digest and receipt title for the video reference. Keep existing video authorization and defer file bytes until opened.
 
-The SQL statement covers history keys and those display facts. `previewContext` keeps its existing async `artifact.file.get` lookup for asks that carry a preview reference. That operation performs additional reads, checks access and compares the snapshot digest before presenting the current title or stored fallback. Count it separately and include its latency in the page budget. Clients still make one timeline RPC for the page.
+The SQL statement covers history keys and those display facts. `previewContext` keeps its existing async `artifact.file.get` lookup for asks that carry a preview reference. That operation performs additional reads, checks access and compares the snapshot digest before presenting the current title or stored fallback. Count it separately and include its latency in the 50 ms page budget. Clients still make one timeline RPC for the page.
 
 ## Migration and performance
 
-The union needs no row backfill. PR 2 adds only the retry index in an additive migration. Measure its build time and writer lock on a synthetic upgrade fixture. A physical timeline table simplifies key lookup but needs a restartable backfill and transactional writes for new messages and answers. It also needs a way to reflect corrections, deletions, and changes to matter membership. Keep the indexed union. If sparse answer membership misses the budget, inspect the query plan and measure an index for that lookup before reconsidering a table.
+The union needs no row backfill. PR 2 adds only the retry index in an additive migration. Measure its build time and writer lock on a synthetic upgrade fixture. A physical timeline table simplifies key lookup but needs a restartable backfill and transactional writes for new messages and answers. It also needs a way to reflect corrections, deletions, and changes to matter membership.
 
-Set a **250 ms p95** target from daemon RPC receipt through response encoding on a standard 4-vCPU Linux CI runner with Bun 1.4.4. After 20 warm-ups, record 200 requests per direction (initial, older, forward) for each fixture and report the nearest-rank p95, sample count, and runner class. Use two fresh synthetic databases with 10,000 and 100,000 rows per kind. Include sparse eligibility with enough newer foreign answers to force a deep scan, and assert the same newest 30 eligible answers as today. Also cover fewer than 30 eligible answers, long retry chains in a large conversation, legacy rows, and pages with failed deliveries and preview or video references. Verify one timeline SQL statement per page, count preview lookups separately, and record query plans and latency with and without concurrent writes. Drive the real RPC and Web reader on current `dev` once wired. Use only synthetic data, including for any migration proof.
+Require **p95 ≤ 50 ms** from daemon RPC receipt through response encoding, including the authorized preview lookups, on a standard 4-vCPU Linux CI runner with Bun 1.4.4. After 20 warm-ups, record 200 requests per direction (initial, older, forward) for each fixture. Report nearest-rank p95 for both the full RPC and the history statement, with the sample count and runner class. Use two fresh synthetic databases with 10,000 and 100,000 rows per kind. Include sparse eligibility with enough newer foreign answers to force a deep scan, and assert the same newest 30 eligible answers as today. Also cover fewer than 30 eligible answers, replies spread across a large conversation, long retry chains, legacy rows, and pages with failed deliveries and preview or video references. Verify one timeline SQL statement per page and count preview lookups separately. Run and report the gate separately with and without a concurrent synthetic writer. Drive the real RPC and Web reader on current `dev` once wired. Use only synthetic data, including for migration proof.
+
+The indexed union makes the message key reads small. The 50 ms budget is unproven on large histories: sparse answers can walk the entire answer index, and reply aggregation can expand every reply array in a busy conversation. Keep the message key reads covered by the chronology indexes and project only render fields after the page is selected. Use the existing covering reply index for reply-state facts and confirm both access paths with the query plan.
+
+If a fixture exceeds 50 ms p95, profile the statement, preview hydration, and encoding before adding anything. For a slow answer walk, measure partial answer indexes on `(session_id, answered_at, id)` and `(matter_id, answered_at, id)` and seek by eligible scope, preserving the newest 30 eligible answers. If the covering reply scan still dominates, measure a lookup keyed by conversation and human request ID, since the existing array index cannot seek to an individual reply ID. If projection or encoding dominates, measure a narrower render payload first, then a smaller initial page if needed. Re-run the same gate before client cutover.
 
 ## PR split
 
-1. Define the final response shape above and the indexed page-key query. Walk same-millisecond rows of all three kinds across page boundaries in both directions, using multiple IDs per kind and a page size that cuts through ties. Assert the exact order and zero skips or duplicates. Cover the 30-eligible-answer limit with newer foreign answers. Keep the incomplete RPC unregistered.
+1. Define the final response shape above and the indexed page-key query. Walk same-millisecond rows of all three kinds across page boundaries in both directions, using multiple IDs per kind and a page size that cuts through ties. Assert the exact order and zero skips or duplicates. Cover the 30-eligible-answer limit with newer foreign answers. Capture the branch plans on the large synthetic fixture. Keep the incomplete RPC unregistered.
 
    Estimate: 7 files, 175 lines, 115 test lines.
 
-2. Add delivery and quote projections and the retry index. Verify failed sends, front-session fallback, indexed retry lookup outside the page, status parity, and legacy quotes.
+2. Add delivery and quote projections and the retry index. Verify failed sends, front-session fallback, indexed retry lookup outside the page, status parity, and legacy quotes. Check the covering reply plan on a large conversation.
 
    Estimate: 6 files, 195 lines, 135 test lines.
 
-3. Project image and staged-video references and retain the authorized preview lookup. Verify legacy media and retry chains.
+3. Project image and staged-video references and retain the authorized preview lookup. Verify legacy media and retry chains. Record the extra preview read count and latency.
 
    Estimate: 5 files, 180 lines, 100 test lines.
 
-4. Add the answer formatter's todo facts and register the complete RPC with the response shape fixed in PR 1. Verify SQL count, payload parity, and latency before clients switch.
+4. Add the answer formatter's todo facts and register the complete RPC with the response shape fixed in PR 1. Verify SQL count and payload parity. Require p95 ≤ 50 ms for each direction and synthetic fixture before clients switch.
 
    Estimate: 6 files, 170 lines, 110 test lines.
 
-5. Switch Web to the timeline API. Keep existing placement for wakes, notices, and open questions. Opt out of the old answer snapshot field and keep legacy APIs for other callers.
+5. Switch Web to the timeline API. Keep existing placement for wakes, notices, and open questions. Opt out of the old answer snapshot field and keep legacy APIs for other callers. Drive the real Web reader and confirm the daemon stays at p95 ≤ 50 ms on the same synthetic fixtures.
 
    Estimate: 8 files, 190 lines, 120 test lines.
 
