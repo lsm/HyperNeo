@@ -15,6 +15,7 @@ read finds the same target in the same window and one click uses that read's
 token, revision and session.
 
 Repeat with a missing target, an ambiguous target, changed context, a second
-stale revision and a stale reply that reports dispatch. Read each card's outcome
-through the matter RPC. Each card records the refusal with zero confirmed clicks.
-Keep the wrapper exit status and `observed.json`.
+stale revision and a stale reply that reports dispatch. An approved keypress
+also receives a stale refusal with one attempt. Read each card's outcome through
+the matter RPC. Each refusal records zero confirmed inputs. Keep the wrapper
+exit status and `observed.json`.

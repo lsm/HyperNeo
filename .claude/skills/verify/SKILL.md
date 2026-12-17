@@ -21,6 +21,8 @@ require this Vitest entry point when running the home operation contracts.
 For a revision refusal after approving a desktop click, use the [approved
 click journey](journeys/worker-approved-click-revision.md).
 
+For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+
 For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).

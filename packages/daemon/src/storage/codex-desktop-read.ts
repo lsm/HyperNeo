@@ -165,7 +165,11 @@ export function readCodexSnapshot(
   }));
 }
 
-function codexThreadIn(db: Database, id: string): CodexThreadDetail | null {
+function codexThreadIn(
+  db: Database,
+  id: string,
+  batch: { roots?: CodexRootRow[] }
+): CodexThreadDetail | null {
   const thread = db
     .prepare(
       `SELECT ${THREAD_COLUMNS}, rollout_path AS rolloutPath, ${
@@ -181,7 +185,7 @@ function codexThreadIn(db: Database, id: string): CodexThreadDetail | null {
     )
     .get(id) as CodexThreadDetail['thread'] | null | undefined;
   if (!thread) return null;
-  const roots = db
+  batch.roots ??= db
     .prepare(
       `SELECT COALESCE(p.name, '') AS name, r.path AS folder, 0 AS lastActiveAt
            FROM projects p JOIN project_roots r ON r.project_id = p.id WHERE r.path IS NOT NULL`
@@ -199,20 +203,23 @@ function codexThreadIn(db: Database, id: string): CodexThreadDetail | null {
     : null;
   return {
     thread,
-    roots,
+    roots: batch.roots,
     ...(links ? { linkedPrs: links.flatMap((row) => (row.url ? [row.url] : [])) } : {}),
   };
 }
 
 export function readCodexThread(statePath: string, id: string): CodexThreadDetail | null {
-  return withCodexState(statePath, (db) => codexThreadIn(db, id));
+  return readCodexThreads(statePath, [id])[0] ?? null;
 }
 
 export function readCodexThreads(
   statePath: string,
   ids: readonly string[]
 ): (CodexThreadDetail | null)[] {
-  return withCodexState(statePath, (db) => ids.map((id) => codexThreadIn(db, id)));
+  return withCodexState(statePath, (db) => {
+    const batch = {};
+    return ids.map((id) => codexThreadIn(db, id, batch));
+  });
 }
 
 async function walSize(statePath: string): Promise<number> {

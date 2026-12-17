@@ -472,6 +472,7 @@ try {
       ['changed context', { not_done: 'context_changed' }, 1],
       ['stale again', { not_done: 'stale_revision' }, 2],
       ['input may have been sent', { not_done: 'stale_revision' }, 1],
+      ['approved keypress', { not_done: 'stale_revision' }, 1],
     ] as const;
     for (const [scenario, outcome, expectedAttempts] of outcomes) {
       revision = 6;
@@ -480,10 +481,11 @@ try {
       currentDraft = draft;
       duplicateTarget = false;
       const fixture = addFixtureTodo(scenario);
-      const staged = await report(click, 'en', fixture.id);
+      const proposed = scenario === 'approved keypress' ? action : click;
+      const staged = await report(proposed, 'en', fixture.id);
       assert.equal(staged.kind, 'accepted', JSON.stringify(staged));
       const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
-        { kind: 'relay', todoId: fixture.id, text: 'Review removal', options: [] },
+        { kind: 'relay', todoId: fixture.id, text: 'Review action', options: [] },
         { source: 'mcp', sessionId: neo, role: 'neo' });
       assert(relay.kind === 'completed');
       const { question } = relay.value as { question: { id: string } };
@@ -518,7 +520,9 @@ try {
         assert.equal(secondClick.approvedCard, question.id);
         assert.deepEqual(secondClick.arguments, { ...windowIdentity, element_token: currentToken, ui_tree_revision: revision, session });
       }
-      console.log(`PASS stale approved click ${scenario}: cards=1 attempts=${attempts} confirmed clicks=${dispatched}`);
+      if (scenario === 'approved keypress')
+        assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'press_key']);
+      console.log(`PASS stale approval ${scenario}: cards=1 attempts=${attempts} confirmed inputs=${dispatched}`);
     }
   }
   if (proveRevision) {
