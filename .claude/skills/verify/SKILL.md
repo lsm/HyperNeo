@@ -240,7 +240,9 @@ or data inside the helper can race native-worker filesystem teardown.
 
 Git checkout proofs use a synthetic origin and isolated Git configuration.
 Use an injected disk-usage reading to exercise a multi-GiB warning without
-allocating multi-GiB fixture data.
+allocating multi-GiB fixture data. Follow the [read checkout disk warning
+journey](journeys/neo-read-checkout-disk-warning.md) for healthy and oversized
+mirrors.
 
 Shell wrappers that own daemon processes must translate INT/TERM to exit 130/143
 as well as registering EXIT cleanup. Preserve cancellation status and evidence

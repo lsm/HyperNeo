@@ -1,12 +1,10 @@
 # A read checkout recovers from interrupted clones and fetches
 
-Run both scenarios with the shared isolation and cleanup in `../SKILL.md`.
+Run the recovery scenario with the shared isolation and cleanup in `../SKILL.md`.
 
 ```bash
 bash .claude/skills/verify/proof-run.sh "$RECOVERY_EVIDENCE" \
   .claude/skills/verify/neo-read-checkout-sync.ts recovery
-bash .claude/skills/verify/proof-run.sh "$SIZE_EVIDENCE" \
-  .claude/skills/verify/neo-read-checkout-sync.ts oversized
 ```
 
 The recovery scenario drives `space.github.pollOnce` over the isolated daemon's
@@ -28,13 +26,7 @@ repositories and objects.
 - The next successful poll advances the checkout to a real commit. A repeated
   poll skips Git, and the human checkout retains its uncommitted bytes.
 
-Both scenarios make `du` unavailable. The oversized scenario supplies 5 GiB of
-synthetic allocated blocks for one file. The checkout still advances,
-`space.github.health` updates the warning when the reading grows to 5.5 GiB,
-and Neo's inbox holds one matching note throughout that oversized period.
-Dropping below the threshold clears the health warning. A later threshold
-crossing queues a new note. CI runs both scenarios through the poll RPC test.
-
-Both wrappers must exit 0. Keep `read-checkout.json` and `resources.json` as
-evidence, with `verified` and `resourcesClosed` both true. The fixture uses no
-live GitHub repository and allocates no multi-GiB data.
+The wrapper must exit 0. Keep `read-checkout.json` and `resources.json` as
+evidence, with `verified` and `resourcesClosed` both true. The fixture uses a
+synthetic Git origin and makes `du` unavailable. The [disk warning
+journey](neo-read-checkout-disk-warning.md) covers allocated size separately.
