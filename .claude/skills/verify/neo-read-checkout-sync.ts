@@ -68,6 +68,14 @@ writeFileSync(join(run, 'bin', 'git'), `#!${process.execPath}
 const fs = require('node:fs'), cp = require('node:child_process');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(join(run, 'evidence', 'git.jsonl'))}, JSON.stringify({cwd:process.cwd(),args})+'\\n');
+if (args.includes('clone') && fs.existsSync(${JSON.stringify(join(run, 'stall-clone'))})) {
+  const target = args.at(-1);
+  fs.mkdirSync(target + '/.git', {recursive: true});
+  fs.writeFileSync(target + '/.git/config', 'incomplete clone');
+  fs.writeFileSync(${JSON.stringify(join(run, 'clone-target'))}, target);
+  await new Promise(resolve => setTimeout(resolve, 10000));
+  process.exit(1);
+}
 if (args.includes('fetch') && fs.existsSync(${JSON.stringify(join(run, 'interrupt-fetch'))})) {
   fs.writeFileSync('.git/objects/pack/tmp_pack_interrupted', 'incomplete pack');
   process.stderr.write('Synthetic interrupted fetch\\n');
@@ -83,10 +91,22 @@ if (args.includes('fetch') && fs.existsSync(${JSON.stringify(join(run, 'stall-fe
 }
 const result = cp.spawnSync(${JSON.stringify(gitExecutable)}, args, {stdio:'inherit',env:process.env});
 if (${JSON.stringify(mode)} === 'oversized' && args.includes('clone') && result.status === 0)
-  fs.writeFileSync(${JSON.stringify(sizeFixture)}, 'synthetic allocated blocks');
+  fs.writeFileSync(args.at(-1) + '/.git/size-fixture', 'synthetic allocated blocks');
 process.exit(result.status ?? 1);
 `, { mode: 0o700 });
 const gitCalls = () => readFileSync(join(run, 'evidence', 'git.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as {cwd:string;args:string[]}).filter(call => call.args.includes('core.hooksPath=/dev/null'));
+async function withShortGitDeadline(poll: () => Promise<unknown>) {
+  const setTimer = globalThis.setTimeout;
+  globalThis.setTimeout = new Proxy(setTimer, {
+    apply: (target, receiver, [callback, delay, ...params]) =>
+      Reflect.apply(target, receiver, [callback, delay === 300_000 ? 1500 : delay, ...params]),
+  });
+  try {
+    return await poll();
+  } finally {
+    globalThis.setTimeout = setTimer;
+  }
+}
 const fetch = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('No external HTTP in synthetic proof'); }) as typeof fetch;
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined, ws: WebSocket | undefined;
@@ -114,12 +134,23 @@ try {
   ws!.send(JSON.stringify({id,type:'REQ',method,data,sessionId:'global',timestamp:new Date().toISOString(),version:'1.0.0'}));
  });
  const poll = () => rpc('space.github.pollOnce', {});
+ const path = getNeoReadCheckoutPath('synthetic','neo-read-proof');
+ if (mode === 'recovery') {
+  const trigger = join(run, 'stall-clone');
+  writeFileSync(trigger, '');
+  await withShortGitDeadline(poll);
+  unlinkSync(trigger);
+  const failed = ext.repo.getWatchedRepo('proof-space', 'synthetic', 'neo-read-proof');
+  assert.match(failed?.pollCursor?.lastPartialPollError ?? '', /timed out after 300s/);
+  const staging = readFileSync(join(run, 'clone-target'), 'utf8');
+  evidence.failedClonePathsRemaining = Number(existsSync(path)) + Number(staging !== path && existsSync(staging));
+  assert.equal(evidence.failedClonePathsRemaining, 0, 'Interrupted initial clone left a directory');
+ }
  evidence.firstPoll = await poll();
  const watched=ext.repo.getWatchedRepo('proof-space','synthetic','neo-read-proof');
  assert(watched?.lastPollAt && !watched.pollCursor?.lastPollError, JSON.stringify(watched));
  if (mode !== 'oversized') assert(!watched.pollCursor?.lastPartialPollError, JSON.stringify(watched));
  evidence.pollCursor=watched.pollCursor;
- const path = getNeoReadCheckoutPath('synthetic','neo-read-proof');
  evidence.checkoutPath = path; evidence.created = existsSync(join(path,'.git'));
  if(mode!=='before') {
   assert(evidence.created,'poll did not create Neo read checkout');
@@ -175,24 +206,18 @@ process.kill(Number(fs.readFileSync(${JSON.stringify(join(run, 'fetch-child'))},
 process.kill(Number(pid), 'SIGKILL');
 `, { mode: 0o700 });
   const stall = join(run, 'stall-fetch');
-  const setTimer = globalThis.setTimeout;
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   assert(platform);
   assert.equal(process.env.SystemRoot, undefined);
   for (const windows of [false, true]) {
    writeFileSync(stall, '');
-   globalThis.setTimeout = new Proxy(setTimer, {
-    apply: (target, receiver, [callback, delay, ...params]) =>
-     Reflect.apply(target, receiver, [callback, delay === 300_000 ? 1500 : delay, ...params]),
-   });
    if (windows) {
     process.env.SystemRoot = systemRoot;
     Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
    }
    try {
-    await poll();
+    await withShortGitDeadline(poll);
    } finally {
-    globalThis.setTimeout = setTimer;
     Object.defineProperty(process, 'platform', platform);
     delete process.env.SystemRoot;
     unlinkSync(stall);
