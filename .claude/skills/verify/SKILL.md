@@ -27,6 +27,7 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
+For project cleanup, check [project history](journeys/cleanup-project-history.md).
 For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).
 For nightly topic counts, check [all-time topic counts](journeys/nightly-topic-counts.md).
 For bulk topic changes, check [topic merges](journeys/topic-merge-worker.md).

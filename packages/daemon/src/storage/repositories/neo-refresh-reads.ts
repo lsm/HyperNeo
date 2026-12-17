@@ -67,6 +67,12 @@ export const neoProjectAliasReads = defineDbOp({
   },
 });
 
+export const neoProjectCleanupReads = defineDbOp({
+  name: 'neo.projectCleanupReads',
+  mode: 'read',
+  run: (db: Database, _input: null) => new NeoRepository(db).projectCleanupFacts(),
+});
+
 export const neoWorkingReads = defineDbOp({
   name: 'neo.workingReads',
   mode: 'read',

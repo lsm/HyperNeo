@@ -88,12 +88,15 @@ try {
       .prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'")
       .run(NEO_TOPICS_REORGANIZE_NIGHTLY).changes;
     assert.equal(moved, 1);
+    db.exec(`INSERT INTO neo_concerns (id, title, summary, context, revision, created_at, updated_at)
+      VALUES ('archive', 'Archive', '', '', 1, 1, 1), ('unused', 'Unused', '', '', 1, 1, 1)`);
     db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
-      INSERT INTO neo_matters (id, session_id, title, request, status, outcome, created_at, updated_at, topic)
-      SELECT 'old-'||i, ?, 'Old '||i, 'Synthetic request', 'done', 'Finished', i, i, 'Books' FROM n`).run(neo);
+      INSERT INTO neo_matters (id, session_id, title, request, status, outcome, created_at, updated_at, topic, project_id)
+      SELECT 'old-'||i, ?, 'Old '||i, 'Synthetic request', 'done', 'Finished', i, i, 'Books', 'archive' FROM n`).run(neo);
     const prepare = db.prepare;
-    let mainTopicCounts = 0;
+    let mainTopicCounts = 0, mainCleanupReads = 0;
     db.prepare = function (sql, options) {
+      if (sql.includes('AS liveAsks') || sql.includes('SELECT project_id AS projectId, alias FROM neo_project_workspaces')) mainCleanupReads++;
       if (sql.includes('COUNT(*) AS count FROM neo_matters') && sql.includes('GROUP BY topic')) mainTopicCounts++;
       return prepare.call(this, sql, options);
     };
@@ -101,7 +104,7 @@ try {
     await app.jobProcessor.tick();
     await app.jobProcessor.stop();
     db.prepare = prepare;
-    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts }));
+    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts, mainCleanupReads }));
     const nightly = db
       .prepare('SELECT status FROM job_queue WHERE queue = ? ORDER BY created_at')
       .all(NEO_TOPICS_REORGANIZE_NIGHTLY) as { status: string }[];
@@ -118,6 +121,8 @@ try {
     assert.match(turns[0].payload, /Kids 2/);
     assert.match(turns[0].payload, /Books 20000/);
     assert.equal(mainTopicCounts, 0, 'Count all-time topics in the database worker');
+    assert.deepEqual(db.prepare("SELECT id FROM neo_concerns WHERE id IN ('archive','unused')").all(), [{ id: 'archive' }]);
+    assert.equal(mainCleanupReads, 0, 'Read project cleanup facts off the main thread');
     db.exec("DELETE FROM neo_matters WHERE id LIKE 'old-%'");
     assert.match(turns[0].payload, /neo\.topic\.merge/);
     assert.equal(JSON.parse(turns[0].payload).to.sessionId, neo);
