@@ -1,5 +1,6 @@
 import type { NeoAsk, NeoTopicLabel } from '@hyperneo/shared/types/neo-ask';
 import { hostname } from 'node:os';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   neoMatterTopic,
   neoMatterTopicAliases,
@@ -112,18 +113,34 @@ export function readNeoTopicCounts(
     .all(since) as { topic: string; count: number }[];
 }
 
-export function rewriteNeoTopicPick(db: Database, from: string, to: string): number {
-  const key = neoTopicPickKey(from);
-  const names = (
-    db.prepare('SELECT DISTINCT topic FROM neo_matters WHERE topic IS NOT NULL').all() as {
-      topic: string;
-    }[]
+export const rewriteNeoTopicPick = (superpipe({})('neo.db.merge-topic') as PipelineAPI)
+  .input(['db', 'from', 'to'])
+  .pipe(
+    (db: Database) =>
+      db.prepare('SELECT DISTINCT topic FROM neo_matters WHERE topic IS NOT NULL').all() as {
+        topic: string;
+      }[],
+    'db',
+    'topics'
   )
-    .map((row) => row.topic)
-    .filter((topic) => neoTopicPickKey(topic) === key);
-  return names.length
-    ? db
-        .prepare('UPDATE neo_matters SET topic = ? WHERE topic IN (SELECT value FROM json_each(?))')
-        .run(to, json(names)).changes
-    : 0;
-}
+  .pipe(
+    (topics: { topic: string }[], from: string) => {
+      const key = neoTopicPickKey(from);
+      return topics.map((row) => row.topic).filter((topic) => neoTopicPickKey(topic) === key);
+    },
+    ['topics', 'from'],
+    'names'
+  )
+  .pipe(
+    (db: Database, names: string[], to: string) =>
+      names.length
+        ? db
+            .prepare(
+              'UPDATE neo_matters SET topic = ? WHERE topic IN (SELECT value FROM json_each(?))'
+            )
+            .run(to, json(names)).changes
+        : 0,
+    ['db', 'names', 'to'],
+    'merged'
+  )
+  .end('merged') as (db: Database, from: string, to: string) => number;

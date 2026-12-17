@@ -918,8 +918,12 @@ export class NeoMatterRepository {
     now: number
   ) => { ask: NeoAsk; todos: NeoTodo[] } | null;
 
-  mergeTopic(from: string, to: string): number {
-    const merged = rewriteNeoTopicPick(this.db, from, to);
+  commitTopicMerge(from: string, to: string): number {
+    return rewriteNeoTopicPick(this.db, from, to);
+  }
+
+  async mergeTopic(from: string, to: string) {
+    const merged = await this.write('commitTopicMerge', from, to);
     this.changed();
     return merged;
   }
@@ -2402,6 +2406,7 @@ export const neoTodoWrites = defineRepositoryOp(
     'commitState',
     'commitFocusedOutcome',
     'commitMatterTopic',
+    'commitTopicMerge',
     'retireCheckedQuestion',
     'queueBreakdown',
     'restartBreakdown',

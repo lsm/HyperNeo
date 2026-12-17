@@ -27,6 +27,7 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
+For bulk topic changes, check [topic merges](journeys/topic-merge-worker.md).
 For matter topic edits, check [worker writes](journeys/topic-worker-write.md).
 
 For recording a focused discussion, check [outcome persistence](journeys/discussion-outcome.md).
