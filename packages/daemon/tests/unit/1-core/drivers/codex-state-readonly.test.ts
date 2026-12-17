@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { vi } from 'vitest';
+import { readCodexThreads } from '../../../../src/storage/codex-desktop-read';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   loadCodexSnapshot,
@@ -20,6 +21,27 @@ describe('withCodexState', () => {
   afterEach(() => {
     chmodSync(dir, 0o755);
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('shares roots only within a single batch of thread reads', () => {
+    dir = mkdtempSync(join(tmpdir(), 'codex-batch-'));
+    const statePath = join(dir, 'state_5.sqlite');
+    const db = new Database(statePath);
+    db.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, updated_at_ms INTEGER);
+      CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
+      CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+        cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
+      INSERT INTO threads VALUES ('t1', 'First', '', '', 'folder', 'desktop', 0, 1, '');
+      INSERT INTO threads VALUES ('t2', 'Second', '', '', 'folder', 'desktop', 0, 2, '')`);
+    db.exec("INSERT INTO projects VALUES ('p', 'First', 1)");
+    db.exec("INSERT INTO project_roots VALUES ('p', 0, 'folder')");
+    const [missing, first, second] = readCodexThreads(statePath, ['missing', 't1', 't2']);
+    expect(missing).toBeNull();
+    expect(first?.roots[0].name).toBe('First');
+    expect(second?.roots).toBe(first?.roots);
+    db.exec("UPDATE projects SET name = 'Second'");
+    expect(readCodexThreads(statePath, ['t1'])[0]?.roots[0].name).toBe('Second');
+    db.close();
   });
 
   test('reads a WAL state file that Codex is not running against, from before thread branches', () => {
