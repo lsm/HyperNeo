@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Database as AppDatabase } from '../../../packages/daemon/src/storage/index.ts';
 import { createReactiveDatabase } from '../../../packages/daemon/src/storage/reactive-database.ts';
 
+const scattered = process.argv.includes('scattered');
 const sparse = process.argv.includes('sparse');
 const run = process.argv.at(-1)!;
 assert.equal(process.env.NODE_ENV, 'test');
@@ -25,7 +26,7 @@ raw.transaction(() => {
     VALUES (?, '${model}', ${dimensions}, ?, 1)`);
   const embeddings = Array.from({ length: 500 }, (_, i) => Buffer.from(vector(i).buffer));
   for (let i = 1; i <= turns; i++) {
-    const kind = i > turns - 50 ? 'claude' : (sparse ? i > 50 : i % 2) ? 'codex' : 'message';
+    const kind = i > turns - 50 ? 'claude' : (scattered ? (i - 1) % 4001 : sparse ? i > 50 : i % 2) ? 'codex' : 'message';
     content.run(i, kind, `turn-${i}`, `turn-${i}`, `session-${i % 2000}`, i % 2 ? 'user' : 'assistant', `${i} synthetic words `.repeat(90), start + i);
     if (i <= turns - 50) embedded.run(i, embeddings[i % 500]!);
   }

@@ -109,6 +109,24 @@ describe('searchWorkChats', () => {
     expect(first()).toBe('busy');
   });
 
+  test('keeps trigram scores and visibility when scattered local work crosses the small group limit', () => {
+    db.exec(`DROP TABLE message_search_fts;
+      CREATE VIRTUAL TABLE message_search_fts USING fts5(title, body,
+        content='message_search_content', content_rowid='id', tokenize='trigram');
+      CREATE INDEX by_kind ON message_search_content(kind, id)`);
+    insert('quiet', null, 'otters otters harbor', 1);
+    for (let i = 0; i < 200; i++) insert(null, 'foreign', 'otters harbor', i);
+    db.exec("UPDATE message_search_content SET kind = 'codex' WHERE task_id = 'foreign'");
+    insert('gone', null, 'otters harbor', 300);
+    insert('busy', null, 'otters by the harbor', 301);
+    const local = () =>
+      searchWorkChats(db, tables, 'tter harbor', 10, undefined, ['message', 'task']);
+    const small = local();
+    expect(small.map((hit) => hit.sessionId).sort()).toEqual(['busy', 'quiet']);
+    for (let i = 0; i < 126; i++) insert(null, 'other', 'unrelated', i);
+    expect(local()).toEqual(small);
+  });
+
   test('counts common terms across kinds but returns only the requested matches', () => {
     insert('quiet', null, 'otter otter otter harbor harbor harbor', 1);
     insert('quiet', null, 'otter otter otter harbor harbor harbor', 2);
