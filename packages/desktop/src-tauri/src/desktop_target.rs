@@ -281,6 +281,21 @@ pub(super) fn alive(instance: &Value, window: u32) -> bool {
 }
 
 pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -> Value {
+    resolve_target(tool, arguments, instance, true)
+}
+
+// Cleanup must still find managed tabs opened in other profiles before an upgrade.
+// Only a host record supplies this target, never worker arguments.
+pub(super) fn recorded_window(record: &super::tabs::Opened, id: u32) -> Value {
+    resolve_target(
+        "get_window_state",
+        &json!({"pid": record.pid, "window_id": id}),
+        record.instance.as_ref(),
+        false,
+    )
+}
+
+fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worker: bool) -> Value {
     let Some(class) = class(tool) else {
         return json!({"reason": "tool_not_allowed"});
     };
@@ -354,9 +369,10 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     };
     let refuse =
         |reason: &str| json!({"reason": reason, "class": class, "bundle_id": signer.bundle_id});
-    if signer
-        .bundle_id
-        .eq_ignore_ascii_case(super::tabs::profile::BUNDLE)
+    if worker
+        && signer
+            .bundle_id
+            .eq_ignore_ascii_case(super::tabs::profile::BUNDLE)
         && !super::tabs::profile::owns(pid)
     {
         return refuse("target_mismatch");

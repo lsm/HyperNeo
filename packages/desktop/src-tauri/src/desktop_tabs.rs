@@ -81,11 +81,7 @@ pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
         listing.get(&record.token)?.clone()
     };
     let [id] = ids.as_slice() else { return None };
-    let resolved = super::target::resolve(
-        "get_window_state",
-        &serde_json::json!({"pid":record.pid, "window_id": id}),
-        record.instance.as_ref(),
-    );
+    let resolved = super::target::recorded_window(record, *id);
     #[cfg(not(test))]
     if resolved["value"]["bundle_id"] != "com.google.Chrome" {
         return None;
