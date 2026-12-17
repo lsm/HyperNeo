@@ -615,7 +615,7 @@
     "db": 12
   },
   "packages/daemon/src/storage/repositories/neo-project-merge-repository.ts": {
-    "db": 30
+    "db": 28
   },
   "packages/daemon/src/storage/repositories/neo-publication-repository.ts": {
     "db": 24

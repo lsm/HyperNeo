@@ -6,6 +6,14 @@ import { NeoRepository } from './neo-repository.ts';
 class NeoProjectCleanupCommands {
   constructor(private readonly db: Database) {}
 
+  recordIdentities(fresh: Readonly<Record<string, readonly string[]>>): void {
+    const insert = this.db.prepare(
+      'INSERT OR IGNORE INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)'
+    );
+    for (const [projectId, identities] of Object.entries(fresh))
+      for (const identity of identities) insert.run(identity, projectId);
+  }
+
   apply(step: NeoProjectCleanup): void {
     const repo = new NeoRepository(this.db);
     if (step.action === 'delete') {
@@ -31,5 +39,5 @@ export const neoProjectCleanupWrites = defineRepositoryOp(
   'neo.project.cleanup',
   'write',
   NeoProjectCleanupCommands,
-  ['apply']
+  ['apply', 'recordIdentities']
 );

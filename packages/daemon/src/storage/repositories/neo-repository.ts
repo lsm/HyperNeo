@@ -111,6 +111,11 @@ export class NeoRepository {
     }));
   }
 
+  async recordIdentities(fresh: Readonly<Record<string, readonly string[]>>): Promise<void> {
+    if (Object.keys(fresh).length === 0) return;
+    await gatewayFor(this.db).call(neoProjectCleanupWrites, 'recordIdentities', fresh);
+  }
+
   async applyCleanup(step: NeoProjectCleanup): Promise<void> {
     await gatewayFor(this.db).call(neoProjectCleanupWrites, 'apply', step);
     this.notify();
