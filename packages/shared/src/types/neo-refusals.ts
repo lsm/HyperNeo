@@ -211,6 +211,8 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'Only main Neo or the human can do this. Ask main Neo to do it, or do it from main.',
   needs_human:
     'Merging a project without a repository identity needs the human’s approval. Ask the human, then retry with humanApproved.',
+  needs_second_confirmation:
+    'The card is still open. The human must confirm both the deletion and the follow-up click in the app.',
   no_driver_target:
     'The card has no place to run its work. Propose it with a work target, such as a repository or a session.',
   no_rule_changes: 'All proposed rules are already saved. No approval is needed.',

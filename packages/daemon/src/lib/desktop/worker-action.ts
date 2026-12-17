@@ -1,4 +1,5 @@
 import type {
+  DeleteFollowup,
   NeoQuestionAction,
   NeoQuestionClipboardSnapshot,
 } from '@hyperneo/shared/types/neo-ask';
@@ -9,7 +10,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { readDesktopAppBuild } from './app-build.ts';
-import { actionPoint, approvalSnapshot } from './approval-snapshot.ts';
+import { actionPoint, approvalSnapshot, dialogButton } from './approval-snapshot.ts';
 import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
@@ -35,9 +36,22 @@ const SaveName = z
   .string()
   .regex(/^[A-Za-z0-9._-]{1,255}$/)
   .refine((name) => name !== '.' && name !== '..');
+const LiteralLine = z.string().regex(/^[^\r\n\u2028\u2029]+$/);
+export const DeleteDialog = z
+  .strictObject({
+    item: LiteralLine.max(200),
+    texts: z.array(LiteralLine),
+    buttons: z.array(LiteralLine),
+    press: LiteralLine,
+  })
+  .refine(
+    ({ item, texts, buttons, press }) =>
+      buttons.includes(press) && texts.some((text) => text.includes(item))
+  );
 export const WorkerActionSchema = z.discriminatedUnion('kind', [
   WorkerActionBase.extend({
     kind: z.enum(['payment', 'account', 'send', 'delete']),
+    confirm: DeleteDialog.optional(),
     call: DesktopCallInput.refine(
       (call) =>
         !call.tool.startsWith('clipboard_') &&
@@ -48,7 +62,7 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
           'An action that needs approval cannot request repeat or copy tracking or use a clipboard tool.',
       }
     ),
-  }),
+  }).refine(({ confirm, kind, call }) => !confirm || (kind === 'delete' && call.tool === 'click')),
   WorkerActionBase.extend({
     kind: z.literal('clipboard'),
     call: z.discriminatedUnion('tool', [
@@ -109,6 +123,7 @@ function planActionRead(
         session,
         tree_format: 'elements',
         max_elements: 600,
+        ...(action.confirm && { verbose: true }),
         ...(typeof element_token === 'string' &&
           !stored && {
             locate: { element_token, session: args.session },
@@ -180,7 +195,7 @@ async function reviewRead(
   if (action.kind === 'clipboard')
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
-  const read = approvalSnapshot(reply.structuredContent, action.call, stored);
+  const read = approvalSnapshot(reply.structuredContent, action.call, stored, action.confirm);
   if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
     return approvalReadFailure(read.reason, dataDir);
   return read.value ? { value: { ...read.value, plan, session } } : { reason: read.reason };
@@ -236,6 +251,73 @@ export async function prepareWorkerAction(
   };
 }
 
+const confirmed = (reply: Reply) =>
+  reply.decision === 'allowed' &&
+  reply.dispatched &&
+  !reply.reason &&
+  z.object({ effect: z.literal('confirmed') }).safeParse(reply.structuredContent).success;
+
+async function followDelete(
+  action: NeoQuestionAction,
+  approvedCard: string,
+  readScope: () => Promise<WorkerActionScope>,
+  before: SnapshotRead,
+  deadline: number
+): Promise<DeleteFollowup> {
+  let sent = false;
+  try {
+    const { item } = before;
+    if (!item?.element_token) return 'refused:item_unverified';
+    const session = `hyperneo-approval-${randomUUID()}`;
+    const scope = await readScope();
+    const { value: plan } = planActionRead(action, scope, session, action.snapshot);
+    if (!plan || plan.workDir !== before.plan.workDir) return 'refused:scope_changed';
+    const locate = { element_token: item.element_token, session: before.session };
+    const { dataDir, recordAudit } = scope;
+    const bundle_id = plan.apps[0];
+    const request = { ...plan, arguments: { ...plan.arguments, locate }, deadline };
+    const read = await dispatchAuditedDesktopCall(dataDir, request, recordAudit, {
+      bundle_id,
+      class: 'observe',
+    });
+    if (
+      read.reason ||
+      read.decision !== 'allowed' ||
+      read.bundle_id?.toLowerCase() !== action.app.toLowerCase()
+    )
+      return 'refused:read_failed';
+    const button = dialogButton(read.structuredContent, action, item);
+    if (!button) return 'refused:dialog_mismatch';
+    const { value: current } = planActionRead(action, await readScope(), session, action.snapshot);
+    if (!current || current.workDir !== plan.workDir) return 'refused:scope_changed';
+    const now = Date.now();
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) return 'refused:expired';
+    const { pid, window_id } = action.call.args;
+    const onSent = () => {
+      sent = true;
+    };
+    const click = {
+      ...current,
+      tool: 'click',
+      approvedCard,
+      deadline,
+      dispatchByMs: now + Math.floor(remaining),
+      onSent,
+      arguments: { pid, window_id, session, ...button },
+    };
+    const reply = await dispatchAuditedDesktopCall(dataDir, click, recordAudit, {
+      bundle_id,
+      class: null,
+    });
+    if (reply.decision === 'refused' && !reply.dispatched)
+      return `refused:${reply.reason ?? 'host'}`;
+    return confirmed(reply) ? 'done' : 'uncertain';
+  } catch {
+    return sent ? 'uncertain' : 'refused:desktop_host_error';
+  }
+}
+
 async function prepareWorkerActionAttempt(
   action: NeoQuestionAction,
   approvedCard: string,
@@ -281,12 +363,23 @@ async function prepareWorkerActionAttempt(
         };
   return {
     workDir: plan.workDir,
-    perform: () =>
-      dispatchAuditedDesktopCall(
+    perform: async () => {
+      let followDeadline = 0;
+      const onReply = () => {
+        followDeadline = performance.now() + APPROVAL_HOST_BUDGET_MS;
+      };
+      const reply = await dispatchAuditedDesktopCall(
         scope.dataDir,
-        { ...plan, tool, approvedCard, deadline, ...call, onQueued: scope.onQueued },
+        { ...plan, tool, approvedCard, deadline, ...call, onQueued: scope.onQueued, onReply },
         scope.recordAudit,
         { bundle_id: read.plan.apps[0], class: null }
-      ),
+      );
+      if (action.kind !== 'delete' || tool !== 'click' || !action.confirm) return reply;
+      if (!('token' in read) || !confirmed(reply)) return reply;
+      return {
+        ...reply,
+        followup: await followDelete(action, approvedCard, readScope, read, followDeadline),
+      };
+    },
   };
 }

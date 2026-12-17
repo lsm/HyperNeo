@@ -2847,6 +2847,26 @@ if CommandLine.arguments.count == 2 {
                 first.result(timeout=15)
         print('busy_worker=desktop_busy no_second_input=1')
 
+    def test_approved_click_expires_behind_busy_worker(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        slow = self.work / 'slow'
+        slow.mkdir()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.dispatch, 'click', {'pid': pid}, workDir=str(slow))
+            wait_until(lambda: bool(list(slow.glob('d-*/d.starting'))))
+            try:
+                queued = pool.submit(self.dispatch, 'click', {'pid': pid}, workDir=str(slow),
+                                     approvedCard='fixture', callId='confirmation',
+                                     dispatchByMs=time.time_ns() // 1_000_000 + 300)
+                reply = queued.result(timeout=5)['result']
+                self.assertEqual((reply['decision'], reply['dispatched']), ('refused', False))
+                self.assertFalse(first.done())
+            finally:
+                next(slow.glob('d-*/d.starting')).with_suffix('.release').touch()
+            self.assertTrue(first.result(timeout=15)['result']['dispatched'])
+        self.assertEqual(sum(p.read_text().count('call click ') for p in slow.glob('log-*')), 1)
+
     def test_slow_start_reports_expired_request_without_input(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})

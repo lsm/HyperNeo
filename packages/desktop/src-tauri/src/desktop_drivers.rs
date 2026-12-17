@@ -199,6 +199,7 @@ struct Request {
     instance: Option<Value>,
     call_id: Option<String>,
     approved_card: Option<String>,
+    dispatch_by_ms: Option<u64>,
     /// What the approved clipboard card showed; sent by the daemon, never by the worker.
     expected_change_count: Option<isize>,
     destination: Option<PathBuf>,
@@ -600,6 +601,15 @@ impl Drivers {
         #[cfg(not(test))]
         let deadline = Instant::now() + Duration::from_secs(20);
         let call_budget = deadline - Instant::now();
+        let dispatch_by = request.dispatch_by_ms.map(|ms| {
+            let now = Instant::now();
+            let elapsed = std::time::SystemTime::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or(Duration::MAX);
+            now + Duration::from_millis(ms)
+                .saturating_sub(elapsed)
+                .min(call_budget)
+        });
         if matches!(request.action.as_str(), "start" | "dispatch")
             && self.closing.load(std::sync::atomic::Ordering::SeqCst)
         {
@@ -846,6 +856,7 @@ impl Drivers {
                 return Ok(stopped());
             }
             let line_by = deadline + call_budget * QUEUE_WAITS;
+            let line_by = dispatch_by.map_or(line_by, |by| by.min(line_by));
             loop {
                 let stopped_worker =
                     record::ensure_enabled(&self.records.join("workers").join(&request.worker))
@@ -902,7 +913,8 @@ impl Drivers {
                 self.retry_held().await;
             }
         }
-        let deadline = deadline.max(Instant::now() + call_budget);
+        let reply_by = deadline.max(Instant::now() + call_budget);
+        let deadline = dispatch_by.map_or(reply_by, |by| by.min(reply_by));
         let mut ticket = None;
         if request.action == "dispatch" {
             match self
@@ -1450,13 +1462,17 @@ impl Drivers {
                     }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();
+                    if dispatch_by.is_some_and(|by| Instant::now() >= by) {
+                        acting.settled = true;
+                        return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
+                    }
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
                         Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"]).await))
                     } else {
                         timeout_at(
-                            deadline.min(Instant::now() + limit),
+                            reply_by.min(Instant::now() + limit),
                             active.channel.call(tool, arguments.clone()),
                         )
                         .await
@@ -1593,7 +1609,7 @@ impl Drivers {
                     delivery::drop_hidden_tools(tool, &mut body);
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
-                        delivery::input_receipt(&mut body, &observed, requested, deadline).await;
+                        delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);

@@ -69,6 +69,8 @@ export function dispatchDesktopCall(
   {
     deadline,
     turn,
+    onSent,
+    onReply,
     ...request
   }: {
     worker: string;
@@ -83,7 +85,10 @@ export function dispatchDesktopCall(
     expectedChangeCount?: number;
     destination?: string;
     deadline?: number;
+    dispatchByMs?: number;
     turn?: DesktopTurn;
+    onSent?: () => void;
+    onReply?: () => void;
   }
 ): Promise<z.infer<typeof DesktopDispatchReply>> {
   return new Promise((resolve, reject) => {
@@ -94,7 +99,7 @@ export function dispatchDesktopCall(
     const client = createConnection(join(dataDir, 'desktop/control.sock'));
     client.setEncoding('utf8');
     let text = '';
-    const timer = setTimeout(() => fail(timeoutError), timeoutMs);
+    let timer = setTimeout(() => fail(timeoutError), timeoutMs);
     function fail(error: Error) {
       clearTimeout(timer);
       client.destroy();
@@ -104,6 +109,7 @@ export function dispatchDesktopCall(
       turn?.calls.delete(request.callId);
       clearTimeout(timer);
       client.destroy();
+      onReply?.();
       resolve(reply);
     }
     function refuse(reason: string) {
@@ -121,6 +127,11 @@ export function dispatchDesktopCall(
       if (turn?.stopped) return refuse('turn_stopped');
       turn?.calls.add(request.callId);
       client.write(JSON.stringify({ action: 'dispatch', ...request }) + '\n');
+      if (onSent) {
+        onSent();
+        clearTimeout(timer);
+        timer = setTimeout(() => fail(timeoutError), 105000);
+      }
     });
     client.once('error', (error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') return fail(error);

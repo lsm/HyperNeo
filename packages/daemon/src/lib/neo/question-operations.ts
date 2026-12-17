@@ -11,6 +11,7 @@ import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
 import {
   ClipboardActionSnapshot,
+  DeleteDialog,
   WorkerActionBase,
   WorkerActionSchema,
   type WorkerAction,
@@ -109,13 +110,25 @@ function clipboardCardText(facts: NeoQuestionClipboardSnapshot, zh: boolean) {
 }
 
 function workerActionCard(
-  action: WorkerAction & { snapshot?: ActionFacts },
+  action: NeoQuestionAction,
   language: z.infer<typeof WorkerQuestion>['language']
 ) {
   const zh = language === 'zh-Hans';
   const options = zh ? ['批准', '不批准'] : ['Approve', "Don't approve"];
   if (action.kind === 'clipboard' && action.snapshot && 'change_count' in action.snapshot)
     return { text: clipboardCardText(action.snapshot, zh), options };
+  if (action.kind === 'delete' && action.confirm) {
+    const { item, texts, buttons, press } = action.confirm;
+    const prompt = zh
+      ? `删除“${item}”并点击“${press}”确认`
+      : `Delete “${item}” and confirm with “${press}”`;
+    const choices = buttons.map((label) => `[${label}]`).join(' ');
+    return {
+      text: [prompt, action.app, ...texts, choices].join('\n'),
+      options,
+      confirmText: prompt,
+    };
+  }
   const kind = {
     payment: ['Payment', '付款'],
     account: ['Account change', '账户更改'],
@@ -171,6 +184,8 @@ export async function stageNeoWorkerQuestion(
     const observed = await readAction(todoId, question.action);
     if (typeof observed === 'string') return { ok: false, reason: observed };
     snapshot = observed.snapshot;
+    if (question.action.kind === 'delete' && !('deleteItem' in snapshot))
+      delete question.action.confirm;
   }
   const stagedQuestion = snapshot ? { ...question, snapshot } : question;
   const now = Date.now();
@@ -270,8 +285,11 @@ export function createNeoWorkerQuestionWriter(
     .pipe(
       async (input: z.infer<typeof WorkerQuestion>, ref: WorkRef, source: NeoQuestionSource) => {
         const inChinese = input.language === 'zh-Hans';
-        const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
-        const { text, options } = action
+        const action: NeoQuestionAction | undefined = input.action && {
+          ...input.action,
+          ...(snapshot && { snapshot }),
+        };
+        const cardText = action
           ? workerActionCard(action, input.language)
           : answerInApp
             ? {
@@ -279,6 +297,8 @@ export function createNeoWorkerQuestionWriter(
                 options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
               }
             : { text: input.title, options: input.options };
+        const { text, options } = cardText;
+        if (action && 'confirmText' in cardText) action.confirmText = cardText.confirmText;
         const document = action
           ? null
           : answerInApp
@@ -516,14 +536,17 @@ const Hold = z.object({ questionId: Text, held: z.boolean(), requestId: z.uuid()
 type Relay = { todoId?: string; session?: string; title: string; options: string[] };
 
 const Answer = z.object({
+  confirmedCombined: z.boolean().optional(),
   questionId: Text,
   answer: z.union([z.string(), z.array(z.string())]),
 });
 
-const RecordReply = Answer.extend({
-  answer: Answer.shape.answer.optional(),
-  messageId: z.uuid(),
-}).strict();
+const RecordReply = Answer.omit({ confirmedCombined: true })
+  .extend({
+    answer: Answer.shape.answer.optional(),
+    messageId: z.uuid(),
+  })
+  .strict();
 type RecordReply = z.infer<typeof RecordReply>;
 const RecordReplyResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -602,6 +625,10 @@ const AnswerDelivery = z.object({
   state: z.enum(['waiting', 'pending', 'accepted']),
 });
 
+const Followup = z
+  .union([z.enum(['done', 'uncertain']), z.templateLiteral(['refused:', z.string()])])
+  .optional();
+
 export const NeoQuestionSchema = z.object({
   discardAction: z.literal(true).optional(),
   retireWhen: TodoCheck.optional(),
@@ -626,15 +653,17 @@ export const NeoQuestionSchema = z.object({
   confirm: Confirmation.nullable().optional(),
   archive: ArchiveRefs.nullable().optional(),
   action: WorkerActionBase.extend({
+    confirm: DeleteDialog.optional(),
+    confirmText: z.string().optional(),
     snapshot: z.union([DesktopApprovalSnapshot, ClipboardActionSnapshot]).optional(),
     call: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }),
     outcome: z
       .union([
         z.literal('pending'),
         z.object({ refused: z.string() }),
-        z.object({ done: z.string() }),
-        z.object({ not_done: z.string() }),
-        z.object({ unknown: z.string() }),
+        z.object({ done: z.string(), followup: Followup }),
+        z.object({ not_done: z.string(), followup: Followup }),
+        z.object({ unknown: z.string(), followup: Followup }),
       ])
       .optional(),
   }).optional(),
@@ -1620,7 +1649,12 @@ export function createNeoQuestionOperations(
     .pipe((caller: OperationCaller) => requireLocalUser(caller), 'caller', 'result:outcome')
     .pipe(
       (input: z.infer<typeof Answer>) => {
-        return planNeoQuestionAnswer(store.getQuestion(input.questionId), input.answer);
+        const question = store.getQuestion(input.questionId);
+        const approving =
+          question?.action?.confirm && [input.answer].flat()[0] === question.options?.[0];
+        if (approving && question.state === 'open' && !input.confirmedCombined)
+          return fail('needs_second_confirmation');
+        return planNeoQuestionAnswer(question, input.answer);
       },
       'input',
       'result:outcome'
