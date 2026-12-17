@@ -80,9 +80,17 @@ const refKey = (ref: NeoRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLower
 
 export function codingMatterKey(
   matter: { title: string; request: string },
-  repos: readonly string[] = []
+  projectRepos: readonly string[] | (() => readonly string[]) = []
 ): string | null {
   const text = `${matter.title}\n${matter.request}`;
+  const short = [...text.matchAll(REF_SHORT)];
+  const bare = [...text.matchAll(REF_BARE)];
+  const repos =
+    typeof projectRepos === 'function'
+      ? short.length || bare.length
+        ? projectRepos()
+        : []
+      : projectRepos;
   const only = (matches: readonly string[]) => (matches.length === 1 ? matches : []);
   const key = (repo: string, number: string) => {
     const [owner, name] = repo.split('/');
@@ -92,14 +100,12 @@ export function codingMatterKey(
     ...[...text.matchAll(REF_URL), ...text.matchAll(REF_NAME)].map(([, owner, repo, number]) =>
       refKey({ owner, repo, number: Number(number) })
     ),
-    ...[...text.matchAll(REF_SHORT)].flatMap(([, name, number]) =>
+    ...short.flatMap(([, name, number]) =>
       only(repos.filter((repo) => repo.split('/')[1]?.toLowerCase() === name.toLowerCase())).map(
         (repo) => key(repo, number)
       )
     ),
-    ...[...text.matchAll(REF_BARE)].flatMap(([, number]) =>
-      only(repos).map((repo) => key(repo, number))
-    ),
+    ...bare.flatMap(([, number]) => only(repos).map((repo) => key(repo, number))),
   ]);
   return named.size === 1 ? [...named][0] : null;
 }

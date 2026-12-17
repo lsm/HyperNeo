@@ -21,8 +21,7 @@ export function neoTodoPolicies(
       todos: createCodingTodoPolicy(tracking),
       cardPolicy: (request) => codingMergeCardPolicy(tracking, request),
       matterKey: (matter) =>
-        codingMatterKey(
-          matter,
+        codingMatterKey(matter, () =>
           matter.projectId ? new NeoRepository(db).allRepositories(matter.projectId) : []
         ),
     },
