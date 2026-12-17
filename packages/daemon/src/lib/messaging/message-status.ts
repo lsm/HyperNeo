@@ -31,11 +31,12 @@ export interface MailboxAdmission {
   error: string | null;
 }
 
-export interface MessageStatusReaders {
-  readSendStatus(sessionId: string, messageId: string): MessageSendStatus | null;
-  readMailboxAdmission(sessionId: string, messageId: string): MailboxAdmission | null;
-  readDeliveryError(sessionId: string, messageId: string): string | null;
+interface MessageEvidence {
+  status: MessageStatusResult['status'];
+  reason: string | null;
 }
+
+type ReadEvidence = (input: MessageStatusInput) => Promise<MessageEvidence>;
 
 const ROW_STATES: Record<MessageSendStatus, MessageStatusResult['status']> = {
   enqueued: 'queued',
@@ -44,13 +45,6 @@ const ROW_STATES: Record<MessageSendStatus, MessageStatusResult['status']> = {
   consumed: 'delivered',
   failed: 'failed',
 };
-
-export function readMessageEvidence(input: MessageStatusInput, readers: MessageStatusReaders) {
-  return {
-    sendStatus: readers.readSendStatus(input.sessionId, input.messageId),
-    admission: readers.readMailboxAdmission(input.sessionId, input.messageId),
-  };
-}
 
 export function classifyMessageDelivery(evidence: {
   sendStatus: MessageSendStatus | null;
@@ -62,16 +56,18 @@ export function classifyMessageDelivery(evidence: {
   return admission?.status === 'dead' ? 'failed' : 'unknown';
 }
 
-export function explainMessageFailure(
-  status: MessageStatusResult['status'],
-  input: MessageStatusInput,
-  evidence: { admission: MailboxAdmission | null },
-  readers: MessageStatusReaders
-): MessageStatusResult {
-  if (status !== 'failed') return { status };
-  const reason =
-    (evidence.admission?.status === 'dead' ? evidence.admission.error : null) ??
-    readers.readDeliveryError(input.sessionId, input.messageId);
+export function readMessageEvidence(
+  sendStatus: MessageSendStatus | null,
+  admission: MailboxAdmission | null,
+  deliveryError: () => string | null
+): MessageEvidence {
+  const status = classifyMessageDelivery({ sendStatus, admission });
+  if (status !== 'failed') return { status, reason: null };
+  const reason = (admission?.status === 'dead' ? admission.error : null) ?? deliveryError();
+  return { status, reason };
+}
+
+function explainMessageFailure({ status, reason }: MessageEvidence): MessageStatusResult {
   return reason ? { status, reason } : { status };
 }
 
@@ -90,17 +86,20 @@ export function requireLocalTarget(
 }
 
 const runMessageStatus = (superpipe({})('message.status') as PipelineAPI)
-  .input(['input', 'readers'])
+  .input(['input', 'read'])
   .pipe(requireLocalTarget, 'input', 'result:result')
-  .pipe(readMessageEvidence, ['result', 'readers'], 'evidence')
-  .pipe(classifyMessageDelivery, 'evidence', 'status')
-  .pipe(explainMessageFailure, ['status', 'result', 'evidence', 'readers'], 'result')
-  .end('result') as (
+  .pipe(
+    (input: MessageStatusInput, read: ReadEvidence) => read(input),
+    ['result', 'read'],
+    'evidence'
+  )
+  .pipe(explainMessageFailure, 'evidence', 'result')
+  .endAsync('result') as (
   input: MessageStatusInput,
-  readers: MessageStatusReaders
-) => MessageStatusResult;
+  read: ReadEvidence
+) => Promise<MessageStatusResult>;
 
-export function createMessageStatusOperation(readers: MessageStatusReaders) {
+export function createMessageStatusOperation(read: ReadEvidence) {
   return defineOperation({
     name: 'message.status',
     description:
@@ -108,6 +107,6 @@ export function createMessageStatusOperation(readers: MessageStatusReaders) {
     inputSchema: MessageStatusInputSchema,
     resultSchema: MessageStatusResultSchema,
     policy: { safetyClass: 'read' },
-    execute: async (input) => runMessageStatus(input, readers),
+    execute: async (input) => runMessageStatus(input, read),
   });
 }

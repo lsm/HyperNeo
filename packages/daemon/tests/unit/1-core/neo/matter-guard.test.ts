@@ -74,11 +74,10 @@ describe('the matter lock on operations', () => {
           execute: async () => 'ok',
         }),
         ...createDiscoveryOperations(() => registry),
-        createMessageStatusOperation({
-          readSendStatus: () => 'consumed',
-          readMailboxAdmission: () => null,
-          readDeliveryError: () => null,
-        }),
+        createMessageStatusOperation(async () => ({
+          status: 'delivered',
+          reason: null,
+        })),
       ]),
       guard: createNeoMatterGuard(holds, {
         todo: async (id) => todos[id],
