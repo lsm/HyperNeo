@@ -30,8 +30,10 @@ repositories and objects.
 
 Both scenarios make `du` unavailable. The oversized scenario supplies 5 GiB of
 synthetic allocated blocks for one file. The checkout still advances,
-`space.github.health` exposes the partial poll warning, and Neo's inbox holds
-exactly one matching attention note across repeated polls.
+`space.github.health` updates the warning when the reading grows to 5.5 GiB,
+and Neo's inbox holds one matching note throughout that oversized period.
+Dropping below the threshold clears the health warning. A later threshold
+crossing queues a new note. CI runs both scenarios through the poll RPC test.
 
 Both wrappers must exit 0. Keep `read-checkout.json` and `resources.json` as
 evidence, with `verified` and `resourcesClosed` both true. The fixture uses no

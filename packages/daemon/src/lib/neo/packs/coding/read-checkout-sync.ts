@@ -161,6 +161,7 @@ export function createNeoReadCheckoutSync(
       kind: 'coding.read_checkout_size',
       subject: { type: 'repo', id: repo },
       since,
+      identityText: 'Read checkout above disk warning threshold',
       facts: { text: `${repo}: ${text}` },
     }).catch((error) =>
       log.warn('Read checkout size warning could not reach Neo', { repo, error })
