@@ -68,7 +68,25 @@ try {
   };
   seedTodo(id);
   const prs = new CodingTodoPrRepository(db);
-  prs.record(id, [pr], 1);
+  const history = Array.from({ length: 20000 }, (_, i) => ({
+    ...pr, url: 'https://github.com/example/synthetic/pull/' + (i + 2), state: 'CLOSED' as const,
+  }));
+  prs.record(id, [...history, pr], 1);
+  let ledgerGets = 0;
+  db.prepare = ((sql: string) => {
+    const statement = prepare(sql);
+    if (sql.includes('FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?')) {
+      const get = statement.get.bind(statement);
+      statement.get = (...args) => { ledgerGets++; return get(...args); };
+    }
+    return statement;
+  }) as typeof db.prepare;
+  assert.deepEqual(prs.openLedger([id]).map(entry => entry.url), [pr.url]);
+  db.prepare = prepare;
+  const ledgerAt = performance.now();
+  assert.equal((await prs.readParked([id])).has(id), true);
+  console.log(JSON.stringify({ ledgerMs: performance.now() - ledgerAt, ledgerGets }));
+  assert.equal(ledgerGets, 1);
   const hookLines = readFileSync(new URL('../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts', import.meta.url), 'utf8').split('\n').flatMap((line, index) => /^\s+(waiting|parked): \(todos\) =>/.test(line) ? [index + 1] : []);
   assert(hookLines.length > 0);
   const otherCachedPrQueries: string[] = [];
