@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
-import { NEO_TOPICS_REORGANIZE_NIGHTLY } from '../../../packages/daemon/src/lib/neo/reorganize-nightly.ts';
+import { NEO_REORGANIZE_IDLE_MS, NEO_TOPICS_REORGANIZE_NIGHTLY } from '../../../packages/daemon/src/lib/neo/reorganize-nightly.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 
@@ -61,6 +61,29 @@ try {
     }
     await call('neo.matter.settle', { matterId: ids['b-camp'], status: 'done', outcome: 'Synthetic' });
 
+    const recent = Date.now() - 60_000;
+    db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO sdk_messages(id,session_id,message_type,sdk_message,timestamp,input_kind)
+      SELECT 'prompt-'||i, ?, 'user', '{}', CASE WHEN i=20000 THEN ? ELSE '2020-01-01T00:00:00.000Z' END, 'human' FROM n`)
+      .run(neo, new Date(recent).toISOString());
+    db.prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'").run(NEO_TOPICS_REORGANIZE_NIGHTLY);
+    const original = db.prepare;
+    let mainIdleReads = 0;
+    db.prepare = function (sql, options) {
+      if (sql.includes("FROM neo_session_bindings WHERE kind = 'neo'") ||
+          (sql.includes('SELECT timestamp FROM sdk_messages') && sql.includes("input_kind = 'human'"))) mainIdleReads++;
+      return original.call(this, sql, options);
+    };
+    const idleStart = performance.now();
+    await app.jobProcessor.tick();
+    await app.jobProcessor.stop();
+    db.prepare = original;
+    console.log(JSON.stringify({ idleMs: performance.now() - idleStart, mainIdleReads }));
+    assert.deepEqual(db.prepare("SELECT run_at FROM job_queue WHERE queue = ? AND status = 'pending'")
+      .all(NEO_TOPICS_REORGANIZE_NIGHTLY), [{ run_at: recent + NEO_REORGANIZE_IDLE_MS }]);
+    assert.equal(db.prepare("SELECT 1 FROM job_queue WHERE payload LIKE '%Daily topic tidy%'").all().length, 0);
+    assert.equal(mainIdleReads, 0, 'Read nightly activity in the database worker');
+    db.prepare("UPDATE sdk_messages SET timestamp = '2020-01-01T00:00:00.000Z' WHERE id = 'prompt-20000'").run();
     const moved = db
       .prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'")
       .run(NEO_TOPICS_REORGANIZE_NIGHTLY).changes;
@@ -88,7 +111,7 @@ try {
     evidence.push({ name: 'nightly job', nightly, turns });
     assert.deepEqual(
       nightly.map((job) => job.status),
-      ['completed', 'pending']
+      ['completed', 'completed', 'pending']
     );
     assert.equal(turns.length, 1);
     assert.equal(turns[0].queue, 'mailbox');
