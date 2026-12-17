@@ -24,11 +24,12 @@ for (const name of ['bin', 'evidence']) mkdirSync(join(run, name), { recursive: 
 writeFileSync(join(run, 'bin', 'du'), '#!/bin/sh\nexit 127\n', { mode: 0o700 });
 const sizeFixture = join(getNeoReadCheckoutPath('synthetic', 'neo-read-proof'), '.git', 'size-fixture');
 const realLstat = fs.lstat;
+let allocatedGiB = 5;
 let restoreLstat: (() => void) | undefined;
 if (mode === 'oversized') {
   const mock = spyOn(fs, 'lstat').mockImplementation(async (...args) => {
     const stats = await realLstat(...args);
-    if (String(args[0]) === sizeFixture) stats.blocks = 5 * 1024 ** 3 / 512;
+    if (String(args[0]) === sizeFixture) stats.blocks = allocatedGiB * 1024 ** 3 / 512;
     return stats;
   });
   restoreLstat = () => mock.mockRestore();
@@ -268,21 +269,53 @@ process.kill(Number(pid), 'SIGKILL');
  assert.equal(gitCalls().length, beforeRepeat, 'Unchanged head must skip Git operations');
  evidence.repeatedHeadGitCalls = gitCalls().length - beforeRepeat;
  if (mode === 'oversized') {
-  const health = await rpc('space.github.health', { spaceId: 'proof-space', lightweight: true }) as {
+  const readHealth = async () => await rpc('space.github.health', { spaceId: 'proof-space', lightweight: true }) as {
    polling: { partialErrorRepoCount: number };
    repositories: { lastPartialPollError: string | null }[];
   };
+  const health = await readHealth();
   assert.equal(health.polling.partialErrorRepoCount, 1);
   const warning = 'Read checkout uses 5.0 GiB of disk space';
   assert(health.repositories[0].lastPartialPollError?.includes(warning));
-  const notes = db.prepare(
+  const queryNotes = db.prepare(
    `SELECT json_extract(payload, '$.message.message.content') AS text
       FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.to.sessionId') = ?`,
-  ).all(neo) as { text: string }[];
-  const matchingNotes = notes.filter(({ text }) => text.includes(warning));
-  assert.equal(matchingNotes.length, 1);
+  );
+  const readNotes = () => (queryNotes.all(neo) as { text: string }[]).filter(({ text }) =>
+   text.includes('Read checkout uses')
+  );
+  assert.equal(readNotes().length, 1);
   evidence.sizeWarning = health.repositories[0].lastPartialPollError;
-  evidence.sizeAttentionNotes = matchingNotes.length;
+  const now = Date.now;
+  const inspectionInterval = 31 * 60_000;
+  let elapsed = inspectionInterval;
+  Date.now = () => now() + elapsed;
+  try {
+   allocatedGiB = 5.5;
+   await poll();
+   const grown = await readHealth();
+   evidence.updatedSizeWarning = grown.repositories[0].lastPartialPollError;
+   assert(grown.repositories[0].lastPartialPollError?.includes('Read checkout uses 5.5 GiB'));
+   evidence.sizeAttentionNotes = readNotes().length;
+   assert.equal(evidence.sizeAttentionNotes, 1, 'Size changes should keep one note for the same warning');
+
+   elapsed += inspectionInterval;
+   allocatedGiB = 3;
+   await poll();
+   const recovered = await readHealth();
+   assert.equal(recovered.polling.partialErrorRepoCount, 0);
+   assert.equal(recovered.repositories[0].lastPartialPollError, null);
+
+   elapsed += inspectionInterval;
+   allocatedGiB = 5.5;
+   await poll();
+   const oversizedAgain = await readHealth();
+   assert(oversizedAgain.repositories[0].lastPartialPollError?.includes('Read checkout uses 5.5 GiB'));
+   evidence.recurringSizeAttentionNotes = readNotes().length;
+   assert.equal(evidence.recurringSizeAttentionNotes, 2, 'A new threshold crossing should queue a new note');
+  } finally {
+   Date.now = now;
+  }
  }
  renameSync(path, `${path}-safe`);
  symlinkSync(human, path, 'dir');
