@@ -234,7 +234,9 @@ try {
       assert.equal(replies.filter(reply => reply.ok).length, 1);
       assert.match(replies.find(reply => !reply.ok)?.reason, /^exists:/);
       assert.deepEqual(counts(), { schedules: prior.schedules + 1, jobs: prior.jobs + 1 });
-      pair(replies.find(reply => reply.ok).schedule);
+      const saved = replies.find(reply => reply.ok).schedule;
+      pair(saved);
+      assert.equal(saved.note, replies[0].ok ? 'First' : 'Second');
     } finally { raw.prepare = original; }
     const progressMs = performance.now() - started;
     console.log(JSON.stringify({ progressMs, directLists, directFacts }));

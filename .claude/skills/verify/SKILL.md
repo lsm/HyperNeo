@@ -512,6 +512,7 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
+Check [concurrent self-wakes](journeys/concurrent-self-wake.md) when changing schedule creation.
 Check [worker wake lists](journeys/self-wake-list.md) when changing schedule filters.
 Check [schedule run history](journeys/schedule-run-history.md) when changing history reads.
 Check [schedule list reads](journeys/schedule-list-reads.md) when changing reminder labels.

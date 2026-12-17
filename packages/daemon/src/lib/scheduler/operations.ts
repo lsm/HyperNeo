@@ -3,6 +3,7 @@ import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-s
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
 import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
 import type {
   SessionSchedule,
@@ -267,27 +268,30 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       'result:outcome'
     )
     .pipe(
-      (caller: OperationCaller): Gate<OperationCaller> =>
-        scheduler.repo.getBySource('self_wake', caller.sessionId as string)
-          ? fail('exists: this session already has a self-wake schedule; delete it first.')
-          : { value: caller },
-      'caller',
-      'result:outcome'
+      (input: z.infer<typeof SelfCreate>, caller: OperationCaller) =>
+        gatewayFor(scheduler.db).call(
+          sessionScheduleCreateWrites,
+          'createWithStatus',
+          {
+            target: selfWakeTarget(caller.sessionId as string),
+            sourceKind: 'self_wake',
+            sourceId: caller.sessionId as string,
+            note: input.note,
+            cadence: input.cadence,
+            nudgeEvery: 1,
+            createdBySession: caller.sessionId as string,
+          },
+          Date.now()
+        ),
+      ['input', 'caller'],
+      'receipt'
     )
     .pipe(
-      async (input: z.infer<typeof SelfCreate>, caller: OperationCaller) => ({
-        ok: true as const,
-        schedule: await scheduler.createAsync({
-          target: selfWakeTarget(caller.sessionId as string),
-          sourceKind: 'self_wake',
-          sourceId: caller.sessionId as string,
-          note: input.note,
-          cadence: input.cadence,
-          nudgeEvery: 1,
-          createdBySession: caller.sessionId as string,
-        }),
-      }),
-      ['input', 'caller'],
+      ({ created, schedule }: { created: boolean; schedule: SessionSchedule }) =>
+        created
+          ? { ok: true as const, schedule }
+          : fail('exists: this session already has a self-wake schedule; delete it first.').reason,
+      'receipt',
       'outcome'
     )
     .endAsync('outcome');
