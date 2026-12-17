@@ -170,9 +170,14 @@ try {
       SELECT 'idle-'||i,'{"adapter":"hyperneo","id":"schedule-recipient"}','reminder','idle-'||i,'every',3600000,i,i FROM n`);
     raw.exec("UPDATE session_schedules SET due_count=1 WHERE created_at <= 1000 AND pending_job_id IS NULL");
     raw.exec(`UPDATE session_schedules SET target='{"adapter":"hyperneo","id":"list-target"}',note=id WHERE created_at>19000 AND created_at<=19500`);
+    const { recordStartedWork } = await import('../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts');
+    const { createOperationMcpHandler } = await import('../../../packages/daemon/src/lib/operations/mcp-adapter.ts');
+    recordStartedWork(raw, { adapter: 'hyperneo', id: session.id }, Date.now(), false, false, undefined, 'worker');
+    const worker = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: session.id, role: 'universal_read' }));
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
+    raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='idle-19500' WHERE id='idle-19500'");
     raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
       INSERT INTO session_schedule_runs(schedule_id,due_at,fired_at,outcome)
       SELECT ?,i,i,'fired' FROM n`).run(id);
@@ -188,6 +193,11 @@ try {
     };
     const started = performance.now();
     try {
+      const selfAt = performance.now();
+      const own = JSON.parse((await worker({ name: 'schedule.self.list', input: {} })).content[0].text);
+      console.log(JSON.stringify({ selfMs: performance.now() - selfAt, directLists }));
+      assert.deepEqual(own.schedules.map((row: { sourceLabel: string }) => row.sourceLabel), ['Wake up']);
+      assert.equal(directLists, 0);
       const runsAt = performance.now();
       const history = (scheduleId: string) => hub.request<{ ok: boolean; runs: { firedAt: number }[]; reason?: string }>('operation.invoke', { name: 'schedule.session.runs', input: { scheduleId, limit: 2 } });
       assert.deepEqual((await history(id)).runs.map(row => row.firedAt), [20000, 19999]);
@@ -213,7 +223,7 @@ try {
     console.log(JSON.stringify({ progressMs, directLists, directFacts }));
     assert.equal(directLists, 0);
     assert.equal(directFacts, 0);
-    assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, true).length, 0);
+    assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, 'progress').length, 0);
     assert.equal(scheduler.repo.listActiveWithoutJob().filter((row) => row.dueCount > 0).length, 1000);
   }
   evidence.rssBytes = process.memoryUsage().rss; evidence.walBytes = statSync(`${app.db.getDbPath()}-wal`).size;

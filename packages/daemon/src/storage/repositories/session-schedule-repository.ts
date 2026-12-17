@@ -232,9 +232,10 @@ export class SessionScheduleRepository {
     return row ? toSchedule(row) : null;
   }
 
-  list(target?: WorkRef, progressOnly = false): SessionSchedule[] {
+  list(target?: WorkRef, mode?: 'progress' | 'self_wake'): SessionSchedule[] {
     const filters: string[] = [];
-    if (progressOnly)
+    if (mode === 'self_wake') filters.push("source_kind = 'self_wake'");
+    if (mode === 'progress')
       filters.push("status = 'active' AND due_count > 0 AND pending_job_id IS NOT NULL");
     if (target)
       filters.push("json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?");
