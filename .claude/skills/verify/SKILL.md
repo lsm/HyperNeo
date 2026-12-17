@@ -70,6 +70,8 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
+For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
+
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
