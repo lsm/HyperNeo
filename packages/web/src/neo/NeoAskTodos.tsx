@@ -766,8 +766,9 @@ export function QuestionBox({
     if (!confirmText) return;
     confirming.value = true;
     try {
-      if (await confirmCombinedAction(confirmText))
-        await onAnswer({ answer: [option], confirmedCombined: true });
+      const confirmed = await confirmCombinedAction(confirmText);
+      if (confirmed === undefined) toast.error(t('question.updateDesktop'));
+      else if (confirmed) await onAnswer({ answer: [option], confirmedCombined: true });
     } catch {
       toast.error(t('todo.controlFailed'));
     } finally {

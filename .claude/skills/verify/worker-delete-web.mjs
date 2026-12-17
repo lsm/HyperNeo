@@ -31,6 +31,22 @@ try {
   if (fixture.answer.confirmedCombined) {
     assert((await card.innerText()).includes(fixture.confirmText));
     await card.screenshot({ path: `${run}/evidence/combined.png` });
+    await page.evaluate(() => {
+      window.__TAURI_INTERNALS__ = {
+        invoke: async () => { throw new Error('Plugin not found'); },
+      };
+    });
+    await button.click();
+    const notice = page.getByRole('alert').filter({ hasText: 'Update HyperNeo Desktop' });
+    await page.getByRole('alert').first().waitFor();
+    await page.screenshot({ path: `${run}/evidence/older-desktop.png`, animations: 'disabled' });
+    assert.equal(await notice.count(), 1);
+    assert(await button.isEnabled());
+    assert.equal(answers.length, 0);
+    assert.equal(dialogs.length, 0);
+    console.log('PASS unavailable Desktop command: update notice=1 answers=0 dialogs=0');
+    await page.reload();
+    await revealAsk(page, fixture.askId);
     await button.click();
     expected.push(['confirm', fixture.confirmText]);
     assert.deepEqual(dialogs, expected);

@@ -18,6 +18,12 @@ on Cancel, one flagged answer on OK and two synthetic clicks total after replay.
 A plain delete and a decline each send one unflagged answer with no prompt.
 Expect one click for the plain delete and zero for the decline.
 
+The browser also simulates an older Desktop shell that rejects the approval
+command. Check the update and browser guidance, zero answers and no fallback
+dialog. Reloading in a browser must allow the same card to be confirmed.
+For a native check, attach a Desktop build without the plugin to the isolated
+preview. Approve must leave the card open. Decline must still work.
+
 To check refusal handling, use a fresh run and intercept the browser's first
 confirmed answer with Playwright's WebSocket route. Remove only
 `confirmedCombined` on the way to the daemon. Expect a localized failure

@@ -18,10 +18,15 @@ export function openNativeSessionLink(url: string): Promise<unknown> | undefined
   return nativeBridge()?.invoke('plugin:session-links|open', { url });
 }
 
-export async function confirmCombinedAction(message: string): Promise<boolean> {
+export async function confirmCombinedAction(message: string): Promise<boolean | undefined> {
   const bridge = nativeBridge();
   if (!bridge) return window.confirm(message);
-  return (await bridge.invoke('plugin:approval|confirm', { message })) === true;
+  try {
+    const answer = await bridge.invoke('plugin:approval|confirm', { message });
+    return typeof answer === 'boolean' ? answer : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function hasNativeFolderPicker(): boolean {
