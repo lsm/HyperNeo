@@ -61,7 +61,7 @@ describe('runNeoNightlyReorganize', () => {
       mailbox.jobQueue,
       {
         now: () => now,
-        lastHumanAt: () => now - 60_000,
+        lastHumanAt: async () => now - 60_000,
         reorganize: async () => {
           runs++;
           return {
@@ -87,7 +87,7 @@ describe('runNeoNightlyReorganize', () => {
     const woken: { key: string; text: string }[] = [];
     const deps = {
       now: () => now,
-      lastHumanAt: () => null,
+      lastHumanAt: async () => null,
       reorganize: async () => ({ cleanupPlanned: [], cleanupApplied: false, cleanupFailed: [] }),
       log: () => {},
       topics: async () => topics,

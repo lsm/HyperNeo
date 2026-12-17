@@ -106,6 +106,7 @@ import { neoLeftoversMessage, type NeoWorkerFolder } from '../../lib/neo/todo-co
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
+import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { SessionGoalRepository } from './session-goal-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
@@ -926,6 +927,11 @@ export class NeoMatterRepository {
     const merged = await this.write('commitTopicMerge', from, to);
     this.changed();
     return merged;
+  }
+
+  lastNeoHumanPromptAt(): number | null {
+    const root = new NeoRepository(this.db).defaultBinding()?.sessionId;
+    return root ? new SDKMessageRepository(this.db).lastHumanPromptAt(root) : null;
   }
 
   pickedTopics() {
@@ -2366,6 +2372,7 @@ export const neoTodoReads = defineRepositoryOp(
     'getTodos',
     'getCheckable',
     'contextOwnerSession',
+    'lastNeoHumanPromptAt',
     'pickedTopics',
     'getMatter',
     'findMatter',
