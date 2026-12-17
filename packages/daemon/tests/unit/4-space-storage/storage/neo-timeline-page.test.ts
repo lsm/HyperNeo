@@ -1,4 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import {
+  readMessageFacts,
+  readNeoMessageStatuses,
+} from '../../../../src/lib/neo/message-status.ts';
+import {
+  seedTimelineProjections,
+  timelineAsk,
+  timelineId,
+  timelinePublication,
+} from './neo-timeline-projection-fixture.ts';
 import { neoTimelinePageReads } from '../../../../src/storage/repositories/neo-timeline-page.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -50,17 +60,19 @@ describe('neo.conversation.timeline.page keys', () => {
       ]) {
         const iso = new Date(time).toISOString();
         db.run(
-          `INSERT INTO neo_conversation_asks VALUES (?, ?, ?, '{}', ?)`,
+          'INSERT INTO neo_conversation_asks VALUES (?, ?, ?, ?, ?)',
           sequence,
           conversationId,
-          `ask-${sequence}`,
+          timelineId(sequence),
+          JSON.stringify(timelineAsk(sequence)),
           iso
         );
         db.run(
-          `INSERT INTO neo_publications VALUES (?, ?, ?, '{}', ?)`,
+          'INSERT INTO neo_publications VALUES (?, ?, ?, ?, ?)',
           sequence,
           conversationId,
-          `pub-${sequence}`,
+          timelineId(sequence),
+          JSON.stringify(timelinePublication(sequence)),
           iso
         );
       }
@@ -81,13 +93,13 @@ describe('neo.conversation.timeline.page keys', () => {
         'publication:12',
       ];
       const read = (cursor?: string | null, direction?: 'older' | 'forward', limit = 2) =>
-        reader.keys({ conversationId, cursor: cursor ?? undefined, direction, limit });
+        reader.page({ conversationId, cursor: cursor ?? undefined, direction, limit });
       const walk = (direction: 'older' | 'forward') => {
         const first = read(null, undefined, 100).firstCursor;
         let page = direction === 'older' ? read() : read(first, direction);
         const seen = direction === 'older' ? [] : [expected[0]];
         for (let n = 0; n < expected.length; n++) {
-          const rows = page.keys.map(({ kind, stableId }) => `${kind}:${stableId}`);
+          const rows = page.rows.map(({ kind, stableId }) => `${kind}:${stableId}`);
           if (direction === 'older') seen.unshift(...rows);
           else seen.push(...rows);
           if (!page.hasMore) return seen;
@@ -99,15 +111,15 @@ describe('neo.conversation.timeline.page keys', () => {
       expect(walk('forward')).toEqual(expected);
       expect(
         read(undefined, undefined, 100)
-          .keys.filter(({ kind }) => kind === 'answer')
+          .rows.filter(({ kind }) => kind === 'answer')
           .map(({ timeMs }) => timeMs)
       ).toEqual([tie, tie, tie]);
       const cursor = read().firstCursor!;
-      expect(() => reader.keys({ conversationId: foreignId, cursor })).toThrow();
+      expect(() => reader.page({ conversationId: foreignId, cursor })).toThrow();
       db.run('UPDATE neo_conversation SET id = ?', foreignId);
       expect(read(cursor)).toEqual({
         conversationId,
-        keys: [],
+        rows: [],
         firstCursor: null,
         lastCursor: null,
         hasMore: false,
@@ -134,11 +146,78 @@ describe('neo.conversation.timeline.page keys', () => {
       for (const id of ids) answer(db, id, tie, null, 'local-child');
       for (let n = 0; n < 1_001; n++) answer(db, `foreign-${n}`, tie + 1 + n, `neo:${foreignId}`);
       answer(db, 'foreign-child', tie + 2_000, null, 'foreign-child');
-      const head = reader.keys({ conversationId });
-      expect(head.keys.map(({ stableId }) => stableId)).toEqual(ids.slice(-20));
+      const head = reader.page({ conversationId });
+      expect(head.rows.map(({ stableId }) => stableId)).toEqual(ids.slice(-20));
       expect(head.hasMore).toBe(true);
-      const older = reader.keys({ conversationId, cursor: head.firstCursor! });
-      expect(older.keys.map(({ stableId }) => stableId)).toEqual(['shared', ...ids.slice(0, 9)]);
+      const older = reader.page({ conversationId, cursor: head.firstCursor! });
+      expect(older.rows.map(({ stableId }) => stableId)).toEqual(['shared', ...ids.slice(0, 9)]);
       expect(older.hasMore).toBe(false);
     }));
+});
+
+test('projects delivery and legacy quotes using facts outside the selected page', async () => {
+  const db = new Database(':memory:');
+  try {
+    runMigrations(db, () => {});
+    createTables(db);
+    db.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
+    const { retryId } = seedTimelineProjections(db);
+    const reader = new neoTimelinePageReads.Repository(db);
+    const head = reader.page({ conversationId, limit: 9 });
+    const older = reader.page({ conversationId, limit: 1, cursor: head.firstCursor! });
+    const { firstCursor } = older;
+    const original = reader.page({ conversationId, limit: 2, cursor: firstCursor! });
+    expect(head.hasMore).toBe(true);
+    expect(original.rows).toMatchObject([
+      {
+        kind: 'human',
+        ask: {
+          requestId: timelineId(1),
+          messageStatus: 'failed',
+          askOrigin: { messageDbId: null },
+          delivery: { state: 'failed', reason: 'Front send refused', supersededBy: retryId },
+        },
+      },
+      { kind: 'human', ask: { requestId: timelineId(2) } },
+    ]);
+    const asks = head.rows.flatMap((row) => (row.kind === 'human' ? [row.ask] : []));
+    expect(asks.map(({ messageStatus }) => messageStatus)).toEqual([
+      'failed',
+      'received',
+      'working',
+      'acknowledged',
+      'answered',
+      'queued',
+      'read',
+    ]);
+    const legacy = await readNeoMessageStatuses(async (refs) => readMessageFacts(db, refs), asks);
+    expect(asks).toEqual(legacy);
+    expect(asks[0].delivery).toEqual({ state: 'failed' });
+    expect(asks.slice(1, 6).map(({ replyTo }) => replyTo?.excerpt)).toEqual([
+      'Saved todo title',
+      'Saved matter title',
+      'Saved question text',
+      'Original snapshot',
+      undefined,
+    ]);
+    expect(head.rows.slice(-2)).toMatchObject([
+      { kind: 'publication', replyPreview: null, sourceKey: null },
+      {
+        kind: 'publication',
+        replyPreview: {
+          kind: 'message',
+          author: 'user',
+          id: timelineId(1),
+          excerpt: 'Original words.\n\nSecond paragraph.',
+        },
+        sourceKey: JSON.stringify([conversationId, 'ask', timelineId(1)]),
+      },
+    ]);
+    db.run('DELETE FROM neo_front_inputs WHERE message_id = ?', timelineId(1));
+    const withoutFront = reader.page({ conversationId, limit: 2, cursor: firstCursor! });
+    expect(withoutFront.rows[0]).toMatchObject({ ask: { delivery: { state: 'failed' } } });
+    expect(withoutFront.rows[0]).not.toHaveProperty('ask.delivery.supersededBy');
+  } finally {
+    db.close();
+  }
 });

@@ -479,3 +479,5 @@ export const neoPublicationWrites = defineRepositoryOp(
   NeoPublicationRepository,
   ['append']
 );
+
+export { decode as decodeNeoPublication };
