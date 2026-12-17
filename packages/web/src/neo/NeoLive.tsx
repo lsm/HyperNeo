@@ -406,7 +406,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       disabled={!connected || !!neo.busyWork || refreshing}
       onAnswer={(questionId, answer) => {
         if (!listed) inboxLogger.info('Answer click reached handler', questionId);
-        void neo.answerQuestion(questionId, answer);
+        return neo.answerQuestion(questionId, answer);
       }}
       onHold={(questionId, held) => {
         if (!listed) inboxLogger.info('Hold toggle click reached handler', questionId);
@@ -1103,7 +1103,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               cardReplyLines={cardReplyLines}
               questions={{
                 disabled: !connected || !!neo.busyWork,
-                onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),
+                onAnswer: neo.answerQuestion,
                 onHold: (questionId, held) => void neo.holdQuestion(questionId, held),
                 onDiscard: (questionId) => void neo.discardQuestion(questionId),
                 onReply: replyToQuestion,
@@ -1416,7 +1416,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               <NeoGoals
                 sessionId={neo.sessionId}
                 disabled={!connected || !!neo.busyWork}
-                onAnswer={(questionId, answer) => neo.answerQuestion(questionId, answer)}
+                onAnswer={neo.answerQuestion}
                 onReply={replyToQuestion}
                 onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
               />
@@ -1456,7 +1456,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                     onState={setQueueState}
                     entries={workEntries}
                     disabled={!connected || !!neo.busyWork}
-                    onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
+                    onAnswer={neo.answerQuestion}
                     onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
                     onDiscard={(questionId) => void neo.discardQuestion(questionId)}
                     onLoadDetails={loadNeoAskDetails}
@@ -1495,7 +1495,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                           question={question}
                           onOpen={openSession}
                           disabled={!connected || !!neo.busyWork}
-                          onAnswer={(answer) => void neo.answerQuestion(question.id, answer)}
+                          onAnswer={(answer) => neo.answerQuestion(question.id, answer)}
                           onReply={replyToQuestion && (() => replyToQuestion(question))}
                         />
                       </div>

@@ -1431,6 +1431,109 @@ describe('NeoAskTodos', () => {
   });
 });
 
+describe('combined delete approval', () => {
+  const confirmText = 'Delete “Example Item” and confirm with “Yes”';
+  const action = {
+    kind: 'delete' as const,
+    app: 'Example',
+    summary: 'Worker wording',
+    call: { tool: 'click', args: {} },
+  };
+  const combined = {
+    ...action,
+    confirm: {
+      item: 'Example Item',
+      texts: ['Delete Example Item?'],
+      buttons: ['Cancel', 'Yes'],
+      press: 'Yes',
+    },
+    confirmText,
+  };
+  function show(card?: NeoQuestionEntry['action']) {
+    const onAnswer = vi.fn();
+    const app = render(
+      <NeoAskTodos
+        entry={entry({
+          questions: [
+            question('delete', { kind: 'choice', options: ['Allow', 'Decline'], action: card }),
+          ],
+        })}
+        onAnswer={onAnswer}
+      />
+    );
+    return {
+      onAnswer,
+      approve: app.getByRole('button', { name: 'Allow' }),
+      decline: app.getByRole('button', { name: 'Decline' }),
+    };
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps Cancel open and sends one confirmed answer across two taps', async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    const { onAnswer, approve } = show(combined);
+    fireEvent.click(approve);
+    expect(confirm).toHaveBeenCalledWith(confirmText);
+    expect(onAnswer).not.toHaveBeenCalled();
+    await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(false));
+    const pending = Promise.withResolvers<void>();
+    onAnswer.mockReturnValue(pending.promise);
+    fireEvent.click(approve);
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
+    fireEvent.click(approve);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(onAnswer.mock.calls).toEqual([
+      ['delete', { answer: ['Allow'], confirmedCombined: true }],
+    ]);
+    pending.resolve();
+  });
+
+  it.each([undefined, action])('keeps a single tap for ordinary cards: %j', (card) => {
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    const { onAnswer, approve } = show(card);
+    fireEvent.click(approve);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onAnswer.mock.calls).toEqual([['delete', ['Allow']]]);
+  });
+
+  it('does not approve without daemon text and lets the user decline directly', () => {
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    const { onAnswer, approve, decline } = show({ ...combined, confirmText: undefined });
+    fireEvent.click(approve);
+    fireEvent.click(decline);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(onAnswer.mock.calls).toEqual([['delete', ['Decline']]]);
+  });
+
+  it('waits for the desktop dialog and accepts only an explicit confirmation', async () => {
+    const pending = Promise.withResolvers<boolean>();
+    const invoke = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    const { onAnswer, approve } = show(combined);
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith(
+      'plugin:approval|confirm',
+      expect.objectContaining({ message: confirmText })
+    );
+    expect(onAnswer).not.toHaveBeenCalled();
+    pending.resolve(false);
+    await waitFor(() => expect(approve.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(approve);
+    await waitFor(() =>
+      expect(onAnswer.mock.calls).toEqual([
+        ['delete', { answer: ['Allow'], confirmedCombined: true }],
+      ])
+    );
+  });
+});
+
 describe('neoQuestionAnswerLabel', () => {
   it('says a pressed button in the language the open card used', () => {
     const card = question('q', {

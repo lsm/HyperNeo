@@ -256,3 +256,36 @@ describe('useNeo hold', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('That card could not be held.');
   });
 });
+
+describe('useNeo combined approval', () => {
+  it('sends the confirmation beside the answer and surfaces a daemon refusal', async () => {
+    request.mockImplementation(async (_method, { name }) =>
+      name === 'neo.question.answer'
+        ? { ok: false, reason: 'needs_second_confirmation' }
+        : { ok: true, sessionId: 'root', projects: [] }
+    );
+    function Probe() {
+      const neo = useNeo();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              void neo.answerQuestion('q1', { answer: ['Approve'], confirmedCombined: true })
+            }
+          >
+            Confirm
+          </button>
+          {neo.error && <p role="alert">{neo.error}</p>}
+        </>
+      );
+    }
+    render(<Probe />);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('needs_second_confirmation');
+    const answers = request.mock.calls.filter(([, call]) => call.name === 'neo.question.answer');
+    expect(answers.map(([, call]) => call.input)).toEqual([
+      { questionId: 'q1', answer: ['Approve'], confirmedCombined: true },
+    ]);
+  });
+});

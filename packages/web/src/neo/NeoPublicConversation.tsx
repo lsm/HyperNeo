@@ -6,11 +6,7 @@ import {
   formatNeoAnsweredCard,
   type NeoAnsweredCard,
 } from '@hyperneo/shared/types/neo-answered-card';
-import {
-  type NeoQuestionAnswer,
-  type NeoQuestionEntry,
-  type NeoReplyTo,
-} from '@hyperneo/shared/types/neo-ask';
+import { type NeoQuestionEntry, type NeoReplyTo } from '@hyperneo/shared/types/neo-ask';
 import type {
   NeoConversationAskPageItem,
   NeoConversationImageRef,
@@ -33,7 +29,7 @@ import {
   NEO_MESSAGE_STATUS_TITLES,
   type NeoMessageStatus,
 } from './message-status.ts';
-import { neoQuestionAnswerLabel, QuestionBox } from './NeoAskTodos.tsx';
+import { neoQuestionAnswerLabel, type CardAnswer, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoSessionMark } from './NeoCardParts.tsx';
 import { NeoClampedText } from './NeoClampedText.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
@@ -435,7 +431,7 @@ const SEEK_PAGES = 9;
 
 export type NeoChatQuestionActions = {
   disabled: boolean;
-  onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onAnswer: (questionId: string, answer: CardAnswer) => Promise<void> | void;
   onHold: (questionId: string, held: boolean) => void;
   onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;

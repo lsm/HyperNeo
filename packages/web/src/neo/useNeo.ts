@@ -6,7 +6,8 @@ import type {
   NeoWorkingEvent,
   NeoWorkingSession,
 } from '@hyperneo/shared/types/neo-snapshot';
-import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { CardAnswer } from './NeoAskTodos.tsx';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { MatterEntry } from './matter-client.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
@@ -227,11 +228,13 @@ export function useNeo() {
     }
   }
 
-  async function answerQuestion(questionId: string, answer: NeoQuestionAnswer) {
+  async function answerQuestion(questionId: string, answer: CardAnswer) {
     await questionCall(
       questionId,
       'neo.question.answer',
-      { questionId, answer },
+      typeof answer === 'object' && !Array.isArray(answer)
+        ? { questionId, ...answer }
+        : { questionId, answer },
       'That answer could not be sent.'
     );
   }

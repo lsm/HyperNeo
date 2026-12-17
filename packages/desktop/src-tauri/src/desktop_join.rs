@@ -288,6 +288,7 @@ fn grant_daemon_page<R: Runtime>(window: &tauri::WebviewWindow<R>, url: &tauri::
 		.remote(format!("{}/*", url.origin().ascii_serialization()))
 		.permission("core:window:allow-start-dragging")
 		.permission("core:window:allow-internal-toggle-maximize")
+		.permission("approval:allow-confirm")
 		.permission("session-links:allow-open")
 		.permission("shell:allow-open");
 	if let Err(error) = tauri::Manager::add_capability(window, capability) {

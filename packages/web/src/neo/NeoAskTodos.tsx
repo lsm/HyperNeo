@@ -11,6 +11,7 @@ import type {
 } from '@hyperneo/shared/types/neo-ask';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { workerEngine } from '@hyperneo/shared/types/worker-identity';
+import { useSignal } from '@preact/signals';
 import { memo } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
@@ -22,6 +23,7 @@ import { IconButton } from '../components/ui/IconButton.tsx';
 import { Modal } from '../components/ui/Modal.tsx';
 import { useFileLinks } from '../lib/use-file-links.ts';
 import { locale, type MessageKey, t } from '../lib/i18n/index.ts';
+import { confirmCombinedAction } from '../lib/runtime-capabilities.ts';
 import { systemState } from '../lib/state.ts';
 import { toast } from '../lib/toast.ts';
 import { copyToClipboard } from '../lib/utils.ts';
@@ -733,6 +735,8 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
+export type CardAnswer = NeoQuestionAnswer | { answer: [string]; confirmedCombined: true };
+
 export function QuestionBox({
   question,
   disabled,
@@ -745,7 +749,7 @@ export function QuestionBox({
 }: {
   question: NeoQuestionEntry;
   disabled?: boolean;
-  onAnswer: (answer: NeoQuestionAnswer) => void;
+  onAnswer: (answer: CardAnswer) => Promise<void> | void;
   onDiscard?: () => void;
   onReply?: () => void;
   onOpen?: (link: string, title: string) => void;
@@ -754,6 +758,22 @@ export function QuestionBox({
 }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const discard = onDiscard && question.discardAction;
+  const confirming = useSignal(false);
+  const choose = async (option: string, index: number) => {
+    if (confirming.value) return;
+    if (index !== 0 || !question.action?.confirm) return onAnswer([option]);
+    const { confirmText } = question.action;
+    if (!confirmText) return;
+    confirming.value = true;
+    try {
+      if (await confirmCombinedAction(confirmText))
+        await onAnswer({ answer: [option], confirmedCombined: true });
+    } catch {
+      toast.error(t('todo.controlFailed'));
+    } finally {
+      confirming.value = false;
+    }
+  };
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
@@ -840,8 +860,12 @@ export function QuestionBox({
               type="button"
               data-choice-option
               class={choiceClass}
-              disabled={disabled}
-              onClick={() => onAnswer([option])}
+              disabled={
+                disabled ||
+                confirming.value ||
+                (index === 0 && !!question.action?.confirm && !question.action.confirmText)
+              }
+              onClick={() => void choose(option, index)}
             >
               <ChoiceOptionText question={question} option={option} index={index} />
             </button>
@@ -955,7 +979,7 @@ export function NeoAskTodos({
   onDesktopControl?: (todoId: string, on: boolean) => void;
   focusedItem?: { questionId?: string; todoId?: string };
   disabled?: boolean;
-  onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onAnswer: (questionId: string, answer: CardAnswer) => Promise<void> | void;
   onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onHold?: (questionId: string, held: boolean) => void;

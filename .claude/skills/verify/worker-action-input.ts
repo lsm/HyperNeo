@@ -111,6 +111,10 @@ const host = createServer((socket) => {
     line += chunk;
     if (!line.includes('\n')) return;
     const read = JSON.parse(line);
+    if (read.action === 'closeEnded') {
+      socket.end(JSON.stringify({ ok: true }) + '\n');
+      return;
+    }
     if (read.action === 'build') {
       buildReads++;
       socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40),
@@ -167,6 +171,33 @@ async function rpc(name: string, input: unknown) {
   const output = await new Response(call.stdout).text();
   assert.equal(await call.exited, 0);
   return JSON.parse(output).reply;
+}
+
+async function proveBrowser(script: string, fields: object) {
+  const dist = resolve(process.argv.find(arg => arg.startsWith('--dist='))?.slice(7) ?? 'packages/web/dist');
+  assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
+  const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
+    const refusal = await app.guardRequest(request);
+    if (refusal) return refusal;
+    const path = new URL(request.url).pathname;
+    if (path === '/ws') {
+      const device = await app.authenticateUpgrade(request, '127.0.0.1');
+      if (!device) return new Response('Unauthorized', { status: 401 });
+      if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
+      return new Response('Upgrade failed', { status: 500 });
+    }
+    const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
+    return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
+  }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
+  try {
+    const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
+    assert(pair.ok);
+    const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, ...fields };
+    const browser = Bun.spawn(['node', join(import.meta.dir, script), run], {
+      stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
+    });
+    assert.equal(await browser.exited, 0, 'Browser journey');
+  } finally { front.stop(true); }
 }
 
 try {
@@ -305,30 +336,7 @@ try {
     assert(openMatter.ok, JSON.stringify(openMatter));
     assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, { ...proposed, snapshot });
     if (proveCard) {
-      const dist = resolve('packages/web/dist');
-      assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
-      const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
-        const refusal = await app.guardRequest(request);
-        if (refusal) return refusal;
-        const path = new URL(request.url).pathname;
-        if (path === '/ws') {
-          const device = await app.authenticateUpgrade(request, '127.0.0.1');
-          if (!device) return new Response('Unauthorized', { status: 401 });
-          if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
-          return new Response('Upgrade failed', { status: 500 });
-        }
-        const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
-        return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
-      }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
-      try {
-        const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
-        assert(pair.ok);
-        const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText, windowTitle, recipient, draft };
-        const browser = Bun.spawn(['node', join(import.meta.dir, 'worker-action-card-web.mjs'), run], {
-          stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
-        });
-        assert.equal(await browser.exited, 0, 'Browser journey');
-      } finally { front.stop(true); }
+      await proveBrowser('worker-action-card-web.mjs', { id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText, windowTitle, recipient, draft });
     } else {
       await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
     }
@@ -457,6 +465,8 @@ try {
     const localizedCard = (localizedRelay.value as { question: { text: string; options: string[] } }).question;
     assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
     assert.deepEqual(localizedCard.options, ['批准', '不批准']);
+    db.prepare('UPDATE sessions SET session_context = ? WHERE id = ?').run(JSON.stringify({ spaceId }), worker);
+    await app.db.updateGlobalSettings({ language: 'en' });
     console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
   }
   if (proveStaleClick) {
@@ -527,7 +537,8 @@ try {
       console.log(`PASS stale approval ${scenario}: cards=1 attempts=${attempts} confirmed inputs=${dispatched}`);
     }
   }
-  if (process.argv.includes('--delete-dialog')) {
+  const deleteWeb = process.argv.includes('--delete-web');
+  if (deleteWeb || process.argv.includes('--delete-dialog')) {
     const item = 'Project Alpha';
     const confirm = { item, texts: ['Delete Project Alpha?'], buttons: ['Cancel', 'Yes'], press: 'Yes' };
     const proposal = {
@@ -546,7 +557,7 @@ try {
       'wrong pid', 'wrong window', 'wrong app', 'outside button', 'reordered', 'replaced',
       'missing located', 'stale locate', 'lost delete', 'lost yes', 'missing dispatch', 'stale yes',
       'early', 'matching expired', 'late', 'queue expired', 'disconnected'];
-    for (const scenario of cases) {
+    for (const scenario of deleteWeb ? ['exact', 'missing token', 'decline'] : cases) {
       const fixture = addFixtureTodo('dialog-' + scenario);
       const combined = !plain.includes(scenario);
       const drift = ['changed before delete', 'changed before retry', 'preexisting'].includes(scenario);
@@ -651,7 +662,9 @@ try {
           assert.equal(attempts, 0);
         }
         const input = { ...answer, ...(combined && scenario !== 'decline' && { confirmedCombined: true }) };
-        await rpc('neo.question.answer', input);
+        if (deleteWeb) {
+          await proveBrowser('worker-delete-web.mjs', { id: card.id, confirmText: card.action.confirmText, answer: input });
+        } else await rpc('neo.question.answer', input);
         if (scenario === 'exact') {
           await rpc('neo.question.answer', input);
           const audit = await rpc('space.audit.list', { spaceId, sessionId: worker });

@@ -16,6 +16,9 @@ fn main() {
 
 	tauri_build::try_build(
 		tauri_build::Attributes::new().plugin(
+			"approval",
+			tauri_build::InlinedPlugin::new().commands(&["confirm"]),
+		).plugin(
 			"session-links",
 			tauri_build::InlinedPlugin::new().commands(&["open"]),
 		),
