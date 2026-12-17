@@ -19,6 +19,7 @@ const Ref = z.object({ object: z.object({ sha: z.string().regex(/^[a-f\d]{40}$/i
 const log = new Logger('neo-read-checkout');
 const INSPECT_INTERVAL_MS = 30 * 60_000;
 const TRANSFER_TIMEOUT_MS = 5 * 60_000;
+const CLONE_STAGING_PREFIX = '.neo-read-clone-';
 const PACK_LIMIT = 50;
 const GIB = 1024 ** 3;
 const SIZE_LIMIT_BYTES = 4 * GIB;
@@ -80,6 +81,27 @@ function gitAt(path: string, args: string[], timeoutMs?: number) {
     ['git', '-c', 'core.hooksPath=/dev/null', '-c', `core.worktree=${path}`, ...args],
     timeoutMs
   );
+}
+
+function lstatIfPresent(path: string) {
+  return lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+}
+
+async function removeAbandonedClones(parent: string, staleBefore: number) {
+  for (const entry of await readdir(parent, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(CLONE_STAGING_PREFIX)) continue;
+    if (!/^[a-z0-9]{6}$/i.test(entry.name.slice(CLONE_STAGING_PREFIX.length))) continue;
+    const staging = join(parent, entry.name);
+    const stats = await lstatIfPresent(staging);
+    if (stats?.isDirectory() && stats.mtimeMs < staleBefore) {
+      await rm(staging, { recursive: true, force: true }).catch((error) =>
+        log.warn('Could not remove abandoned read checkout clone', error)
+      );
+    }
+  }
 }
 
 async function packFiles(path: string) {
@@ -156,10 +178,7 @@ export function createNeoReadCheckoutSync(
     .pipe(
       async (repository: Repository, path: string, head: Head) => {
         const key = `${head.branch}:${head.sha}`;
-        const checkout = await lstat(path).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'ENOENT') throw error;
-          return undefined;
-        });
+        const checkout = await lstatIfPresent(path);
         const exists = checkout !== undefined;
         if (checkout && !checkout.isDirectory())
           throw new Error('Neo read checkout must be a standalone directory with its own .git');
@@ -177,8 +196,9 @@ export function createNeoReadCheckoutSync(
         if (!exists) await mkdir(parent, { recursive: true });
         if ((await realpath(parent)) !== join(await realpath(dataDir), relative(dataDir, parent)))
           throw new Error('Neo read checkout must be inside its managed directory');
+        if (inspect) await removeAbandonedClones(parent, Date.now() - INSPECT_INTERVAL_MS);
         if (!exists) {
-          const staging = await mkdtemp(join(parent, '.neo-read-clone-'));
+          const staging = await mkdtemp(join(parent, CLONE_STAGING_PREFIX));
           try {
             await gitAt(
               parent,

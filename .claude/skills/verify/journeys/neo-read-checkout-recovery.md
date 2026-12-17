@@ -19,6 +19,8 @@ repositories and objects.
 - An initial clone interrupted after creating `.git` leaves both the final
   checkout path and the temporary clone absent. The next poll creates a readable
   detached checkout.
+- An abandoned staging directory older than 30 minutes is removed during
+  inspection. Recent staging, an unrelated directory and a symlink are preserved.
 - Each failed fetch leaves the previous head readable and removes the pack it
   started. The deadline also stops the child process.
 - Maintenance removes the aged temporary pack, preserves the recent one, and
