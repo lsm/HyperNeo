@@ -11,6 +11,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { MatterEntry } from './matter-client.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
+import { toast } from '../lib/toast.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type NeoTodoControl, neoTodoControlCall } from './todo-controls.ts';
@@ -269,6 +270,10 @@ export function useNeo() {
     try {
       const hub = await connectionManager.getHub();
       const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, operation, input);
+      if (!result.ok && result.reason === 'needs_second_confirmation') {
+        if (alive.current) toast.error(t('todo.controlFailed'));
+        return;
+      }
       if (!result.ok) throw new Error(result.reason);
       await refresh();
     } catch (cause) {

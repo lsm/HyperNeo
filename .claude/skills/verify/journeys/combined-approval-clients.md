@@ -18,6 +18,12 @@ on Cancel, one flagged answer on OK and two synthetic clicks total after replay.
 A plain delete and a decline each send one unflagged answer with no prompt.
 Expect one click for the plain delete and zero for the decline.
 
+To check refusal handling, use a fresh run and intercept the browser's first
+confirmed answer with Playwright's WebSocket route. Remove only
+`confirmedCombined` on the way to the daemon. Expect a localized failure
+notice, no raw refusal code or reconnect prompt, and an open card. Only a new
+Approve and OK may send the next answer. Forward that answer unchanged.
+
 For visual review, capture the synthetic card before the change and the native
 prompt after it in both a headed browser and a freshly built Desktop app.
 Use the same guarded preview and a fresh fixture per client. For Desktop use
