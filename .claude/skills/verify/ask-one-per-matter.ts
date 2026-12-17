@@ -96,6 +96,28 @@ try {
     const store = new NeoAskTodoRepository(db);
     const matter = await approveStandaloneProposal(store, first);
     assert.deepEqual(open(), [matter.id]);
+    if (process.argv.includes('outcome')) {
+      db.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at)
+        VALUES ('discussion',?,'Decision','Discuss','open',1,1),('history',?,'History','Archive','done',1,1)`).run(sender,sender);
+      store.focusMatter('discussion', {adapter:'hyperneo', id:'discussion', name:'Discussion', label:'Discussion', provider:'Anthropic', link:'/session/discussion'}, 2);
+      db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at)
+        SELECT 'task-'||i, CASE WHEN i<=2 THEN 'discussion' ELSE 'history' END,20001-i,'Task','Done','done',1,1 FROM n`);
+      let mainSql = 0;
+      db.prepare = function (sql, options) {
+        if (sql.includes('focused_session_json AS focusedSessionJson') ||
+          sql.includes('matter_id AS askId, position') || sql.includes('UPDATE neo_matters SET outcome')) mainSql++;
+        return prepare.call(this, sql, options);
+      };
+      const start = performance.now();
+      const result = await invoke('record focused decision', 'neo.matter.outcome', { matterId: 'discussion', outcome: 'Keep both tasks' });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ mainSql, outcomeMs: performance.now() - start }));
+      assert.equal(result.matter.outcome, 'Keep both tasks');
+      assert.equal(store.getMatter('discussion')?.outcome, 'Keep both tasks');
+      assert.deepEqual(result.todos.map((todo: {id: string}) => todo.id), ['task-2','task-1']);
+      assert.equal(mainSql, 0);
+    }
     if (large) {
       db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
         VALUES ('existing', ?, 1, 'Existing work', 'Done', 'done', 1, 1)`).run(matter.id);
