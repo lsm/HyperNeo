@@ -107,7 +107,7 @@ try {
   assert.equal(report.storedAfter, report.storedBefore);
   assert.deepEqual((results[0].reply as { data: unknown }).data, { status: 'unknown' });
   assert.deepEqual((results[1].reply as { data: unknown }).data, { status: 'failed', reason: 'latest complete failure' });
-  assert(calls.every(call => call.stack?.includes('readMessageEvidence')));
+  if (mode === 'verify') assert.equal(calls.length, 0, 'Latest delivery queries belong in the worker');
   console.log(JSON.stringify({ run, maxLagMs, maxHealthMs: report.maxHealthMs, rpcMs: results.map(r => r.ms), queryMs: calls.map(c => c.ms), plans }));
   if (mode === 'verify') { assert(maxLagMs < 250, `loop lag ${maxLagMs}ms`); assert(Number(report.maxHealthMs) < 250, 'health latency'); assert(results.every(r => r.ms < 250), 'message.status latency'); }
   else assert(results.some(r => r.ms > 250), 'synthetic query did not reproduce a hot-path breach');

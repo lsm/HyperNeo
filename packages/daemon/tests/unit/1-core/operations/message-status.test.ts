@@ -4,8 +4,8 @@ import { createOperationRegistry } from '../../../../src/lib/operations/registry
 import { createSendMessageOperation } from '../../../../src/lib/messaging/message-send';
 import {
   classifyMessageDelivery,
+  readMessageEvidence,
   createMessageStatusOperation,
-  type MessageStatusReaders,
 } from '../../../../src/lib/messaging/message-status';
 import { MAILBOX_LANE } from '../../../../src/lib/mailbox/enqueue';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
@@ -50,18 +50,19 @@ describe('message.status operation', () => {
   });
   afterEach(() => mailbox.close());
 
-  function registry(readSendStatus: MessageStatusReaders['readSendStatus'] = () => null) {
+  function registry(readSendStatus: () => 'consumed' | null = () => null) {
     return createOperationRegistry([
       createSendMessageOperation(mailbox.jobQueue, () => true),
-      createMessageStatusOperation({
-        readSendStatus,
-        readMailboxAdmission: (sessionId, messageId) =>
+      createMessageStatusOperation(async ({ sessionId, messageId }) =>
+        readMessageEvidence(
+          readSendStatus(),
           mailbox.jobQueue.getLatestByPayload(MAILBOX_LANE, {
             'to.sessionId': sessionId,
             messageUuid: messageId,
           }),
-        readDeliveryError: () => null,
-      }),
+          () => null
+        )
+      ),
     ]);
   }
 

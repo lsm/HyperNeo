@@ -589,6 +589,7 @@ For approval policy lookups, follow [approval checks](journeys/approval-policy-r
 
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).
 
+For delivery receipts, check [message status](journeys/message-status-worker.md).
 For manual merge notifications, follow [merge notice delivery](journeys/merge-notice-conversation.md).
 
 For stalled pull requests, follow [sweep card reads](journeys/adrift-question-reads.md).
