@@ -11,6 +11,10 @@ class SessionScheduleProgress {
     return row ? { digest: kind, summary: row.note ?? '' } : null;
   }
 
+  list(target?: SessionSchedule['target']): SessionSchedule[] {
+    return new SessionScheduleRepository(this.db).list(target);
+  }
+
   candidates(sessionId?: string): SessionSchedule[] {
     return new SessionScheduleRepository(this.db).list(
       sessionId ? { adapter: 'hyperneo', id: sessionId } : undefined,
@@ -33,6 +37,6 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  ['digest', 'candidates', 'facts'],
+  ['digest', 'candidates', 'facts', 'list'],
   ['digest', 'candidates', 'facts']
 );

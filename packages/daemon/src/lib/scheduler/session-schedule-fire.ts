@@ -106,7 +106,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
               schedule,
               outcome: 'skipped_budget',
               digest: schedule.factsDigest,
-              text: `${source.label?.(schedule.sourceId) ?? 'This schedule'} reached its daily run limit of ${limit}; due times are skipped until runs from the last 24 hours age out.`,
+              text: `${source.label?.(schedule.sourceId, schedule.note) ?? 'This schedule'} reached its daily run limit of ${limit}; due times are skipped until runs from the last 24 hours age out.`,
             },
           };
         }

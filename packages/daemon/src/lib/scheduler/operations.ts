@@ -3,6 +3,7 @@ import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-s
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
 import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
@@ -168,17 +169,24 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      (_caller: OperationCaller, input: z.infer<typeof List>): SessionScheduleListResult => ({
+      async (
+        _caller: OperationCaller,
+        input: z.infer<typeof List>
+      ): Promise<SessionScheduleListResult> => ({
         ok: true as const,
-        schedules: scheduler.repo.list(input.target).map((schedule) => ({
+        schedules: (
+          await gatewayFor(scheduler.db).call(sessionScheduleProgressReads, 'list', input.target)
+        ).map((schedule) => ({
           ...schedule,
-          sourceLabel: scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId) ?? null,
+          sourceLabel:
+            scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
+            null,
         })),
       }),
       ['outcome', 'input'],
       'outcome'
     )
-    .end('outcome');
+    .endAsync('outcome');
 
   const changed = (
     pipeline: ReturnType<SuperPipeFactory>,
