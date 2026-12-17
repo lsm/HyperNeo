@@ -122,6 +122,12 @@ export class SessionScheduleRunWriter {
     return finishRun(this.schedules, this.jobs, run);
   }
 
+  remove(id: string, pendingJobId: string | null): boolean {
+    if (!this.schedules.delete(id, pendingJobId)) return false;
+    if (pendingJobId) this.jobs.deleteJob(pendingJobId);
+    return true;
+  }
+
   progress(id: string, jobId: string, now: number): boolean {
     const schedule = this.schedules.get(id);
     if (
@@ -142,5 +148,5 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
   'session.schedule.run.write',
   'write',
   SessionScheduleRunWriter,
-  ['start', 'finish', 'progress'] as const
+  ['start', 'finish', 'progress', 'remove'] as const
 );
