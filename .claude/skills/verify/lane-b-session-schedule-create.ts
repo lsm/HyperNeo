@@ -173,16 +173,28 @@ try {
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
+    raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO session_schedule_runs(schedule_id,due_at,fired_at,outcome)
+      SELECT ?,i,i,'fired' FROM n`).run(id);
+    let directRuns = 0;
     let directLists = 0;
     let directFacts = 0;
     const original = raw.prepare;
     raw.prepare = function(sql, options) {
+      if (/FROM session_schedule_runs|FROM session_schedules WHERE id/i.test(sql)) directRuns++;
       if (/FROM session_schedules[\s\S]*ORDER BY created_at/i.test(sql)) directLists++;
       if (/FROM session_schedules WHERE source_kind/i.test(sql)) directFacts++;
       return original.call(this, sql, options);
     };
     const started = performance.now();
     try {
+      const runsAt = performance.now();
+      const history = (scheduleId: string) => hub.request<{ ok: boolean; runs: { firedAt: number }[]; reason?: string }>('operation.invoke', { name: 'schedule.session.runs', input: { scheduleId, limit: 2 } });
+      assert.deepEqual((await history(id)).runs.map(row => row.firedAt), [20000, 19999]);
+      assert.deepEqual((await history('idle-1')).runs, []);
+      assert.deepEqual(await history('missing'), { ok: false, reason: 'not_found: no such schedule.' });
+      console.log(JSON.stringify({ runsMs: performance.now() - runsAt, directRuns }));
+      assert.equal(directRuns, 0);
       assert.deepEqual(await scheduler.source('reminder')!.facts(first.schedule.sourceId), { digest: 'reminder', summary: 'cold reminder' });
       assert.deepEqual(await scheduler.source('self_wake')!.facts('idle-20000'), { digest: 'self_wake', summary: 'Wake up' });
       assert.equal(await scheduler.source('self_wake')!.facts(first.schedule.sourceId), null);
