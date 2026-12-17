@@ -46,6 +46,15 @@ CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);`);
 state
   .prepare("INSERT INTO threads VALUES ('synthetic', 'Synthetic', '', '', ?, 'desktop', 0, ?, ?, 'never')")
   .run(join(run, 'workspace'), THREAD_TIME, join(run, 'rollout.jsonl'));
+const batch = process.argv.includes('--batch');
+if (batch) {
+  state.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<8000)
+    INSERT INTO projects SELECT 'p'||i, 'Project '||i, i FROM n;
+    INSERT INTO project_roots SELECT id, 0, id FROM projects;
+    CREATE UNIQUE INDEX thread_id ON threads(id);
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO threads SELECT 't'||i, 'Thread '||i, '', '', 'p1', 'desktop', 1, i, '', 'never' FROM n;`);
+}
 state.close();
 
 type Status = { type: string; activeFlags?: string[] };
@@ -153,6 +162,23 @@ async function verify() {
   type Place = { work: { ref: { id: string }; title: string; status: string; lastActivityAt: number }[] };
   type Groups = { places?: Place[]; value?: { places: Place[] } };
   const ref = { adapter: 'codex-desktop', id: 'synthetic' };
+  if (batch) {
+    const detail = await hub.request<Detail>('operation.invoke', { name: 'work.status', input: { ref } });
+    assert.equal(detail.reason, 'busy', JSON.stringify(detail));
+    const start = performance.now();
+    const reader = app.db;
+    const ids = Array.from({ length: 80 }, (_, i) => 't' + (i + 1));
+    const results = await Promise.all(ids.map(id => reader.readCodexThreadAsync(join(codex, 'state_5.sqlite'), id)));
+    const elapsedMs = performance.now() - start;
+    assert.deepEqual(results.map(row => row?.thread.id), ids);
+    assert(results.every(row => row?.roots.length === 8000));
+    const rootLists = new Set(results.map(row => row?.roots)).size;
+    console.log(JSON.stringify({ elapsedMs, rootLists, threads: ids.length }));
+    await socket.close();
+    assert.equal(rootLists, 1);
+    console.log('PASS: status stayed busy during resume and all threads shared one project list');
+    return;
+  }
   const read = (step: string) => async () => {
     const detail = await hub.request<Detail>('operation.invoke', { name: 'work.status', input: { ref } });
     const groups = await hub.request<Groups>('operation.invoke', {
