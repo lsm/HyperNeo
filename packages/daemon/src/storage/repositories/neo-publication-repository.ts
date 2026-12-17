@@ -53,6 +53,8 @@ function decode(row: Row): NeoPublication {
   };
 }
 
+export { decode as decodeNeoPublication };
+
 function withoutNeoSession(payloadJson: string): string {
   const { session, ...stored } = JSON.parse(payloadJson) as NeoPublicationInput;
   return workerSession(session) ? payloadJson : JSON.stringify(stored);

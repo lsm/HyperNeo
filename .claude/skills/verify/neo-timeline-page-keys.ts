@@ -35,9 +35,15 @@ try {
   db.transaction(() => {
     db.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
     for (const table of ['neo_conversation_asks', 'neo_publications']) {
+      const payload =
+        table === 'neo_conversation_asks'
+          ? `json_object('conversationId', ?1, 'requestId', id, 'content', 'Synthetic ask',
+              'askOrigin', json_object('sessionId', 'neo:' || ?1, 'messageId', id))`
+          : `json_object('conversationId', ?1, 'publicationId', id, 'fullText', 'Synthetic reply', 'shortText', 'Synthetic reply')`;
       db.run(
-        `${numbers} INSERT INTO ${table} SELECT n, ?, CAST(n AS TEXT), '{}',
-        CASE WHEN n > ${size - 3} THEN ? ELSE ? END FROM numbers`,
+        `${numbers} INSERT INTO ${table}
+        SELECT n, ?1, id, ${payload}, CASE WHEN n > ${size - 3} THEN ?2 ELSE ?3 END
+        FROM (SELECT n, printf('10000000-0000-4000-8000-%012d', n) AS id FROM numbers)`,
         conversationId,
         new Date(tie).toISOString(),
         new Date(tie - 1).toISOString()
@@ -72,7 +78,7 @@ try {
   const gateway = gatewayFor(db);
   const plans: Record<string, string[]> = {};
   const read = async (
-    input: Parameters<InstanceType<typeof neoTimelinePageReads.Repository>['keys']>[0],
+    input: Parameters<InstanceType<typeof neoTimelinePageReads.Repository>['page']>[0],
     label?: string
   ) => {
     let statements = 0;
@@ -102,8 +108,8 @@ try {
         };
       },
     } as unknown as Database;
-    const page = await gateway.call(neoTimelinePageReads, 'keys', input);
-    assert.deepEqual(page, new neoTimelinePageReads.Repository(capture).keys(input));
+    const page = await gateway.call(neoTimelinePageReads, 'page', input);
+    assert.deepEqual(page, new neoTimelinePageReads.Repository(capture).page(input));
     assert.equal(statements, 1);
     return page;
   };
@@ -113,8 +119,8 @@ try {
     { conversationId, cursor: older.lastCursor!, direction: 'forward' },
     'forward'
   );
-  assert.deepEqual(forward.keys, head.keys);
-  const keys = [...older.keys, ...head.keys];
+  assert.deepEqual(forward.rows, head.rows);
+  const keys = [...older.rows, ...head.rows];
   const ids = keys.filter(({ kind }) => kind === 'answer').map(({ stableId }) => stableId);
   assert.deepEqual(
     ids,

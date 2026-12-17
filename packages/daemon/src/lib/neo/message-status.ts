@@ -115,6 +115,8 @@ function presentMessageStatuses<T extends Ask>(items: readonly T[], facts: reado
   });
 }
 
+export { presentMessageStatuses };
+
 export const readNeoMessageStatuses = (superpipe({})('neo-message-statuses') as PipelineAPI)
   .input(['readFacts', 'items'])
   .pipe(
