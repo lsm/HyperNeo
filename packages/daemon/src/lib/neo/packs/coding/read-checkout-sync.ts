@@ -22,7 +22,7 @@ const TRANSFER_TIMEOUT_MS = 5 * 60_000;
 const CLONE_STAGING_PREFIX = '.neo-read-clone-';
 const PACK_LIMIT = 50;
 const GIB = 1024 ** 3;
-const SIZE_LIMIT_BYTES = 4 * GIB;
+const SIZE_LIMIT_GIB = 32;
 const exec = promisify(execFile);
 
 async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_000) {
@@ -243,9 +243,9 @@ export function createNeoReadCheckoutSync(
           const at = Date.now();
           if (size !== undefined) {
             warning =
-              size >= SIZE_LIMIT_BYTES
+              size >= SIZE_LIMIT_GIB * GIB
                 ? {
-                    text: `Read checkout uses ${(size / GIB).toFixed(1)} GiB of disk space (warning threshold 4 GiB)`,
+                    text: `Read checkout uses ${(size / GIB).toFixed(1)} GiB of disk space (warning threshold ${SIZE_LIMIT_GIB} GiB)`,
                     since: previous?.warning?.since ?? at,
                   }
                 : undefined;

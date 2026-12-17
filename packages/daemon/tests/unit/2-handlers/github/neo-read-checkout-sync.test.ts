@@ -51,11 +51,12 @@ describe('Neo reads a current default-branch checkout', () => {
     expect(result.verified).toBe(true);
   }, 30_000);
 
-  test('the poll RPC reports one attention note per oversized period', () => {
+  test('the poll RPC keeps normal checkouts quiet and reports one note per oversized period', () => {
     const result = runScenario('oversized');
     expect(result.readHead).toBe(result.originAdvanced);
-    expect(result.sizeWarning).toContain('Read checkout uses 5.0 GiB');
-    expect(result.updatedSizeWarning).toContain('Read checkout uses 5.5 GiB');
+    expect(result.normalSizeAttentionNotes).toBe(0);
+    expect(result.sizeWarning).toContain('Read checkout uses 100.0 GiB');
+    expect(result.updatedSizeWarning).toContain('Read checkout uses 101.0 GiB');
     expect(result.sizeAttentionNotes).toBe(1);
     expect(result.recurringSizeAttentionNotes).toBe(2);
     expect(result.verified).toBe(true);
