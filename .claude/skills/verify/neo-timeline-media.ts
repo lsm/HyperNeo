@@ -3,9 +3,9 @@ import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { readNeoTimelinePage } from '../../../packages/daemon/src/lib/neo/timeline-read.ts';
 import type { OperationCaller } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
+import { NeoConversationReader } from '../../../packages/daemon/src/storage/repositories/neo-conversation-reader.ts';
 import { neoTimelinePageReads } from '../../../packages/daemon/src/storage/repositories/neo-timeline-page.ts';
 import type { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import {
@@ -33,7 +33,11 @@ const app = await createDaemonApp({
 try {
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
+  const registry = app.sessionManager.getOperationRegistry();
+  assert(registry.get('neo.conversation.read'));
+  assert.equal(registry.get('neo.conversation.timeline.read'), undefined);
   const db = app.db.getDatabase();
+  const reader = new NeoConversationReader(db);
   db.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
   seedTimelineMedia(db);
   const input = { conversationId, limit: mediaCount };
@@ -79,7 +83,7 @@ try {
   };
   const measure = async (caller: OperationCaller = local) => {
     metadataReadTimes.length = 0;
-    const page = await readNeoTimelinePage(db, input, caller);
+    const page = await reader.readTimeline(input, caller);
     assert.equal(metadataReadTimes.length, 2);
     return { page, previewMs: performance.now() - metadataReadTimes[0] };
   };

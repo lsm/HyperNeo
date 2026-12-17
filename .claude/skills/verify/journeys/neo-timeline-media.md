@@ -6,8 +6,9 @@ Run from the worktree with Bun 1.4.4 and a fresh evidence directory.
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/neo-timeline-media.ts
 ```
 
-The isolated daemon reads a page with six synthetic asks. Check parity with the
-existing asks reader for images with and without saved thumbnails, legacy and
+The isolated daemon reads six synthetic asks through the production conversation
+reader and confirms the timeline RPC is still unregistered. Check parity with
+the existing asks reader for images with and without saved thumbnails, legacy and
 current staged-video text, and a 63-link retry chain whose original ask is off
 page. Cycles and missing links, including a request in another conversation,
 yield no video references. A paired caller receives the existing unavailable

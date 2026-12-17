@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { readNeoTimelinePage } from '../../../../src/lib/neo/timeline-read.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
+import { NeoConversationReader } from '../../../../src/storage/repositories/neo-conversation-reader.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import {
@@ -20,7 +20,8 @@ test('projects legacy media and authorizes preview snapshots on the selected tim
     seedTimelineMedia(db);
     const input = { conversationId, limit: mediaCount };
     const local = { source: 'rpc', principal: 'local' } as const;
-    const page = await readNeoTimelinePage(db, input, local);
+    const reader = new NeoConversationReader(db);
+    const page = await reader.readTimeline(input, local);
     const asks = page.rows.flatMap((row) => (row.kind === 'human' ? [row.ask] : []));
     const legacy = await new NeoConversationAskRepository(db).readPage(
       { conversationId, after: mediaFirst - 1, limit: mediaCount },
@@ -62,7 +63,7 @@ test('projects legacy media and authorizes preview snapshots on the selected tim
       state: 'unavailable',
     });
 
-    const paired = await readNeoTimelinePage(db, input, { source: 'rpc', principal: 'paired' });
+    const paired = await reader.readTimeline(input, { source: 'rpc', principal: 'paired' });
     const pairedAsks = paired.rows.flatMap((row) => (row.kind === 'human' ? [row.ask] : []));
     expect(pairedAsks.every((ask) => !ask.videoAttachments)).toBe(true);
     expect(pairedAsks[0].previewContext).toEqual({ ...storedPreview, state: 'unavailable' });
