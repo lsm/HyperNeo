@@ -105,6 +105,12 @@ try {
   await sweep(4);
   console.log({ handedOff, handoffMs: performance.now() - handoffStart });
   assert.deepEqual(handedOff, [1]);
+  const candidates = ledger.openRows();
+  db.exec("UPDATE pack_coding_pr_ledger SET head='replacement' WHERE number=1");
+  assert.deepEqual(await ledger.humanHandoffsCurrent(candidates), []);
+  db.exec("UPDATE pack_coding_pr_ledger SET head='head' WHERE number=1");
+  await save(['other/repo']);
+  assert.deepEqual(await ledger.humanHandoffsCurrent(candidates), []);
 } finally {
   await close();
 }
