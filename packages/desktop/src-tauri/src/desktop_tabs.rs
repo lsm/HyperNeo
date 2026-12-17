@@ -168,12 +168,16 @@ pub(super) fn process_exists(pid: i32) -> bool {
 
 fn chrome_candidate(
     path: &[u8],
-    _policy: impl FnOnce() -> Option<NSApplicationActivationPolicy>,
+    policy: impl FnOnce() -> Option<NSApplicationActivationPolicy>,
 ) -> bool {
-    path.ends_with(CHROME_EXECUTABLE.as_bytes())
+    // A running browser can move to a code-signing clone during an update.
+    // Headless Chrome uses the same executable but cannot activate a window.
+    (path.ends_with(CHROME_EXECUTABLE.as_bytes())
+        || path.ends_with(b"/Google Chrome.app.bundle/Contents/MacOS/Google Chrome"))
+        && policy() == Some(NSApplicationActivationPolicy::Regular)
 }
 
-/// Every running Google Chrome browser process of this user.
+/// Interactive Chrome processes for this user, including those on other Spaces.
 pub(super) fn chrome_pids() -> Vec<i32> {
     #[cfg(test)]
     if let Ok(pid) = std::env::var("FIXTURE_CHROME_PID") {
