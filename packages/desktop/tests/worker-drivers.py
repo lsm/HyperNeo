@@ -1670,6 +1670,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertGreater(record['createdAt'], 0)
         self.assertEqual(record['instance']['pid'], pid)
         self.assertEqual(record['tab'], '123')
+        self.assertEqual(json.loads((self.root / 'windows.json').read_text()), {record['token']: [window]})
         sweep = lambda: self.call('closeEnded', worker=None, todos=[])['result']['closed']
         self.assertFalse(self.call('closeEnded', worker=None)['ok'])
         self.assertEqual(sweep(), 0)

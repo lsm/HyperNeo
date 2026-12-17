@@ -132,7 +132,7 @@ pub(super) async fn send(pid: i32, name: String, tab: Option<Value>) -> Event {
 mod fixture {
     use super::*;
     use serde_json::json;
-    use std::{fs, io::Write, path::PathBuf};
+    use std::{collections::BTreeMap, fs, io::Write, path::PathBuf};
 
     fn predicate(spec: &Desc, class: Code, field: Code) -> Option<String> {
         assert_eq!(
@@ -191,9 +191,11 @@ mod fixture {
                     .descriptorForKeyword(code(b"GNam"))?
                     .stringValue()?
                     .to_string();
-                let mut listing: Value = serde_json::from_slice(&fs::read(&windows).ok()?).ok()?;
-                listing[&token] = listing["new"].take();
-                fs::write(&windows, listing.to_string()).ok()?;
+                let mut listing: BTreeMap<String, Vec<u32>> =
+                    serde_json::from_slice(&fs::read(&windows).ok()?).ok()?;
+                let ids = listing.remove("new")?;
+                listing.insert(token.clone(), ids);
+                fs::write(&windows, serde_json::to_vec(&listing).ok()?).ok()?;
                 reply.setParamDescriptor_forKeyword(&text("created"), code(b"----"));
                 json!([sender, pid, "crel", token])
             }
