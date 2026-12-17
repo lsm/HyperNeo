@@ -218,6 +218,23 @@ try {
       assert.equal(scheduler.repo.get(id)?.lastOutcome, 'progress');
       assert.equal(scheduler.repo.get(id)?.dueCount, 0);
       await scheduler.refreshProgress();
+      const owner = 'concurrent-wake';
+      recordStartedWork(raw, { adapter: 'hyperneo', id: owner }, Date.now(), false, false, undefined, 'worker');
+      const invoke = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'universal_read' }));
+      const wake = async (note: string) => JSON.parse((await invoke({ name: 'schedule.self.create', input: { note, cadence: { kind: 'every', everyMs: 60000 } } })).content[0].text);
+      const prior = counts();
+      lock = new SQLite(app.db.getDbPath());
+      lock.exec('BEGIN IMMEDIATE');
+      const pending = Promise.all([wake('First'), wake('Second')]);
+      await new Promise(done => setTimeout(done, 30));
+      const release = performance.now();
+      lock.exec('ROLLBACK'); lock.close(); lock = undefined;
+      const replies = await pending;
+      console.log(JSON.stringify({ createMs: performance.now() - release, directFacts, accepted: replies.filter(reply => reply.ok).length }));
+      assert.equal(replies.filter(reply => reply.ok).length, 1);
+      assert.match(replies.find(reply => !reply.ok)?.reason, /^exists:/);
+      assert.deepEqual(counts(), { schedules: prior.schedules + 1, jobs: prior.jobs + 1 });
+      pair(replies.find(reply => reply.ok).schedule);
     } finally { raw.prepare = original; }
     const progressMs = performance.now() - started;
     console.log(JSON.stringify({ progressMs, directLists, directFacts }));
