@@ -885,15 +885,38 @@ export class NeoMatterRepository {
     return this.getMatter(id);
   }
 
-  setMatterTopic(id: string, topic: string, now: number): NeoAsk | null {
-    const row = this.db
-      .prepare(
-        `UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
-      )
-      .get(topic, now, id) as AskRow | null;
-    if (row) this.changed();
-    return foundAsk(row);
+  async setMatterTopic(matter: Pick<NeoAsk, 'id' | 'sessionId'>, topic: string, now: number) {
+    const receipt = await this.write('commitMatterTopic', matter.id, matter.sessionId, topic, now);
+    if (receipt) this.changed();
+    return receipt;
   }
+
+  readonly commitMatterTopic = (superpipe({})('neo.db.edit-matter-topic') as PipelineAPI)
+    .input(['id', 'owner', 'topic', 'now'])
+    .pipe(
+      (id: string, owner: string, topic: string, now: number) => {
+        const row = this.db
+          .prepare(
+            `UPDATE neo_matters SET topic = ?, updated_at = ?
+             WHERE id = ? AND session_id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
+          )
+          .get(topic, now, id, owner) as AskRow | null;
+        return foundAsk(row);
+      },
+      ['id', 'owner', 'topic', 'now'],
+      'ask'
+    )
+    .pipe(
+      (ask: NeoAsk | null) => (ask ? { ask, todos: this.listTodos(ask.id) } : null),
+      'ask',
+      'receipt'
+    )
+    .end('receipt') as (
+    id: string,
+    owner: string,
+    topic: string,
+    now: number
+  ) => { ask: NeoAsk; todos: NeoTodo[] } | null;
 
   mergeTopic(from: string, to: string): number {
     const merged = rewriteNeoTopicPick(this.db, from, to);
@@ -2378,6 +2401,7 @@ export const neoTodoWrites = defineRepositoryOp(
   [
     'commitState',
     'commitFocusedOutcome',
+    'commitMatterTopic',
     'retireCheckedQuestion',
     'queueBreakdown',
     'restartBreakdown',

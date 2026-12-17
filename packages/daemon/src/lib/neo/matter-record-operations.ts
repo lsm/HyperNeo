@@ -650,14 +650,14 @@ export function createNeoMatterRecordOperations(
         matter: NeoAsk,
         input: z.infer<typeof TopicInput>
       ): Promise<LegacyMatterReceipt | Rejection> => {
-        const ask = store.setMatterTopic(matter.id, input.topic, Date.now());
-        if (!ask) {
+        const receipt = await store.setMatterTopic(matter, input.topic, Date.now());
+        if (!receipt) {
           const current = requireNeoOpenAsk(await store.read('getMatter', matter.id));
           return 'reason' in current
             ? current.reason
             : { ok: false, reason: 'ask_changed: retry the topic edit.' };
         }
-        return { ok: true, ask, todos: await store.read('listTodosForMatters', [matter.id]) };
+        return { ok: true, ...receipt };
       },
       ['outcome', 'input'],
       'outcome'

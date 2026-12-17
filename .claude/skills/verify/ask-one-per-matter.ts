@@ -203,6 +203,18 @@ try {
       assert.equal(raced.ok, false);
       assert.equal(raced.reason, 'ask_settled: this ask is done.');
       assert.equal(mainTopicWrites, 0, 'Edit the topic in the worker');
+      gateway.call = (async (...args) => {
+        if (args[1] === 'commitMatterTopic') {
+          db.prepare("UPDATE neo_matters SET session_id = 'other' WHERE id = ?").run(matter.id);
+        }
+        return send(...args);
+      }) as typeof gateway.call;
+      const moved = await invoke('change owner before the topic write', 'neo.matter.topic', { matterId: matter.id, topic: 'Late' });
+      gateway.call = send;
+      assert.equal(moved.ok, false);
+      assert.match(moved.reason, /^ask_changed:/);
+      assert.equal(store.getMatter(matter.id)?.topic, 'Review');
+      db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run(sender, matter.id);
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
