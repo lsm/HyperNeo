@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const createTestDirectory = testDirectories();
 
 describe('Neo reads a current default-branch checkout', () => {
-  test('the existing poll RPC advances a detached clone while human edits stay untouched', () => {
+  test('the poll RPC recovers from an interrupted fetch while human edits stay untouched', () => {
     const run = realpathSync(createTestDirectory(join(tmpdir(), 'neo-read-checkout-')));
     mkdirSync(join(run, 'home'));
     const output = execFileSync(
@@ -21,7 +21,7 @@ describe('Neo reads a current default-branch checkout', () => {
             import.meta.url
           )
         ),
-        'verify',
+        'recovery',
         run,
       ],
       {
@@ -40,6 +40,7 @@ describe('Neo reads a current default-branch checkout', () => {
     );
     const result = JSON.parse(output);
     expect(result.created).toBe(true);
+    expect(result.interruptedPackRemaining).toBe(0);
     expect(result.readHead).toBe(result.originAdvanced);
     expect(result.readHead).not.toBe(result.initial);
     expect(result.humanAfter).toEqual(result.humanBefore);

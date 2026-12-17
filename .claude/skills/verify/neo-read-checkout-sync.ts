@@ -1,7 +1,7 @@
 import { createLocalSocket } from "../../../packages/daemon/src/lib/pairing/local-credential.ts";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -10,7 +10,7 @@ import { GitHubEventExtension } from '../../../packages/daemon/src/lib/external-
 import { getNeoReadCheckoutPath } from '../../../packages/daemon/src/lib/neo/packs/coding/read-checkout-path.ts';
 
 const [mode, directory] = process.argv.slice(2);
-assert(['before', 'verify'].includes(mode));
+assert(['before', 'verify', 'recovery'].includes(mode));
 const run = resolve(directory);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -54,6 +54,11 @@ writeFileSync(join(run, 'bin', 'git'), `#!${process.execPath}
 const fs = require('node:fs'), cp = require('node:child_process');
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(join(run, 'evidence', 'git.jsonl'))}, JSON.stringify({cwd:process.cwd(),args})+'\\n');
+if (args.includes('fetch') && fs.existsSync(${JSON.stringify(join(run, 'interrupt-fetch'))})) {
+  fs.writeFileSync('.git/objects/pack/tmp_pack_interrupted', 'incomplete pack');
+  process.stderr.write('Synthetic interrupted fetch\\n');
+  process.exit(1);
+}
 const result = cp.spawnSync(${JSON.stringify(gitExecutable)}, args, {stdio:'inherit',env:process.env});
 process.exit(result.status ?? 1);
 `, { mode: 0o700 });
@@ -81,7 +86,7 @@ try {
  evidence.pollCursor=watched.pollCursor;
  const path = getNeoReadCheckoutPath('synthetic','neo-read-proof');
  evidence.checkoutPath = path; evidence.created = existsSync(join(path,'.git'));
- if(mode==='verify') {
+ if(mode!=='before') {
   assert(evidence.created,'poll did not create Neo read checkout');
   assert.equal(git(path,'rev-parse','HEAD'),initial);
   assert.equal(git(path,'rev-parse','--abbrev-ref','HEAD'), 'HEAD');
@@ -89,6 +94,18 @@ try {
  writeFileSync(join(publisher,'answer.txt'),'version two\n');
  git(publisher,'add','answer.txt');git(publisher,'commit','-m','Advance actual default branch');git(publisher,'push','origin','main');
  const advanced = git(publisher,'rev-parse','HEAD'); assert.notEqual(advanced,initial);
+ if (mode === 'recovery') {
+  const trigger = join(run, 'interrupt-fetch');
+  const pack = join(path, '.git', 'objects', 'pack');
+  writeFileSync(trigger, '');
+  await poll();
+  unlinkSync(trigger);
+  const failed = ext.repo.getWatchedRepo('proof-space', 'synthetic', 'neo-read-proof');
+  assert.match(failed?.pollCursor?.lastPartialPollError ?? '', /Synthetic interrupted fetch/);
+  assert.equal(git(path, 'rev-parse', 'HEAD'), initial);
+  evidence.interruptedPackRemaining = Number(existsSync(join(pack, 'tmp_pack_interrupted')));
+  assert.equal(evidence.interruptedPackRemaining, 0, 'Interrupted fetch left a temporary pack');
+ }
  evidence.originAdvanced = advanced; evidence.secondPoll = await poll();
  evidence.humanAfter = snapshot(); assert.deepEqual(evidence.humanAfter,before);
  if(mode==='before') assert(!existsSync(path),'baseline unexpectedly has read checkout');
@@ -99,7 +116,7 @@ try {
   assert.equal(git(path,'status','--porcelain'),'');
   evidence.readHead = advanced; evidence.content = readFileSync(join(path,'answer.txt'),'utf8');
  }
- if(mode==='verify') {
+ if(mode!=='before') {
  const beforeRepeat = gitCalls().length;
  evidence.repeatedPoll = await poll();
  assert.equal(gitCalls().length, beforeRepeat, 'Unchanged head must skip Git operations');
