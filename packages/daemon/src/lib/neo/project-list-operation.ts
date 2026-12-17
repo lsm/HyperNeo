@@ -5,7 +5,8 @@ import { defineOperation } from '../operations/registry.ts';
 import { NEO_INBOX_ID } from './inbox.ts';
 import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 
-type ListRepo = Pick<NeoRepository, 'listProjects' | 'projectMerges' | 'projectWorkFactsAsync'>;
+type ListRepo = Pick<NeoRepository, 'projectWorkFactsAsync'>;
+type ProjectFacts = Awaited<ReturnType<ListRepo['projectWorkFactsAsync']>>;
 type LocalFolder = { projectId: string; folder: string };
 
 const ListedProject = z.object({
@@ -21,7 +22,7 @@ const Result = z.object({ projects: z.array(ListedProject) });
 type Listed = z.infer<typeof Result>;
 
 export function listNeoProjects(
-  projects: readonly NeoProject[],
+  projects: readonly Pick<NeoProject, 'id' | 'title' | 'updatedAt'>[],
   folders: readonly LocalFolder[],
   busy: ReadonlySet<string> = new Set(),
   unknown: ReadonlySet<string> = new Set()
@@ -41,27 +42,23 @@ export function listNeoProjects(
 
 const runNeoProjectList = (superpipe({})('neo.projects.list') as PipelineAPI)
   .input(['repo', 'machine'])
-  .pipe((repo: ListRepo) => repo.listProjects(), 'repo', 'projects')
-  .pipe(
-    (repo: ListRepo, machine: string) => repo.projectMerges.localFolders(machine),
-    ['repo', 'machine'],
-    'folders'
-  )
   .pipe(
     (repo: ListRepo, machine: string) => repo.projectWorkFactsAsync(machine),
     ['repo', 'machine'],
     'facts'
   )
   .pipe(
-    (facts: { paths: Set<string> }, folders: readonly LocalFolder[]) =>
-      new Set(
-        folders.filter((entry) => facts.paths.has(entry.folder)).map((entry) => entry.projectId)
-      ),
-    ['facts', 'folders'],
+    ({ folders, paths }: ProjectFacts) =>
+      new Set(folders.filter((entry) => paths.has(entry.folder)).map((entry) => entry.projectId)),
+    'facts',
     'busy'
   )
-  .pipe((facts: { unknown: Set<string> }) => facts.unknown, 'facts', 'unknown')
-  .pipe(listNeoProjects, ['projects', 'folders', 'busy', 'unknown'], 'listed')
+  .pipe(
+    ({ projects, folders, unknown }: ProjectFacts, busy: Set<string>) =>
+      listNeoProjects(projects, folders, busy, unknown),
+    ['facts', 'busy'],
+    'listed'
+  )
   .endAsync('listed') as (repo: ListRepo, machine: string) => Promise<Listed>;
 
 export function createNeoProjectListOperation(repo: ListRepo, machine: () => string) {

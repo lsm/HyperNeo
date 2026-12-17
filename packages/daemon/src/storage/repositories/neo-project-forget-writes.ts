@@ -35,6 +35,8 @@ class ProjectSessionPathsReader {
     const projects = repo.listProjects();
     const folders = repo.projectMerges.localFolders(machine);
     return {
+      projects: projects.map(({ id, title, updatedAt }) => ({ id, title, updatedAt })),
+      folders,
       rows: new SessionRepository(this.db).listSessions({ workspacePaths: true }),
       unknown: projects
         .filter((project) =>

@@ -38,11 +38,11 @@ export class NeoRepository {
       .all() as NeoProject[];
   }
 
-  async projectWorkFactsAsync(
-    machine: string
-  ): Promise<{ paths: Set<string>; unknown: Set<string> }> {
+  async projectWorkFactsAsync(machine: string) {
     const result = await gatewayFor(this.db).call(projectSessionPathsReads, 'list', machine);
     return {
+      projects: result.projects,
+      folders: result.folders,
       paths: new Set(
         result.rows.flatMap((row) =>
           [row.workspace, row.main, row.execution].filter(
