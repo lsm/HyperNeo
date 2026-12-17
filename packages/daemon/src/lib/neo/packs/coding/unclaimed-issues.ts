@@ -7,7 +7,6 @@ import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
 import { type CodingReminderState, planCodingReminder } from './pr-reminder.ts';
 import { codingReminderStates } from './pr-reminder-worker.ts';
 import { Logger } from '../../../logger.ts';
-import { codingCanonicalRepo } from './watched-repos.ts';
 import { codingIssueCard, planCodingIssueCard } from './issue-card.ts';
 import {
   type CodingIssueWatch,
@@ -184,13 +183,15 @@ type CodingIssueEpisode = { number: number; subject: string; since: number };
 const codingIssueSubject = (repo: string, number: number, since: number) =>
   `${repo}#${number}@${since}`;
 
+type SweepWatch = { canonical: string; watch: (CodingIssueWatch & { repo: string }) | null };
+
 async function refreshCodingIssueWatch(
   deps: CodingIssueSweepDeps,
-  repo: string,
+  { canonical: repo, watch: prior }: SweepWatch,
   now: number
 ): Promise<CodingIssueWatch & { repo: string }> {
   const gateway = gatewayFor(deps.db);
-  const watch = (await gateway.call(codingIssueWatchReads, 'get', repo)) ?? {
+  const watch = prior ?? {
     repo,
     startedAt: now,
     readAt: null,
@@ -326,11 +327,13 @@ export const sweepCodingUnclaimedIssues = (deps: CodingIssueSweepDeps) =>
   (superpipe({ deps })('coding.unclaimed-issues') as PipelineAPI)
     .input(['repo', 'now'])
     .pipe(
-      ({ db }: CodingIssueSweepDeps, repo: string) => codingCanonicalRepo(db, repo),
+      ({ db }: CodingIssueSweepDeps, repo: string) =>
+        gatewayFor(db).call(codingIssueWatchReads, 'forSweep', repo),
       ['deps', 'repo'],
-      'canonical'
+      'snapshot'
     )
-    .pipe(refreshCodingIssueWatch, ['deps', 'canonical', 'now'], 'fresh')
+    .pipe(({ canonical }: SweepWatch) => canonical, 'snapshot', 'canonical')
+    .pipe(refreshCodingIssueWatch, ['deps', 'snapshot', 'now'], 'fresh')
     .pipe(settleCodingIssueCard, ['deps', 'fresh', 'now'], 'watch')
     .pipe(readCodingIssueReminders, ['deps', 'watch'], 'episodes')
     .pipe(openCodingIssueCard, ['deps', 'watch', 'canonical', 'episodes', 'now'], 'carded')
