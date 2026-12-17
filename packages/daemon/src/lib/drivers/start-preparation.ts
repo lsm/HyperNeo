@@ -37,8 +37,7 @@ function admit(request: Request | undefined, supported: boolean): Gate<Request |
         reason: {
           ok: false,
           reason: 'unsupported_preparation',
-          detail:
-            'This route cannot prepare an execution location. Choose a supported local adapter.',
+          detail: 'This route cannot prepare an execution location. Choose a supported adapter.',
         },
       };
 }

@@ -46,6 +46,8 @@ function harness(
     reuse?: 'long_lived' | 'per_ask' | 'per_todo';
     sameMatter?: string[];
     compact?: boolean | 'throws' | 'unconfirmed';
+    onCompact?: () => string;
+    preparation?: StartRequest['preparation'];
     copilotClients?: WorkAdapter['copilotClients'];
   },
   history?: ReadonlyMap<string, { sameMatterAt: number | null; settledAt: number | null }>,
@@ -66,6 +68,7 @@ function harness(
   const compaction = config && 'compact' in config ? config.compact : true;
   const adapter: WorkAdapter = {
     id: config?.adapter ?? 'claude-desktop',
+    supportsStartPreparation: !!config?.preparation,
     copilotClients: config?.copilotClients,
     ...(noIdentity ? {} : { identity: { fixedProvider: 'anthropic', configurable: !recorded } }),
     resolveStartConfiguration: config
@@ -153,7 +156,7 @@ function harness(
             if (compaction === 'throws') throw new Error('Synthetic compaction failure');
             if (compaction === 'unconfirmed') return { ok: true, value: { compacted: false } };
             return compaction
-              ? { ok: true, value: { compacted: true } }
+              ? { ok: true, value: { compacted: true, turnId: config?.onCompact?.() } }
               : { ok: false, reason: 'busy', detail: 'Synthetic refusal' };
           },
     send: async (ref, message) => {
@@ -182,6 +185,17 @@ function harness(
             )
           : new Set(free),
       workerTemplate: (ref) => workers.find(({ id }) => id === ref.id)?.workerTemplate,
+      roleContext: config?.preparation
+        ? async (_, _adapter, pack) => ({
+            roles: [],
+            shares: {},
+            preparations: free.map((id) => ({
+              id,
+              preparation: JSON.stringify(config.preparation),
+            })),
+            perRoundFields: pack === 'coding' ? ['head'] : [],
+          })
+        : undefined,
       markUnusable: (ref) => void unusable.push(ref),
       ...{
         reusePolicy: async () => ({
@@ -943,6 +957,118 @@ describe('work.start independent worker reuse', () => {
 });
 
 describe('work.start remote actor exclusions', () => {
+  test.each(['done', 'running', 'prepared', 'closed', 'refused', 'uncertain'] as const)(
+    'the assigning matter handles the %s case on the paired host',
+    async (status) => {
+      const adapter = 'claude-desktop';
+      const id = `paired-${status}`;
+      const target = { adapter, id, daemon: 'peer' };
+      let open = true;
+      const preparation = (head: string) => ({
+        pack: 'coding',
+        parameters: { head, target: 'dev' },
+      });
+      const host = harness(
+        [
+          { id: 'other', status: 'done' },
+          {
+            id,
+            status: status === 'running' ? 'running' : 'done',
+            refusal:
+              status === 'refused' ? 'not_open' : status === 'uncertain' ? 'uncertain' : undefined,
+          },
+        ],
+        ['other', id],
+        {
+          adapter,
+          reuse: 'per_todo',
+          onCompact: () => {
+            if (status === 'closed') open = false;
+            return 'summary';
+          },
+          preparation: status === 'prepared' ? preparation('first') : undefined,
+        }
+      );
+      const rpc = createOperationRpcHandler(host.registry, () => ({
+        device: { kind: 'daemon', deviceId: 'origin' },
+      }));
+      const queued: WorkRef[] = [];
+      const compacted: { worker: WorkRef; turnId?: string }[] = [];
+      const sender = createOperationRegistry(
+        createWorkVerbOperations({
+          adapters: () => [],
+          daemonName: 'origin',
+          isOpenTodo: () => open,
+          reusePolicy: async () => ({ mode: 'per_ask', sameMatter: [id] }),
+          recordWorkerReuse: async (_, fact) => {
+            if (fact.result === 'compacted')
+              compacted.push({ worker: fact.worker, turnId: fact.turnId });
+          },
+          todoWorker: {
+            on: () => false,
+            wait: async (_, ref) => {
+              queued.push(ref);
+              return 'instruction';
+            },
+          },
+          remote: {
+            list: () => [{ daemonId: 'peer' }],
+            invoke: async (_, name, input) =>
+              rpc(
+                { name, input },
+                {
+                  messageId: 'synthetic',
+                  sessionId: 'global',
+                  method: 'operation.invoke',
+                  timestamp: new Date().toISOString(),
+                }
+              ),
+          },
+        })
+      );
+      const result = await invokeOperation(
+        sender,
+        'work.start',
+        {
+          adapter,
+          place: { ...place, daemon: 'peer' },
+          todoId: 'next',
+          title: 'Second step',
+          ...(status === 'prepared' && { preparation: preparation('second') }),
+          message: 'Continue.',
+          model: 'gpt-6.1-sol',
+          effort: 'high',
+        },
+        neo
+      );
+      if (status === 'running') {
+        expect(result).toMatchObject({ value: { ok: false, reason: 'worker_busy' } });
+        expect(queued).toEqual([target]);
+        expect(host.events).toEqual([]);
+      } else if (status === 'closed') {
+        expect(host.events).toEqual([`compact ${id}`]);
+        expect(result).toMatchObject({
+          value: { ok: false, reason: 'todo_required', notSent: true },
+        });
+      } else {
+        expect(host.events).toEqual([`compact ${id}`, `send ${id}`]);
+        if (status === 'refused')
+          expect(result).toMatchObject({ value: { ok: true, value: { ref: { id: 'fresh' } } } });
+        else if (status === 'uncertain')
+          expect(result).toMatchObject({ value: { ok: false, reason: 'not_delivered' } });
+        else
+          expect(result).toMatchObject({
+            value: { ok: true, value: { ref: target, reused: true } },
+          });
+      }
+      expect(compacted).toEqual(
+        status === 'running' ? [] : [{ worker: target, turnId: 'summary' }]
+      );
+      expect(host.started).toEqual(status === 'refused' ? ['Second step'] : []);
+      expect(host.waiting).toEqual([]);
+    }
+  );
+
   test('a forwarded start creates a fresh session instead of reusing a remote worker', async () => {
     const destination = harness([{ id: 'other', status: 'done' }], ['other'], {
       adapter: 'claude-desktop',

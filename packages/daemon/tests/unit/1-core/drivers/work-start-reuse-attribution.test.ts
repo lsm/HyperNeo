@@ -242,6 +242,15 @@ describe('work.start reuse gives a compaction turn to its todo', () => {
     expect(h.todoOf('reused-turn')).toBe('second');
   });
 
+  test('a paired compaction stays on its host during catch-up and accounting', async () => {
+    const h = setup(delivered);
+    const worker = { ...h.idle, daemon: 'peer' };
+    h.sessions.recordWorkerReuse('second', { worker, result: 'compacted', turnId: 'summary' });
+    h.finish();
+    expect(h.caughtUp()).toEqual([worker]);
+    expect(await h.accountWorkers('second')).toEqual([worker]);
+  });
+
   test('a compaction whose send then fails still gives its turn to the todo', async () => {
     const h = setup(
       async () => ({ ok: false, reason: 'not_delivered', detail: 'refused', notSent: true }),

@@ -72448,6 +72448,9 @@
                       "const": "best_effort",
                       "type": "string"
                     },
+                    "supportsStartPreparation": {
+                      "type": "boolean"
+                    },
                     "unsupportedCapabilities": {
                       "additionalProperties": {
                         "type": "string"
@@ -75791,6 +75794,30 @@
             "minLength": 1,
             "type": "string"
           },
+          "matterReuse": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "long_lived",
+                  "per_ask"
+                ],
+                "type": "string"
+              },
+              "sameMatter": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "sameMatter"
+            ],
+            "type": "object"
+          },
           "message": {
             "maxLength": 100000,
             "minLength": 1,
@@ -75942,6 +75969,15 @@
               "ok": {
                 "const": true,
                 "type": "boolean"
+              },
+              "pendingReuse": {
+                "additionalProperties": false,
+                "properties": {
+                  "turnId": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               },
               "records": {
                 "items": {
@@ -76452,6 +76488,9 @@
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
                 "minLength": 1,
+                "type": "string"
+              },
+              "waitingFor": {
                 "type": "string"
               }
             },

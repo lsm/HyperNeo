@@ -1229,7 +1229,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ref.adapter === 'hyperneo' && !ref.daemon
         ? context.deps.sessionManager.getSessionFromDB(ref.id)?.metadata.workerTemplate
         : undefined,
-    reusePolicy: async (adapter: string, todoId: string | undefined, caller: OperationCaller) => {
+    reusePolicy: async (
+      adapter: string,
+      todoId: string | undefined,
+      caller: OperationCaller,
+      daemon?: string
+    ) => {
       const facts =
         todoId && caller.sessionId
           ? await gatewayFor(db()).call(
@@ -1237,7 +1242,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
               'sessionReuseFacts',
               adapter,
               todoId,
-              caller.sessionId
+              caller.sessionId,
+              daemon
             )
           : null;
       const plan = planSessionReuse(facts);
@@ -1289,10 +1295,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     warn: (message: string, error: unknown) => log.warn(message, error),
     markUnusable: (ref: StartedWork, reason: string) =>
       gatewayFor(db()).call(workStartedSessionWrites, 'markUnusable', ref, reason),
-    roleContext: async (todoId: string, adapter: string, preparationPack?: string) => {
+    roleContext: async (todoId: string | undefined, adapter: string, preparationPack?: string) => {
       const [todo, roles, preparations] = await Promise.all([
-        new NeoAskTodoRepository(db()).read('getTodo', todoId),
-        gatewayFor(db()).call(workStartedSessionReads, 'todoRoles', todoId),
+        todoId ? new NeoAskTodoRepository(db()).read('getTodo', todoId) : null,
+        todoId ? gatewayFor(db()).call(workStartedSessionReads, 'todoRoles', todoId) : [],
         gatewayFor(db()).call(workStartedSessionReads, 'workerPreparations', adapter),
       ]);
       const pack = context.neoPacks().find((item) => item.id === todo?.check?.pack);
