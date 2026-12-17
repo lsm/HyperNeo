@@ -234,7 +234,8 @@ export class SessionScheduleRepository {
 
   list(target?: WorkRef, progressOnly = false): SessionSchedule[] {
     const filters: string[] = [];
-    if (progressOnly) filters.push("status = 'active' AND due_count > 0");
+    if (progressOnly)
+      filters.push("status = 'active' AND due_count > 0 AND pending_job_id IS NOT NULL");
     if (target)
       filters.push("json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?");
     const where = filters.length ? ` WHERE ${filters.join(' AND ')}` : '';
