@@ -19,6 +19,10 @@ class SessionScheduleProgress {
     return new SessionScheduleRepository(this.db).list(target, 'self_wake');
   }
 
+  get(id: string) {
+    return new SessionScheduleRepository(this.db).get(id);
+  }
+
   runs(id: string, limit: number) {
     const schedules = new SessionScheduleRepository(this.db);
     return schedules.get(id) ? schedules.listRuns(id, limit) : null;
@@ -46,6 +50,6 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  ['digest', 'candidates', 'facts', 'list', 'runs', 'selfWakes'],
+  ['digest', 'candidates', 'facts', 'list', 'runs', 'selfWakes', 'get'],
   ['digest', 'candidates', 'facts']
 );

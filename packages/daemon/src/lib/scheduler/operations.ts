@@ -9,6 +9,7 @@ import type {
   SessionSchedule,
   SessionScheduleRun,
 } from '../../storage/repositories/session-schedule-repository.ts';
+import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
@@ -214,14 +215,45 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const resume = changed(superpipe({})('schedule.session.resume'), 'paused', (s) =>
     scheduler.resume(s)
   );
-  const remove = byId(superpipe({})('schedule.session.delete'), null)
-    .pipe(
-      (schedule: SessionSchedule) =>
-        scheduler.delete(schedule) ? { ok: true as const, schedule } : BUSY,
-      'outcome',
-      'outcome'
-    )
-    .end('outcome');
+  const deleteSchedule = (
+    pipeline: PipelineAPI,
+    admit: (schedule: SessionSchedule | null, caller: OperationCaller) => Gate<SessionSchedule>
+  ) =>
+    pipeline
+      .pipe(
+        async (input: z.infer<typeof ById>, caller: OperationCaller) =>
+          admit(
+            await gatewayFor(scheduler.db).call(
+              sessionScheduleProgressReads,
+              'get',
+              input.scheduleId
+            ),
+            caller
+          ),
+        ['input', 'caller'],
+        'result:outcome'
+      )
+      .pipe(
+        async (schedule: SessionSchedule) =>
+          (await gatewayFor(scheduler.db).call(
+            sessionScheduleRunWrites,
+            'remove',
+            schedule.id,
+            schedule.pendingJobId
+          ))
+            ? { ok: true as const, schedule }
+            : BUSY,
+        'outcome',
+        'outcome'
+      )
+      .endAsync('outcome');
+
+  const remove = deleteSchedule(
+    (superpipe({})('schedule.session.delete') as PipelineAPI)
+      .input(['input', 'caller'])
+      .pipe(admitScheduleCaller, 'caller', 'result:outcome'),
+    (schedule) => requireScheduleStatus(schedule, null)
+  );
 
   const runs = (superpipe({})('schedule.session.runs') as PipelineAPI)
     .input(['input', 'caller'])
@@ -316,20 +348,10 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     )
     .endAsync('outcome');
 
-  const selfDelete = self(superpipe({})('schedule.self.delete'))
-    .pipe(
-      (input: z.infer<typeof ById>, caller: OperationCaller) =>
-        requireOwnSelfWake(scheduler.repo.get(input.scheduleId), caller),
-      ['input', 'caller'],
-      'result:outcome'
-    )
-    .pipe(
-      (schedule: SessionSchedule) =>
-        scheduler.delete(schedule) ? { ok: true as const, schedule } : BUSY,
-      'outcome',
-      'outcome'
-    )
-    .endAsync('outcome');
+  const selfDelete = deleteSchedule(
+    self(superpipe({})('schedule.self.delete')),
+    requireOwnSelfWake
+  );
 
   type Run = (input: unknown, caller: OperationCaller) => unknown;
   const policy = (safetyClass: 'read' | 'mutate' | 'destructive') => ({

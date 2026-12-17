@@ -248,6 +248,10 @@ try {
       assert.match(failure, /synthetic removal failure/);
       assert.deepEqual(counts(), committed);
       pair(saved);
+      raw.exec("CREATE TRIGGER refuse_job BEFORE DELETE ON job_queue BEGIN SELECT RAISE(ABORT,'synthetic job failure'); END");
+      assert.match(await invoke(remove).then(reply => reply.content[0].text, String), /synthetic job failure/);
+      raw.exec('DROP TRIGGER refuse_job');
+      pair(saved);
       assert.equal(JSON.parse((await invoke(remove)).content[0].text).ok, true);
       assert.deepEqual(counts(), prior);
     } finally { raw.prepare = original; }
