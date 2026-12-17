@@ -7,6 +7,7 @@ import {
 import type { Database as BunDatabase } from './sqlite-compat.ts';
 import { cosineSimilarity } from './vector-similarity.ts';
 
+const SMALL_GROUP_LIMIT = 128;
 const MATCH_CAP = 2_000;
 const SNIPPETS_PER_CHAT = 2;
 const FUSION_K = 60;
@@ -320,11 +321,23 @@ function keywordWorkChats(
   const short = !ftsQuery && buildShortSearchPattern(query);
   if (!ftsQuery && !short) return [];
   const policy = messageSearchPolicy(tables);
+  const filtered = !short && kinds.length < WORK_CHAT_KINDS.length;
+  const smallGroup =
+    filtered &&
+    readSearchRows(
+      db,
+      `SELECT 1 FROM sqlite_master WHERE name = 'message_search_fts' AND sql LIKE '%trigram%'
+        AND NOT EXISTS (SELECT 1 FROM message_search_content WHERE ${kindFilter('kind', kinds)}
+          LIMIT 1 OFFSET ${SMALL_GROUP_LIMIT})`,
+      []
+    ).length > 0;
   const source = short
     ? 'message_search_content mk'
-    : 'message_search_fts CROSS JOIN message_search_content mk ON mk.id = message_search_fts.rowid';
+    : smallGroup
+      ? 'message_search_content mk CROSS JOIN message_search_fts ON message_search_fts.rowid = mk.id'
+      : 'message_search_fts CROSS JOIN message_search_content mk ON mk.id = message_search_fts.rowid';
   const bounds =
-    !short && kinds.length < WORK_CHAT_KINDS.length
+    filtered && !smallGroup
       ? `AND message_search_fts.rowid BETWEEN
          (SELECT min(id) FROM message_search_content WHERE ${kindFilter('kind', kinds)}) AND
          (SELECT max(id) FROM message_search_content WHERE ${kindFilter('kind', kinds)})`
@@ -343,7 +356,7 @@ function keywordWorkChats(
          SELECT mk.id, ${score} AS score
            FROM ${source}
           WHERE ${short ? `mk.title LIKE ? ESCAPE '\\'` : 'message_search_fts MATCH ?1'} AND ${kindFilter('mk.kind', kinds)} ${bounds}
-          ORDER BY ${short ? 'mk.id' : 'message_search_fts.rowid'} DESC LIMIT ${MATCH_CAP}
+          ORDER BY ${short || smallGroup ? 'mk.id' : 'message_search_fts.rowid'} DESC LIMIT ${MATCH_CAP}
        ),
        hits AS (
          SELECT m.id, m.score, msc.kind, COALESCE(msc.task_id, msc.session_id) AS chat,
@@ -367,7 +380,10 @@ function keywordWorkChats(
         ORDER BY best, lastHitAt DESC, chat, rn
         LIMIT ?`
     )
-    .all(short || ftsQuery, limit * SNIPPETS_PER_CHAT) as WorkChatHitRow[];
+    .all(
+      smallGroup ? ftsQuery.replaceAll('*', '') : short || ftsQuery,
+      limit * SNIPPETS_PER_CHAT
+    ) as WorkChatHitRow[];
   if (rows.length === 0) return [];
   const terms = buildFtsTerms(query);
   const texts = new Map(

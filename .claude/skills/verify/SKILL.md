@@ -555,6 +555,7 @@ For queueing between adapters, follow [independent chat searches](journeys/searc
 
 For first and repeat searches, compare [cold vector reads](journeys/search-first-vectors.md).
 
+For small groups spanning a large history, check [scattered messages](journeys/search-scattered.md).
 For concurrent work searches, follow [sparse search families](journeys/work-search-sparse-families.md).
 
 For final merge admission, follow [the repository policy recheck](journeys/coding-final-policy.md).
