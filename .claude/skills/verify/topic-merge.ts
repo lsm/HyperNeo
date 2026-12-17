@@ -1,6 +1,7 @@
 import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -93,9 +94,30 @@ try {
     db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
       INSERT INTO neo_matters (id, session_id, title, request, status, outcome, created_at, updated_at, topic, project_id)
       SELECT 'old-'||i, ?, 'Old '||i, 'Synthetic request', 'done', 'Finished', i, i, 'Books', 'archive' FROM n`).run(neo);
+    const folder = join(run, 'archive');
+    mkdirSync(folder);
+    const tools = join(run, 'identity-tools');
+    mkdirSync(tools);
+    const root = 'a'.repeat(40);
+    writeFileSync(join(tools, 'git'), `#!/bin/sh
+case "$*" in
+  *--is-shallow-repository*) echo false ;;
+  *--git-common-dir*) echo "$PWD/.git" ;;
+  *rev-list*) echo ${root} ;;
+esac
+`, { mode: 0o755 });
+    const previousPath = process.env.PATH;
+    process.env.PATH = tools + ':' + previousPath;
+    db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO neo_project_workspaces (alias, project_id)
+      SELECT 'folder:remote'||char(0)||'history-'||i, 'archive' FROM n`);
+    db.prepare("INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, 'archive')")
+      .run(`folder:${hostname()}\0${folder}`);
+    let mainFolderReads = 0;
     const prepare = db.prepare;
     let mainTopicCounts = 0, mainCleanupReads = 0;
     db.prepare = function (sql, options) {
+      if (sql.includes("FROM neo_project_workspaces WHERE alias LIKE 'folder:%'")) mainFolderReads++;
       if (sql.includes('AS liveAsks') || sql.includes('SELECT project_id AS projectId, alias FROM neo_project_workspaces')) mainCleanupReads++;
       if (sql.includes('COUNT(*) AS count FROM neo_matters') && sql.includes('GROUP BY topic')) mainTopicCounts++;
       return prepare.call(this, sql, options);
@@ -103,8 +125,9 @@ try {
     const start = performance.now();
     await app.jobProcessor.tick();
     await app.jobProcessor.stop();
+    process.env.PATH = previousPath;
     db.prepare = prepare;
-    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts, mainCleanupReads }));
+    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts, mainCleanupReads, mainFolderReads }));
     const nightly = db
       .prepare('SELECT status FROM job_queue WHERE queue = ? ORDER BY created_at')
       .all(NEO_TOPICS_REORGANIZE_NIGHTLY) as { status: string }[];
@@ -122,6 +145,8 @@ try {
     assert.match(turns[0].payload, /Books 20000/);
     assert.equal(mainTopicCounts, 0, 'Count all-time topics in the database worker');
     assert.deepEqual(db.prepare("SELECT id FROM neo_concerns WHERE id IN ('archive','unused')").all(), [{ id: 'archive' }]);
+    assert.deepEqual(db.prepare("SELECT project_id FROM neo_project_workspaces WHERE alias = ?").get('git:' + root), { project_id: 'archive' });
+    assert.equal(mainFolderReads, 0, 'Read local identity folders in the worker');
     assert.equal(mainCleanupReads, 0, 'Read project cleanup facts off the main thread');
     db.exec("DELETE FROM neo_matters WHERE id LIKE 'old-%'");
     assert.match(turns[0].payload, /neo\.topic\.merge/);

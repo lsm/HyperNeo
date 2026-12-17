@@ -67,6 +67,13 @@ export const neoProjectAliasReads = defineDbOp({
   },
 });
 
+export const neoProjectIdentityFolders = defineDbOp({
+  name: 'neo.projectIdentityFolders',
+  mode: 'read',
+  background: () => true,
+  run: (db: Database, machine: string) => new NeoRepository(db).projectMerges.localFolders(machine),
+});
+
 export const neoProjectCleanupReads = defineDbOp({
   name: 'neo.projectCleanupReads',
   mode: 'read',
