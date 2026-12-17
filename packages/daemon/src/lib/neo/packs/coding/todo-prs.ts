@@ -254,7 +254,11 @@ export class CodingTodoPrRepository {
   }
 
   parked(todoIds: readonly string[]): Set<string> {
-    return new Set(this.trackedPrs(todoIds).map((pr) => pr.todoId));
+    return new Set(
+      this.prsByTodo(todoIds).flatMap(({ todoId, prs }) =>
+        prs.some((pr) => pr.state === 'OPEN') ? [todoId] : []
+      )
+    );
   }
 
   readParked(todoIds: readonly string[]): Promise<Set<string>> {

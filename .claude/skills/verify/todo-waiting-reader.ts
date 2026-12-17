@@ -92,8 +92,9 @@ try {
   prs.record(id, [...history, pr], 3);
   assert.deepEqual(prs.openLedger([id]).map(entry => entry.url), [pr.url]);
   db.prepare = prepare;
-  const ledgerAt = performance.now();
   assert.equal((await prs.readParked([id])).has(id), true);
+  const ledgerAt = performance.now();
+  assert.deepEqual((await prs.readOpenLedger([id])).map(entry => entry.url), [pr.url]);
   console.log(JSON.stringify({ ledgerMs: performance.now() - ledgerAt, ledgerGets }));
   assert.equal(ledgerGets, 1);
   const hookLines = readFileSync(new URL('../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts', import.meta.url), 'utf8').split('\n').flatMap((line, index) => /^\s+(waiting|parked): \(todos\) =>/.test(line) ? [index + 1] : []);

@@ -508,6 +508,7 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 
 For plan breakdowns, verify [eligibility reads during concurrent worker startup](journeys/plan-breakdown-reads.md)
 and [dispatch reads](journeys/plan-dispatch-reads.md).
+Check [parked todos](journeys/parked-todos.md) when changing open pull request detection.
 Check [closed pull request history](journeys/closed-pr-ledger.md) when changing todo ledger reads.
 Check [coding follow-up reads](journeys/plan-follow-reads.md) and
 [folder rechecks](journeys/plan-folder-recheck.md) after sign-off.
