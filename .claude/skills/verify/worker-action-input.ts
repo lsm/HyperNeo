@@ -59,7 +59,7 @@ const snapshot = {
   target: { role: row.role, label: row.label, at: [0, 0, 60, 20], scroll_path: [] },
   rows: [{ role: 'AXStaticText', label: recipient }, row],
 };
-const requests: { callId: string; apps: string[]; tool: string; arguments: unknown; approvedCard?: string }[] = [];
+const requests: { callId: string; apps: string[]; tool: string; arguments: unknown; approvedCard?: string; dispatchByMs?: number }[] = [];
 const receipts: unknown[] = [];
 let hostRefusal: string | null = null;
 let hostDisconnect = false;
@@ -541,7 +541,7 @@ try {
     ]) assert.equal((await report(invalid)).kind, 'failed');
     const plain = ['duplicate item', 'wrong row', 'missing token', 'open sheet', 'no diagnostics',
       'unreadable container', 'hidden row', 'long text', 'many buttons'];
-    const cases = [...plain, 'exact', 'other window root', 'changed label', 'changed role', 'no depth', 'missing text', 'changed value', 'empty token', 'no button', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
+    const cases = ['host expired', 'changed before delete', 'changed before retry', ...plain, 'exact', 'other window root', 'changed label', 'changed role', 'no depth', 'missing text', 'changed value', 'empty token', 'no button', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
       'duplicate yes', 'preexisting', 'unknown role', 'truncated', 'degraded', 'no dialog',
       'wrong pid', 'wrong window', 'wrong app', 'outside button', 'reordered', 'replaced',
       'missing located', 'stale locate', 'lost delete', 'lost yes', 'missing dispatch', 'stale yes',
@@ -549,7 +549,9 @@ try {
     for (const scenario of cases) {
       const fixture = addFixtureTodo('dialog-' + scenario);
       const combined = !plain.includes(scenario);
-      const expected = ['exact', 'stale delete', 'early'].includes(scenario) ? 2 : scenario === 'decline' ? 0 : 1;
+      const drift = ['changed before delete', 'changed before retry', 'preexisting'].includes(scenario);
+      const stale = ['stale delete', 'changed before retry'].includes(scenario);
+      const expected = ['exact', 'stale delete', 'early'].includes(scenario) ? 2 : drift || scenario === 'decline' ? 0 : 1;
       let clicks = 0;
       let attempts = 0;
       let reads = 0;
@@ -568,7 +570,9 @@ try {
         }) + '\n');
         if (!observing) {
           attempts++;
-          if ((scenario === 'stale delete' && attempts === 1) || (scenario === 'stale yes' && after))
+          if (scenario === 'host expired' && after && read.dispatchByMs !== undefined && read.dispatchByMs <= Date.now() + 100)
+            return reply({}, 'desktop_timeout');
+          if ((stale && attempts === 1) || (scenario === 'stale yes' && after))
             return reply({}, 'stale_revision');
           if ((!after && scenario === 'lost delete') || (after && scenario === 'lost yes')) return socket.end();
           if (!(after && scenario === 'missing dispatch')) clicks++;
@@ -577,10 +581,10 @@ try {
         reads++;
         if (after && scenario === 'stale locate') return reply({}, 'stale_token');
         if (after && scenario === 'disconnected') host.close();
-        if (after && ['early', 'late', 'matching expired', 'queue expired'].includes(scenario)) {
+        if (after && ['host expired', 'early', 'late', 'matching expired', 'queue expired'].includes(scenario)) {
           now += scenario === 'late' ? 5100 : 4900;
           let checks = 0;
-          if (scenario.endsWith('expired'))
+          if (scenario === 'matching expired' || scenario === 'queue expired')
             performance.now = () => now + (++checks > (scenario === 'queue expired' ? 2 : 0) ? 100 : 0);
         }
         const frame = { x: 0, y: 0, w: 250, h: 40 };
@@ -590,6 +594,8 @@ try {
           { role: 'AXButton', label: 'DELETE', depth: 2, element_token: 's0000000' + reads + ':2',
             frame: { x: 100, y: scenario === 'wrong row' ? 45 : 5, w: 40, h: 20 } },
         ];
+        if ((scenario === 'changed before delete' && reads === 2) || (scenario === 'changed before retry' && reads === 3))
+          rows[1].label = 'Project Beta';
         if (scenario === 'duplicate item' || scenario === 'wrong row')
           rows.push({ ...rows[1], label: scenario === 'wrong row' ? 'Beta' : item, frame: { ...frame, y: 40 }, element_token: 's00000001:3' });
         const sheet = { role: 'AXSheet', label: 'Confirm', depth: 1 };
@@ -660,12 +666,14 @@ try {
         assert.equal(stored.state, 'answered', scenario);
         const outcome = stored.action.outcome;
         const uncertain = ['lost yes', 'missing dispatch'].includes(scenario);
+        if (drift) assert.equal(outcome.refused ?? outcome.not_done, 'context_changed', scenario);
+        if (scenario === 'host expired') assert.equal(outcome.followup, 'refused:desktop_timeout', scenario);
         if (expected === 2) assert.equal(outcome.followup, 'done', scenario);
         else if (uncertain) assert.equal(outcome.followup, 'uncertain', scenario);
         else if (combined && expected && scenario !== 'lost delete') assert.match(outcome.followup, /^refused:/, scenario);
         assert.equal(clicks, scenario === 'lost delete' ? 0 : expected, scenario);
-        assert.equal(attempts, expected + Number(uncertain || scenario === 'stale yes' || scenario === 'stale delete'), scenario);
-        assert.equal(reads, scenario === 'decline' ? 1 : !combined || ['lost delete', 'preexisting'].includes(scenario) ? 2 : scenario === 'stale delete' ? 4 : 3, scenario);
+        assert.equal(attempts, expected + Number(uncertain || scenario === 'stale yes' || stale || scenario === 'host expired'), scenario);
+        assert.equal(reads, scenario === 'decline' ? 1 : 2 + Number(stale) + Number(combined && !drift && scenario !== 'lost delete'), scenario);
         const calls = requests.slice(start);
         for (const call of calls.filter(call => call.tool === 'click')) assert.equal(call.approvedCard, card.id);
         if (expected === 2) {
