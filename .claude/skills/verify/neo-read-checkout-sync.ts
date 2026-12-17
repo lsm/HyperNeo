@@ -1,7 +1,9 @@
+import { spyOn } from 'bun:test';
 import { createLocalSocket } from "../../../packages/daemon/src/lib/pairing/local-credential.ts";
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -19,8 +21,17 @@ assert.equal(process.env.GH_TOKEN, undefined);
 assert.equal(process.env.GITHUB_TOKEN, undefined);
 assert(!existsSync(join(run, 'data')));
 for (const name of ['bin', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+writeFileSync(join(run, 'bin', 'du'), '#!/bin/sh\nexit 127\n', { mode: 0o700 });
+const sizeFixture = join(getNeoReadCheckoutPath('synthetic', 'neo-read-proof'), '.git', 'size-fixture');
+const realLstat = fs.lstat;
+let restoreLstat: (() => void) | undefined;
 if (mode === 'oversized') {
-  writeFileSync(join(run, 'bin', 'du'), '#!/bin/sh\nprintf "5242880\\t.\\n"\n', { mode: 0o700 });
+  const mock = spyOn(fs, 'lstat').mockImplementation(async (...args) => {
+    const stats = await realLstat(...args);
+    if (String(args[0]) === sizeFixture) stats.blocks = 5 * 1024 ** 3 / 512;
+    return stats;
+  });
+  restoreLstat = () => mock.mockRestore();
 }
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const origin = join(run, 'origin.git'), publisher = join(run, 'publisher'), human = join(run, 'human');
@@ -66,10 +77,13 @@ if (args.includes('fetch') && fs.existsSync(${JSON.stringify(join(run, 'stall-fe
   fs.writeFileSync('.git/objects/pack/tmp_pack_deadline', 'incomplete pack');
   const child = cp.spawn(process.execPath, ['-e', 'setTimeout(() => {}, 10000)'], {stdio: 'inherit'});
   fs.writeFileSync(${JSON.stringify(join(run, 'fetch-child'))}, String(child.pid));
+  fs.writeFileSync(${JSON.stringify(join(run, 'fetch-parent'))}, String(process.pid));
   await new Promise(resolve => child.on('exit', resolve));
   process.exit(1);
 }
 const result = cp.spawnSync(${JSON.stringify(gitExecutable)}, args, {stdio:'inherit',env:process.env});
+if (${JSON.stringify(mode)} === 'oversized' && args.includes('clone') && result.status === 0)
+  fs.writeFileSync(${JSON.stringify(sizeFixture)}, 'synthetic allocated blocks');
 process.exit(result.status ?? 1);
 `, { mode: 0o700 });
 const gitCalls = () => readFileSync(join(run, 'evidence', 'git.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as {cwd:string;args:string[]}).filter(call => call.args.includes('core.hooksPath=/dev/null'));
@@ -150,29 +164,52 @@ try {
   evidence.packsAfter = packCount();
   assert(Number(evidence.packsBefore) > 50 && Number(evidence.packsAfter) < Number(evidence.packsBefore));
   assert.equal(git(path, 'cat-file', 'blob', blob), 'synthetic blob 50');
+  const systemRoot = join(run, 'windows');
+  mkdirSync(join(systemRoot, 'System32'), { recursive: true });
+  writeFileSync(join(systemRoot, 'System32', 'taskkill.exe'), `#!${process.execPath}
+const assert = require('node:assert/strict'), fs = require('node:fs');
+const pid = fs.readFileSync(${JSON.stringify(join(run, 'fetch-parent'))}, 'utf8');
+assert.deepEqual(process.argv.slice(2), ['/pid', pid, '/t', '/f']);
+fs.writeFileSync(${JSON.stringify(join(run, 'taskkill-called'))}, '');
+process.kill(Number(fs.readFileSync(${JSON.stringify(join(run, 'fetch-child'))}, 'utf8')), 'SIGKILL');
+process.kill(Number(pid), 'SIGKILL');
+`, { mode: 0o700 });
   const stall = join(run, 'stall-fetch');
-  writeFileSync(stall, '');
   const setTimer = globalThis.setTimeout;
-  globalThis.setTimeout = new Proxy(setTimer, {
-   apply: (target, receiver, [callback, delay, ...params]) =>
-    Reflect.apply(target, receiver, [callback, delay === 300_000 ? 1500 : delay, ...params]),
-  });
-  try {
-   await poll();
-  } finally {
-   globalThis.setTimeout = setTimer;
-   unlinkSync(stall);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  assert(platform);
+  assert.equal(process.env.SystemRoot, undefined);
+  for (const windows of [false, true]) {
+   writeFileSync(stall, '');
+   globalThis.setTimeout = new Proxy(setTimer, {
+    apply: (target, receiver, [callback, delay, ...params]) =>
+     Reflect.apply(target, receiver, [callback, delay === 300_000 ? 1500 : delay, ...params]),
+   });
+   if (windows) {
+    process.env.SystemRoot = systemRoot;
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+   }
+   try {
+    await poll();
+   } finally {
+    globalThis.setTimeout = setTimer;
+    Object.defineProperty(process, 'platform', platform);
+    delete process.env.SystemRoot;
+    unlinkSync(stall);
+   }
+   const timedOut = ext.repo.getWatchedRepo('proof-space', 'synthetic', 'neo-read-proof');
+   assert.match(timedOut?.pollCursor?.lastPartialPollError ?? '', /timed out after 300s/);
+   assert.equal(git(path, 'rev-parse', 'HEAD'), initial);
+   const child = readFileSync(join(run, 'fetch-child'), 'utf8');
+   assert.match(child, /^\d+$/);
+   const state = execFileSync('ps', ['-o', 'stat=', '-p', `${child},${process.pid}`], { encoding: 'utf8' }).trim().split('\n');
+   assert.equal(state.filter((status) => !status.trimStart().startsWith('Z')).length, 1);
+   evidence.deadlinePackRemaining = Number(existsSync(join(pack, 'tmp_pack_deadline')));
+   assert.equal(evidence.deadlinePackRemaining, 0);
   }
-  const timedOut = ext.repo.getWatchedRepo('proof-space', 'synthetic', 'neo-read-proof');
-  assert.match(timedOut?.pollCursor?.lastPartialPollError ?? '', /timed out after 300s/);
-  assert.equal(git(path, 'rev-parse', 'HEAD'), initial);
-  const child = readFileSync(join(run, 'fetch-child'), 'utf8');
-  assert.match(child, /^\d+$/);
-  const state = execFileSync('ps', ['-o', 'stat=', '-p', `${child},${process.pid}`], { encoding: 'utf8' }).trim().split('\n');
-  assert.equal(state.filter((status) => !status.trimStart().startsWith('Z')).length, 1);
   evidence.fetchChildStopped = true;
-  evidence.deadlinePackRemaining = Number(existsSync(join(pack, 'tmp_pack_deadline')));
-  assert.equal(evidence.deadlinePackRemaining, 0);
+  evidence.windowsTaskkillInvoked = existsSync(join(run, 'taskkill-called'));
+  assert.equal(evidence.windowsTaskkillInvoked, true);
  }
  evidence.originAdvanced = advanced; evidence.secondPoll = await poll();
  evidence.humanAfter = snapshot(); assert.deepEqual(evidence.humanAfter,before);
@@ -222,6 +259,6 @@ try {
  evidence.verified = true; console.log(JSON.stringify(evidence,null,2));
 } finally {
  writeFileSync(join(run,'evidence','read-checkout.json'),JSON.stringify(evidence,null,2));
- ws?.close();await app?.cleanup();globalThis.fetch=fetch;
+ ws?.close();await app?.cleanup();globalThis.fetch=fetch;restoreLstat?.();
  writeFileSync(join(run,'evidence','resources.json'),JSON.stringify({resourcesClosed:true}));
 }

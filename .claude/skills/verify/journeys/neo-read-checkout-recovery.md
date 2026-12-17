@@ -10,10 +10,11 @@ bash .claude/skills/verify/proof-run.sh "$SIZE_EVIDENCE" \
 ```
 
 The recovery scenario drives `space.github.pollOnce` over the isolated daemon's
-WebSocket. A synthetic Git fixture interrupts a fetch, then stalls a separate
-fetch with a child process until the production deadline callback runs. The
-fixture shortens the deadline for that attempt. The local origin and Git packs
-are real Git repositories and objects.
+WebSocket. A synthetic Git fixture interrupts a fetch, then stalls fetches with
+child processes until the production deadline callback runs. The fixture
+shortens the deadlines and uses a `taskkill.exe` double to exercise the Windows
+command selection on a POSIX host. The local origin and Git packs are real Git
+repositories and objects.
 
 - Each failed poll leaves the previous head readable and removes the pack it
   started. The deadline also stops the child process.
@@ -22,9 +23,10 @@ are real Git repositories and objects.
 - The next successful poll advances the checkout to a real commit. A repeated
   poll skips Git, and the human checkout retains its uncommitted bytes.
 
-The oversized scenario supplies a synthetic 5 GiB `du` result. The checkout
-still advances, `space.github.health` exposes the partial poll warning, and
-Neo's inbox holds exactly one matching attention note across repeated polls.
+Both scenarios make `du` unavailable. The oversized scenario supplies 5 GiB of
+synthetic allocated blocks for one file. The checkout still advances,
+`space.github.health` exposes the partial poll warning, and Neo's inbox holds
+exactly one matching attention note across repeated polls.
 
 Both wrappers must exit 0. Keep `read-checkout.json` and `resources.json` as
 evidence, with `verified` and `resourcesClosed` both true. The fixture uses no

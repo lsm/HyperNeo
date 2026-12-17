@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { lstat, mkdir, readdir, realpath, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
+import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { getDataDir } from '../../../data-dir.ts';
@@ -18,12 +20,15 @@ const log = new Logger('neo-read-checkout');
 const INSPECT_INTERVAL_MS = 30 * 60_000;
 const TRANSFER_TIMEOUT_MS = 5 * 60_000;
 const PACK_LIMIT = 50;
-const SIZE_LIMIT_KIB = 4 * 1024 * 1024;
+const GIB = 1024 ** 3;
+const SIZE_LIMIT_BYTES = 4 * GIB;
+const exec = promisify(execFile);
 
 async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_000) {
+  const windows = process.platform === 'win32';
   const child = spawnProcess(args, {
     cwd: path,
-    detached: true,
+    detached: !windows,
     stdout: 'pipe',
     stderr: 'pipe',
     env: { ...buildGitHubLookupEnv(), GIT_TERMINAL_PROMPT: '0' },
@@ -32,6 +37,14 @@ async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_0
   const timer = setTimeout(() => {
     timedOut = true;
     if (!child.pid) return;
+    if (windows) {
+      const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+      void exec(taskkill, ['/pid', String(child.pid), '/t', '/f'], {
+        timeout: 5000,
+        windowsHide: true,
+      }).catch(() => child.kill('SIGKILL'));
+      return;
+    }
     try {
       process.kill(-child.pid, 'SIGKILL');
     } catch {
@@ -50,6 +63,15 @@ async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_0
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function checkoutSize(path: string): Promise<number> {
+  const entry = await lstat(path);
+  let bytes = entry.blocks >= 0 ? entry.blocks * 512 : entry.size;
+  if (entry.isDirectory()) {
+    for (const name of await readdir(path)) bytes += await checkoutSize(join(path, name));
+  }
+  return bytes;
 }
 
 function gitAt(path: string, args: string[], timeoutMs?: number) {
@@ -184,16 +206,23 @@ export function createNeoReadCheckoutSync(
         });
         let warning = previous?.warning;
         if (inspect) {
-          const size = Number.parseInt(await runCheckoutCommand(path, ['du', '-sk', '.']), 10);
-          if (!Number.isFinite(size)) throw new Error('Could not measure read checkout disk usage');
+          const size = await checkoutSize(path).catch((error) => {
+            log.warn('Could not measure read checkout disk usage', {
+              owner: repository.owner,
+              repo: repository.repo,
+              error,
+            });
+          });
           const at = Date.now();
-          warning =
-            size >= SIZE_LIMIT_KIB
-              ? {
-                  text: `Read checkout uses ${(size / 1024 ** 2).toFixed(1)} GiB of disk space (warning threshold 4 GiB)`,
-                  since: previous?.warning?.since ?? at,
-                }
-              : undefined;
+          if (size !== undefined) {
+            warning =
+              size >= SIZE_LIMIT_BYTES
+                ? {
+                    text: `Read checkout uses ${(size / GIB).toFixed(1)} GiB of disk space (warning threshold 4 GiB)`,
+                    since: previous?.warning?.since ?? at,
+                  }
+                : undefined;
+          }
           inspections.set(path, { at, warning });
           if (warning && !previous?.warning)
             log.warn(warning.text, { owner: repository.owner, repo: repository.repo });

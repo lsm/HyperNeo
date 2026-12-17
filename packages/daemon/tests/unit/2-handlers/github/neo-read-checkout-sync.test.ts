@@ -43,6 +43,7 @@ describe('Neo reads a current default-branch checkout', () => {
     expect(result.interruptedPackRemaining).toBe(0);
     expect(result.deadlinePackRemaining).toBe(0);
     expect(result.fetchChildStopped).toBe(true);
+    expect(result.windowsTaskkillInvoked).toBe(true);
     expect(result.readHead).toBe(result.originAdvanced);
     expect(result.readHead).not.toBe(result.initial);
     expect(result.humanAfter).toEqual(result.humanBefore);
