@@ -5,6 +5,9 @@ const Origin = z.object({ x: z.number(), y: z.number() });
 const Frame = Origin.extend({ w: z.number(), h: z.number() });
 const Row = z.object({
   role: z.string(),
+  subrole: z.string().optional(),
+  depth: z.number().int().nonnegative().catch(-1),
+  frame: Frame.optional(),
   label: z.string().optional(),
   value: z.string().optional(),
   walk_order: z.number().int(),
@@ -12,6 +15,9 @@ const Row = z.object({
 });
 export const DesktopApprovalSnapshot = z.strictObject({
   window: z.string(),
+  deleteItem: Row.pick({ role: true, label: true, value: true })
+    .extend({ dialogs: z.tuple([]) })
+    .optional(),
   target: Row.pick({ role: true, label: true }).extend({
     at: z.array(z.number().int()).length(4),
     scroll_path: z.array(z.number().int()),
@@ -26,6 +32,9 @@ const Limits = z.object({
   degraded_reason: z.string().optional(),
 });
 const Window = z.object({
+  nodes_visited: z.number().int().optional(),
+  nodes_pending: z.number().int().optional(),
+  degraded: z.boolean().optional(),
   pid: z.number(),
   window_id: z.number(),
   window_title: z.string().default(''),
@@ -33,7 +42,7 @@ const Window = z.object({
   screenshot_scale: z.number().positive(),
   ui_tree_revision: z.number().int().nonnegative(),
   located: z.number().int().optional(),
-  elements: z.array(Row.extend({ frame: Frame.optional(), element_token: z.string().optional() })),
+  elements: z.array(Row.extend({ element_token: z.string().optional() })),
   observations: z.array(Row),
 });
 type Window = z.infer<typeof Window>;
@@ -92,7 +101,101 @@ const unreadable = ({ issues }: z.ZodError) =>
 
 const FIELDS = new Set(['AXTextField', 'AXTextArea', 'AXComboBox']);
 
-export function approvalSnapshot(structured: unknown, call: Call, stored?: Snapshot) {
+type Confirm = NonNullable<NeoQuestionAction['confirm']>;
+const dialogs = new Set(['AXSheet', 'AXDialog', 'AXSystemDialog']);
+
+function dialogTree(window: Window) {
+  const rows = [...window.elements, ...window.observations].sort(
+    (a, b) => a.walk_order - b.walk_order
+  );
+  if (
+    window.degraded ||
+    window.nodes_pending ||
+    window.nodes_visited !== rows.length ||
+    rows.filter((row) => row.role === 'AXWindow').length !== 1 ||
+    rows.some(
+      ({ walk_order, depth, role }, i) =>
+        walk_order !== i ||
+        depth < 0 ||
+        depth > (rows[i - 1]?.depth ?? -1) + 1 ||
+        !role.startsWith('AX') ||
+        role === 'AXUnknown'
+    )
+  )
+    return;
+  return {
+    rows,
+    containers: rows.filter((row) => dialogs.has(row.role) || dialogs.has(row.subrole ?? '')),
+  };
+}
+
+function deleteItem(window: Window, target: Element, confirm: Confirm) {
+  const tree = dialogTree(window);
+  if (!tree || tree.containers.length) return;
+  for (const list of [confirm.texts, confirm.buttons])
+    if (list.length > 6 || list.some((text) => text.length > 200)) return;
+  const rows = tree.rows.filter((row) => row.role === 'AXRow');
+  const matches = tree.rows.filter(
+    (row) => row.label === confirm.item || row.value === confirm.item
+  );
+  const item = window.elements.find((row) => row === matches[0]);
+  if (matches.length !== 1 || !item?.element_token || !item.frame) return;
+  const area = item.frame.w * item.frame.h;
+  const t = target.frame;
+  const owners = rows.filter(
+    ({ frame: f }) =>
+      f && f.x <= t.x && f.y <= t.y && f.x + f.w >= t.x + t.w && f.y + f.h >= t.y + t.h
+  );
+  if (!owners.includes(item) || rows.some((row) => !row.frame)) return;
+  if (owners.some((row) => row !== item && row.frame && row.frame.w * row.frame.h <= area)) return;
+  return item;
+}
+
+export function dialogButton(
+  structured: unknown,
+  action: NeoQuestionAction,
+  item: Window['elements'][number]
+) {
+  const window = Window.safeParse(structured).data;
+  const { confirm, call } = action;
+  if (!confirm || !window || hitLimit(structured) !== undefined) return;
+  if (window.pid !== call.args.pid || window.window_id !== call.args.window_id) return;
+  const tree = dialogTree(window);
+  if (!tree || tree.containers.length !== 1) return;
+  const original = window.elements.find((row) => row.walk_order === window.located);
+  if (
+    original?.role !== item.role ||
+    original.label !== item.label ||
+    original.value !== item.value
+  )
+    return;
+  const [dialog] = tree.containers;
+  const root = tree.rows.slice(0, dialog.walk_order).findLast((row) => row.depth === 0);
+  if (!dialog.depth || root?.role !== 'AXWindow') return;
+  const children = tree.rows.slice(dialog.walk_order + 1);
+  const end = children.findIndex((row) => row.depth <= dialog.depth);
+  const contents = end < 0 ? children : children.slice(0, end);
+  const texts = contents.filter((row) => row.role === 'AXStaticText');
+  const buttons = contents.filter((row) => row.role === 'AXButton');
+  if (
+    texts.length + buttons.length !== contents.length ||
+    texts.some((row) => row.value && row.label && row.label !== row.value) ||
+    JSON.stringify(texts.map((row) => row.value ?? row.label)) !== JSON.stringify(confirm.texts) ||
+    JSON.stringify(buttons.map((row) => row.label)) !== JSON.stringify(confirm.buttons) ||
+    new Set(confirm.buttons).size !== buttons.length
+  )
+    return;
+  const press = buttons.find((row) => row.label === confirm.press);
+  const token = window.elements.find((row) => row === press)?.element_token;
+  if (token) return { element_token: token, ui_tree_revision: window.ui_tree_revision };
+}
+
+export function approvalSnapshot(
+  structured: unknown,
+  call: Call,
+  stored?: Snapshot,
+  confirm?: Confirm
+) {
   const limit = hitLimit(structured);
   if (limit !== undefined) return { reason: `context_incomplete: ${limit}` };
   const { data: window, error } = Window.safeParse(structured);
@@ -121,7 +224,11 @@ export function approvalSnapshot(structured: unknown, call: Call, stored?: Snaps
           scroll_path.every((id, index) => id === target.scroll_path[index]))
     )
     .map(({ role, label, value }) => ({ role, label, value }));
+  const item = confirm && deleteItem(window, target, confirm);
   const snapshot: Snapshot = {
+    ...(item && {
+      deleteItem: { role: item.role, label: item.label, value: item.value, dialogs: [] },
+    }),
     window: window.window_title,
     target: {
       role: target.role,
@@ -136,5 +243,7 @@ export function approvalSnapshot(structured: unknown, call: Call, stored?: Snaps
     (stored.window !== snapshot.window || JSON.stringify(stored.rows) !== JSON.stringify(rows))
   )
     return { reason: 'context_changed' };
-  return { value: { snapshot, token: target.element_token, revision: window.ui_tree_revision } };
+  return {
+    value: { snapshot, item, token: target.element_token, revision: window.ui_tree_revision },
+  };
 }

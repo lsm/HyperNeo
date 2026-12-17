@@ -541,7 +541,7 @@ try {
     ]) assert.equal((await report(invalid)).kind, 'failed');
     const plain = ['duplicate item', 'wrong row', 'missing token', 'open sheet', 'no diagnostics',
       'unreadable container', 'hidden row', 'long text', 'many buttons'];
-    const cases = [...plain, 'exact', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
+    const cases = [...plain, 'exact', 'other window root', 'changed label', 'changed role', 'no depth', 'missing text', 'changed value', 'empty token', 'no button', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
       'duplicate yes', 'preexisting', 'unknown role', 'truncated', 'degraded', 'no dialog',
       'wrong pid', 'wrong window', 'wrong app', 'outside button', 'reordered', 'replaced',
       'missing located', 'stale locate', 'lost delete', 'lost yes', 'missing dispatch', 'stale yes',
@@ -596,12 +596,20 @@ try {
         if (scenario === 'open sheet' || (scenario === 'preexisting' && reads === 2)) rows.push(sheet);
         if (scenario === 'unreadable container') rows.push({ ...sheet, role: 'AXUnknown' });
         if (after && scenario !== 'no dialog') {
+          if (scenario === 'other window root') rows.push({ role: 'AXWindow', depth: 0 });
+          if (scenario === 'changed label') rows[1].label = 'Beta';
+          if (scenario === 'changed role') rows[1].role = 'AXGroup';
+          if (scenario === 'no depth') delete rows[1].depth;
           rows.push({ ...sheet, role: scenario === 'unknown role' ? 'AXUnknown' : sheet.role });
           rows.push({ role: 'AXStaticText', depth: 2, value: scenario === 'broader' ? 'Delete everything, including Project Alpha?' : confirm.texts[0] });
+          if (scenario === 'missing text') rows.pop();
+          if (scenario === 'changed value') rows[rows.length - 1].label = 'Delete everything?';
           if (scenario === 'extra text') rows.push({ role: 'AXStaticText', depth: 2, label: 'And all other projects' });
           const buttons = scenario === 'reordered' ? ['Yes', 'Cancel'] : scenario === 'duplicate yes' ? ['Cancel', 'Yes', 'Yes'] : confirm.buttons;
           buttons.forEach((label, index) => rows.push({ role: 'AXButton', label,
             depth: scenario === 'outside button' && index === 1 ? 1 : 2, element_token: 's0000000' + reads + ':' + (index + 3) }));
+          if (scenario === 'empty token') rows[rows.length - 1].element_token = '';
+          if (scenario === 'no button') rows.pop();
           if (scenario === 'two sheets') rows.push(sheet);
         }
         rows.forEach((row, i) => { row.walk_order = i; });
@@ -638,7 +646,15 @@ try {
         }
         const input = { ...answer, ...(combined && scenario !== 'decline' && { confirmedCombined: true }) };
         await rpc('neo.question.answer', input);
-        if (scenario === 'exact') await rpc('neo.question.answer', input);
+        if (scenario === 'exact') {
+          await rpc('neo.question.answer', input);
+          const audit = await rpc('space.audit.list', { spaceId, sessionId: worker });
+          const clicks = audit.entries.map((entry: { paramsSummary: string }) => JSON.parse(entry.paramsSummary))
+            .filter((entry: { approvedCard: string; tool: string }) => entry.approvedCard === card.id && entry.tool === 'click');
+          assert.equal(clicks.length, 2);
+          assert.notEqual(clicks[0].callId, clicks[1].callId);
+          receipts.push(clicks);
+        }
         const matter = await rpc('neo.matter.read', { questionId: card.id });
         const stored = matter.entry.questions.find((q: { id: string }) => q.id === card.id);
         assert.equal(stored.state, 'answered', scenario);

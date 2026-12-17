@@ -222,7 +222,14 @@ export interface NeoAnswerProvenance {
 
 type NeoQuestionOwner = { askId: string; sessionId?: never } | { askId?: never; sessionId: string };
 
-export type NeoQuestionActionResult = { done: string } | { not_done: string } | { unknown: string };
+export type DeleteFollowup = 'done' | 'uncertain' | `refused:${string}`;
+export type NeoQuestionActionResult = (
+  | { done: string }
+  | { not_done: string }
+  | { unknown: string }
+) & {
+  followup?: DeleteFollowup;
+};
 
 export type NeoQuestionActionOutcome = 'pending' | { refused: string } | NeoQuestionActionResult;
 
@@ -232,6 +239,7 @@ export interface NeoQuestionActionSnapshot {
   window: string;
   target: Pick<NeoQuestionActionRow, 'role' | 'label'> & { at: number[]; scroll_path: number[] };
   rows: NeoQuestionActionRow[];
+  deleteItem?: NeoQuestionActionRow & { dialogs: [] };
 }
 
 export interface NeoQuestionClipboardSnapshot {
@@ -243,6 +251,8 @@ export interface NeoQuestionClipboardSnapshot {
 }
 
 export interface NeoQuestionAction {
+  confirm?: { item: string; texts: string[]; buttons: string[]; press: string };
+  confirmText?: string;
   kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard';
   app: string;
   summary: string;

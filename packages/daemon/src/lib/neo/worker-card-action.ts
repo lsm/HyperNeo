@@ -1,11 +1,15 @@
-import type { NeoQuestion, NeoQuestionActionResult } from '@hyperneo/shared/types/neo-ask';
+import type {
+  DeleteFollowup,
+  NeoQuestion,
+  NeoQuestionActionResult,
+} from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { DesktopDispatchReply } from '../desktop/host-dispatch.ts';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-worker.ts';
 
-type Reply = z.infer<typeof DesktopDispatchReply>;
+type Reply = z.infer<typeof DesktopDispatchReply> & { followup?: DeleteFollowup };
 type ApprovedCard = NeoQuestion & { action: NonNullable<NeoQuestion['action']> };
 type Preparation = { refused: string } | { perform: () => Promise<Reply> };
 type Prepare = (card: ApprovedCard) => Preparation | Promise<Preparation>;
@@ -41,6 +45,11 @@ function clipboardResult(tool: string, reply: Reply): NeoQuestionActionResult {
 
 function actionResult(reply: Reply | undefined, card: ApprovedCard): NeoQuestionActionResult {
   if (!reply) return { unknown: 'Desktop host did not return a usable reply.' };
+  const { followup } = reply;
+  if (followup === 'uncertain')
+    return { unknown: 'Confirmation uncertain. Check the app.', followup };
+  if (followup === 'done') return { done: 'Confirmed deletion.', followup };
+  if (followup) return { not_done: 'Delete clicked. Confirmation refused.', followup };
   if (card.action.kind === 'clipboard') return clipboardResult(card.action.call.tool, reply);
   const { data } = Effect.safeParse(reply.structuredContent);
   if (reply.decision === 'refused' || data?.effect === 'refused')

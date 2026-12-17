@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { approvalSnapshot } from '../../../../src/lib/desktop/approval-snapshot.ts';
+import { approvalSnapshot, dialogButton } from '../../../../src/lib/desktop/approval-snapshot.ts';
 
 const call = {
   tool: 'click',
@@ -79,5 +79,113 @@ describe('approvalSnapshot', () => {
     expect(approvalSnapshot(undefined, call)).toEqual({
       reason: 'context_incomplete: unreadable window',
     });
+  });
+});
+
+const confirm = {
+  item: 'Project Alpha',
+  texts: ['Delete Project Alpha?'],
+  buttons: ['Cancel', 'Yes'],
+  press: 'Yes',
+};
+const root = { role: 'AXWindow', depth: 0, walk_order: 0 };
+const item = {
+  role: 'AXRow',
+  label: confirm.item,
+  depth: 1,
+  walk_order: 1,
+  scroll_path: [],
+  element_token: 's00000006:0',
+  frame: { x: 100, y: 400, w: 300, h: 40 },
+};
+const target = { ...dialogWindow.elements[0], depth: 2, label: 'DELETE' };
+const list = { ...dialogWindow, nodes_visited: 3, elements: [item, target], observations: [root] };
+
+describe('approvalSnapshot', () => {
+  test('only binds a delete to its innermost named row', () => {
+    expect(approvalSnapshot(list, call, undefined, confirm).value?.item?.element_token).toBe(
+      item.element_token
+    );
+    const inner = {
+      ...item,
+      walk_order: 2,
+      depth: 2,
+      label: 'Project Beta',
+      element_token: 's00000006:2',
+      frame: target.frame,
+    };
+    const nested = {
+      ...list,
+      nodes_visited: 4,
+      elements: [item, inner, { ...target, depth: 3, walk_order: 3 }],
+    };
+    const read = approvalSnapshot(nested, call, undefined, confirm);
+    expect(read.value?.token).toBe(target.element_token);
+    expect(read.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
+  test('leaves a plain card if the driver omitted a visited container', () => {
+    const read = approvalSnapshot({ ...list, nodes_visited: 4 }, call, undefined, confirm);
+    expect(read.value?.token).toBe(target.element_token);
+    expect(read.value?.snapshot.deleteItem).toBeUndefined();
+  });
+});
+
+describe('dialogButton', () => {
+  const action = {
+    kind: 'delete',
+    app: 'example',
+    summary: 'Remove project',
+    confirm,
+    call,
+  } as const;
+  const dialog = { role: 'AXSheet', depth: 1, walk_order: 3 };
+  const text = { role: 'AXStaticText', depth: 2, walk_order: 4, value: confirm.texts[0] };
+  const cancel = {
+    role: 'AXButton',
+    label: 'Cancel',
+    depth: 2,
+    walk_order: 5,
+    element_token: 's00000007:2',
+  };
+  const yes = { ...cancel, label: 'Yes', walk_order: 6, element_token: 's00000007:3' };
+  const after = {
+    ...list,
+    ui_tree_revision: 7,
+    located: 1,
+    nodes_visited: 7,
+    observations: [root, dialog, text],
+    elements: [item, target, cancel, yes],
+  };
+
+  test('uses the new button token and revision only inside the matched dialog', () => {
+    expect(dialogButton(after, action, item)).toEqual({
+      element_token: yes.element_token,
+      ui_tree_revision: 7,
+    });
+    expect(
+      dialogButton(
+        { ...after, elements: [item, target, cancel, { ...yes, depth: 1 }] },
+        action,
+        item
+      )
+    ).toBeUndefined();
+  });
+
+  test.each([
+    { located: undefined },
+    { located: 2 },
+    {
+      observations: [
+        root,
+        dialog,
+        { ...text, value: 'Delete everything, including Project Alpha?' },
+      ],
+    },
+    { observations: [root, dialog, { ...text, label: 'Delete all projects?' }] },
+    { depth_truncated: true },
+    { observations_truncated: true },
+  ])('refuses a changed or incomplete dialog %o', (change) => {
+    expect(dialogButton({ ...after, ...change }, action, item)).toBeUndefined();
   });
 });
