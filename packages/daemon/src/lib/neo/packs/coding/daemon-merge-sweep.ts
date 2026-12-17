@@ -307,7 +307,7 @@ export function createCodingDaemonMergeSweep(
         : ['approved_green']
       ).includes(row.state)
     );
-    const handedOff = rows.length ? await ledger.read('humanHandoffs') : [];
+    const handedOff = rows.length ? await ledger.humanHandoffsCurrent(rows) : [];
     const observed = await Promise.all(
       rows.map(async (row) => {
         const { repo, number, head, state, stateSince } = row;

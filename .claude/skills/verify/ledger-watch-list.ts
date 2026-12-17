@@ -1,3 +1,4 @@
+import { publishCodingHumanMerge } from '../../../packages/daemon/src/lib/neo/packs/coding/human-merge-notice.ts';
 import { createCodingDaemonMergeSweep } from '../../../packages/daemon/src/lib/neo/packs/coding/daemon-merge-sweep.ts';
 import { CodingPrEventRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-events.ts';
 import { readCodingPostableReviews } from '../../../packages/daemon/src/lib/neo/packs/coding/review-comment.ts';
@@ -68,10 +69,12 @@ try {
   });
   db.exec('UPDATE pack_coding_pr_ledger SET read_at = 2 WHERE number = 2');
   const gateway = app!.db.gateway, callWorker = gateway.call.bind(gateway);
+  let handedOff: number[] = [];
   let largestBatch = 0, handoffReads = 0;
   gateway.call = (async (...args) => {
     if (args[0].name === 'coding.ledger.read' && args[1] === 'humanHandoffs') handoffReads++;
     const result = await callWorker(...args);
+    if (args[1] === 'humanHandoffs' && Array.isArray(result)) handedOff = result.map(row => row.number);
     if (Array.isArray(result)) largestBatch = Math.max(largestBatch, result.length);
     return result;
   }) as typeof gateway.call;
@@ -93,6 +96,21 @@ try {
   assert.equal(largestBatch, 2);
   assert.equal(handoffReads, 0);
   assert.equal(ledger.list().length, 20001);
+  db.exec("INSERT OR IGNORE INTO neo_conversation (singleton,id,created_at) VALUES (1,'00000000-0000-4000-8000-000000008420',1)");
+  for (const target of [url, 'https://github.com/other/repo/pull/3']) {
+    assert(await publishCodingHumanMerge({ gateway, notify: () => {} }, `coding-no-checks:${target}:head`, 'Review this pull request'));
+  }
+  db.exec("UPDATE pack_coding_pr_ledger SET state='waiting_human' WHERE number=1");
+  const handoffStart = performance.now();
+  await sweep(4);
+  console.log({ handedOff, handoffMs: performance.now() - handoffStart });
+  assert.deepEqual(handedOff, [1]);
+  const candidates = ledger.openRows();
+  db.exec("UPDATE pack_coding_pr_ledger SET head='replacement' WHERE number=1");
+  assert.deepEqual(await ledger.humanHandoffsCurrent(candidates), []);
+  db.exec("UPDATE pack_coding_pr_ledger SET head='head' WHERE number=1");
+  await save(['other/repo']);
+  assert.deepEqual(await ledger.humanHandoffsCurrent(candidates), []);
 } finally {
   await close();
 }
