@@ -19,6 +19,7 @@ import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/ne
 const run = resolve(process.argv.at(-1)!);
 const proveCard = process.argv.includes('--card');
 const proveDispatch = process.argv.includes('--dispatch');
+const proveStaleClick = process.argv.includes('--stale-click');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -46,6 +47,8 @@ const action = {
   call: { tool: 'press_key', args: { ...args, element_token: 's00000005:9' } },
 };
 const freshToken = 's00000006:3';
+let revision = 6;
+let currentToken = freshToken;
 const recipient = 'To: Example Recipient';
 const draft = 'Prepared message';
 const windowTitle = 'Example conversation';
@@ -69,7 +72,7 @@ let truncated = false;
 let olderDriver = false;
 let windowReplyDelay = 0;
 let beforeReadReply: (() => void) | undefined;
-let beforeEffectReply: (() => void) | undefined;
+let beforeEffectReply: (() => { reason: string; dispatched: boolean } | void) | undefined;
 let legacy = false;
 let buildReads = 0;
 function snapshotReply(locate: boolean) {
@@ -83,13 +86,13 @@ function snapshotReply(locate: boolean) {
     elements: [{ role: 'AXButton', label: 'SAVE', walk_order: 1, element_token: freshToken, frame: { x: 0, y: 0, w: 60, h: 20 } }],
   };
   const order = (index: number) => olderDriver ? {} : { walk_order: index };
-  const targetRow = { ...row, label: currentTarget, value: currentDraft, ...order(locate ? 2 : 3), element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
+  const targetRow = { ...row, label: currentTarget, value: currentDraft, ...order(locate ? 2 : 3), element_token: currentToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
   return {
     ...windowIdentity,
     window_title: windowTitle,
     window_bounds: { x: 100, y: 200, width: 300, height: 100 },
     screenshot_scale: 2,
-    ui_tree_revision: 6,
+    ui_tree_revision: revision,
     located: locate ? 2 : undefined,
     truncated,
     truncation_reason: truncated ? 'node_budget' : undefined,
@@ -119,10 +122,11 @@ const host = createServer((socket) => {
       return;
     }
     if (read.tool === 'get_window_state') beforeReadReply?.();
-    else if (read.approvedCard) beforeEffectReply?.();
+    const refusal = read.approvedCard ? beforeEffectReply?.() : undefined;
+    const reason = refusal?.reason ?? hostRefusal;
     const reply = JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: currentBundle, class: 'observe',
-      decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
+      decision: reason ? 'refused' : 'allowed', reason, dispatched: refusal?.dispatched ?? !reason,
       structuredContent: read.tool === 'get_window_state'
         ? snapshotReply(read.arguments.locate !== undefined)
         : { effect: 'confirmed' },
@@ -452,6 +456,65 @@ try {
     assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
     assert.deepEqual(localizedCard.options, ['批准', '不批准']);
     console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
+  }
+  if (proveStaleClick) {
+    const click = {
+      ...action,
+      kind: 'delete',
+      summary: 'Remove the fixture item',
+      call: { tool: 'click', args: { ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision } },
+    };
+    const outcomes = [
+      ['same target', { done: 'Desktop host confirmed the action.' }, 2],
+      ['missing target', { not_done: 'target_changed' }, 1],
+      ['ambiguous target', { not_done: 'target_changed' }, 1],
+      ['stale again', { not_done: 'stale_revision' }, 2],
+      ['input may have been sent', { not_done: 'stale_revision' }, 1],
+    ] as const;
+    for (const [scenario, outcome, expectedAttempts] of outcomes) {
+      revision = 6;
+      currentToken = freshToken;
+      currentTarget = row.label;
+      duplicateTarget = false;
+      const fixture = addFixtureTodo(scenario);
+      assert.equal((await report(click, 'en', fixture.id)).kind, 'accepted');
+      const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+        { kind: 'relay', todoId: fixture.id, text: 'Review removal', options: [] },
+        { source: 'mcp', sessionId: neo, role: 'neo' });
+      assert(relay.kind === 'completed');
+      const { question } = relay.value as { question: { id: string } };
+      const start = requests.length;
+      let attempts = 0;
+      let dispatched = 0;
+      beforeEffectReply = () => {
+        if (++attempts === 1) {
+          revision = 7;
+          currentToken = 's00000007:3';
+          if (scenario === 'missing target') currentTarget = 'Different control';
+          if (scenario === 'ambiguous target') duplicateTarget = true;
+        } else if (scenario !== 'stale again') {
+          dispatched++;
+          return;
+        }
+        return { reason: 'stale_revision', dispatched: scenario === 'input may have been sent' };
+      };
+      await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      const matter = await rpc('neo.matter.read', { questionId: question.id });
+      const card = matter.entry.questions.find((item: { id: string }) => item.id === question.id);
+      assert.deepEqual(card.action.outcome, outcome, scenario);
+      assert.equal(attempts, expectedAttempts, scenario);
+      assert.equal(dispatched, scenario === 'same target' ? 1 : 0, scenario);
+      if (scenario === 'same target') {
+        const [read, firstClick, refresh, secondClick] = requests.slice(start);
+        assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'click', 'get_window_state', 'click']);
+        const session = (refresh.arguments as { session: string }).session;
+        assert.notEqual(session, (read.arguments as { session: string }).session);
+        assert.equal(firstClick.approvedCard, question.id);
+        assert.equal(secondClick.approvedCard, question.id);
+        assert.deepEqual(secondClick.arguments, { ...windowIdentity, element_token: currentToken, ui_tree_revision: revision, session });
+      }
+      console.log(`PASS stale approved click ${scenario}: cards=1 attempts=${attempts} confirmed clicks=${dispatched}`);
+    }
   }
   if (proveRevision) {
     currentBundle = safari;
