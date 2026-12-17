@@ -61,7 +61,7 @@ function setup(ledgerHead = 'head-a', closedAt: number | null = null, state = 'w
   };
   const sweep = (post = createCodingReviewComments(github)) =>
     post(
-      () => readCodingPostableReviews(db, ledger, 1),
+      () => readCodingPostableReviews(db, 1),
       (fact, marker) => ledger.write('recordPostedReview', fact.url, marker),
       (host, until) => ledger.write('recordReviewCommentHold', host, until)
     );
@@ -378,7 +378,7 @@ describe('codingGithubApi rate limits', () => {
     let post = make();
     const sweep = () =>
       post(
-        () => readCodingPostableReviews(db, ledger, 1),
+        () => readCodingPostableReviews(db, 1),
         (posted, marker) => ledger.write('recordPostedReview', posted.url, marker),
         (host, until) => ledger.write('recordReviewCommentHold', host, until)
       );
@@ -491,7 +491,7 @@ describe('codingGithubApi rate limits', () => {
     }
   });
   test('a comment scan that runs past one minute stops and posts nothing', async () => {
-    const { db, ledger, calls, sweep } = sweepWith((args) => {
+    const { db, calls, sweep } = sweepWith((args) => {
       if (args.includes('POST')) return reply('{}', 0);
       const page = Number(args.find((arg) => arg.startsWith('page='))?.slice(5));
       jest.setSystemTime(Date.now() + 25_000);
@@ -505,7 +505,7 @@ describe('codingGithubApi rate limits', () => {
       await sweep();
       expect(calls.length).toBeLessThanOrEqual(3);
       expect(calls.some((args) => args.includes('POST'))).toBe(false);
-      expect(await readCodingPostableReviews(db, ledger, 1)).toHaveLength(1);
+      expect(await readCodingPostableReviews(db, 1)).toHaveLength(1);
     } finally {
       jest.useRealTimers();
       db.close();
@@ -513,7 +513,7 @@ describe('codingGithubApi rate limits', () => {
   });
   test('a marker on the second page of comments is found and nothing is posted', async () => {
     let marker = '';
-    const { db, ledger, calls, sweep } = sweepWith((args) =>
+    const { db, calls, sweep } = sweepWith((args) =>
       args.includes('page=1')
         ? reply(JSON.stringify(Array.from({ length: 100 }, () => ({ body: 'chatter' }))), 0)
         : args.includes('page=2')
@@ -521,7 +521,7 @@ describe('codingGithubApi rate limits', () => {
           : reply('', 1, 'gh: unexpected call')
     );
     try {
-      const [stored] = await readCodingPostableReviews(db, ledger, 1);
+      const [stored] = await readCodingPostableReviews(db, 1);
       marker = planCodingReviewComment(stored).marker;
       await sweep();
       expect(calls.map((args) => args.find((arg) => arg.startsWith('page=')))).toEqual([
