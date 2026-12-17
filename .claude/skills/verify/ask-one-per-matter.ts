@@ -194,6 +194,31 @@ try {
     assert.equal(unbound.ok, true, JSON.stringify(unbound));
     const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, request: 'Merge #10' });
     assert.equal(next.ok, true, JSON.stringify(next));
+    if (process.argv.includes('project-reads')) {
+      db.exec("UPDATE neo_matters SET request = replace(request, 'synthetic/proof#', '#') WHERE status = 'open' AND id LIKE 'prior-%'");
+      const other = new NeoRepository(db).saveProject({ id: 'outside', title: 'Other project', summary: '', context: '' }, 0);
+      assert(other);
+      db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_project_workspaces (alias, project_id) SELECT 'repo:outside/repo'||i, ? FROM n`).run(other.id);
+      projectReads = 0;
+      db.prepare = function (sql, options) {
+        if (sql.includes('SELECT DISTINCT lower(CASE WHEN alias')) projectReads++;
+        return prepare.call(this, sql, options);
+      };
+      const shortStart = performance.now();
+      const duplicate = await invoke('match shorthand across open matters', 'neo.matter.propose', {
+        projectId: project.id, title: 'Look at the first change', sourcePlan: null, request: 'Review #101',
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ projectReads, shortMs: performance.now() - shortStart }));
+      assert.match(duplicate.reason, /ask_open: .*prior-1.*synthetic\/proof#101/);
+      assert.equal(projectReads, 1);
+      db.prepare('INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)').run('repo:synthetic/other', project.id);
+      const ambiguous = await invoke('retry after binding another repository', 'neo.matter.propose', {
+        projectId: project.id, title: 'Look at the first change', sourcePlan: null, request: 'Review #101',
+      });
+      assert.equal(ambiguous.ok, true, JSON.stringify(ambiguous));
+    }
   } finally {
     await app.cleanup();
     await assert.rejects(network(`http://127.0.0.1:${port}`));
