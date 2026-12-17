@@ -1,0 +1,58 @@
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { execFile as execFileCallback } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+
+const run = resolve(process.argv[2]), execFile = promisify(execFileCallback);
+assert.equal(process.env.TMPDIR, join(run, 'tmp'));
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data')));
+for (const dir of ['home', 'workspace', 'bin', 'evidence']) mkdirSync(join(run, dir), { recursive: true });
+const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'workspace') });
+let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+let service: ReturnType<typeof createNeoService> | undefined;
+const open = async () => {
+  app = await createDaemonApp({ config: { ...config, disableWorktrees: true, disableGoalProcessing: true }, verbose: false });
+  await app.spaceRuntimeService.ready(); await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+};
+const close = async () => { await service?.dispose(); service = undefined; await app?.cleanup(); app = undefined; };
+const call = async (name: string, input: unknown) => {
+  const { stdout } = await execFile(process.execPath, ['.claude/skills/verify/rpc.ts', name, JSON.stringify(input)], { env: { ...process.env, VERIFY_PORT: String(app!.server.port) } });
+  const reply = JSON.parse(stdout).reply;
+  assert(!reply.error, JSON.stringify(reply)); return reply;
+};
+const save = async (value: string[]) => assert.deepEqual(await call('pack.preferences.set', { pack: 'coding', scope: { kind: 'global', key: '' }, key: 'watchedRepos', value }), { ok: true });
+try {
+  await open();
+  await save(['chosen/repo']);
+  const db = app!.db.getDatabase();
+  db.exec(`INSERT INTO pack_coding_repo_aliases(alias,canonical) VALUES ('chosen/repo','current/repo');
+    WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<=20000)
+    INSERT INTO pack_coding_pr_ledger(repo,number,title,branch,head,state,state_since,read_at)
+    SELECT CASE WHEN i=1 THEN 'current/repo' ELSE 'other/repo' END,i,'PR','work','head','unreviewed',1,1 FROM n`);
+  const ledger = new CodingPrLedgerRepository(db);
+  const start = performance.now();
+  const visible = await ledger.read('list');
+  const ms = performance.now() - start;
+  assert.deepEqual(visible.map(row => row.repo), ['current/repo']);
+  const watches = ledger.watches.bind(ledger);
+  let checks = 0;
+  ledger.watches = repo => { checks++; return watches(repo); };
+  assert.deepEqual(ledger.list(), visible);
+  await save([]);
+  assert.deepEqual(await ledger.read('list'), []);
+  console.log({ rows: 20001, visible: visible.length, afterRemoval: 0, checks, ms });
+  assert(checks <= 2, 'Repeated watch decisions for the same repository');
+} finally {
+  await close();
+}
