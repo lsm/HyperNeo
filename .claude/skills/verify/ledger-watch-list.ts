@@ -1,3 +1,5 @@
+import { createCodingDaemonMergeSweep } from '../../../packages/daemon/src/lib/neo/packs/coding/daemon-merge-sweep.ts';
+import { CodingPrEventRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-events.ts';
 import { readCodingPostableReviews } from '../../../packages/daemon/src/lib/neo/packs/coding/review-comment.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
@@ -66,8 +68,9 @@ try {
   });
   db.exec('UPDATE pack_coding_pr_ledger SET read_at = 2 WHERE number = 2');
   const gateway = app!.db.gateway, callWorker = gateway.call.bind(gateway);
-  let largestBatch = 0;
+  let largestBatch = 0, handoffReads = 0;
   gateway.call = (async (...args) => {
+    if (args[0].name === 'coding.ledger.read' && args[1] === 'humanHandoffs') handoffReads++;
     const result = await callWorker(...args);
     if (Array.isArray(result)) largestBatch = Math.max(largestBatch, result.length);
     return result;
@@ -77,6 +80,19 @@ try {
   console.log({ largestBatch, reviews: reviews.length, reviewMs: performance.now() - started });
   assert.deepEqual(reviews.map(review => review.url), [url]);
   assert.equal(largestBatch, 1);
+  db.exec('UPDATE pack_coding_pr_ledger SET closed_at = 3 WHERE number > 2');
+  largestBatch = 0;
+  const unexpected = async () => { throw new Error('Unexpected delivery for an unreviewed PR'); };
+  const sweep = createCodingDaemonMergeSweep(
+    () => db, ledger, new CodingPrEventRepository(db),
+    { tell: unexpected, attend: unexpected }, () => { throw new Error('Unexpected GitHub request'); }
+  );
+  const mergeStart = performance.now();
+  await sweep(3);
+  console.log({ largestBatch, handoffReads, sweepMs: performance.now() - mergeStart });
+  assert.equal(largestBatch, 2);
+  assert.equal(handoffReads, 0);
+  assert.equal(ledger.list().length, 20001);
 } finally {
   await close();
 }
