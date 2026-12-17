@@ -32,6 +32,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const selectWorker = process.argv.includes('--same-matter');
 const prepared = selectWorker && process.argv.includes('--prepared');
+const closeDuringCompaction = prepared && process.argv.includes('--close-during-compaction');
 const preparation = (head: string) => ({ pack: 'coding', parameters: { target: 'dev', head } });
 const root = selectWorker ? `neo:${crypto.randomUUID()}` : 'neo:archive-proof';
 const identity = { provider: 'anthropic', model: 'claude-haiku-5-5', effort: 'high' };
@@ -204,6 +205,11 @@ if (process.argv.includes('--owner')) {
         assert.equal(command, COMPACT_SUMMARY_COMMAND);
         assert(internal && options?.durable && options.prepend);
         writeFileSync(join(run, 'compacted'), command, { flag: 'wx' });
+        if (closeDuringCompaction) {
+          const resume = once(process, 'message', { signal: AbortSignal.timeout(10000) });
+          process.send!('compacting');
+          assert.equal((await resume)[0], 'closed');
+        }
         queue.enqueueWithId = enqueue;
         queue.isRunning = running;
         await owner.internalEventBus.publish('session.compacted', { sessionId: deliveryId });
@@ -245,7 +251,7 @@ if (process.argv.includes('--owner')) {
   );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
-  const ownerArgs = [import.meta.path, '--owner', ...(selectWorker ? ['--same-matter'] : compact ? ['--compact'] : []), ...(prepared ? ['--prepared'] : []), ...(todoRelease ? ['--todo-release'] : []), ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const ownerArgs = [import.meta.path, '--owner', ...process.argv.slice(2, -1), dir];
   const child = spawn(process.execPath, ownerArgs, {
     env: {
       ...process.env,
@@ -431,6 +437,11 @@ if (process.argv.includes('--owner')) {
         } else bindings.create(next.id, { verb: 'send', ref: target });
         const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
         try {
+          if (closeDuringCompaction) child.once('message', (phase) => {
+            assert.equal(phase, 'compacting');
+            todos.updateTodo(next, { state: 'done', finishedAt: Date.now() }, Date.now());
+            child.send('closed');
+          });
           const started = prepared
             ? await call('work.start', {
                 todoId: next.id, adapter: target.adapter, ...identity,
@@ -438,7 +449,10 @@ if (process.argv.includes('--owner')) {
                 place: { daemon: target.daemon, machine: 'owner', folder: dir, name: 'Project' },
               })
             : await neo.todoRunner.start(next.id);
-          assert.deepEqual(bindings.readRef(next.id), target, JSON.stringify(started));
+          if (closeDuringCompaction) {
+            assert.equal((started as { reason: string }).reason, 'todo_required', JSON.stringify(started));
+            assert.equal(bindings.readRef(next.id), null);
+          } else assert.deepEqual(bindings.readRef(next.id), target, JSON.stringify(started));
           const command = readFileSync(join(dir, 'compacted'), 'utf8');
           assert.equal(command, COMPACT_SUMMARY_COMMAND);
           const fact = raw.prepare(
@@ -451,10 +465,10 @@ if (process.argv.includes('--owner')) {
             assert.equal(await inbox(0), '');
             await tick();
           }
-          const received = (await inbox(1)).match(/Next paired task/g);
-          assert.deepEqual(received, ['Next paired task']);
-          evidence.compact = { command, reuse, received, selectWorker, prepared };
-          console.log('PASS: one paired compaction confirmed before one new todo delivery.');
+          const received = (await inbox(closeDuringCompaction ? 0 : 1)).match(/Next paired task/g) ?? [];
+          assert.deepEqual(received, closeDuringCompaction ? [] : ['Next paired task']);
+          evidence.compact = { command, reuse, received, selectWorker, prepared, closeDuringCompaction };
+          console.log(`PASS: one paired compaction recorded, ${received.length} new todo deliveries.`);
         } finally {
           await neo.dispose();
         }

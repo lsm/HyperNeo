@@ -75966,12 +75966,18 @@
           {
             "additionalProperties": false,
             "properties": {
-              "compactionTurnId": {
-                "type": "string"
-              },
               "ok": {
                 "const": true,
                 "type": "boolean"
+              },
+              "pendingReuse": {
+                "additionalProperties": false,
+                "properties": {
+                  "turnId": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               },
               "records": {
                 "items": {

@@ -20,3 +20,8 @@ bound to the original paired worker and its inbox received the instruction once.
 Repeat with a new evidence directory and append `--prepared` to the command.
 This time Neo calls `work.start` through MCP with the same coding target and
 a new head. Confirm the same results and `compact.prepared` equal to true.
+
+Run once more with `--same-matter --prepared --close-during-compaction`.
+The host pauses before confirming the summary while Neo closes the todo.
+Require exit zero, `compact.reuse.result` equal to `compacted`, and an empty
+`compact.received`. The start must return `todo_required` with no worker bound.

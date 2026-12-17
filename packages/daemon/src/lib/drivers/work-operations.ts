@@ -362,7 +362,9 @@ export const WorkStatusInputSchema = z.object({
 
 const startResult = workResultSchema(WorkStartedSchema);
 export const StartWorkResultSchema = z.discriminatedUnion('ok', [
-  startResult.options[0].extend({ compactionTurnId: z.string().optional() }),
+  startResult.options[0].extend({
+    pendingReuse: z.object({ turnId: z.string().optional() }).optional(),
+  }),
   startResult.options[1].extend({ waitingFor: z.string().optional() }),
 ]);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
@@ -896,7 +898,8 @@ export async function startWork(
   input: StartInput,
   from: string,
   caller: OperationCaller,
-  deps: WorkVerbDeps
+  deps: WorkVerbDeps,
+  inputId?: string
 ): Promise<StartResult> {
   if ('local' in route) {
     const request =
@@ -985,18 +988,32 @@ export async function startWork(
     const worker = { adapter: input.adapter, daemon: route.daemon, id: result.waitingFor };
     const queued = (await deps.todoWorker?.wait(todoId, worker, input.message)) ?? 'none';
     if (queued !== 'none') return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
-    result = await start();
+    result = closedTodoRefusal(todoId, caller, deps) ?? (await start());
   }
-  if (result.ok) {
-    const value = stampWork(result.value, route.daemon);
-    if (value.reused && todoId && reuse?.sameMatter.includes(value.ref.id))
-      await deps.recordWorkerReuse?.(todoId, {
-        worker: value.ref,
-        result: 'compacted',
-        turnId: result.compactionTurnId,
-      });
-    return { ...result, value };
+  if (result.ok && result.pendingReuse) {
+    const worker = stampWork(result.value, route.daemon);
+    const { ref } = worker;
+    if (!todoId || ref.adapter !== input.adapter || !reuse?.sameMatter.includes(ref.id))
+      return reject('unreachable', 'The host selected an unexpected worker.', true);
+    await deps.recordWorkerReuse?.(todoId, {
+      worker: ref,
+      result: 'compacted',
+      ...result.pendingReuse,
+    });
+    if (inputId) await deps.workInputs?.retarget?.(inputId, ref);
+    const closed = closedTodoRefusal(todoId, caller, deps);
+    if (closed) {
+      if (inputId) await deps.workInputs?.retarget?.(inputId, null);
+      return closed;
+    }
+    const message = reuseMessage(input, request.from, ref, worker);
+    const sent = await sendWork(route, { ref, message }, from, caller, deps);
+    if (sent.ok) return reusedWork(worker, sent.value);
+    if (!canReplaceWorker(sent)) return sent;
+    if (inputId) await deps.workInputs?.retarget?.(inputId, null);
+    result = closedTodoRefusal(todoId, caller, deps) ?? (await start());
   }
+  if (result.ok) return { ...result, value: stampWork(result.value, route.daemon) };
   return annotateUnreachable(
     result,
     'The work may still have started there; check work.find before starting it again.'
@@ -1149,7 +1166,6 @@ export async function reuseIdleWorker(
     return null;
 
   let waitingFor: string | undefined;
-  let compactionTurnId: string | undefined;
   const { roleContext } = deps;
   const host: WorkVerbDeps = {
     ...deps,
@@ -1165,10 +1181,7 @@ export async function reuseIdleWorker(
     },
     claimWorker: async (ref) => (await deps.freeWorkers?.(ref.adapter))?.has(ref.id) ?? false,
     unclaimWorker: undefined,
-    isOpenTodo: undefined,
-    recordWorkerReuse: async (_, fact) => {
-      compactionTurnId = fact.turnId;
-    },
+    recordWorkerReuse: undefined,
     todoWorker: {
       on: () => false,
       wait: async (_, ref) => {
@@ -1178,9 +1191,49 @@ export async function reuseIdleWorker(
     },
   };
   const result = await selectIdleWorker(route, input, from, caller, host, undefined, todoId);
-  if (!result) return null;
-  return result.ok ? { ...result, compactionTurnId } : { ...result, waitingFor };
+  return result && !result.ok ? { ...result, waitingFor } : result;
 }
+
+function closedTodoRefusal(
+  todoId: string | undefined,
+  caller: OperationCaller,
+  deps: WorkVerbDeps
+) {
+  return todoId && caller.sessionId && deps.isOpenTodo?.(todoId, caller.sessionId) === false
+    ? reject('todo_required', 'This todo closed before its worker was messaged.', true)
+    : null;
+}
+
+function reuseMessage(
+  input: StartInput,
+  from: string,
+  ref: WorkRef,
+  identity: WorkIdentity | null
+) {
+  const addressed = withReplySender(input.message, from, `${ref.adapter}:${ref.id}`);
+  return input.provenance
+    ? withWorkerProvenance(addressed, {
+        model: identity?.model ?? null,
+        effort: identity?.effort ?? null,
+        harness: ref.adapter,
+      })
+    : addressed;
+}
+
+function reusedWork(work: WorkSummary, delivery: z.infer<typeof WorkDeliverySchema>): StartResult {
+  return {
+    ok: true,
+    value: {
+      ...work,
+      ...(delivery.receipt ? { receipt: delivery.receipt } : {}),
+      delivery,
+      reused: true,
+    },
+  };
+}
+
+const canReplaceWorker = (sent: Rejected) =>
+  sent.notSent || sent.reason === 'not_open' || sent.reason === 'not_found';
 
 async function selectIdleWorker(
   route: Route<'start'>,
@@ -1189,8 +1242,9 @@ async function selectIdleWorker(
   caller: OperationCaller,
   deps: WorkVerbDeps,
   inputId?: string,
-  todoId = ownedTodoId(input, caller, deps)
+  relayedTodoId?: string
 ): Promise<StartResult | null> {
+  const todoId = relayedTodoId ?? ownedTodoId(input, caller, deps);
   const folder = input.place.folder;
   const requestedAdapter = deps.adapters().find((candidate) => candidate.id === input.adapter);
   if (
@@ -1407,14 +1461,10 @@ async function selectIdleWorker(
       reuseHolds.delete(key);
       continue;
     }
-    const addressed = withReplySender(input.message, from, `${adapter.id}:${work.ref.id}`);
-    const message = input.provenance
-      ? withWorkerProvenance(addressed, {
-          model: identity?.model ?? null,
-          effort: identity?.effort ?? null,
-          harness: adapter.id,
-        })
-      : addressed;
+    const selected =
+      input.provenance || requested
+        ? { ...work, model: identity?.model, effort: identity?.effort }
+        : work;
     const claimed = deps.claimWorker
       ? await deps
           .claimWorker(
@@ -1454,7 +1504,10 @@ async function selectIdleWorker(
         deps.warn ?? (() => {})
       );
       if (!confirmed) clean = { action: 'fresh', reason: 'not_confirmed' };
-      else if (todoId)
+      else if (relayedTodoId) {
+        setTimeout(() => reuseHolds.delete(key), REUSE_HOLD_MS).unref?.();
+        return { ok: true, value: selected, pendingReuse: confirmed };
+      } else if (todoId)
         await deps.recordWorkerReuse?.(todoId, {
           worker: work.ref,
           result: 'compacted',
@@ -1475,11 +1528,13 @@ async function selectIdleWorker(
       if (index >= 0) sameMatterCandidates.splice(index, 1);
       continue;
     }
-    if (todoId && caller.sessionId && deps.isOpenTodo?.(todoId, caller.sessionId) === false) {
+    const closed = closedTodoRefusal(todoId, caller, deps);
+    if (closed && todoId) {
       reuseHolds.delete(key);
       await deps.unclaimWorker?.(todoId, work.ref, input.role);
-      return reject('todo_required', 'This todo closed before its worker was messaged.', true);
+      return closed;
     }
+    const message = reuseMessage(input, from, work.ref, identity);
     const sent = await (async () => {
       if (inputId) await deps.workInputs?.retarget?.(inputId, work.ref);
       return adapter.send!(work.ref, message, { from, caller });
@@ -1489,21 +1544,10 @@ async function selectIdleWorker(
     });
     if (sent.ok) {
       setTimeout(() => reuseHolds.delete(key), REUSE_HOLD_MS).unref?.();
-      return {
-        ok: true,
-        value: {
-          ...work,
-          ...(input.provenance || requested
-            ? { model: identity?.model, effort: identity?.effort }
-            : {}),
-          ...(sent.value.receipt ? { receipt: sent.value.receipt } : {}),
-          delivery: sent.value,
-          reused: true,
-        },
-      };
+      return reusedWork(selected, sent.value);
     }
     reuseHolds.delete(key);
-    const passed = sent.notSent || sent.reason === 'not_open' || sent.reason === 'not_found';
+    const passed = canReplaceWorker(sent);
     if (passed && inputId) await deps.workInputs?.retarget?.(inputId, null);
     if (sent.notSent && todoId) await deps.unclaimWorker?.(todoId, work.ref, input.role);
     await deps.markUnusable?.(work.ref, sent.reason);
@@ -1765,7 +1809,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
           (input.planStepIds || desktop || input.exclusiveWorkspace
             ? null
             : await reuseIdleWorker(route, input, from, caller, deps, inputId)) ??
-          startWork(route, input, from, caller, deps),
+          startWork(route, input, from, caller, deps, inputId),
         inputId,
         deps
       ),
