@@ -24,6 +24,7 @@ import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conver
 import {
   neoProjectAliasReads,
   neoProjectCleanupReads,
+  neoProjectIdentityFolders,
   neoWakeReads,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
@@ -325,9 +326,9 @@ export function neoReorganizeRuntime(
     rootSessionId: () => service.repo.defaultBinding()?.sessionId ?? null,
     recordIdentities: async () => {
       if (identity.backfill(service.db.getDatabase())) service.notifyChanged();
-      const merges = service.repo.projectMerges;
-      merges.recordIdentities(
-        await readNeoProjectIdentities(merges.localFolders(hostname()), readWorkspaceIdentity)
+      const folders = await service.runDbOp(neoProjectIdentityFolders, hostname());
+      service.repo.projectMerges.recordIdentities(
+        await readNeoProjectIdentities(folders, readWorkspaceIdentity)
       );
     },
     projectFacts: async () => identity.facts(await service.runDbOp(neoProjectCleanupReads, null)),

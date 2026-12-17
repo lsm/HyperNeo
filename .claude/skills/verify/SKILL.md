@@ -32,6 +32,7 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
 For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
 
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
+For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
 For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).
 For nightly topic counts, check [all-time topic counts](journeys/nightly-topic-counts.md).

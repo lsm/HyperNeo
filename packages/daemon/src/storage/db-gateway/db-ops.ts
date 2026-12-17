@@ -134,6 +134,7 @@ import {
   neoAnswerDeliveryReads,
   neoProjectAliasReads,
   neoProjectCleanupReads,
+  neoProjectIdentityFolders,
   neoWakeReads,
   neoWorkingReads,
 } from '../repositories/neo-refresh-reads.ts';
@@ -542,6 +543,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoAnswerDeliveryReads,
     neoProjectAliasReads,
     neoProjectCleanupReads,
+    neoProjectIdentityFolders,
     neoWakeReads,
     neoWorkingReads,
     todoAccountReads,
