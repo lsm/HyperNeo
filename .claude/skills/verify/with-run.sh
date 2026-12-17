@@ -13,7 +13,6 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 "$HERE/stop.sh" --sweep
 KEEP=${VERIFY_KEEP_RUN:-0}
 RUN_ROOT=${TMPDIR:-/tmp}
-RUN=$(mktemp -d "${RUN_ROOT%/}/hyperneo-verify.XXXXXX")
 child=""
 
 cleanup() {
@@ -38,10 +37,12 @@ cleanup() {
     rm -rf "$RUN"
   fi
 }
-trap cleanup EXIT
 interrupted=0
 trap 'interrupted=130' INT
 trap 'interrupted=143' TERM
+RUN=$(mktemp -d "${RUN_ROOT%/}/hyperneo-verify.XXXXXX")
+trap cleanup EXIT
+if [ "$interrupted" != 0 ]; then exit "$interrupted"; fi
 
 export RUN VERIFY_RUN_OWNER=$$
 set -m
