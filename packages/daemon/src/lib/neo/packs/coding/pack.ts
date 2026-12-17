@@ -503,7 +503,7 @@ export function createCodingPack(deps: {
     workerTarget: (todo, target) =>
       decideCodingSessionTarget(deps.database(), todo, target, deps.lines),
     matterKey: (matter) =>
-      codingMatterKey(matter, matter.projectId ? deps.projectRepos(matter.projectId) : []),
+      codingMatterKey(matter, () => (matter.projectId ? deps.projectRepos(matter.projectId) : [])),
     review: runCodingReview,
     todos: {
       ...todos,

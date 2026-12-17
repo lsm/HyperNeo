@@ -171,7 +171,22 @@ try {
     const project = new NeoRepository(db).saveProject({ id: 'synthetic-proof', title: 'Synthetic proof', summary: '', context: '' }, 0);
     assert(project);
     db.prepare('INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)').run('repo:synthetic/proof', project.id);
+    let projectReads = 0;
+    if (process.argv.includes('project-reads')) {
+      db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_matters (id, session_id, project_id, title, request, status, outcome, created_at, updated_at)
+        SELECT 'prior-'||i, ?, ?, 'Prior '||i, 'Review synthetic/proof#'||(i+100),
+          CASE WHEN i<=300 THEN 'open' ELSE 'done' END, CASE WHEN i>300 THEN 'Finished' END, i, i FROM n`).run(sender, project.id);
+      db.prepare = function (sql, options) {
+        if (sql.includes('SELECT DISTINCT lower(CASE WHEN alias')) projectReads++;
+        return prepare.call(this, sql, options);
+      };
+    }
+    const fullStart = performance.now();
     const full = await invoke('project ask for the full form', 'neo.matter.propose', { projectId: project.id, title: 'Review nine', sourcePlan: null, request: 'Review https://github.com/synthetic/proof/pull/9' });
+    db.prepare = prepare;
+    console.log(JSON.stringify({ projectReads, fullMs: performance.now() - fullStart }));
+    assert.equal(projectReads, 0, 'Fully qualified references do not need project repositories');
     assert.equal(full.ok, true, JSON.stringify(full));
     for (const request of ['Merge PR #9 once green', 'Deploy proof#9', 'Deploy Proof#9', 'Merge #009', 'Deploy proof#009'])
       assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, request })).reason, new RegExp(`^ask_open: .*\\(${full.proposal.questionId}\\) is already open for synthetic/proof#9`));

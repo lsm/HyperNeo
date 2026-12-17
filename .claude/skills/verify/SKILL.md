@@ -27,6 +27,8 @@ For conversation rewind, follow [the responsiveness and resume point check](jour
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
 
+For duplicate pull request proposals, check [project repository reads](journeys/matter-project-reads.md).
+
 For human merge notices, check [candidate handoffs](journeys/candidate-handoffs.md).
 
 For merge sweep inventory, check [open pull requests](journeys/merge-open-rows.md).
