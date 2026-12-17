@@ -171,14 +171,20 @@ try {
     raw.exec("UPDATE session_schedules SET due_count=1 WHERE created_at <= 1000 AND pending_job_id IS NULL");
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
+    raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
     let directLists = 0;
+    let directFacts = 0;
     const original = raw.prepare;
     raw.prepare = function(sql, options) {
       if (/FROM session_schedules[\s\S]*ORDER BY created_at/i.test(sql)) directLists++;
+      if (/FROM session_schedules WHERE source_kind/i.test(sql)) directFacts++;
       return original.call(this, sql, options);
     };
     const started = performance.now();
     try {
+      assert.deepEqual(await scheduler.source('reminder')!.facts(first.schedule.sourceId), { digest: 'reminder', summary: 'cold reminder' });
+      assert.deepEqual(await scheduler.source('self_wake')!.facts('idle-20000'), { digest: 'self_wake', summary: 'Wake up' });
+      assert.equal(await scheduler.source('self_wake')!.facts(first.schedule.sourceId), null);
       await scheduler.refreshProgress('another-session');
       assert.equal(scheduler.repo.get(id)?.dueCount, 2);
       await scheduler.refreshProgress(session.id);
@@ -187,8 +193,9 @@ try {
       await scheduler.refreshProgress();
     } finally { raw.prepare = original; }
     const progressMs = performance.now() - started;
-    console.log(JSON.stringify({ progressMs, directLists }));
+    console.log(JSON.stringify({ progressMs, directLists, directFacts }));
     assert.equal(directLists, 0);
+    assert.equal(directFacts, 0);
     assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, true).length, 0);
     assert.equal(scheduler.repo.listActiveWithoutJob().filter((row) => row.dueCount > 0).length, 1000);
   }
