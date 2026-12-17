@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { t } from '../../lib/i18n/index.ts';
+import { toastsSignal } from '../../lib/toast.ts';
 import { useNeo } from '../useNeo.ts';
 
 const request = vi.hoisted(() => vi.fn());
@@ -258,7 +260,11 @@ describe('useNeo hold', () => {
 });
 
 describe('useNeo combined approval', () => {
-  it('sends the confirmation beside the answer and surfaces a daemon refusal', async () => {
+  afterEach(() => {
+    toastsSignal.value = [];
+  });
+
+  it('reports a refused approval without exposing a protocol error or resending', async () => {
     request.mockImplementation(async (_method, { name }) =>
       name === 'neo.question.answer'
         ? { ok: false, reason: 'needs_second_confirmation' }
@@ -282,7 +288,10 @@ describe('useNeo combined approval', () => {
     }
     render(<Probe />);
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    expect((await screen.findByRole('alert')).textContent).toBe('needs_second_confirmation');
+    await waitFor(() =>
+      expect(toastsSignal.value.map((toast) => toast.message)).toEqual([t('todo.controlFailed')])
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
     const answers = request.mock.calls.filter(([, call]) => call.name === 'neo.question.answer');
     expect(answers.map(([, call]) => call.input)).toEqual([
       { questionId: 'q1', answer: ['Approve'], confirmedCombined: true },
