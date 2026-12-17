@@ -1,0 +1,242 @@
+use super::Event;
+use objc2::rc::{autoreleasepool, Retained};
+use objc2_foundation::{NSAppleEventDescriptor as Desc, NSAppleEventSendOptions, NSString};
+use serde_json::Value;
+use std::time::{Duration, Instant};
+
+type Item = Retained<Desc>;
+type Code = &'static [u8; 4];
+
+fn code(key: Code) -> u32 {
+    u32::from_be_bytes(*key)
+}
+
+fn kind(key: Code) -> Item {
+    Desc::descriptorWithTypeCode(code(key))
+}
+
+fn text(value: &str) -> Item {
+    Desc::descriptorWithString(&NSString::from_str(value))
+}
+
+fn object(class: Code, container: &Desc, form: Code, key: &Desc) -> Result<Item, Event> {
+    let spec = Desc::recordDescriptor();
+    spec.setDescriptor_forKeyword(&kind(class), code(b"want"));
+    spec.setDescriptor_forKeyword(container, code(b"from"));
+    spec.setDescriptor_forKeyword(&Desc::descriptorWithEnumCode(code(form)), code(b"form"));
+    spec.setDescriptor_forKeyword(key, code(b"seld"));
+    spec.coerceToDescriptorType(code(b"obj "))
+        .ok_or(Event::Failed)
+}
+
+// Keep both predicates inside the close event so a moved tab cannot be closed.
+fn matching(class: Code, container: &Desc, property: Code, value: &str) -> Result<Item, Event> {
+    let each = Desc::descriptorWithDescriptorType_data(code(b"exmn"), None).ok_or(Event::Failed)?;
+    let field = object(b"prop", &each, b"prop", &kind(property))?;
+    let comparison = Desc::recordDescriptor();
+    comparison.setDescriptor_forKeyword(&field, code(b"obj1"));
+    comparison
+        .setDescriptor_forKeyword(&Desc::descriptorWithEnumCode(code(b"=   ")), code(b"relo"));
+    comparison.setDescriptor_forKeyword(&text(value), code(b"obj2"));
+    let test = comparison
+        .coerceToDescriptorType(code(b"cmpd"))
+        .ok_or(Event::Failed)?;
+    object(class, container, b"test", &test)
+}
+
+fn error(status: isize) -> Event {
+    if status == -1743 {
+        Event::Denied
+    } else {
+        Event::Failed
+    }
+}
+
+fn deliver(event: &Desc, deadline: Instant) -> Result<Item, Event> {
+    let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .ok_or(Event::Failed)?;
+    #[cfg(test)]
+    if !super::super::delivery::live_proof() {
+        return fixture::reply(event).ok_or(Event::Failed)?;
+    }
+    let reply = event
+        .sendEventWithOptions_timeout_error(
+            NSAppleEventSendOptions::DefaultOptions,
+            remaining.as_secs_f64(),
+        )
+        .map_err(|e| error(e.code()))?;
+    if let Some(status) = reply.paramDescriptorForKeyword(code(b"errn")) {
+        if status.int32Value() != 0 {
+            return Err(error(status.int32Value() as isize));
+        }
+    }
+    Ok(reply)
+}
+
+// Chrome.sdef defines cwin (window), GNam (given name), CrTb (tab) and ID (tab ID).
+fn run(pid: i32, name: &str, tab: Option<Value>) -> Result<String, Event> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let target = Desc::descriptorWithProcessIdentifier(pid);
+    let command = |id| {
+        Desc::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
+            code(b"core"),
+            code(id),
+            Some(&target),
+            -1,
+            0,
+        )
+    };
+    if let Some(tab) = tab {
+        let id = match tab {
+            Value::String(s) if !s.is_empty() => s,
+            Value::Number(n) => n.to_string(),
+            _ => return Err(Event::Failed),
+        };
+        let windows = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", name)?;
+        let tabs = matching(b"CrTb", &windows, b"ID  ", &id)?;
+        let close = command(b"clos");
+        close.setParamDescriptor_forKeyword(&tabs, code(b"----"));
+        deliver(&close, deadline)?;
+        return Ok(String::new());
+    }
+    let create = command(b"crel");
+    let properties = Desc::recordDescriptor();
+    properties.setDescriptor_forKeyword(&text(name), code(b"GNam"));
+    create.setParamDescriptor_forKeyword(&kind(b"cwin"), code(b"kocl"));
+    create.setParamDescriptor_forKeyword(&properties, code(b"prdt"));
+    let window = deliver(&create, deadline)?
+        .paramDescriptorForKeyword(code(b"----"))
+        .ok_or(Event::Failed)?;
+    let first = object(b"CrTb", &window, b"indx", &Desc::descriptorWithInt32(1))?;
+    let id = object(b"prop", &first, b"prop", &kind(b"ID  "))?;
+    let get = command(b"getd");
+    get.setParamDescriptor_forKeyword(&id, code(b"----"));
+    let value = deliver(&get, deadline)?
+        .paramDescriptorForKeyword(code(b"----"))
+        .and_then(|value| value.stringValue())
+        .filter(|s| !s.is_empty())
+        .ok_or(Event::Failed)?;
+    Ok(value.to_string())
+}
+
+pub(super) async fn send(pid: i32, name: String, tab: Option<Value>) -> Event {
+    tokio::task::spawn_blocking(move || autoreleasepool(|_| run(pid, &name, tab)))
+        .await
+        .map_or(Event::Failed, |result| {
+            result.map_or_else(|e| e, Event::Done)
+        })
+}
+
+#[cfg(test)]
+mod fixture {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, io::Write, path::PathBuf};
+
+    fn predicate(spec: &Desc, class: Code, field: Code) -> Option<String> {
+        assert_eq!(
+            spec.descriptorForKeyword(code(b"want"))?.typeCodeValue(),
+            code(class)
+        );
+        assert_eq!(
+            spec.descriptorForKeyword(code(b"form"))?.enumCodeValue(),
+            code(b"test")
+        );
+        let test = spec.descriptorForKeyword(code(b"seld"))?;
+        assert_eq!(
+            test.descriptorForKeyword(code(b"relo"))?.enumCodeValue(),
+            code(b"=   ")
+        );
+        let property = test.descriptorForKeyword(code(b"obj1"))?;
+        assert_eq!(
+            property
+                .descriptorForKeyword(code(b"seld"))?
+                .typeCodeValue(),
+            code(field)
+        );
+        Some(
+            test.descriptorForKeyword(code(b"obj2"))?
+                .stringValue()?
+                .to_string(),
+        )
+    }
+
+    #[test]
+    fn only_an_automation_denial_reports_denied() {
+        assert_eq!(error(-1743), Event::Denied);
+        assert_eq!(error(-1719), Event::Failed);
+    }
+
+    #[test]
+    fn a_missing_tab_id_never_becomes_a_close_request() {
+        assert_eq!(run(4242, "hn-00ff", Some(Value::Null)), Err(Event::Failed));
+        assert_eq!(run(4242, "hn-00ff", Some(json!(""))), Err(Event::Failed));
+    }
+
+    pub(super) fn reply(event: &Desc) -> Option<Result<Item, Event>> {
+        let windows = PathBuf::from(std::env::var_os("FIXTURE_CHROME_WINDOWS")?);
+        let address = event.attributeDescriptorForKeyword(code(b"addr"))?;
+        let pid = i32::from_ne_bytes(address.data().to_vec().try_into().ok()?);
+        let sender = std::process::id();
+        let reply = Desc::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
+            code(b"aevt"),
+            code(b"ansr"),
+            Some(&Desc::currentProcessDescriptor()),
+            -1,
+            0,
+        );
+        let entry = match &event.eventID().to_be_bytes() {
+            b"crel" => {
+                let props = event.paramDescriptorForKeyword(code(b"prdt"))?;
+                let token = props
+                    .descriptorForKeyword(code(b"GNam"))?
+                    .stringValue()?
+                    .to_string();
+                let mut listing: Value = serde_json::from_slice(&fs::read(&windows).ok()?).ok()?;
+                listing[&token] = listing["new"].take();
+                fs::write(&windows, listing.to_string()).ok()?;
+                reply.setParamDescriptor_forKeyword(&text("created"), code(b"----"));
+                json!([sender, pid, "crel", token])
+            }
+            b"getd" => {
+                let field = event.paramDescriptorForKeyword(code(b"----"))?;
+                let tab = field.descriptorForKeyword(code(b"from"))?;
+                assert_eq!(tab.descriptorForKeyword(code(b"seld"))?.int32Value(), 1);
+                assert_eq!(
+                    tab.descriptorForKeyword(code(b"from"))?
+                        .stringValue()?
+                        .to_string(),
+                    "created"
+                );
+                let id = field.descriptorForKeyword(code(b"seld"))?.typeCodeValue();
+                reply.setParamDescriptor_forKeyword(&text("123"), code(b"----"));
+                json!([
+                    sender,
+                    pid,
+                    "getd",
+                    String::from_utf8(id.to_be_bytes().to_vec()).ok()?
+                ])
+            }
+            b"clos" => {
+                let tabs = event.paramDescriptorForKeyword(code(b"----"))?;
+                let parent = tabs.descriptorForKeyword(code(b"from"))?;
+                let token = predicate(&parent, b"cwin", b"GNam")?;
+                let tab = predicate(&tabs, b"CrTb", b"ID  ")?;
+                json!([sender, pid, "clos", token, tab])
+            }
+            _ => return None,
+        };
+        let mut events = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(windows.with_file_name("chrome-events.jsonl"))
+            .ok()?;
+        writeln!(events, "{entry}").ok()?;
+        Some(match entry[3].as_str() {
+            Some("hn-denied") => Err(error(-1743)),
+            Some("hn-failed") => Err(error(-1719)),
+            _ => Ok(reply),
+        })
+    }
+}

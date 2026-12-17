@@ -1702,7 +1702,7 @@ impl Drivers {
     ) -> Value {
         let todo = request.todo.as_deref().unwrap_or_default();
         let token = tabs::token();
-        let event = tabs::send(tabs::open_script(pid, &token)).await;
+        let event = tabs::open(pid, &token).await;
         let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
             let code = if event == tabs::Event::Denied {
                 "automation_not_allowed"
@@ -1800,7 +1800,7 @@ impl Drivers {
                     kept.push(record);
                     continue;
                 }
-                let event = tabs::send(tabs::close_script(&record)).await;
+                let event = tabs::close(&record).await;
                 self.leases.lock().unwrap().finish_close();
                 if matches!(event, tabs::Event::Done(_)) {
                     closed += 1;

@@ -6,7 +6,6 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -93,12 +92,11 @@ pub(super) fn opened(todo: &str, pid: i32, token: &str, event: &Event) -> Option
     let Event::Done(reply) = event else {
         return None;
     };
-    let tab: Value = serde_json::from_str(reply.trim()).ok()?;
-    (tab.is_string() || tab.is_number()).then(|| Opened {
+    (!reply.is_empty()).then(|| Opened {
         todo: todo.to_owned(),
         pid,
         token: token.to_owned(),
-        tab,
+        tab: Value::String(reply.clone()),
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -116,49 +114,15 @@ pub(super) fn token() -> String {
     )
 }
 
-pub(super) fn open_script(pid: i32, token: &str) -> String {
-    let name = Value::from(token);
-    format!(
-        "const app = Application({pid}); app.windows.push(app.Window({{givenName: {name}}})); \
-         JSON.stringify(app.windows.whose({{givenName: {name}}})[0].tabs[0].id())"
-    )
+#[path = "desktop_chrome.rs"]
+mod chrome;
+
+pub(super) async fn open(pid: i32, name: &str) -> Event {
+    chrome::send(pid, name.to_owned(), None).await
 }
 
-pub(super) fn close_script(record: &Opened) -> String {
-    let (pid, name, tab) = (record.pid, Value::from(record.token.as_str()), &record.tab);
-    format!(
-        "Application({pid}).windows.whose({{givenName: {name}}}).tabs.whose({{id: {tab}}}).close(); ''"
-    )
-}
-
-pub(super) async fn send(script: String) -> Event {
-    #[cfg(not(test))]
-    let program = "/usr/bin/osascript";
-    #[cfg(test)]
-    let program = "osascript";
-    let child = {
-        // Spawned under the driver spawn lock so it cannot inherit a driver channel.
-        let _launch = super::channel::spawn_lock();
-        tokio::process::Command::new(program)
-            .args(["-l", "JavaScript", "-e", &script])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-    };
-    let Ok(child) = child else {
-        return Event::Failed;
-    };
-    match tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await {
-        Ok(Ok(output)) if output.status.success() => {
-            Event::Done(String::from_utf8_lossy(&output.stdout).into_owned())
-        }
-        Ok(Ok(output)) if String::from_utf8_lossy(&output.stderr).contains("(-1743)") => {
-            Event::Denied
-        }
-        _ => Event::Failed,
-    }
+pub(super) async fn close(record: &Opened) -> Event {
+    chrome::send(record.pid, record.token.clone(), Some(record.tab.clone())).await
 }
 
 pub(super) fn process_exists(pid: i32) -> bool {
@@ -266,7 +230,7 @@ mod tests {
             todo: todo.into(),
             pid: 4242,
             token: "hn-00ff".into(),
-            tab: json!(1234),
+            tab: json!("1234"),
             created_at: 0,
             instance: None,
         }
@@ -291,38 +255,19 @@ mod tests {
 
     #[test]
     fn open_tab_records_exactly_the_tab_chrome_returned() {
-        let made = opened("todo-a", 4242, "hn-00ff", &Event::Done("1234\n".into()));
+        let made = opened("todo-a", 4242, "hn-00ff", &Event::Done("1234".into()));
         let mut made = made.unwrap();
         assert!(made.created_at > 0);
         made.created_at = 0;
         assert_eq!(made, record("todo-a"));
-        let text = opened("todo-a", 4242, "hn-00ff", &Event::Done("\"77\"\n".into())).unwrap();
+        let text = opened("todo-a", 4242, "hn-00ff", &Event::Done("77".into())).unwrap();
         assert_eq!(text.tab, json!("77"));
         assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Denied), None);
         assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Failed), None);
         assert_eq!(
-            opened("todo-a", 4242, "hn-00ff", &Event::Done("\n".into())),
+            opened("todo-a", 4242, "hn-00ff", &Event::Done(String::new())),
             None
         );
-    }
-
-    #[test]
-    fn open_names_the_window_in_the_process_it_targets() {
-        let script = open_script(4242, "hn-00ff");
-        assert!(script.starts_with("const app = Application(4242);"));
-        assert!(script.contains("app.windows.push(app.Window({givenName: \"hn-00ff\"}))"));
-        assert!(script.contains("whose({givenName: \"hn-00ff\"})[0].tabs[0].id()"));
-    }
-
-    #[test]
-    fn close_needs_the_process_the_window_name_and_the_tab_in_one_event() {
-        assert_eq!(
-            close_script(&record("todo-a")),
-            "Application(4242).windows.whose({givenName: \"hn-00ff\"}).tabs.whose({id: 1234}).close(); ''"
-        );
-        let mut text = record("todo-a");
-        text.tab = json!("77");
-        assert!(close_script(&text).contains("tabs.whose({id: \"77\"})"));
     }
 
     #[test]
