@@ -619,12 +619,12 @@ export class CodingPrLedgerRepository {
   }
 
   read(method: 'lastReads'): Promise<ReturnType<CodingPrLedgerRepository['lastReads']>>;
-  read(method: 'list'): Promise<ReturnType<CodingPrLedgerRepository['list']>>;
+  read(method: 'list' | 'openRows'): Promise<ReturnType<CodingPrLedgerRepository['list']>>;
   read(method: 'humanHandoffs'): Promise<ReturnType<CodingPrLedgerRepository['humanHandoffs']>>;
   read(
     method: 'finishedWorktreeOwners'
   ): Promise<ReturnType<CodingPrLedgerRepository['finishedWorktreeOwners']>>;
-  read(method: 'lastReads' | 'list' | 'humanHandoffs' | 'finishedWorktreeOwners') {
+  read(method: 'lastReads' | 'list' | 'openRows' | 'humanHandoffs' | 'finishedWorktreeOwners') {
     return gatewayFor(this.db).call(codingLedgerReads, method);
   }
 
@@ -1128,12 +1128,22 @@ export class CodingPrLedgerRepository {
     return rows.map(({ owner }) => WorkRefSchema.parse(JSON.parse(owner)));
   }
 
-  list(): (CodingLedgerRow & { stateSince: number; readAt: number })[] {
+  list() {
+    return this.ledgerRows(false);
+  }
+
+  openRows() {
+    return this.ledgerRows(true);
+  }
+
+  private ledgerRows(openOnly: boolean) {
     const rows = this.db
       .prepare(
         `SELECT repo, number, title, branch, head, state, closed_at AS closedAt,
                 state_since AS stateSince, read_at AS readAt, updated_at AS updatedAt
-           FROM pack_coding_pr_ledger ORDER BY repo, number`
+           FROM pack_coding_pr_ledger
+          ${openOnly ? 'WHERE closed_at IS NULL' : ''}
+          ORDER BY repo, number`
       )
       .all() as (CodingLedgerRow & { stateSince: number; readAt: number })[];
     return this.watchedRows(rows);
@@ -1314,6 +1324,7 @@ export const codingLedgerReads = defineRepositoryOp(
     'lastReads',
     'ownerFacts',
     'list',
+    'openRows',
     'finishedWorktreeOwners',
     'humanHandoffs',
     'readHealth',

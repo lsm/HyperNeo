@@ -282,7 +282,7 @@ export function createCodingDaemonMergeSweep(
     .endAsync('result') as (observed: Observed, now: number) => Promise<unknown>;
   const sweep = async (now: number): Promise<void> => {
     const revision = holdRevision;
-    const open = (await ledger.read('list')).filter((row) => row.closedAt === null);
+    const open = await ledger.read('openRows');
     for (const { url, head } of await record({ kind: 'limits' })) {
       const row = open.find((row) => prUrl(row) === url && row.head === head);
       const health = row?.readAt === now && (await ledger.pollContextCurrent(row.repo)).health;
@@ -307,7 +307,7 @@ export function createCodingDaemonMergeSweep(
         : ['approved_green']
       ).includes(row.state)
     );
-    const handedOff = await ledger.read('humanHandoffs');
+    const handedOff = rows.length ? await ledger.read('humanHandoffs') : [];
     const observed = await Promise.all(
       rows.map(async (row) => {
         const { repo, number, head, state, stateSince } = row;
