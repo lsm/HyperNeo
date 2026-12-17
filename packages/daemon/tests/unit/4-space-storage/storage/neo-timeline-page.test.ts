@@ -25,7 +25,7 @@ function answer(
   db: Database,
   id: string,
   at: number,
-  sessionId = `neo:${conversationId}`,
+  sessionId: string | null = `neo:${conversationId}`,
   matterId: string | null = null
 ) {
   db.run(
@@ -131,9 +131,9 @@ describe('neo.conversation.timeline.page keys', () => {
       answer(db, 'oldest', tie - 2);
       answer(db, 'shared', tie - 1, 'worker:synthetic');
       const ids = Array.from({ length: 29 }, (_, n) => `local-${String(n).padStart(2, '0')}`);
-      for (const id of ids) answer(db, id, tie, `neo:${foreignId}`, 'local-child');
+      for (const id of ids) answer(db, id, tie, null, 'local-child');
       for (let n = 0; n < 1_001; n++) answer(db, `foreign-${n}`, tie + 1 + n, `neo:${foreignId}`);
-      answer(db, 'foreign-child', tie + 2_000, `neo:${conversationId}`, 'foreign-child');
+      answer(db, 'foreign-child', tie + 2_000, null, 'foreign-child');
       const head = reader.keys({ conversationId });
       expect(head.keys.map(({ stableId }) => stableId)).toEqual(ids.slice(-20));
       expect(head.hasMore).toBe(true);

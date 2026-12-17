@@ -1,9 +1,8 @@
 import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-conversation-timeline';
 import { z } from 'zod';
-import { NEO_ANSWERED_CARDS_LIMIT } from '../../lib/neo/answered-cards.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { neoRecentAnswerEligibility } from './neo-answered-card-read.ts';
+import { NEO_RECENT_ANSWERS } from './neo-answered-card-read.ts';
 
 type TimelineKey<Row = NeoConversationTimelinePage['rows'][number]> = Row extends {
   kind: infer Kind;
@@ -79,12 +78,10 @@ class NeoTimelinePageReads {
           ORDER BY created_at ${order}, sequence ${order} LIMIT ?2)`;
     const keys = this.db
       .prepare(`WITH current_conversation AS MATERIALIZED (
-        SELECT id FROM neo_conversation WHERE singleton = 1 AND id = ?1
+        SELECT id FROM neo_conversation WHERE singleton = 1 AND id = substr(?1, 5)
       ), recent_answers AS MATERIALIZED (
-        SELECT q.answered_at, q.id FROM neo_questions q
-        WHERE EXISTS (SELECT 1 FROM current_conversation)
-          AND ${neoRecentAnswerEligibility("'neo:' || ?1")}
-        ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}
+        SELECT answers.answeredAt AS answered_at, answers.id
+        FROM current_conversation CROSS JOIN (${NEO_RECENT_ANSWERS}) AS answers
       )
       SELECT kind, timeMs, stableId FROM (
         ${messages('neo_conversation_asks', 'human')}
@@ -98,7 +95,7 @@ class NeoTimelinePageReads {
         )
       ) ORDER BY timeMs ${order}, rank ${order}, stableId COLLATE BINARY ${order} LIMIT ?2`)
       .all(
-        conversationId,
+        `neo:${conversationId}`,
         limit + 1,
         ...(cursor ? [new Date(cursor.timeMs).toISOString(), cursor.timeMs, cursor.stableId] : [])
       ) as TimelineKey[];

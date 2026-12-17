@@ -52,6 +52,21 @@ try {
       tie,
       tie
     );
+    db.run(
+      `INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
+      VALUES ('local-parent', ?, '', '', 0, 0), ('foreign-parent', ?, '', '', 0, 0)`,
+      root,
+      foreign
+    );
+    db.run(
+      `INSERT INTO neo_matters (id, session_id, parent_id, title, request, created_at, updated_at)
+      VALUES ('local-child', ?, 'local-parent', '', '', 0, 0), ('foreign-child', ?, 'foreign-parent', '', '', 0, 0)`,
+      foreign,
+      root
+    );
+    const setMatter = `UPDATE neo_questions SET session_id = NULL, matter_id = ? WHERE id = ?`;
+    db.run(setMatter, 'local-child', 'q-000031');
+    db.run(setMatter, 'foreign-child', `q-${size}`);
   }, 'immediate')();
 
   const gateway = gatewayFor(db);
@@ -107,7 +122,10 @@ try {
       .reverse()
       .map(({ id }) => id)
   );
-  assert.equal(ids.length, 30);
+  assert.deepEqual(
+    ids,
+    Array.from({ length: 30 }, (_, n) => `q-${String(n + 2).padStart(6, '0')}`)
+  );
   assert.deepEqual(
     keys
       .filter(({ timeMs, kind }) => timeMs === tie && kind !== 'answer')
