@@ -117,6 +117,20 @@ try {
       assert.equal(store.getMatter('discussion')?.outcome, 'Keep both tasks');
       assert.deepEqual(result.todos.map((todo: {id: string}) => todo.id), ['task-2','task-1']);
       assert.equal(mainSql, 0);
+      const gateway = app.db.gateway, send = gateway.call.bind(gateway);
+      gateway.call = (async (...args) => {
+        if (args[1] === 'commitFocusedOutcome') {
+          db.exec("UPDATE neo_matters SET status='done', outcome='Settled' WHERE id='discussion'");
+        }
+        return send(...args);
+      }) as typeof gateway.call;
+      const raced = await invoke('settle before writing the outcome', 'neo.matter.outcome', {
+        matterId: 'discussion', outcome: 'Late change',
+      });
+      gateway.call = send;
+      assert.equal(raced.ok, false);
+      assert.match(raced.reason, /^ask_settled:/);
+      assert.equal(store.getMatter('discussion')?.outcome, 'Settled');
     }
     if (large) {
       db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
