@@ -431,6 +431,9 @@ type CodingOwnerFact = {
 
 type CodingDaemonMergeAttempt = { url: string; head: string; actor: string; at: number };
 
+const handoffHeads = (rows: readonly CodingLedgerRow[]) =>
+  rows.map(({ repo, number, head }) => ({ repo, number, head }));
+
 export class CodingPrLedgerRepository {
   readonly health: CodingRepoHealthRepository;
   readonly stageFacts: CodingStageFactsRepository;
@@ -620,11 +623,10 @@ export class CodingPrLedgerRepository {
 
   read(method: 'lastReads'): Promise<ReturnType<CodingPrLedgerRepository['lastReads']>>;
   read(method: 'list' | 'openRows'): Promise<ReturnType<CodingPrLedgerRepository['list']>>;
-  read(method: 'humanHandoffs'): Promise<ReturnType<CodingPrLedgerRepository['humanHandoffs']>>;
   read(
     method: 'finishedWorktreeOwners'
   ): Promise<ReturnType<CodingPrLedgerRepository['finishedWorktreeOwners']>>;
-  read(method: 'lastReads' | 'list' | 'openRows' | 'humanHandoffs' | 'finishedWorktreeOwners') {
+  read(method: 'lastReads' | 'list' | 'openRows' | 'finishedWorktreeOwners') {
     return gatewayFor(this.db).call(codingLedgerReads, method);
   }
 
@@ -748,8 +750,12 @@ export class CodingPrLedgerRepository {
     );
   }
 
-  humanHandoffs() {
-    return codingHumanHandoffs(this.db, this.list());
+  humanHandoffsCurrent(rows: readonly CodingLedgerRow[]) {
+    return gatewayFor(this.db).call(codingLedgerReads, 'humanHandoffs', handoffHeads(rows));
+  }
+
+  humanHandoffs(rows: readonly Pick<CodingLedgerRow, 'repo' | 'number' | 'head'>[]) {
+    return rows.length ? codingHumanHandoffs(this.db, this.ledgerRows(rows)) : [];
   }
 
   policy(repo: string): CodingMergePolicy {
@@ -797,7 +803,7 @@ export class CodingPrLedgerRepository {
         rows,
         before,
         failedThreads,
-        handedOff: this.humanHandoffs(),
+        handedOff: this.humanHandoffs(handoffHeads(rows)),
         needsHuman: (target) => codingNoChecksNeedsHuman(this.policy(target), 0),
       });
       this.upsert(rows, now, observedAt);
@@ -1129,23 +1135,33 @@ export class CodingPrLedgerRepository {
   }
 
   list() {
-    return this.ledgerRows(false);
+    return this.ledgerRows('all');
   }
 
   openRows() {
-    return this.ledgerRows(true);
+    return this.ledgerRows('open');
   }
 
-  private ledgerRows(openOnly: boolean) {
+  private ledgerRows(
+    scope: 'all' | 'open' | readonly Pick<CodingLedgerRow, 'repo' | 'number' | 'head'>[]
+  ) {
+    const source =
+      typeof scope === 'string'
+        ? `pack_coding_pr_ledger ${scope === 'open' ? 'WHERE closed_at IS NULL' : ''}`
+        : `json_each(?) candidate CROSS JOIN pack_coding_pr_ledger
+         WHERE repo = candidate.value ->> '$.repo' AND number = candidate.value ->> '$.number'
+           AND head = candidate.value ->> '$.head'`;
     const rows = this.db
       .prepare(
         `SELECT repo, number, title, branch, head, state, closed_at AS closedAt,
                 state_since AS stateSince, read_at AS readAt, updated_at AS updatedAt
-           FROM pack_coding_pr_ledger
-          ${openOnly ? 'WHERE closed_at IS NULL' : ''}
+           FROM ${source}
           ORDER BY repo, number`
       )
-      .all() as (CodingLedgerRow & { stateSince: number; readAt: number })[];
+      .all(...(typeof scope === 'string' ? [] : [JSON.stringify(scope)])) as (CodingLedgerRow & {
+      stateSince: number;
+      readAt: number;
+    })[];
     return this.watchedRows(rows);
   }
 }
