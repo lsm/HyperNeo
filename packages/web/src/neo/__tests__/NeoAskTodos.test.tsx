@@ -19,6 +19,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  toastsSignal.value = [];
   locale.value = 'en';
 });
 
@@ -1470,7 +1471,6 @@ describe('combined delete approval', () => {
   }
   afterEach(() => {
     vi.unstubAllGlobals();
-    toastsSignal.value = [];
   });
 
   it('keeps the card open and explains how to approve on an older Desktop', async () => {
