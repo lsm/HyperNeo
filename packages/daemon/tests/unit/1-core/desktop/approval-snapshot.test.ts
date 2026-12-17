@@ -114,10 +114,12 @@ describe('approvalSnapshot', () => {
       element_token: 's00000006:2',
       frame: target.frame,
     };
+    const nestedTarget = { ...target, depth: 3, walk_order: 3 };
     const nested = {
       ...list,
+      located: nestedTarget.walk_order,
       nodes_visited: 4,
-      elements: [item, inner, { ...target, depth: 3, walk_order: 3 }],
+      elements: [item, inner, nestedTarget],
     };
     const read = approvalSnapshot(nested, call, undefined, confirm);
     expect(read.value?.token).toBe(target.element_token);
