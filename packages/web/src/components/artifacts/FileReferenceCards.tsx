@@ -15,7 +15,7 @@ import { type GalleryPhoto, PhotoLightbox } from '../PhotoLightbox.tsx';
 import {
   checkedPictures,
   watchedFileCheck,
-  loadGalleryPicture,
+  galleryPage,
   watchLiveFile,
 } from '../../lib/live-file-client.ts';
 import { fileRow } from '../../lib/file-row.ts';
@@ -163,10 +163,9 @@ export function FileReferenceCards({
     trigger.current = document.activeElement as HTMLElement;
     setGallery({
       startIndex,
-      photos: pictures.map((target) => ({
-        label: target.reference.split('/').at(-1) || target.reference,
-        load: (signal) => loadGalleryPicture(hub, target, signal),
-      })),
+      photos: pictures.map((target) =>
+        galleryPage(hub, target, target.reference.split('/').at(-1) || target.reference)
+      ),
     });
     return true;
   }

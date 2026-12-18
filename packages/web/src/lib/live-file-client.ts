@@ -4,11 +4,12 @@ import { signal } from '@preact/signals';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { ArtifactPreviewTarget } from './artifact-preview-store.ts';
 import { prepareVideoBlob } from './artifact-video-client.ts';
+import type { GalleryPhoto } from '../components/PhotoLightbox.tsx';
 import { createDeferred } from './timeout.ts';
 import { connectionState } from './state.ts';
 import { invokeOperation } from './operations.ts';
 
-type Reference = Extract<ArtifactPreviewTarget, { kind: 'reference' }>;
+type Reference = Extract<ArtifactPreviewTarget, { kind: 'reference' }> & { mediaId?: string };
 type Chunk = {
   accepted: true;
   path?: string;
@@ -36,13 +37,13 @@ function readyFile({ kind, version, byteLength, mediaType, width, height }: Meta
   return { ready: true, kind, version, byteLength, mediaType, width, height } as const;
 }
 
+const readTarget = (target: Reference) => ({
+  sourceMessageOrCard: target.source,
+  ...(target.mediaId ? { mediaId: target.mediaId } : { reference: target.reference }),
+});
+
 function metadataInput(target: Reference) {
-  return {
-    sourceMessageOrCard: target.source,
-    reference: target.reference,
-    offset: 0,
-    maxBytes: 0,
-  };
+  return { ...readTarget(target), offset: 0, maxBytes: 0 };
 }
 
 async function requestMetadata(
@@ -163,8 +164,8 @@ function createCheck(hub: MessageHub, target: Reference) {
 }
 
 const checks = new WeakMap<MessageHub, Map<string, ReturnType<typeof createCheck>>>();
-function checkKey({ source, reference }: Reference) {
-  return JSON.stringify([source.kind, source.id, source.revisionId, reference]);
+function checkKey({ source, reference, mediaId }: Reference) {
+  return JSON.stringify([source.kind, source.id, source.revisionId, reference, mediaId]);
 }
 
 export function watchLiveFile(hub: MessageHub, target: Reference, checkOnMount = true) {
@@ -203,7 +204,26 @@ export function watchedFileCheck(hub: MessageHub, target: Reference) {
   return checks.get(hub)?.get(checkKey(target))?.state.peek();
 }
 
-export async function loadGalleryPicture(hub: MessageHub, target: Reference, signal: AbortSignal) {
+export function galleryPage(
+  hub: MessageHub,
+  target: Reference,
+  label: string,
+  kind: 'image' | 'video' = 'image'
+): Extract<GalleryPhoto, { load: unknown }> {
+  return {
+    label,
+    kind,
+    source: target.reference,
+    load: (signal) => loadGalleryPicture(hub, target, signal, kind),
+  };
+}
+
+async function loadGalleryPicture(
+  hub: MessageHub,
+  target: Reference,
+  signal: AbortSignal,
+  kind: 'image' | 'video'
+) {
   signal.throwIfAborted();
   let watch: ReturnType<typeof watchLiveFile> | undefined = watchLiveFile(hub, target);
   function release() {
@@ -215,12 +235,15 @@ export async function loadGalleryPicture(hub: MessageHub, target: Reference, sig
     const check = await watch.refresh();
     signal.throwIfAborted();
     if (typeof check === 'object' && 'reason' in check) throw new Error(check.reason);
-    if (typeof check !== 'object' || !('ready' in check) || check.kind !== 'image')
+    if (typeof check !== 'object' || !('ready' in check) || check.kind !== kind)
       throw new Error('unavailable');
     const cached = checks.get(hub)?.get(checkKey(target))?.bytes();
     const result = await (cached ?? readFileBytes(hub, target, signal, check));
     signal.throwIfAborted();
-    return result.blob;
+    if (kind === 'image') return result.blob;
+    const prepared = await prepareVideoBlob(result.blob, target.reference);
+    if ('reason' in prepared) throw new Error(prepared.reason);
+    return prepared.value;
   } finally {
     signal.removeEventListener('abort', release);
     release();
@@ -284,8 +307,7 @@ async function collect(
             version: first?.version,
           }
         : {
-            sourceMessageOrCard: target.source,
-            reference: target.reference,
+            ...readTarget(target),
             offset,
             maxBytes: 262144,
             version: first?.version ?? expected?.version,

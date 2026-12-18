@@ -62,6 +62,12 @@ export async function verifyPictureCards(page, { run, base, width }) {
   await dialog.getByRole('img', {name:'Coast.png'}).waitFor();
   await dialog.getByText('5 / 6').waitFor();
   await page.screenshot({path:join(run,'evidence',`file-gallery-${width}.png`)});
+  if (process.argv.includes('--more')) {
+    await dialog.getByRole('button',{name:'More'}).click();
+    await dialog.getByText(/\/Coast\.png$/).waitFor();
+    await dialog.getByTitle('Copy').waitFor();
+    await page.screenshot({path:join(run,'evidence',`file-gallery-more-${width}.png`)});
+  }
   disconnect();
   await dialog.waitFor({state:'detached'});
   await list.getByRole('button', {name:'Open current file: Large.png'}).waitFor();

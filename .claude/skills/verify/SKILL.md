@@ -68,6 +68,8 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
 
 For oversized Neo photos, check [shrinking before send](journeys/neo-oversize-photo.md).
 
+For the web gallery More panel, check [source and Copy](journeys/web-gallery-more.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
