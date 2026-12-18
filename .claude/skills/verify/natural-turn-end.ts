@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -11,7 +11,8 @@ import { WorkTurnRepository } from '../../../packages/daemon/src/storage/reposit
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-const run = resolve(process.argv[2]);
+const missing = process.argv[2] === '--missing-rollout';
+const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -37,7 +38,8 @@ const stopPeer = await syntheticCodexDesktop(run, {
   },
   interrupt() {
     actions.push('interrupt');
-    event('turn_aborted', 'summary');
+    if (missing) renameSync(rollout, rollout + '.moved');
+    else event('turn_aborted', 'summary');
   },
   start(request) {
     actions.push(request.params.turnStart.request.input[0].text);
@@ -138,14 +140,18 @@ try {
   } finally {
     clearTimeout(timer);
   }
-  const send = await hub.request<{ ok: boolean }>('operation.invoke', {
+  const send = await hub.request<{ ok: boolean; reason?: string; notSent?: boolean }>('operation.invoke', {
     name: 'work.send', input: { ref, message: 'continue' },
   });
-  assert.equal(send.ok, true, JSON.stringify(send));
+  assert.equal(send.ok, !missing, JSON.stringify(send));
+  if (missing) {
+    assert.equal(send.reason, 'not_delivered');
+    assert.equal(send.notSent, true);
+  }
   await refreshing;
   const recorded = new WorkTurnRepository(db).list(ref).map(t => t.usage?.context.last).filter(Boolean);
   assert.deepEqual(recorded, [150000, 60000, 190000]);
-  assert.deepEqual(actions, ['compact', 'interrupt', 'continue']);
+  assert.deepEqual(actions, missing ? ['compact', 'interrupt'] : ['compact', 'interrupt', 'continue']);
   Object.assign(evidence, { actions, recorded, send });
   console.log(JSON.stringify(evidence));
 } finally {

@@ -15,5 +15,9 @@ requests compaction. Send a human follow-up through `work.send` while that
 summary is running. The owner must see one interrupt, write an abort and
 start exactly one turn with the original message. Require a delivered receipt.
 
+Repeat with a fresh evidence directory and append `--missing-rollout` to the
+command. The owner moves the rollout during the interrupt. Require a
+`not_delivered` reply with `notSent` true and no follow-up turn.
+
 For the native routes also run [Codex app-server](codex-worker-compaction.md)
 and [Neo SDK compaction](neo-auto-compact-percentage.md) with loopback models.

@@ -2086,9 +2086,9 @@ async function compactIdleCodexThread(
   try {
     if (!(await idle())) return codexThreadBusy();
     const { size } = await stat(path);
+    const deadline = deps.now() + WORKER_COMPACTION_TIMEOUT_MS;
     const route = await requestCodexDesktopCompaction(deps.desktopSocketPath, id, idle);
     if (route === 'busy') return codexThreadBusy();
-    const deadline = deps.now() + WORKER_COMPACTION_TIMEOUT_MS;
     const read = async () =>
       completedDesktopCompaction((await readTailLines(path, ROLLOUT_TAIL_BYTES, size)).lines);
     let stopped = false;
@@ -2337,10 +2337,14 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       const { attempt, pending } = current;
       if (from === 'chat') attempt.human = true;
       const deadline = deps.now() + WORKER_COMPACTION_TIMEOUT_MS;
-      await pending;
-      while (await attempt.reconcile?.()) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        if (deps.now() >= deadline && (await attempt.reconcile?.())) return codexThreadBusy();
+      try {
+        await pending;
+        while (await attempt.reconcile?.()) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          if (deps.now() >= deadline && (await attempt.reconcile?.())) return codexThreadBusy();
+        }
+      } catch {
+        return reject('not_delivered', 'Codex compaction state is unknown.', true);
       }
     }
     const input = from === 'chat' ? message : `${message}\n${WORK_AGENT_INPUT}`;
