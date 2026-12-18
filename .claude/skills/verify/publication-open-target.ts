@@ -6,8 +6,12 @@ import {z} from '../../../packages/daemon/node_modules/zod/index.js';
 import {createDaemonApp} from '../../../packages/daemon/src/app.ts';
 import {getConfig} from '../../../packages/daemon/src/config.ts';
 import {NeoRepository} from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoConversationReader } from '../../../packages/daemon/src/storage/repositories/neo-conversation-reader.ts';
 import {createOperationRegistry,defineOperation} from '../../../packages/daemon/src/lib/operations/registry.ts';
 import {createOperationMcpHandler} from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { WorkerOpenSourceSchema } from '../../../packages/daemon/src/lib/drivers/worker-identity-schema.ts';
+import { createNeoTimelineReadEntry } from '../../../packages/daemon/src/lib/neo/conversation-timeline-read-operation.ts';
+import { presentNeoPublications } from '../../../packages/daemon/src/lib/neo/publication-presentation.ts';
 import type {WorkRef} from '../../../packages/daemon/src/lib/drivers/types.ts';
 import type {NeoPublication} from '../../../packages/shared/src/types/neo-publication.ts';
 import type { NeoConversationTimelinePage } from '../../../packages/shared/src/types/neo-conversation-timeline.ts';
@@ -95,7 +99,18 @@ try{
   first.publication.publicationId
  );
  const before=db.prepare('SELECT payload_json FROM neo_publications ORDER BY sequence').all();
- for(const name of ['neo.publication.read','neo.conversation.read','neo.conversation.timeline.read']){
+ const timelineName = 'neo.conversation.timeline.read';
+ assert.equal(original.get(timelineName), undefined);
+ await assert.rejects(rpc(timelineName, { conversationId }), /Unknown operation/);
+ const timeline = createNeoTimelineReadEntry(new NeoConversationReader(db), (items) =>
+  presentNeoPublications(items, async (session) => {
+   const source = await invoke('neo.session.link', { session });
+   return source?.ok === false ? null : WorkerOpenSourceSchema.nullable().parse(source);
+  })
+ );
+ const proofRegistry = createOperationRegistry([...registry.entries, defineOperation(timeline)]);
+ app.sessionManager.setOperationRegistryProvider(() => proofRegistry);
+ for(const name of ['neo.publication.read','neo.conversation.read',timelineName]){
   reads.length=0;const page=await rpc(name,{conversationId,limit:100});
   if (name !== 'neo.conversation.timeline.read') assert.equal(page.ok,true);
   const items=page.items as (NeoPublication & {role?:string;publication?:NeoPublication})[];
@@ -119,6 +134,6 @@ try{
  assert.equal(retained.fullText,first.publication.fullText);assert.equal(retained.sessionSource,null);
  assert.deepEqual(app.db.getDatabase().prepare('SELECT payload_json FROM neo_publications ORDER BY sequence').all(),before);
  assert(before.every(row=>!String((row as {payload_json:string}).payload_json).includes('sessionSource')));
- Object.assign(observed,{passed:true,wireField:'sessionSource',qualifiedAndBare:true,localNeoAndSpace:true,safeLinks:true,producerCannotInject:true,retry:true,readDoors:3,revisionOpenTarget:true,batchDedup:true,storedPayloadUnchanged:true});
+ Object.assign(observed,{passed:true,wireField:'sessionSource',qualifiedAndBare:true,localNeoAndSpace:true,safeLinks:true,producerCannotInject:true,retry:true,readDoors:3,timelineUnregistered:true,revisionOpenTarget:true,batchDedup:true,storedPayloadUnchanged:true});
 }finally{ws?.close();await app?.cleanup();}
 observed.resourcesClosed=true;writeFileSync(join(run,'evidence/publication-open-target.json'),JSON.stringify(observed,null,2));console.log(JSON.stringify(observed));

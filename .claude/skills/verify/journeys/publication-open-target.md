@@ -15,13 +15,13 @@ its Open target. After the fix, `sessionSource` carries the existing work-card
 source shape (id, adapter, name, label, provider, link, optional daemon).
 Claude Desktop carries its session identity and Remote Control state with
 `link: null`, even when status still contains a saved bridge URL. Check this
-in the publish receipt and all three client read paths.
+in the publish receipt and the client read paths.
 
 Check qualified and exact bare Codex and Claude Desktop IDs, local/Neo/Space sessions,
 linkless/unsafe native links, ambiguous IDs, unavailable lookup, input injection,
 and idempotent retries. An explicit Neo session is refused as unknown_session.
-`neo.publication.read`, `neo.conversation.read`, and
-`neo.conversation.timeline.read` carry targets for publications and revisions.
+`neo.publication.read` and `neo.conversation.read` carry targets for publications
+and revisions. The same proof checks the [staged timeline operation](neo-timeline-operation.md).
 Repeated sessions share a page-local lookup. Require wrapper exit zero and
 `resourcesClosed: true`.
 

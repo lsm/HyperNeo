@@ -9,7 +9,6 @@ export const NEO_OPERATION_NAMES = [
   'neo.conversation.asks.read',
   'neo.conversation.image.read',
   'neo.conversation.read',
-  'neo.conversation.timeline.read',
   'neo.draft.recover',
   'neo.front.model.set',
   'neo.front.set',

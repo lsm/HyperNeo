@@ -35,7 +35,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   const registry = app.sessionManager.getOperationRegistry();
   assert(registry.get('neo.conversation.read'));
-  assert(registry.get('neo.conversation.timeline.read'));
+  assert.equal(registry.get('neo.conversation.timeline.read'), undefined);
   const db = app.db.getDatabase();
   const reader = new NeoConversationReader(db);
   db.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);

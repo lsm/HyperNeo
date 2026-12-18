@@ -14,5 +14,5 @@ The evidence captures each query plan and the returned keys. Pass requires exit
 0, one statement per page and the chronology and partial answer indexes in all
 three plans.
 
-Run the [full RPC gate](neo-timeline-rpc.md) for the 20 ms budget, and repeat
-the proof through the Web reader when that slice lands.
+The timeline RPC and Web reader activate in later slices. Run the full reader
+and its 20 ms RPC gate when those entry points are wired.
