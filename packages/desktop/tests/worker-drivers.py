@@ -2108,6 +2108,21 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(lines, ['begin', 'end', 'begin', 'end'])
         print('foreground=serialized')
 
+    def test_an_approved_input_retries_in_the_foreground(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        reply = self.dispatch('click', {'pid': pid, 'fixture_effect': 'refused', 'fixture_away': True,
+                                     'repeatable': True},
+                              workDir=str(self.work), approvedCard='card-retry')['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([call['delivery_mode'] for call in calls], ['background', 'foreground'], reply)
+        self.assertEqual(reply['structuredContent']['delivery'], {'mode': 'foreground'})
+        print('approved_input=foreground_retry')
+
     def test_changed_tree_refuses_input(self):
         pid = finder()
         window = owned_window(pid)
