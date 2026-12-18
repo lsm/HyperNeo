@@ -2,6 +2,7 @@ import type {
   HookCallback,
   Options,
   SessionStartHookInput,
+  StopHookInput,
   UserPromptSubmitHookInput,
 } from '@anthropic-ai/claude-agent-sdk';
 import {
@@ -9,6 +10,7 @@ import {
   type NeoPlanFacts,
   type NeoTurnContext,
 } from '../neo/plan-context-pipeline.ts';
+import { createStaleCardReminder } from '../neo/stale-card-reminder.ts';
 import { withoutReferences } from '../neo/memory-review.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 
@@ -32,8 +34,9 @@ function memoryContext(memories: readonly NeoMemory[]): string | null {
 export function neoPlanContextHooks(
   readFacts: (withUnanswered?: boolean) => Promise<NeoPlanFacts>,
   searchMemories?: (query: string) => Promise<readonly NeoMemory[]>,
-  turns?: NeoTurnContext
-): Pick<NonNullable<Options['hooks']>, 'SessionStart' | 'UserPromptSubmit'> {
+  turns?: NeoTurnContext,
+  stop?: { sessionId: string; humanInputs: () => readonly string[] }
+): Pick<NonNullable<Options['hooks']>, 'SessionStart' | 'UserPromptSubmit' | 'Stop'> {
   const context = createNeoPlanContext(readFacts, 12_000, turns);
   const start: HookCallback = async (input) => {
     const source = (input as SessionStartHookInput).source;
@@ -56,5 +59,16 @@ export function neoPlanContextHooks(
       ? { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext } }
       : {};
   };
-  return { SessionStart: [{ hooks: [start] }], UserPromptSubmit: [{ hooks: [prompt] }] };
+  const hooks = { SessionStart: [{ hooks: [start] }], UserPromptSubmit: [{ hooks: [prompt] }] };
+  if (!turns || !stop) return hooks;
+  const remind = createStaleCardReminder(turns.cardsAfterMessages);
+  const reminder: HookCallback = async (input) => {
+    const reason = await remind(
+      (input as StopHookInput).stop_hook_active,
+      stop.sessionId,
+      stop.humanInputs()
+    );
+    return reason ? { decision: 'block', reason } : {};
+  };
+  return { ...hooks, Stop: [{ hooks: [reminder] }] };
 }

@@ -583,7 +583,8 @@ export class QueryOptionsBuilder {
     const rootNeo = neo?.projectId === null;
     const hooks = this.buildHooks(
       overrides?.askUserQuestionHook ?? this.askUserQuestionHook,
-      rootNeo
+      rootNeo,
+      overrides?.receivedHumanInputs
     );
     const requestedPermissionMode = this.getPermissionMode();
     const permissionMode =
@@ -1269,7 +1270,11 @@ export class QueryOptionsBuilder {
     return 'bypassPermissions';
   }
 
-  private buildHooks(askUserQuestionHook?: HookCallback, rootNeo = false): Options['hooks'] {
+  private buildHooks(
+    askUserQuestionHook?: HookCallback,
+    rootNeo = false,
+    receivedHumanInputs?: ReceivedHumanInputsSource
+  ): Options['hooks'] {
     const hooks: NonNullable<Options['hooks']> = {};
     const preToolUse: NonNullable<Options['hooks']>['PreToolUse'] = [];
 
@@ -1373,7 +1378,8 @@ export class QueryOptionsBuilder {
         neoPlanContextHooks(
           (withUnanswered) => todos.read('planContext', withUnanswered),
           (query) => memories.searchForInjection(query, 3),
-          neoTurnContext(this.ctx.db!)
+          neoTurnContext(this.ctx.db!),
+          { sessionId: this.ctx.session.id, humanInputs: () => receivedHumanInputs?.() ?? [] }
         )
       );
       const timeoutHook = createNeoBashTimeoutHook();

@@ -1,4 +1,5 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { CardAfterMessage } from './stale-card-decision.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   fitNeoPlanLines,
@@ -20,6 +21,7 @@ export type NeoPlanFacts = {
 export type NeoTurnContext = {
   now(): number;
   missedReplies(now: number): Promise<string[]>;
+  cardsAfterMessages(sessionId: string, humanIds: readonly string[]): Promise<CardAfterMessage[]>;
 };
 
 export function createNeoPlanContext(
