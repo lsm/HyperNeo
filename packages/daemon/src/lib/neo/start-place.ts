@@ -10,6 +10,8 @@ import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { workerStartedIn } from '../../storage/repositories/work-started-sessions-worker.ts';
+import { FindWorkResultSchema, type RemoteDaemons } from '../drivers/find-operation.ts';
+import type { Place, Rejected } from '../drivers/types.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
@@ -27,6 +29,45 @@ async function userNamedPath(
   );
 }
 
+async function otherPlaceRefusal(place: Place, remote?: RemoteDaemons): Promise<Rejected | null> {
+  const { daemon, folder, codeIdentity } = place;
+  if (!remote || !daemon || !folder || place.spaceId || !codeIdentity?.startsWith('git:'))
+    return reject(
+      'invalid_place',
+      'A different place requires an exact path named by the user in chat. Omit place for the shared home; never invent a folder under home.'
+    );
+  if (!remote.list().some(({ daemonId }) => daemonId === daemon))
+    return reject(
+      'invalid_place',
+      `Cannot confirm ${folder} because ${daemon} is not attached.`,
+      true
+    );
+  const reply = await remote
+    .invoke(daemon, 'work.find', { localOnly: true, folder, adapters: [] })
+    .catch(() => null);
+  const found = FindWorkResultSchema.safeParse(reply);
+  if (!found.success || found.data.unreachable.length)
+    return reject(
+      'unreachable',
+      `Could not confirm ${folder} on ${daemon}. Retry work.find on that daemon when it is available.`,
+      true
+    );
+  const matches = found.data.places.some(
+    ({ place: match }) =>
+      !match.daemon &&
+      match.machine === place.machine &&
+      match.folder === folder &&
+      match.codeIdentity === codeIdentity
+  );
+  return matches
+    ? null
+    : reject(
+        'invalid_place',
+        `No matching Git checkout at ${folder} on ${daemon}. Run work.find on that daemon and check the repository before retrying.`,
+        true
+      );
+}
+
 export type NeoStartPlacePolicy = (
   todo: NeoTodo | null,
   ask: NeoAsk | null,
@@ -38,11 +79,18 @@ export function neoStartPlace(deps: {
   machine: string;
   workspaceRoot?: string;
   policy: NeoStartPlacePolicy;
+  remote?: RemoteDaemons;
 }): NonNullable<WorkVerbDeps['startPlace']> {
   return async (input, caller) => {
-    if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
+    const forwarded =
+      caller.source === 'rpc' &&
+      caller.device?.kind === 'daemon' &&
+      input.place &&
+      !input.place.daemon;
+    if (caller.role !== 'neo' && input.place && !forwarded)
+      return { value: { ...input, place: input.place } };
     const store = new NeoMatterRepository(deps.db);
-    const todo = input.todoId ? store.getTodo(input.todoId) : null;
+    const todo = !forwarded && input.todoId ? store.getTodo(input.todoId) : null;
     const candidate = todo ? store.getMatter(todo.askId) : null;
     const ask =
       candidate?.sessionId === caller.sessionId && candidate?.status === 'open' ? candidate : null;
@@ -50,9 +98,9 @@ export function neoStartPlace(deps: {
     const here = input.place && !input.place.daemon && input.place.machine === deps.machine;
     const decision = caller.planCheckAttempt
       ? 'shared-home'
-      : deps.policy(todo, ask, here ? input.place?.folder : undefined);
+      : deps.policy(todo, ask, forwarded || here ? input.place?.folder : undefined);
     if (typeof decision === 'object') return { reason: reject('invalid_place', decision.refused) };
-    const explicit = decision === 'explicit';
+    const explicit = forwarded || decision === 'explicit';
     if (explicit && input.place) return { value: { ...input, place: input.place } };
     const home = neoUserFolder(deps.workspaceRoot);
     const place =
@@ -80,13 +128,13 @@ export function neoStartPlace(deps: {
       !(local && folder && workerStartedIn(deps.db, deps.machine, folder)) &&
       (!caller.sessionId ||
         !(await userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name)))
-    )
-      return {
-        reason: reject(
-          'invalid_place',
-          'A different place requires an exact path named by the user in chat. Omit place for the shared home; never invent a folder under home.'
-        ),
-      };
+    ) {
+      const reason = await otherPlaceRefusal(
+        place,
+        input.createFolder || caller.planCheckAttempt ? undefined : deps.remote
+      );
+      if (reason) return { reason };
+    }
     if (folder && (!input.place || input.createFolder)) {
       if (!isAbsolute(folder) || normalize(folder) !== folder)
         return { reason: reject('invalid_place', `${folder} is not a plain absolute path.`) };
