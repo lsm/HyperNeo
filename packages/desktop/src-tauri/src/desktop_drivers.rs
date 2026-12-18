@@ -131,6 +131,7 @@ struct Worker {
     /// The last screenshot frame for each driver session and window.
     frames: BTreeMap<(String, u64), aim::Frame>,
     views: BTreeMap<u64, (Value, Value)>,
+    approval: Option<Value>,
 }
 
 impl Worker {
@@ -1396,10 +1397,10 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
-                    if let Some(args) = arguments.as_ref().filter(|args| !args["ui_tree_revision"].is_null()) {
+                    let approval = active.approval.take().filter(|_| tool == "click" && request.approved_card.is_some());
+                    if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null()) {
                         let by = deadline.min(Instant::now() + limit);
-                        let view = args["window_id"].as_u64().and_then(|id| active.views.get(&id));
-                        if let Err(reason) = action_guard::revision(&mut active.channel, args, view, by).await {
+                        if let Err(reason) = action_guard::revision(active, args, approval.as_ref(), by).await {
                             acting.settled = reason == "stale_revision" || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
@@ -1551,8 +1552,7 @@ impl Drivers {
                                 if arguments["ui_tree_revision"].is_null() {
                                     Ok(false)
                                 } else {
-                                    let view = arguments["window_id"].as_u64().and_then(|id| active.views.get(&id));
-                                    action_guard::revision(&mut active.channel, arguments, view, by).await.map(|_| false)
+                                    action_guard::revision(active, arguments, approval.as_ref(), by).await.map(|_| false)
                                 }
                             } else {
                                 action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await
@@ -1610,6 +1610,9 @@ impl Drivers {
                     }
                     if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
                         let tree = &body["structuredContent"];
+                        active.approval = arguments.as_ref()
+                            .filter(|args| body["isError"] != true && action_guard::approval_read(args, tree))
+                            .map(|_| tree.clone());
                         if let (Some(id), Some(args)) = (tree["window_id"].as_u64(), arguments.as_ref()) {
                             active.views.insert(id, (tree["ui_tree_revision"].clone(), args.clone()));
                         }
@@ -2039,6 +2042,7 @@ impl Drivers {
                 _directory: directory,
                 frames: BTreeMap::new(),
                 views: BTreeMap::new(),
+                approval: None,
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;

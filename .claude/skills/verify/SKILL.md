@@ -22,7 +22,8 @@ For combined delete approvals, check the [client confirmation](journeys/combined
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 
 For a revision refusal after approving a desktop click, use the [approved
-click journey](journeys/worker-approved-click-revision.md).
+click journey](journeys/worker-approved-click-revision.md). If every guard read
+advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
 

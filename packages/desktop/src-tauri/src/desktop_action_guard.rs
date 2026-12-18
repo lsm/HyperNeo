@@ -240,16 +240,114 @@ async fn read(channel: &mut Channel, args: Value, by: Instant) -> Result<Value, 
         .map_err(|_| "driver_error")
 }
 
+/// A complete card read can prove that only the revision and snapshot handles rotated.
+pub(super) fn approval_read(args: &Value, tree: &Value) -> bool {
+    args["tree_format"] == "elements"
+        && args["session"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("hyperneo-approval-"))
+        && args["query"].is_null()
+        && args["since"].is_null()
+        && tree["pid"] == args["pid"]
+        && tree["window_id"] == args["window_id"]
+        && tree["screenshot_frame_valid"] == true
+        && tree["observations"].is_array()
+        && tree["elements"].is_array()
+        && tree["degraded_reason"].is_null()
+        && (tree["nodes_pending"].is_null() || tree["nodes_pending"] == 0)
+        && [
+            "truncated",
+            "depth_truncated",
+            "observations_truncated",
+            "degraded",
+        ]
+        .iter()
+        .all(|key| tree[*key].is_null() || tree[*key] == false)
+}
+
+/// Match the same unique smallest control as the daemon, without redirecting the click.
+fn click_target<'a>(tree: &'a Value, args: &Value) -> Option<&'a Value> {
+    let rows = tree["elements"].as_array()?;
+    if let Some(token) = args["element_token"].as_str() {
+        return rows.iter().find(|row| row["element_token"] == token);
+    }
+    let (_, x, y) = aim::target(args)?;
+    let scale = tree["screenshot_scale"].as_f64().filter(|s| *s > 0.0)?;
+    let x = x / scale + tree["window_bounds"]["x"].as_f64()?;
+    let y = y / scale + tree["window_bounds"]["y"].as_f64()?;
+    let mut hits = rows
+        .iter()
+        .filter_map(|row| {
+            let frame = &row["frame"];
+            let dx = x - frame["x"].as_f64()?;
+            let dy = y - frame["y"].as_f64()?;
+            let (w, h) = (frame["w"].as_f64()?, frame["h"].as_f64()?);
+            (dx >= 0.0 && dx < w && dy >= 0.0 && dy < h).then_some((w * h, row))
+        })
+        .collect::<Vec<_>>();
+    hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (area, row) = hits.first()?;
+    hits.get(1)
+        .is_none_or(|next| next.0 > *area)
+        .then_some(*row)
+}
+
+fn unchanged(before: &Value, current: &Value, target: &Value) -> bool {
+    if !current["located"].is_u64() || current["located"] != target["walk_order"] {
+        return false;
+    }
+    if [
+        "window_title",
+        "window_bounds",
+        "screenshot_scale",
+        "screenshot_width",
+        "screenshot_height",
+        "observations",
+    ]
+    .iter()
+    .any(|key| before[*key] != current[*key])
+    {
+        return false;
+    }
+    let (Some(a), Some(b)) = (
+        before["elements"].as_array(),
+        current["elements"].as_array(),
+    ) else {
+        return false;
+    };
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(old, new)| {
+            let (Some(old), Some(new)) = (old.as_object(), new.as_object()) else {
+                return false;
+            };
+            old.len() == new.len()
+                && old.iter().all(|(key, value)| {
+                    if key == "element_token" {
+                        value.is_string() && new.get(key).is_some_and(Value::is_string)
+                    } else {
+                        new.get(key) == Some(value)
+                    }
+                })
+        })
+}
+
 pub(super) async fn revision(
-    channel: &mut Channel,
-    args: &Value,
-    view: Option<&(Value, Value)>,
+    worker: &mut super::Worker,
+    args: &mut Value,
+    approval: Option<&Value>,
     by: Instant,
 ) -> Result<(), &'static str> {
-    let Some((_, previous)) = view.filter(|(revision, _)| revision == &args["ui_tree_revision"])
-    else {
+    let id = args["window_id"].as_u64().ok_or("stale_revision")?;
+    let (revision, previous) = worker.views.get_mut(&id).ok_or("stale_revision")?;
+    if *revision != args["ui_tree_revision"] {
         return Err("stale_revision");
-    };
+    }
+    let approval = approval.filter(|tree| {
+        previous["session"] == args["session"]
+            && tree["window_id"] == id
+            && tree["pid"] == args["pid"]
+    });
+    let target = approval.and_then(|tree| click_target(tree, args));
     let mut lookup = json!({"pid": args["pid"], "window_id": args["window_id"]});
     for key in ["query", "max_elements", "max_depth"] {
         if !previous[key].is_null() {
@@ -257,15 +355,35 @@ pub(super) async fn revision(
         }
     }
     lookup["session"] = json!("hyperneo-revision-check");
-    lookup["include_screenshot"] = json!(false);
-    let body = read(channel, lookup, by).await?;
+    lookup["include_screenshot"] = json!(target.is_some());
+    if let Some(row) = target {
+        lookup["tree_format"] = json!("elements");
+        if previous["verbose"] == true {
+            lookup["verbose"] = json!(true);
+        }
+        lookup["locate"] = json!({"element_token":row["element_token"], "session":args["session"]});
+    }
+    let body = read(&mut worker.channel, lookup, by).await?;
     let current = &body["structuredContent"];
-    if body["isError"] == true
-        || !args["window_id"].is_u64()
-        || current["window_id"] != args["window_id"]
-        || current["ui_tree_revision"] != args["ui_tree_revision"]
-    {
+    if body["isError"] == true || current["window_id"] != id {
         return Err("stale_revision");
+    }
+    let next = &current["ui_tree_revision"];
+    if next != revision {
+        let Some((before, row)) = approval.zip(target) else {
+            return Err("stale_revision");
+        };
+        if !next
+            .as_u64()
+            .zip(revision.as_u64())
+            .is_some_and(|(new, old)| new > old)
+            || !approval_read(previous, current)
+            || !unchanged(before, current, row)
+        {
+            return Err("stale_revision");
+        }
+        *revision = next.clone();
+        args["ui_tree_revision"] = next.clone();
     }
     Ok(())
 }
