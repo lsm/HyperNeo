@@ -165,6 +165,33 @@ test('only a counted desktop queue refusal notifies the bound todo', async () =>
   expect(notices).toEqual([['todo', 4]]);
 });
 
+test('desktop report rejects action fields outside question.action before MCP strips them', () => {
+  const schemas = new Map<string, z.ZodObject>();
+  registerOperationMcpTools(
+    (name, _, shape) => schemas.set(name, z.object(shape)),
+    registry(),
+    () => caller,
+    undefined,
+    'desktop'
+  );
+  const report = schemas.get('report')!;
+  const question = { title: 'Submit?', options: ['Yes', 'No'], language: 'en' };
+  const base = { kind: 'question', text: 'Ready', question };
+  const fields = {
+    app: 'org.example.app',
+    summary: 'Submit the form',
+    call: {
+      tool: 'click',
+      args: { pid: 1, window_id: 2, element_token: 's00000001:2', ui_tree_revision: 3 },
+    },
+  };
+  expect(report.safeParse({ ...base, ...fields }).success).toBe(false);
+  expect(report.safeParse({ ...base, question: { ...question, ...fields } }).success).toBe(false);
+  expect(report.parse(base)).toEqual(base);
+  const valid = { ...base, question: { ...question, action: { kind: 'account', ...fields } } };
+  expect(report.parse(valid)).toMatchObject(valid);
+});
+
 test('worker tools require an exact raise target and never strip a requested delivery mode', async () => {
   const schemas = new Map<string, z.ZodObject>();
   registerOperationMcpTools(
