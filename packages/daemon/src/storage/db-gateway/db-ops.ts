@@ -27,7 +27,10 @@ import {
 import { neoTrackerReads, neoTrackerWrites } from '../repositories/neo-tracker-mirror.ts';
 import { gitHubWatchPollingWrite } from '../repositories/github-watch-polling-write.ts';
 import { gitHubWatchedConfigWrite } from '../repositories/github-watched-config-write.ts';
-import { gitHubWatchedRepoRead } from '../repositories/github-watched-repo-read.ts';
+import {
+  gitHubHookCountRead,
+  gitHubWatchedRepoRead,
+} from '../repositories/github-watched-repo-read.ts';
 import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   pairingRequestReads,
@@ -648,6 +651,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     gitHubPollingWrites,
     gitHubPollingCapabilityReads,
     gitHubPollingTimerReads,
+    gitHubHookCountRead,
     gitHubWatchedRepoRead,
     gitHubWatchedConfigWrite,
     gitHubWatchPollingWrite,

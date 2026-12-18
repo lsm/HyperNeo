@@ -158,7 +158,7 @@
     "io": 2
   },
   "packages/daemon/src/lib/external-events/github/github-repository.ts": {
-    "db": 22
+    "db": 20
   },
   "packages/daemon/src/lib/external-events/session-external-event-store.ts": {
     "db": 10

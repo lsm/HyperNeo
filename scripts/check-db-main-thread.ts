@@ -33,6 +33,7 @@ const workers = new Set([
   'storage/repositories/desktop-clipboard-worker.ts',
   'lib/neo/packs/coding/github-watch-db.ts',
   'storage/repositories/desktop-context-handoff-worker.ts',
+  'storage/repositories/github-watched-repo-read.ts',
   'storage/repositories/google-connections-worker.ts',
   'storage/repositories/remote-daemon-secret-worker.ts',
   'storage/repositories/mailbox-delivery-read-worker.ts',
