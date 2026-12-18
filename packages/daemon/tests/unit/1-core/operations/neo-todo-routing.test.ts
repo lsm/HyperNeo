@@ -46,7 +46,7 @@ const weekly = (used: number): Provider =>
     }),
   }) as unknown as Provider;
 
-function setup(routingEnabled = true, peers: string[] = []) {
+function setup(routingEnabled = true, peers: string[] = [], catalog?: () => Promise<never[]>) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -61,16 +61,18 @@ function setup(routingEnabled = true, peers: string[] = []) {
       [tight, roomy].map(
         ({ model, provider }) => ({ id: model, alias: model, provider }) as ModelInfo
       ),
+    readDeadlineMs: catalog ? 10 : undefined,
     startModels: (id: string) =>
       id === 'codex-desktop'
-        ? Promise.resolve([
+        ? (catalog?.() ??
+          Promise.resolve([
             {
               id: 'native',
               aliases: ['Native Model'],
               efforts: ['low', 'medium', 'high'],
               isDefault: true,
             },
-          ])
+          ]))
         : undefined,
     daemons: () => peers,
     workAdapters: async (daemon?: string) => ({
@@ -218,6 +220,46 @@ describe('named.routing on neo.todo.add', () => {
       expect(routingOf(fixed.id)).toMatchObject({ line: { daemon: null } });
     } finally {
       db.close();
+    }
+  });
+
+  test('a timed out Codex catalog allows a saved route but a successful empty catalog does not', async () => {
+    for (const timeout of [true, false]) {
+      const { db, invoke, ask, sessions } = setup(true, [], () =>
+        timeout ? new Promise<never[]>(() => {}) : Promise.resolve([])
+      );
+      try {
+        const line = {
+          harness: 'codex-desktop',
+          provider: 'openai',
+          model: 'saved',
+          effort: 'high',
+        };
+        saveNeoPackPreference(
+          db,
+          'model-routing',
+          { kind: 'global', key: '' },
+          'routes',
+          [{ kind: 'operate', lines: [line] }],
+          NOW
+        );
+        const result = await invoke('neo.todo.add', {
+          askId: ask.id,
+          title: 'Saved route',
+          instruction: 'Use the saved route.',
+          check: pendingTodoCheck,
+          plan: false,
+          after: [],
+          ...work,
+          target: { verb: 'start', adapter: line.harness },
+        });
+        if (timeout) {
+          expect(result.ok).toBe(true);
+          expect(sessions.get(result.todo.id)).toMatchObject({ model: 'saved', effort: 'high' });
+        } else expect(result.reason).toContain('no matching models');
+      } finally {
+        db.close();
+      }
     }
   });
 

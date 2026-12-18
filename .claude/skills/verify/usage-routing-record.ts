@@ -316,10 +316,12 @@ try {
   assert.equal(preferred.todo.named.routing.line.effort, 'medium');
   const native = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   try {
+    let catalogFails = false;
     const adapter = createCodexDesktopAdapter({
       bootstrapServer: async () => ({
         call: async (method: string) => {
           assert.equal(method, 'model/list');
+          if (catalogFails) throw new Error('Synthetic catalog unavailable');
           return { nextCursor: null, data: [{
             id: 'catalog-id', model: 'native-id', displayName: 'Native Model', isDefault: true,
             supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })),
@@ -393,6 +395,22 @@ try {
     const selected = (await call('neo.todo.read', { todoId: alias.todo.id })).startConfiguration;
     assert.equal(selected.requestedModel, 'native-id');
     assert.equal(selected.requestedEffort, 'medium');
+    const fallback = { harness: 'codex-desktop', provider: 'openai', model: 'native-id', effort: 'high' };
+    saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'general', lines: [fallback] }], Date.now());
+    catalogFails = true;
+    const cold = await call('neo.todo.add', {
+      askId: matter.id, title: 'Unavailable catalog', instruction: 'Use the saved route.',
+      plan: false, named: { workKind: 'general' }, after: [gate],
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/cold.txt') } },
+      target: { verb: 'start', adapter: 'codex-desktop' },
+    });
+    assert.equal(cold.ok, true, JSON.stringify(cold));
+    const recovered = (await call('neo.todo.read', { todoId: cold.todo.id })).startConfiguration;
+    assert.equal(recovered.requestedModel, 'native-id');
+    assert.equal(recovered.requestedEffort, 'high');
+    console.log(JSON.stringify({ catalogFallback: recovered.requestedModel, effort: recovered.requestedEffort }));
+    catalogFails = false;
+    saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'operate', lines: [line] }], Date.now());
     const list = remoteDaemons.list;
     try {
       remoteDaemons.list = () => ['far', 'near'].map(daemonId => ({ daemonId, url: 'https://example.invalid' }));
