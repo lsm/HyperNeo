@@ -694,6 +694,24 @@ describe('ToolResultCard Component', () => {
       );
     });
 
+    it('keeps an uncapped structured Read image inline when refs exist', () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-inline"
+          sessionId="s1"
+          messageUuid="u5"
+          input={{ file_path: '/art/inline.png' }}
+          output={{ type: 'tool_result', content: [] }}
+          structuredOutput={{ type: 'image', file: { type: 'image/png', base64: 'AAAA' } }}
+          readImages={[{ toolUseId: 'read-inline', index: 0 }]}
+          defaultExpanded={true}
+        />
+      );
+      const trigger = screen.getByRole('button', { name: 'Open image read from /art/inline.png' });
+      expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
+    });
+
     it('keeps rendering a Read image passed directly as the tool output', () => {
       render(
         <ToolResultCard

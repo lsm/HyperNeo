@@ -54,6 +54,8 @@ function readImageSources(
     const fullSrc = 'data_capped' in record ? linked(index) : null;
     return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
   });
+  const whole = readImageSource(structuredOutput) ?? readImageSource(output);
+  if (!found.length && whole) return [{ src: whole }];
   const trailing = Array.from(
     { length: Math.max(0, omitted - found.length) },
     (_, i) => i + found.length
@@ -61,8 +63,6 @@ function readImageSources(
     .flatMap((i) => linked(i) ?? [])
     .map((fullSrc) => ({ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }));
   if (found.length || trailing.length) return [...found, ...trailing];
-  const whole = readImageSource(structuredOutput) ?? readImageSource(output);
-  if (whole) return [{ src: whole }];
   const structured = structuredOutput as Record<string, unknown> | null;
   const fullSrc = structured?.type === 'image' && 'data_capped' in structured ? linked(0) : null;
   return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
