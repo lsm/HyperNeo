@@ -1402,7 +1402,7 @@ impl Drivers {
                     if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
                         let frame = active.frame(args);
                         match action_guard::preflight(
-                            &mut active.channel, tool, args, frame, deadline.min(Instant::now() + limit), true,
+                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true,
                         ).await {
                             Ok(bring_forward) => raises = bring_forward,
                             Err(reason) => {
@@ -1528,7 +1528,7 @@ impl Drivers {
                         {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
-                            match action_guard::preflight(&mut active.channel, tool, arguments, frame, by, false).await {
+                            match action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await {
                                 Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
                                     acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                         || self.retire(&worker_id, &mut worker).await.is_ok();
