@@ -93,7 +93,7 @@ export function planWorktreeRecheck(
 const log = new Logger('neo-todo-completion');
 
 export const NEO_TODO_CHECK_ALREADY_MET =
-  'check_already_met: this check already passes, so the todo would close without its work. Name the outcome this work produces, such as the pull request it will open, not one that is already done.';
+  'check_already_met: this check already passes, so the todo would close without its work. Name the outcome this work produces, such as the pull request it will open, or a check pinned to the exact head or item it will produce (see the installed pack checks), not one that is already done.';
 
 export async function readNeoTodoDraftCheck(
   packs: readonly NeoPack[],
