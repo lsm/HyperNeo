@@ -132,6 +132,7 @@ const host = createServer((socket) => {
     const reason = refusal?.reason ?? hostRefusal;
     const reply = JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: currentBundle, class: 'observe',
+      ...(reason === 'desktop_queued' && { occupied: 1 }),
       decision: reason ? 'refused' : 'allowed', reason, dispatched: refusal?.dispatched ?? !reason,
       structuredContent: read.tool === 'get_window_state'
         ? snapshotReply(read.arguments.locate !== undefined)
@@ -545,6 +546,13 @@ try {
         assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
           'to.sessionId': neo, messageUuid: `neo-question:${question.id}`,
         }).length, 0);
+        const sweep = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+        try {
+          await sweep.deliverQuestionAnswers();
+          assert.equal(hostRefusal, 'desktop_queued', 'Shared sweep waited for desktop release');
+        } finally {
+          await sweep.dispose();
+        }
         hostRefusal = null;
         beforeReadReply = undefined;
         const guard = setTimeout(() => resumed.reject(new Error('Queued input never resumed')), 5000);
@@ -580,11 +588,18 @@ try {
     assert(relay.kind === 'completed');
     const { question } = relay.value as { question: { id: string } };
     const start = requests.length;
+    const notices = () => db.prepare("SELECT sequence FROM neo_publications WHERE payload_json LIKE '%already using the desktop%'").all().length;
+    const initialNotices = notices();
+    assert(initialNotices > 0);
     currentDraft = 'Updated message';
     await new Promise<void>((resolve, reject) => {
-      const guard = setTimeout(() => reject(new Error('No replacement observed')), 10000);
+      const guard = setTimeout(() => reject(new Error('No replacement observed')), 15000);
+      let reads = 0;
       beforeReadReply = () => {
+        reads++;
+        hostRefusal = reads === 2 ? 'desktop_queued' : reads === 5 ? 'desktop_host_error' : null;
         if (store.getQuestion(question.id)?.replacedBy) {
+          assert(reads >= 9);
           clearTimeout(guard);
           beforeReadReply = undefined;
           resolve();
@@ -596,6 +611,8 @@ try {
     const matter = await rpc('neo.matter.read', { questionId: question.id });
     const open = matter.entry.questions.filter((card: { state: string; todoId: string }) => card.state === 'open' && card.todoId === live.id);
     assert.equal(open.length, 1);
+    assert.equal(notices(), initialNotices);
+    assert.equal(open[0].createdAt, old.createdAt);
     assert.equal(open[0].id, old.replacedBy);
     assert.equal(open[0].action.snapshot.rows.at(-1).value, currentDraft);
     assert.equal(store.questionAnswers.list(old.replacedBy).length, 1);
