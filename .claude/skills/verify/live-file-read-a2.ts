@@ -30,6 +30,7 @@ const original = '# Version A 🦊\n';
 const changed = '# Version B 🦊\n';
 await writeFile(report, original);
 await writeFile(join(workspace, 'notes.txt'), 'plain text');
+await writeFile(join(workspace, 'shot.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
 await writeFile(join(workspace, 'empty.txt'), '');
 await writeFile(join(workspace, 'locked.txt'), 'private', { mode: 0 });
 await writeFile(join(run, 'home/probe.txt'), 'home text');
@@ -97,7 +98,7 @@ try {
     INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     SELECT 'past-'||i,'Synthetic','synthetic','now','now','archived','{}','{}' FROM n`);
   const uuid = crypto.randomUUID();
-  const text = ['report.md', report, `file://${report}`, '~/probe.txt', 'empty.txt', 'notes.txt', 'locked.txt', 'large.txt', 'bad.txt', 'unsupported.pdf', '.env.txt', 'linked.md', 'chunked.txt', '../escape.md', 'gone/report.md'].map(p => `\`${p}\``).join('\n');
+  const text = ['report.md', report, join(workspace, 'shot.png'), `file://${report}`, '~/probe.txt', 'empty.txt', 'notes.txt', 'locked.txt', 'large.txt', 'bad.txt', 'unsupported.pdf', '.env.txt', 'linked.md', 'chunked.txt', '../escape.md', 'gone/report.md'].map(p => `\`${p}\``).join('\n');
   app.db.getSDKMessageRepo().saveSDKMessage('worker', { type: 'assistant', uuid, session_id: 'worker', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text }] } } as never);
   const source = db.prepare('SELECT id FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?').get('worker', uuid) as { id: string };
   const conversationId = crypto.randomUUID();
@@ -203,6 +204,11 @@ try {
   assert.equal(missing.reason, 'missing');
   assert.equal((await tap('gone/report.md')).reason, 'missing');
   assert.deepEqual(await tap('gone/report.md', { maxBytes: 0 }), { accepted: false, reason: 'missing' });
+  const shot = await call({ sourceMessageOrCard: { kind: 'message', id: source.id }, mediaId: `ref:${join(workspace, 'shot.png')}` });
+  assert.equal(shot.kind, 'image');
+  assert.equal(shot.mediaType, 'image/png');
+  assert.equal((await call({ sourceMessageOrCard: { kind: 'message', id: source.id }, mediaId: 'ref:other.png' })).reason, 'source_unavailable');
+  evidence.mediaIdRead = shot.kind;
   evidence.readA = original;
   evidence.readB = changed;
   evidence.deleted = missing;
