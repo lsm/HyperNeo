@@ -451,7 +451,7 @@ function PopoverPanelFn({
 
   const trapFocus = modal || focusContainment;
 
-  useFocusTrap(internalRef, open && trapFocus && shouldHandleEvents, { restoreFocus: false });
+  useFocusTrap(internalRef, open && trapFocus, { restoreFocus: false });
 
   useOutsideClick(
     shouldHandleEvents ? [buttonRef, internalRef] : [],
@@ -475,9 +475,9 @@ function PopoverPanelFn({
     open && shouldHandleEvents
   );
 
-  useScrollLock(modal && open && shouldHandleEvents);
+  useScrollLock(modal && open);
 
-  useInert(internalRef, modal && open && shouldHandleEvents);
+  useInert(internalRef, modal && open);
 
   useEffect(() => {
     if (!open || trapFocus) return;

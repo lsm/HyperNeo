@@ -402,9 +402,9 @@ function MenuItemsFn({
     open && shouldHandleEvents
   );
 
-  useScrollLock(modal && open && shouldHandleEvents);
+  useScrollLock(modal && open);
 
-  useInert(internalRef, modal && open && shouldHandleEvents);
+  useInert(internalRef, modal && open);
 
   useEffect(() => {
     if (open) {
