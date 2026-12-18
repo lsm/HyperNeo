@@ -2032,6 +2032,7 @@ const runCodexTurns = (superpipe({})('codex-turns') as PipelineAPI)
 
 type CompactionAttempt = {
   human: boolean;
+  unfinished?: boolean;
   expectedTurnId?: string;
   reconcile?: () => Promise<boolean>;
 };
@@ -2130,7 +2131,9 @@ async function compactIdleCodexThread(
     } catch (error) {
       failure = admitCodexCompactionFailure(error, id);
     }
-    const { persisted, id: turnId } = await read();
+    const { persisted, id: turnId, ended } = await read();
+    target ??= turnId;
+    attempt.unfinished = !!target && !ended;
     return persisted && (!target || target === turnId)
       ? { ok: true, value: { compacted: true, ...(turnId ? { turnId } : {}) } }
       : failure;
@@ -2315,6 +2318,12 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
     string,
     { attempt: CompactionAttempt; pending: Promise<Result<{ compacted: boolean }>> }
   >();
+  const releaseFinished = async (id: string) => {
+    const current = compactions.get(id);
+    if (!current?.attempt.unfinished || (await current.attempt.reconcile?.().catch(() => true)))
+      return;
+    if (compactions.get(id) === current) compactions.delete(id);
+  };
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
   const listing = createCodexListing();
   const list: CodexListThread = (thread) => {
@@ -2343,6 +2352,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
           await new Promise((resolve) => setTimeout(resolve, 250));
           if (deps.now() >= deadline && (await attempt.reconcile?.())) return codexThreadBusy();
         }
+        if (compactions.get(ref.id) === current) compactions.delete(ref.id);
       } catch {
         return reject('not_delivered', 'Codex compaction state is unknown.', true);
       }
@@ -2411,20 +2421,23 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
     steer: (ref, message, context) => deliver(ref, message, context.from, 'steer'),
     queue: (ref, message, context) => deliver(ref, message, context.from, 'queue'),
     withdraw: (ref, queuedSubmissionId) => runCodexWithdraw(ref, queuedSubmissionId, deps),
-    status: (ref, since, receipt) =>
-      runCodexStatus(ref, deps, since, receipt, compactions.has(ref.id)),
+    status: async (ref, since, receipt) => {
+      await releaseFinished(ref.id);
+      return runCodexStatus(ref, deps, since, receipt, compactions.has(ref.id));
+    },
     turns: (ref, cursor, limit) => runCodexTurns(ref, cursor, limit, deps),
     stop: (ref) => runCodexStop(ref, deps),
     compact: async (ref, _context, expectedTurnId) => {
+      if (compactions.has(ref.id)) await releaseFinished(ref.id);
       if (compactions.has(ref.id))
         return reject('busy', 'Codex compaction is already in progress.');
-      const attempt = { human: false, expectedTurnId };
+      const attempt: CompactionAttempt = { human: false, expectedTurnId };
       const compaction = admit(() => runCodexCompact(ref, { ...deps, attempt }));
       compactions.set(ref.id, { attempt, pending: compaction });
       try {
         return await compaction;
       } finally {
-        compactions.delete(ref.id);
+        if (!attempt.unfinished) compactions.delete(ref.id);
       }
     },
     cacheUntil: async (ref) => {

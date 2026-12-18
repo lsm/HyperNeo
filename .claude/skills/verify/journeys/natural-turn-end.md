@@ -15,6 +15,14 @@ requests compaction. Send a human follow-up through `work.send` while that
 summary is running. The owner must see one interrupt, write an abort and
 start exactly one turn with the original message. Require a delivered receipt.
 
+Repeat with `--sweep-first` in a fresh directory. The periodic sweep sees
+the 190000-token turn before the watcher. Require the same single compaction,
+interrupt and delivery.
+
+Repeat with `--after-timeout`. The isolated daemon clock advances 181 seconds
+when the owner starts summarizing. A driver refresh runs before the human
+follow-up. Require the same interrupt and single delivery.
+
 Repeat with a fresh evidence directory and append `--missing-rollout` to the
 command. The owner moves the rollout during the interrupt. Require a
 `not_delivered` reply with `notSent` true and no follow-up turn.

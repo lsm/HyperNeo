@@ -11,6 +11,11 @@ import { WorkTurnRepository } from '../../../packages/daemon/src/storage/reposit
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
+const afterTimeout = process.argv[2] === '--after-timeout';
+const nowMs = Date.now;
+let offset = 0;
+if (afterTimeout) Date.now = () => nowMs() + offset;
+const sweep = process.argv[2] === '--sweep-first';
 const missing = process.argv[2] === '--missing-rollout';
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -34,6 +39,7 @@ const stopPeer = await syntheticCodexDesktop(run, {
   compact() {
     actions.push('compact');
     event('task_started', 'summary');
+    if (afterTimeout) offset = 181_000;
     compacting.resolve();
   },
   interrupt() {
@@ -72,11 +78,11 @@ const socket = new WebSocketClientTransport({
 });
 hub.registerTransport(socket);
 const evidence: Record<string, unknown> = { daemonPort: app.server.port };
-const refresh = async () => {
+const refresh = async (queue = 'neo.work.driver.refresh') => {
   const job = app.jobQueue.enqueue({
-    queue: 'neo.work.driver.refresh',
+    queue,
     payload: { scope: 'neo' },
-    runAt: Date.now(),
+    runAt: nowMs(),
   });
   const deadline = performance.now() + 25000;
   while (performance.now() < deadline) {
@@ -85,7 +91,7 @@ const refresh = async () => {
     assert.notEqual(current.status, 'dead', JSON.stringify(current));
     await new Promise((done) => setTimeout(done, 20));
   }
-  throw new Error('driver refresh did not complete');
+  throw new Error('worker observation did not complete');
 };
 try {
   const db = app.db.getDatabase();
@@ -113,7 +119,7 @@ try {
   db.exec(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
     VALUES ('task', 'matter', 0, 'Work', 'Done', 'doing', 1, 1)`);
   db.prepare(`INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at) VALUES ('task', ?, ?, 1)`)
-    .run(JSON.stringify({ verb: 'send', ref }), JSON.stringify(ref));
+    .run(JSON.stringify({ verb: sweep ? 'adopt' : 'send', ref }), JSON.stringify(ref));
   await socket.connect();
   const turn = async (id: string, first: number, last: number) => {
     event('task_started', id);
@@ -128,7 +134,7 @@ try {
     event('task_complete', id);
     codex.prepare("UPDATE threads SET updated_at_ms = ? WHERE id = 'synthetic'").run(Date.now());
     db.prepare("UPDATE work_sessions SET last_activity_at = ? WHERE adapter = ? AND id = ?").run(Date.now(), ref.adapter, ref.id);
-    await refresh();
+    await refresh(sweep && id === 'above' ? 'neo.pack.sweep' : undefined);
   };
   await turn('threshold', 140000, 150000);
   await turn('reduced', 310000, 60000);
@@ -140,6 +146,7 @@ try {
   } finally {
     clearTimeout(timer);
   }
+  if (sweep || afterTimeout) await refresh();
   const send = await hub.request<{ ok: boolean; reason?: string; notSent?: boolean }>('operation.invoke', {
     name: 'work.send', input: { ref, message: 'continue' },
   });
@@ -152,7 +159,7 @@ try {
   const recorded = new WorkTurnRepository(db).list(ref).map(t => t.usage?.context.last).filter(Boolean);
   assert.deepEqual(recorded, [150000, 60000, 190000]);
   assert.deepEqual(actions, missing ? ['compact', 'interrupt'] : ['compact', 'interrupt', 'continue']);
-  Object.assign(evidence, { actions, recorded, send });
+  Object.assign(evidence, { sweep, offset, actions, recorded, send });
   console.log(JSON.stringify(evidence));
 } finally {
   await socket.close();

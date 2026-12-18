@@ -58,25 +58,32 @@ async function compactLatestTurn(ref: WorkRef, turn: WorkTurnFact, deps: Deps) {
     .catch((error) => deps.warn?.(error));
 }
 
-export const recordWorkerTurns = (superpipe({})('neo.work.record-turns') as PipelineAPI)
-  .input(['ref', 'deps'])
+const recordTurnBatch = (superpipe({})('neo.work.record-turns') as PipelineAPI)
+  .input(['ref', 'deps', 'limit'])
   .pipe(
-    async (ref: WorkRef, deps: Deps) => deps.read(ref, await deps.turns.cursor(ref)),
-    ['ref', 'deps'],
+    async (ref: WorkRef, deps: Deps, limit?: number) =>
+      deps.read(ref, await deps.turns.cursor(ref), limit),
+    ['ref', 'deps', 'limit'],
     'read'
   )
   .pipe(readRecordableTurns, 'read', 'found')
   .pipe(
     async (ref: WorkRef, found: WorkTurnFact[], deps: Deps) => {
       const latest = found.at(-1);
-      if (!latest || latest.cursor === (await deps.turns.cursor(ref))) return;
-      await deps.turns.record(ref, found);
-      await compactLatestTurn(ref, latest, deps);
+      if (latest && latest.cursor !== (await deps.turns.cursor(ref))) {
+        await deps.turns.record(ref, found);
+        await compactLatestTurn(ref, latest, deps);
+      }
+      return found.length;
     },
     ['ref', 'found', 'deps'],
     'recorded'
   )
-  .endAsync('recorded') as (ref: WorkRef, deps: Deps) => Promise<void>;
+  .endAsync('recorded') as (ref: WorkRef, deps: Deps, limit?: number) => Promise<number>;
+
+export async function recordWorkerTurns(ref: WorkRef, deps: Deps): Promise<void> {
+  await recordTurnBatch(ref, deps);
+}
 
 export const planTurnCatchUp = <T extends { ref: WorkRef; lastActivityAt: number | null }>(
   workers: readonly T[],
@@ -88,10 +95,7 @@ export const planTurnCatchUp = <T extends { ref: WorkRef; lastActivityAt: number
   );
 
 export async function catchUpWorkerTurns(ref: WorkRef, deps: Deps): Promise<boolean> {
-  const cursor = await deps.turns.cursor(ref);
-  const found = readRecordableTurns(await deps.read(ref, cursor, CATCH_UP_TURNS));
-  if (found.length) await deps.turns.record(ref, found);
-  return found.length < CATCH_UP_TURNS;
+  return (await recordTurnBatch(ref, deps, CATCH_UP_TURNS)) < CATCH_UP_TURNS;
 }
 
 type CatchUpWorker = { ref: WorkRef; lastActivityAt: number | null };
