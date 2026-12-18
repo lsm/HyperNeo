@@ -56,7 +56,7 @@
     {
       "file": "packages/daemon/src/storage/repositories/mcp-enablement-repository.ts",
       "lines": 121,
-      "sha256": "8c5a8cdcc60a991b0d1aef97b19820e0acb196446fcc05af86c5eaacec2e7ef8"
+      "sha256": "1a7037963e15e64394002675da05385dd2c4ff6ec501609de1c2ee429acb610a"
     },
     {
       "file": "packages/daemon/src/storage/repositories/skill-repository.ts",

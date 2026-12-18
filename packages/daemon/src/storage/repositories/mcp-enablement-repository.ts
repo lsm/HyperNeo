@@ -21,7 +21,7 @@ function rowToOverride(row: EnablementRow): McpEnablementOverride {
 export class McpEnablementRepository {
   constructor(
     private db: BunDatabase,
-    private reactiveDb: ReactiveDatabase
+    private reactiveDb: Pick<ReactiveDatabase, 'notifyChange'>
   ) {}
 
   setOverride(

@@ -354,6 +354,8 @@ env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_US
   HYPERNEO_DATA_DIR="$RUN/data" LOG_LEVEL=warn bun "$PROOF" "$RUN"
 ```
 
+For session tool settings, check [MCP override precedence](journeys/session-mcp-list.md).
+
 For registry list requests, check [MCP server ordering](journeys/mcp-registry-list.md).
 
 SDK proof helpers disable external registry MCP servers through `mcp.registry.list`
