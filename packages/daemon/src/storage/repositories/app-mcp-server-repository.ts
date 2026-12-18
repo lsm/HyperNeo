@@ -1,3 +1,4 @@
+import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import { generateUUID } from '@hyperneo/shared';
 import type {
@@ -89,7 +90,7 @@ function validateSource(source: string): void {
 export class AppMcpServerRepository {
   constructor(
     private db: BunDatabase,
-    private reactiveDb: ReactiveDatabase
+    private reactiveDb: Pick<ReactiveDatabase, 'notifyChange'>
   ) {}
 
   isNameTaken(name: string, excludeId?: string): boolean {
@@ -366,3 +367,9 @@ export class AppMcpServerRepository {
     return deleted;
   }
 }
+
+export const appMcpRegistryRead = defineDbOp<void, AppMcpServer[]>({
+  name: 'mcp.registry.list',
+  mode: 'read',
+  run: (db, _input, changes) => new AppMcpServerRepository(db, changes).list(),
+});

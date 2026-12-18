@@ -50,8 +50,8 @@
     },
     {
       "file": "packages/daemon/src/storage/repositories/app-mcp-server-repository.ts",
-      "lines": 368,
-      "sha256": "b6da25470bbef7c1b75ba49584b4ad85207017a81884bce4cce01192561e55e6"
+      "lines": 375,
+      "sha256": "4edee240cf55726c073ed64e9076601014f89ddd59a3e5a63c2eff6992f6a011"
     },
     {
       "file": "packages/daemon/src/storage/repositories/mcp-enablement-repository.ts",
