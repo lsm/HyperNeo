@@ -150,6 +150,38 @@ try {
   assert.equal(observed.unranked?.admitted, null);
   assert.equal(observed.gate, null);
   const scope = { kind: 'global' as const, key: '' };
+  const initial = getAvailableModels('global');
+  const haiku = { ...initial[0], id: 'synthetic-haiku', alias: 'haiku', tier: 'cheap' as const };
+  setModelsCache(new Map([['global', [haiku, ...initial]]]));
+  const policy = [
+    { line: { provider: 'anthropic', model: haiku.id }, allow: true, minEffort: 'medium', maxEffort: 'medium' },
+    { line: { provider: 'anthropic', model: 'opus' }, allow: false },
+  ];
+  const propose = (requestId: string, value: unknown[]) => call('pack.preferences.ask', {
+    requestId, values: [{ pack: 'model-routing', scope, key: 'rules', value }],
+  });
+  const invalid = await propose('invalid-range', [{ ...policy[0], minEffort: 'high', maxEffort: 'low' }]);
+  assert.equal(invalid.ok, false);
+  const card = await propose('model-bounds', policy);
+  assert.equal(card.ok, true, JSON.stringify(card));
+  const question = await call('neo.question.get', { questionId: card.questionId });
+  assert.match(question.question.text, /synthetic-haiku/);
+  assert.match(question.question.text, /medium/);
+  const before = await add('Release before approval', undefined, true);
+  assert.equal(before.todo.named.routing.line.effort, 'low');
+  const answer = app.sessionManager.getOperationRegistry().entries.find(op => op.name === 'neo.question.answer')!;
+  const applied = await answer.execute({ questionId: card.questionId, answer: 'Apply these settings' }, {source: 'rpc'});
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const approved = await call('pack.preferences.get', { pack: 'model-routing', scope, key: 'rules' });
+  assert.deepEqual(approved.preference.value, policy);
+  const release = await add('Release after approval', undefined, true);
+  const config = (await call('neo.todo.read', {todoId: release.todo.id})).startConfiguration;
+  assert.equal(config.requestedModel, haiku.id);
+  assert.equal(config.requestedEffort, 'medium');
+  setModelsCache(new Map([['global', initial]]));
+  const unavailable = await add('No allowed model', undefined, true);
+  assert.match(unavailable.reason, /identity_required/);
+  console.log(JSON.stringify({ release: config.requestedModel, before: 'low', after: config.requestedEffort, unavailable: unavailable.reason }));
   const rules = (lines: unknown[]) => saveNeoPackPreference(db, 'model-routing', scope, 'rules', lines.map(line => ({ line, never: { kinds: ['operate'] } })), Date.now());
   rules([{ provider: 'anthropic', model: 'sonnet' }]);
   const alternate = await add('Excluded cheap tier', undefined, true);

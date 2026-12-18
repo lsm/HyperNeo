@@ -87,6 +87,49 @@ describe('taskSize', () => {
 });
 
 describe('chooseLines', () => {
+  test('automatic sizing honors provider allowlists, denials and supported effort bounds', () => {
+    const fast = { provider, model: 'fast' };
+    const rules = [
+      { line: fast, allow: true, minEffort: 'medium' as const, maxEffort: 'medium' as const },
+      { line: { provider, model: 'big' }, allow: false },
+    ];
+    const choose = (steps: number, catalog = models) =>
+      chooseLines(
+        factsFor({
+          models: catalog,
+          candidates: [line, { ...line, ...fast }, other],
+          estimate: { steps },
+          retainAlternatives: true,
+          prefs: { rules, routes: [] },
+        })
+      );
+    for (const steps of [1, 7]) {
+      const result = choose(steps);
+      expect(result.ranked[0].line).toMatchObject({ model: 'fast', effort: 'medium' });
+      expect(result.ranked.some(({ line }) => line.model === 'big')).toBe(false);
+      expect(result.ranked.some(({ line }) => line.provider === 'fixed')).toBe(true);
+    }
+    const limited = choose(1, [
+      models[0],
+      { ...models[1], codexReasoning: { ...levels, levels: ['low', 'high'] } },
+    ]);
+    expect(limited.ranked.map(({ line }) => line.provider)).toEqual(['fixed']);
+  });
+
+  test('a saved route cannot bypass the maximum or select an unlisted model', () => {
+    const rules = [{ line: { provider, model: 'big' }, allow: true, maxEffort: 'low' as const }];
+    const result = chooseLines(
+      factsFor({
+        candidates: [line, { ...line, model: 'fast' }],
+        retainAlternatives: true,
+        plan: true,
+        prefs: { ...prefs({ ...line, effort: 'high' }), rules },
+      })
+    );
+    expect(result.ranked[0].line).toMatchObject({ model: 'big', effort: 'low' });
+    expect(result.ranked.some(({ line }) => line.model === 'fast')).toBe(false);
+  });
+
   test('a harder report moves one size from the previous start, capped at large', () => {
     const standard = { ...models[0], id: 'middle', tier: 'standard' as const };
     for (const [harderFrom, size, model, effort] of [
