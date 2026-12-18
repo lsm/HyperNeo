@@ -522,7 +522,7 @@ describe('ToolResultCard Component', () => {
       );
 
       const trigger = screen.getByRole('button', {
-        name: 'Open Image read from /art/picture.png full size',
+        name: 'Open image read from /art/picture.png',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe(src);
       fireEvent.click(trigger);
@@ -558,9 +558,39 @@ describe('ToolResultCard Component', () => {
 
       expect(screen.getByText('Image loaded')).toBeTruthy();
       const trigger = screen.getByRole('button', {
-        name: 'Open Image read from /art/picture.jpg full size',
+        name: 'Open image read from /art/picture.jpg',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
+    });
+
+    it('links a capped Read image by session, result and tool call and pages both images', async () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read/big"
+          sessionId="s 1"
+          messageUuid="u1"
+          input={{ file_path: '/art/big.png' }}
+          output={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+              { type: 'image', data_capped: { chars: 9000000 } },
+            ],
+          }}
+          defaultExpanded={true}
+        />
+      );
+
+      const [small, big] = screen.getAllByRole('button', {
+        name: 'Open image read from /art/big.png',
+      });
+      expect(big.querySelector('img')?.getAttribute('src')).toBe(
+        '/api/sessions/s%201/messages/u1/read-images/read%2Fbig/1'
+      );
+      fireEvent.click(small);
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('1 / 2');
     });
 
     it('keeps rendering a Read image passed directly as the tool output', () => {
@@ -575,7 +605,7 @@ describe('ToolResultCard Component', () => {
       );
 
       const trigger = screen.getByRole('button', {
-        name: 'Open Image read from /art/direct.webp full size',
+        name: 'Open image read from /art/direct.webp',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/webp;base64,CCCC');
     });

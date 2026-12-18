@@ -1,4 +1,4 @@
-import { PhotoThumbnail } from '../components/PhotoLightbox.tsx';
+import { MessagePhotos } from '../components/MessagePhotos.tsx';
 import { neoSentWords, neoSplitSentMessage } from './neo-attachments.ts';
 import { NeoSentFiles } from './NeoAttachments.tsx';
 import type { ChatMessage } from '@hyperneo/shared';
@@ -61,9 +61,8 @@ export function NeoMessage({
   children?: ComponentChildren;
 }) {
   const user = message.type === 'user';
-  const images = neoMessagePhotos(message);
-  const gallery = images.map(({ src, fullSrc }, index) => ({
-    src: fullSrc ?? src,
+  const images = neoMessagePhotos(message).map((photo, index) => ({
+    ...photo,
     label: `Attached photo ${index + 1}`,
   }));
   const sent = user ? neoSplitSentMessage(text) : { words: text, files: [] };
@@ -71,16 +70,7 @@ export function NeoMessage({
   const copyDisabled = !words.trim() && !sent.files.length;
   const photos = (images.length > 0 || sent.files.length > 0) && (
     <div class={`mb-3 flex flex-wrap gap-2 ${user ? 'justify-end' : ''}`}>
-      {images.map(({ src, fullSrc }, index) => (
-        <PhotoThumbnail
-          key={index}
-          src={src}
-          photos={gallery}
-          startIndex={index}
-          fullSrc={fullSrc}
-          label={`Attached photo ${index + 1}`}
-        />
-      ))}
+      <MessagePhotos photos={images} />
       <NeoSentFiles files={sent.files} />
     </div>
   );
