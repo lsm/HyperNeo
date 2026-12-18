@@ -153,8 +153,23 @@ test('question cards bind every consumed human input from the turn and reject un
     )
   ).toMatchObject({ value: { ok: true } });
   expect(service.publications.list(conversationId)).toMatchObject([
-    { cardReply: { sourceMessageIds: [first, second] } },
+    { cardReply: { sourceMessageIds: [first, second].sort() } },
   ]);
+});
+
+test('question cards keep a >100-message turn within the publication source limit', async () => {
+  const ids: string[] = [];
+  for (let index = 0; index < 101; index++) ids.push(await received());
+  expect(
+    await invoke(
+      'neo.question.ask',
+      { retireWhen: pendingTodoCheck, ...question },
+      { ...neo, consumedInputIds: ids }
+    )
+  ).toMatchObject({ value: { ok: true } });
+  const sources = service.publications.list(conversationId)?.[0]?.cardReply?.sourceMessageIds;
+  expect(sources).toHaveLength(100);
+  expect(sources).toEqual(ids.slice(-100).sort());
 });
 
 test.each(['unknown', 'foreign', 'system', 'task', 'failed'])(

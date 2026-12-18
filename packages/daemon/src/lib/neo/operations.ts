@@ -1193,7 +1193,7 @@ export function createNeoOperations(
       (ref) => service.readQuestionSource(ref),
       async (caller, ids, askId) => {
         const consumed = caller.consumedInputIds?.length
-          ? caller.consumedInputIds
+          ? caller.consumedInputIds.slice(-100)
           : caller.consumedInputId
             ? [caller.consumedInputId]
             : [];
