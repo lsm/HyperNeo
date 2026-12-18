@@ -334,6 +334,9 @@ pub(super) async fn preflight(
                     return Err(CARD);
                 }
             }
+            if aim == aim::Aim::Ambiguous {
+                return Err("ambiguous_target");
+            }
             raises = aim == aim::Aim::Raises;
             if !raises {
                 *args = aim::aimed(args, aim);

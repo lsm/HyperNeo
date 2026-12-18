@@ -225,7 +225,8 @@ pub(super) enum Aim {
 
 /// A click on or just beside a control presses it by token, and a click inside a text field
 /// focuses it; the smallest control or field under the point decides, whatever order the driver
-/// lists them in. A click elsewhere, on a
+/// lists them in. Two differently labelled controls of that size under the point are ambiguous:
+/// nothing is pressed, since either could be a hidden list behind the visible one. A click elsewhere, on a
 /// slider, or after the window moved since the worker's screenshot keeps its pointer events.
 /// In a web window a near miss counts only page controls, not the browser's chrome, and a
 /// click on a chrome button that lists no press raises the window however it is sent.
@@ -244,6 +245,7 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         .iter()
         .any(|element| element["in_web_content"] == true);
     let mut on: Option<(f64, &Value)> = None;
+    let mut rival = false;
     let mut best: Option<(f64, &str)> = None;
     for element in elements {
         let role = element["role"].as_str().unwrap_or_default();
@@ -255,6 +257,13 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
             let frame = &element["frame"];
             let area =
                 frame["w"].as_f64().unwrap_or_default() * frame["h"].as_f64().unwrap_or_default();
+            if let Some((smallest, held)) = on {
+                if area < smallest {
+                    rival = false;
+                } else if area == smallest && held["label"] != element["label"] {
+                    rival = true;
+                }
+            }
             if on.is_none_or(|(smallest, _)| area <= smallest) {
                 on = Some((area, element));
             }
@@ -273,6 +282,9 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
         {
             best = Some((away, token));
         }
+    }
+    if rival {
+        return Some(Aim::Ambiguous);
     }
     let Some((_, on)) = on else {
         return best.map(|(_, token)| Aim::Press(token.to_owned()));
@@ -595,21 +607,17 @@ mod tests {
 
     #[test]
     fn a_click_over_two_different_controls_presses_neither() {
-        let row = |token: &str, label: &str, hidden: bool| {
+        let row = |token: &str, label: &str| {
             let mut row = pressable(element("AXButton", token, 100.0, 100.0, 200.0, 30.0));
             row["label"] = json!(label);
-            row["hidden"] = json!(hidden);
             row
         };
         let read = read_with(json!([
-            row("s1:1", "Visa 3229", false),
-            row("s1:2", "Store Card 2770", true),
+            row("s1:1", "Visa 3229"),
+            row("s1:2", "Store Card 2770"),
         ]));
         assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Ambiguous));
-        let same = read_with(json!([
-            row("s1:1", "Visa 3229", false),
-            row("s1:2", "Visa 3229", false),
-        ]));
+        let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
         assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(press("s1:2")));
     }
 
