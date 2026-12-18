@@ -39,6 +39,8 @@ For workspace identity writes, check [identity persistence](journeys/nightly-ide
 For legacy repository ownership, check [nightly backfill](journeys/nightly-repository-backfill.md).
 
 For project cleanup access, check [cleanup session bindings](journeys/cleanup-session-bindings.md).
+
+For nightly wake delivery, check [the mailbox recipient](journeys/nightly-wake-recipient.md).
 For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
 For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).

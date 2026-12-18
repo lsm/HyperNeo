@@ -191,6 +191,7 @@ esac
     }
     console.log(JSON.stringify({ wakeMs: performance.now() - wakeStart, mainWakeReads }));
     const recipients = db.prepare("SELECT json_extract(payload, '$.to.sessionId') AS id FROM job_queue WHERE queue = 'mailbox' AND payload LIKE '%Daily topic tidy%'").all();
+    evidence.push({ name: 'repeat nightly wake', recipients, mainWakeReads });
     assert.deepEqual(recipients, [{ id: neo }, { id: neo }]);
     assert.equal(mainWakeReads, 0, 'Resolve the nightly wake recipient in the worker');
     db.exec("DELETE FROM neo_matters WHERE id LIKE 'old-%'");
@@ -231,7 +232,7 @@ esac
     await app.cleanup();
   }
   console.log(
-    `PASS: the real nightly job queued one Neo turn listing "Kids 2" and neo.topic.merge; a non-bound Neo session was refused; neo.topic.merge from kids to 孩子 rewrote 2 asks (one settled), leaving 家. Evidence: ${run}/evidence/topic-merge.json`
+    `PASS: both nightly runs queued a turn for main Neo. The unbound session was refused and the topic merge updated two asks. Evidence: ${run}/evidence/topic-merge.json`
   );
 } finally {
   globalThis.fetch = network;

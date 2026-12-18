@@ -33,6 +33,7 @@ import {
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
 import {
   neoAnswerDeliveryReads,
+  neoProjectBindingRead,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
 import { applyWorkerCardAction } from './worker-card-action.ts';
@@ -2377,7 +2378,7 @@ export class NeoService {
   }
 
   async wakeNeo(key: string, text: string): Promise<boolean> {
-    const root = this.defaultSessionId();
+    const root = (await this.runDbOp(neoProjectBindingRead, null))?.sessionId;
     if (!root) return false;
     await this.deliver(root, key, text, root);
     return true;
