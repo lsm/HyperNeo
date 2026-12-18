@@ -159,6 +159,13 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const [sendFlight, setSendFlight] = useState<NeoSendFlightRequest | null>(null);
   useEffect(() => setSendFlight(null), [neo.sessionId]);
   const attachments = useNeoAttachments(neo.sessionId);
+  const [attachNotice, setAttachNotice] = useState('');
+  const priorReading = useRef(0);
+  useEffect(() => {
+    if (attachments.reading > priorReading.current) setAttachNotice('');
+    priorReading.current = attachments.reading;
+  }, [attachments.reading]);
+  useEffect(() => setAttachNotice(''), [neo.sessionId]);
   const [dragging, setDragging] = useState(false);
   const [narrow, setNarrow] = useState(() => !window.matchMedia('(min-width: 1120px)').matches);
   const [scenesOpen, setScenesOpenState] = useState(false);
@@ -815,7 +822,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
         neo.setError(t('live.attachWait'));
         return;
       }
-      void attachments.add(files, neo.setError, true);
+      void attachments.add(files, setAttachNotice, true);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -1251,6 +1258,14 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 <p class="mt-2 text-xs">{t('live.emptyHint')}</p>
               </div>
             )}
+          {attachNotice && (
+            <div
+              role="alert"
+              class="mt-4 rounded-xl border border-danger/30 bg-danger/5 p-4 text-sm text-danger"
+            >
+              {attachNotice}
+            </div>
+          )}
           {neo.error && (
             <div
               role="alert"
@@ -1622,7 +1637,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 captureDraft(content, livePreview.current);
               }}
               onError={neo.setError}
+              onAttachError={setAttachNotice}
               onSend={(input, from) => {
+                setAttachNotice('');
                 nearBottom.current = true;
                 if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
                 setAwayFromBottom(false);
