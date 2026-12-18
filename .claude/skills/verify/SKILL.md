@@ -658,6 +658,8 @@ For proposal buttons before a matter exists, follow [standalone cards in chat](j
 
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 
+For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
+
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 
 For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).

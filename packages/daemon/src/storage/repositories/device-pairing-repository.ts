@@ -328,6 +328,10 @@ export class DevicePairingRepository {
     return { id, code, expiresAt };
   }
 
+  listPendingAsync(now: number) {
+    return gatewayFor(this.db).call(pairingStateReads, 'listPending', now);
+  }
+
   listPending(now: number): {
     id: string;
     kind: DeviceKind;
