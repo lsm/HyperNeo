@@ -280,6 +280,11 @@ describe('planNeoRound', () => {
     const waiting = planNeoRound([other], [], otherHistory, idle, since, running);
     expect(waiting).toMatchObject({ consume: [], told: [], message: null });
     expect(waiting.clone).toBeUndefined();
+    expect(waiting.nextWakeAt).toBe(since + WAIT);
+    const overdue = planNeoRound([other], [], otherHistory, idle, since + WAIT, running);
+    expect(overdue.message).toBeNull();
+    expect(overdue.clone).toBeUndefined();
+    expect(overdue.nextWakeAt).toBeUndefined();
     const after = planNeoRound([other], [], otherHistory, idle, since + WAIT, nobody);
     expect(after.clone?.text).toContain('other blocker');
   });
