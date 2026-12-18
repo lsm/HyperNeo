@@ -1,122 +1,64 @@
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
-import type {
-  AppSkill,
-  AppSkillConfig,
-  SkillSourceType,
-  SkillValidationStatus,
-  UpdateSkillParams,
-} from '@hyperneo/shared';
+import type { AppSkill, SkillValidationStatus, UpdateSkillParams } from '@hyperneo/shared';
 import type { ReactiveDatabase } from '../reactive-database.ts';
+import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import { flag, json, rowTable, text } from './row-table.ts';
 
-interface SkillRow {
-  id: string;
-  name: string;
-  display_name: string;
-  description: string;
-  source_type: string;
-  config: string;
-  enabled: number;
-  built_in: number;
-  validation_status: string;
-  created_at: number;
-}
+const EDITABLE = {
+  displayName: 'ifDefined',
+  description: 'ifDefined',
+  enabled: 'ifDefined',
+  config: 'ifDefined',
+} as const;
 
-function rowToSkill(row: SkillRow): AppSkill {
-  return {
-    id: row.id,
-    name: row.name,
-    displayName: row.display_name,
-    description: row.description,
-    sourceType: row.source_type as SkillSourceType,
-    config: JSON.parse(row.config) as AppSkillConfig,
-    enabled: row.enabled === 1,
-    builtIn: row.built_in === 1,
-    validationStatus: row.validation_status as SkillValidationStatus,
-    createdAt: row.created_at,
-  };
-}
+const skillTable = (db: BunDatabase) =>
+  rowTable<AppSkill>(db, 'skills', {
+    id: text,
+    name: text,
+    displayName: text,
+    description: text,
+    sourceType: text,
+    config: json,
+    enabled: flag,
+    builtIn: flag,
+    validationStatus: text,
+    createdAt: text,
+  });
 
 export class SkillRepository {
+  private readonly skills: ReturnType<typeof skillTable>;
+
   constructor(
     private db: BunDatabase,
     private reactiveDb: ReactiveDatabase
-  ) {}
+  ) {
+    this.skills = skillTable(db);
+  }
 
   findAll(): AppSkill[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM skills ORDER BY created_at ASC`)
-      .all() as SkillRow[];
-    return rows.map(rowToSkill);
+    return this.skills.list('ORDER BY created_at ASC');
   }
 
   get(id: string): AppSkill | null {
-    const row = this.db.prepare(`SELECT * FROM skills WHERE id = ?`).get(id) as
-      | SkillRow
-      | undefined;
-    return row ? rowToSkill(row) : null;
+    return this.skills.find('id = ?', id);
   }
 
   getByName(name: string): AppSkill | null {
-    const row = this.db.prepare(`SELECT * FROM skills WHERE name = ?`).get(name) as
-      | SkillRow
-      | undefined;
-    return row ? rowToSkill(row) : null;
+    return this.skills.find('name = ?', name);
   }
 
   findEnabled(): AppSkill[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM skills WHERE enabled = 1 ORDER BY created_at ASC`)
-      .all() as SkillRow[];
-    return rows.map(rowToSkill);
+    return this.skills.list('WHERE enabled = 1 ORDER BY created_at ASC');
   }
 
   insert(skill: AppSkill): void {
-    this.db
-      .prepare(
-        `INSERT INTO skills
-         (id, name, display_name, description, source_type, config, enabled, built_in, validation_status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        skill.id,
-        skill.name,
-        skill.displayName,
-        skill.description,
-        skill.sourceType,
-        JSON.stringify(skill.config),
-        skill.enabled ? 1 : 0,
-        skill.builtIn ? 1 : 0,
-        skill.validationStatus,
-        skill.createdAt
-      );
+    this.skills.insert(skill);
     this.reactiveDb.notifyChange('skills');
   }
 
   update(id: string, fields: UpdateSkillParams): void {
-    const setClauses: string[] = [];
-    const values: (string | number | null)[] = [];
-
-    if (fields.displayName !== undefined) {
-      setClauses.push('display_name = ?');
-      values.push(fields.displayName);
-    }
-    if (fields.description !== undefined) {
-      setClauses.push('description = ?');
-      values.push(fields.description);
-    }
-    if (fields.enabled !== undefined) {
-      setClauses.push('enabled = ?');
-      values.push(fields.enabled ? 1 : 0);
-    }
-    if (fields.config !== undefined) {
-      setClauses.push('config = ?');
-      values.push(JSON.stringify(fields.config));
-    }
-
-    if (setClauses.length === 0) return;
-
-    values.push(id);
-    this.db.prepare(`UPDATE skills SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
+    const { sets, values } = this.skills.changes(fields, EDITABLE);
+    if (!sets.length) return;
+    this.db.prepare(`UPDATE skills SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
     this.reactiveDb.notifyChange('skills');
   }
 
