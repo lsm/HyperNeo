@@ -1074,6 +1074,36 @@ describe('AgentMemoryRepository', () => {
     expect(await repo.list('space-b')).toHaveLength(2);
   });
 
+  test('async consolidation plans duplicates among the memories that survive pruning', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'stale',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'fresh.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'fresh.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    db.prepare(
+      `UPDATE space_agent_memory SET updated_at = 2, last_accessed_at = 1, access_count = 9 WHERE key = 'stale'`
+    ).run();
+    db.prepare(
+      `UPDATE space_agent_memory SET updated_at = 1, last_accessed_at = ? WHERE key LIKE 'fresh.%'`
+    ).run(Date.now());
+
+    const result = await repo.consolidateAsync({ spaceId: 'space-a', staleTtlMs: 60_000 });
+
+    expect(result.memoriesPruned).toBe(1);
+    expect(result.duplicatesMerged).toBe(1);
+    expect(await repo.list('space-a')).toHaveLength(1);
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',

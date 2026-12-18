@@ -92,6 +92,9 @@ const DEFAULT_DUPLICATE_JACCARD_THRESHOLD = 0.82;
 const DEFAULT_CORE_MEMORY_LIMIT = 10;
 const DUPLICATE_COMPARISON_LIMIT = 1_000;
 const DEFAULT_MERGE_TIME_BUDGET_MS = 10_000;
+const STALE_MEMORY_CONDITION = `(last_accessed_at IS NULL OR last_accessed_at < ?)
+					AND updated_at < ?
+					AND (access_count = 0 OR last_accessed_at IS NOT NULL)`;
 const STALE_DELETE_BATCH_SIZE = 500;
 
 export class AgentMemoryRepository {
@@ -277,7 +280,8 @@ export class AgentMemoryRepository {
         spaceId,
         normalizeDuplicateThreshold(options),
         options?.mergeTimeBudgetMs ?? DEFAULT_MERGE_TIME_BUDGET_MS,
-        this.mergeCursors.get(spaceId) ?? 0
+        this.mergeCursors.get(spaceId) ?? 0,
+        normalizeStaleTtl(options)
       );
       this.mergeCursors.set(spaceId, plan.nextCursor);
       const { result, mergedMemoryIds } = await gateway.call(
@@ -304,10 +308,7 @@ export class AgentMemoryRepository {
   }
 
   consolidate(options?: AgentMemoryConsolidationOptions): AgentMemoryConsolidationResult {
-    const staleTtlMs =
-      options?.staleTtlMs !== undefined
-        ? Math.max(0, options.staleTtlMs)
-        : DEFAULT_STALE_MEMORY_TTL_MS;
+    const staleTtlMs = normalizeStaleTtl(options);
     const duplicateJaccardThreshold = normalizeDuplicateThreshold(options);
     const coreLimit = normalizeLimit(options?.coreLimit ?? DEFAULT_CORE_MEMORY_LIMIT, 50);
     const spaceIds = options?.spaceId ? [options.spaceId] : this.listSpaceIdsWithMemories();
@@ -326,7 +327,8 @@ export class AgentMemoryRepository {
           spaceId,
           duplicateJaccardThreshold,
           options?.mergeTimeBudgetMs ?? DEFAULT_MERGE_TIME_BUDGET_MS,
-          options?.mergePlan
+          options?.mergePlan,
+          staleTtlMs
         );
         result.coreMemoriesWritten += this.refreshCoreMemories(spaceId, coreLimit);
       }
@@ -368,17 +370,25 @@ export class AgentMemoryRepository {
     spaceId: string,
     threshold: number,
     budgetMs: number,
-    cursor = 0
+    cursor = 0,
+    staleTtlMs = 0
   ): { pairs: PlannedMemoryMerge[]; nextCursor: number } {
     const deadline = performance.now() + budgetMs;
+    const staleCutoff = Date.now() - staleTtlMs;
     const initialRows = this.db
       .prepare(
         `SELECT * FROM space_agent_memory
-				 WHERE space_id = ?
+				 WHERE space_id = ? AND (? <= 0 OR NOT (${STALE_MEMORY_CONDITION}))
 				 ORDER BY updated_at DESC, key ASC
 				 LIMIT ?`
       )
-      .all(spaceId, DUPLICATE_COMPARISON_LIMIT) as AgentMemoryRow[];
+      .all(
+        spaceId,
+        staleTtlMs,
+        staleCutoff,
+        staleCutoff,
+        DUPLICATE_COMPARISON_LIMIT
+      ) as AgentMemoryRow[];
     const rows = new Map(initialRows.map((row) => [row.id, row]));
     const tokenCache = new Map<number, Set<string>>();
     const tokensOf = (row: AgentMemoryRow): Set<string> => {
@@ -428,7 +438,8 @@ export class AgentMemoryRepository {
     spaceId: string,
     threshold: number,
     budgetMs: number,
-    plan?: ReadonlyArray<PlannedMemoryMerge>
+    plan?: ReadonlyArray<PlannedMemoryMerge>,
+    staleTtlMs = 0
   ): number {
     let pairs = plan;
     if (!pairs) {
@@ -436,7 +447,8 @@ export class AgentMemoryRepository {
         spaceId,
         threshold,
         budgetMs,
-        this.mergeCursors.get(spaceId) ?? 0
+        this.mergeCursors.get(spaceId) ?? 0,
+        staleTtlMs
       );
       this.mergeCursors.set(spaceId, planned.nextCursor);
       pairs = planned.pairs;
@@ -503,10 +515,7 @@ export class AgentMemoryRepository {
     const staleRows = this.db
       .prepare(
         `SELECT id FROM space_agent_memory
-				 WHERE space_id = ?
-					AND (last_accessed_at IS NULL OR last_accessed_at < ?)
-					AND updated_at < ?
-					AND (access_count = 0 OR last_accessed_at IS NOT NULL)`
+				 WHERE space_id = ? AND ${STALE_MEMORY_CONDITION}`
       )
       .all(spaceId, cutoff, cutoff) as Array<{ id: number }>;
     if (staleRows.length === 0) return 0;
@@ -838,6 +847,12 @@ function combineMemoryRows(target: AgentMemoryRow, source: AgentMemoryRow): Agen
     access_count: target.access_count + source.access_count,
     last_accessed_at: maxNullable(target.last_accessed_at, source.last_accessed_at),
   };
+}
+
+function normalizeStaleTtl(options?: AgentMemoryConsolidationOptions): number {
+  return options?.staleTtlMs !== undefined
+    ? Math.max(0, options.staleTtlMs)
+    : DEFAULT_STALE_MEMORY_TTL_MS;
 }
 
 function normalizeDuplicateThreshold(options?: AgentMemoryConsolidationOptions): number {
