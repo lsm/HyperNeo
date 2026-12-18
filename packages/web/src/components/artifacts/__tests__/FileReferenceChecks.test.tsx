@@ -340,3 +340,17 @@ it('keeps an earlier retry out of the gallery and closes the gallery across reco
   await screen.findByAltText('a.png');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+it('leaves saved attachments to the artifact cards instead of reading them as live files', () => {
+  connectionState.value = 'connected';
+  const request = vi.fn();
+  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue({
+    request,
+  } as unknown as MessageHub);
+  const saved = { ...pic('artifact-1'), id: 'saved:artifact-1' };
+  const view = render(
+    <FileReferenceCards text="" media={[saved]} source={{ kind: 'todo', id: 't' }} />
+  );
+  expect(view.container.querySelector('li')).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});

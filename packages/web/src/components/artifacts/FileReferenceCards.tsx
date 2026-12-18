@@ -138,7 +138,7 @@ function FileCard({
 export function FileReferenceCards({
   text,
   details,
-  media = [],
+  media: listed = [],
   source,
   ownerHome,
 }: {
@@ -148,6 +148,9 @@ export function FileReferenceCards({
   source: ArtifactPreviewSource;
   ownerHome?: string | null;
 }) {
+  const media = listed.filter(
+    (item) => item.id.startsWith('ref:') || item.availability === 'unavailable'
+  );
   const home = ownerHome === undefined ? systemState.value?.homeDirectory : ownerHome;
   const files = useMemo(
     () => fileReferences(details && details !== text ? [text, details] : [text]),
