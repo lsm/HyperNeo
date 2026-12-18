@@ -169,7 +169,7 @@ describe('durable public ask reads', () => {
       expect(stored.ask.content).toEqual(
         typeof content === 'string' ? [{ type: 'text', text: content }] : content
       );
-      const photos = stored.ask.content.flatMap((block, index) =>
+      const photos = (Array.isArray(content) ? content : []).flatMap((block, index) =>
         block.type === 'image'
           ? [expect.objectContaining({ id: `slot:${stored.ask.sequence}:${index}`, kind: 'image' })]
           : []
