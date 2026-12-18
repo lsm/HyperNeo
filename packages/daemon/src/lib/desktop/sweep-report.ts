@@ -11,7 +11,8 @@ const SKIPS: Record<string, string> = {
 const count = (value: number | undefined) => Math.max(0, Math.trunc(value ?? 0));
 
 export function nightlySweepLine(reply: DesktopSweepReply | null): string {
-  if (!reply) return 'Desktop window cleanup was skipped: Desktop did not finish in time.';
+  if (!reply)
+    return 'Desktop window cleanup outcome is unknown: Desktop had not finished in time and may still complete it.';
   if (!reply.ok || !reply.result)
     return `Desktop window cleanup was skipped: ${SKIPS[reply.error ?? ''] ?? 'Desktop could not run it'}.`;
   const { browsers = {}, closed, seen } = reply.result;

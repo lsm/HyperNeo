@@ -199,7 +199,8 @@ test('a review with nothing unfinished files without waking Neo', async () => {
 });
 
 test('delivery adds the desktop sweep counts to the child brief', async () => {
-  const { deps } = setup();
+  const { deps, scheduler } = setup();
+  const row = scheduler.repo.getBySource('memory_review', neo)!;
   const starts: { brief: string }[] = [];
   const source = memoryReviewSource({
     ...deps,
@@ -215,7 +216,10 @@ test('delivery adds the desktop sweep counts to the child brief', async () => {
       selection: { model: 'sonnet', provider: 'anthropic', reason: 'same_model' },
     },
   });
-  await source.deliver!({ sourceId: neo } as never, 'm', 'BRIEF', 0, { note } as never);
+  await source.deliver!(row, 'm', 'BRIEF', 0, { note } as never);
   expect(starts[0]?.brief).toContain('BRIEF');
   expect(starts[0]?.brief).toContain('2 windows open, 1 recorded tabs closed');
+  scheduler.delete(row);
+  expect(await source.deliver!(row, 'm', 'BRIEF', 0, { note } as never)).toBe('unconfirmed');
+  expect(starts).toHaveLength(1);
 });

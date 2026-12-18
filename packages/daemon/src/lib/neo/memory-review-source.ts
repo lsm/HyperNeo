@@ -226,6 +226,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
       const { attempt } = readNote(update?.note ?? null);
       if (!attempt) throw new Error('Nightly review delivery has no bound run.');
       const sweep = await nightlySweep(deps.desktopSweep, NIGHTLY_SWEEP_WAIT_MS);
+      if (scheduler.repo.get(schedule.id)?.status !== 'active') return 'unconfirmed';
       try {
         await sessions.nightlyReview.start({
           parentId: schedule.sourceId,

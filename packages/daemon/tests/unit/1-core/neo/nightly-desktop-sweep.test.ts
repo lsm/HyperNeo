@@ -29,7 +29,9 @@ test('a busy or offline Desktop is reported as a skip', async () => {
   ).toContain('skipped: Desktop was offline.');
 });
 
-test('a sweep that outlasts the wait is reported as a skip', async () => {
+test('a sweep that outlasts the wait is reported as unknown', async () => {
   const line = await nightlySweep(() => new Promise(() => {}), 20);
-  expect(line).toBe('Desktop window cleanup was skipped: Desktop did not finish in time.');
+  expect(line).toBe(
+    'Desktop window cleanup outcome is unknown: Desktop had not finished in time and may still complete it.'
+  );
 });
