@@ -99,6 +99,8 @@ For Neo timeline ask reply state, check the [backfill and publication writes](jo
 
 For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
 
+For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
+
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
