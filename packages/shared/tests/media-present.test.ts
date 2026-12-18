@@ -107,4 +107,17 @@ describe('mediaPresent', () => {
     expect(out.media.map((m) => m.id)).toEqual(['slot:1', 'ref:/x/t.png', 'saved:0']);
     expect('origin' in out.media[0]).toBe(false);
   });
+
+  test('ignores markup in indented fences and indented code blocks', () => {
+    const cases = [
+      'x\n  ```\n  ![a](/x/a.png)\n  ```\ny',
+      'x\n\n    ![a](/x/a.png)\n\ny',
+      'stray [ here\n```\n](/x/a.png)\n```',
+    ];
+    for (const text of cases) {
+      const out = mediaPresent({ fields: { text }, media: [] });
+      expect(out.media).toEqual([]);
+      expect(out.display).toEqual({});
+    }
+  });
 });

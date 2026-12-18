@@ -33,8 +33,9 @@ type Mention = { field: string; start: number; end: number; item: MediaItem };
 const VIDEO = /\.(?:mp4|mov|m4v|webm)$/i;
 const IMAGE = /\.(?:png|jpe?g|webp|gif|svg)$/i;
 
-const MARKUP = /!?\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*?\bsrc=(["'])(.*?)\3[^>]*>/gi;
-const FENCE = /(?:^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n\1[`~]*[ \t]*(?=\n|$)|$)/g;
+const MARKUP = /!?\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*?\bsrc=(["'])(.*?)\3[^>]*>/gi;
+const FENCE =
+  /(?:^|\n)[ ]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ ]{0,3}\1[`~]*[ \t]*(?=\n|$)|$)|(?:^|\n[ \t]*\n)(?:(?: {4}|\t)[^\n]*(?:\n|$))+/g;
 
 const isMedia = (url: string) => IMAGE.test(url) || VIDEO.test(url);
 
@@ -54,7 +55,10 @@ export function collectMedia({ fields, media }: MediaPresentInput) {
     const fenced = (at: number) => fences.some(([from, to]) => at >= from && at < to);
     const found: Mention[] = [];
     for (const m of text.matchAll(MARKUP)) {
-      const item = fenced(m.index) ? null : markupMention(m[2] ?? m[4], m[1] ?? '');
+      const item =
+        fenced(m.index) || fenced(m.index + m[0].length - 1)
+          ? null
+          : markupMention(m[2] ?? m[4], m[1] ?? '');
       if (item) found.push({ field, start: m.index, end: m.index + m[0].length, item });
     }
     for (const span of previewLinkedReferenceSpans(text))
