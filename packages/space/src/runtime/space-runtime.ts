@@ -3901,8 +3901,12 @@ export class SpaceRuntime {
   private async runWarmReconciliation(gate: ReconciliationGate): Promise<void> {
     const pausedSpaceIds = new Set<string>();
     try {
+      const heldBefore = new Set(this.pausedSpaceIds);
       for (const space of await this.config.spaceManager.listSpaces(false)) {
-        if (space.paused || space.stopped) {
+        const changedDuringRead = this.pausedSpaceIds.has(space.id) !== heldBefore.has(space.id);
+        if (changedDuringRead) {
+          if (this.pausedSpaceIds.has(space.id)) pausedSpaceIds.add(space.id);
+        } else if (space.paused || space.stopped) {
           pausedSpaceIds.add(space.id);
           this.pausedSpaceIds.add(space.id);
         } else {

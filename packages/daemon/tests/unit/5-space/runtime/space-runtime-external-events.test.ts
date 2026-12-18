@@ -2980,6 +2980,35 @@ describe('SpaceRuntime external event subscriptions', () => {
       await runtime.stop();
     });
 
+    test('flag on: a Space paused while the warm reconciliation reads stays held', async () => {
+      await runtime.executeTick();
+      await runtime.stop();
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let releaseListSpaces: (() => void) | null = null;
+      const listSpacesBlocked = new Promise<void>((resolve) => {
+        releaseListSpaces = resolve;
+      });
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        const snapshot = await originalListSpaces(...args);
+        await listSpacesBlocked;
+        return snapshot;
+      };
+      const held = () =>
+        (runtime as unknown as { pausedSpaceIds: Set<string> }).pausedSpaceIds.has(SPACE_ID);
+
+      runtime.start();
+      await wait(30);
+      runtime.holdSpaceDeliveries(SPACE_ID);
+      releaseListSpaces!();
+      await wait(100);
+      spaceManager.listSpaces = originalListSpaces;
+
+      expect(held()).toBe(true);
+      await runtime.stop();
+    });
+
     test('flag on: a failed warm reconciliation is retried by a later tick', async () => {
       await runtime.executeTick();
       await runtime.stop();
