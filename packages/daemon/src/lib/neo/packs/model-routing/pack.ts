@@ -32,6 +32,7 @@ import {
   MODEL_ROUTING_PACK,
   type RankedHold,
   readCooldowns,
+  readStoredPreferences,
   recordHeldLines,
   type ToldHold,
   waitsOnSomeone,
@@ -481,8 +482,18 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     .input(['now'])
     .pipe(() => readCooldowns(deps.database()), 'now', 'cooldowns')
     .pipe(heldTodos, ['cooldowns', 'now'], 'held')
-    .pipe(() => readPreference(deps.database(), 'onHold'), 'now', 'rules')
-    .pipe(() => readPrefs(deps.database()).routes, 'now', 'routes')
+    .pipe(() => readStoredPreferences(deps.database(), ['onHold', 'routes']), 'now', 'stored')
+    .pipe(
+      (stored: Record<string, unknown>) =>
+        (stored.onHold ?? preferences.onHold.default) as HoldRule[],
+      'stored',
+      'rules'
+    )
+    .pipe(
+      (stored: Record<string, unknown>) => (stored.routes ?? preferences.routes.default) as Route[],
+      'stored',
+      'routes'
+    )
     .pipe(
       (held: HeldTodo[], routes: Route[]) => {
         const rankings = new Map<string, Promise<NeoLineRanking>>();

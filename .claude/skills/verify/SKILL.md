@@ -684,6 +684,8 @@ For host and origin checks, see [requests that would be refused](journeys/would-
 
 For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
 
+For idle model routing reads, check [model routing preferences](journeys/model-routing-idle-reads.md).
+
 For Neo returning to preferred models, check [preferred model return](journeys/preferred-model-return-reads.md).
 
 For the long-horizon reminder scan, check [reminder scan](journeys/reminder-scan-reads.md).
