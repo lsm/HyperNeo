@@ -204,6 +204,10 @@ export class DevicePairingRepository {
     return gatewayFor(this.db).call(pairingRevokeWrites, 'revoke', id, actor, now);
   }
 
+  listWouldRefuseAsync() {
+    return gatewayFor(this.db).call(pairingStateReads, 'listWouldRefuse');
+  }
+
   listWouldRefuse(): {
     reason: 'host_not_allowed' | 'origin_not_allowed';
     kind: 'http' | 'ws' | 'preflight';
@@ -228,6 +232,10 @@ export class DevicePairingRepository {
       .get(id);
   }
 
+  listDevicesAsync() {
+    return gatewayFor(this.db).call(pairingStateReads, 'listDevices');
+  }
+
   listDevices(): {
     id: string;
     name: string;
@@ -244,6 +252,10 @@ export class DevicePairingRepository {
          FROM paired_devices ORDER BY created_at, rowid`
       )
       .all() as ReturnType<DevicePairingRepository['listDevices']>;
+  }
+
+  listUnpairedAsync() {
+    return gatewayFor(this.db).call(pairingStateReads, 'listUnpaired');
   }
 
   listUnpaired(): {
@@ -326,6 +338,10 @@ export class DevicePairingRepository {
         kind === 'human' && this.firstDeviceOpen() ? 1 : 0
       );
     return { id, code, expiresAt };
+  }
+
+  listPendingAsync(now: number) {
+    return gatewayFor(this.db).call(pairingStateReads, 'listPending', now);
   }
 
   listPending(now: number): {

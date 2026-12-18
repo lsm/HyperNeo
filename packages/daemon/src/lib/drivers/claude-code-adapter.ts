@@ -501,6 +501,7 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
       ...(send ? (['send', 'steer'] as const) : []),
       ...(unarchive ? (['unarchive'] as const) : []),
     ],
+    ...(background ? { identity: { fixedProvider: 'anthropic', configurable: false } } : {}),
     ...background,
     ...(send ? { send, steer: send } : {}),
     ...(unarchive ? { unarchive } : {}),

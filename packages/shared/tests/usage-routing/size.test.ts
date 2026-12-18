@@ -31,7 +31,7 @@ const input: Choice = {
     fixed: 'ready',
     'codex-desktop@': 'ready',
     'claude-desktop@': 'ready',
-    'hyperneo@remote': 'ready',
+    'hyperneo@remote/codex': 'ready',
   },
   usage: {},
   now: 1,
@@ -50,10 +50,15 @@ const usage = (used: number) => ({
 });
 
 describe('taskSize', () => {
+  test('uses medium for missing estimates and uncertain research', () => {
+    expect(taskSize('design', undefined, { plan: true }).size).toBe('medium');
+    expect(taskSize('investigate', { steps: 8 }, { producesFollowUp: true }).size).toBe('medium');
+    expect(taskSize('research', { steps: 1 }, {}).size).toBe('medium');
+  });
+
   test('large work takes precedence over a small estimate', () => {
     for (const change of [
       { kind: 'design' },
-      { kind: 'investigate' },
       { plan: true },
       { producesFollowUp: true },
       { estimate: { files: 4, lines: 1 } },
@@ -82,6 +87,63 @@ describe('taskSize', () => {
 });
 
 describe('chooseLines', () => {
+  test('automatic sizing honors provider allowlists, denials and supported effort bounds', () => {
+    const fast = { provider, model: 'fast' };
+    const rules = [
+      { line: fast, allow: true, minEffort: 'medium' as const, maxEffort: 'medium' as const },
+      { line: { provider, model: 'big' }, allow: false },
+    ];
+    const choose = (steps: number, catalog = models) =>
+      chooseLines(
+        factsFor({
+          models: catalog,
+          candidates: [line, { ...line, ...fast }, other],
+          estimate: { steps },
+          retainAlternatives: true,
+          prefs: { rules, routes: [] },
+        })
+      );
+    for (const steps of [1, 7]) {
+      const result = choose(steps);
+      expect(result.ranked[0].line).toMatchObject({ model: 'fast', effort: 'medium' });
+      expect(result.ranked.some(({ line }) => line.model === 'big')).toBe(false);
+      expect(result.ranked.some(({ line }) => line.provider === 'fixed')).toBe(true);
+    }
+    const limited = choose(1, [
+      models[0],
+      { ...models[1], codexReasoning: { ...levels, levels: ['low', 'high'] } },
+    ]);
+    expect(limited.ranked.map(({ line }) => line.provider)).toEqual(['fixed']);
+  });
+
+  test('a saved route cannot bypass the maximum or select an unlisted model', () => {
+    const rules = [{ line: { provider, model: 'big' }, allow: true, maxEffort: 'low' as const }];
+    const result = chooseLines(
+      factsFor({
+        candidates: [line, { ...line, model: 'fast' }],
+        retainAlternatives: true,
+        plan: true,
+        prefs: { ...prefs({ ...line, effort: 'high' }), rules },
+      })
+    );
+    expect(result.ranked[0].line).toMatchObject({ model: 'big', effort: 'low' });
+    expect(result.ranked.some(({ line }) => line.model === 'fast')).toBe(false);
+  });
+
+  test('a harder report moves one size from the previous start, capped at large', () => {
+    const standard = { ...models[0], id: 'middle', tier: 'standard' as const };
+    for (const [harderFrom, size, model, effort] of [
+      ['small', 'medium', 'middle', 'medium'],
+      ['medium', 'large', 'big', 'high'],
+      ['large', 'large', 'big', 'high'],
+    ] as const) {
+      const task = { ...input, harderFrom, models: [...models, standard] };
+      const result = chooseLines(task);
+      expect(result.size).toBe(size);
+      expect(result.ranked[0].line).toMatchObject({ model, effort });
+    }
+  });
+
   test('fits provider settings to the task and prefers the next higher tier', () => {
     expect(chooseLines(input).ranked[0].line).toEqual(sized);
     expect(chooseLines(factsFor({ plan: true })).ranked[0].line).toMatchObject({
@@ -212,6 +274,18 @@ describe('chooseLines', () => {
       })
     );
     expect(result.ranked[0].line).toEqual({ ...sized, effort: 'medium' });
+  });
+
+  test('automatic sizing keeps an eligible alternative when the cheap tier is held', () => {
+    const result = chooseLines(
+      factsFor({
+        retainAlternatives: true,
+        candidates: [line, { ...line, model: 'fast' }],
+        holds: [{ provider, model: 'fast', waiting: true }],
+      })
+    );
+    expect(result.ranked.map(({ line }) => line.model)).toEqual(['big']);
+    expect(result.skipped[0].reason).toContain('held');
   });
 
   test('holds and rules judge catalog ids even when a tier names an alias', () => {

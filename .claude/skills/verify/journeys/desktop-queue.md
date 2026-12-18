@@ -1,12 +1,12 @@
-# One desktop worker at a time
+# Single-worker desktop admission
 
-HyperNeo Desktop gives this Mac's desktop to one worker at a time. Workers wait
+With `HYPERNEO_DESKTOP_MAX_WORKERS=1`, one worker holds the desktop. Workers wait
 in the order they first called. The holder keeps the desktop until its todo
 leaves the live todos the daemon sends with each dispatch, it makes no call
 for three minutes, or it is stopped.
 A waiting call keeps the list it arrived with, so the next worker gets the
-desktop on its next call after the holder's todo ends. A stopped or held (stop not confirmed) worker leaves the
-line and cannot rejoin, and so does a waiter whose turn is stopped. A worker
+desktop on its next call after the holder's todo ends. A confirmed stop releases the slot. An unconfirmed stop keeps it pinned.
+Cancelling a waiting turn removes it from the line. A worker
 whose todo ended gives up its Locked Use session to the next holder. On a
 locked Mac, Desktop retries the stop of held workers so one whose driver has
 exited no longer keeps Locked Use from the next worker.
@@ -20,7 +20,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends \
   WorkerDrivers.test_a_held_worker_stops_keeping_a_locked_mac_once_its_driver_exits \
-  WorkerDrivers.test_a_cancelled_or_unconfirmed_worker_gives_up_its_place_in_line \
+  WorkerDrivers.test_cancellation_leaves_but_unconfirmed_stop_keeps_the_slot \
   WorkerDrivers.test_a_worker_stopped_while_it_waits_does_not_rejoin_the_line \
   WorkerDrivers.test_a_finished_workers_locked_use_passes_to_the_next_worker \
   WorkerDrivers.test_the_next_worker_hears_busy_while_another_worker_holds_locked_use \
@@ -30,7 +30,7 @@ python3 packages/desktop/tests/worker-drivers.py \
 
 Pass prints `queue=fifo holder_todo_done=next_worker`,
 `held_worker=retired locked_mac=next_worker`,
-`cancelled_waiter=left_line unconfirmed_stop=left_line`,
+`cancelled_waiter=left_line unconfirmed_stop=pinned`,
 `stopped_waiter=left_line next_worker=dispatched`,
 `finished_worker=released locked_mac=next_worker`,
 `held_locked_use=desktop_busy after_release=dispatched`,

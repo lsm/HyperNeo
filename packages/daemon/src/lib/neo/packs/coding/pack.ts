@@ -22,6 +22,7 @@ import {
 import { checkCodingPrApproved } from './pr-approved.ts';
 import { deliverCodingReviewAfterApproval } from './review-after-approval.ts';
 import { checkCodingDeployed } from './deployed.ts';
+import { readCodingReviews } from './pr-reviewed.ts';
 import { createCodingLinkExists } from './link-exists.ts';
 import { withCodingMergeContext, withCodingMergeFallback } from './merge-context.ts';
 import { codingLedgerPollReads } from './ledger-poll-db.ts';
@@ -85,7 +86,7 @@ const log = new Logger('NeoCodingPack');
 export const CODING_PACK_BRIEF: NeoPackBrief = {
   id: 'coding',
   describe:
-    'Software work in git repositories: pull requests, CI, review and merging. Check pr_approved {url} waits for saved-policy approval; pr_merged waits for merge. Multi-PR work uses one PR per todo, chained with after; name each opened PR with neo.todo.edit addUrls.',
+    'Software work in git repositories: pull requests, CI, review and merging. Check pr_approved {url} waits for saved-policy approval; pr_reviewed {url, head, by} waits for a review by that GitHub login on that exact head; pr_merged waits for merge. Multi-PR work uses one PR per todo, chained with after; name each opened PR with neo.todo.edit addUrls.',
   skill: 'coding-pack',
 };
 
@@ -197,7 +198,8 @@ export function createCodingPack(deps: {
       if (persist && head) await workAccounts.captureReview(url, head);
       return result;
     },
-    (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
+    (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts),
+    (check) => readCodingReviews(check)
   );
   const trackerOwners = () => new NeoMatterRepository(deps.database());
   const planReads = new Map<

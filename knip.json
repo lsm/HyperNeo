@@ -4,7 +4,7 @@
   "ignoreBinaries": ["make", "pgrep", "mkfifo", "devproxy"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/**/*.ts"],
+      "entry": ["scripts/**/*.ts", ".claude/skills/verify/publication-open-target.ts"],
       "project": ["scripts/**/*.ts"],
       "ignoreDependencies": ["typescript7"]
     },

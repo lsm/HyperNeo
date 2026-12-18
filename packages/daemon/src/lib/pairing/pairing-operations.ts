@@ -129,7 +129,10 @@ export function createDevicePairingOperations({
     .pipe(createCode, ['input', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
-  const listPending = () => ({ ok: true as const, pending: pairing().listPending(now()) });
+  const listPending = async () => ({
+    ok: true as const,
+    pending: await pairing().listPendingAsync(now()),
+  });
   const pending = (superpipe({})('device.pair.pending') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -206,11 +209,12 @@ export function createDevicePairingOperations({
     .pipe(settleDecision(DENY_NEEDS_PAIRED_HUMAN), ['decided', 'input'], 'denied')
     .endAsync('denied') as Run<{ ok: true }>;
 
-  const listDevices = (caller: OperationCaller) => ({
+  const listDevices = async (caller: OperationCaller) => ({
     ok: true as const,
-    devices: pairing()
-      .listDevices()
-      .map((device) => ({ ...device, current: device.id === caller.device?.deviceId })),
+    devices: (await pairing().listDevicesAsync()).map((device) => ({
+      ...device,
+      current: device.id === caller.device?.deviceId,
+    })),
   });
   const list = (superpipe({})('device.list') as PipelineAPI)
     .input(['input', 'caller'])
@@ -226,14 +230,20 @@ export function createDevicePairingOperations({
     .pipe(listDevices, 'caller', 'devices')
     .endAsync('devices') as Run<ReturnType<typeof listDevices>>;
 
-  const listUnpaired = () => ({ ok: true as const, connections: pairing().listUnpaired() });
+  const listUnpaired = async () => ({
+    ok: true as const,
+    connections: await pairing().listUnpairedAsync(),
+  });
   const unpaired = (superpipe({})('device.unpaired.list') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(requireLocal, 'caller', 'result:connections')
     .pipe(listUnpaired, 'caller', 'connections')
     .endAsync('connections') as Run<ReturnType<typeof listUnpaired>>;
 
-  const listWouldRefuse = () => ({ ok: true as const, requests: pairing().listWouldRefuse() });
+  const listWouldRefuse = async () => ({
+    ok: true as const,
+    requests: await pairing().listWouldRefuseAsync(),
+  });
   const wouldRefuse = (superpipe({})('device.would_refuse.list') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(requireLocal, 'caller', 'result:requests')

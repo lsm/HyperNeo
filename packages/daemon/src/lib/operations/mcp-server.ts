@@ -48,6 +48,12 @@ type OperationMcpRegistration = [
 const WorkerReport = z.object({
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
+  harder: z
+    .boolean()
+    .optional()
+    .describe(
+      'With kind done, report work harder than sized. Only the next automatic start of this todo moves up one tier.'
+    ),
   check: PlanCheckReportSchema.optional(),
   steps: PlanBreakdownSteps.optional(),
   copySteps: CopySteps.optional().describe(
@@ -88,7 +94,7 @@ export function registerOperationMcpTools(
         ? WorkerReport.shape
         : WorkerReport.omit({ copySteps: true }).shape,
       async (args) => {
-        const { kind, text, question, check, steps, copySteps } = WorkerReport.parse(args);
+        const { kind, text, question, check, steps, copySteps, harder } = WorkerReport.parse(args);
         const target = await reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
@@ -102,6 +108,7 @@ export function registerOperationMcpTools(
             to: target.to,
             kind,
             text,
+            ...(harder ? { harder: target.todoId } : {}),
             ...(check ? { check } : {}),
             ...(steps ? { steps } : {}),
             ...(copySteps ? { copySteps } : {}),

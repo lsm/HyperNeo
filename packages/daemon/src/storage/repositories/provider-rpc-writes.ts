@@ -36,6 +36,13 @@ class ProviderRpcRepository extends ProviderRepository {
   }
 }
 
+export const providerRpcReads = defineRepositoryOp(
+  'providers.rpc.read',
+  'read',
+  ProviderRpcRepository,
+  ['listProviders', 'getProvider']
+);
+
 export const providerRpcWrites = defineRepositoryOp(
   'providers.rpc.write',
   'write',

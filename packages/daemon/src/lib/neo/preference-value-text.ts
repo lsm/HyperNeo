@@ -60,9 +60,17 @@ function routeText({ kind, repos, lines }: PreferenceRoute, words: Words) {
   return words.zh ? `${work}用 ${named.join('，然后 ')}` : `${work} uses ${named.join(', then ')}`;
 }
 
-function lineRuleText({ line, only, never }: PreferenceLineRule, words: Words) {
+function lineRuleText(
+  { line, only, never, allow, minEffort, maxEffort }: PreferenceLineRule,
+  words: Words
+) {
   const { zh } = words;
   const limits = [
+    ...(allow === undefined
+      ? []
+      : [allow ? 'allow this model and exclude unlisted models from this provider' : 'exclude']),
+    ...(minEffort ? [`minimum effort ${minEffort}`] : []),
+    ...(maxEffort ? [`maximum effort ${maxEffort}`] : []),
     ...(only ? [`${zh ? '只用于' : 'only for'} ${workText(only, words)}`] : []),
     ...(never ? [`${zh ? '不用于' : 'never for'} ${workText(never, words)}`] : []),
   ];

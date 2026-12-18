@@ -36,6 +36,10 @@ type Start = {
   ask: NeoAsk;
   target: Extract<NeoDriverTarget, { verb: 'start' | 'send' }>;
 };
+export type StartPromotion = {
+  routing: Record<string, unknown>;
+  target: Extract<NeoDriverTarget, { verb: 'start' }>;
+};
 type Claim =
   | { ok: false; reason: string }
   | ({ ok: true; todo: NeoTodo; records?: string[] } & Partial<Start>);
@@ -189,7 +193,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
-  .input(['store', 'sessions', 'id', 'now', 'trackerHold'])
+  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion'])
   .pipe(
     (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string) => {
       const todo = store.getTodo(id);
@@ -220,13 +224,26 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
     'result:outcome'
   )
   .pipe(
-    (store: NeoAskTodoRepository, plan: Start, now: number) => {
+    (
+      store: NeoAskTodoRepository,
+      sessions: NeoTodoSessionRepository,
+      plan: Start,
+      now: number,
+      promotion?: StartPromotion
+    ) => {
+      if (promotion && !(plan.todo.named?.routing as { harder?: boolean })?.harder)
+        return { reason: { ok: false as const, reason: 'placement_changed: the target changed.' } };
       const todo = store.claimStart(plan.todo, now);
-      return todo
-        ? { value: { ...plan, todo } }
-        : { reason: { ok: false as const, reason: 'already_started: this todo started.' } };
+      if (!todo)
+        return { reason: { ok: false as const, reason: 'already_started: this todo started.' } };
+      if (!promotion) return { value: { ...plan, todo } };
+      const named = { ...todo.named, routing: promotion.routing };
+      sessions.create(todo.id, promotion.target, true);
+      return {
+        value: { ...plan, target: promotion.target, todo: store.updateTodo(todo, { named }, now) },
+      };
     },
-    ['store', 'outcome', 'now'],
+    ['store', 'sessions', 'outcome', 'now', 'promotion'],
     'result:outcome'
   )
   .pipe((plan: Start) => ({ ok: true as const, ...plan }), 'outcome', 'outcome')
@@ -235,7 +252,8 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
   sessions: NeoTodoSessionRepository,
   id: string,
   now: number,
-  trackerHold: string | null
+  trackerHold: string | null,
+  promotion?: StartPromotion
 ) => Claim;
 
 class NeoTodoRunnerState {
@@ -278,8 +296,11 @@ class NeoTodoRunnerState {
       changed: this.changed,
     };
   }
-  claim(id: string, now: number, trackerHold: string | null = null) {
-    return { ...claim(this.store, this.sessions, id, now, trackerHold), changed: this.changed };
+  claim(id: string, now: number, trackerHold: string | null = null, promotion?: StartPromotion) {
+    return {
+      ...claim(this.store, this.sessions, id, now, trackerHold, promotion),
+      changed: this.changed,
+    };
   }
   blocker(
     todo: NeoTodo,

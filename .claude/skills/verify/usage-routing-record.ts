@@ -2,10 +2,21 @@ import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { planSessionCommand } from '../../../packages/cli/src/session-cli.ts';
+import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
+import { createClaudeCodeAdapter } from '../../../packages/daemon/src/lib/drivers/claude-code-adapter.ts';
+import { createWorkVerbOperations } from '../../../packages/daemon/src/lib/drivers/work-operations.ts';
+import { neoStartPlace } from '../../../packages/daemon/src/lib/neo/start-place.ts';
+import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
-import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
+import { getAvailableModels, setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
+import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/preferences.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -80,7 +91,7 @@ try {
     title: 'Synthetic gate',
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/done.txt') } },
     plan: false,
-        instruction: 'Synthetic gate step',
+    instruction: 'Synthetic gate step',
     named: { workKind: 'general' },
     estimate: { steps: 1, by: 'neo' },
     after: [],
@@ -97,7 +108,7 @@ try {
   assert.equal(ranking.size, 'small');
   assert.ok(ranking.rankingId);
   const sized = ranking.ranked[0].line;
-  const add = (title: string, rankingId?: string) =>
+  const add = (title: string, rankingId?: string, automatic = false) =>
     call('neo.todo.add', {
       askId: matter.id,
       title,
@@ -107,7 +118,7 @@ try {
       named: { workKind: 'operate' },
       estimate: { steps: 2, by: 'neo' },
       after: [gate],
-      target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: sized.model, effort: sized.effort },
+      target: { verb: 'start', adapter: 'hyperneo', ...(automatic ? {} : { provider: 'anthropic', model: sized.model, effort: sized.effort }) },
       ...(rankingId ? { rankingId } : {}),
     });
   const routed = await add('Synthetic routed', ranking.rankingId);
@@ -138,6 +149,341 @@ try {
   assert.equal(observed.unranked?.rankedFirst, null);
   assert.equal(observed.unranked?.admitted, null);
   assert.equal(observed.gate, null);
+  const scope = { kind: 'global' as const, key: '' };
+  const initial = getAvailableModels('global');
+  const haiku = { ...initial[0], id: 'synthetic-haiku', alias: 'haiku', tier: 'cheap' as const };
+  setModelsCache(new Map([['global', [haiku, ...initial]]]));
+  const policy = [
+    { line: { provider: 'anthropic', model: haiku.id }, allow: true, minEffort: 'medium', maxEffort: 'medium' },
+    { line: { provider: 'anthropic', model: 'opus' }, allow: false },
+  ];
+  const propose = (requestId: string, value: unknown[]) => call('pack.preferences.ask', {
+    requestId, values: [{ pack: 'model-routing', scope, key: 'rules', value }],
+  });
+  const invalid = await propose('invalid-range', [{ ...policy[0], minEffort: 'high', maxEffort: 'low' }]);
+  assert.equal(invalid.ok, false);
+  const card = await propose('model-bounds', policy);
+  assert.equal(card.ok, true, JSON.stringify(card));
+  const question = await call('neo.question.get', { questionId: card.questionId });
+  assert.match(question.question.text, /synthetic-haiku/);
+  assert.match(question.question.text, /minimum effort medium/);
+  assert.match(question.question.text, /maximum effort medium/);
+  assert.match(question.question.text, /exclude/);
+  const before = await add('Release before approval', undefined, true);
+  assert.equal(before.todo.named.routing.line.model, haiku.id);
+  assert.equal(before.todo.named.routing.line.effort, 'low');
+  const answer = app.sessionManager.getOperationRegistry().entries.find(op => op.name === 'neo.question.answer')!;
+  const applied = await answer.execute({ questionId: card.questionId, answer: 'Apply these settings' }, {source: 'rpc', principal: 'local'});
+  assert.equal(applied.ok, true, JSON.stringify(applied));
+  const approved = await call('pack.preferences.get', { pack: 'model-routing', scope, key: 'rules' });
+  assert.deepEqual(approved.preference.value, policy);
+  const release = await add('Release after approval', undefined, true);
+  const config = (await call('neo.todo.read', {todoId: release.todo.id})).startConfiguration;
+  assert.equal(config.requestedModel, haiku.id);
+  assert.equal(config.requestedEffort, 'medium');
+  saveNeoPackPreference(db, 'model-routing', scope, 'routes', [
+    { kind: 'operate', lines: [{ ...policy[0].line, effort: 'high' }] }
+  ], Date.now());
+  const capped = await add('Saved high effort', undefined, true);
+  assert.equal(capped.todo.named.routing.line.effort, 'medium');
+  saveNeoPackPreference(db, 'model-routing', scope, 'routes', [], Date.now());
+  setModelsCache(new Map([['global', initial]]));
+  const unavailable = await add('No allowed model', undefined, true);
+  assert.match(unavailable.reason, /identity_required/);
+  console.log(JSON.stringify({ release: config.requestedModel, before: before.todo.named.routing.line.effort, after: config.requestedEffort, capped: capped.todo.named.routing.line.effort, unavailable: unavailable.reason }));
+  const rules = (lines: unknown[]) => saveNeoPackPreference(db, 'model-routing', scope, 'rules', lines.map(line => ({ line, never: { kinds: ['operate'] } })), Date.now());
+  rules([{ provider: 'anthropic', model: 'sonnet' }]);
+  const alternate = await add('Excluded cheap tier', undefined, true);
+  rules([]);
+  const automatic = await add('Synthetic automatic', undefined, true);
+  assert.equal(automatic.ok, true, JSON.stringify(automatic));
+  const saved = stored(automatic.todo.id);
+  assert.deepEqual(saved, { ...observed.routed, automatic: true });
+  assert.match((saved?.rankedFirst as { reason: string }).reason, /usage unknown/);
+  const read = await call('neo.todo.read', { todoId: automatic.todo.id });
+  assert.equal(read.startConfiguration.requestedModel, sized.model);
+  assert.equal(read.startConfiguration.requestedEffort, sized.effort);
+  const medium = await call('neo.todo.add', {
+    askId: matter.id, title: 'Unestimated investigation', instruction: 'Check the cause.',
+    named: { workKind: 'investigate' }, plan: false, after: [gate],
+    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/unknown.txt') } },
+    target: { verb: 'start', adapter: 'hyperneo' },
+  });
+  assert.equal(medium.ok, true, JSON.stringify(medium));
+  assert.equal(medium.todo.named.routing.size, 'medium');
+  assert.equal(medium.todo.named.routing.line.effort, 'medium');
+  const todoId = automatic.todo.id;
+  const sessions = new NeoTodoSessionRepository(db);
+  const worker = await app.sessionManager.createSession({ title: 'Synthetic worker', workspacePath: join(run, 'home'), config: { queryMode: 'manual' } });
+  const fromRef = { adapter: 'hyperneo', id: worker };
+  sessions.recordRef(todoId, fromRef, Date.now());
+  store.updateTodo(store.getTodo(todoId)!, { state: 'doing', startedAt: Date.now(), dependsOn: [] }, Date.now());
+  const report = createOperationMcpHandler(
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ sessionId: worker, role: 'direct_task_worker' })
+  );
+  for (const harder of [medium.todo.id, todoId]) {
+    const plan = planSessionCommand(['send', sender, '--harder', harder, 'More dependencies found'], worker);
+    assert('value' in plan);
+    const reply = await report(plan.value);
+    evidence.push({ harder, reply });
+    const result = JSON.parse(reply.content[0].text);
+    assert.equal(result.kind, harder === todoId ? 'accepted' : 'rejected', JSON.stringify(reply));
+  }
+  let workerReport: ReturnType<typeof createOperationMcpHandler> | undefined;
+  registerOperationMcpTools(
+    (name, _description, _schema, invoke) => { if (name === 'report') workerReport = invoke; },
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ sessionId: worker, role: 'direct_task_worker' }),
+    undefined, 'worker', () => ({ to: sender, todoId })
+  );
+  assert(workerReport);
+  const duplicate = await workerReport({ kind: 'done', text: 'Another dependency found', harder: true });
+  evidence.push({ duplicate });
+  assert.equal(duplicate.content[0].text, 'Report received.');
+  assert.deepEqual(stored(todoId), { ...saved, harder: true });
+  assert.deepEqual(sessions.readRef(todoId), fromRef);
+  const starts: unknown[] = [];
+  const registry = createOperationRegistry(app.sessionManager.getOperationRegistry().entries.map((op) =>
+    op.name === 'work.start' ? { ...op, execute: async (input) => {
+      starts.push(input);
+      evidence.push({ start: input });
+      return { ok: true, value: { ref: { adapter: 'hyperneo', id: 'synthetic-replacement' }, title: 'Replacement', place: { machine: 'fixture', folder: run, name: 'fixture' }, status: 'running', lastActivityAt: Date.now() } };
+    } } : op));
+  app.sessionManager.setOperationRegistryProvider(() => registry);
+  const next = await call('neo.todo.retarget', { todoId, fromRef });
+  assert.equal(next.ok, true, JSON.stringify(next));
+  assert.equal(starts.length, 1, JSON.stringify(next));
+  assert.equal(next.todo.state, 'doing', JSON.stringify(next));
+  assert.equal((starts[0] as { effort: string }).effort, 'medium');
+  assert.equal((starts[0] as { model: string }).model, 'claude-opus-5-5');
+  assert.equal(stored(todoId)?.size, 'medium');
+  assert.equal(stored(todoId)?.rule, 'harder');
+  assert.equal(stored(todoId)?.harder, undefined);
+  const reread = await call('neo.todo.read', { todoId });
+  assert.equal(reread.startConfiguration.requestedModel, 'claude-opus-5-5');
+  assert.equal(reread.startConfiguration.requestedEffort, 'medium');
+  const models = getAvailableModels('global');
+  getProviderRegistry().register({
+    id: 'kimi',
+    getModelForTier: () => 'k2',
+    isAvailable: async () => true,
+    getUsage: async () => ({
+      supported: true,
+      provider: 'kimi',
+      windows: [{ label: 'week', used: 60, limit: 100, resetAt: null }],
+    }),
+  } as Provider);
+  setModelsCache(new Map([['global', [...models, ...['other', 'k2'].map(id => ({ ...models[0], id, alias: id, tier: undefined, provider: 'kimi' }))]]]));
+  const known = await add('Synthetic known', undefined, true);
+  assert.equal(known.todo.named.routing.rankedFirst.login, 'kimi');
+  assert.equal(known.todo.named.routing.line.model, 'k2');
+  assert.match(known.todo.named.routing.rankedFirst.reason, /60% used/);
+  const pinned = await call('neo.todo.add', {
+    askId: matter.id, title: 'Provider only', instruction: 'Use the supplied provider.',
+    plan: false, named: { workKind: 'general' }, after: [gate],
+    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/pinned.txt') } },
+    target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic' },
+  });
+  assert.equal(pinned.todo.named.routing.providerPinned, true);
+  assert.equal(pinned.todo.named.routing.line.provider, 'anthropic');
+  assert.equal(pinned.todo.named.routing.line.effort, 'medium');
+  const affected = known.todo.id;
+  const other = await app.sessionManager.createSession({ title: 'Other worker', workspacePath: join(run, 'home'), config: { queryMode: 'manual' } });
+  const current = { adapter: 'hyperneo', id: other };
+  sessions.recordRef(affected, current, Date.now());
+  store.updateTodo(store.getTodo(affected)!, { state: 'doing', startedAt: Date.now(), dependsOn: [] }, Date.now());
+  const notify = createOperationMcpHandler(() => registry, () => ({ sessionId: other, role: 'direct_task_worker' }));
+  const receipt = await notify({ name: 'message.send', input: { to: sender, kind: 'done', harder: affected, text: 'More work' } });
+  assert.equal(JSON.parse(receipt.content[0].text).kind, 'accepted');
+  rules(['k2', 'other'].map(model => ({ provider: 'kimi', model })));
+  const moved = await call('neo.todo.retarget', { todoId: affected, fromRef: current });
+  rules([]);
+  const observedDefaults = {
+    defaultEffort: known.todo.named.routing.line.effort,
+    alternate: alternate.todo?.named.routing.line.model ?? alternate.reason,
+    promotedProvider: moved.todo?.named.routing.line.provider ?? moved.reason,
+    starts: starts.length,
+  };
+  console.log(JSON.stringify(observedDefaults));
+  assert.deepEqual(observedDefaults, {
+    defaultEffort: 'medium', alternate: 'claude-opus-5-5', promotedProvider: 'anthropic', starts: 2,
+  });
+  saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'operate', lines: [line] }], Date.now());
+  const preferred = await add('Synthetic preferred', undefined, true);
+  assert.equal(preferred.todo.named.routing.rankedFirst.login, 'anthropic');
+  assert.equal(preferred.todo.named.routing.line.model, 'claude-opus-5-5');
+  assert.equal(preferred.todo.named.routing.line.effort, 'medium');
+  const native = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  try {
+    let catalogFails = false;
+    const adapter = createCodexDesktopAdapter({
+      bootstrapServer: async () => ({
+        call: async (method: string) => {
+          assert.equal(method, 'model/list');
+          if (catalogFails) throw new Error('Synthetic catalog unavailable');
+          return { nextCursor: null, data: [{
+            id: 'catalog-id', model: 'native-id', displayName: 'Native Model', isDefault: true,
+            supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })),
+          }] };
+        },
+        close: async () => {},
+      }),
+    } as Parameters<typeof createCodexDesktopAdapter>[0]);
+    const claude = createClaudeCodeAdapter({ machine: 'local', spawn: () => assert.fail('No client launch') });
+    const hyperneo = { ...claude, id: 'hyperneo', identity: { configurable: true } };
+    native.workAdapters = () => [adapter, claude, hyperneo];
+    const nativeAdd = createNeoOperations(native).find(op => op.name === 'neo.todo.add')!;
+    const reads: string[] = [];
+    const now = Date.now();
+    const deliveries: unknown[] = [];
+    const verbs = (machine: string) => createWorkVerbOperations({
+      daemonName: machine,
+      adapters: () => [adapter, claude, hyperneo].map(driver => ({
+        ...driver,
+        ...(driver === adapter && machine !== 'local' ? {
+          startModels: async () => [{ id: 'native-' + machine, efforts: ['medium'] }]
+        } : {}),
+        start: async request => {
+          deliveries.push({ machine, place: request.place, model: request.model, effort: request.effort });
+          return { ok: true, value: { ref: { adapter: driver.id, id: 'intercepted' }, title: request.title,
+            place: request.place, status: 'running', lastActivityAt: now } };
+        },
+      })),
+      availableModels: async () => [...models, ...['spent','signed-out','roomy'].map(provider => ({
+        ...models[0], id: provider + '-id', provider, alias: provider,
+      }))],
+      provider: id => ({
+        isAvailable: async () => true,
+        getAuthStatus: async () => ({ isAuthenticated: id !== 'signed-out' }),
+        getUsage: async () => ({
+          supported: true, provider: id, windows: [{
+            label: '7 days', used: id === 'roomy' ? 37 : 100, limit: 100,
+            resetAt: new Date(now + (machine === 'near' ? 1.3 : 7) * 86400000).toISOString(),
+          }],
+        }),
+      } as Provider),
+      usage: async () => {
+        reads.push(machine);
+        const usage = {
+          fiveHour: { usedPercent: 21, resetAt: new Date(now + 3600000).toISOString() },
+          weekly: { usedPercent: machine === 'local' ? 15 : 37, resetAt: new Date(now + (machine === 'near' ? 1.3 : 7) * 86400000).toISOString() },
+          checkedAt: now,
+        };
+        return { [adapter.id]: usage, [claude.id]: usage };
+      },
+      startPlace: neoStartPlace({ db, machine, workspaceRoot: join(run, 'home', machine), policy: () => 'shared-home' }),
+      remote: {
+        list: () => remoteDaemons.list(),
+        invoke: async (id, name, input) => {
+          const op = verbs(id).find(entry => entry.name === name)!;
+          return op.execute(op.inputSchema.parse(input), { source: 'rpc', device: {kind: 'daemon'} });
+        },
+      },
+    });
+    const local = verbs('local');
+    const operations = createOperationRegistry(registry.entries.map(op =>
+      op.name === nativeAdd.name ? nativeAdd : op.name === 'work.adapters' ? local.find(entry => entry.name === op.name)! : op));
+    app.sessionManager.setOperationRegistryProvider(() => operations);
+    const alias = await call('neo.todo.add', {
+      askId: matter.id, title: 'Native alias', instruction: 'Use the supplied model.',
+      plan: false, named: { workKind: 'general' }, after: [gate],
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/native.txt') } },
+      target: { verb: 'start', adapter: 'codex-desktop', model: 'native model' },
+    });
+    assert.equal(alias.ok, true, JSON.stringify(alias));
+    const selected = (await call('neo.todo.read', { todoId: alias.todo.id })).startConfiguration;
+    assert.equal(selected.requestedModel, 'native-id');
+    assert.equal(selected.requestedEffort, 'medium');
+    const fallback = { harness: 'codex-desktop', provider: 'openai', model: 'native-id', effort: 'high' };
+    saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'general', lines: [fallback] }], Date.now());
+    catalogFails = true;
+    const cold = await call('neo.todo.add', {
+      askId: matter.id, title: 'Unavailable catalog', instruction: 'Use the saved route.',
+      plan: false, named: { workKind: 'general' }, after: [gate],
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/cold.txt') } },
+      target: { verb: 'start', adapter: 'codex-desktop' },
+    });
+    assert.equal(cold.ok, true, JSON.stringify(cold));
+    const recovered = (await call('neo.todo.read', { todoId: cold.todo.id })).startConfiguration;
+    assert.equal(recovered.requestedModel, 'native-id');
+    assert.equal(recovered.requestedEffort, 'high');
+    console.log(JSON.stringify({ catalogFallback: recovered.requestedModel, effort: recovered.requestedEffort }));
+    catalogFails = false;
+    saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'operate', lines: [line] }], Date.now());
+    const list = remoteDaemons.list;
+    try {
+      remoteDaemons.list = () => ['far', 'near'].map(daemonId => ({ daemonId, url: 'https://example.invalid' }));
+      for (const driver of [adapter, claude]) {
+        reads.length = 0;
+        const across = await call('neo.todo.add', {
+          askId: matter.id, title: 'Across daemons ' + driver.id, instruction: 'Pick by quota.',
+          plan: false, named: { workKind: 'general' }, after: [gate],
+          check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/' + driver.id + '.txt') } },
+          target: { verb: 'start', adapter: driver.id },
+        });
+        assert.equal(across.ok, true, JSON.stringify(across));
+        const selected = sessions.get(across.todo.id);
+        const routing = across.todo.named.routing;
+        evidence.push({ reads: [...reads], selected, routing });
+        console.log(JSON.stringify({ reads, selected, routing }));
+        assert.deepEqual(reads.sort(), ['far', 'local', 'near']);
+        assert.equal(routing.rankedFirst.login, driver.id + '@near');
+        assert.match(routing.rankedFirst.reason, /1.3 days/);
+        assert.equal(routing.admitted, true);
+        assert(selected?.verb === 'start' && selected.place?.daemon === 'near');
+        if (driver === adapter) assert.equal(selected.model, 'native-near');
+        const start = local.find(op => op.name === 'work.start')!;
+        const outcome = await start.execute(start.inputSchema.parse({
+          ...selected, title: 'Synthetic', message: 'Intercept this.', todoId: across.todo.id,
+        }), { source: 'internal', role: 'neo', sessionId: sender });
+        assert.equal(outcome.ok, true, JSON.stringify(outcome));
+        assert.equal(outcome.value.ref.daemon, 'near');
+        assert.deepEqual(deliveries.at(-1), { machine: 'near', place: { machine: 'near', name: 'Home', folder: join(run, 'home', 'near') }, model: selected.model, effort: selected.effort });
+      }
+      const remote = await call('neo.todo.add', {
+        askId: matter.id, title: 'Provider usage across peers', instruction: 'Use the available provider.',
+        plan: false, named: { workKind: 'general' }, after: [gate],
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/provider.txt') } },
+        target: { verb: 'start', adapter: 'hyperneo' },
+      });
+      assert.equal(remote.ok, true, JSON.stringify(remote));
+      const picked = remote.todo.named.routing;
+      console.log(JSON.stringify({remoteProvider: picked.line, reason: picked.rankedFirst.reason}));
+      assert.equal(picked.line.provider, 'roomy');
+      assert.equal(picked.line.daemon, 'near');
+      assert.match(picked.rankedFirst.reason, /37% used.*1.3 days/);
+      assert.equal(picked.admitted, true);
+      assert.equal(picked.login, 'hyperneo@near/roomy');
+      const checked = await call('neo.model.rank', {
+        kind: 'general',
+        lines: ['spent','signed-out','roomy'].map(provider => ({
+          harness: 'hyperneo', daemon: 'near', provider, model: provider + '-id',
+        })),
+      });
+      assert.deepEqual(checked.ranked.map(entry => entry.line.provider), ['roomy']);
+      const skipped = Object.fromEntries(checked.skipped.map(entry => [entry.line.provider, entry.reason]));
+      assert.deepEqual(skipped, {spent: 'usage exhausted', 'signed-out': 'not signed in'});
+      console.log(JSON.stringify({skipped}));
+      assert.equal(deliveries.length, 2);
+      evidence.push({ deliveries });
+    } finally {
+      remoteDaemons.list = list;
+    }
+  } finally {
+    app.sessionManager.setOperationRegistryProvider(() => registry);
+    await native.dispose();
+  }
+  db.prepare('INSERT OR REPLACE INTO pack_coding_todos (todo_id, repo) VALUES (?, ?)').run(gate, 'github.com/sample/project');
+  const never = { repos: ['sample/project'] };
+  saveNeoPackPreference(db, 'model-routing', scope, 'rules', [
+    { line, never },
+    { line: { ...line, model: 'claude-sonnet-5-5', effort: 'low' }, never },
+    ...['other', 'k2'].map(model => ({ line: { harness: 'hyperneo', provider: 'kimi', model }, never })),
+  ], Date.now());
+  const excluded = await add('Inherited repository', undefined, true);
+  assert.match(excluded.reason, /excluded by a rule/, JSON.stringify(excluded));
+  console.log('Verified automatic selection, two replacements, native alias, two peer handoffs and inherited repository rules.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/usage-routing-record.json'), JSON.stringify(evidence, null, 2));

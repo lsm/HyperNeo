@@ -54,6 +54,8 @@ For shorthand references across open matters, check [project lookup reuse](journ
 
 For duplicate pull request proposals, check [project repository reads](journeys/matter-project-reads.md).
 
+For a todo that waits on a review of one exact head, check [the pr_reviewed check](journeys/pr-reviewed-check.md).
+
 For human merge notices, check [candidate handoffs](journeys/candidate-handoffs.md).
 
 For merge sweep inventory, check [open pull requests](journeys/merge-open-rows.md).
@@ -87,6 +89,8 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For automatic worker starts, check [Codex catalog fallback](journeys/codex-catalog-fallback.md), [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
+
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
@@ -97,6 +101,10 @@ For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-time
 For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
 
 For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
+
+For the staged timeline operation, check the [isolated timeline invocation](journeys/neo-timeline-operation.md).
+
+For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
 
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
@@ -356,6 +364,10 @@ mkdir -p "$RUN/home" "$RUN/tmp"
 env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_USE_DEV_PROXY=1 \
   HYPERNEO_DATA_DIR="$RUN/data" LOG_LEVEL=warn bun "$PROOF" "$RUN"
 ```
+
+For remote model selection, check [provider lookup](journeys/remote-model-provider.md).
+
+For provider settings, check [provider listing](journeys/provider-list-read.md).
 
 For session tool settings, check [MCP override precedence](journeys/session-mcp-list.md).
 
@@ -660,6 +672,14 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
+
+For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
+
+For host and origin checks, see [requests that would be refused](journeys/would-refuse-requests.md).
+
+For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
+
+For the paired device list, check [device history](journeys/paired-device-list.md).
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 

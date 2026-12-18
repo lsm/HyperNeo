@@ -605,6 +605,15 @@ jobs:
           name: neo-timeline-answer-index
           path: ${{ runner.temp }}/neo-timeline-answer-index-*/neo-timeline-answer-index.json
 
+      - name: Verify Neo publication Open targets
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/neo-publication-open-target"
+          status=0
+          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" .claude/skills/verify/publication-open-target.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-
