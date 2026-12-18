@@ -31,7 +31,7 @@
     "./message-hub/router": "./src/message-hub/router.ts"
   },
   "devDependencies": {
-    "@types/bun": "1.4.2",
+    "@types/bun": "1.4.5",
     "vitest": "5.1.0"
   },
   "dependencies": {

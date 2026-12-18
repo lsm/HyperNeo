@@ -1,6 +1,6 @@
 # Start a todo in a paired Git repository
 
-Use the isolated setup in ../SKILL.md with Bun 1.4.4 and a fresh evidence directory.
+Use the isolated setup in ../SKILL.md with Bun 1.5.0 and a fresh evidence directory.
 
 ```sh
 VERIFY_PROOF_PREFIX=p bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \

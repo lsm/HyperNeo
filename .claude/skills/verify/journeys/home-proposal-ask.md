@@ -1,6 +1,6 @@
 # Check home repository proposal eligibility
 
-With Bun 1.4.4, set EVIDENCE to a fresh absolute output directory and run
+With Bun 1.5.0, set EVIDENCE to a fresh absolute output directory and run
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/home-proposal-ask.ts

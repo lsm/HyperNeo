@@ -1,6 +1,6 @@
 # Read finished todo work accounts
 
-Run the isolated daemon proof with Bun 1.4.4 and a fresh evidence directory.
+Run the isolated daemon proof with Bun 1.5.0 and a fresh evidence directory.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-work-accounts.ts verify

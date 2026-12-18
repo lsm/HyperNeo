@@ -1,6 +1,6 @@
 # Neo timeline answer index
 
-Use Bun 1.4.4 on the standard 4-vCPU Linux CI runner. Create an evidence
+Use Bun 1.5.0 on the standard 4-vCPU Linux CI runner. Create an evidence
 directory outside the checkout, then run from the worktree root.
 
 ```sh

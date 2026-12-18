@@ -1,6 +1,6 @@
 # Approve a click when every read advances the revision
 
-Use macOS with Finder running and Bun 1.4.4. The helper passes the worker's
+Use macOS with Finder running and Bun 1.5.0. The helper passes the worker's
 approval read and click through the embedded Desktop host to a fake driver.
 Finder supplies the process and window identity only. No GUI input is sent.
 

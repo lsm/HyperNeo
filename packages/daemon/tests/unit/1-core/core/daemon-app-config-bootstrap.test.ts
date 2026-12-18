@@ -26,7 +26,7 @@ describe('Daemon App daemon-config bootstrap', () => {
     originalTestUserSettingsDir = process.env.TEST_USER_SETTINGS_DIR;
     process.env.TEST_USER_SETTINGS_DIR = join(tmpdir(), `hyperneo-test-settings-${Date.now()}`);
     bunServeSpy = spyOn(Bun, 'serve').mockImplementation(
-      (_opts: Parameters<typeof Bun.serve>[0]) =>
+      () =>
         ({
           stop() {},
         }) as never

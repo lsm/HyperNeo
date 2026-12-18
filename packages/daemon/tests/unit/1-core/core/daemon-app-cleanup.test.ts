@@ -67,7 +67,7 @@ describe('Daemon App Cleanup', () => {
     console.error = (...args) => logs.push(args.join(' '));
 
     bunServeSpy = spyOn(Bun, 'serve').mockImplementation(
-      (_opts: Parameters<typeof Bun.serve>[0]) =>
+      () =>
         ({
           stop() {},
         }) as never

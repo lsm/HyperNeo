@@ -1,6 +1,6 @@
 # Build Bun parity for inline outbox exchange receipts
 
-Use the isolation/resource setup in ../SKILL.md with pinned Bun 1.4.4:
+Use the isolation/resource setup in ../SKILL.md with pinned Bun 1.5.0:
 
     VERIFY_PROOF_RUNTIME=bun bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence scripts/bun-outbox-probe.ts
 

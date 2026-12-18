@@ -1,6 +1,6 @@
 # Verify the staged Neo timeline payload
 
-On the Linux CI runner with Bun 1.4.4, use a fresh evidence directory for each
+On the Linux CI runner with Bun 1.5.0, use a fresh evidence directory for each
 fixture:
 
 ```sh

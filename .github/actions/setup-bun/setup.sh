@@ -45,17 +45,17 @@ has_avx2() {
     esac
 }
 
-# npm dist.integrity for the official Bun 1.4.4 archives, decoded to hex.
+# npm dist.integrity for the official Bun 1.5.0 archives, decoded to hex.
 bun_npm_sha512() {
     case "$1" in
-        bun-darwin-aarch64)     echo cd6fe1c7073cb090082c6c01e5e4c2e22e3ca2e1977f457896bc6610e93724813a2646155b54d9875136a487a6a6ab1ece05b5b1c9132080ee74538df1b27633 ;;
-        bun-darwin-x64)         echo a0a19cc4bb2f878a078c0a36f273e6f1cff1374a3f3a61b28f520761cf78be9ae45ac5b684d83691e119b797f8d1c2391efbb88c395245347450da6fd54200c7 ;;
-        bun-darwin-x64-baseline) echo bb34977244e734d4bb527d62862337d51ecfe622a7759eb9b7a663de223bd92adfa15dae23decc28cf33d6a7abda8447caa5c72d42094c8863faa4f951e123af ;;
-        bun-windows-x64)        echo 6b72cd72d0553bc3e378fb0565fc0395e17625761fd817d0d6efcf2d19c10cb9c2d918a697ee3e2e02692a3e31446841f762b0786c902393d769390ff6aca931 ;;
-        bun-windows-x64-baseline) echo 73ed7af55fa895edbdb24e46a45ba1e90e2e370443aaef6d5d901551822c75f1997a225e76e434df4064c478b73e63698fbc3f79cdbea0eda8911155142f62d6 ;;
-        bun-linux-x64)          echo 0876db9261d5336f13d4616afba18be00a38ba3c306308f50b1145c041732da9cf7cdb0877d0216c83f4438ade5ae5819068a6524a10ca0acaed1823b63defa2 ;;
-        bun-linux-x64-baseline) echo 14153a4f6d4d4fe8beac449b8b467c03c1b9c4de7573e599d2fea922323ab334b33a5a9536feb89dfec53e7c0d232c4a0f533b5a0e5c1286cb0bf41bcc278bb4 ;;
-        bun-linux-aarch64)      echo 65356da5ff7398748154f5f5b01c1ee5a8066ffacddf8c8f1a0fc76f2f1ed80c76b82500d944592a5647eea2e7b4aeea68524231787dbf4196358376cc8373d7 ;;
+        bun-darwin-aarch64)     echo e13c4061909f55871b8d62d20894079d21f2e8c3be5dc55eca7b60b8a6225197ee62c40055bdccd2eacb6f87ba1a4528b0beabde17db654c2f8ca4e21b7b8d35 ;;
+        bun-darwin-x64)         echo f3d19f944bf96f23d5e89eb3f99c6ed25e873b1a0da7af5b6358037b3369f42c636f53b2f991dff3ef57ace7c474fc60008b4a1ac401cda2531ad1dd15810946 ;;
+        bun-darwin-x64-baseline) echo 22b8de16cf089ff428a2bca233bab1440f2e6af962b15621273954c80a6b423ff28629664efef8a063c6554ab27f75e2c537eba61fb4cd073702dfcaa47ba081 ;;
+        bun-windows-x64)        echo f62097b5c3688747e96e3b6d07a79ed66da7009d913504966cbe205bd0d85b93507e7eb54f0c7fcb71371ede6f9720f978ddc329de4368d263921cbf219dfe16 ;;
+        bun-windows-x64-baseline) echo dbfa1a5e2f68b08d371deb50781de7d96c9715a5395b7b0f09e333c966736fe9a26eb6aaebd110036365fde59a700e07d1d2c3d1571391a54fd19c264a9dff98 ;;
+        bun-linux-x64)          echo 0f8d9d2902aa10918627b102487905f0157633f9d33fa6493ebd69d698772c7a3bf51e163e270b4437b077d3bbc8b467131131366af4df761e6d613c20d1c03e ;;
+        bun-linux-x64-baseline) echo 22a29a3bcb18c942c7267a9f902edf77c531b540fdd96d3c5236d05c39a875ef1bd6fbb728e2f414aa37362b428bbe0db9ad7e44448c741048c9cd5f3c04c2bc ;;
+        bun-linux-aarch64)      echo db0b82978bb30d1c8471c7bdd5870eff39f380224f1cd438b56a7cb40db886b7855b48d594ec28721359e2290f43bacb16e875dd9a675a3efaea6dc972b55885 ;;
         *) return 1 ;;
     esac
 }
@@ -107,7 +107,7 @@ install_bun() {
     # Windows runners) and then to PowerShell's Expand-Archive with native paths.
     echo "Downloading from: $url"
     if ! curl -fsSL --retry 3 --retry-all-errors --connect-timeout 15 --max-time 120 -o "$zipfile" "$url"; then
-        [[ "$version" == "1.4.4" ]] || return 1
+        [[ "$version" == "1.5.0" ]] || return 1
         local sha512
         sha512=$(bun_npm_sha512 "$package") || return 1
         local archive="${tmpdir}/bun.tgz"

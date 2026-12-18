@@ -5,7 +5,7 @@ development server, which does not serve the bundled setup assets. The setup
 window is disabled in debug builds until those assets are available there.
 
 On a macOS test host with a display, build a fresh desktop bundle from this
-checkout after the resource check. Use Bun 1.4.4 and run one build at a time.
+checkout after the resource check. Use Bun 1.5.0 and run one build at a time.
 Start the bundle with `NODE_ENV=test`, a fresh HOME, data directory and DB, and
 no provider keys. Confirm port 9283 is free first. Do not attach to a human's
 running daemon. The release asset check can run without a display:

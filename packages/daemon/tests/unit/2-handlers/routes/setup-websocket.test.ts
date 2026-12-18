@@ -559,7 +559,7 @@ describe('createWebSocketHandlers', () => {
       };
 
       const error = new Error('WebSocket error');
-      handlers.error(ws as unknown as Parameters<typeof handlers.error>[0], error);
+      handlers.error(error, ws as unknown as Parameters<typeof handlers.error>[1]);
 
       expect(mockTransport.unregisterClient).toHaveBeenCalledWith('client-123');
     });
@@ -572,7 +572,7 @@ describe('createWebSocketHandlers', () => {
       };
 
       const error = new Error('WebSocket error');
-      handlers.error(ws as unknown as Parameters<typeof handlers.error>[0], error);
+      handlers.error(error, ws as unknown as Parameters<typeof handlers.error>[1]);
 
       expect(mockTransport.unregisterClient).not.toHaveBeenCalled();
     });
