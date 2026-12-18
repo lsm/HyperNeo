@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -13,16 +13,22 @@ const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
+writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\n: > "$HOME/gh-called"\nexit 1\n', { mode: 0o700 });
 const workspacePath = join(run, 'workspace');
 mkdirSync(workspacePath);
 const register = ExternalEventExtensionManager.prototype.register;
 let clears = 0;
+let requests = 0;
 ExternalEventExtensionManager.prototype.register = function(extension) {
   if (extension.sourceId === 'github') {
     Object.assign(extension, {
       credentialStore: { get: async () => undefined, delete: async () => { clears++; } },
       githubToken: undefined,
-      fetchImpl: async () => { throw new Error('Unexpected external request'); },
+      fetchImpl: async () => {
+        requests++;
+        throw new Error('Unexpected external request');
+      },
     });
   }
   return register.call(this, extension);
@@ -61,12 +67,18 @@ try {
   };
   const start = performance.now();
   try {
-    const status = await hub.request<{autoRegisteredHookCount:number}>('space.github.getTokenStatus', {});
+    const status = await hub.request<{ autoRegisteredHookCount: number; source: string; configured: boolean }>(
+      'space.github.getTokenStatus', {}
+    );
     assert.equal(status.autoRegisteredHookCount, 20000);
     assert.deepEqual(await hub.request('space.github.clearToken', {}), {
       success: true, autoRegisteredHookCount: 20000,
     });
     assert.equal(clears, 1);
+    assert.equal(existsSync(join(run, 'home/gh-called')), false, 'Unexpected GitHub CLI call');
+    assert.equal(requests, 0);
+    assert.equal(status.source, 'none');
+    assert.equal(status.configured, false);
   } finally {
     db.prepare = prepare;
   }
