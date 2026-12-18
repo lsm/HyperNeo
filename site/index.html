@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HyperNeo — say it once, Neo carries it to done</title>
+<meta name="description" content="HyperNeo is an open-source agent harness that runs on your machine. You talk to Neo; it hands the work to coding agents, follows it to done and brings you only the decisions.">
+<meta name="theme-color" content="#07110c">
+<meta property="og:title" content="HyperNeo">
+<meta property="og:description" content="Say it once. Neo carries it to done. An open-source agent harness that runs on your machine.">
+<meta property="og:type" content="website">
+<link rel="icon" href="assets/favicon-06s.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="#top" aria-label="HyperNeo, back to top">
+    <svg class="brand-mark" viewBox="0 0 102 176" aria-hidden="true"><g fill="currentColor"><rect width="42" height="176" rx="6"/><rect x="60" width="42" height="79" rx="6"/><rect x="60" y="97" width="42" height="79" rx="6"/></g></svg>
+    <span>HyperNeo</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#try">Try Neo</a>
+    <a href="#today">What it does</a>
+    <a href="#install">Install</a>
+    <a class="gh" href="https://github.com/lsm/HyperNeo">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" aria-labelledby="hero-title">
+    <canvas class="field" id="field" aria-hidden="true"></canvas>
+    <div class="hero-copy">
+      <p class="eyebrow">Open-source agent harness<span class="wide"> · runs on your machine</span></p>
+      <h1 id="hero-title">Say it once.<br><span class="soft">Neo carries it</span> to&nbsp;done.</h1>
+      <p class="lede">You talk to Neo. It hands the work to Claude Code, Codex, Copilot, Cursor and Antigravity, follows each piece until it is finished, and brings you only the decisions that are yours.</p>
+      <div class="cta">
+        <a class="btn primary" href="#try">Hand Neo something <span aria-hidden="true">↓</span></a>
+        <a class="btn ghost" href="#install">Install</a>
+      </div>
+      <div class="voice">
+        <button class="voice-btn" id="voice" type="button" aria-pressed="false">
+          <span class="dot" aria-hidden="true"></span><span class="voice-label">Speak to the lines</span>
+        </button>
+        <p class="voice-note" id="voice-note">Your microphone only moves these lines. Audio stays in this page; nothing is recorded or sent.</p>
+      </div>
+    </div>
+    <p class="hint" aria-hidden="true"><span class="hint-desk">Move across the lines.</span><span class="hint-touch">Drag across the lines.</span> Each one is a piece of work; Neo holds the opening.</p>
+  </section>
+
+  <section class="try" id="try" aria-labelledby="try-title">
+    <div class="section-head">
+      <p class="eyebrow">Try it</p>
+      <h2 id="try-title">Hand Neo something.</h2>
+      <p class="sub">Type anything, or pick one below. Watch where it goes, and step in when a decision is yours.</p>
+    </div>
+
+    <div class="stage">
+      <div class="map" aria-hidden="true">
+        <canvas id="map"></canvas>
+      </div>
+
+      <div class="desk">
+        <form class="composer" id="composer" autocomplete="off">
+          <label class="sr" for="ask">Ask Neo</label>
+          <input id="ask" name="ask" type="text" maxlength="90" placeholder="Ask Neo for anything…" enterkeyhint="send">
+          <button class="send" type="submit" aria-label="Send to Neo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5 15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </form>
+        <fieldset class="chips">
+          <legend class="sr">Examples</legend>
+          <button type="button" class="chip" data-ask="Fix the flaky login test">Fix the flaky login test</button>
+          <button type="button" class="chip" data-ask="Cancel my unused photo app trial">Cancel my unused photo app trial</button>
+          <button type="button" class="chip" data-ask="Write the design for offline sync">Write the design for offline sync</button>
+          <button type="button" class="chip" data-ask="Compare three quiet trains to the coast">Compare three quiet trains to the coast</button>
+          <button type="button" class="chip" data-ask="Hi Neo">Hi Neo</button>
+        </fieldset>
+
+        <ol class="todos" id="todos" aria-label="Neo's todos"></ol>
+        <p class="empty" id="empty">Nothing yet. Neo is listening.</p>
+        <p class="sr" id="live" aria-live="polite"></p>
+      </div>
+    </div>
+    <p class="fine">A simulation running in this page: no model is called and nothing you type leaves your browser. The steps follow HyperNeo's real flow of todos, workers and approval cards, sped up.</p>
+  </section>
+
+  <section class="today" id="today" aria-labelledby="today-title">
+    <div class="section-head">
+      <p class="eyebrow">What it does today</p>
+      <h2 id="today-title">Quiet on the surface.<br>A lot held underneath.</h2>
+    </div>
+    <ul class="facts">
+      <li>
+        <h3>One conversation</h3>
+        <p>Neo is a single session that holds the whole conversation. Each thing you hand it becomes a todo that Neo follows until it is done, failed or blocked, and state lives in a database so a restart loses nothing.</p>
+        <a href="https://github.com/lsm/HyperNeo/blob/dev/docs/architecture/neo-simplify.md">Design note</a>
+      </li>
+      <li>
+        <h3>Many agents, one shape</h3>
+        <p>Drivers start and follow work in HyperNeo sessions, Claude Code, Claude Desktop, Codex, Copilot, Cursor and Antigravity, and every one of them reports into the same work panel.</p>
+        <a href="https://github.com/lsm/HyperNeo/blob/dev/docs/architecture/neo-driver-model.md">Driver model</a>
+      </li>
+      <li>
+        <h3>Done means merged</h3>
+        <p>For code, a todo is done when every pull request it needs is merged. One merged out of two is not done, and a stalled pull request comes back to you as a card.</p>
+        <a href="https://github.com/lsm/HyperNeo/blob/dev/docs/architecture/neo-simplify.md#the-coding-pack">Design note</a>
+      </li>
+      <li>
+        <h3>The decisions stay yours</h3>
+        <p>Payments, sending and deleting on the desktop wait for an approval card that shows the window, target and text. Approving runs that exact action once, after checking nothing changed.</p>
+        <a href="https://github.com/lsm/HyperNeo/blob/dev/CHANGELOG.md#0680---2026-12-10">Changelog, 0.68</a>
+      </li>
+      <li>
+        <h3>Talk to it</h3>
+        <p>Web voice shows live text while you speak, and survives a dropped connection or a reload. Spoken replies play on every device that is listening.</p>
+        <a href="https://github.com/lsm/HyperNeo/blob/dev/CHANGELOG.md#0690---2026-12-13">Changelog, 0.68 and 0.69</a>
+      </li>
+      <li>
+        <h3>Yours, on your machine</h3>
+        <p>A daemon on your computer drives the agents in your workspace and serves the web UI. History stays in a local SQLite database, and it listens only on this computer unless you say otherwise.</p>
+        <a href="https://github.com/lsm/HyperNeo#readme">README</a>
+      </li>
+      <li>
+        <h3>Any browser, your phone too</h3>
+        <p>A new browser asks to join and shows a match code you approve on a paired device. The web drawer has a QR code for setting up your phone.</p>
+        <a href="https://github.com/lsm/HyperNeo/blob/dev/CHANGELOG.md#0680---2026-12-10">Changelog, 0.68</a>
+      </li>
+      <li>
+        <h3>Your choice of models</h3>
+        <p>Use your Claude Code login or an Anthropic key, route through OpenRouter, or run Ollama locally or in the cloud. Switch models in the middle of a conversation.</p>
+        <a href="https://github.com/lsm/HyperNeo#authentication">Authentication</a>
+      </li>
+    </ul>
+  </section>
+
+  <section class="install" id="install" aria-labelledby="install-title">
+    <div class="section-head">
+      <p class="eyebrow">Install</p>
+      <h2 id="install-title">Two commands to Neo.</h2>
+    </div>
+    <div class="term">
+      <div class="term-bar"><span></span><span></span><span></span><button class="copy" id="copy" type="button">Copy</button></div>
+<pre id="cmd"><code><span class="c"># with npm</span>
+npm install -g hyperneo
+hyperneo
+<span class="c"># then open http://localhost:9283</span></code></pre>
+    </div>
+    <p class="install-more">Already signed in to Claude Code? HyperNeo picks up that login. Prefer an app? <a href="https://github.com/lsm/HyperNeo/releases/latest">Desktop builds</a> ship for macOS (Apple Silicon and Intel), Windows x64 and Linux x64; the Windows and Linux installers are unsigned.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <svg class="foot-mark" viewBox="0 0 144 377" aria-hidden="true"><g fill="currentColor"><rect width="55" height="377" rx="5.5"/><rect x="89" width="55" height="171.5" rx="5.5"/><rect x="89" y="205.5" width="55" height="171.5" rx="5.5"/></g></svg>
+  <p>HyperNeo is open source under the <a href="https://github.com/lsm/HyperNeo/blob/dev/LICENSE">Apache License 2.0</a>. <a href="https://github.com/lsm/HyperNeo">Source on GitHub</a>.</p>
+  <p class="small">The HyperNeo name and mark are not covered by that license. Set in <a href="fonts/Inter-OFL.txt">Inter</a> (SIL Open Font License 1.1). This page uses no cookies, trackers or outside requests.</p>
+</footer>
+
+<script src="field.js" defer></script>
+<script src="stage.js" defer></script>
+<script src="page.js" defer></script>
+</body>
+</html>
