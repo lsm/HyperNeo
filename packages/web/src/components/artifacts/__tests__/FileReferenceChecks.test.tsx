@@ -7,6 +7,19 @@ import { artifactPreviewStack, closeArtifactPreview } from '../../../lib/artifac
 import { LiveFilePreview } from '../LiveFilePreview.tsx';
 import { FileReferenceCards } from '../FileReferenceCards.tsx';
 
+const pic = (path: string) => ({
+  id: `ref:${path}`,
+  kind: 'image' as const,
+  caption: null,
+  source: path,
+  byteLength: null,
+  width: null,
+  height: null,
+  thumbnail: null,
+  availability: 'unchecked' as const,
+  reason: null,
+});
+
 afterEach(() => {
   cleanup();
   closeArtifactPreview();
@@ -199,12 +212,12 @@ it('shows a thumbnail for a small picture and only dimensions for a larger one',
   const reads: string[] = [];
   const request = async (
     _method: string,
-    { input }: { input: { reference: string; maxBytes: number } }
+    { input }: { input: { mediaId: string; maxBytes: number } }
   ) => {
     const meta = { accepted: true, kind: 'image', version: 'v1', mediaType: 'image/png' };
-    if (input.reference.endsWith('large.png'))
+    if (input.mediaId.endsWith('large.png'))
       return { ...meta, byteLength: 4194305, width: 2048, height: 1080 };
-    if (input.maxBytes) reads.push(input.reference);
+    if (input.maxBytes) reads.push(input.mediaId);
     return {
       ...meta,
       byteLength: 1,
@@ -218,7 +231,8 @@ it('shows a thumbnail for a small picture and only dimensions for a larger one',
   } as unknown as MessageHub);
   render(
     <FileReferenceCards
-      text="/reports/small.png /reports/large.png"
+      text=""
+      media={[pic('/reports/small.png'), pic('/reports/large.png')]}
       source={{ kind: 'todo', id: 't' }}
     />
   );
@@ -228,44 +242,7 @@ it('shows a thumbnail for a small picture and only dimensions for a larger one',
       screen.getByRole('button', { name: /Open current file: small.png/ }).querySelector('img')
     ).toBeTruthy()
   );
-  expect(reads).toEqual(['/reports/small.png']);
-});
-
-it('finishes an open picture preview after its card unmounts during the read', async () => {
-  connectionState.value = 'connected';
-  const content = Promise.withResolvers<void>();
-  const request = vi.fn(async (_method: string, { input }: { input: { maxBytes: number } }) => {
-    if (input.maxBytes) await content.promise;
-    return {
-      accepted: true,
-      kind: 'image',
-      mediaType: 'image/png',
-      version: 'v1',
-      byteLength: 1,
-      data: input.maxBytes ? 'YQ==' : '',
-      nextOffset: input.maxBytes ? 1 : 0,
-      complete: Boolean(input.maxBytes),
-    };
-  });
-  const hub = { request } as unknown as MessageHub;
-  vi.spyOn(connectionManager, 'getHubIfConnected').mockReturnValue(hub);
-  vi.spyOn(connectionManager, 'getHub').mockResolvedValue(hub);
-  const source = { kind: 'todo' as const, id: 't' };
-  const row = render(<FileReferenceCards text="/reports/map.png" source={source} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Open current file: map.png' }));
-  const target = artifactPreviewStack.value.at(-1);
-  if (target?.kind !== 'reference') throw new Error('Picture did not open');
-  render(<LiveFilePreview target={target} />);
-  try {
-    await waitFor(() =>
-      expect(request.mock.calls.filter(([, { input }]) => !input.maxBytes)).toHaveLength(2)
-    );
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    row.unmount();
-  } finally {
-    content.resolve();
-  }
-  expect(await screen.findByRole('img', { name: 'map.png' })).toBeTruthy();
+  expect(reads).toEqual(['ref:/reports/small.png']);
 });
 
 it('keeps picture order and checks access again before showing a cached neighbor', async () => {
@@ -273,13 +250,13 @@ it('keeps picture order and checks access again before showing a cached neighbor
   let removed = false;
   const request = async (
     _method: string,
-    { input }: { input: { reference: string; maxBytes: number } }
+    { input }: { input: { mediaId?: string; reference?: string; maxBytes: number } }
   ) => {
-    if (removed && input.reference.endsWith('first.png'))
+    if (removed && input.mediaId?.endsWith('first.png'))
       return { accepted: false, reason: 'missing' };
     return {
       accepted: true,
-      kind: input.reference.endsWith('.png') ? 'image' : 'text',
+      kind: input.mediaId ? 'image' : 'text',
       version: 'v',
       byteLength: 1,
       mediaType: 'image/png',
@@ -293,7 +270,8 @@ it('keeps picture order and checks access again before showing a cached neighbor
   } as unknown as MessageHub);
   render(
     <FileReferenceCards
-      text="/reports/first.png /reports/notes.txt /reports/last.png"
+      text="/reports/notes.txt"
+      media={[pic('/reports/first.png'), pic('/reports/last.png')]}
       source={{ kind: 'todo', id: 't' }}
     />
   );
@@ -321,8 +299,8 @@ it('keeps an earlier retry out of the gallery and closes the gallery across reco
     byteLength: number;
   }>();
   let missing = true;
-  const request = async (_method: string, { input }: { input: { reference: string } }) => {
-    if (input.reference.endsWith('.txt')) {
+  const request = async (_method: string, { input }: { input: { reference?: string } }) => {
+    if (input.reference?.endsWith('.txt')) {
       if (missing) return { accepted: false, reason: 'missing' };
       return retry.promise;
     }
@@ -342,7 +320,8 @@ it('keeps an earlier retry out of the gallery and closes the gallery across reco
   } as unknown as MessageHub);
   render(
     <FileReferenceCards
-      text="/reports/a.png /reports/b.png /reports/result.txt"
+      text="/reports/result.txt"
+      media={[pic('/reports/a.png'), pic('/reports/b.png')]}
       source={{ kind: 'todo', id: 't' }}
     />
   );

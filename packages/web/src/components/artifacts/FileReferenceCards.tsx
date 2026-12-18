@@ -3,6 +3,7 @@ import {
   type PreviewReferenceCandidate,
 } from '@hyperneo/shared/types/artifact-reference';
 import type { MessageHub } from '@hyperneo/shared';
+import type { MediaItem } from '@hyperneo/shared/types/media-present';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
@@ -12,12 +13,7 @@ import {
 } from '../../lib/artifact-preview-store.ts';
 import { t } from '../../lib/i18n/index.ts';
 import { type GalleryPhoto, PhotoLightbox } from '../PhotoLightbox.tsx';
-import {
-  checkedPictures,
-  watchedFileCheck,
-  galleryPage,
-  watchLiveFile,
-} from '../../lib/live-file-client.ts';
+import { galleryPage, watchLiveFile } from '../../lib/live-file-client.ts';
 import { fileRow } from '../../lib/file-row.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { connectionState, systemState } from '../../lib/state.ts';
@@ -53,36 +49,46 @@ function FileCard({
   home,
   openGallery,
   hub,
+  media,
 }: {
-  openGallery: (reference: string) => boolean;
+  media?: MediaItem;
+  openGallery: (id: string) => void;
   hub: MessageHub | null;
   reference: string;
   path: string;
   source: ArtifactPreviewSource;
   home?: string | null;
 }) {
-  const title = path.split('/').at(-1) || reference;
+  const title = media?.caption || path.split('/').at(-1) || reference;
   const label = ownerPathLabel(path, home);
   const target = useMemo(
-    () => ({ kind: 'reference' as const, source, reference }),
-    [source.kind, source.id, source.revisionId, reference]
+    () => ({ kind: 'reference' as const, source, reference, mediaId: media?.id }),
+    [source.kind, source.id, source.revisionId, reference, media?.id]
   );
   const [entry, setEntry] = useState<ReturnType<typeof watchLiveFile>>();
   const current = useRef<ReturnType<typeof watchLiveFile>>();
   useEffect(() => {
-    const watch = hub ? watchLiveFile(hub, target) : undefined;
+    const watch =
+      hub && media?.availability !== 'unavailable' ? watchLiveFile(hub, target) : undefined;
     current.current = watch;
     setEntry(watch);
     return () => {
       watch?.release();
       current.current = undefined;
     };
-  }, [target, hub]);
-  const check = hub ? (entry?.state.value ?? 'pending') : { reason: 'unavailable' };
+  }, [target, hub, media?.availability]);
+  const check =
+    media?.availability === 'unavailable'
+      ? { reason: media.reason }
+      : hub
+        ? (entry?.state.value ?? 'pending')
+        : { reason: 'unavailable' };
   const row = fileRow(check);
   const image =
     typeof check === 'object' && 'ready' in check && check.kind === 'image' ? check : undefined;
-  const thumbnail = image && entry?.thumbnail.value;
+  const thumbnail =
+    (image && entry?.thumbnail.value) ||
+    (media?.thumbnail && `data:${media.thumbnail.mediaType};base64,${media.thumbnail.data}`);
   const status = t(row.label);
   async function tap() {
     if (row.tap === 'check_again' && entry) {
@@ -91,7 +97,8 @@ function FileCard({
       if (intent.signal.aborted || current.current !== entry || fileRow(result).tap !== 'open')
         return;
     } else if (row.tap !== 'open') return;
-    if (!openGallery(reference)) openArtifactPreview({ ...target }, title);
+    if (media) openGallery(media.id);
+    else openArtifactPreview({ ...target }, title);
   }
   return (
     <li class={thumbnail ? 'min-w-0' : 'col-span-full'}>
@@ -131,11 +138,13 @@ function FileCard({
 export function FileReferenceCards({
   text,
   details,
+  media = [],
   source,
   ownerHome,
 }: {
   text: string;
   details?: string;
+  media?: readonly MediaItem[];
   source: ArtifactPreviewSource;
   ownerHome?: string | null;
 }) {
@@ -148,30 +157,39 @@ export function FileReferenceCards({
   const trigger = useRef<HTMLElement | null>(null);
   const hub = connectionState.value === 'connected' ? connectionManager.getHubIfConnected() : null;
   useEffect(() => setGallery(undefined), [hub]);
-  if (!files.length) return null;
-  function openGallery(reference: string) {
-    if (!hub) return false;
-    const targets = files.map((file) => ({
-      kind: 'reference' as const,
-      source,
-      reference: file.reference,
-    }));
-    const pictures = checkedPictures(targets, (target) => watchedFileCheck(hub, target));
-    const startIndex = pictures.findIndex((target) => target.reference === reference);
-    if (pictures.length < 2 || startIndex < 0) return false;
+  if (!files.length && !media.length) return null;
+  function openGallery(id: string) {
+    if (!hub) return;
+    const pages = media.filter((item) => item.availability !== 'unavailable');
     beginPreviewOpen();
     trigger.current = document.activeElement as HTMLElement;
     setGallery({
-      startIndex,
-      photos: pictures.map((target) =>
-        galleryPage(hub, target, target.reference.split('/').at(-1) || target.reference)
+      startIndex: pages.findIndex((item) => item.id === id),
+      photos: pages.map((item) =>
+        galleryPage(
+          hub,
+          { kind: 'reference', source, reference: item.source, mediaId: item.id },
+          item.caption || item.source.split('/').at(-1) || item.source,
+          item.kind
+        )
       ),
     });
-    return true;
   }
   return (
     <>
       <ul aria-label={t('artifact.fileReferences')} class="mt-3 grid grid-cols-4 gap-1.5">
+        {media.map((item) => (
+          <FileCard
+            key={JSON.stringify([source.kind, source.id, source.revisionId, item.id])}
+            reference={item.source}
+            media={item}
+            openGallery={openGallery}
+            path={item.source}
+            source={source}
+            hub={hub}
+            home={home}
+          />
+        ))}
         {files.map(({ reference, path }) => (
           <FileCard
             key={JSON.stringify([source.kind, source.id, source.revisionId, reference])}

@@ -12,6 +12,7 @@ import {
   type NeoPublication,
   type NeoPublicationCard,
 } from '@hyperneo/shared/types/neo-publication';
+import type { MediaDisplay } from '@hyperneo/shared/types/media-present';
 import type { NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { invokeOperation } from '../lib/operations.ts';
@@ -293,6 +294,8 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
     ...(typeof row.workOn === 'boolean' ? { workOn: row.workOn } : {}),
     ...(row.revisions !== undefined ? { revisions } : {}),
     ...(artifacts ? { artifacts } : {}),
+    ...(Array.isArray(row.media) ? { media: row.media as MediaDisplay['media'] } : {}),
+    ...(object(row.display) ? { display: row.display as MediaDisplay['display'] } : {}),
   };
 }
 

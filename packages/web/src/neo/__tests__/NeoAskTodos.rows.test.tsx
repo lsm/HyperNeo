@@ -112,6 +112,31 @@ describe('NeoAskTodos row rendering', () => {
     );
   });
 
+  it('shows the daemon display title and a tile for the todo media', () => {
+    const media = {
+      id: 'ref:/tmp/shot.png',
+      kind: 'image' as const,
+      caption: 'Shot',
+      source: '/tmp/shot.png',
+      byteLength: null,
+      width: null,
+      height: null,
+      thumbnail: null,
+      availability: 'unavailable' as const,
+      reason: 'external_link',
+    };
+    const patch = {
+      title: 'Check /tmp/shot.png',
+      display: { title: 'Check Shot' },
+      media: [media],
+    };
+    const app = render(view(entry([todo(1, patch)])));
+    const row = app.container.querySelector('[data-ask-todo="t1"]') as HTMLElement;
+    expect(row.textContent).toContain('Check Shot');
+    expect(row.textContent).not.toContain('Check /tmp/shot.png');
+    expect(within(row).getByRole('button', { name: /Shot/ })).toBeTruthy();
+  });
+
   it('shows a long list 50 rows at a time and always includes the focused todo', () => {
     const todos = Array.from({ length: 200 }, (_, i) => todo(i));
     const app = render(view(entry(todos)));

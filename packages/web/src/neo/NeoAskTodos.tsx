@@ -49,6 +49,7 @@ import {
 } from './todo-controls.ts';
 import {
   neoQuestionOption,
+  neoDisplayed,
   neoQuestionText,
   neoTodoDetail,
   neoTodoHasMore,
@@ -279,7 +280,7 @@ const sameTodoRow = (prev: TodoRowProps, next: TodoRowProps) =>
   );
 
 const TodoRow = memo(function TodoRow({
-  todo,
+  todo: stored,
   number,
   onOpen,
   expanded = false,
@@ -290,6 +291,7 @@ const TodoRow = memo(function TodoRow({
   onDesktopControl,
   activity,
 }: TodoRowProps) {
+  const todo = useMemo(() => neoDisplayed(stored), [stored]);
   const [mark, color] = todo.statusCodes?.some((code) => code.code === 'todo.held')
     ? (['‖', 'text-warning'] as const)
     : todo.state === 'blocked' && todo.blockedBy === 'failure'
@@ -523,6 +525,7 @@ const TodoRow = memo(function TodoRow({
         <FileReferenceCards
           source={{ kind: 'todo', id: todo.id }}
           ownerHome={todo.worker?.daemon ? null : undefined}
+          media={todo.media}
           text={[
             todo.title,
             number === undefined ? neoTodoStatus(todo) : todo.doneWhen,
@@ -668,7 +671,8 @@ function QuestionAction({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
-function SettledQuestionBody({ question }: { question: NeoQuestionEntry }) {
+function SettledQuestionBody({ question: stored }: { question: NeoQuestionEntry }) {
+  const question = useMemo(() => neoDisplayed(stored), [stored]);
   const text = neoQuestionText(question);
   const preview = text.match(/^.{0,300}/su)?.[0] ?? '';
   const clipped = preview.length < text.length;
@@ -702,6 +706,7 @@ function SettledQuestionBody({ question }: { question: NeoQuestionEntry }) {
       <FileReferenceCards
         source={{ kind: 'question', id: question.id }}
         ownerHome={question.sourceSession?.daemon ? null : undefined}
+        media={question.media}
         text={[neoQuestionText(question), question.document ?? ''].join('\n')}
       />
       <ArtifactCards
@@ -738,7 +743,7 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
 export type CardAnswer = NeoQuestionAnswer | { answer: [string]; confirmedCombined: true };
 
 export function QuestionBox({
-  question,
+  question: stored,
   disabled,
   onAnswer,
   onDiscard,
@@ -756,6 +761,7 @@ export function QuestionBox({
   hold?: { held: boolean; toggle: () => void };
   anchored?: boolean;
 }) {
+  const question = useMemo(() => neoDisplayed(stored), [stored]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const discard = onDiscard && question.discardAction;
   const confirming = useSignal(false);
@@ -826,6 +832,7 @@ export function QuestionBox({
           <FileReferenceCards
             source={{ kind: 'question', id: question.id }}
             ownerHome={question.sourceSession?.daemon ? null : undefined}
+            media={question.media}
             text={[neoQuestionText(question), question.document ?? ''].join('\n')}
           />
         </>

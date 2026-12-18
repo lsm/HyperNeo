@@ -16,7 +16,7 @@ export async function verifyPictureCards(page, { run, base, width }) {
     socket.onMessage(raw => {
       const call = JSON.parse(String(raw));
       if (call.data?.name === 'file.reference.read') {
-        const input = call.data.input;
+        const input = { ...call.data.input, reference: call.data.input.mediaId?.replace(/^ref:/, '') ?? call.data.input.reference };
         reads.push(input);
         if (input.maxBytes && files.includes(input.reference)) {
           active.add(call.id);

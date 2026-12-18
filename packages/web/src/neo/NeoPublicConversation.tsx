@@ -732,7 +732,9 @@ const PublicEntry = memo(function PublicEntry({
   );
   const [restoring, setRestoring] = useState(false);
   const short = publication ? neoPublicationText(publication).trim() : '';
-  const full = publication?.textCodes ? short : (publication?.fullText.trim() ?? '');
+  const full = publication?.textCodes
+    ? short
+    : (publication?.display?.fullText ?? publication?.fullText ?? '').trim();
   const hasDetails = !!short && !!full && full !== short && publication?.verbatim !== true;
   const photos = ask ? publicAskPhotos(ask.content) : [];
   const words = ask ? publicAskText(ask.content) : '';
@@ -910,7 +912,12 @@ const PublicEntry = memo(function PublicEntry({
                   </div>
                 )}
                 {referenceSource && (
-                  <FileReferenceCards source={referenceSource} text={text} details={full} />
+                  <FileReferenceCards
+                    source={referenceSource}
+                    text={text}
+                    details={full}
+                    media={publication?.media}
+                  />
                 )}
                 {publication && (
                   <ArtifactCards

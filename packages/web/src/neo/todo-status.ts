@@ -18,9 +18,13 @@ export function neoQuestionText(question: Pick<NeoQuestionEntry, 'text' | 'textC
 }
 
 export function neoPublicationText(
-  publication: Pick<NeoPublication, 'shortText' | 'fullText' | 'textCodes'>
+  publication: Pick<NeoPublication, 'shortText' | 'fullText' | 'textCodes' | 'display'>
 ): string {
-  return neoCodedText(publication.shortText ?? publication.fullText, publication.textCodes);
+  const { display } = publication;
+  return neoCodedText(
+    display?.shortText ?? publication.shortText ?? display?.fullText ?? publication.fullText,
+    publication.textCodes
+  );
 }
 
 export function neoQuestionOption(
@@ -52,4 +56,9 @@ export function neoTodoDetail(todo: NeoTodoEntry): string[] {
         .filter((text): text is string => !!text && text !== status)
     ),
   ];
+}
+
+export function neoDisplayed<T extends { display?: Partial<Record<string, string>> }>(card: T): T {
+  const shown = Object.entries(card.display ?? {}).filter(([, text]) => text !== undefined);
+  return shown.length ? { ...card, ...Object.fromEntries(shown) } : card;
 }

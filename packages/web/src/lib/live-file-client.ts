@@ -189,21 +189,6 @@ export function watchLiveFile(hub: MessageHub, target: Reference, checkOnMount =
   };
 }
 
-function isCheckedPicture(check: LiveFileCheck | 'pending' | undefined) {
-  return typeof check === 'object' && 'ready' in check && check.kind === 'image';
-}
-
-export function checkedPictures<T>(
-  items: readonly T[],
-  check: (item: T) => LiveFileCheck | 'pending' | undefined
-) {
-  return items.filter((item) => isCheckedPicture(check(item)));
-}
-
-export function watchedFileCheck(hub: MessageHub, target: Reference) {
-  return checks.get(hub)?.get(checkKey(target))?.state.peek();
-}
-
 export function galleryPage(
   hub: MessageHub,
   target: Reference,
