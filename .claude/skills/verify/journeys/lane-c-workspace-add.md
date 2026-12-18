@@ -22,8 +22,9 @@ committed reply: the caller keeps the error and neither replays nor scans; only 
 later independent request increments again. Invalid directories never admit.
 
 Unit contracts additionally enrich/change history during the scan and require
-the post-refresh response, not the earlier writer receipt. Pin exact full-file
-hashes and contracts in evidence/lane-c-workspace-add/audited-dependencies.json.
+the post-refresh response, not the earlier writer receipt. The hashes and contracts
+in evidence/lane-c-workspace-add/audited-dependencies.json record the files audited
+for this slice; later edits to those files do not invalidate it.
 Those are known dependency roots, not an exhaustive transitive graph audit; the
 manifest states the missing measurement explicitly. Run the measurement and strict
 checker plus workspace, MCP importer and default-transition suites. Save timings,
