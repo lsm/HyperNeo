@@ -445,19 +445,21 @@ describe('pack-selected start placement', () => {
     const place = { ...project, daemon: 'attached' };
     const remote = {
       list: () => [{ daemonId: 'attached' }],
-      invoke: vi.fn(async () => ({
-        places: [
-          {
-            place: project,
-            lastActivityAt: 0,
-            openCount: 0,
-            archivedCount: 0,
-            adapters: [],
-            work: [],
-          },
-        ],
-        unreachable: [],
-      })),
+      invoke: vi.fn(
+        async (): Promise<unknown> => ({
+          places: [
+            {
+              place: project,
+              lastActivityAt: 0,
+              openCount: 0,
+              archivedCount: 0,
+              adapters: [],
+              work: [],
+            },
+          ],
+          unreachable: [],
+        })
+      ),
     };
     const deps = { db, machine: 'local', policy: createCodingStartPlacePolicy(db), remote };
     const resolve = neoStartPlace(deps);
@@ -471,7 +473,6 @@ describe('pack-selected start placement', () => {
       { folder: join(root, 'invented') },
       { machine: 'other' },
       { daemon: 'unattached' },
-      { codeIdentity: `git:${'b'.repeat(40)}` },
       { codeIdentity: undefined, repoName: 'Project' },
     ]) {
       expect(await resolve({ ...input, place: { ...place, ...override } }, caller)).toMatchObject({
@@ -481,10 +482,23 @@ describe('pack-selected start placement', () => {
     expect(await resolve({ ...input, place, createFolder: true }, caller)).toMatchObject({
       reason: { reason: 'invalid_place' },
     });
-    remote.invoke.mockRejectedValueOnce(new Error('offline'));
-    expect(await resolve({ ...input, place }, caller)).toMatchObject({
-      reason: { reason: 'invalid_place' },
+    const changed = { ...place, codeIdentity: `git:${'b'.repeat(40)}` };
+    const mismatch = await resolve({ ...input, place: changed }, caller);
+    expect(mismatch).toMatchObject({
+      reason: { reason: 'invalid_place', detail: expect.stringContaining('work.find') },
     });
+    remote.invoke.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    const offline = await resolve({ ...input, place }, caller);
+    const unusable = await resolve({ ...input, place }, caller);
+    for (const result of [offline, unusable]) {
+      expect(result).toMatchObject({ reason: { reason: 'unreachable', notSent: true } });
+    }
+    for (const result of [mismatch, offline, unusable]) {
+      if (!('reason' in result)) throw new Error('Expected a refused start');
+      expect(result.reason.detail).toContain(folder);
+      expect(result.reason.detail).toContain(place.daemon);
+      expect(result.reason.detail).not.toContain('shared home');
+    }
   });
 
   test('an explicit-place policy accepts a supplied place without human path intake', async () => {

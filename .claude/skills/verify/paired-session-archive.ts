@@ -270,6 +270,14 @@ if (process.argv.includes('--owner')) {
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   const exited = new Promise((done) => child.once('close', done));
+  const stopOwner = async () => {
+    if (child.exitCode !== null) return exited;
+    child.kill('SIGTERM');
+    const deadline = setTimeout(() => child.kill('SIGKILL'), 10_000);
+    const exit = await exited;
+    clearTimeout(deadline);
+    return exit;
+  };
   let caller: Awaited<ReturnType<typeof start>> | undefined;
   let local: ReturnType<typeof connect> | undefined;
   let owner: ReturnType<typeof connect> | undefined;
@@ -450,7 +458,7 @@ if (process.argv.includes('--owner')) {
         const received = (await inbox(1)).match(/Next paired task/g) ?? [];
         assert.equal(received.length, 1);
         evidence.received = received.length;
-        const refused = await call<{ reason: string }>('work.start', {
+        const refused = await call<{ reason: string; detail: string }>('work.start', {
           todoId: added.todo.id, adapter: target.adapter, ...identity,
           title: 'Unrelated folder', message: 'Do not deliver',
           place: { ...place, folder: join(dir, 'tmp') },
@@ -470,7 +478,19 @@ if (process.argv.includes('--owner')) {
         evidence.mirror = denied;
         assert.equal(denied.reason, 'invalid_place', JSON.stringify(denied));
         assert.match(denied.detail, /read mirror/);
-        console.log('PASS: one paired delivery, unrelated folder and owner read mirror refused.');
+        assert.equal(await stopOwner(), 0);
+        remoteDaemons.forget(target.daemon);
+        const offline = await call<{ reason: string; detail: string }>('work.start', {
+          todoId: added.todo.id, adapter: target.adapter, ...identity, place,
+          title: 'Disconnected owner', message: 'Do not deliver',
+        });
+        evidence.offline = offline;
+        evidence.unrelatedDetail = refused.detail;
+        assert.equal(offline.reason, 'unreachable', JSON.stringify(offline));
+        assert(offline.detail.includes(target.daemon) && offline.detail.includes(folder));
+        assert(refused.detail.includes(target.daemon) && refused.detail.includes(join(dir, 'tmp')));
+        assert.match(refused.detail, /work\.find/);
+        console.log('PASS: one paired delivery, distinct folder, read mirror and offline refusals.');
       } else if (compact) {
         const next = todos.addTodo('next-todo', matter.id, {
           title: 'Check again', instruction: 'Next paired task', check: null,
@@ -631,10 +651,7 @@ if (process.argv.includes('--owner')) {
       await Promise.all([client.close(), local?.close(), owner?.close()]);
       await caller?.cleanup();
     } finally {
-      child.kill('SIGTERM');
-      const deadline = setTimeout(() => child.kill('SIGKILL'), 10_000);
-      const exit = await exited;
-      clearTimeout(deadline);
+      const exit = await stopOwner();
       evidence.ownerExit = exit;
       writeFileSync(join(run, 'evidence/archive.json'), JSON.stringify(evidence, null, 2));
       assert.equal(exit, 0, 'Owner daemon did not stop cleanly');
