@@ -23,6 +23,8 @@ For desktop action placement, check [worker report validation](journeys/worker-r
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 
+For an open or queued approval, [change the page before the click](journeys/live-click-approval.md).
+
 For a revision refusal after approving a desktop click, use the [approved
 click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).

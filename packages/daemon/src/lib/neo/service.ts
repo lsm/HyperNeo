@@ -57,7 +57,7 @@ import {
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { sessionEventSubmission } from '../external-events/session-event-delivery.ts';
 import { neoFrontDeliveryWrites } from '../../storage/repositories/neo-front-input-worker.ts';
-import { requireHumanCard } from './human-card.ts';
+import { replaceHumanCard, requireHumanCard } from './human-card.ts';
 import {
   createNeoWorkerQuestionWriter,
   expectedReportLanguage,
@@ -123,7 +123,10 @@ import {
 } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
+import {
+  ACTION_CARD_LIFETIME_MS,
+  NeoMatterRepository,
+} from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { recallWorkerBriefMemories } from './worker-brief-memories.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
@@ -317,6 +320,8 @@ export class NeoService {
   private readonly triggerDeliveryRetryAt = new Map<string, number>();
   private opening: Promise<string> | null = null;
   private readonly deliveries = new Map<string, Promise<void>>();
+  private actionWatch?: ReturnType<typeof setInterval>;
+  private readonly checkingCards = new Set<string>();
   private cardActionRecovery?: Promise<void>;
   private readonly log = new Logger('Neo');
   private readonly unsubscribe: () => void;
@@ -996,6 +1001,7 @@ export class NeoService {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    clearInterval(this.actionWatch);
     this.sessionLinkRetry.dispose();
     this.unsubscribe();
     if (this.triggerTimer) clearTimeout(this.triggerTimer);
@@ -1953,6 +1959,11 @@ export class NeoService {
   }
 
   async recover(): Promise<void> {
+    this.actionWatch ??= setInterval(() => {
+      void this.checkActionCards().catch((error) =>
+        this.log.warn('Desktop approval check failed', error)
+      );
+    }, 3000).unref();
     this.cardActionRecovery ??= this.db.gateway
       .call(neoCardActionWrites, 'recoverCardActions')
       .catch((error) =>
@@ -2150,6 +2161,87 @@ export class NeoService {
     if (receipt.accepted && receipt.created) this.notifyPublicationsChanged(conversationId);
   }
 
+  private async checkActionCards() {
+    const cards = await this.todos.read('openActionCards');
+    for (const card of cards) {
+      if (this.disposed) return;
+      if (Date.now() >= card.createdAt + ACTION_CARD_LIFETIME_MS) {
+        this.todos.retireActionCard(card, Date.now());
+        continue;
+      }
+      if (
+        card.action?.call.tool !== 'click' ||
+        card.heldAt != null ||
+        this.checkingCards.has(card.id)
+      )
+        continue;
+      this.checkingCards.add(card.id);
+      void this.checkClickCard(card)
+        .catch((error) => this.log.warn('Desktop approval read failed', error))
+        .finally(() => this.checkingCards.delete(card.id));
+    }
+  }
+
+  private async checkClickCard(card: NeoQuestion) {
+    const { action, sourceSession, todoId } = card;
+    const stored = action?.snapshot;
+    if (!action || !stored || !('window' in stored) || !sourceSession || !todoId) return;
+    const scope = await this.workerActionScope(
+      todoId,
+      sourceSession.daemon ? undefined : sourceSession.id
+    );
+    const observe = (snapshot?: typeof action.snapshot) =>
+      readWorkerActionSnapshot(
+        action,
+        { ...scope, onQueued: undefined },
+        snapshot,
+        performance.now() + 5000
+      );
+    const changed = (reason: unknown) =>
+      reason === 'target_changed' || reason === 'context_changed';
+    if (!changed(await observe(stored)) || this.disposed) return;
+    const fresh = await observe();
+    const verified = typeof fresh === 'string' ? fresh : await observe(fresh.snapshot);
+    if (typeof verified === 'string' && !changed(verified) && verified !== 'target_unverified')
+      return;
+    if (this.disposed) return;
+    this.todos.inTransaction(() => {
+      const current = this.todos.getQuestion(card.id);
+      if (current?.state !== 'open' || current.heldAt != null) return;
+      const now = Date.now();
+      if (
+        now >= card.createdAt + ACTION_CARD_LIFETIME_MS ||
+        (card.askId &&
+          this.todos
+            .listQuestions(card.askId)
+            .some((previous) => previous.replacedBy === card.id)) ||
+        typeof verified === 'string' ||
+        !('token' in verified) ||
+        verified.snapshot.window !== stored.window ||
+        verified.snapshot.target.role !== stored.target.role ||
+        verified.snapshot.target.label !== stored.target.label ||
+        (action.confirm && !verified.snapshot.deleteItem)
+      ) {
+        this.todos.retireActionCard(card, now);
+        return;
+      }
+      const warning = 'Page changed. Check the page before approving.';
+      const replacement = replaceHumanCard(
+        this.todos,
+        card,
+        crypto.randomUUID(),
+        {
+          ...card,
+          approvalStartedAt: card.createdAt,
+          text: warning + '\n' + card.text,
+          action: { ...action, snapshot: verified.snapshot },
+        },
+        now
+      );
+      if (replacement) this.todos.questionAnswers.bind(replacement.id, todoId, sourceSession);
+    });
+  }
+
   private async workerActionScope(
     todoId: string | null | undefined,
     workerId: string | undefined
@@ -2195,10 +2287,13 @@ export class NeoService {
       this.deliverForward.bind(this),
       warn,
       (card) =>
-        applyWorkerCardAction(card, this.db.gateway, ({ action, id, todoId, sourceSession }) =>
-          prepareWorkerAction(action, id, () =>
-            this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
-          )
+        applyWorkerCardAction(
+          card,
+          this.db.gateway,
+          ({ action, id, todoId, sourceSession, createdAt }) =>
+            prepareWorkerAction(action, id, createdAt + ACTION_CARD_LIFETIME_MS, () =>
+              this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
+            )
         ),
       (id) => this.runDbOp(neoAnswerDeliveryReads, { questionId: id })
     )(questionId).catch(warn);
