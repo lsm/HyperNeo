@@ -48,7 +48,7 @@ Held up: no console errors, no requests leave the page, the injection string sta
 
 ### After review
 
-The review bot found that two clicks while the microphone prompt was open could start two streams, and Stop released only the last. A fake-device check reproduced one live track; clicks are now ignored while a request is pending, and the check passes. The verify helper now loads Playwright with `createRequire`, so the `NODE_PATH` the journey documents works.
+The review bot found that two clicks while the microphone prompt was open could start two streams, and Stop released only the last. A fake-device check reproduced one live track; clicks are now ignored while a request is pending, and the check passes. The verify helper now loads Playwright with `createRequire`, so the `NODE_PATH` the journey documents works. A second review noted the audio context was created after the permission wait, where WebKit can leave it suspended; it is now created in the click and resumed if suspended, and the helper checks that the meter moves while listening.
 
 ## Source of each claim
 

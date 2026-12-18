@@ -22,8 +22,8 @@ own origin. It checks:
   done, and Not now on a desktop action leaves it undone and says so;
 - keyboard: Tab reaches the composer, `/` focuses it, and a typed ask reaches
   done;
-- microphone, with Chromium's fake device: two quick clicks and then Stop
-  leave no live microphone track;
+- microphone, with Chromium's fake device: the level meter moves while
+  listening, and two quick clicks and then Stop leave no live microphone track;
 - reduced motion: the hero field holds still and the stage still completes.
 
 Look at `desktop-first.png`, `phone-first.png`, `desktop-pointer.png` (the

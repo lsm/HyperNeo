@@ -354,10 +354,11 @@
     btn.setAttribute('aria-busy', 'true');
     try {
       label.textContent = 'Asking for the microphone…';
+      audio = new (window.AudioContext || window.webkitAudioContext)();
       stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
       });
-      audio = new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') await audio.resume();
       const src = audio.createMediaStreamSource(stream);
       const analyser = audio.createAnalyser();
       analyser.fftSize = 1024;

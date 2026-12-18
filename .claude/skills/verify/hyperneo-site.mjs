@@ -148,6 +148,21 @@ await session('microphone', { viewport: { width: 1280, height: 800 }, permission
   });
   await page.waitForFunction(() => document.getElementById('voice').getAttribute('aria-pressed') === 'true', null, { timeout: 10000 });
   await page.waitForTimeout(800);
+  const level = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        let max = 1;
+        const end = performance.now() + 2500;
+        const read = () => {
+          const m = document.querySelector('#voice .dot').style.transform.match(/scale\(([\d.]+)/);
+          if (m) max = Math.max(max, Number.parseFloat(m[1]));
+          if (performance.now() < end) setTimeout(read, 20);
+          else done(max);
+        };
+        read();
+      }),
+  );
+  check(level > 1, `microphone: the level meter moves while listening (scale ${level})`);
   await page.click('#voice');
   await page.waitForTimeout(300);
   const live = await page.evaluate(() => window.__streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length);
