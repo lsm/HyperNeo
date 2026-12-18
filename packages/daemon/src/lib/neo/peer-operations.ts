@@ -46,10 +46,18 @@ export function createPeerOperations(service: NeoService) {
     `hyperneo.peer.${await db.call(artifactIdentityWrites, 'ensure', randomUUID())}.${id}`,
     'message',
   ];
-  const facts = async ({ sessionId = '', consumedInputId = '', role }: OperationCaller) => ({
-    own: role === 'neo' && sessionId === service.repo.defaultBinding()?.sessionId,
-    human: (await service.receivedHumanInputs(sessionId, [consumedInputId]))[0] !== null,
-  });
+  const facts = async ({
+    sessionId = '',
+    consumedInputId = '',
+    consumedInputIds,
+    role,
+  }: OperationCaller) => {
+    const ids = consumedInputIds?.length ? consumedInputIds : [consumedInputId];
+    return {
+      own: role === 'neo' && sessionId === service.repo.defaultBinding()?.sessionId,
+      human: (await service.receivedHumanInputs(sessionId, ids)).some(Boolean),
+    };
+  };
   const run = <I, O>(
     pipeline: ReturnType<SuperPipeFactory>,
     effect: (input: I) => Promise<O>,

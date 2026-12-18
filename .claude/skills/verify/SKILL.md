@@ -94,6 +94,7 @@ For automatic worker starts, check [Codex catalog fallback](journeys/codex-catal
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
+For Neo timeline answer eligibility, run the [covering index journey](journeys/neo-timeline-answer-index.md).
 
 For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
 
@@ -112,6 +113,8 @@ For worker window ownership, follow [Check window leases and Chrome cleanup](jou
 For desktop queue notices, follow [Check a waiting worker’s reply](journeys/desktop-queue-notice.md).
 
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
+
+For clicks over overlapping controls, follow [Desktop click over overlapping controls](journeys/desktop-ambiguous-click.md).
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
 
@@ -679,6 +682,8 @@ For host and origin checks, see [requests that would be refused](journeys/would-
 For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
 
 For the Space overview list, check [Space list](journeys/space-list-read.md).
+
+For Neo returning to preferred models, check [preferred model return](journeys/preferred-model-return-reads.md).
 
 For the long-horizon reminder scan, check [reminder scan](journeys/reminder-scan-reads.md).
 

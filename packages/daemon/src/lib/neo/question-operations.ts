@@ -1330,7 +1330,11 @@ export function createNeoQuestionOperations(
       async (input: Bound, caller: OperationCaller) => {
         const context = await replyContext(
           caller,
-          input.standalone ? [input.standalone.inputMessageId] : input.replyTo,
+          input.standalone
+            ? caller.consumedInputIds?.includes(input.standalone.inputMessageId)
+              ? undefined
+              : [input.standalone.inputMessageId]
+            : input.replyTo,
           input.askId
         );
         return {

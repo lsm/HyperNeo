@@ -347,6 +347,7 @@ import { browserJoinWrites } from '../repositories/browser-join-write.ts';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import { pairingStateReads } from '../repositories/pairing-state-read.ts';
 import { spaceListReads } from '../repositories/space-repository.ts';
+import { neoFrontTargetsReads } from '../repositories/neo-front-targets-read.ts';
 import { spaceAgentReminderReads } from '../repositories/space-agent-reminder-repository.ts';
 import { humanDeviceResetWrites } from '../repositories/human-device-reset-write.ts';
 import { humanDeviceResetReads } from '../repositories/human-device-reset-read.ts';
@@ -646,6 +647,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     connectedDeviceReads,
     pairingStateReads,
     spaceListReads,
+    neoFrontTargetsReads,
     spaceAgentReminderReads,
     neoIntakeLookupReads,
     humanDeviceResetWrites,
