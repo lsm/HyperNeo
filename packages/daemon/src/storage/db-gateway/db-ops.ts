@@ -3,6 +3,7 @@ import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts'
 import { hyperneoWorkDetailRead } from '../repositories/hyperneo-work-detail-read.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
+import { agentMemoryPageRead } from '../repositories/agent-memory-page-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { goalRoundReads, goalRoundWrites } from '../repositories/goal-round-worker.ts';
 import { goalStepReads, goalStepWrites } from '../repositories/goal-step-worker.ts';
@@ -538,6 +539,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     readWorkActivityRows,
     markDesktopWorkers,
     neoPlanCheckReads,
+    agentMemoryPageRead,
     neoMemoryReads,
     neoMemoryWrites,
     goalRoundReads,
