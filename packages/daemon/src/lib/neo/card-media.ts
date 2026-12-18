@@ -3,9 +3,29 @@ import { mediaPresent } from '@hyperneo/shared/types/media-present';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { z } from 'zod';
 
+const MediaBase = {
+  id: z.string(),
+  kind: z.enum(['image', 'video']),
+  caption: z.string().nullable(),
+  source: z.string(),
+  byteLength: z.number().nullable(),
+  width: z.number().nullable(),
+  height: z.number().nullable(),
+  thumbnail: z.object({ mediaType: z.string(), data: z.string() }).nullable(),
+};
+
+const MediaItemSchema: z.ZodType<MediaItem> = z.union([
+  z.object({
+    ...MediaBase,
+    availability: z.enum(['unchecked', 'available']),
+    reason: z.null(),
+  }),
+  z.object({ ...MediaBase, availability: z.literal('unavailable'), reason: z.string() }),
+]);
+
 export const MediaFields = {
-  media: z.array(z.custom<MediaItem>()).optional(),
-  display: z.custom<MediaDisplay['display']>().optional(),
+  media: z.array(MediaItemSchema).optional(),
+  display: z.record(z.string(), z.string().optional()).optional(),
 };
 
 type Artifacts = NeoQuestion['artifacts'];
