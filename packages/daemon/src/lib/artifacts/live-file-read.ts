@@ -11,6 +11,7 @@ import {
   videoExtension,
 } from '@hyperneo/shared/types/video-container';
 import { previewReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
+import { mediaPresent } from '@hyperneo/shared/types/media-present';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { publicFileSourceRead } from '../../storage/repositories/public-file-source.ts';
@@ -27,7 +28,8 @@ const inputSchema = z
       id: z.string().min(1).max(200),
       revisionId: z.string().min(1).max(200).optional(),
     }),
-    reference: z.string().min(1).max(4096),
+    reference: z.string().min(1).max(4096).optional(),
+    mediaId: z.string().min(1).max(4300).optional(),
     offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
     maxBytes: z.number().int().min(0).max(262144).default(262144),
     version: z
@@ -35,6 +37,7 @@ const inputSchema = z
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
   })
+  .refine((input) => !input.reference !== !input.mediaId, 'Name one reference or one media ID')
   .refine(
     (input) => input.offset === 0 || !!input.version,
     'A continuation requires its file version'
@@ -58,6 +61,14 @@ export function readRefusal(finding: Finding) {
   if (finding.errno === 2) return refusal('missing');
   return refusal(finding.errno === 1 || finding.errno === 13 ? 'unreadable' : 'forbidden');
 }
+export function mediaReference(text: readonly string[], mediaId: string) {
+  const { media } = mediaPresent({
+    fields: Object.fromEntries(text.map((value, index) => [String(index), value])),
+    media: [],
+  });
+  const item = media.find((entry) => entry.id === mediaId);
+  return item && mediaId.startsWith('ref:') ? item.source : null;
+}
 const statDescriptor = promisify(fstat);
 const readEpoch = randomUUID();
 const fileVersion = (stat: BigIntStats) => {
@@ -78,9 +89,12 @@ export function createLiveFileRead(
       key: input.sourceMessageOrCard,
       caller: { source: door, principal },
     });
+    const reference = input.mediaId
+      ? source && mediaReference(source.text, input.mediaId)
+      : input.reference;
     const candidate = source?.text
       .flatMap(previewReferenceCandidates)
-      .find((item) => item.reference === input.reference);
+      .find((item) => item.reference === reference);
     if (!source || !candidate) return { reason: readRefusal({ kind: 'source' }) };
     if (source.owner.daemon) return { reason: readRefusal({ kind: 'remote' }) };
     if (candidate.kind !== 'local') return { reason: refusal('unsupported_type') };

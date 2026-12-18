@@ -187,3 +187,48 @@ test('isolated daemon reads current bytes with version, safety and no persistenc
     rmSync(run, { recursive: true, force: true });
   }
 }, 35000);
+
+test('a media ID reads the path rebuilt from the stored card, never a client path', async () => {
+  const main = new Database(':memory:');
+  const stored = new Database(':memory:');
+  runMigrations(stored, () => {});
+  createTables(stored);
+  const store = new NeoAskTodoRepository(stored);
+  store.openMatter({
+    id: 'ask',
+    projectId: null,
+    sessionId: 'neo',
+    originMessageId: null,
+    title: 'Work',
+    request: 'Work',
+    createdAt: 1,
+  });
+  store.addTodo(
+    'todo',
+    'ask',
+    {
+      title: 'See /synthetic/absent/shot.png',
+      doneWhen: 'Observed',
+      check: null,
+      instruction: 'Go',
+      named: null,
+    },
+    1
+  );
+  bindGateway(main, new DbGateway(':memory:', stored));
+  const operation = createLiveFileRead(() => main);
+  const caller = { source: 'rpc' as const, principal: 'local' as const };
+  const sourceMessageOrCard = { kind: 'todo' as const, id: 'todo' };
+  const byId = (mediaId: string) =>
+    operation.execute(operation.inputSchema.parse({ sourceMessageOrCard, mediaId }), caller);
+  expect(await byId('ref:/synthetic/absent/shot.png')).toEqual({
+    accepted: false,
+    reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
+  });
+  expect(await byId('ref:/synthetic/absent/other.png')).toEqual(readRefusal({ kind: 'source' }));
+  expect(await byId('saved:0')).toEqual(readRefusal({ kind: 'source' }));
+  for (const both of [{ mediaId: 'ref:/a.png', reference: '/a.png' }, {}])
+    expect(operation.inputSchema.safeParse({ sourceMessageOrCard, ...both }).success).toBe(false);
+  main.close();
+  stored.close();
+});
