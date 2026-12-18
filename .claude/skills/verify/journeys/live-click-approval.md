@@ -7,6 +7,10 @@ VERIFY_PROOF_PREFIX=p bash .claude/skills/verify/proof-run.sh \
   "$EVIDENCE" .claude/skills/verify/worker-action-input.ts --stale-click
 ```
 
+Hold the desktop until the approval RPC returns. Expect an accepted answer with
+the card ID in under nine seconds, no input and no early wake. Release the
+desktop and check the final outcome through the matter RPC.
+
 Queue the read and the click separately. Each unchanged page should receive one
 input. Change the text during a queued click and expect zero inputs.
 
