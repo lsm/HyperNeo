@@ -1,0 +1,111 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { StructuredLogEvent } from '@hyperneo/shared';
+import { LagEventArchive, lagEventArchiveDirectory } from '../../../../src/lib/lag-event-archive';
+import { StructuredLogFileSink } from '../../../../src/lib/structured-log-file-sink';
+import { readLagEvents, summarizeLag } from '../../../../../../scripts/daemon-lag-tally.ts';
+
+const tempDirs: string[] = [];
+const DAY_MS = 86_400_000;
+const START = Date.parse('2026-12-10T12:00:00Z');
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((path) => rm(path, { recursive: true, force: true })));
+});
+
+describe('LagEventArchive', () => {
+  it('keeps a block after the rotating daemon log has dropped it', async () => {
+    const root = await tempRoot();
+    const logPath = join(root, 'daemon.jsonl');
+    const sink = new StructuredLogFileSink({
+      path: logPath,
+      maxBytes: 2_000,
+      retainedFiles: 1,
+      maxPendingBytes: 1_000_000,
+    });
+    const archive = new LagEventArchive({ directory: lagEventArchiveDirectory(logPath) });
+    const capture = (captured: StructuredLogEvent) => {
+      sink.capture(captured);
+      archive.capture(captured);
+    };
+    capture(event(START, '[Daemon] Event loop blocked for 1500ms'));
+    for (let i = 0; i < 50; i++) capture(event(START + i + 1, `filler ${i}`));
+    await sink.close();
+    await archive.close();
+
+    const logs = (await readdir(root)).filter((name) => name.endsWith('.jsonl'));
+    const rotated = await Promise.all(logs.map((name) => readFile(join(root, name), 'utf8')));
+    expect(rotated.join('')).not.toContain('Event loop blocked');
+
+    const archived = await readFile(join(root, 'lag-archive', '2026-12-10.jsonl'), 'utf8');
+    expect(summarizeLag(readLagEvents(archived)).days).toEqual([
+      { day: '2026-12-10', blocks: 1, unresponsive: 0, worstBlockMs: 1500 },
+    ]);
+  });
+
+  it('archives slow queries and drops unrelated records', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    const archive = new LagEventArchive({ directory });
+    archive.capture(
+      event(START, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', { durationMs: 300 })
+    );
+    archive.capture(event(START + 1, '[Daemon] Event loop blocked for 900ms ok'));
+    archive.capture(event(START + 2, 'ordinary output'));
+    await archive.close();
+
+    const records = (await readFile(join(directory, '2026-12-10.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as StructuredLogEvent);
+    expect(records.map((record) => [record.timestamp, record.message])).toEqual([
+      [START, 'sqlite.query.slow'],
+      [START + 1, '[Daemon] Event loop blocked for 900ms ok'],
+    ]);
+    expect(records[0].metadata.durationMs).toBe(300);
+  });
+
+  it('keeps today plus seven earlier days and prunes older files as days start', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    await mkdir(directory, { recursive: true });
+    for (const day of ['2026-12-02', '2026-12-03', '2026-12-09', 'notes.txt'])
+      await writeFile(join(directory, day.includes('.') ? day : `${day}.jsonl`), 'x\n');
+    const archive = new LagEventArchive({ directory, retainDays: 7 });
+    archive.capture(event(START, '[Daemon] Event loop blocked for 1200ms'));
+    archive.capture(event(START + DAY_MS, '[Daemon] Event loop blocked for 1300ms'));
+    await archive.close();
+
+    expect((await readdir(directory)).sort()).toEqual([
+      '2026-12-09.jsonl',
+      '2026-12-10.jsonl',
+      '2026-12-11.jsonl',
+      'notes.txt',
+    ]);
+  });
+});
+
+async function tempRoot(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'lag-event-archive-'));
+  tempDirs.push(root);
+  return root;
+}
+
+function event(
+  timestamp: number,
+  message: string,
+  module?: string,
+  metadata: Record<string, unknown> = {}
+): StructuredLogEvent {
+  return {
+    id: `${timestamp}`,
+    timestamp,
+    level: 'warn',
+    message,
+    module,
+    source: 'console',
+    context: {},
+    process: { pid: 1, ppid: 0, platform: 'darwin', arch: 'arm64', runtime: 'bun' },
+    metadata,
+  } as StructuredLogEvent;
+}
