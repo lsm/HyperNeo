@@ -94,6 +94,7 @@ For automatic worker starts, check [Codex catalog fallback](journeys/codex-catal
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
+For Neo timeline answer eligibility, run the [covering index journey](journeys/neo-timeline-answer-index.md).
 
 For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
 
