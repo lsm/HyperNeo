@@ -53,17 +53,48 @@ export function isOverImageLimit(file: File): boolean {
   return file.size > MAX_FILE_SIZE;
 }
 
-export async function isAnimatedImage(file: File): Promise<boolean> {
-  if (file.type === 'image/gif') {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let frames = 0;
-    for (let i = 0; i + 2 < bytes.length && frames < 2; i++)
-      if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 0x04) frames++;
-    return frames > 1;
+function gifFrameCount(bytes: Uint8Array): number {
+  const skipBlocks = (at: number) => {
+    let i = at;
+    while (i < bytes.length && bytes[i] !== 0) i += bytes[i] + 1;
+    return i + 1;
+  };
+  let i = 13;
+  if (bytes[10] & 0x80) i += 3 * 2 ** ((bytes[10] & 7) + 1);
+  let frames = 0;
+  while (i < bytes.length && bytes[i] !== 0x3b) {
+    if (bytes[i] === 0x21) {
+      i = skipBlocks(i + 2);
+    } else if (bytes[i] === 0x2c) {
+      frames++;
+      if (frames > 1) break;
+      const flags = bytes[i + 9];
+      i += 10;
+      if (flags & 0x80) i += 3 * 2 ** ((flags & 7) + 1);
+      i = skipBlocks(i + 1);
+    } else {
+      break;
+    }
   }
+  return frames;
+}
+
+function pngIsAnimated(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = (at: number) => String.fromCharCode(...bytes.subarray(at + 4, at + 8));
+  for (let i = 8; i + 8 <= bytes.length; i += view.getUint32(i) + 12) {
+    if (type(i) === 'acTL') return true;
+    if (type(i) === 'IDAT') return false;
+  }
+  return false;
+}
+
+export async function isAnimatedImage(file: File): Promise<boolean> {
+  if (file.type === 'image/gif') return gifFrameCount(new Uint8Array(await file.arrayBuffer())) > 1;
   const head = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
-  const text = new TextDecoder('latin1').decode(head);
-  return file.type === 'image/webp' ? text.includes('ANIM') : text.includes('acTL');
+  if (file.type === 'image/webp')
+    return String.fromCharCode(...head.subarray(12, 16)) === 'VP8X' && (head[20] & 0x02) !== 0;
+  return pngIsAnimated(head);
 }
 
 function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {

@@ -41,6 +41,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function gifBytes(images: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(4 * 1024 * 1024);
+  out.set([71, 73, 70, 56, 57, 97, 1, 0, 1, 0, 0, 0, 0]);
+  let at = 13;
+  for (let n = 0; n < images; n++) {
+    out.set([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 1, 0x55, 0], at);
+    at += 14;
+  }
+  out[at] = 0x3b;
+  return out;
+}
+
 function composer(
   sessionId = crypto.randomUUID(),
   onError = vi.fn(),
@@ -195,7 +207,9 @@ describe('Neo attachments', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
       callback(new Blob(['small']))
     );
-    const still = new File([new Uint8Array(4 * 1024 * 1024)], 'still.gif', { type: 'image/gif' });
+    const noise = gifBytes(1);
+    noise.set([3, 0x21, 0xf9, 0x04, 0, 0x3b], 24);
+    const still = new File([noise], 'still.gif', { type: 'image/gif' });
     expect(await readNeoAttachment(still)).toMatchObject({
       kind: 'image',
       image: { media_type: 'image/jpeg' },
@@ -205,13 +219,13 @@ describe('Neo attachments', () => {
   it('refuses an animated image over the limit instead of flattening it', async () => {
     const createImageBitmap = vi.fn();
     vi.stubGlobal('createImageBitmap', createImageBitmap);
-    const frames = new Uint8Array(4 * 1024 * 1024);
-    frames.set([0x21, 0xf9, 0x04, 0, 0, 0, 0x21, 0xf9, 0x04]);
+    const frames = gifBytes(2);
     const gif = new File([frames], 'loop.gif', { type: 'image/gif' });
     await expect(readNeoAttachment(gif)).rejects.toThrow(/loop\.gif.*animat/i);
-    const head = new TextEncoder().encode('RIFF....WEBPVP8X....ANIM');
+    const head = new TextEncoder().encode('RIFF....WEBPVP8X');
     const webp = new Uint8Array(4 * 1024 * 1024);
     webp.set(head);
+    webp[20] = 0x02;
     await expect(
       readNeoAttachment(new File([webp], 'loop.webp', { type: 'image/webp' }))
     ).rejects.toThrow(/animat/i);
