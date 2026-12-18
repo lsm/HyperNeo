@@ -65,7 +65,7 @@
     },
     {
       "file": "packages/daemon/src/storage/repositories/space-repository.ts",
-      "lines": 329,
+      "lines": 339,
       "sha256": "2c182e69d4446479e62829f1bd6ae61a6e958c2004191c16d52d08f12f05ea10"
     },
     {
