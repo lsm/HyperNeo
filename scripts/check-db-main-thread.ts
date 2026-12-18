@@ -30,6 +30,7 @@ const workers = new Set([
   'lib/neo/packs/coding/work-account-worker.ts',
   'storage/db-gateway/db-gateway-worker.ts',
   'storage/work-feed-worker.ts',
+  'storage/repositories/agent-memory-page-worker.ts',
   'storage/repositories/desktop-clipboard-worker.ts',
   'lib/neo/packs/coding/github-watch-db.ts',
   'storage/repositories/desktop-context-handoff-worker.ts',
