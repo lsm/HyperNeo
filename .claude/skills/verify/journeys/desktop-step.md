@@ -17,5 +17,6 @@ VERIFY_PROOF_PREFIX=step- bash .claude/skills/verify/proof-run.sh \
 Expect one card per language with localized headings, durations, input names
 and buttons. Both cards must preserve the observed page and control labels.
 Check for two dispatches, four rejected commitments and one node budget refusal.
-The native host should allow a click and a Return once each and refuse six
-inputs. A protected default button must leave the Return available. Check exit zero.
+The native host should allow a click and a Return once each and refuse seven
+inputs. Check one foreground retry after background refusal. A changed label
+must prevent that retry. A protected default button must leave the Return available. Check exit zero.
