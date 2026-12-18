@@ -53,8 +53,6 @@ type RoundLine = Condition & {
   timesBefore: number;
   readyAt: number;
   details?: MessageContent[];
-  workerReport?: boolean;
-  preserveText?: boolean;
   handed?: number;
 };
 type RoundPlan = {
@@ -207,7 +205,7 @@ function renderNeoRound(lines: readonly RoundLine[], now: number) {
     const visible = clipped ? clipRoundLine(block, limit) : block;
     text += visible;
     used += bytes(visible);
-    const fullText = handoffDetails || (clipped && (line.workerReport || line.preserveText));
+    const fullText = handoffDetails || clipped;
     if (fullText || line.details?.length) {
       content.push({ type: 'text', text: text.slice(offset) });
       if (fullText) content.push({ type: 'text', text: line.text });
