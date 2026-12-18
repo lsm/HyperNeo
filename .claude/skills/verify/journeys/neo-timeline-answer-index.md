@@ -22,7 +22,8 @@ includes the plans for both readers, index build time, and the writer lock windo
 
 Measure the page through preview hydration and JSON encoding, and measure the
 history SQL separately. Each direction uses 200 samples after 20 warm-ups,
-with and without a concurrent synthetic writer. Require one history SQL
+with and without a synthetic writer on a separate thread. The 100,000-row
+fixture must observe writes commit during measured snapshot reads. Require one history SQL
 execution per page, count preview reads separately, and require a page p95 of
 50 ms or less after the migration. The complete timeline RPC runs the same
 gate once it is registered. For the sparse 100,000-row fixture, pool the three

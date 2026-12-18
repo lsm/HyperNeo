@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
@@ -32,6 +34,45 @@ const samples = 200;
 const budgetMs = 50;
 const p95 = (times: number[]) =>
   times.toSorted((a, b) => a - b)[Math.ceil(times.length * 0.95) - 1];
+
+async function startWriter() {
+  const counts = new Int32Array(new SharedArrayBuffer(2 * Int32Array.BYTES_PER_ELEMENT));
+  const worker = new Worker(new URL('./neo-timeline-answer-index-writer.ts', import.meta.url), {
+    workerData: { dbPath, counters: counts.buffer },
+  });
+  let failure: unknown;
+  worker.on('error', (error) => {
+    failure = error;
+  });
+  const exit = new Promise<number>((done) => worker.once('exit', done));
+  try {
+    const [ready] = await Promise.race([
+      once(worker, 'message'),
+      exit.then((code) => {
+        throw new Error(`Synthetic writer exited before startup: ${code}`);
+      }),
+    ]);
+    assert.equal(ready, 'ready');
+  } catch (error) {
+    await worker.terminate();
+    throw error;
+  }
+  return {
+    get writes() {
+      return Atomics.load(counts, 0);
+    },
+    get busyWrites() {
+      return Atomics.load(counts, 1);
+    },
+    async close() {
+      worker.postMessage('stop');
+      const code = await exit;
+      if (failure) throw failure;
+      assert.equal(code, 0);
+    },
+  };
+}
+
 const app = await createDaemonApp({
   config: {
     ...getConfig({ port: 0, host: '127.0.0.1', dbPath }),
@@ -157,11 +198,10 @@ try {
   const results = [];
   let indexBuildMs = 0;
   let writerLockMs = 0;
-  const writer = new Database(dbPath);
+  const lockProbe = new Database(dbPath);
   const upgrade = new Database(dbPath);
   try {
     upgrade.exec('PRAGMA busy_timeout = 1000');
-    const write = writer.prepare('UPDATE synthetic_writer SET n = n + 1');
     for (const phase of ['before', 'after'] as const) {
       if (phase === 'after') {
         upgrade.exec('BEGIN IMMEDIATE');
@@ -170,7 +210,7 @@ try {
           runMigrations(upgrade, () => {});
           indexBuildMs = performance.now() - start;
           assert.throws(
-            () => writer.exec('BEGIN IMMEDIATE'),
+            () => lockProbe.exec('BEGIN IMMEDIATE'),
             (error) => isSqliteBusyError(error)
           );
           upgrade.exec('COMMIT');
@@ -179,8 +219,8 @@ try {
           throw error;
         }
         writerLockMs = performance.now() - start;
-        writer.exec('BEGIN IMMEDIATE');
-        writer.exec('ROLLBACK');
+        lockProbe.exec('BEGIN IMMEDIATE');
+        lockProbe.exec('ROLLBACK');
         assert.deepEqual(await Promise.all(Object.values(inputs).map(read)), expected);
       }
       const snapshot = new Database(dbPath, { readonly: true });
@@ -197,20 +237,7 @@ try {
         snapshotPlans[phase] = snapshotPlan(snapshot);
         for (const writing of [false, true]) {
           for (const [direction, input] of Object.entries(inputs)) {
-            let writes = 0;
-            let busyWrites = 0;
-            let writerError: unknown;
-            const timer = writing
-              ? setInterval(() => {
-                  try {
-                    write.run();
-                    writes++;
-                  } catch (error) {
-                    if (isSqliteBusyError(error)) busyWrites++;
-                    else writerError = error;
-                  }
-                }, 10)
-              : undefined;
+            const writer = writing ? await startWriter() : undefined;
             try {
               for (let n = 0; n < warmups; n++) {
                 await read(input);
@@ -221,6 +248,7 @@ try {
               const elapsed: number[] = [];
               const snapshotElapsed: number[] = [];
               let expectedPreviews = 0;
+              let snapshotReadsOverlappingWrites = 0;
               for (let n = 0; n < samples; n++) {
                 const count = statements.length;
                 const start = performance.now();
@@ -236,19 +264,28 @@ try {
                   (row) => row.kind === 'human' && row.ask.previewContext
                 ).length;
                 const snapshotStart = performance.now();
+                const writesBeforeSnapshot = writer?.writes ?? 0;
                 readSnapshotAnswers();
+                const writesAfterSnapshot = writer?.writes ?? 0;
                 snapshotElapsed.push(performance.now() - snapshotStart);
+                if (writesAfterSnapshot > writesBeforeSnapshot) snapshotReadsOverlappingWrites++;
               }
               assert(expectedPreviews > 0);
               assert.equal(previewReads - previewOffset, expectedPreviews);
-              assert.equal(writerError, undefined);
-              assert(!writing || writes > 0);
+              assert(!writer || writer.writes > 0);
+              if (writer && size === 100_000) {
+                assert(
+                  snapshotReadsOverlappingWrites > 0,
+                  `${phase} ${direction}: writes must overlap snapshot reads`
+                );
+              }
               const result = {
                 phase,
                 direction,
                 writing,
-                writes,
-                busyWrites,
+                writes: writer?.writes ?? 0,
+                busyWrites: writer?.busyWrites ?? 0,
+                snapshotReadsOverlappingWrites,
                 warmups,
                 samples,
                 historyStatements: statements.length - offset,
@@ -261,7 +298,7 @@ try {
               results.push(result);
               console.log(JSON.stringify(result));
             } finally {
-              clearInterval(timer);
+              await writer?.close();
             }
           }
         }
@@ -271,7 +308,7 @@ try {
     }
   } finally {
     upgrade.close();
-    writer.close();
+    lockProbe.close();
   }
   const snapshotAnswersByWriter = [false, true].map((writing) => {
     const before = snapshotSamples.before[Number(writing)];
