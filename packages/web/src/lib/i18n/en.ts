@@ -253,6 +253,8 @@ export const en = {
   'question.reply': 'Reply in chat',
   'question.actionReviewOnly':
     'These buttons record your decision. To carry out the action, use the app directly.',
+  'question.updateDesktop':
+    'Update HyperNeo Desktop or open this card in a browser to approve both clicks.',
   'question.confirm': 'Confirm',
   'question.cancel': 'Cancel',
   'question.none': 'None',
