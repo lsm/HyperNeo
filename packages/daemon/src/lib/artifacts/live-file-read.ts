@@ -92,7 +92,7 @@ export function createLiveFileRead(
     const reference = input.mediaId
       ? source && mediaReference(source.text, input.mediaId)
       : input.reference;
-    const candidate = source?.text
+    const candidate = (input.mediaId ? [reference ?? ''] : (source?.text ?? []))
       .flatMap(previewReferenceCandidates)
       .find((item) => item.reference === reference);
     if (!source || !candidate) return { reason: readRefusal({ kind: 'source' }) };

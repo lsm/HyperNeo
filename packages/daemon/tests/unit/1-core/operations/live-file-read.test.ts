@@ -207,7 +207,7 @@ test('a media ID reads the path rebuilt from the stored card, never a client pat
     'todo',
     'ask',
     {
-      title: 'See /synthetic/absent/shot.png',
+      title: 'See ![shot](/synthetic/absent/shot.png) and <img src="/synthetic/absent/tag.png">',
       doneWhen: 'Observed',
       check: null,
       instruction: 'Go',
@@ -222,6 +222,10 @@ test('a media ID reads the path rebuilt from the stored card, never a client pat
   const byId = (mediaId: string) =>
     operation.execute(operation.inputSchema.parse({ sourceMessageOrCard, mediaId }), caller);
   expect(await byId('ref:/synthetic/absent/shot.png')).toEqual({
+    accepted: false,
+    reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
+  });
+  expect(await byId('ref:/synthetic/absent/tag.png')).toEqual({
     accepted: false,
     reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
   });
