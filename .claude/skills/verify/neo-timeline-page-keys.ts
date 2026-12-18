@@ -35,13 +35,14 @@ try {
   db.transaction(() => {
     db.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
     for (const table of ['neo_conversation_asks', 'neo_publications']) {
+      const idColumn = table === 'neo_conversation_asks' ? 'request_id' : 'publication_id';
       const payload =
         table === 'neo_conversation_asks'
           ? `json_object('conversationId', ?1, 'requestId', id, 'content', 'Synthetic ask',
               'askOrigin', json_object('sessionId', 'neo:' || ?1, 'messageId', id))`
           : `json_object('conversationId', ?1, 'publicationId', id, 'fullText', 'Synthetic reply', 'shortText', 'Synthetic reply')`;
       db.run(
-        `${numbers} INSERT INTO ${table}
+        `${numbers} INSERT INTO ${table} (sequence, conversation_id, ${idColumn}, payload_json, created_at)
         SELECT n, ?1, id, ${payload}, CASE WHEN n > ${size - 3} THEN ?2 ELSE ?3 END
         FROM (SELECT n, printf('10000000-0000-4000-8000-%012d', n) AS id FROM numbers)`,
         conversationId,
