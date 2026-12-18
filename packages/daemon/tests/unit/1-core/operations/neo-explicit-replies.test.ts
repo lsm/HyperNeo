@@ -133,6 +133,30 @@ test('questions retain explicit human references without marking them answered',
   ).toBe(false);
 });
 
+test('question cards bind every consumed human input from the turn and reject unconsumed ones', async () => {
+  const first = await received();
+  const second = await received();
+  const queued = await received('human', sessionId, false);
+  expect(
+    await invoke(
+      'neo.question.ask',
+      { retireWhen: pendingTodoCheck, ...question, text: 'Unconsumed comparison?' },
+      { ...neo, consumedInputIds: [first, queued] }
+    )
+  ).toMatchObject({ value: { ok: true } });
+  expect(service.publications.list(conversationId)).toHaveLength(0);
+  expect(
+    await invoke(
+      'neo.question.ask',
+      { retireWhen: pendingTodoCheck, ...question },
+      { ...neo, consumedInputIds: [first, second] }
+    )
+  ).toMatchObject({ value: { ok: true } });
+  expect(service.publications.list(conversationId)).toMatchObject([
+    { cardReply: { sourceMessageIds: [first, second] } },
+  ]);
+});
+
 test.each(['unknown', 'foreign', 'system', 'task', 'failed'])(
   'publish rejects a %s reference while question.ask omits it',
   async (kind) => {

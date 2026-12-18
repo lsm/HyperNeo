@@ -1192,8 +1192,12 @@ export function createNeoOperations(
       createArtifactRefReader(() => service.db.getDatabase()),
       (ref) => service.readQuestionSource(ref),
       async (caller, ids, askId) => {
-        const consumed = caller.consumedInputId;
-        const source = ids ?? (consumed ? [consumed] : []);
+        const consumed = caller.consumedInputIds?.length
+          ? caller.consumedInputIds
+          : caller.consumedInputId
+            ? [caller.consumedInputId]
+            : [];
+        const source = ids ?? consumed;
         const inputs = caller.sessionId
           ? await service.receivedHumanInputs(caller.sessionId, source)
           : [];

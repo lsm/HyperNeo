@@ -106,6 +106,40 @@ describe('QuestionInputScope', () => {
     scope.recordInput(input('work-A'));
     expect(scope.origin()).toEqual(origin);
   });
+  test('retains every distinct human input while single-origin stays null until the turn resets', () => {
+    const scope = new QuestionInputScope(origin.sessionId, () => true, true);
+    expect(scope.receivedHumanInputs()).toEqual([]);
+    scope.recordInput(input('work-A'));
+    expect(scope.origin()).toEqual(origin);
+    expect(scope.receivedHumanInputs()).toEqual(['work-A']);
+    for (const id of ['work-B', 'work-C', 'work-D']) scope.recordInput(input(id));
+    scope.recordInput(input('work-A'));
+    scope.recordInput(input('tool-result', { parent_tool_use_id: 'question-A' }));
+    expect(scope.origin()).toBeNull();
+    expect(scope.receivedHumanInputs()).toEqual(['work-A', 'work-B', 'work-C', 'work-D']);
+    const snapshot = scope.receivedHumanInputs() as string[];
+    snapshot.push('mutated');
+    expect(scope.receivedHumanInputs()).toHaveLength(4);
+    scope.endTurn();
+    expect(scope.receivedHumanInputs()).toEqual([]);
+    scope.recordInput(input('work-E'));
+    expect(scope.origin()).toEqual({ ...origin, messageId: 'work-E' });
+  });
+  test('does not expose retained human inputs after supersession or unknown context', () => {
+    const attempts = new QueryAttemptRegistry();
+    const first = attempts.allocate();
+    const scope = new QuestionInputScope(origin.sessionId, () => first.isLive(), true);
+    scope.recordInput(input('work-A'));
+    scope.recordInput(input('work-B'));
+    expect(scope.receivedHumanInputs()).toEqual(['work-A', 'work-B']);
+    scope.recordInput(input('compact', { internal: true }));
+    expect(scope.receivedHumanInputs()).toEqual([]);
+    const current = attempts.allocate();
+    const next = new QuestionInputScope(origin.sessionId, () => current.isLive(), true);
+    next.recordInput(input('work-C'));
+    expect(scope.receivedHumanInputs()).toEqual([]);
+    expect(next.receivedHumanInputs()).toEqual(['work-C']);
+  });
   test('a replacement attempt cannot lend its input to its predecessor', () => {
     const attempts = new QueryAttemptRegistry();
     const first = attempts.allocate();
