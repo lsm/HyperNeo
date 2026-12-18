@@ -1075,8 +1075,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const deps = {
     adapters: currentAdapters,
     availableModels: readAvailableModels,
-    defaultModel: (provider: string) =>
-      getProviderRegistry().get(provider)?.getModelForTier?.('default'),
+    provider: (id: string) => getProviderRegistry().get(id),
     health: health.read,
     usage: async () => {
       const [claude, codex] = await Promise.all([claudeUsage(), codexUsage()]);

@@ -12,3 +12,8 @@ seven days left on far and 1.3 days on near. Before the fix only local was read.
 Both winners must name near and explain the 1.3-day reset. Check that Codex uses
 the peer-only model, both deliveries use the receiving workspace, and the returned
 worker references name the winning daemon.
+
+For HyperNeo, verify that the peer returns separate provider readings. The
+automatic winner must be `hyperneo@near/roomy` with 37% used and a reset in
+1.3 days. Explicit ranking on that peer must skip the exhausted and signed-out
+providers for their respective reasons.

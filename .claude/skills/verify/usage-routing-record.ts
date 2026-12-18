@@ -436,6 +436,17 @@ try {
       assert.equal(picked.line.daemon, 'near');
       assert.match(picked.rankedFirst.reason, /37% used.*1.3 days/);
       assert.equal(picked.admitted, true);
+      assert.equal(picked.login, 'hyperneo@near/roomy');
+      const checked = await call('neo.model.rank', {
+        kind: 'general',
+        lines: ['spent','signed-out','roomy'].map(provider => ({
+          harness: 'hyperneo', daemon: 'near', provider, model: provider + '-id',
+        })),
+      });
+      assert.deepEqual(checked.ranked.map(entry => entry.line.provider), ['roomy']);
+      const skipped = Object.fromEntries(checked.skipped.map(entry => [entry.line.provider, entry.reason]));
+      assert.deepEqual(skipped, {spent: 'usage exhausted', 'signed-out': 'not signed in'});
+      console.log(JSON.stringify({skipped}));
       assert.equal(deliveries.length, 2);
       evidence.push({ deliveries });
     } finally {

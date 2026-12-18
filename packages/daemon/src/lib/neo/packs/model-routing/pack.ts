@@ -1,3 +1,4 @@
+import { readAccess, type Access } from '../../../providers/usage-access.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
@@ -179,6 +180,16 @@ function driverAccess(line: NeoLine, adapters: Adapters | null, readAt: number) 
       : health && health.status !== 'ok'
         ? `driver ${health.status}: ${health.reason}`
         : 'ready';
+  if (availability === 'ready' && line.daemon && adapter?.id === 'hyperneo' && adapter.providers) {
+    const facts = adapter.providers.find((entry) => entry.provider === line.provider);
+    const reading: UsageReading | undefined = facts?.windows
+      ? {
+          readAt,
+          result: { supported: true, provider: line.provider, windows: facts.windows },
+        }
+      : undefined;
+    return { availability: facts?.availability ?? ('not configured' as const), reading };
+  }
   const usage = adapter?.usage;
   if (!usage) return { availability };
   const reading = planReading(line.provider, usage, readAt);
@@ -230,23 +241,6 @@ function lineHolds(cooldowns: readonly Cooldown[]): LineHold[] {
         ]
       : [];
   });
-}
-
-type Access = { availability: Availability; owner: Provider | undefined; account?: string };
-
-async function readAccess(provider: Provider | undefined): Promise<Access> {
-  if (!provider) return { availability: 'not configured', owner: provider };
-  const status = await provider.getAuthStatus?.();
-  const account =
-    status?.credentialVersion?.toString() ??
-    `${status?.method ?? ''}:${status?.user?.email ?? status?.user?.name ?? ''}`;
-  if (status && !status.isAuthenticated)
-    return { availability: 'not signed in', owner: provider, account };
-  return {
-    availability: (await provider.isAvailable()) ? 'ready' : 'not configured',
-    owner: provider,
-    account,
-  };
 }
 
 export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
@@ -329,12 +323,18 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     task?: Parameters<typeof sizeRanking>[1]
   ) => {
     const lines = candidates.filter((line) => !usesProviderLogin(line));
+    const hyperneo = new Set(
+      lines
+        .filter((line) => !line.harness || line.harness === 'hyperneo')
+        .map((line) => line.daemon)
+    );
     const machines = new Map(
       [...new Set(lines.map((line) => line.daemon))].map(
         (daemon) =>
           [
             daemon,
-            (daemon && task?.peers?.get(daemon)) || readAdapters(daemon, !!task?.catalog),
+            (daemon && task?.peers?.get(daemon)) ||
+              readAdapters(daemon, !!task?.catalog, hyperneo.has(daemon) ? 'hyperneo' : undefined),
           ] as const
       )
     );
@@ -594,6 +594,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       for (const [id, adapters] of await pending) {
         const adapter = adapters?.find((entry) => entry.id === harness);
         if (!adapters || !adapter?.identity || !adapter.capabilities.includes('start')) continue;
+        if (harness === 'hyperneo' && !adapter.providers && !place) continue;
         const fixed = adapter.identity.fixedProvider;
         if (fixed && provider && fixed !== provider) continue;
         peers.set(id, adapters);

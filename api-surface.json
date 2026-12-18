@@ -73895,6 +73895,61 @@
                       ],
                       "type": "object"
                     },
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "availability": {
+                            "enum": [
+                              "ready",
+                              "not signed in",
+                              "not configured",
+                              "availability unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "windows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "number"
+                                },
+                                "resetAt": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "used": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "used",
+                                "limit",
+                                "resetAt"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "availability"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "startModels": {
                       "items": {
                         "additionalProperties": false,

@@ -333,8 +333,9 @@ The hook reads the size inputs from the draft itself (`named.workKind`, `estimat
 `send`, a `bind`, no target, or a desktop-control todo: only a new non-desktop start is routed. `line` is the stored start target as
 given, so its `provider` is null when Neo left it out for a fixed-provider adapter
 (`neo.todo.add.md:12`); the hook stays pure and does not resolve it. That does not affect
-measuring: `login` is `loginOf` (`rank.ts:50`), which uses the provider only for a local HyperNeo
-line, whose target must name one, and otherwise uses `harness@daemon`. So the two Claude
+measuring. HyperNeo uses the provider locally and `hyperneo@daemon/provider` on a peer.
+Each peer reports provider availability and quota windows separately. Other adapters
+use `harness@daemon`. So the two Claude
 subscriptions and Codex stay apart:
 
 ```json

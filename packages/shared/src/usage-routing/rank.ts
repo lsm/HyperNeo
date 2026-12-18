@@ -68,7 +68,11 @@ export const usesProviderLogin = (line: NeoLine) =>
   !line.daemon && (line.harness === undefined || line.harness === 'hyperneo');
 
 export const loginOf = (line: NeoLine) =>
-  usesProviderLogin(line) ? line.provider : `${line.harness ?? 'hyperneo'}@${line.daemon ?? ''}`;
+  usesProviderLogin(line)
+    ? line.provider
+    : !line.harness || line.harness === 'hyperneo'
+      ? `hyperneo@${line.daemon}/${line.provider}`
+      : `${line.harness}@${line.daemon ?? ''}`;
 
 export const names = (route: NeoLine, line: NeoLine) =>
   route.provider === line.provider &&

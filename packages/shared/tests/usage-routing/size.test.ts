@@ -31,7 +31,7 @@ const input: Choice = {
     fixed: 'ready',
     'codex-desktop@': 'ready',
     'claude-desktop@': 'ready',
-    'hyperneo@remote': 'ready',
+    'hyperneo@remote/codex': 'ready',
   },
   usage: {},
   now: 1,
