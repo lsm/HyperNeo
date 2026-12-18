@@ -1654,6 +1654,44 @@ open(sys.argv[2], 'w').write(reply.decode())
         path = self.root / 'chrome-events.jsonl'
         return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
+    def shutdown_during_chrome_event(self, request):
+        with socket.socket(socket.AF_UNIX) as gate, ThreadPoolExecutor(max_workers=1) as pool:
+            gate.bind(str(self.root / 'chrome-gate'))
+            gate.listen()
+            gate.settimeout(10)
+            pending = pool.submit(request)
+            with gate.accept()[0] as event, socket.socket(socket.AF_UNIX) as idle:
+                # An idle request loses its socket when shutdown cancels the request set.
+                idle.settimeout(5)
+                idle.connect(str(self.root / 'desktop/control.sock'))
+                self.assertTrue(self.call('build')['ok'])
+                self.process.send_signal(signal.SIGINT)
+                self.assertEqual(idle.recv(1), b'')
+                event.sendall(b'1')
+            self.assertEqual(self.process.wait(timeout=15), 0)
+            pending.exception(timeout=5)
+
+    def test_shutdown_records_an_in_flight_open(self):
+        pid = finder()
+        self.call('fixture-admit', tool='open_tab', arguments={'pid': pid})
+        (self.root / 'windows.json').write_text(json.dumps({'new': [owned_window(pid)]}))
+        self.shutdown_during_chrome_event(lambda: self.dispatch('open_tab', {}, workDir=str(self.work)))
+        record, = json.loads((self.lifecycle() / 'opened.json').read_text())
+        self.assertEqual(record['token'], self.chrome_events()[0][3])
+        self.assertEqual(record['tab'], '123')
+
+    def test_shutdown_finishes_only_the_in_flight_close(self):
+        pid = finder()
+        records = self.lifecycle() / 'opened.json'
+        records.parent.mkdir(mode=0o700, parents=True)
+        records.parent.parent.chmod(0o700)
+        opened = [dict(todo='ended', pid=pid, token=f'hn-{n}', tab=n) for n in (1, 2)]
+        records.write_text(json.dumps(opened))
+        (self.root / 'windows.json').write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened}))
+        self.shutdown_during_chrome_event(lambda: self.call('closeEnded', worker=None, todos=[]))
+        self.assertEqual(self.chrome_events(), [[self.process.pid, pid, 'clos', 'hn-1', '1']])
+        self.assertEqual([r['token'] for r in json.loads(records.read_text())], ['hn-2'])
+
     def test_open_tab_leases_the_created_window_until_todo_end(self):
         pid = finder()
         window = owned_window(pid)

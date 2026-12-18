@@ -117,12 +117,12 @@ pub(super) fn token() -> String {
 #[path = "desktop_chrome.rs"]
 mod chrome;
 
-pub(super) async fn open(pid: i32, name: &str) -> Event {
-    chrome::send(pid, name.to_owned(), None).await
+pub(super) fn open(pid: i32, name: &str) -> Event {
+    chrome::send(pid, name, None)
 }
 
-pub(super) async fn close(record: &Opened) -> Event {
-    chrome::send(record.pid, record.token.clone(), Some(record.tab.clone())).await
+pub(super) fn close(record: &Opened) -> Event {
+    chrome::send(record.pid, &record.token, Some(record.tab.clone()))
 }
 
 pub(super) fn process_exists(pid: i32) -> bool {

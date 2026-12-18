@@ -1469,7 +1469,7 @@ impl Drivers {
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
-                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"]).await))
+                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"])))
                     } else {
                         timeout_at(
                             reply_by.min(Instant::now() + limit),
@@ -1693,16 +1693,10 @@ impl Drivers {
     }
 
     /// Opens a named Chrome window by Apple Event and records its tab for closeEnded.
-    async fn open_tab(
-        &self,
-        directory: &Path,
-        request: &Request,
-        pid: i32,
-        instance: &Value,
-    ) -> Value {
+    fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value) -> Value {
         let todo = request.todo.as_deref().unwrap_or_default();
         let token = tabs::token();
-        let event = tabs::open(pid, &token).await;
+        let event = tabs::open(pid, &token);
         let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
             let code = if event == tabs::Event::Denied {
                 "automation_not_allowed"
@@ -1752,6 +1746,9 @@ impl Drivers {
         let mark = self.dispatched.lock().unwrap().mark();
         let mut closed = 0;
         for (worker_id, directory) in tabs::holders(&self.records) {
+            if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
             let slot = self
                 .workers
                 .lock()
@@ -1776,7 +1773,7 @@ impl Drivers {
                     continue;
                 };
                 let skip = self.dispatched.lock().unwrap().active(&record.todo, live);
-                if skip {
+                if skip || self.closing.load(std::sync::atomic::Ordering::SeqCst) {
                     kept.push(record);
                     continue;
                 }
@@ -1800,7 +1797,7 @@ impl Drivers {
                     kept.push(record);
                     continue;
                 }
-                let event = tabs::close(&record).await;
+                let event = tabs::close(&record);
                 self.leases.lock().unwrap().finish_close();
                 if matches!(event, tabs::Event::Done(_)) {
                     closed += 1;

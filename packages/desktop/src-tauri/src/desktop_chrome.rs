@@ -120,12 +120,11 @@ fn run(pid: i32, name: &str, tab: Option<Value>) -> Result<String, Event> {
     Ok(value.to_string())
 }
 
-pub(super) async fn send(pid: i32, name: String, tab: Option<Value>) -> Event {
-    tokio::task::spawn_blocking(move || autoreleasepool(|_| run(pid, &name, tab)))
-        .await
-        .map_or(Event::Failed, |result| {
-            result.map_or_else(|e| e, Event::Done)
-        })
+pub(super) fn send(pid: i32, name: &str, tab: Option<Value>) -> Event {
+    // Shutdown awaits the worker slot. Keep the event and its bookkeeping in the
+    // same poll so cancellation cannot drop that slot while Chrome is replying.
+    tokio::task::block_in_place(|| autoreleasepool(|_| run(pid, name, tab)))
+        .map_or_else(|e| e, Event::Done)
 }
 
 #[cfg(test)]
@@ -233,6 +232,15 @@ mod fixture {
             .open(windows.with_file_name("chrome-events.jsonl"))
             .ok()?;
         writeln!(events, "{entry}").ok()?;
+        let gate = windows.with_file_name("chrome-gate");
+        if entry[2] != "getd" && gate.exists() {
+            use std::{io::Read, os::unix::net::UnixStream};
+            let mut stream = UnixStream::connect(gate).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            stream.read_exact(&mut [0]).unwrap();
+        }
         Some(match entry[3].as_str() {
             Some("hn-denied") => Err(error(-1743)),
             Some("hn-failed") => Err(error(-1719)),
