@@ -1016,6 +1016,33 @@ describe('AgentMemoryRepository', () => {
     sync.mockRestore();
   });
 
+  test('planned merges are skipped when a memory stopped being a duplicate before they apply', () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    const plan = repo.planDuplicateMerges('space-a', 0.8, 10_000);
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Deploy with the release script.',
+    });
+
+    const result = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0, mergePlan: plan.pairs });
+
+    expect(plan.pairs).toHaveLength(1);
+    expect(result.duplicatesMerged).toBe(0);
+    expect(repo.read('space-a', 'forms.two', { recordAccess: false })?.content).toBe(
+      'Deploy with the release script.'
+    );
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',

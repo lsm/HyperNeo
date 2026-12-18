@@ -435,6 +435,8 @@ export class AgentMemoryRepository {
       const target = this.readRowById(targetId);
       const source = this.readRowById(sourceId);
       if (!target || !source) continue;
+      if (jaccardSimilarity(memoryTokens(target.content), memoryTokens(source.content)) < threshold)
+        continue;
       this.mergeMemoryRows(target, source);
       touchedIds.add(targetId);
       merged++;
@@ -994,5 +996,6 @@ export const agentMemoryDuplicatePlans = defineRepositoryOp(
   'agentMemory.duplicatePlans',
   'read',
   AgentMemoryRepository,
-  ['planDuplicateMerges'] as const
+  ['planDuplicateMerges'] as const,
+  ['planDuplicateMerges']
 );
