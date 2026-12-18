@@ -185,6 +185,7 @@ import {
   type EventLoopWatchdogHandle,
 } from './lib/event-loop-watchdog.ts';
 import { startDaemonLagDiagnostics } from './lib/event-loop-lag.ts';
+import { LagEventArchive, lagEventArchiveDirectory } from './lib/lag-event-archive.ts';
 import {
   describeEventLoopStallMarker,
   eventLoopStallMarkerPath,
@@ -501,8 +502,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         maxPendingBytes: config.structuredLogMaxPendingBytes,
       })
     : null;
+  const lagEventArchive = config.structuredLogFilePath
+    ? new LagEventArchive({ directory: lagEventArchiveDirectory(config.structuredLogFilePath) })
+    : null;
   const unsubscribeFileLogs = structuredLogSink
-    ? subscribeToStructuredLogs((event) => structuredLogSink.capture(event))
+    ? subscribeToStructuredLogs((event) => {
+        structuredLogSink.capture(event);
+        lagEventArchive?.capture(event);
+      })
     : () => {};
   const restoreConsoleCapture = installConsoleLogCapture();
   const disposeProcessFatalLogging =
@@ -519,6 +526,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     restoreConsoleCapture();
     disposeProcessFatalLogging?.();
     await structuredLogSink?.close();
+    await lagEventArchive?.close();
   };
   const startupTimer = createStartupPhaseTimer(verbose ? console.log : null);
 
