@@ -128,9 +128,18 @@ describe('neo.projects.reorganize', () => {
       caller
     ).then((outcome) => (outcome as { value?: unknown }).value);
 
-  test('without a main session it still plans the cleanup', async () => {
-    const { deps } = runtime([ask('a')], { a: 'drivers' });
-    deps.getBinding = async () => null;
+  test('refuses an MCP caller whose session has no binding', async () => {
+    const { deps } = runtime([], {});
+    const getBinding = vi.spyOn(deps, 'getBinding');
+    expect(await invoke(deps, { ...neoCaller, sessionId: 'unbound' })).toEqual({
+      ok: false,
+      reason: 'main_neo_only',
+    });
+    expect(getBinding).toHaveBeenCalledWith('unbound');
+  });
+
+  test('a local RPC caller can preview cleanup without a session ID', async () => {
+    const { deps } = runtime([], {});
     expect(await invoke(deps, { source: 'rpc', principal: 'local' })).toEqual({
       ok: true,
       cleanupPlanned: [],
