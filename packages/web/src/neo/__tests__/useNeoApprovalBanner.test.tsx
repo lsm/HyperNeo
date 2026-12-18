@@ -61,25 +61,40 @@ const asks = (...questions: (NeoQuestionEntry & { askId: string })[]) => [
   testAskEntry('ask', 'Parking', { questions }),
 ];
 
-it('posts a banner for a new action card and opens it when the window is focused', () => {
+const clickBanner = (questionId: string) =>
+  (
+    window as Window & { __hyperneoOpenApprovalCard?: (id: string) => void }
+  ).__hyperneoOpenApprovalCard?.(questionId);
+
+it('posts one banner per new action card and each click opens its own card', () => {
   const view = render(<Banner asks={asks(question('old', 'Old step'))} />);
   expect(invoke).not.toHaveBeenCalled();
 
   view.rerender(
     <Banner
-      asks={asks(question('old', 'Old step'), question('plain'), question('pay', 'PAY $200'))}
+      asks={asks(
+        question('old', 'Old step'),
+        question('plain'),
+        question('pay', 'PAY $200'),
+        question('del', 'DELETE')
+      )}
     />
   );
-  expect(invoke).toHaveBeenCalledTimes(1);
-  expect(invoke).toHaveBeenCalledWith('plugin:notification|notify', {
-    options: { title: 'Approve: PAY $200' },
-  });
+  expect(invoke.mock.calls).toEqual([
+    ['plugin:approval|notify', { title: 'Approve: PAY $200', card: 'pay' }],
+    ['plugin:approval|notify', { title: 'Approve: DELETE', card: 'del' }],
+  ]);
 
   window.dispatchEvent(new Event('focus'));
+  expect(open).not.toHaveBeenCalled();
+  clickBanner('pay');
+  clickBanner('del');
+  clickBanner('pay');
+  expect(open.mock.calls.map(([card]) => card.questionId)).toEqual(['pay', 'del', 'pay']);
   expect(open).toHaveBeenCalledWith({ questionId: 'pay', askId: 'ask', summary: 'PAY $200' });
 });
 
-it('stays quiet while the window has focus and skips answered cards on focus', () => {
+it('stays quiet while the window has focus and ignores clicks on answered cards', () => {
   const view = render(<Banner asks={asks()} />);
   vi.mocked(document.hasFocus).mockReturnValue(true);
   view.rerender(<Banner asks={asks(question('pay', 'PAY $200'))} />);
@@ -89,6 +104,6 @@ it('stays quiet while the window has focus and skips answered cards on focus', (
   view.rerender(<Banner asks={asks(question('pay', 'PAY $200'), question('del', 'DELETE'))} />);
   expect(invoke).toHaveBeenCalledTimes(1);
   view.rerender(<Banner asks={asks(question('pay', 'PAY $200'))} />);
-  window.dispatchEvent(new Event('focus'));
+  clickBanner('del');
   expect(open).not.toHaveBeenCalled();
 });

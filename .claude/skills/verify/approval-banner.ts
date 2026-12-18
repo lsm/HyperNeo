@@ -97,12 +97,12 @@ try {
 
   const dist = resolve('packages/web/dist');
   assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the banner journey');
-  let second: { id: string; action: { summary: string } } | null = null;
+  let later: { id: string; action: { summary: string } }[] = [];
   const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req, server) {
     const path = new URL(req.url).pathname;
     if (path === '/fixture/next') {
-      second = await card('second', 'Clear the second copy');
-      return Response.json(second);
+      later = [await card('second', 'Clear the second copy'), await card('third', 'Clear the third copy')];
+      return Response.json(later);
     }
     const refusal = await app.guardRequest(req);
     if (refusal) return refusal;
@@ -121,7 +121,7 @@ try {
     const browser = Bun.spawn(['node', join(import.meta.dir, 'approval-banner-web.mjs'), run], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
     assert.equal(await browser.exited, 0, 'Browser journey');
   } finally { front.stop(true); }
-  assert(second, 'second card created');
+  assert.equal(later.length, 2, 'two later cards created');
 } finally {
   if (host.listening) await new Promise<void>((done) => host.close(() => done()));
   await app.cleanup();

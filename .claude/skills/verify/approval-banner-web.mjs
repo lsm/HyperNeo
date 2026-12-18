@@ -24,7 +24,7 @@ try {
     document.hasFocus = () => window.__focused;
   });
   const notices = () =>
-    page.evaluate(() => window.__invokes.filter(({ command }) => command.startsWith('plugin:notification')));
+    page.evaluate(() => window.__invokes.filter(({ command }) => command === 'plugin:approval|notify'));
   try {
     await page.goto(fixture.url);
     await (await revealAsk(page, fixture.askId)).locator(`[data-ask-question="${fixture.first}"]`).waitFor();
@@ -32,19 +32,28 @@ try {
     assert.deepEqual(await notices(), [], 'a card already open at load posts no banner');
     console.log('PASS load: open card at page load posts no banner');
 
-    const second = await page.evaluate(async () => (await fetch('/fixture/next')).json());
-    await page.waitForFunction(() => window.__invokes.some(({ command }) => command === 'plugin:notification|notify'));
+    const later = await page.evaluate(async () => (await fetch('/fixture/next')).json());
+    await page.waitForFunction(
+      () => window.__invokes.filter(({ command }) => command === 'plugin:approval|notify').length >= 2
+    );
     await page.waitForTimeout(500);
     const posted = await notices();
-    assert.deepEqual(posted, [
-      { command: 'plugin:notification|notify', args: { options: { title: `Approve: ${second.action.summary}` } } },
-    ]);
-    console.log(`PASS banner: ${JSON.stringify(posted[0].args.options)}`);
+    assert.deepEqual(
+      posted.map(({ args }) => args).sort((a, b) => a.title.localeCompare(b.title)),
+      later
+        .map((card) => ({ title: `Approve: ${card.action.summary}`, card: card.id }))
+        .sort((a, b) => a.title.localeCompare(b.title))
+    );
+    console.log(`PASS banner: ${JSON.stringify(posted.map(({ args }) => args))}`);
+    const second = later[0];
 
-    await page.evaluate(() => {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('[data-card-reply-focus="true"]').count(), 0, 'focus alone opens nothing');
+    await page.evaluate((id) => {
       window.__focused = true;
-      window.dispatchEvent(new Event('focus'));
-    });
+      window.__hyperneoOpenApprovalCard(id);
+    }, second.id);
     const opened = page.locator(`#neo-ref-question-${second.id}[data-card-reply-focus="true"]`);
     await opened.waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.id), `neo-ref-question-${second.id}`);
@@ -52,7 +61,7 @@ try {
     const box = await opened.boundingBox();
     assert(box && box.y >= 0 && box.y < 950, `card in view: ${JSON.stringify(box)}`);
     await page.screenshot({ path: `${run}/evidence/banner-opened-card.png` });
-    console.log(`PASS click: focusing the window opens card ${second.id} in view`);
+    console.log(`PASS click: the first banner's click opens its own card ${second.id} in view, not ${later[1].id}`);
   } catch (error) {
     writeFileSync(`${run}/evidence/browser-failure.txt`, await page.locator('body').innerText());
     await page.screenshot({ path: `${run}/evidence/browser-failure.png` });

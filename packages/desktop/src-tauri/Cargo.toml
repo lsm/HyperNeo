@@ -36,6 +36,7 @@ base64 = "=0.22.1"
 cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "4f8eb543d46969c4b9f04bb5e4d161b926cb6685" }
 platform-macos = { git = "https://github.com/lsm/cua.git", rev = "4f8eb543d46969c4b9f04bb5e4d161b926cb6685" }
 libc = "=0.2.186"
+notify-rust = "=4.18.0"
 tempfile = "=3.27.0"
 core-foundation = "=0.10.1"
 core-graphics = "=0.25.0"

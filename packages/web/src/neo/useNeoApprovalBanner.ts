@@ -8,8 +8,10 @@ type NativeBridge = {
   invoke: (command: string, args: Record<string, unknown>) => Promise<unknown>;
 };
 
-const nativeBridge = () =>
-  (window as Window & { __TAURI_INTERNALS__?: NativeBridge }).__TAURI_INTERNALS__;
+type BannerWindow = Window & {
+  __TAURI_INTERNALS__?: NativeBridge;
+  __hyperneoOpenApprovalCard?: (questionId: string) => void;
+};
 
 export function openNeoApprovalCards(
   asks: readonly NeoAskEntry[] | undefined,
@@ -33,34 +35,35 @@ export function useNeoApprovalBanner(
   open: (card: NeoApprovalCard) => void
 ): void {
   const seen = useRef<Set<string> | null>(null);
-  const live = useRef(new Set<string>());
-  const pending = useRef<NeoApprovalCard | null>(null);
+  const live = useRef(new Map<string, NeoApprovalCard>());
   const opener = useRef(open);
   opener.current = open;
   useEffect(() => {
     if (!asks) return;
     const cards = openNeoApprovalCards(asks, standalone);
-    live.current = new Set(cards.map((card) => card.questionId));
+    live.current = new Map(cards.map((card) => [card.questionId, card]));
     const known = seen.current;
-    seen.current = new Set([...(known ?? []), ...live.current]);
-    const bridge = nativeBridge();
+    seen.current = new Set([...(known ?? []), ...live.current.keys()]);
+    const bridge = (window as BannerWindow).__TAURI_INTERNALS__;
     if (!known || !bridge || document.hasFocus()) return;
-    const fresh = cards.filter((card) => !known.has(card.questionId));
-    for (const card of fresh)
-      void bridge
-        .invoke('plugin:notification|notify', {
-          options: { title: t('neo.approvalBanner', { summary: card.summary }) },
-        })
-        .catch(() => {});
-    if (fresh.length) pending.current = fresh[fresh.length - 1];
+    for (const card of cards)
+      if (!known.has(card.questionId))
+        void bridge
+          .invoke('plugin:approval|notify', {
+            title: t('neo.approvalBanner', { summary: card.summary }),
+            card: card.questionId,
+          })
+          .catch(() => {});
   }, [asks, standalone]);
   useEffect(() => {
-    const focus = () => {
-      const card = pending.current;
-      pending.current = null;
-      if (card && live.current.has(card.questionId)) opener.current(card);
+    const host = window as BannerWindow;
+    const openCard = (questionId: string) => {
+      const card = live.current.get(questionId);
+      if (card) opener.current(card);
     };
-    window.addEventListener('focus', focus);
-    return () => window.removeEventListener('focus', focus);
+    host.__hyperneoOpenApprovalCard = openCard;
+    return () => {
+      if (host.__hyperneoOpenApprovalCard === openCard) delete host.__hyperneoOpenApprovalCard;
+    };
   }, []);
 }
