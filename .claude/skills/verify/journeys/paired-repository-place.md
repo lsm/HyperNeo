@@ -14,4 +14,9 @@ acknowledges compaction so no model turn is needed.
 Require exit zero. In `archive.json`, check that `repository.added.todo.state` is
 `doing`, `received` is 1 and `ownerExit` is 0. The same Git identity on an
 unrelated existing folder must produce `unrelated` equal to `invalid_place`.
+The owner also has a Git repository in its managed read mirror. Starting there
+must return `mirror.reason` equal to `invalid_place` with a read mirror detail.
+An unavailable model makes a missed folder check observable as `unsupported_model`
+without launching another worker.
+
 Before the fix the add returned success but the todo was blocked and unbound.

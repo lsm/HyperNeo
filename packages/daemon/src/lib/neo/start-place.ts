@@ -69,9 +69,15 @@ export function neoStartPlace(deps: {
   remote?: RemoteDaemons;
 }): NonNullable<WorkVerbDeps['startPlace']> {
   return async (input, caller) => {
-    if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
+    const forwarded =
+      caller.source === 'rpc' &&
+      caller.device?.kind === 'daemon' &&
+      input.place &&
+      !input.place.daemon;
+    if (caller.role !== 'neo' && input.place && !forwarded)
+      return { value: { ...input, place: input.place } };
     const store = new NeoMatterRepository(deps.db);
-    const todo = input.todoId ? store.getTodo(input.todoId) : null;
+    const todo = !forwarded && input.todoId ? store.getTodo(input.todoId) : null;
     const candidate = todo ? store.getMatter(todo.askId) : null;
     const ask =
       candidate?.sessionId === caller.sessionId && candidate?.status === 'open' ? candidate : null;
@@ -79,9 +85,9 @@ export function neoStartPlace(deps: {
     const here = input.place && !input.place.daemon && input.place.machine === deps.machine;
     const decision = caller.planCheckAttempt
       ? 'shared-home'
-      : deps.policy(todo, ask, here ? input.place?.folder : undefined);
+      : deps.policy(todo, ask, forwarded || here ? input.place?.folder : undefined);
     if (typeof decision === 'object') return { reason: reject('invalid_place', decision.refused) };
-    const explicit = decision === 'explicit';
+    const explicit = forwarded || decision === 'explicit';
     if (explicit && input.place) return { value: { ...input, place: input.place } };
     const home = neoUserFolder(deps.workspaceRoot);
     const place =
