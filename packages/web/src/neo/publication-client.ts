@@ -168,6 +168,27 @@ function revision(value: unknown): NonNullable<NeoPublication['revisions']>[numb
   };
 }
 
+function mediaFields(row: Record<string, unknown>): Partial<MediaDisplay> {
+  const display = object(row.display);
+  return {
+    ...(Array.isArray(row.media)
+      ? {
+          media: row.media.filter(
+            (item) =>
+              typeof object(item)?.id === 'string' && typeof object(item)?.source === 'string'
+          ) as MediaDisplay['media'],
+        }
+      : {}),
+    ...(display
+      ? {
+          display: Object.fromEntries(
+            Object.entries(display).filter(([, text]) => typeof text === 'string')
+          ) as MediaDisplay['display'],
+        }
+      : {}),
+  };
+}
+
 function publication(value: unknown, page: Cursor): NeoPublication | null {
   const row = object(value);
   if (!row) return null;
@@ -294,8 +315,7 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
     ...(typeof row.workOn === 'boolean' ? { workOn: row.workOn } : {}),
     ...(row.revisions !== undefined ? { revisions } : {}),
     ...(artifacts ? { artifacts } : {}),
-    ...(Array.isArray(row.media) ? { media: row.media as MediaDisplay['media'] } : {}),
-    ...(object(row.display) ? { display: row.display as MediaDisplay['display'] } : {}),
+    ...mediaFields(row),
   };
 }
 

@@ -110,7 +110,7 @@ function FileCard({
             ? t('artifact.openCurrentNamed', { name: title })
             : `${title} · ${status}`
         }
-        disabled={row.tap === 'none' || !hub}
+        disabled={row.tap === 'none' || !hub || media?.availability === 'unavailable'}
         onClick={tap}
         class={
           thumbnail
