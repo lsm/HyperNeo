@@ -56,7 +56,7 @@ export async function handleLongHorizonAgentReminderFire(
   const { reminderRepo, jobQueue } = deps;
   const now = Date.now();
   const nextScanAt = now + NEXT_SCAN_DELAY_MS;
-  enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, nextScanAt);
+  await enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, nextScanAt);
 
   let scanned = 0;
   let fired = 0;
@@ -214,18 +214,17 @@ async function fireReminder(
   return 'fired';
 }
 
-export function enqueueLongHorizonAgentReminderScanIfMissing(
+export async function enqueueLongHorizonAgentReminderScanIfMissing(
   jobQueue: JobQueueRepository,
   runAt = Date.now()
-): void {
-  const pending = jobQueue.listJobs({
+): Promise<void> {
+  await jobQueue.enqueueUniquePendingAsync({
     queue: LONG_HORIZON_AGENT_REMINDER_FIRE,
-    status: 'pending',
-    limit: 1,
+    payload: {},
+    runAt,
+    matchPayload: {},
+    activeStatuses: ['pending'],
   });
-  if (pending.length === 0) {
-    jobQueue.enqueue({ queue: LONG_HORIZON_AGENT_REMINDER_FIRE, payload: {}, runAt });
-  }
 }
 
 export function backfillLongHorizonAgentReminderNextRunAt(

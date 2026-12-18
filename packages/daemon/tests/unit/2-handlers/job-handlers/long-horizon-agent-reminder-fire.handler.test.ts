@@ -491,9 +491,9 @@ describe('enqueueLongHorizonAgentReminderScanIfMissing', () => {
     db.close();
   });
 
-  it('is idempotent — does not enqueue a second pending scan', () => {
-    enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, Date.now() + 1000);
-    enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, Date.now() + 2000);
+  it('is idempotent — does not enqueue a second pending scan', async () => {
+    await enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, Date.now() + 1000);
+    await enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, Date.now() + 2000);
     const pending = jobQueue.listJobs({
       queue: LONG_HORIZON_AGENT_REMINDER_FIRE,
       status: 'pending',

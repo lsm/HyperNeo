@@ -177,7 +177,7 @@ export function createSpaceDaemonExtension({
       }
     }
 
-    enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, Date.now());
+    await enqueueLongHorizonAgentReminderScanIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial longHorizonAgentReminder.fire scan job');
     if (process.env.NODE_ENV !== 'test') {
       try {

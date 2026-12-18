@@ -284,6 +284,10 @@ export class JobQueueRepository {
     );
   }
 
+  enqueueUniquePendingAsync(params: EnqueueUniquePendingParams): Promise<Job | null> {
+    return gatewayFor(this.db).call(jobQueueWrites, 'enqueueUniquePending', params);
+  }
+
   dequeue(queue: string, limit: number = 1, exclude?: PayloadMatch, excludeIds?: string[]): Job[] {
     const claimed: Job[] = [];
 
@@ -1226,6 +1230,7 @@ function sqliteJsonScalar(value: unknown): string | number | null {
 }
 
 export const jobQueueWrites = defineRepositoryOp('jobs.write', 'write', JobQueueRepository, [
+  'enqueueUniquePending',
   'dequeue',
   'dequeueSessionFifo',
   'dequeueExempt',
