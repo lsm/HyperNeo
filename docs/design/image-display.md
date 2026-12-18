@@ -42,26 +42,41 @@ On paired reads, including history, run one synchronous [superpipe](../adr/0004-
 3. `orderMedia` preserves sent slots, then text order, then attachment order. Collapse repeated mentions of the same reference. Derive each ID from the item and original upload slot, saved ID or exact owner-bound reference. Preserve repeated uploads and different paths with the same filename. Keep nested cards separate.
 4. `presentMedia` returns the list and overrides only display fields containing media. Remove standalone paths. In a sentence, replace a path with its caption or a short label such as “Image 2” matching the numbered preview. Preserve surrounding prose and non-media links. Preserve stored text for authorization, editing and workers. Recompute on edits, expansion and late captures.
 
-Extend paired `file.reference.read` to accept an item, revision and media ID in place of a literal reference. IDs are derived. On each read, reload the authorized item, rebuild its list with `media.present` and match the ID. Refuse stale or missing matches. Delegate to the existing reader with the same caller. Keep live version checks, immutable snapshots and video ranges. Resolve bound Git files only on tap. Keep the six-image limit specific to PR capture.
+Extend paired `file.reference.read` to accept an item, revision and media ID in place of a literal reference. On every read, reload the authorized item and rebuild its list with `media.present`. Reject a stale or missing match. Derive reader arguments from that match, never from client-supplied paths or indexes. Keep the original caller. Every source returns the `file.reference.read` chunk format with the same version and refusal checks.
+
+- Sent photos use `neo.conversation.image.read` with the current conversation ID and `neoConversationImageId(sequence, index)` from the stored ask and original block. Slice the decoded bytes to the requested range.
+- Staged videos follow `stagedVideoProjection` to the original request within that conversation. Require its message context and matching snapshot. Use `artifact.file.get` and `artifact.file.read` for video ranges, saved attachments and cited snapshots, checking the owning daemon and artifact context.
+- Live paths retain the exact stored source and owner checks in `createLiveFileRead`. Resolve bound Git files through `artifact.reference.resolve` on tap, then use the saved reader. Keep the six-image limit specific to PR capture.
+- For session media, derive the owning session and SDK UUID from the visible stored row on the paired daemon. Recheck session access and bind the ID to that pair and the original block position. Reject cross-session matches. Top-level images use `singleMessageReads.image` → `messageImageAt`.
+- Read tool images use `singleMessageReads.read` on the same session and result UUID before thinning or capping. Bind the ID to the Read call’s `tool_use_id` and nested image index. Verify the call in that session and extract only the matching image from `tool_use_result` or `tool_result.content`. Never return the raw result or reopen the tool’s path.
 
 Show external images as labeled link tiles (`unavailable` with reason `external_link` and the permitted URL in `source`). Never fetch them automatically or execute HTML. Keep document embeds in their existing viewers. Card handoffs remain Markdown and HTML only. Adding media handoffs would change admission and is out of scope.
 
 Reuse thumbnails or check visible tiles and load images up to 4 MiB. Larger images show dimensions when known and open on tap. Recheck on each visit. Keep failures in place with Retry. Swipe at fit, stop at both ends and show position. Keep web arrows, phone pinch to 10×, pan and Fit. Show a poster or play tile for video and pause it when leaving its page.
 
-## Six PRs
+## Six steps in 15 PRs
 
-Keep one pipeline and one PR per client. Split the daemon at the two delivery routes so the reader can be checked before either uses it. Merge in order through step 3, then ship the clients independently. Older apps keep their existing fields. Updated clients remove source-specific media rows, parsing and tap handlers. Draft previews stay local until delivery.
+Each row must build and pass independently. Branch from updated `dev` after the preceding PR merges. Keep existing response fields and viewer calls working until their replacements ship. At each switch, replace that view’s media parsing, rows and tap handlers together. Keep document rows and local draft previews.
 
 | PR | Change | Budget |
 | --- | --- | --- |
-| 1 · Build | Define the shared types and `media.present`. Reuse `artifact-reference.ts` for spans. Extend `createLiveFileRead` with media selection, including the authorized reload, list rebuild, ID lookup and reader dispatch. Leave response producers unchanged. | Estimate: 10 files, 295 lines, 230 test lines |
-| 2 · Conversations and cards | Wire both conversation readers, publications and revisions, standalone and settled questions, summaries and full todos. Supply photo refs and staged video facts before splitting blocks so mixed sends keep their order. | Estimate: 13 files, 255 lines, 180 test lines |
-| 3 · Sessions | Capture visible media metadata before `messages.bySession.compact` → `mapThinMessageRow` → `thinMessage` strips tool results and before `messages.bySession` / `message.sdkMessages` → `capSdkMessage` → `capMessageOutput` drops oversized tool images. Preserve nested Read references without restoring dropped bytes. | Estimate: 8 files, 185 lines, 155 test lines |
-| 4 · iPhone | Decode in `PublicConversation`, `AskEntry` and `SessionTranscript`. Use `PhotoGallery` with `ArtifactVideoDocument`. Build More with source, Copy and export. | Estimate: 12 files, 620 lines, 210 test lines |
-| 5 · Android | Decode in `decodeChatPage`, `AskEntry` and `transcriptTurns`. Use `FullScreenPicture` with `MessageVideo`. Build More with source and Copy. Limit thumbnail work to eight rows while paging across the list. | Estimate: 11 files, 590 lines, 200 test lines |
-| 6 · Web | Use `PhotoLightbox` with `ArtifactVideo` in conversation, card, todo and session views including SDK and Read blocks. Build More with source and Copy. Keep document rows. | Estimate: 12 files, 430 lines, 170 test lines |
+| 1a · Projection | Export the shared types and pure `media.present` pipeline from the shared package. Reuse `artifact-reference.ts` for spans. Cover ordering and stable ID lookup. | Estimate: 5 files, 140 lines, 100 test lines |
+| 1b · Reader | Extend `createLiveFileRead` with authorized reload, list rebuild, ID lookup and dispatch as above. Leave feed responses unchanged. | Estimate: 7 files, 155 lines, 130 test lines |
+| 2a · Conversations | Project both conversation readers, publications and revisions. Supply photo refs and staged video facts before splitting blocks so mixed sends keep their order. | Estimate: 7 files, 135 lines, 95 test lines |
+| 2b · Cards | Project open, standalone and settled questions, matter summaries and full todos. Keep hidden fields out of summaries. | Estimate: 6 files, 120 lines, 85 test lines |
+| 3 · Sessions | Capture refs before `mapThinMessageRow` → `thinMessage` strips tool results in `messages.bySession.compact` and before `capSdkMessage` → `capMessageOutput` caps `messages.bySession` and `message.sdkMessages`. For `messages.bySession.logical` and `message.sessionTranscript`, capture before `wire` in `session-transcript-read.ts` drops `tool_use_result`. | Estimate: 8 files, 185 lines, 155 test lines |
+| 4a · iPhone data | Decode the projection and build the versioned media loader. Keep current views unchanged. | Estimate: 4 files, 145 lines, 50 test lines |
+| 4b · iPhone viewer | Support mixed pages in `PhotoGallery` with `ArtifactVideoDocument`. Build More with source, Copy and export. | Estimate: 4 files, 180 lines, 60 test lines |
+| 4c · iPhone messages | Switch `PublicConversation` and `SessionTranscript` messages to the shared row in `MessageView`. | Estimate: 5 files, 155 lines, 50 test lines |
+| 4d · iPhone cards | Switch `AskEntry`, open questions, history and `AskTodoRow` to the same row. | Estimate: 5 files, 140 lines, 50 test lines |
+| 5a · Android viewer | Build the decoder, loader and mixed pages in `FullScreenPicture` with `MessageVideo`. Add More with source and Copy. | Estimate: 5 files, 200 lines, 75 test lines |
+| 5b · Android messages | Switch `decodeChatPage` and `transcriptTurns` with their message and turn views. | Estimate: 5 files, 195 lines, 65 test lines |
+| 5c · Android cards | Switch `AskEntry`, `QuestionView` and `TodoRow`. Limit thumbnail work to eight rows while paging across the list. | Estimate: 5 files, 195 lines, 60 test lines |
+| 6a · Web viewer | Build the shared loader and mixed `PhotoLightbox` pages with `ArtifactVideo`. Add More with source and Copy. | Estimate: 5 files, 165 lines, 65 test lines |
+| 6b · Web conversation | Switch `NeoPublicConversation` and `NeoAskTodos` including settled cards and expanded todos. | Estimate: 5 files, 140 lines, 55 test lines |
+| 6c · Web sessions | Switch `NeoMessage`, SDK messages and Read results to the shared row. | Estimate: 6 files, 125 lines, 50 test lines |
 
-**Acceptance check.** For step 3, compare both feeds before and after on the same long session. Record page latency, payload bytes and Markdown parse counts, including zero parses for plain text without hints. Confirm identical IDs for nested Read images. On each client compare counts and order, swipe from After to Before and check a mixed card with repeated paths, markup, saved images and video. Verify More, zoom, video pause, the ninth tile, retry and return to the same row.
+**Acceptance check.** For step 3, compare all three feeds before and after on the same long session. Record page latency, payload bytes and Markdown parse counts, including zero parses for plain text without hints. Confirm identical IDs for nested Read images. On each client compare counts and order, swipe from After to Before and check a mixed card with repeated paths, markup, saved images and video. Verify More, zoom, video pause, the ninth tile, retry and return to the same row.
 
 ## Why the taps differ
 
