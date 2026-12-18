@@ -24,7 +24,6 @@ try {
     return prepare.call(this, sql, options);
   };
   try {
-    await app.jobProcessor.stop();
     raw
       .prepare(
         `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<5000)
