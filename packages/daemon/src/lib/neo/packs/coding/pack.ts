@@ -148,7 +148,7 @@ export function createCodingPack(deps: {
     },
     human: async (key, text) => (await deps.prSweepDeps.human?.(key, text)) ?? false,
     wake: async (key, text) => deps.prSweepDeps.wake(key, await notificationContext(text)),
-    neoSessionId: () => deps.prSweepDeps.neoSessionId?.() ?? null,
+    neoSessionId: async () => (await deps.prSweepDeps.neoSessionId?.()) ?? null,
   };
   const attend: CodingAttend = async (event) =>
     deps.attend({
@@ -563,7 +563,7 @@ export function createCodingPack(deps: {
         db: deps.database(),
         host: prSweepDeps.host,
         attend,
-        neoSessionId: prSweepDeps.neoSessionId?.() ?? null,
+        neoSessionId: (await prSweepDeps.neoSessionId?.()) ?? null,
         run: threadQuota,
       });
       if (!deps.readLedgerRepo)

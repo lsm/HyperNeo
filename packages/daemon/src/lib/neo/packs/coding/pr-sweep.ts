@@ -69,7 +69,7 @@ export type CodingSweepDeps = {
     findings?: readonly string[]
   ): Promise<boolean | 'gone'>;
   wake(key: string, text: string): Promise<boolean>;
-  neoSessionId?(): string | null;
+  neoSessionId?(): string | null | Promise<string | null>;
   cards?: CodingPrAdriftCards;
 };
 
@@ -230,7 +230,7 @@ async function remindCodingPrAdrift(
   );
   if (retire && card) await deps.cards?.retire(card, now);
   if (adriftSince !== row.adriftSince) await repo.markAdriftLater(row, adriftSince);
-  const neoSessionId = deps.neoSessionId?.();
+  const neoSessionId = await deps.neoSessionId?.();
   if (quiet || adriftSince === null || !neoSessionId || now - row.readAt > CODING_PR_FRESH_MS)
     return;
   const episode = { ...row, adriftSince };
