@@ -204,6 +204,10 @@ export class DevicePairingRepository {
     return gatewayFor(this.db).call(pairingRevokeWrites, 'revoke', id, actor, now);
   }
 
+  listWouldRefuseAsync() {
+    return gatewayFor(this.db).call(pairingStateReads, 'listWouldRefuse');
+  }
+
   listWouldRefuse(): {
     reason: 'host_not_allowed' | 'origin_not_allowed';
     kind: 'http' | 'ws' | 'preflight';
