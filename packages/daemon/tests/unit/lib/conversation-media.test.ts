@@ -118,3 +118,27 @@ describe('review regressions', () => {
     expect(out.media).toEqual([]);
   });
 });
+
+describe('second review regressions', () => {
+  test('keeps original block indexes for photos after a video marker is removed', () => {
+    const fact = {
+      artifactId: 'v1',
+      sourcePath: '/tmp/clip.mov',
+      snapshot: 's',
+      displayName: 'clip.mov',
+    };
+    const out = presentStagedVideoMedia(
+      ask([
+        { type: 'text', text: stagedVideoText(fact.sourcePath, fact.artifactId) },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
+      ] as never),
+      [fact]
+    );
+    expect(out.media?.map((m) => m.id)).toEqual(['slot:video:v1', 'slot:7:1']);
+  });
+
+  test('projects ordinary text that starts with the video prefix', () => {
+    const out = presentAskMedia(ask([{ type: 'text', text: 'Attached video: /tmp/photo.png' }]));
+    expect(out.media?.map((m) => m.id)).toEqual(['ref:/tmp/photo.png']);
+  });
+});

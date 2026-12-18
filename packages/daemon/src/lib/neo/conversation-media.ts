@@ -1,7 +1,6 @@
 import { mediaPresent, type MediaMeta } from '@hyperneo/shared/types/media-present';
 import { z } from 'zod';
 import { neoConversationImageId } from './conversation-page.ts';
-import { hasStagedVideoPrefix } from './staged-video-text.ts';
 import { splitStagedVideos, type StagedVideoFact } from './staged-video-projection.ts';
 import type { NeoConversationAskPageItem } from '@hyperneo/shared/types/neo-conversation-ask';
 import type {
@@ -50,12 +49,18 @@ const meta = (
   ...rest,
 });
 
+const STAGED_MARKER = /^Attached video: .+\nAttachment ID: \S+$/;
+
 const videoMeta = (video: NonNullable<NeoConversationAskPageItem['videoAttachments']>[number]) =>
   meta('video', `video:${video.artifactId}`, video.displayName, 'sent', {
     refusal: video.state === 'available' ? null : 'unavailable',
   });
 
-export function askMediaInput(ask: NeoConversationAskPageItem, videoAt: readonly number[] = []) {
+export function askMediaInput(
+  ask: NeoConversationAskPageItem,
+  videoAt: readonly number[] = [],
+  from: readonly number[] = []
+) {
   const fields: Record<string, string> = {};
   const media: MediaMeta[] = [];
   const videos = ask.videoAttachments ?? [];
@@ -66,13 +71,13 @@ export function askMediaInput(ask: NeoConversationAskPageItem, videoAt: readonly
   };
   ask.content.forEach((block, index) => {
     placeVideos(index);
-    if (block.type === 'text' && block.text && !hasStagedVideoPrefix(block.text))
+    if (block.type === 'text' && block.text && !STAGED_MARKER.test(block.text))
       fields[`content.${index}`] = block.text;
     if (block.type === 'image' && block.source.type === 'base64')
       media.push(
         meta(
           'image',
-          neoConversationImageId(ask.sequence, index),
+          neoConversationImageId(ask.sequence, from[index] ?? index),
           `Photo ${media.filter((m) => m.kind === 'image').length + 1}`,
           'sent',
           {
@@ -103,9 +108,10 @@ export function askMediaInput(ask: NeoConversationAskPageItem, videoAt: readonly
 
 export function presentAskMedia(
   ask: NeoConversationAskPageItem,
-  videoAt: readonly number[] = []
+  videoAt: readonly number[] = [],
+  from: readonly number[] = []
 ): NeoConversationAskPageItem {
-  return { ...ask, ...mediaPresent(askMediaInput(ask, videoAt)) };
+  return { ...ask, ...mediaPresent(askMediaInput(ask, videoAt, from)) };
 }
 
 export function presentStagedVideoMedia(
@@ -113,7 +119,7 @@ export function presentStagedVideoMedia(
   videos: readonly StagedVideoFact[]
 ): NeoConversationAskPageItem {
   const split = splitStagedVideos(ask, videos);
-  return presentAskMedia(split.ask, split.at);
+  return presentAskMedia(split.ask, split.at, split.from);
 }
 
 type Textual = Pick<NeoPublicationRevision, 'shortText' | 'fullText'>;

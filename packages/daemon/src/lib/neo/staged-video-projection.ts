@@ -19,8 +19,8 @@ export type StagedVideoFact = {
 export function splitStagedVideos<T extends Ask>(
   ask: T,
   videos: readonly StagedVideoFact[]
-): { ask: T; at: number[] } {
-  if (!videos.length || !Array.isArray(ask.content)) return { ask, at: [] };
+): { ask: T; at: number[]; from: number[] } {
+  if (!videos.length || !Array.isArray(ask.content)) return { ask, at: [], from: [] };
   const remaining = videos.map((video) => ({
     video,
     current: stagedVideoText(video.sourcePath, video.artifactId),
@@ -28,10 +28,12 @@ export function splitStagedVideos<T extends Ask>(
   }));
   const ordered: StagedVideoFact[] = [];
   const at: number[] = [];
+  const from: number[] = [];
   let kept = 0;
-  const content = ask.content.filter((block: Block) => {
+  const content = ask.content.filter((block: Block, position: number) => {
     if (block.type !== 'text' || !block.text) {
       kept += 1;
+      from.push(position);
       return true;
     }
     const index = remaining.findIndex(
@@ -39,6 +41,7 @@ export function splitStagedVideos<T extends Ask>(
     );
     if (index < 0) {
       kept += 1;
+      from.push(position);
       return true;
     }
     const [match] = remaining.splice(index, 1);
@@ -58,7 +61,7 @@ export function splitStagedVideos<T extends Ask>(
       })
     ),
   };
-  return { ask: split, at };
+  return { ask: split, at, from };
 }
 
 export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly StagedVideoFact[]): T {
