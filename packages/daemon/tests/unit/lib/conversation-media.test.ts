@@ -88,3 +88,29 @@ describe('presentStagedVideoMedia', () => {
     expect(out.content).toHaveLength(2);
   });
 });
+
+describe('review regressions', () => {
+  test('lists base64 photos when image refs were not requested', () => {
+    const out = presentAskMedia(
+      ask([
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'aGVsbG8=' } },
+      ] as never)
+    );
+    expect(out.media?.map((m) => [m.id, m.kind, m.byteLength])).toEqual([['slot:7:0', 'image', 6]]);
+  });
+
+  test('puts shortText media before fullText media', () => {
+    const out = presentPublicationMedia({
+      shortText: 'a /tmp/short.png',
+      fullText: 'b /tmp/full.png',
+    } as unknown as NeoPublication);
+    expect(out.media?.map((m) => m.id)).toEqual(['ref:/tmp/short.png', 'ref:/tmp/full.png']);
+  });
+
+  test('ignores unprojected staged video placeholder text', () => {
+    const out = presentAskMedia(
+      ask([{ type: 'text', text: stagedVideoText('/tmp/clip.mov', 'v1') }])
+    );
+    expect(out.media).toEqual([]);
+  });
+});

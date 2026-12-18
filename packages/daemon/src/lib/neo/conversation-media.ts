@@ -1,5 +1,7 @@
 import { mediaPresent, type MediaMeta } from '@hyperneo/shared/types/media-present';
 import { z } from 'zod';
+import { neoConversationImageId } from './conversation-page.ts';
+import { hasStagedVideoPrefix } from './staged-video-text.ts';
 import { splitStagedVideos, type StagedVideoFact } from './staged-video-projection.ts';
 import type { NeoConversationAskPageItem } from '@hyperneo/shared/types/neo-conversation-ask';
 import type {
@@ -64,7 +66,20 @@ export function askMediaInput(ask: NeoConversationAskPageItem, videoAt: readonly
   };
   ask.content.forEach((block, index) => {
     placeVideos(index);
-    if (block.type === 'text' && block.text) fields[`content.${index}`] = block.text;
+    if (block.type === 'text' && block.text && !hasStagedVideoPrefix(block.text))
+      fields[`content.${index}`] = block.text;
+    if (block.type === 'image' && block.source.type === 'base64')
+      media.push(
+        meta(
+          'image',
+          neoConversationImageId(ask.sequence, index),
+          `Photo ${media.length + 1}`,
+          'sent',
+          {
+            byteLength: Math.floor((block.source.data.length * 3) / 4),
+          }
+        )
+      );
     if (block.type === 'image_ref')
       media.push(
         meta('image', block.imageId, `Photo ${media.length + 1}`, 'sent', {
@@ -98,8 +113,9 @@ export function presentStagedVideoMedia(
 type Textual = Pick<NeoPublicationRevision, 'shortText' | 'fullText'>;
 
 export function publicationMediaInput(text: Textual, artifacts: NeoPublication['artifacts'] = []) {
-  const fields: Record<string, string> = { fullText: text.fullText };
+  const fields: Record<string, string> = {};
   if (text.shortText) fields.shortText = text.shortText;
+  fields.fullText = text.fullText;
   const media = artifacts.flatMap((artifact) => {
     const kind = 'kind' in artifact ? artifact.kind : null;
     return kind === 'image' || kind === 'video'

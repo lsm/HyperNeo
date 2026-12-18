@@ -1,3 +1,4 @@
+import { MediaDisplayShape } from './conversation-media.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
@@ -13,6 +14,12 @@ import { NeoPublicationOutputObject, publicationTextRule } from './publication.t
 export const NeoStoredPublicationSchema = NeoPublicationOutputObject.extend({
   sequence: z.number().int().positive(),
   createdAt: z.iso.datetime(),
+  ...MediaDisplayShape,
+  revisions: NeoPublicationOutputObject.shape.revisions
+    .unwrap()
+    .element.extend(MediaDisplayShape)
+    .array()
+    .optional(),
 }).superRefine(publicationTextRule);
 
 export const NeoConversationPageShape = z
