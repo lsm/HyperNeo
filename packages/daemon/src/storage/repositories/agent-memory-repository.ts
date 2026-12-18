@@ -19,6 +19,7 @@ export interface AgentMemoryConsolidationOptions {
   staleTtlMs?: number;
   duplicateJaccardThreshold?: number;
   coreLimit?: number;
+  mergeTimeBudgetMs?: number;
 }
 
 export interface AgentMemoryConsolidationResult {
@@ -82,6 +83,7 @@ const DEFAULT_STALE_MEMORY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const DEFAULT_DUPLICATE_JACCARD_THRESHOLD = 0.82;
 const DEFAULT_CORE_MEMORY_LIMIT = 10;
 const DUPLICATE_COMPARISON_LIMIT = 1_000;
+const DEFAULT_MERGE_TIME_BUDGET_MS = 10_000;
 const STALE_DELETE_BATCH_SIZE = 500;
 
 export class AgentMemoryRepository {
@@ -305,7 +307,11 @@ export class AgentMemoryRepository {
       for (const spaceId of spaceIds) {
         result.spacesProcessed++;
         result.memoriesPruned += this.pruneStaleMemories(spaceId, staleTtlMs);
-        result.duplicatesMerged += this.mergeDuplicateMemories(spaceId, duplicateJaccardThreshold);
+        result.duplicatesMerged += this.mergeDuplicateMemories(
+          spaceId,
+          duplicateJaccardThreshold,
+          options?.mergeTimeBudgetMs ?? DEFAULT_MERGE_TIME_BUDGET_MS
+        );
         result.coreMemoriesWritten += this.refreshCoreMemories(spaceId, coreLimit);
       }
     });
@@ -342,7 +348,8 @@ export class AgentMemoryRepository {
     return rows.map((row) => row.space_id);
   }
 
-  private mergeDuplicateMemories(spaceId: string, threshold: number): number {
+  private mergeDuplicateMemories(spaceId: string, threshold: number, budgetMs: number): number {
+    const deadline = performance.now() + budgetMs;
     const initialRows = this.db
       .prepare(
         `SELECT * FROM space_agent_memory
@@ -365,6 +372,7 @@ export class AgentMemoryRepository {
     let merged = 0;
 
     for (const candidate of initialRows) {
+      if (performance.now() >= deadline) break;
       if (deletedIds.has(candidate.id)) continue;
       let target = this.readRowById(candidate.id);
       if (!target) continue;

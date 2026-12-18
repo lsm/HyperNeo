@@ -953,6 +953,27 @@ describe('AgentMemoryRepository', () => {
     expect(result.spacesProcessed).toBe(3);
   });
 
+  test('consolidation stops comparing duplicates once the time budget is spent and finishes next run', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Use zod schemas for form validation.',
+    });
+
+    const limited = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0, mergeTimeBudgetMs: 0 });
+    const afterLimited = (await repo.list('space-a')).length;
+    const resumed = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0 });
+
+    expect(limited.duplicatesMerged).toBe(0);
+    expect(afterLimited).toBe(2);
+    expect(resumed.duplicatesMerged).toBe(1);
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',
