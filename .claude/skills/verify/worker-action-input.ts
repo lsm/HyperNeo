@@ -507,17 +507,17 @@ try {
       const start = requests.length;
       let attempts = 0;
       let dispatched = 0;
+      const resumed = Promise.withResolvers<void>();
+      const started = performance.now();
       if (scenario === 'queued read') {
         hostRefusal = 'desktop_queued';
         beforeReadReply = () => {
-          beforeReadReply = () => {
-            hostRefusal = null;
-            beforeReadReply = undefined;
-          };
+          if (performance.now() - started > 11000) hostRefusal = null;
         };
       }
       beforeEffectReply = () => {
         if (scenario === 'queued read') {
+          resumed.resolve();
           attempts++;
           dispatched++;
           return;
@@ -534,7 +534,24 @@ try {
         }
         return { reason: scenario.startsWith('queued') ? 'desktop_queued' : 'stale_revision', dispatched: scenario === 'input may have been sent' };
       };
-      await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      const answer = await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      if (scenario === 'queued read') {
+        const elapsed = performance.now() - started;
+        assert(elapsed < 9000, `Approval blocked for ${elapsed}ms`);
+        assert.equal(answer.accepted, true);
+        assert.equal(answer.jobId, question.id);
+        assert.equal(answer.question.state, 'answered');
+        assert.equal(attempts, 0);
+        assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+          'to.sessionId': neo, messageUuid: `neo-question:${question.id}`,
+        }).length, 0);
+        hostRefusal = null;
+        beforeReadReply = undefined;
+        const guard = setTimeout(() => resumed.reject(new Error('Queued input never resumed')), 5000);
+        await resumed.promise;
+        clearTimeout(guard);
+        console.log(`PASS queued approval returned in ${Math.round(elapsed)}ms before desktop release`);
+      }
       const matter = await rpc('neo.matter.read', { questionId: question.id });
       const card = matter.entry.questions.find((item: { id: string }) => item.id === question.id);
       assert.deepEqual(card.action.outcome, outcome, scenario);
