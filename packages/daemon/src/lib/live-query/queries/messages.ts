@@ -6,6 +6,7 @@ import { activeDeliveryJobsCtes } from './task-delivery.ts';
 import { linkMessageImages } from '../../rpc-handlers/message-image-link.ts';
 import { capSdkMessage } from '../../rpc-handlers/message-output-cap.ts';
 import { thinMessage } from '../../rpc-handlers/message-thinning.ts';
+import { captureReadImages } from '../../rpc-handlers/read-image-refs.ts';
 import { sendStatusToDeliveryStatus } from '@hyperneo/shared';
 
 export const DEBOUNCE_SDK_MESSAGES_MS = 250;
@@ -257,7 +258,7 @@ export function mapMessageRow(row: Record<string, unknown>): Record<string, unkn
 
 export function mapThinMessageRow(row: Record<string, unknown>): Record<string, unknown> {
   return mapMessageRowAs(row, (message) =>
-    linkMessageImages(thinMessage(message), rowSession(row))
+    linkMessageImages(thinMessage(captureReadImages(message)), rowSession(row))
   );
 }
 

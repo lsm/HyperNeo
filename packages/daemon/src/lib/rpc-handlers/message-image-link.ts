@@ -19,7 +19,7 @@ function storedImage(block: unknown): StoredImage | null {
     : null;
 }
 
-const decodedBytes = (data: string) =>
+export const decodedBytes = (data: string) =>
   Math.floor((data.length * 3) / 4) - (data.match(/=*$/)?.[0].length ?? 0);
 
 const imagePath = (sessionId: string, uuid: string, index: number) =>

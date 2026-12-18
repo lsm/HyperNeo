@@ -1,6 +1,7 @@
 import { SESSION_TRANSCRIPT_PAGE_SIZE, type SessionTurnSummary } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { mapMessageRow } from '../lib/live-query/queries/messages.ts';
+import { captureReadImages } from '../lib/rpc-handlers/read-image-refs.ts';
 import { sdkMessageBodyAt } from './repositories/sdk-message-body-read.ts';
 import {
   SDK_INJECTED_INPUT,
@@ -117,7 +118,7 @@ function visible(block: Block, neo: boolean) {
 }
 
 function wire(row: Row, message: Record<string, unknown>, content: unknown): WireRow {
-  const { tool_use_result: _output, ...display } = message;
+  const { tool_use_result: _output, ...display } = captureReadImages(message);
   return mapMessageRow({
     ...row,
     timestamp: Date.parse(row.timestamp),
