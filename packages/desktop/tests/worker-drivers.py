@@ -1777,7 +1777,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         records.parent.parent.chmod(0o700)
         opened = [dict(todo='ended', pid=pid, token=f'hn-{key}', tab=tab, createdAt=age)
                   for key, tab, age in [('recent', 88, 2**50), ('old', 3, 1),
-                                        ('gone', 4, 2), ('unknown', 5, 3), ('absent', 99, 4)]]
+                                        ('gone', 4, 2), ('unknown', 5, 3), ('absent', 99, 4), ('moved', 77, 5)]]
         records.write_text(json.dumps(opened))
         listing = self.root / 'windows.json'
         listing.write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened[:2] + opened[4:]}))
@@ -1788,14 +1788,14 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(chrome['skipped'], chrome['seen'])
         self.assertFalse(started.exists())
         self.assertEqual([event[-1] for event in self.chrome_events()], ['3', '88'])
-        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [5, 88])
+        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [5, 77, 88])
         listing.unlink()
         self.dispatch('list_windows', {'fixture_screen_locked': True}, workDir=str(self.work))
         self.assertTrue(started.exists())
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         listing.write_text(json.dumps({'hn-unknown': [owned_window(pid)]}))
         self.assertEqual(sweep()['closed'], 1)
-        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [88])
+        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [77, 88])
         self.assertFalse(exited.exists())
         print('uncovered=1 covered=1 unverified=retained missing=retired')
 
