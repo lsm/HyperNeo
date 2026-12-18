@@ -172,9 +172,10 @@ if (import.meta.main) {
         until: { type: 'string' },
       },
     });
-    if (positionals.length !== 1) {
+    if (positionals.length === 0 || (positionals.length > 1 && values.timestamps !== undefined)) {
       throw new Error(
-        'Usage: bun scripts/daemon-lag-tally.ts <log> [--timestamps <jsonl>] [--since <ISO>] [--until <ISO>]'
+        'Usage: bun scripts/daemon-lag-tally.ts <log> [--timestamps <jsonl>] [--since <ISO>] [--until <ISO>]\n' +
+          '       bun scripts/daemon-lag-tally.ts <lag-archive>/*.jsonl [--since <ISO>] [--until <ISO>]'
       );
     }
     const window: Window = {};
@@ -190,7 +191,7 @@ if (import.meta.main) {
       throw new Error('--since must precede --until');
     }
     const events = readLagEvents(
-      readFileSync(positionals[0], 'utf8'),
+      positionals.map((path) => readFileSync(path, 'utf8')).join('\n'),
       values.timestamps === undefined ? undefined : readFileSync(values.timestamps, 'utf8')
     );
     console.log(

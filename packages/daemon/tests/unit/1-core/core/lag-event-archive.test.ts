@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +83,22 @@ describe('LagEventArchive', () => {
       '2026-12-11.jsonl',
       'notes.txt',
     ]);
+  });
+
+  it('the tally CLI prints daily block count and worst block across archive files', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    const archive = new LagEventArchive({ directory });
+    archive.capture(event(START, '[Daemon] Event loop blocked for 1200ms'));
+    archive.capture(event(START + 1, '[Daemon] Event loop blocked for 6500ms'));
+    archive.capture(event(START + DAY_MS, '[Daemon] Event loop blocked for 1100ms'));
+    await archive.close();
+
+    const files = (await readdir(directory)).sort().map((name) => join(directory, name));
+    const script = join(import.meta.dirname, '../../../../../../scripts/daemon-lag-tally.ts');
+    const result = spawnSync('bun', [script, ...files], { encoding: 'utf8' });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('| 2026-12-10 | 2 | 0 | 6500 |');
+    expect(result.stdout).toContain('| 2026-12-11 | 1 | 0 | 1100 |');
   });
 });
 
