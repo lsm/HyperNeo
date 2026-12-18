@@ -40,6 +40,21 @@ export function neoStartPlace(deps: {
   policy: NeoStartPlacePolicy;
 }): NonNullable<WorkVerbDeps['startPlace']> {
   return async (input, caller) => {
+    const homeTarget =
+      input.todoId &&
+      input.place?.name === 'Home' &&
+      !input.place.folder &&
+      !input.place.spaceId &&
+      !input.place.toolProject &&
+      !input.place.codeIdentity &&
+      !input.place.repoName &&
+      !input.place.remotes;
+    const pairedHome =
+      homeTarget &&
+      !input.place?.daemon &&
+      caller.source === 'rpc' &&
+      caller.device?.kind === 'daemon';
+    if (pairedHome) input = { ...input, place: undefined };
     if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
     const store = new NeoMatterRepository(deps.db);
     const todo = input.todoId ? store.getTodo(input.todoId) : null;
@@ -48,16 +63,31 @@ export function neoStartPlace(deps: {
       candidate?.sessionId === caller.sessionId && candidate?.status === 'open' ? candidate : null;
     const repo = new NeoRepository(deps.db);
     const here = input.place && !input.place.daemon && input.place.machine === deps.machine;
-    const decision = caller.planCheckAttempt
-      ? 'shared-home'
-      : deps.policy(todo, ask, here ? input.place?.folder : undefined);
+    const decision =
+      caller.planCheckAttempt || pairedHome
+        ? 'shared-home'
+        : deps.policy(todo, ask, here ? input.place?.folder : undefined);
     if (typeof decision === 'object') return { reason: reject('invalid_place', decision.refused) };
     const explicit = decision === 'explicit';
     if (explicit && input.place) return { value: { ...input, place: input.place } };
+    const routing = todo?.named?.routing as
+      | { automatic?: boolean; line?: { daemon?: string } }
+      | undefined;
+    if (
+      homeTarget &&
+      input.place?.daemon &&
+      caller.source === 'internal' &&
+      ask &&
+      routing?.automatic &&
+      routing.line?.daemon === input.place.daemon
+    )
+      return { value: { ...input, place: input.place } };
     const home = neoUserFolder(deps.workspaceRoot);
     const place =
       input.place ??
-      (!explicit && ask ? { machine: deps.machine, folder: home, name: 'Home' } : null);
+      (!explicit && (ask || pairedHome)
+        ? { machine: deps.machine, folder: home, name: 'Home' }
+        : null);
     if (!place)
       return {
         reason: reject(
@@ -126,6 +156,7 @@ export function neoStartPlace(deps: {
         ...input,
         message:
           directStart &&
+          !pairedHome &&
           !(caller.source === 'internal' && caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY)
             ? `${input.message}\n\n${NEO_NON_CODING_FILES}`
             : input.message,

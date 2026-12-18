@@ -122,7 +122,11 @@ a constant.
 
 With model routing enabled, Neo supplies a start adapter and optional place to
 `neo.todo.add`. The daemon fills missing provider, model and effort from eligible lines
-for that adapter and machine. It uses the matter's repository and project, saved routes,
+for that adapter. An adapter-only start compares this machine with every attached
+daemon that offers the adapter. Each daemon supplies its own models and usage windows.
+Rank remaining quota against its reset time per login. Keep the winning daemon on
+the target and resolve its shared home on arrival. Explicit places and repository
+work keep their placement. It uses the matter's repository and project, saved routes,
 exclusions, holds, usage and task size. Unknown usage stays unknown. Explicit fields
 constrain the choice. A fully specified target, a send, a bind or a desktop control
 profile keeps its existing path. With routing disabled Neo supplies the identity.
@@ -171,7 +175,7 @@ profile keeps its existing path. With routing disabled Neo supplies the identity
     `runtime.ts:115` and `chooseLine` (`pack-selection.ts:54-61`); the hook then runs the skip
     checks even with no preferences. Ordinary calls leave it unset and keep the pass-through.
 - To compare machines or drivers, Neo can invoke the on-demand `neo.model.rank`
-  operation and pass its `rankingId` with the complete target. Automatic starts
+  operation with a separate line naming each remote daemon and pass its `rankingId` with the complete target. Automatic starts
   record the winning line and reason without a separate call.
 
 No new operation, table or service. Section Delivery lists the files and estimates.
@@ -241,8 +245,8 @@ unavailable, use the first eligible catalog model. An untiered provider therefor
 starts at medium effort even for a small estimate. A usable tier supplies both
 model and effort from the size table. Medium prefers standard, then strong, then cheap.
 Keep other eligible models in the ranking if a rule or hold excludes the preferred tier.
-Explicit choices and saved model and effort pairs take precedence. A remote start
-needs a matching saved line when its model catalog is unavailable.
+Explicit choices and saved model and effort pairs take precedence. Only peers that advertise a start catalog can win an adapter-only start.
+A named remote place can still use a saved line on an older peer.
 
 Matching uses catalog ids, starts use what resolves. Holds, rules and saved routes name catalog
 ids (`readHolds`, `pack.ts:251`), and `names` and the hold check compare models exactly

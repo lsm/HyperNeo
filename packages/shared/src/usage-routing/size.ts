@@ -51,6 +51,7 @@ export function taskSize(
 export type ModelTier = { provider: string; model: string; tier: NonNullable<ModelInfo['tier']> };
 type Model = Pick<ModelInfo, 'provider' | 'id' | 'tier' | 'effortLevels' | 'codexReasoning'> & {
   alias?: string;
+  daemon?: string;
   external?: boolean;
   selector?: string;
 };
@@ -64,16 +65,16 @@ export type Choice = RankInput &
 type Proposal = { line: NeoLine; catalogId: string; position: number; check?: string };
 
 function proposeLine(line: NeoLine, size: Size, input: Choice): Proposal[] {
-  if (line.daemon) return [];
+  if (line.daemon && !input.retainAlternatives) return [];
   const desktop = line.harness === 'codex-desktop';
   const tiers = input.tiers?.filter((t) => t.provider === line.provider) ?? [];
   const models: Model[] = input.models
-    .filter((m) => m.provider === line.provider)
+    .filter((m) => m.provider === line.provider && m.daemon === line.daemon)
     .map((m) => {
       const override = tiers.find((t) => (t.id ?? t.model) === m.id);
       return override ? { ...m, tier: override.tier, selector: override.model } : m;
     });
-  if (desktop)
+  if (desktop && !line.daemon)
     for (const t of tiers)
       if (!models.some((m) => m.id === (t.id ?? t.model)))
         models.push({ provider: t.provider, id: t.model, tier: t.tier, external: true });
@@ -140,6 +141,7 @@ function sizeLine(input: Choice, proposals: Proposal[][]) {
     (line) =>
       !sized.some(
         (candidate) =>
+          candidate.daemon === line.daemon &&
           candidate.provider === line.provider &&
           (candidate.catalogId ?? candidate.model) === line.model
       )

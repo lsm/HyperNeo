@@ -189,6 +189,7 @@ export function createNeoService(...args: NeoServiceArgs) {
         createVoicePack(),
         createModelRoutingPack({
           models: lines.models,
+          daemons: () => remoteDaemons.list().map(({ daemonId }) => daemonId),
           startModels: (id) =>
             configured
               .workAdapters?.()
@@ -198,10 +199,10 @@ export function createNeoService(...args: NeoServiceArgs) {
             (await lines.resolve({ adapter: harness ?? 'hyperneo', model, effort }))?.ok === true,
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),
-          workAdapters: async (daemon) => {
+          workAdapters: async (daemon, startFor) => {
             const outcome = await invoke(
               'work.adapters',
-              { usage: true, ...(daemon ? { daemon } : {}) },
+              { usage: true, ...(daemon ? { daemon } : {}), ...(startFor ? { startFor } : {}) },
               { source: 'internal', role: 'neo' }
             );
             return outcome.kind === 'completed' ? outcome.value : null;

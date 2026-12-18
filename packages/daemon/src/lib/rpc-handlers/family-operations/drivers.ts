@@ -1,3 +1,4 @@
+import { getProviderRegistry } from '../../providers/registry.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
 import {
@@ -1073,6 +1074,9 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const codexUsage = createCodexLoginUsage(codexLoginUsageSource);
   const deps = {
     adapters: currentAdapters,
+    availableModels: readAvailableModels,
+    defaultModel: (provider: string) =>
+      getProviderRegistry().get(provider)?.getModelForTier?.('default'),
     health: health.read,
     usage: async () => {
       const [claude, codex] = await Promise.all([claudeUsage(), codexUsage()]);

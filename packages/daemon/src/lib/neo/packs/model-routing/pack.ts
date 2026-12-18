@@ -109,7 +109,8 @@ export interface ModelRoutingDeps {
     adapter: string
   ) => ReturnType<NonNullable<WorkAdapter['startModels']>> | undefined;
   check?: (line: NeoLine) => Promise<boolean>;
-  workAdapters?: (daemon?: string) => Promise<unknown>;
+  daemons?: () => readonly string[];
+  workAdapters?: (daemon?: string, startFor?: string) => Promise<unknown>;
   now?: () => number;
   readDeadlineMs?: number;
 }
@@ -308,9 +309,13 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       )
     );
 
-  const readAdapters = async (daemon: string | undefined, automatic: boolean) => {
+  const readAdapters = async (
+    daemon: string | undefined,
+    automatic: boolean,
+    startFor?: string
+  ) => {
     const reply = await within(
-      Promise.resolve(deps.workAdapters?.(daemon)).catch(() => null),
+      Promise.resolve(deps.workAdapters?.(daemon, startFor)).catch(() => null),
       automatic ? deadline : (deps.readDeadlineMs ?? ADAPTERS_DEADLINE_MS),
       null
     );
@@ -325,7 +330,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     const lines = candidates.filter((line) => !usesProviderLogin(line));
     const machines = new Map(
       [...new Set(lines.map((line) => line.daemon))].map(
-        (daemon) => [daemon, readAdapters(daemon, !!task?.catalog)] as const
+        (daemon) =>
+          [
+            daemon,
+            (daemon && task?.peers?.get(daemon)) || readAdapters(daemon, !!task?.catalog),
+          ] as const
       )
     );
     return Promise.all(
@@ -339,7 +348,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
 
   const sizeRanking = async (
     input: RankInput,
-    task: (Task & { catalog?: Choice['models']; pinned?: boolean }) | undefined
+    task:
+      | (Task & { catalog?: Choice['models']; pinned?: boolean; peers?: Map<string, Adapters> })
+      | undefined
   ) => {
     if (!task) return rankLines(input);
     const models = deps.models?.() ?? [];
@@ -364,6 +375,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       models: task.catalog ?? models,
       tiers: tiers.map((entry) => ({ ...entry, id: id(entry) })),
       catalogPrefs,
+      retainAlternatives: !!task.catalog,
       prefs: task.catalog ? catalogPrefs : input.prefs,
     };
     const pending = new Map<string, NeoLine>();
@@ -377,7 +389,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         )
       )
     );
-    return chooseLines({ ...choice, checks, retainAlternatives: !!task.catalog });
+    return chooseLines({ ...choice, checks });
   };
 
   const remember = <T extends NeoLineRanking>(ranking: T, automatic?: Automatic) => {
@@ -531,8 +543,15 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       const task = { estimate, plan, producesFollowUp, harderFrom: draft.harderFrom };
       const effort = sizeEffort(task.harderFrom ? taskSize(kind, estimate, task).size : 'medium');
       const { adapter: harness, provider, model, place } = target;
-      const daemon = place?.daemon;
-      const lookup = !daemon && provider ? deps.startModels?.(harness) : undefined;
+      const ids = place?.daemon
+        ? [place.daemon]
+        : !place && !scope.repo && !model && !target.effort
+          ? [...new Set(deps.daemons?.())].filter((id) => id !== THIS_MACHINE)
+          : [];
+      const pending = Promise.all(
+        ids.map(async (id) => [id, await readAdapters(id, true, harness)] as const)
+      );
+      const lookup = !place?.daemon && provider ? deps.startModels?.(harness) : undefined;
       const native = lookup
         ? await within(
             lookup.catch(() => []),
@@ -544,10 +563,10 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         native && model ? workStartConfiguration.select({ model }, native) : { model };
       if ('ok' in selectedModel) return { reason: selectedModel.detail };
       const models =
-        daemon || native || (!provider && harness !== 'hyperneo')
+        place?.daemon || native || (!provider && harness !== 'hyperneo')
           ? []
           : usableModels(deps.models?.() ?? [], provider);
-      const catalog: Choice['models'] = native
+      const local: Choice['models'] = native
         ? [...native]
             .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
             .map((row) => ({
@@ -558,7 +577,27 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         : models;
       const routes = routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [];
       const candidates: NeoLine[] = [];
+      const peers = new Map<string, Adapters>();
+      const catalog = [...local];
+      for (const [id, adapters] of await pending) {
+        const adapter = adapters?.find((entry) => entry.id === harness);
+        if (!adapters || !adapter?.identity || !adapter.capabilities.includes('start')) continue;
+        const fixed = adapter.identity.fixedProvider;
+        if (fixed && provider && fixed !== provider) continue;
+        peers.set(id, adapters);
+        const remote = adapter.startModels
+          ?.filter((row) => !(provider ?? fixed) || row.provider === (provider ?? fixed))
+          .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
+          .map((row) => ({
+            provider: row.provider,
+            id: row.id,
+            tier: row.tier,
+            codexReasoning: { levels: row.efforts, defaultLevel: '' },
+          }));
+        for (const row of remote ?? []) catalog.push({ ...row, daemon: id });
+      }
       for (const row of catalog) {
+        const daemon = row.daemon;
         const line = { harness, daemon, provider: row.provider, model: row.id };
         const resolve = (name: string) =>
           findInModels(
@@ -585,15 +624,27 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         const selected = requested ?? fitted;
         if (!selected || (levels?.length && !levels.includes(selected))) continue;
         const candidate = { ...line, effort: selected };
-        const preferred = !native && deps.provider(row.provider)?.getModelForTier?.('default');
+        const preferred =
+          !daemon && !native && deps.provider(row.provider)?.getModelForTier?.('default');
         const at =
           preferred && resolve(preferred) === row.id
-            ? candidates.findIndex((entry) => entry.provider === row.provider)
+            ? candidates.findIndex(
+                (entry) => entry.provider === row.provider && entry.daemon === daemon
+              )
             : -1;
         if (at < 0) candidates.push(candidate);
         else candidates.splice(at, 0, candidate);
       }
-      if (daemon || (!catalog.length && harness !== 'hyperneo' && !native)) {
+      const daemon = place?.daemon;
+      const pinnedPeer = daemon
+        ? peers.get(daemon)?.find((entry) => entry.id === harness)
+        : undefined;
+      if (
+        pinnedPeer
+          ? !pinnedPeer.startModels
+          : !daemon && !local.length && harness !== 'hyperneo' && !native
+      ) {
+        const required = provider ?? pinnedPeer?.identity?.fixedProvider;
         for (const entry of routes) {
           const line = {
             harness,
@@ -603,7 +654,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
             effort: target.effort ?? entry.effort ?? effort,
           };
           if (
-            (provider && provider !== line.provider) ||
+            (required && required !== line.provider) ||
             (model && model !== line.model) ||
             !names(entry, line)
           )
@@ -614,6 +665,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       const ranking = await rank(kind, candidates, scope, true, {
         ...task,
         catalog,
+        peers,
         pinned: !!(model || target.effort),
       });
       const first = ranking.ranked[0]?.line;
@@ -622,6 +674,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? 'no matching models'}).`,
         };
       return {
+        ...(first.daemon && !place
+          ? { place: { machine: first.daemon, daemon: first.daemon, name: 'Home' } }
+          : {}),
         provider: first.provider,
         model: selectedModel.model ?? first.model,
         effort: first.effort,

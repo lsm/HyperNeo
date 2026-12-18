@@ -14,6 +14,6 @@ Require exit zero and inspect the additions in `usage-routing-record.json`.
 The unpinned start matches the manual ranking and reports unknown usage. Check the requested
 model and effort through `neo.todo.read`. A known weekly window at 60% used then
 beats the unknown peer. A saved route selects the preferred model and effort.
-Check the [provider defaults](provider-routing-defaults.md) in the same run.
+Check [attached daemons](attached-todo-routing.md) and [provider defaults](provider-routing-defaults.md) in the same run.
 A rule inherited from another todo in the matter excludes all candidates before admission.
 A fully specified start without a ranking keeps its choice and records no winner.

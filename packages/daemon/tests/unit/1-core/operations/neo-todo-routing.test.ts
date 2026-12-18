@@ -80,6 +80,9 @@ function setup(routingEnabled = true, peers: string[] = []) {
           id: 'codex-desktop',
           capabilities: ['start'],
           identity: { fixedProvider: 'openai', configurable: true },
+          ...(daemon
+            ? { startModels: [{ id: 'native-' + daemon, provider: 'openai', efforts: ['medium'] }] }
+            : {}),
           ...(peers.length
             ? {
                 usage: {
@@ -201,7 +204,11 @@ describe('named.routing on neo.todo.add', () => {
     try {
       const target = { verb: 'start', adapter: 'codex-desktop' };
       const todo = await add('Most room before reset', { target });
-      expect(sessions.get(todo.id)).toMatchObject({ place: { daemon: 'near' } });
+      expect(sessions.get(todo.id)).toMatchObject({
+        place: { daemon: 'near' },
+        model: 'native-near',
+        effort: 'medium',
+      });
       expect(routingOf(todo.id)).toMatchObject({
         rankedFirst: { login: 'codex-desktop@near', reason: expect.stringContaining('1.3 days') },
         admitted: true,
