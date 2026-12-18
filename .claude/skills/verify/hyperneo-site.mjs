@@ -1,13 +1,14 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 
 const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const root = resolve(process.argv[2] || 'site');
-const out = resolve(process.argv[3] || 'site-evidence');
+const out = process.argv[3] ? resolve(process.argv[3]) : await mkdtemp(join(tmpdir(), 'hyperneo-site-'));
 await mkdir(out, { recursive: true });
 
 const types = {

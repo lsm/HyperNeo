@@ -228,7 +228,6 @@ h1 {
   font-size: clamp(2.75rem, 7.2vw, 5.75rem);
   line-height: 0.98;
   letter-spacing: -0.045em;
-  max-width: 13ch;
   text-wrap: balance;
 }
 h1 .soft {

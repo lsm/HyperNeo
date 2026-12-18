@@ -12,7 +12,8 @@ VERIFY_BROWSER="$CHROMIUM" NODE_PATH="$PLAYWRIGHT_MODULES" \
   node .claude/skills/verify/hyperneo-site.mjs site "$EVIDENCE"
 ```
 
-The helper serves `site/` on a free loopback port and stops it at the end. It
+The helper serves `site/` on a free loopback port and stops it at the end.
+Without an evidence argument it writes to a new temporary directory. It
 fails on any console error, failed request or request that leaves the page's
 own origin. It checks:
 
