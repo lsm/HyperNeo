@@ -5463,21 +5463,30 @@ export class SpaceRuntime {
       );
     }
 
+    const transitionsBefore = this.pausedSpaceIds.snapshotTransitions();
     const spaces = await this.config.spaceManager.listSpaces(false).catch((err: unknown) => {
       this.recoveryDone = false;
       throw err;
     });
+    const isHeld = (space: { id: string; paused?: boolean; stopped?: boolean }): boolean =>
+      this.pausedSpaceIds.transitionsOf(space.id) !== (transitionsBefore.get(space.id) ?? 0)
+        ? this.pausedSpaceIds.has(space.id)
+        : Boolean(space.paused || space.stopped);
     let blockedCount = 0;
     let completionPendingCount = 0;
     let skippedPausedCount = 0;
 
     for (const space of spaces) {
-      if (space.paused || space.stopped) {
+      if (isHeld(space)) {
         if (this.config.workflowRunRepo.getActiveRuns(space.id).length > 0) skippedPausedCount += 1;
         continue;
       }
       const inProgressRuns = this.config.workflowRunRepo.getActiveRuns(space.id);
       for (const run of inProgressRuns) {
+        if (isHeld(space)) {
+          skippedPausedCount += 1;
+          break;
+        }
         try {
           const outcome = await this.recoverSingleRun(run);
           if (outcome === 'blocked') blockedCount++;

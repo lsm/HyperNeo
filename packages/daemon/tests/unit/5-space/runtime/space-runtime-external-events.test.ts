@@ -3093,6 +3093,42 @@ describe('SpaceRuntime external event subscriptions', () => {
       ).toBe(false);
     });
 
+    test('stalled-run recovery skips a Space paused during its list read', async () => {
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let release: (() => void) | null = null;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        const listed = await originalListSpaces(...args);
+        await blocked;
+        return listed.map((space) => ({ ...space, paused: false, stopped: false }));
+      };
+      const internals = runtime as unknown as {
+        config: { workflowRunRepo: { getActiveRuns: (spaceId: string) => unknown[] } };
+        recoverSingleRun: (run: unknown) => Promise<string>;
+      };
+      const getActiveRuns = internals.config.workflowRunRepo.getActiveRuns;
+      internals.config.workflowRunRepo.getActiveRuns = () => [{ id: 'stalled-run' }];
+      const recovered: unknown[] = [];
+      const originalRecover = internals.recoverSingleRun;
+      internals.recoverSingleRun = async (run) => {
+        recovered.push(run);
+        return 'none';
+      };
+      const recovering = runtime.recoverStalledRuns();
+      await wait(30);
+      runtime.holdSpaceDeliveries(SPACE_ID);
+      release!();
+      await recovering;
+      internals.recoverSingleRun = originalRecover;
+      internals.config.workflowRunRepo.getActiveRuns = getActiveRuns;
+      spaceManager.listSpaces = originalListSpaces;
+      expect(recovered).toEqual([]);
+    });
+
     test('stalled-run recovery is retried after the Space list read fails', async () => {
       const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
       let failures = 1;
