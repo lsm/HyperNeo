@@ -668,6 +668,8 @@ For proposal answers and their read-only cards, follow [proposal answers in chat
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
 
+For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
+
 For the paired device list, check [device history](journeys/paired-device-list.md).
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
