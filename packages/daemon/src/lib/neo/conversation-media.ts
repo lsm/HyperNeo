@@ -73,7 +73,7 @@ export function askMediaInput(ask: NeoConversationAskPageItem, videoAt: readonly
         meta(
           'image',
           neoConversationImageId(ask.sequence, index),
-          `Photo ${media.length + 1}`,
+          `Photo ${media.filter((m) => m.kind === 'image').length + 1}`,
           'sent',
           {
             byteLength: Math.floor((block.source.data.length * 3) / 4),
@@ -82,12 +82,18 @@ export function askMediaInput(ask: NeoConversationAskPageItem, videoAt: readonly
       );
     if (block.type === 'image_ref')
       media.push(
-        meta('image', block.imageId, `Photo ${media.length + 1}`, 'sent', {
-          byteLength: block.bytes,
-          width: block.width,
-          height: block.height,
-          thumbnail: block.thumbnail,
-        })
+        meta(
+          'image',
+          block.imageId,
+          `Photo ${media.filter((m) => m.kind === 'image').length + 1}`,
+          'sent',
+          {
+            byteLength: block.bytes,
+            width: block.width,
+            height: block.height,
+            thumbnail: block.thumbnail,
+          }
+        )
       );
   });
   placeVideos(ask.content.length);

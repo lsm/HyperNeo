@@ -86,6 +86,10 @@ describe('presentStagedVideoMedia', () => {
     );
     expect(out.media?.map((m) => m.id)).toEqual(['slot:7:0', 'slot:video:v1', 'slot:7:2']);
     expect(out.content).toHaveLength(2);
+    expect(out.media?.filter((m) => m.kind === 'image').map((m) => m.source)).toEqual([
+      'Photo 1',
+      'Photo 2',
+    ]);
   });
 });
 
