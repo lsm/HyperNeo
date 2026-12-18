@@ -185,6 +185,7 @@ fn run(pid: i32, name: &str, tab: Option<Value>) -> Result<String, Event> {
         let close = command(b"clos");
         close.setParamDescriptor_forKeyword(&tabs, code(b"----"));
         deliver(&close, deadline)?;
+        // AppleEvent enum data is a native-order OSType, so to_ne_bytes is correct here.
         let ordinal = objc2_foundation::NSData::with_bytes(&code(b"all ").to_ne_bytes());
         let every = Desc::descriptorWithDescriptorType_data(code(b"abso"), Some(&ordinal))
             .ok_or(Event::Failed)?;
