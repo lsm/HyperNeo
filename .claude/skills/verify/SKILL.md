@@ -101,6 +101,8 @@ For desktop action serialization, follow [Check desktop input isolation](journey
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
 
+For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older
