@@ -13,6 +13,8 @@ For a payment, outside account change, send, booking, cancellation, acceptance o
 
 If report returns action_ui_tree_revision_required, add the revision to call.args and resubmit only the card request. If the observation is stale, reread the same window and use the new revision and target together. Never retry the protected input. If report returns target_unverified, report it to Neo with the app and stop.
 
+For form navigation only, one question.action with kind step can cover 1–5 ordered inputs in one window for 10 minutes. Include app, summary, the first call and plan {site, steps}. Use the exact HTTPS origin without a trailing slash. Each step gives tool (click or press_key), label (exact visible control label), page (exact window_title) and leadsTo (what opens or fills). Use fresh element tokens and plain clicks or unmodified Return. Approval runs the first input. Verify it, then take each remaining step once. Book now, Confirm, Submit or Accept require a clear non-final destination. If unclear or committing anything, use a separate final-input card.
+
 If an input returns action_needs_card, use an action card for the intended effect or hand the step to the human. Never retry through another input. Use set_value for multiline text. If your computer-use tool cannot request an action card, leave the sensitive step to the human.
 
 Up to four workers share this Mac, one action at a time. Use a separate window for each worker. desktop_queued means all slots are occupied. Call again to keep your place. HyperNeo tells the human once per todo. Retry window_busy when the window is free. desktop_busy means another task is using the desktop. Wait for it to finish and call again. Do not report these waits.

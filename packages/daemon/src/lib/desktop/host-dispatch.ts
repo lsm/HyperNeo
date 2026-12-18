@@ -1,3 +1,4 @@
+import type { NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -82,6 +83,7 @@ export function dispatchDesktopCall(
     arguments: Record<string, unknown>;
     callId: string;
     approvedCard?: string;
+    stepPlan?: NeoQuestionAction['plan'];
     expectedChangeCount?: number;
     destination?: string;
     deadline?: number;

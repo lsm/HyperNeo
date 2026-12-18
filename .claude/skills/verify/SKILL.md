@@ -18,6 +18,8 @@ Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses. Builtin-module spies and matcher semantics
 require this Vitest entry point when running the home operation contracts.
 
+For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
+
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 

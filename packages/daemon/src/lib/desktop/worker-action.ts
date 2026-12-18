@@ -19,7 +19,7 @@ import { desktopApps, desktopConsent, type DesktopTodoRow } from './opt-in.ts';
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
 export const WorkerActionBase = z.strictObject({
-  kind: z.enum(['payment', 'account', 'send', 'delete', 'clipboard']),
+  kind: z.enum(['payment', 'account', 'send', 'delete', 'clipboard', 'step']),
   app: z.string().min(1),
   summary: z
     .string()
@@ -48,9 +48,41 @@ export const DeleteDialog = z
     ({ item, texts, buttons, press }) =>
       buttons.includes(press) && texts.some((text) => text.includes(item))
   );
+const Detail = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+const commitment =
+  /\b(pay(?:ment|now)?|buy(?:now)?|purchase|(?:place)?order|delete|remove|send|transfer|final|checkout|terms|agree|subscribe|cancel|save)\b/i;
+export const StepPlan = z.strictObject({
+  site: z.url({ protocol: /^https$/ }).refine((site) => URL.parse(site)?.origin === site),
+  steps: z
+    .array(
+      z.strictObject({
+        tool: z.enum(['click', 'press_key']),
+        label: Detail.refine((label) => {
+          const text = label.normalize('NFKC').replaceAll('_', ' ');
+          return (
+            /^[\x20-\x7e]+$/.test(text) &&
+            !commitment.test(text) &&
+            (!/\b(book|confirm|submit|accept)\b/i.test(text) ||
+              /^(book now|confirm|submit|accept)$/i.test(text))
+          );
+        }),
+        page: Detail,
+        leadsTo: Detail.refine((text) => !commitment.test(text.normalize('NFKC'))),
+      })
+    )
+    .min(1)
+    .max(5),
+});
+
 export const WorkerActionSchema = z.discriminatedUnion('kind', [
   WorkerActionBase.extend({
-    kind: z.enum(['payment', 'account', 'send', 'delete']),
+    kind: z.enum(['payment', 'account', 'send', 'delete', 'step']),
+    plan: StepPlan.optional(),
     confirm: DeleteDialog.optional(),
     call: DesktopCallInput.refine(
       (call) =>
@@ -62,7 +94,19 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
           'An action that needs approval cannot request repeat or copy tracking or use a clipboard tool.',
       }
     ),
-  }).refine(({ confirm, kind, call }) => !confirm || (kind === 'delete' && call.tool === 'click')),
+  }).refine(({ confirm, kind, plan, call: { tool, args } }) => {
+    if (kind !== 'step') return !plan && (!confirm || (kind === 'delete' && tool === 'click'));
+    return (
+      !confirm &&
+      tool === plan?.steps[0]?.tool &&
+      typeof args.element_token === 'string' &&
+      args.x === undefined &&
+      args.y === undefined &&
+      args.action === undefined &&
+      (!args.button || args.button === 'left') &&
+      (tool === 'click' || (args.key === 'Return' && args.modifiers === undefined))
+    );
+  }),
   WorkerActionBase.extend({
     kind: z.literal('clipboard'),
     call: z.discriminatedUnion('tool', [
@@ -196,6 +240,15 @@ async function reviewRead(
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
   const read = approvalSnapshot(reply.structuredContent, action.call, stored, action.confirm);
+  if (action.kind === 'step') {
+    const first = action.plan?.steps[0];
+    if (
+      !first ||
+      first.page !== read.value?.snapshot.window ||
+      first.label !== read.value.snapshot.target.label
+    )
+      return { reason: 'target_changed' };
+  }
   if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
     return approvalReadFailure(read.reason, dataDir);
   return read.value ? { value: { ...read.value, plan, session } } : { reason: read.reason };
@@ -370,7 +423,16 @@ async function prepareWorkerActionAttempt(
       };
       const reply = await dispatchAuditedDesktopCall(
         scope.dataDir,
-        { ...plan, tool, approvedCard, deadline, ...call, onQueued: scope.onQueued, onReply },
+        {
+          ...plan,
+          tool,
+          approvedCard,
+          ...(action.kind === 'step' && { stepPlan: action.plan }),
+          deadline,
+          ...call,
+          onQueued: scope.onQueued,
+          onReply,
+        },
         scope.recordAudit,
         { bundle_id: read.plan.apps[0], class: null }
       );

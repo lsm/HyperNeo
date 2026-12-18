@@ -252,9 +252,13 @@ export interface NeoQuestionClipboardSnapshot {
 }
 
 export interface NeoQuestionAction {
+  plan?: {
+    site: string;
+    steps: { tool: 'click' | 'press_key'; label: string; page: string; leadsTo: string }[];
+  };
   confirm?: { item: string; texts: string[]; buttons: string[]; press: string };
   confirmText?: string;
-  kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard';
+  kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard' | 'step';
   app: string;
   summary: string;
   call: { tool: string; args: Record<string, unknown> };

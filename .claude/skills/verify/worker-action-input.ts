@@ -469,6 +469,31 @@ try {
     await app.db.updateGlobalSettings({ language: 'en' });
     console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
   }
+  if (process.argv.includes('--steps')) {
+    const fixture = addFixtureTodo('navigation');
+    currentTarget = 'Book now';
+    const first = { tool: 'click', label: currentTarget, page: windowTitle, leadsTo: 'Available lots' };
+    const plan = { site: 'https://example.org', steps: [first, { tool: 'press_key', label: 'Name', page: 'Details', leadsTo: 'Autofill' }] };
+    const proposed = { kind: 'step', app: chrome, summary: 'Find parking', plan,
+      call: { tool: 'click', args: { ...tokenTarget, ui_tree_revision: 5 } } };
+    for (const label of ['Book and pay', 'PAY', 'Confirm order'])
+      assert.equal((await report({ ...proposed, plan: { ...plan, steps: [first, { ...first, label }] } }, 'en', fixture.id)).kind, 'failed');
+    const staged = await report(proposed, 'en', fixture.id);
+    assert.equal(staged.kind, 'accepted', JSON.stringify(staged));
+    const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+      { kind: 'relay', todoId: fixture.id, text: 'Review action', options: [] },
+      { source: 'mcp', sessionId: neo, role: 'neo' });
+    assert(relay.kind === 'completed');
+    const { question } = relay.value as { question: { id: string; text: string } };
+    for (const detail of [plan.site, '10 min', windowTitle, 'Book now', 'Available lots', 'Details', 'Return', 'Name', 'Autofill'])
+      assert(question.text.includes(detail), question.text);
+    assert(!requests.some(r => r.approvedCard));
+    await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+    const effects = requests.filter(r => r.approvedCard === question.id);
+    assert.equal(effects.length, 1);
+    assert.deepEqual((effects[0] as { stepPlan?: unknown }).stepPlan, plan);
+    console.log('PASS step cards=1 planned inputs=2 dispatched=1 commitments refused=3');
+  }
   if (proveStaleClick) {
     await app.db.updateGlobalSettings({ language: 'en' });
     const click = {

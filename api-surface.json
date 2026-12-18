@@ -24680,9 +24680,66 @@
                           "payment",
                           "account",
                           "send",
-                          "delete"
+                          "delete",
+                          "step"
                         ],
                         "type": "string"
+                      },
+                      "plan": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "site": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "steps": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "leadsTo": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "page": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "tool": {
+                                  "enum": [
+                                    "click",
+                                    "press_key"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "tool",
+                                "label",
+                                "page",
+                                "leadsTo"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 5,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "site",
+                          "steps"
+                        ],
+                        "type": "object"
                       },
                       "summary": {
                         "maxLength": 200,
@@ -30674,7 +30731,8 @@
                                   "account",
                                   "send",
                                   "delete",
-                                  "clipboard"
+                                  "clipboard",
+                                  "step"
                                 ],
                                 "type": "string"
                               },
@@ -30778,6 +30836,62 @@
                                     "type": "object"
                                   }
                                 ]
+                              },
+                              "plan": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "site": {
+                                    "format": "uri",
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "label": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "leadsTo": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "page": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "tool": {
+                                          "enum": [
+                                            "click",
+                                            "press_key"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "tool",
+                                        "label",
+                                        "page",
+                                        "leadsTo"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 5,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "site",
+                                  "steps"
+                                ],
+                                "type": "object"
                               },
                               "snapshot": {
                                 "anyOf": [
@@ -34948,7 +35062,8 @@
                                 "account",
                                 "send",
                                 "delete",
-                                "clipboard"
+                                "clipboard",
+                                "step"
                               ],
                               "type": "string"
                             },
@@ -35052,6 +35167,62 @@
                                   "type": "object"
                                 }
                               ]
+                            },
+                            "plan": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "site": {
+                                  "format": "uri",
+                                  "type": "string"
+                                },
+                                "steps": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": {
+                                        "maxLength": 100,
+                                        "minLength": 1,
+                                        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                        "type": "string"
+                                      },
+                                      "leadsTo": {
+                                        "maxLength": 100,
+                                        "minLength": 1,
+                                        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                        "type": "string"
+                                      },
+                                      "page": {
+                                        "maxLength": 100,
+                                        "minLength": 1,
+                                        "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                        "type": "string"
+                                      },
+                                      "tool": {
+                                        "enum": [
+                                          "click",
+                                          "press_key"
+                                        ],
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "tool",
+                                      "label",
+                                      "page",
+                                      "leadsTo"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 5,
+                                  "minItems": 1,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "site",
+                                "steps"
+                              ],
+                              "type": "object"
                             },
                             "snapshot": {
                               "anyOf": [
@@ -40531,7 +40702,8 @@
                             "account",
                             "send",
                             "delete",
-                            "clipboard"
+                            "clipboard",
+                            "step"
                           ],
                           "type": "string"
                         },
@@ -40635,6 +40807,62 @@
                               "type": "object"
                             }
                           ]
+                        },
+                        "plan": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "site": {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            "steps": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "leadsTo": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "page": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "tool": {
+                                    "enum": [
+                                      "click",
+                                      "press_key"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "tool",
+                                  "label",
+                                  "page",
+                                  "leadsTo"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 5,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "site",
+                            "steps"
+                          ],
+                          "type": "object"
                         },
                         "snapshot": {
                           "anyOf": [
@@ -41824,7 +42052,8 @@
                                   "account",
                                   "send",
                                   "delete",
-                                  "clipboard"
+                                  "clipboard",
+                                  "step"
                                 ],
                                 "type": "string"
                               },
@@ -41928,6 +42157,62 @@
                                     "type": "object"
                                   }
                                 ]
+                              },
+                              "plan": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "site": {
+                                    "format": "uri",
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "label": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "leadsTo": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "page": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "tool": {
+                                          "enum": [
+                                            "click",
+                                            "press_key"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "tool",
+                                        "label",
+                                        "page",
+                                        "leadsTo"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 5,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "site",
+                                  "steps"
+                                ],
+                                "type": "object"
                               },
                               "snapshot": {
                                 "anyOf": [
@@ -46969,7 +47254,8 @@
                               "account",
                               "send",
                               "delete",
-                              "clipboard"
+                              "clipboard",
+                              "step"
                             ],
                             "type": "string"
                           },
@@ -47073,6 +47359,62 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "plan": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "site": {
+                                "format": "uri",
+                                "type": "string"
+                              },
+                              "steps": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "leadsTo": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "page": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "tool": {
+                                      "enum": [
+                                        "click",
+                                        "press_key"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tool",
+                                    "label",
+                                    "page",
+                                    "leadsTo"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "site",
+                              "steps"
+                            ],
+                            "type": "object"
                           },
                           "snapshot": {
                             "anyOf": [
@@ -47977,7 +48319,8 @@
                               "account",
                               "send",
                               "delete",
-                              "clipboard"
+                              "clipboard",
+                              "step"
                             ],
                             "type": "string"
                           },
@@ -48081,6 +48424,62 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "plan": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "site": {
+                                "format": "uri",
+                                "type": "string"
+                              },
+                              "steps": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "leadsTo": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "page": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "tool": {
+                                      "enum": [
+                                        "click",
+                                        "press_key"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tool",
+                                    "label",
+                                    "page",
+                                    "leadsTo"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "site",
+                              "steps"
+                            ],
+                            "type": "object"
                           },
                           "snapshot": {
                             "anyOf": [
@@ -49770,7 +50169,8 @@
                           "account",
                           "send",
                           "delete",
-                          "clipboard"
+                          "clipboard",
+                          "step"
                         ],
                         "type": "string"
                       },
@@ -49874,6 +50274,62 @@
                             "type": "object"
                           }
                         ]
+                      },
+                      "plan": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "site": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "steps": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "leadsTo": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "page": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "tool": {
+                                  "enum": [
+                                    "click",
+                                    "press_key"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "tool",
+                                "label",
+                                "page",
+                                "leadsTo"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 5,
+                            "minItems": 1,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "site",
+                          "steps"
+                        ],
+                        "type": "object"
                       },
                       "snapshot": {
                         "anyOf": [
@@ -51580,7 +52036,8 @@
                               "account",
                               "send",
                               "delete",
-                              "clipboard"
+                              "clipboard",
+                              "step"
                             ],
                             "type": "string"
                           },
@@ -51684,6 +52141,62 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "plan": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "site": {
+                                "format": "uri",
+                                "type": "string"
+                              },
+                              "steps": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "leadsTo": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "page": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "tool": {
+                                      "enum": [
+                                        "click",
+                                        "press_key"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tool",
+                                    "label",
+                                    "page",
+                                    "leadsTo"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "site",
+                              "steps"
+                            ],
+                            "type": "object"
                           },
                           "snapshot": {
                             "anyOf": [
@@ -52588,7 +53101,8 @@
                               "account",
                               "send",
                               "delete",
-                              "clipboard"
+                              "clipboard",
+                              "step"
                             ],
                             "type": "string"
                           },
@@ -52692,6 +53206,62 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "plan": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "site": {
+                                "format": "uri",
+                                "type": "string"
+                              },
+                              "steps": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "leadsTo": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "page": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "tool": {
+                                      "enum": [
+                                        "click",
+                                        "press_key"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tool",
+                                    "label",
+                                    "page",
+                                    "leadsTo"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "site",
+                              "steps"
+                            ],
+                            "type": "object"
                           },
                           "snapshot": {
                             "anyOf": [
@@ -53806,7 +54376,8 @@
                               "account",
                               "send",
                               "delete",
-                              "clipboard"
+                              "clipboard",
+                              "step"
                             ],
                             "type": "string"
                           },
@@ -53910,6 +54481,62 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "plan": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "site": {
+                                "format": "uri",
+                                "type": "string"
+                              },
+                              "steps": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "leadsTo": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "page": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "tool": {
+                                      "enum": [
+                                        "click",
+                                        "press_key"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tool",
+                                    "label",
+                                    "page",
+                                    "leadsTo"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "site",
+                              "steps"
+                            ],
+                            "type": "object"
                           },
                           "snapshot": {
                             "anyOf": [
@@ -54814,7 +55441,8 @@
                               "account",
                               "send",
                               "delete",
-                              "clipboard"
+                              "clipboard",
+                              "step"
                             ],
                             "type": "string"
                           },
@@ -54918,6 +55546,62 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "plan": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "site": {
+                                "format": "uri",
+                                "type": "string"
+                              },
+                              "steps": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "leadsTo": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "page": {
+                                      "maxLength": 100,
+                                      "minLength": 1,
+                                      "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                      "type": "string"
+                                    },
+                                    "tool": {
+                                      "enum": [
+                                        "click",
+                                        "press_key"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "tool",
+                                    "label",
+                                    "page",
+                                    "leadsTo"
+                                  ],
+                                  "type": "object"
+                                },
+                                "maxItems": 5,
+                                "minItems": 1,
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "site",
+                              "steps"
+                            ],
+                            "type": "object"
                           },
                           "snapshot": {
                             "anyOf": [
@@ -57936,7 +58620,8 @@
                             "account",
                             "send",
                             "delete",
-                            "clipboard"
+                            "clipboard",
+                            "step"
                           ],
                           "type": "string"
                         },
@@ -58040,6 +58725,62 @@
                               "type": "object"
                             }
                           ]
+                        },
+                        "plan": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "site": {
+                              "format": "uri",
+                              "type": "string"
+                            },
+                            "steps": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "leadsTo": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "page": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "tool": {
+                                    "enum": [
+                                      "click",
+                                      "press_key"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "tool",
+                                  "label",
+                                  "page",
+                                  "leadsTo"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 5,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "site",
+                            "steps"
+                          ],
+                          "type": "object"
                         },
                         "snapshot": {
                           "anyOf": [
@@ -59229,7 +59970,8 @@
                                   "account",
                                   "send",
                                   "delete",
-                                  "clipboard"
+                                  "clipboard",
+                                  "step"
                                 ],
                                 "type": "string"
                               },
@@ -59333,6 +60075,62 @@
                                     "type": "object"
                                   }
                                 ]
+                              },
+                              "plan": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "site": {
+                                    "format": "uri",
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "label": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "leadsTo": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "page": {
+                                          "maxLength": 100,
+                                          "minLength": 1,
+                                          "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                          "type": "string"
+                                        },
+                                        "tool": {
+                                          "enum": [
+                                            "click",
+                                            "press_key"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "tool",
+                                        "label",
+                                        "page",
+                                        "leadsTo"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 5,
+                                    "minItems": 1,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "site",
+                                  "steps"
+                                ],
+                                "type": "object"
                               },
                               "snapshot": {
                                 "anyOf": [

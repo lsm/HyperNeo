@@ -12,6 +12,7 @@ import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
 import {
   ClipboardActionSnapshot,
   DeleteDialog,
+  StepPlan,
   WorkerActionBase,
   WorkerActionSchema,
   type WorkerAction,
@@ -121,6 +122,19 @@ function workerActionCard(
   const options = zh ? ['批准', '不批准'] : ['Approve', "Don't approve"];
   if (action.kind === 'clipboard' && action.snapshot && 'change_count' in action.snapshot)
     return { text: clipboardCardText(action.snapshot, zh), options };
+  if (action.kind === 'step') {
+    const { site, steps } = action.plan!;
+    return {
+      options,
+      text: [
+        `${site} · ${action.app} #${action.call.args.window_id} · 10 min`,
+        ...steps.map(
+          ({ page, tool, label, leadsTo }, i) =>
+            `${i + 1}. ${page} · ${tool === 'click' ? 'Click' : 'Return'} “${label}” → ${leadsTo}`
+        ),
+      ].join('\n'),
+    };
+  }
   if (action.kind === 'delete' && action.confirm) {
     const { item, texts, buttons, press } = action.confirm;
     const prompt = zh
@@ -658,6 +672,7 @@ export const NeoQuestionSchema = z.object({
   confirm: Confirmation.nullable().optional(),
   archive: ArchiveRefs.nullable().optional(),
   action: WorkerActionBase.extend({
+    plan: StepPlan.optional(),
     confirm: DeleteDialog.optional(),
     confirmText: z.string().optional(),
     snapshot: z.union([DesktopApprovalSnapshot, ClipboardActionSnapshot]).optional(),

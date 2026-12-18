@@ -132,6 +132,7 @@ struct Worker {
     frames: BTreeMap<(String, u64), aim::Frame>,
     views: BTreeMap<u64, (Value, Value)>,
     approval: Option<Value>,
+    grant: Option<action_guard::Grant>,
 }
 
 impl Worker {
@@ -206,6 +207,7 @@ struct Request {
     instance: Option<Value>,
     call_id: Option<String>,
     approved_card: Option<String>,
+    step_plan: Option<Value>,
     dispatch_by_ms: Option<u64>,
     /// What the approved clipboard card showed; sent by the daemon, never by the worker.
     expected_change_count: Option<isize>,
@@ -1405,12 +1407,26 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
+                    let mut pending = None;
+                    let mut used_step = false;
+                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none() || request.step_plan.is_some()) {
+                        let scope = json!([todo, bundle, args["pid"], args["window_id"]]);
+                        pending = request.step_plan.clone().filter(|_| request.approved_card.is_some()).map(|plan| action_guard::Grant {
+                            scope: scope.clone(), plan, until: Instant::now() + Duration::from_secs(600),
+                        });
                         let frame = active.frame(args);
+                        let grant = pending.as_mut().or(active.grant.as_mut()).filter(|g| g.scope == scope);
                         match action_guard::preflight(
-                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true,
+                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true, grant,
                         ).await {
-                            Ok(bring_forward) => raises = bring_forward,
+                            Ok((bring_forward, granted)) => {
+                                raises = bring_forward;
+                                used_step = granted;
+                                if pending.is_some() && !used_step {
+                                    acting.settled = true;
+                                    return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
+                                }
+                            },
                             Err(reason) => {
                                 acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                     || self.retire(&worker_id, &mut worker).await.is_ok();
@@ -1520,7 +1536,7 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        if clipboard["changed"] != true
+                        if !used_step && clipboard["changed"] != true
                             && delivery::wants_foreground(body)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
@@ -1555,7 +1571,7 @@ impl Drivers {
                                     action_guard::revision(active, arguments, approval.as_ref(), by).await.map(|_| false)
                                 }
                             } else {
-                                action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await
+                                action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false, None).await.map(|(raises, _)| raises)
                             };
                             match guard {
                                 Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
@@ -1587,6 +1603,9 @@ impl Drivers {
                     let mut body = Value::Null;
                     let mut reason = match outcome {
                         Ok(Ok(result)) => {
+                            if used_step && result["structuredContent"]["effect"] == "confirmed" && pending.is_some() {
+                                active.grant = pending;
+                            }
                             body = result;
                             acting.settled = true;
                             Value::Null
@@ -2043,6 +2062,7 @@ impl Drivers {
                 frames: BTreeMap::new(),
                 views: BTreeMap::new(),
                 approval: None,
+                grant: None,
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;
