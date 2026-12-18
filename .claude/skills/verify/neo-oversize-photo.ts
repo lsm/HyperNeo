@@ -43,7 +43,7 @@ function noisePng(width: number, height: number): Buffer {
     const start = y * (width * 3 + 1);
     for (let x = 0; x < width * 3; x++) rows[start + 1 + x] = (x * 7 + y * 13 + ((x * y) % 97) * 3) & 255;
   }
-  for (let i = 0; i < rows.length; i += 5) rows[i] = (Math.random() * 256) | 0;
+  for (let i = 0; i < rows.length; i += 5) if (i % (width * 3 + 1) !== 0) rows[i] = (Math.random() * 256) | 0;
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk('IHDR', header),
@@ -96,10 +96,8 @@ try {
   const paired = await hub.request<{ ok: boolean; code: string }>('operation.invoke', { name: 'device.pair.create', input: { kind: 'human', name: 'Synthetic photo browser' } });
   assert(paired.ok);
 
-  const photoPath = join(run, 'workspace/screenshot.png');
   const png = noisePng(2600, 1800);
   assert(png.length > 3.75 * 1024 * 1024, `fixture must exceed the limit, got ${png.length}`);
-  writeFileSync(photoPath, png);
   result.originalBytes = png.length;
 
   const { chromium } = createRequire(import.meta.url)('playwright');
@@ -110,13 +108,60 @@ try {
     await page.goto(`http://127.0.0.1:${front.port}/neo`);
     const input = page.locator('input[type=file]').first();
     await input.waitFor({ state: 'attached' });
-    await input.setInputFiles(photoPath);
-    const chip = page.getByRole('button', { name: /^Remove screenshot/ });
-    await chip.waitFor();
-    result.chip = await chip.getAttribute('aria-label');
-    assert.equal(await page.getByText('Image must be under').count(), 0);
-    assert.equal(await page.getByRole('button', { name: 'Reconnect' }).count(), 0);
-    await page.screenshot({ path: join(evidence, 'shrunk-attached.png') });
+    const attach = async (name: string, mimeType: string, buffer: Buffer) => {
+      await input.setInputFiles({ name, mimeType, buffer });
+    };
+    const noReconnect = async () => {
+      assert.equal(await page.getByText('Image must be under').count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Reconnect' }).count(), 0);
+      assert.equal(await page.getByRole('link', { name: /Settings/ }).count(), 0);
+    };
+    const pngChip = page.getByRole('button', { name: /^Remove screenshot\.png/ });
+    await attach('screenshot.png', 'image/png', png);
+    await pngChip.waitFor();
+    result.pngChip = await pngChip.getAttribute('aria-label');
+    await noReconnect();
+    await page.screenshot({ path: join(evidence, 'shrunk-png-attached.png') });
+    await pngChip.click();
+
+    const jpegBase64 = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2600;
+      canvas.height = 1800;
+      const context = canvas.getContext('2d')!;
+      const data = context.createImageData(2600, 1800);
+      for (let i = 0; i < data.data.length; i += 4) {
+        data.data[i] = (Math.random() * 256) | 0;
+        data.data[i + 1] = (Math.random() * 256) | 0;
+        data.data[i + 2] = (Math.random() * 256) | 0;
+        data.data[i + 3] = 255;
+      }
+      context.putImageData(data, 0, 0);
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.95));
+      const bytes = new Uint8Array(await blob!.arrayBuffer());
+      let text = '';
+      for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768));
+      return btoa(text);
+    });
+    const jpeg = Buffer.from(jpegBase64, 'base64');
+    assert(jpeg.length > 3.75 * 1024 * 1024, `jpeg fixture must exceed the limit, got ${jpeg.length}`);
+    result.jpegOriginalBytes = jpeg.length;
+    await attach('camera.jpg', 'image/jpeg', jpeg);
+    const jpegChip = page.getByRole('button', { name: /^Remove camera\.jpg/ });
+    await jpegChip.waitFor();
+    result.jpegChip = await jpegChip.getAttribute('aria-label');
+    await noReconnect();
+    await page.screenshot({ path: join(evidence, 'shrunk-jpeg-attached.png') });
+    await jpegChip.click();
+
+    const broken = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(4 * 1024 * 1024, 7)]);
+    await attach('broken.png', 'image/png', broken);
+    const notice = page.getByText('broken.png is too large to send and could not be made smaller');
+    await notice.waitFor();
+    assert.equal(await page.getByRole('button', { name: /^Remove broken\.png/ }).count(), 0);
+    await noReconnect();
+    result.failureNotice = await notice.innerText();
+    await page.screenshot({ path: join(evidence, 'failure-notice.png') });
     result.passed = true;
   } finally {
     await browser.close();
