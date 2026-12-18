@@ -1,6 +1,6 @@
 # Compare attached daemons at todo creation
 
-Run the [isolated MCP journey](automatic-todo-routing.md) with Bun 1.4.4.
+Run the [isolated MCP journey](automatic-todo-routing.md) with Bun 1.5.0.
 It connects two synthetic peers through the work operations and intercepts each
 start at the driver. No account or external worker is needed.
 

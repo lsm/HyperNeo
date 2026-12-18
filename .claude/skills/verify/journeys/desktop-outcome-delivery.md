@@ -1,6 +1,6 @@
 # Deliver the desktop outcome to the worker
 
-Use Bun 1.4.4 with a fresh evidence directory and a short temporary path for the
+Use Bun 1.5.0 with a fresh evidence directory and a short temporary path for the
 synthetic Desktop socket. The helper allocates a free port and stops background
 jobs so it can run the registered worker input handler once.
 

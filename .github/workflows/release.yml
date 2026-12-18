@@ -121,7 +121,7 @@ jobs:
         if: github.event_name == 'push' || inputs.publish == true
         uses: ./.github/actions/setup-bun
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - name: Install dependencies for tag ratchets
         if: github.event_name == 'push' || inputs.publish == true
@@ -219,7 +219,7 @@ jobs:
       - name: Setup Bun
         uses: ./.github/actions/setup-bun
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - name: Install sandbox dependencies (Linux)
         if: runner.os == 'Linux'
@@ -295,7 +295,7 @@ jobs:
       - name: Setup Bun
         uses: ./.github/actions/setup-bun
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - name: Verify Apple signing secrets
         if: runner.os == 'macOS'
@@ -524,7 +524,7 @@ jobs:
       - name: Setup Bun
         uses: ./.github/actions/setup-bun
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - name: Install dependencies
         run: bun install

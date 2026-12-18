@@ -1,6 +1,6 @@
 # Upgrade Neo answer scope
 
-Run on the Linux CI runner with Bun 1.4.4 and a fresh evidence directory.
+Run on the Linux CI runner with Bun 1.5.0 and a fresh evidence directory.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/neo-timeline-answer-scope.ts

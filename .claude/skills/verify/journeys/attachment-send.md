@@ -1,6 +1,6 @@
 # Sending staged attachments
 
-Run this journey on the candidate tree using Bun 1.4.4 and the shared
+Run this journey on the candidate tree using Bun 1.5.0 and the shared
 isolation and cleanup in SKILL.md. The daemon online CI suite runs the same
 helper in `attachment-send.test.ts`.
 
