@@ -64,6 +64,8 @@ For review comment candidates, check [current review heads](journeys/review-head
 
 For pull request visibility, check [watch list filtering](journeys/ledger-watch-list.md).
 
+For oversized Neo photos, check [shrinking before send](journeys/neo-oversize-photo.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
@@ -102,6 +104,7 @@ For Neo timeline ask reply state, check the [backfill and publication writes](jo
 
 For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
 
+For browser cleanup, follow [Verify the desktop sweep](journeys/desktop-sweep.md).
 For the staged timeline operation, check the [isolated timeline invocation](journeys/neo-timeline-operation.md).
 
 For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
@@ -683,6 +686,8 @@ For local connection history, check [unpaired connections](journeys/unpaired-con
 
 For the daily memory consolidation, check [memory consolidation](journeys/memory-consolidation-reads.md).
 
+For idle model routing reads, check [model routing preferences](journeys/model-routing-idle-reads.md).
+
 For Neo returning to preferred models, check [preferred model return](journeys/preferred-model-return-reads.md).
 
 For the long-horizon reminder scan, check [reminder scan](journeys/reminder-scan-reads.md).
@@ -700,3 +705,5 @@ For a todo using a Git place from work.find, check [paired repository dispatch](
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
 
 For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
+
+For a card a human message made unnecessary, check [the one-shot reminder](journeys/stale-card-reminder.md).

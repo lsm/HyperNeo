@@ -5,6 +5,7 @@ import type { NeoLineRanking } from '@hyperneo/shared/usage-routing';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineDbOp, defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
+import { getNeoPackPreference } from '../../preferences.ts';
 import { type HeldLine, type HoldRule, lineHeldText, onLineHeld } from './held.ts';
 
 export const MODEL_ROUTING_PACK = 'model-routing';
@@ -95,6 +96,26 @@ export const modelRoutingCooldownReads = defineRepositoryOp(
   ModelRoutingCooldownRepository,
   ['list']
 );
+
+export const modelRoutingPreferenceReads = defineDbOp<readonly string[], Record<string, unknown>>({
+  name: 'modelRouting.preferenceReads',
+  mode: 'read',
+  run: (db, keys) =>
+    Object.fromEntries(
+      keys.flatMap((key) => {
+        const stored = getNeoPackPreference(
+          db,
+          MODEL_ROUTING_PACK,
+          { kind: 'global', key: '' },
+          key
+        );
+        return stored ? [[key, stored.value]] : [];
+      })
+    ),
+});
+
+export const readStoredPreferences = (db: Database, keys: readonly string[]) =>
+  gatewayFor(db).run(modelRoutingPreferenceReads, keys);
 
 export const readCooldowns = (db: Database) =>
   gatewayFor(db).call(modelRoutingCooldownReads, 'list');

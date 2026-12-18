@@ -81,6 +81,7 @@ pub(crate) struct Gatekeeper {
 }
 
 enum Message {
+    Cleanup(oneshot::Sender<bool>),
     Shutdown(oneshot::Sender<bool>),
     Gate {
         request: Pending,
@@ -242,6 +243,11 @@ impl Gatekeeper {
             Self { messages },
             run(inbox, own, guardian, enabled, probes, previous_unclean),
         )
+    }
+
+    pub(super) async fn cleanup_allowed(&self) -> bool {
+        let (reply, receive) = oneshot::channel();
+        self.messages.send(Message::Cleanup(reply)).is_ok() && receive.await.unwrap_or(false)
     }
 
     pub(super) async fn shutdown(&self) -> bool {
@@ -582,6 +588,14 @@ async fn run(
             return;
         };
         state = match message {
+            Message::Cleanup(reply) => {
+                let _ = reply.send(
+                    acting.is_empty()
+                        && blocked.is_empty()
+                        && matches!(state, State::Idle | State::Owned { .. }),
+                );
+                state
+            }
             Message::Shutdown(reply) => {
                 inbox.close();
                 let mut confirmed = !unlock_required;

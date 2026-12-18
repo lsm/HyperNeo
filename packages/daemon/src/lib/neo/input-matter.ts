@@ -5,6 +5,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { readNeoReply } from './reply-facts.ts';
+import type { HumanMessageRef } from './stale-card-decision.ts';
 
 export type NeoInputReads = {
   input(
@@ -86,6 +87,30 @@ export function planNeoInputMatter(
     return { refuse: 'not_owned: this ask is unknown or belongs to another session.' };
   if (facts.target.status !== 'open') return { refuse: settled };
   return owner ? { use: owner } : { bind: request.matterId };
+}
+
+export async function neoHumanMessageRef(
+  store: Parameters<typeof readNeoReply>[1] &
+    Pick<NeoMatterRepository, 'findMatter' | 'findInputMatter'>,
+  reads: NeoInputReads,
+  human: NeoConversationAsk
+): Promise<HumanMessageRef> {
+  const { sessionId, messageId } = human.askOrigin;
+  const { replyTo } = human;
+  const reply = replyTo?.kind === 'message' ? null : readNeoReply(replyTo, store);
+  const owner =
+    replyTo?.kind === 'message'
+      ? await quotedMessageMatterId(store, reads, sessionId, replyTo)
+      : (reply?.ask?.id ?? null);
+  return {
+    id: human.requestId,
+    createdAt: Date.parse(human.createdAt),
+    questionId: replyTo?.kind === 'question' ? replyTo.id : null,
+    matterId:
+      owner ??
+      store.findMatter(sessionId, messageId, null)?.id ??
+      (await store.findInputMatter(sessionId, messageId)),
+  };
 }
 
 export const NEO_INPUT_REQUIRED =

@@ -1875,6 +1875,14 @@ export class NeoMatterRepository {
     return question.sessionId ?? this.getMatter(question.askId)?.sessionId ?? null;
   }
 
+  openSessionQuestions(sessionId: string): NeoQuestion[] {
+    const owned = this.listOpenMatters().filter((ask) => ask.sessionId === sessionId);
+    return [
+      ...this.listQuestionsForMatters(owned.map((ask) => ask.id)),
+      ...this.standaloneQuestions().filter((question) => question.sessionId === sessionId),
+    ].filter((question) => question.state === 'open');
+  }
+
   standaloneQuestions(): StandaloneQuestion[] {
     return this.readAskQuestions(null, "AND state = 'open'")
       .map(toQuestion)

@@ -9,7 +9,14 @@ import {
   videoContainerType,
 } from '@hyperneo/shared/types/video-container';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { fileToBase64, validateImageFile } from '../lib/file-utils.ts';
+import {
+  fileToBase64,
+  isAnimatedImage,
+  isOverImageLimit,
+  shrinkImage,
+  validateImageFile,
+  validateImageType,
+} from '../lib/file-utils.ts';
 import type { NeoVideo } from './neo-intake.ts';
 
 export type NeoAttachment = { id: string; name: string; size: number } & (
@@ -30,7 +37,7 @@ function admitFile(file: File, videos = false): { value: File } | { reason: stri
       ? { value: file }
       : { reason: 'Videos must be non-empty and at most 100 MiB.' };
   if (file.type.startsWith('image/')) {
-    const error = validateImageFile(file);
+    const error = isOverImageLimit(file) ? validateImageType(file) : validateImageFile(file);
     return error ? { reason: error } : { value: file };
   }
   if (
@@ -70,17 +77,29 @@ async function readFile(
 ): Promise<{ value: NeoAttachment } | { reason: string }> {
   if (videos && isVideo(file)) return readVideo(file);
   const base = { id: generateUUID(), name: file.name, size: file.size };
-  if (file.type.startsWith('image/'))
+  if (file.type.startsWith('image/')) {
+    const over = isOverImageLimit(file);
+    if (over && (await isAnimatedImage(file)))
+      throw new Error(
+        `${file.name} is an animated image over the size limit and cannot be shrunk without losing the animation. Attach a smaller file or a still screenshot.`
+      );
+    const image = over ? await shrinkImage(file) : file;
+    if (!image)
+      throw new Error(
+        `${file.name} is too large to send and could not be made smaller. Attach a smaller image or crop the screenshot.`
+      );
     return {
       value: {
         ...base,
+        size: image.size,
         kind: 'image',
         image: {
-          data: await fileToBase64(file),
-          media_type: file.type as MessageImage['media_type'],
+          data: await fileToBase64(image),
+          media_type: image.type as MessageImage['media_type'],
         },
       },
     };
+  }
   const text = await file.text();
   if (text.includes('\0') || text.includes('\uFFFD'))
     throw new Error('This file is not readable UTF-8 text.');
