@@ -1778,10 +1778,25 @@ impl Drivers {
 
     /// Closes the recorded tabs of todos that are no longer live, one sweep at a time.
     async fn close_ended(&self, live: &[String]) -> Result<Value> {
-        let _one = self.sweep.lock().await;
+        let Ok(_one) = self.sweep.try_lock() else {
+            return Err("desktop_busy".into());
+        };
+        let mut report = tabs::inventory();
         let mark = self.dispatched.lock().unwrap().mark();
-        let mut closed = 0;
+        let mut closed = 0usize;
+        let mut gone = std::collections::HashSet::new();
+        let mut candidates = Vec::new();
         for (worker_id, directory) in tabs::holders(&self.records) {
+            match tabs::read(&directory) {
+                Ok(rows) => candidates.extend(
+                    rows.into_iter()
+                        .map(|record| (worker_id.clone(), directory.clone(), record)),
+                ),
+                Err(error) => log::warn!("Desktop closeEnded skipped {worker_id}: {error}"),
+            }
+        }
+        candidates.sort_by_key(|(_, _, record)| record.created_at);
+        for (worker_id, directory, record) in candidates {
             if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
             }
@@ -1793,56 +1808,72 @@ impl Drivers {
                 .or_default()
                 .clone();
             let worker = slot.lock().await;
-            let records = tabs::read(&directory);
-            if let Err(error) = &records {
-                log::warn!("Desktop closeEnded skipped {worker_id}: {error}");
-            }
-            let mut kept = Vec::new();
-            for record in records
-                .as_ref()
-                .map_or(&[][..], Vec::as_slice)
-                .iter()
-                .cloned()
-            {
-                let Ok(_input) = self.foreground.try_lock() else {
-                    kept.push(record);
-                    continue;
+            let current = tabs::read(&directory).is_ok_and(|rows| rows.contains(&record));
+            if current {
+                let keep = 'decide: {
+                    let Ok(_input) = self.foreground.try_lock() else {
+                        break 'decide true;
+                    };
+                    let skip = self.dispatched.lock().unwrap().active(&record.todo, live);
+                    if skip
+                        || self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                        || !self.locked.cleanup_allowed().await
+                    {
+                        break 'decide true;
+                    }
+                    if !tabs::process_exists(record.pid) {
+                        break 'decide false;
+                    }
+                    let window = match tabs::lookup(&record) {
+                        Ok(Some(window)) => window,
+                        Ok(None) => break 'decide false,
+                        Err(()) => break 'decide true,
+                    };
+                    match tabs::present(&record) {
+                        tabs::Seen::Absent => break 'decide false,
+                        tabs::Seen::Unknown => break 'decide true,
+                        tabs::Seen::Present => {}
+                    }
+                    if !self.locked.cleanup_allowed().await
+                        || self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                        || !target::alive(&window.instance, window.window)
+                    {
+                        break 'decide true;
+                    }
+                    let reserved = {
+                        let dispatched = self.dispatched.lock().unwrap();
+                        let desk = self.desk.lock().unwrap();
+                        let mut leases = self.leases.lock().unwrap();
+                        leases.retain_slots(|worker, todo| {
+                            desk.holds(worker, todo, Instant::now())
+                                && dispatched.active(todo, live)
+                        });
+                        !dispatched.active(&record.todo, live) && leases.reserve(&window)
+                    };
+                    if !reserved {
+                        break 'decide true;
+                    }
+                    let event = tabs::close(&record);
+                    self.leases.lock().unwrap().finish_close();
+                    if matches!(event, tabs::Event::Done(_)) {
+                        closed += 1;
+                        if !target::alive(&window.instance, window.window) {
+                            gone.insert(window.window);
+                        }
+                        false
+                    } else {
+                        true
+                    }
                 };
-                let skip = self.dispatched.lock().unwrap().active(&record.todo, live);
-                if skip || self.closing.load(std::sync::atomic::Ordering::SeqCst) {
-                    kept.push(record);
-                    continue;
-                }
-                if !tabs::process_exists(record.pid) {
-                    continue;
-                }
-                let Some(window) = tabs::window(&record) else {
-                    kept.push(record);
-                    continue;
-                };
-                let reserved = {
-                    let dispatched = self.dispatched.lock().unwrap();
-                    let desk = self.desk.lock().unwrap();
-                    let mut leases = self.leases.lock().unwrap();
-                    leases.retain_slots(|worker, todo| {
-                        desk.holds(worker, todo, Instant::now()) && dispatched.active(todo, live)
+                if !keep {
+                    let rewritten = tabs::read(&directory).and_then(|mut rows| {
+                        rows.retain(|row| row != &record);
+                        tabs::write(&directory, &rows)
                     });
-                    !dispatched.active(&record.todo, live) && leases.reserve(&window)
-                };
-                if !reserved {
-                    kept.push(record);
-                    continue;
+                    if let Err(error) = rewritten {
+                        log::warn!("Desktop closeEnded left {worker_id} unchanged: {error}");
+                    }
                 }
-                let event = tabs::close(&record);
-                self.leases.lock().unwrap().finish_close();
-                if matches!(event, tabs::Event::Done(_)) {
-                    closed += 1;
-                } else {
-                    kept.push(record);
-                }
-            }
-            if let Err(error) = records.and_then(|_| tabs::write(&directory, &kept)) {
-                log::warn!("Desktop closeEnded left {worker_id} unchanged: {error}");
             }
             let idle = worker.is_none();
             drop(worker);
@@ -1852,7 +1883,13 @@ impl Drivers {
             }
         }
         self.dispatched.lock().unwrap().forget(mark);
-        Ok(json!({"closed": closed}))
+        report["closed"] = json!(closed);
+        let chrome = &mut report["browsers"]["chrome"];
+        chrome["skipped"] = json!(chrome["seen"]
+            .as_u64()
+            .unwrap_or_default()
+            .saturating_sub(gone.len() as u64));
+        Ok(report)
     }
 
     /// The only way a driver leaves its slot: its exit is confirmed, or the worker is marked

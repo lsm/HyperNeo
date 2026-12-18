@@ -1757,9 +1757,62 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(sweep()['result']['closed'], 1)
         print('busy=deferred leased=deferred after_stop=1')
 
+    def test_sweep_skips_suppressed_locked_launch(self):
+        started, _ = self.turn_guardian()
+        records = self.lifecycle() / 'opened.json'
+        records.parent.mkdir(mode=0o700, parents=True)
+        records.parent.parent.chmod(0o700)
+        pid = finder()
+        opened = [dict(todo='ended', pid=pid, token='hn-old', tab=3)]
+        records.write_text(json.dumps(opened))
+        (self.root / 'windows.json').write_text(json.dumps({'hn-old': [owned_window(pid)]}))
+        self.assertEqual(self.call('closeEnded', worker=None, todos=[])['result']['closed'], 0)
+        self.assertFalse(started.exists())
+        self.assertEqual(self.chrome_events(), [])
+        self.assertEqual(json.loads(records.read_text()), opened)
+
+    test_sweep_skips_suppressed_locked_launch.desktop_env = {'FIXTURE_LOCKED_LAUNCH': '1'}
+
+    def test_sweep_verifies_closure_without_extending_cover(self):
+        started, exited = self.turn_guardian()
+        pid = finder()
+        records = self.lifecycle('worker-0') / 'opened.json'
+        records.parent.mkdir(mode=0o700, parents=True)
+        records.parent.parent.chmod(0o700)
+        opened = [dict(todo='ended', pid=pid, token=f'hn-{key}', tab=tab, createdAt=age)
+                  for key, tab, age in [('recent', 88, 2**50), ('old', 3, 1),
+                                        ('gone', 4, 2), ('unknown', 5, 3), ('absent', 99, 4), ('moved', 77, 5)]]
+        records.write_text(json.dumps(opened))
+        listing = self.root / 'windows.json'
+        listing.write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened[:2] + opened[4:]}))
+        sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-worker-a'])['result']
+        report = sweep()
+        self.assertEqual(report['closed'], 1)
+        chrome = report['browsers']['chrome']
+        self.assertEqual(chrome['skipped'], chrome['seen'])
+        self.assertFalse(started.exists())
+        self.assertEqual([event[-1] for event in self.chrome_events()], ['3', '88'])
+        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [88, 5, 77])
+        listing.unlink()
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, workDir=str(self.work))
+        self.assertTrue(started.exists())
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        listing.write_text(json.dumps({'hn-unknown': [owned_window(pid)]}))
+        self.assertEqual(sweep()['closed'], 1)
+        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [88, 77])
+        self.assertFalse(exited.exists())
+        print('uncovered=1 covered=1 unverified=retained missing=retired')
+
     def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
         sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-live'])
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 0}})
+        report = sweep()['result']
+        self.assertEqual(set(report), {'seen', 'closed', 'browsers'})
+        self.assertEqual(report['closed'], 0)
+        self.assertEqual(set(report['browsers']), {'chrome', 'safari', 'firefox'})
+        for counts in report['browsers'].values():
+            self.assertEqual(set(counts), {'running', 'seen', 'skipped'})
+            self.assertEqual(counts['seen'], counts['skipped'])
+            self.assertTrue(all(type(value) is int for value in counts.values()))
         self.assertEqual(self.chrome_events(), [])
         quit_chrome = subprocess.Popen(['/usr/bin/true'])
         quit_chrome.wait()
@@ -1780,7 +1833,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         broken.write_text('[{"todo": "todo-done", "unknown": 1}]')
         refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
         self.assertEqual(refused['result']['dispatched'], False, refused)
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
+        self.assertEqual(sweep()['result']['closed'], 1)
         self.assertEqual(self.chrome_events(), [
             [self.process.pid, chrome, 'clos', 'hn-done', '2'],
             [self.process.pid, chrome, 'clos', 'hn-denied', '4'],
@@ -1788,7 +1841,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         ])
         kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
         self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved', 'ended'])
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
+        self.assertEqual(sweep()['result']['closed'], 1)
         self.assertEqual(self.chrome_events()[3], [self.process.pid, chrome, 'clos', 'hn-again', '3'])
         self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
