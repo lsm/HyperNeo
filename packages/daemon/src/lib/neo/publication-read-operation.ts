@@ -1,4 +1,4 @@
-import { MediaDisplayShape } from './conversation-media.ts';
+import { MediaDisplayShape, presentPublicationMedia } from './conversation-media.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
@@ -104,6 +104,11 @@ export const readNeoPublicationPage = (
   ledger: NeoPublicationRepository
 ) => Result;
 
+const withMedia = (item: NeoPublication) => {
+  const presented = presentPublicationMedia(item);
+  return presented.media?.length ? presented : item;
+};
+
 export function createNeoPublicationReadOperation(
   ledger: NeoPublicationRepository,
   present: (items: NeoPublication[]) => Promise<NeoPublication[]> = async (items) => items
@@ -117,7 +122,7 @@ export function createNeoPublicationReadOperation(
     )
     .pipe(
       async (result: Result) =>
-        result.ok ? { ...result, items: await present(result.items) } : result,
+        result.ok ? { ...result, items: (await present(result.items)).map(withMedia) } : result,
       'result',
       'result'
     )

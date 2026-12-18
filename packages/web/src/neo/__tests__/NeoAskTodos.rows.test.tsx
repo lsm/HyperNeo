@@ -134,7 +134,7 @@ describe('NeoAskTodos row rendering', () => {
     const row = app.container.querySelector('[data-ask-todo="t1"]') as HTMLElement;
     expect(row.textContent).toContain('Check Shot');
     expect(row.textContent).not.toContain('Check /tmp/shot.png');
-    expect(within(row).getByRole('button', { name: /Shot/ })).toBeTruthy();
+    expect(within(row).getByRole('button', { name: /^Shot ·/ })).toBeTruthy();
   });
 
   it('shows a long list 50 rows at a time and always includes the focused todo', () => {

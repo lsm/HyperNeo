@@ -1,6 +1,5 @@
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
-import { presentPublicationMedia } from './conversation-media.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 
 export const presentNeoPublications = (superpipe({})('neo.publication.present') as PipelineAPI)
@@ -13,24 +12,20 @@ export const presentNeoPublications = (superpipe({})('neo.publication.present') 
         return sources.get(id)!;
       };
       return Promise.all(
-        items.map(async (item) =>
-          presentPublicationMedia({
-            ...item,
-            ...(item.session ? { sessionSource: await source(item.session) } : {}),
-            ...(item.revisions
-              ? {
-                  revisions: await Promise.all(
-                    item.revisions.map(async (revision) => ({
-                      ...revision,
-                      ...(revision.session
-                        ? { sessionSource: await source(revision.session) }
-                        : {}),
-                    }))
-                  ),
-                }
-              : {}),
-          })
-        )
+        items.map(async (item) => ({
+          ...item,
+          ...(item.session ? { sessionSource: await source(item.session) } : {}),
+          ...(item.revisions
+            ? {
+                revisions: await Promise.all(
+                  item.revisions.map(async (revision) => ({
+                    ...revision,
+                    ...(revision.session ? { sessionSource: await source(revision.session) } : {}),
+                  }))
+                ),
+              }
+            : {}),
+        }))
       );
     },
     ['items', 'read'],

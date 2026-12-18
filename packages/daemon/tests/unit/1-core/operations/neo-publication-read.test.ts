@@ -63,6 +63,21 @@ describe('authored publication reads', () => {
     mailbox.close();
   });
 
+  test('projects media and display for a path in the publication text', async () => {
+    const text = 'See /tmp/shot.png';
+    expect(ledger.append({ ...publication(), shortText: text, fullText: text }).accepted).toBe(
+      true
+    );
+    const result = await invoke();
+    const [item] = (
+      result as {
+        value: { items: { media: { source: string }[]; display: Record<string, string> }[] };
+      }
+    ).value.items;
+    expect(item.media.map((entry) => entry.source)).toEqual(['/tmp/shot.png']);
+    expect(item.display.shortText).not.toContain('/tmp/shot.png');
+  });
+
   test('pure reader and conversation gates require actual local human and root identities', () => {
     const binding = { sessionId: root.sessionId, kind: 'neo' as const, projectId: null };
     expect(requirePublicationReader(page, human, null)).toEqual({ value: page });
