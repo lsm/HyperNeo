@@ -600,14 +600,14 @@ export async function setupRPCHandlers<SpaceServices = never>(
   await Promise.all(startupTasks);
   await deps.sessionManager.nightlyReview.recover();
   sessionScheduler.recover();
-  const ensureNeoMemoryReview = () => {
+  const ensureNeoMemoryReview = async () => {
     try {
-      ensureMemoryReview(memoryReview, neoService.defaultSessionId());
+      ensureMemoryReview(memoryReview, await neoService.defaultSessionIdAsync());
     } catch (error) {
       log.warn('Neo memory review schedule not ensured', error);
     }
   };
-  ensureNeoMemoryReview();
+  await ensureNeoMemoryReview();
   let progressRefresh: Promise<void> | undefined;
   const progressRequested = new Set<string | undefined>();
   let progressClosed = false;
@@ -641,7 +641,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   const offScheduleProgress = deps.internalEventBus.subscribe(
     'neo.changed',
     () => {
-      ensureNeoMemoryReview();
+      void ensureNeoMemoryReview();
       refreshScheduleProgress();
     },
     { subscriberName: 'session-schedule-progress' }
