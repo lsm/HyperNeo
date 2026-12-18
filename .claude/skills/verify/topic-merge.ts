@@ -156,6 +156,24 @@ esac
     assert.equal(mainIdentityWrites, 0, 'Record workspace identities in the database worker');
     assert.equal(mainFolderReads, 0, 'Read local identity folders in the worker');
     assert.equal(mainCleanupReads, 0, 'Read project cleanup facts off the main thread');
+    let mainBindingReads = 0;
+    db.prepare = function (sql, options) {
+      if (sql.includes('FROM neo_session_bindings WHERE')) mainBindingReads++;
+      return prepare.call(this, sql, options);
+    };
+    const previewStart = performance.now();
+    try {
+      const preview = await call('neo.projects.reorganize', { apply: false });
+      assert.equal(preview.ok, true);
+      assert.equal(preview.cleanupApplied, false);
+      const denied = await call('neo.projects.reorganize', { apply: false }, 'unbound');
+      assert.equal(denied.ok, false);
+      assert.match(denied.reason, /^main_neo_only/);
+    } finally {
+      db.prepare = prepare;
+    }
+    console.log(JSON.stringify({ previewMs: performance.now() - previewStart, mainBindingReads }));
+    assert.equal(mainBindingReads, 0, 'Read cleanup bindings in the database worker');
     db.exec("DELETE FROM neo_matters WHERE id LIKE 'old-%'");
     assert.match(turns[0].payload, /neo\.topic\.merge/);
     assert.equal(JSON.parse(turns[0].payload).to.sessionId, neo);
