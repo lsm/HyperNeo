@@ -732,16 +732,24 @@ const PublicEntry = memo(function PublicEntry({
   );
   const [restoring, setRestoring] = useState(false);
   const short = publication ? neoPublicationText(publication).trim() : '';
-  const full = publication?.textCodes ? short : (publication?.fullText.trim() ?? '');
+  const full = publication?.textCodes
+    ? short
+    : (publication?.display?.fullText ?? publication?.fullText ?? '').trim();
   const hasDetails = !!short && !!full && full !== short && publication?.verbatim !== true;
   const photos = ask ? publicAskPhotos(ask.content) : [];
   const words = ask ? publicAskText(ask.content) : '';
   const sent = neoSplitSentMessage(words);
+  const storedShort = publication
+    ? neoPublicationText({ ...publication, display: undefined }).trim()
+    : '';
+  const storedFull = publication?.textCodes ? storedShort : (publication?.fullText ?? '').trim();
+  const storedDetails =
+    !!storedShort && !!storedFull && storedFull !== storedShort && publication?.verbatim !== true;
   const copyText = ask
     ? neoSentWords(words, photos.length > 0)
-    : hasDetails
-      ? `${short}\n\n${full}`
-      : full || short;
+    : storedDetails
+      ? `${storedShort}\n\n${storedFull}`
+      : storedFull || storedShort;
   const text = ask
     ? neoSentWords(sent.words, photos.length > 0)
     : hasDetails
@@ -898,7 +906,7 @@ const PublicEntry = memo(function PublicEntry({
                   >
                     <div class="-mr-2 mb-1 flex items-center justify-between">
                       <span class="text-xs text-fg-faint">{t('ask.details')}</span>
-                      <CopyButton text={full} label={t('chat.copyDetails')} />
+                      <CopyButton text={storedFull} label={t('chat.copyDetails')} />
                     </div>
                     <MarkdownRenderer
                       content={full}
@@ -910,7 +918,12 @@ const PublicEntry = memo(function PublicEntry({
                   </div>
                 )}
                 {referenceSource && (
-                  <FileReferenceCards source={referenceSource} text={text} details={full} />
+                  <FileReferenceCards
+                    source={referenceSource}
+                    text={text}
+                    details={full}
+                    media={publication?.media}
+                  />
                 )}
                 {publication && (
                   <ArtifactCards
