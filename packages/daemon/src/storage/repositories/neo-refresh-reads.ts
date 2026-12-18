@@ -74,6 +74,15 @@ export const neoProjectIdentityFolders = defineDbOp({
   run: (db: Database, machine: string) => new NeoRepository(db).projectMerges.localFolders(machine),
 });
 
+export const neoProjectBindingRead = defineDbOp({
+  name: 'neo.projectBindingRead',
+  mode: 'read',
+  run: (db: Database, sessionId: string | null) => {
+    const repo = new NeoRepository(db);
+    return sessionId === null ? repo.defaultBinding() : repo.getBindingBySession(sessionId);
+  },
+});
+
 export const neoProjectCleanupReads = defineDbOp({
   name: 'neo.projectCleanupReads',
   mode: 'read',

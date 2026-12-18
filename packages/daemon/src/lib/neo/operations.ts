@@ -23,6 +23,7 @@ import { createPackPreferenceQuestions } from './preference-questions.ts';
 import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conversation-wake-repository.ts';
 import {
   neoProjectAliasReads,
+  neoProjectBindingRead,
   neoProjectCleanupReads,
   neoProjectIdentityFolders,
   neoWakeReads,
@@ -322,8 +323,7 @@ export function neoReorganizeRuntime(
   identity: NeoProjectIdentityPolicy
 ): NeoReorganizeRuntime {
   return {
-    getBinding: (sessionId) => service.repo.getBindingBySession(sessionId),
-    rootSessionId: () => service.repo.defaultBinding()?.sessionId ?? null,
+    getBinding: (sessionId) => service.runDbOp(neoProjectBindingRead, sessionId),
     recordIdentities: async () => {
       if (await service.runDbOp(identity.backfill, null)) service.notifyChanged();
       const folders = await service.runDbOp(neoProjectIdentityFolders, hostname());
@@ -337,7 +337,7 @@ export function neoReorganizeRuntime(
     mirroredAliases: async (folders) => {
       const caller = {
         source: 'internal' as const,
-        sessionId: service.repo.defaultBinding()?.sessionId,
+        sessionId: (await service.runDbOp(neoProjectBindingRead, null))?.sessionId,
         role: 'neo' as const,
       };
       const places: PlaceGroup[] = [];

@@ -46,8 +46,7 @@ type Outcome = z.infer<typeof Result>;
 type Project = { projectId: string; sessionId: string };
 
 export interface NeoReorganizeRuntime {
-  getBinding(sessionId: string): NeoBinding | null;
-  rootSessionId(): string | null;
+  getBinding(sessionId: string): Promise<NeoBinding | null>;
   recordIdentities(): Promise<void>;
   projectFacts(): Promise<NeoProjectFacts[]>;
   machine(): string;
@@ -143,7 +142,7 @@ export function createNeoReorganizeOperation(runtime: NeoReorganizeRuntime) {
   ): Promise<Outcome> => {
     const admitted = admitNeoReorganizer(
       caller,
-      caller.sessionId ? runtime.getBinding(caller.sessionId) : null
+      caller.sessionId ? await runtime.getBinding(caller.sessionId) : null
     );
     if ('reason' in admitted) return admitted.reason;
     return { ok: true, ...(await reorganizeProjects(cleanup)) };

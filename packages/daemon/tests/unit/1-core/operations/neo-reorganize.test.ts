@@ -98,11 +98,10 @@ describe('neo.projects.reorganize', () => {
     const logged: string[] = [];
     const cleaned: string[] = [];
     const deps: NeoReorganizeRuntime = {
-      getBinding: (sessionId) =>
+      getBinding: async (sessionId) =>
         sessionId === root
           ? ({ sessionId: root, kind: 'neo', projectId: null } as NeoBinding)
           : null,
-      rootSessionId: () => root,
       recordIdentities: async () => {},
       projectFacts: async () => [],
       machine: () => 'here',
@@ -131,7 +130,7 @@ describe('neo.projects.reorganize', () => {
 
   test('without a main session it still plans the cleanup', async () => {
     const { deps } = runtime([ask('a')], { a: 'drivers' });
-    deps.rootSessionId = () => null;
+    deps.getBinding = async () => null;
     expect(await invoke(deps, { source: 'rpc', principal: 'local' })).toEqual({
       ok: true,
       cleanupPlanned: [],
