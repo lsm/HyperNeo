@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-tag=hyperneo-cua-driver-v0.73.3-2
-commit=4f8eb543d46969c4b9f04bb5e4d161b926cb6685
-name=hyperneo-cua-driver-0.73.3-2-darwin-universal
+tag=hyperneo-cua-driver-v0.77.0-1
+commit=53d6fb3a129bbb62b1924042784e628a1b255e20
+name=hyperneo-cua-driver-0.77.0-1-darwin-universal
 requirement='identifier "io.hyperneo.app" and anchor apple generic and certificate leaf[subject.OU] = "P5R65T296V" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
 output="$(mkdir -p "${1:?Usage: build-cua-driver.sh <output-dir>}" && cd "$1" && pwd)"
 
@@ -24,6 +24,7 @@ rust="$work/src/libs/cua-driver/rust"
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
     (cd "$rust" && env CUA_DRIVER_EMBEDDED_PARENT_REQUIREMENT="$requirement" \
         MACOSX_DEPLOYMENT_TARGET=13.0 \
+        CARGO_TARGET_DIR="$rust/target" CARGO_BUILD_BUILD_DIR="$rust/target" \
         RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$work=/build" \
         cargo build --locked -p cua-driver --release --target "$target")
 done

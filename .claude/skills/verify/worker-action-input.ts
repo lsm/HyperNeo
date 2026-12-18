@@ -118,7 +118,7 @@ const host = createServer((socket) => {
     if (read.action === 'build') {
       buildReads++;
       socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40),
-        ...(buildReads === 1 ? {} : { driverVersion: '0.73.3' }) } }) + '\n');
+        ...(buildReads === 1 ? {} : { driverVersion: '0.77.0' }) } }) + '\n');
       return;
     }
     requests.push(read);
