@@ -77,6 +77,14 @@ function plainPaths(token: string): string[] {
   return paths;
 }
 
+export function explicitPreviewReference(reference: string): PreviewReferenceCandidate | null {
+  try {
+    return candidate(reference, true);
+  } catch {
+    return null;
+  }
+}
+
 export function previewReferenceCandidates(text: string): PreviewReferenceCandidate[] {
   if (text.length > 2 * 1024 * 1024) return [];
   const tree: Node = markdown.parse(text);

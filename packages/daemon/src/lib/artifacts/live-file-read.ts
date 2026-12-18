@@ -10,7 +10,10 @@ import {
   VIDEO_HEADER_BYTES,
   videoExtension,
 } from '@hyperneo/shared/types/video-container';
-import { previewReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
+import {
+  explicitPreviewReference,
+  previewReferenceCandidates,
+} from '@hyperneo/shared/types/artifact-reference';
 import { mediaPresent } from '@hyperneo/shared/types/media-present';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
@@ -92,9 +95,13 @@ export function createLiveFileRead(
     const reference = input.mediaId
       ? source && mediaReference(source.text, input.mediaId)
       : input.reference;
-    const candidate = (input.mediaId ? [reference ?? ''] : (source?.text ?? []))
-      .flatMap(previewReferenceCandidates)
-      .find((item) => item.reference === reference);
+    const candidate = input.mediaId
+      ? reference
+        ? explicitPreviewReference(reference)
+        : null
+      : source?.text
+          .flatMap(previewReferenceCandidates)
+          .find((item) => item.reference === reference);
     if (!source || !candidate) return { reason: readRefusal({ kind: 'source' }) };
     if (source.owner.daemon) return { reason: readRefusal({ kind: 'remote' }) };
     if (candidate.kind !== 'local') return { reason: refusal('unsupported_type') };

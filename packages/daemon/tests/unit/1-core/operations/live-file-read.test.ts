@@ -207,7 +207,8 @@ test('a media ID reads the path rebuilt from the stored card, never a client pat
     'todo',
     'ask',
     {
-      title: 'See ![shot](/synthetic/absent/shot.png) and <img src="/synthetic/absent/tag.png">',
+      title:
+        'See ![shot](/synthetic/absent/shot.png) and <img src="/synthetic/absent/tag.png"> and `/synthetic/absent/Screen Shot.png`',
       doneWhen: 'Observed',
       check: null,
       instruction: 'Go',
@@ -226,6 +227,10 @@ test('a media ID reads the path rebuilt from the stored card, never a client pat
     reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
   });
   expect(await byId('ref:/synthetic/absent/tag.png')).toEqual({
+    accepted: false,
+    reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
+  });
+  expect(await byId('ref:/synthetic/absent/Screen Shot.png')).toEqual({
     accepted: false,
     reason: process.versions.bun ? 'missing' : 'safe_open_unavailable',
   });
