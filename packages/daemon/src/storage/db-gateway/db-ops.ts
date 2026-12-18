@@ -113,6 +113,7 @@ import {
 } from '../repositories/neo-project-forget-writes.ts';
 import { jobEnqueueWrites } from '../repositories/job-enqueue-writes.ts';
 import { neoProjectCleanupWrites } from '../repositories/neo-project-cleanup-writes.ts';
+import { appMcpRegistryRead } from '../repositories/app-mcp-server-repository.ts';
 import { toolDefaultTransitions } from '../repositories/tool-default-transition.ts';
 import { reserveNeoHomeProjects } from '../repositories/neo-home-reservation.ts';
 import {
@@ -495,6 +496,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     deleteWorkFeedBatch,
     sessionWrites,
     sessionToolPreferenceReads,
+    appMcpRegistryRead,
     toolDefaultTransitions,
     spaceTaskViews,
     spaceTaskWrites,
