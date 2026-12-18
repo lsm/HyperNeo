@@ -702,6 +702,7 @@ For the long-horizon reminder scan, check [reminder scan](journeys/reminder-scan
 For ensuring the reminder scan job, check [reminder scan enqueue](journeys/reminder-scan-enqueue.md).
 
 For the idle Neo default session lookup, check [Neo default session](journeys/neo-default-session-idle-reads.md).
+For the Neo pack default session lookup at idle, check [Neo pack session](journeys/neo-pack-session-idle-reads.md).
 For the Neo memory review schedule session lookup, check [Neo memory review session](journeys/neo-memory-review-session-reads.md).
 
 For the paired device list, check [device history](journeys/paired-device-list.md).
