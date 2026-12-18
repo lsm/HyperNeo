@@ -23,6 +23,7 @@ import { clearCacheAndNotifyProvidersChanged } from './auth-handlers.ts';
 import { withProviderLock } from './provider-mutation-lock.ts';
 import { Logger } from '../logger.ts';
 import {
+  providerRpcReads,
   providerRpcWrites,
   providerWriter,
 } from '../../storage/repositories/provider-rpc-writes.ts';
@@ -234,10 +235,10 @@ function notifyProvidersChanged(internalEventBus: InternalEventBus<DaemonInterna
 
 export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
   const { messageHub, providerRepo, credentialManager, internalEventBus } = deps;
-  const writer = providerWriter(providerRepo);
+  const gateway = providerWriter(providerRepo);
 
   messageHub.onRequest('providers.list', async (data) => {
-    const records = providerRepo.listProviders();
+    const records = await gateway.call(providerRpcReads, 'listProviders');
     const registry = getProviderRegistry();
     const enriched = await Promise.all(
       records.map(async (record) => {
@@ -325,7 +326,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         ) {
           params.authType = 'none';
         }
-        const record = await writer.call(providerRpcWrites, 'createProvider', params);
+        const record = await gateway.call(providerRpcWrites, 'createProvider', params);
 
         try {
           if (record.kind !== 'custom_endpoint') {
@@ -352,7 +353,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
             await removeProviderFromRegistry(record.providerId, { preserveCredentials: true });
           }
         } catch (err) {
-          await writer.call(providerRpcWrites, 'deleteProvider', record.id);
+          await gateway.call(providerRpcWrites, 'deleteProvider', record.id);
           rethrowKeychainError(err, 'create', record.providerId);
         }
 
@@ -403,7 +404,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
           let record: ProviderRecord | null = null;
           try {
-            record = await writer.call(providerRpcWrites, 'updateProvider', data.id, updates);
+            record = await gateway.call(providerRpcWrites, 'updateProvider', data.id, updates);
             if (!record) throw new Error(`Provider ${data.id} not found`);
 
             const shouldResync =
@@ -486,7 +487,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
       if (record.kind === 'built_in') {
         markBuiltInProviderDisabled(record.providerId);
       }
-      await writer.call(providerRpcWrites, 'deleteProvider', data.id);
+      await gateway.call(providerRpcWrites, 'deleteProvider', data.id);
       await removeProviderFromRegistry(record.providerId);
       await clearCacheAndNotifyProvidersChanged(internalEventBus);
       return { success: true };
@@ -495,7 +496,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
   messageHub.onRequest('providers.setDefault', async (data: { id: string }) => {
     return withProviderLock(async () => {
-      await writer.call(providerRpcWrites, 'setDefaultProvider', data.id);
+      await gateway.call(providerRpcWrites, 'setDefaultProvider', data.id);
       notifyProvidersChanged(internalEventBus);
       return { success: true };
     });
@@ -507,7 +508,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
     const provider = getProviderRegistry().get(record.providerId);
     if (!provider) {
-      await writer.call(providerRpcWrites, 'updateProvider', data.id, {
+      await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
         healthStatus: 'unhealthy',
         lastHealthCheckAt: Date.now(),
       });
@@ -518,7 +519,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
     try {
       const available = await provider.isAvailable();
       if (!available) {
-        await writer.call(providerRpcWrites, 'updateProvider', data.id, {
+        await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
           healthStatus: 'unhealthy',
           lastHealthCheckAt: Date.now(),
         });
@@ -526,7 +527,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
         return { healthy: false, error: 'Provider not available' };
       }
       await provider.getModels();
-      await writer.call(providerRpcWrites, 'updateProvider', data.id, {
+      await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
         healthStatus: 'healthy',
         lastHealthCheckAt: Date.now(),
       });
@@ -534,7 +535,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
       return { healthy: true };
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      await writer.call(providerRpcWrites, 'updateProvider', data.id, {
+      await gateway.call(providerRpcWrites, 'updateProvider', data.id, {
         healthStatus: 'unhealthy',
         lastHealthCheckAt: Date.now(),
       });
