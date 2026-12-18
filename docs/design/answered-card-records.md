@@ -17,10 +17,11 @@ the existing Work read.
 
 ## The fact
 
-The daemon creates no new fact. `neo_questions` already records each answer
-(`answer`, `answered_by`, `answered_at`) in one transaction. A record is a
-read of that row. Questions that Neo resolved itself (`answered_by` null) are
-left out.
+`neo_questions` records each answer (`answer`, `answered_by`, `answered_at`)
+in one transaction. A record is a read of that row. Questions that Neo
+resolved itself (`answered_by` null) are left out. The [timeline
+reader](one-query-design.md#one-history-statement) uses the derived `scope`
+column on that same row to seek eligible answers.
 
 ## Which cards belong to this conversation
 
@@ -35,11 +36,12 @@ decides membership for both open and answered cards:
 - Asks whose family belongs to a different `neo:` conversation are excluded
   from both lists.
 
-The daemon resolves the predicate, reading the parent row from the database
-even when the parent is not on the snapshot's ask page. It applies it to
-`answeredCards` and marks each `todoAsks` entry with `inConversation`.
-Clients show an open row only when its entry is marked; they never compute
-membership themselves.
+The snapshot resolves the predicate at read time, reading the parent row even
+when it is outside the snapshot's ask page. It applies it to `answeredCards`
+and marks each `todoAsks` entry with `inConversation`. Clients show an open
+row only when its entry is marked. The timeline applies the same predicate
+through the stored conversation or shared scope. A standalone answer uses
+its own session.
 
 ## The preview
 
@@ -105,10 +107,10 @@ answers live in Work, not in chat history.
 - A record older than the oldest loaded message stays hidden until "Load
   earlier" reaches it, like wakes. "Load earlier" never brings back an answer
   that fell out of the 30.
-- Read cost: a partial index on `neo_questions(answered_at DESC, id DESC)
-  WHERE answered_by IS NOT NULL` (index-only migration, no new fact). The
-  verify journey checks `EXPLAIN QUERY PLAN` on a synthetic history of 10,000
-  answers and expects no full scan.
+- The snapshot uses the partial `neo_questions(answered_at DESC, id DESC)`
+  index for answered rows and resolves membership during the walk. The timeline
+  seeks by `(scope, answered_at DESC, id DESC)` and compares its newest 30
+  eligible answers with the snapshot in Verify.
 
 ## One view of open and answered
 

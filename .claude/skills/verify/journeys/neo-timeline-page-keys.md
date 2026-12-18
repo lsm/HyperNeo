@@ -15,4 +15,4 @@ The evidence captures each query plan and the returned keys. Pass requires exit
 three plans.
 
 The timeline RPC and Web reader activate in later slices. Run the full reader
-and its 50 ms RPC gate when those entry points are wired.
+and its 20 ms RPC gate when those entry points are wired.

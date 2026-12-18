@@ -20,5 +20,5 @@ from a front-session copy and its retry outside the page. Legacy question, todo
 and matter quotes get their saved excerpts. A publication gets its reply preview
 and source key even when its original ask is on an older page.
 
-The timeline RPC, Web journey and 50 ms RPC gate run when later slices wire
+The timeline RPC, Web journey and 20 ms RPC gate run when later slices wire
 those entry points.
