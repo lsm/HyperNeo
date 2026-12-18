@@ -70,6 +70,31 @@ test.each([undefined, null])(
   }
 );
 
+test('a standalone card keeps its single origin and binds the current turn batch', async () => {
+  const first = await received('First draft note');
+  const second = await received('Second draft note');
+  const earlier = await received('Earlier draft note');
+  const asked = await invoke(
+    'neo.question.ask',
+    { ...question, input: first },
+    { ...neo, consumedInputIds: [first, second] }
+  );
+  const card = (asked as { value: { question: { id: string } } }).value.question;
+  expect(service.todos.getQuestion(card.id)?.inputMessageId).toBe(first);
+  await invoke(
+    'neo.question.ask',
+    { ...question, input: earlier, text: 'Older draft note?' },
+    { ...neo, consumedInputIds: [first, second] }
+  );
+  const page = (await invoke('neo.publication.read', { conversationId }, human)) as {
+    value: { items: { cardReply?: { sourceMessageIds: string[]; questionId: string } }[] };
+  };
+  expect(page.value.items.map((row) => row.cardReply?.sourceMessageIds)).toEqual([
+    [first, second].sort(),
+    [earlier],
+  ]);
+});
+
 test.each([
   { pack: 'core', kind: 'human_confirmed', params: { questionId: 'approval' } },
   { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Finished' } },
