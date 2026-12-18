@@ -21,6 +21,7 @@ export type MediaDisplay = {
 };
 
 export type MediaMeta = Omit<MediaItem, 'id' | 'availability' | 'reason'> & {
+  origin: 'sent' | 'attachment';
   slot: string;
   refusal: string | null;
 };
@@ -32,12 +33,39 @@ type Mention = { field: string; start: number; end: number; item: MediaItem };
 const VIDEO = /\.(?:mp4|mov|m4v|webm)$/i;
 const IMAGE = /\.(?:png|jpe?g|webp|gif|svg)$/i;
 
+const MARKUP = /!?\[([^\]]*)\]\(\s*<?([^)\s>]+)>?[^)]*\)|<img\b[^>]*?\bsrc=(["'])(.*?)\3[^>]*>/gi;
+const FENCE = /(?:^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n\1[`~]*[ \t]*(?=\n|$)|$)/g;
+
+const isMedia = (url: string) => IMAGE.test(url) || VIDEO.test(url);
+
+function markupMention(url: string, caption: string): MediaItem | null {
+  if (!isMedia(url)) return null;
+  const item = textItem(url);
+  const named = { ...item, caption: caption || null };
+  if (/^https?:\/\//i.test(url))
+    return { ...named, id: `ext:${url}`, availability: 'unavailable', reason: 'external_link' };
+  return /^(?:\/|~\/|file:)/.test(url) ? named : null;
+}
+
 export function collectMedia({ fields, media }: MediaPresentInput) {
   const mentions: Mention[] = [];
-  for (const [field, text] of Object.entries(fields))
+  for (const [field, text] of Object.entries(fields)) {
+    const fences = [...text.matchAll(FENCE)].map((m) => [m.index, m.index + m[0].length]);
+    const fenced = (at: number) => fences.some(([from, to]) => at >= from && at < to);
+    const found: Mention[] = [];
+    for (const m of text.matchAll(MARKUP)) {
+      const item = fenced(m.index) ? null : markupMention(m[2] ?? m[4], m[1] ?? '');
+      if (item) found.push({ field, start: m.index, end: m.index + m[0].length, item });
+    }
     for (const span of previewLinkedReferenceSpans(text))
-      if (IMAGE.test(span.reference) || VIDEO.test(span.reference))
-        mentions.push({ field, ...span, item: textItem(span.reference) });
+      if (
+        isMedia(span.reference) &&
+        !fenced(span.start) &&
+        !found.some((f) => span.start >= f.start && span.end <= f.end)
+      )
+        found.push({ field, start: span.start, end: span.end, item: textItem(span.reference) });
+    mentions.push(...found.sort((a, b) => a.start - b.start));
+  }
   return { sent: media, mentions };
 }
 
@@ -56,9 +84,9 @@ const textItem = (source: string): MediaItem => ({
 
 export function normalizeMedia({ sent, mentions }: ReturnType<typeof collectMedia>) {
   const items = sent.map(
-    ({ slot, refusal, ...meta }): MediaItem => ({
+    ({ origin, slot, refusal, ...meta }): MediaItem => ({
       ...meta,
-      id: `slot:${slot}`,
+      id: `${origin === 'sent' ? 'slot' : 'saved'}:${slot}`,
       ...(refusal
         ? { availability: 'unavailable', reason: refusal }
         : { availability: 'unchecked', reason: null }),
@@ -69,7 +97,9 @@ export function normalizeMedia({ sent, mentions }: ReturnType<typeof collectMedi
 
 export function orderMedia({ items, mentions }: ReturnType<typeof normalizeMedia>) {
   const list = new Map<string, MediaItem>();
-  for (const item of [...items, ...mentions.map((m) => m.item)])
+  const sentItems = items.filter((i) => i.id.startsWith('slot:'));
+  const saved = items.filter((i) => i.id.startsWith('saved:'));
+  for (const item of [...sentItems, ...mentions.map((m) => m.item), ...saved])
     if (!list.has(item.id)) list.set(item.id, item);
   return { media: [...list.values()], mentions };
 }

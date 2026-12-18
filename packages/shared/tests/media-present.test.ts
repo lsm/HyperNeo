@@ -11,6 +11,7 @@ const sent = (slot: string, caption: string | null = null): MediaMeta => ({
   height: 3,
   thumbnail: null,
   refusal: null,
+  origin: 'sent',
 });
 
 describe('mediaPresent', () => {
@@ -65,5 +66,45 @@ describe('mediaPresent', () => {
     const out = mediaPresent({ fields: { text: '/x/a.png', other: 'hi' }, media: [] });
     expect(Object.keys(out.display)).toEqual(['text']);
     expect(out.display.text).toBe('');
+  });
+
+  test('collects Markdown images, links and HTML images, replacing the whole markup', () => {
+    const out = mediaPresent({
+      fields: {
+        text: 'A ![before](/x/a.png) B [photo](/x/b.png) C <img alt="" src="/x/c.png"> D',
+      },
+      media: [],
+    });
+    expect(out.media.map((m) => [m.id, m.caption])).toEqual([
+      ['ref:/x/a.png', 'before'],
+      ['ref:/x/b.png', 'photo'],
+      ['ref:/x/c.png', null],
+    ]);
+    expect(out.display.text).toBe('A before B photo C Image 3 D');
+  });
+
+  test('external images become unavailable link tiles', () => {
+    const out = mediaPresent({ fields: { text: '![e](https://e.test/a.png)' }, media: [] });
+    expect(out.media[0]).toMatchObject({
+      source: 'https://e.test/a.png',
+      availability: 'unavailable',
+      reason: 'external_link',
+    });
+  });
+
+  test('ignores media inside fenced code', () => {
+    const text = 'x\n```\n![a](/x/a.png) /x/b.png\n```\ny /x/c.png';
+    expect(mediaPresent({ fields: { text }, media: [] }).media.map((m) => m.id)).toEqual([
+      'ref:/x/c.png',
+    ]);
+  });
+
+  test('orders sent slots, then text, then saved attachments', () => {
+    const out = mediaPresent({
+      fields: { text: '/x/t.png' },
+      media: [{ ...sent('0'), origin: 'attachment' }, sent('1')],
+    });
+    expect(out.media.map((m) => m.id)).toEqual(['slot:1', 'ref:/x/t.png', 'saved:0']);
+    expect('origin' in out.media[0]).toBe(false);
   });
 });
