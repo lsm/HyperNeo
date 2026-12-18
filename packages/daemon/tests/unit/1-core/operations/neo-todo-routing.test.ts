@@ -46,7 +46,7 @@ const weekly = (used: number): Provider =>
     }),
   }) as unknown as Provider;
 
-function setup(routingEnabled = true) {
+function setup(routingEnabled = true, peers: string[] = []) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -54,14 +54,14 @@ function setup(routingEnabled = true) {
   const ask = historicalAsk(store, caller.sessionId!, 'Plan');
   const sessions = new NeoTodoSessionRepository(db);
   const providers: Record<string, Provider> = { anthropic: weekly(80), kimi: weekly(10) };
-  const routing = createModelRoutingPack({
+  const deps = {
     database: () => db,
-    provider: (id) => providers[id],
+    provider: (id: string) => providers[id],
     models: () =>
       [tight, roomy].map(
         ({ model, provider }) => ({ id: model, alias: model, provider }) as ModelInfo
       ),
-    startModels: (id) =>
+    startModels: (id: string) =>
       id === 'codex-desktop'
         ? Promise.resolve([
             {
@@ -72,12 +72,32 @@ function setup(routingEnabled = true) {
             },
           ])
         : undefined,
-    workAdapters: async () => ({
+    daemons: () => peers,
+    workAdapters: async (daemon?: string) => ({
       ok: true,
-      value: [{ id: 'codex-desktop', capabilities: ['start'] }],
+      value: [
+        {
+          id: 'codex-desktop',
+          capabilities: ['start'],
+          identity: { fixedProvider: 'openai', configurable: true },
+          ...(peers.length
+            ? {
+                usage: {
+                  fiveHour: { usedPercent: 21, resetAt: new Date(NOW + 3600000).toISOString() },
+                  weekly: {
+                    usedPercent: daemon ? 37 : 15,
+                    resetAt: new Date(NOW + (daemon === 'near' ? 1.3 : 7) * 86400000).toISOString(),
+                  },
+                  checkedAt: NOW,
+                },
+              }
+            : {}),
+        },
+      ],
     }),
     now: () => NOW,
-  });
+  };
+  const routing = createModelRoutingPack(deps);
   const packs = [...createTodoCheckPacks(db), routing];
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 0, perGroup: 0 }),
@@ -171,6 +191,24 @@ describe('named.routing on neo.todo.add', () => {
         rankedFirst: { login: 'kimi', reason: expect.stringContaining('10% used') },
         admitted: true,
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('adapter-only starts compare two attached daemons by reset time and keep explicit places', async () => {
+    const { db, add, sessions, routingOf } = setup(true, ['far', 'near']);
+    try {
+      const target = { verb: 'start', adapter: 'codex-desktop' };
+      const todo = await add('Most room before reset', { target });
+      expect(sessions.get(todo.id)).toMatchObject({ place: { daemon: 'near' } });
+      expect(routingOf(todo.id)).toMatchObject({
+        rankedFirst: { login: 'codex-desktop@near', reason: expect.stringContaining('1.3 days') },
+        admitted: true,
+      });
+      const fixed = await add('Stay here', { target: { ...target, place } });
+      expect(sessions.get(fixed.id)).toMatchObject({ place });
+      expect(routingOf(fixed.id)).toMatchObject({ line: { daemon: null } });
     } finally {
       db.close();
     }

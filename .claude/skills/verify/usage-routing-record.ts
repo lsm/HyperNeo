@@ -8,6 +8,7 @@ import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/oper
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
+import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
@@ -285,10 +286,20 @@ try {
     } as Parameters<typeof createCodexDesktopAdapter>[0]);
     native.workAdapters = () => [adapter];
     const nativeAdd = createNeoOperations(native).find(op => op.name === 'neo.todo.add')!;
+    const reads: string[] = [];
+    const now = Date.now();
     const operations = createOperationRegistry(registry.entries.map(op =>
-      op.name === nativeAdd.name ? nativeAdd : op.name === 'work.adapters' ? { ...op, execute: async () => ({
-        ok: true, value: [{ id: adapter.id, capabilities: ['start'] }]
-      }) } : op));
+      op.name === nativeAdd.name ? nativeAdd : op.name === 'work.adapters' ? { ...op, execute: async ({daemon, usage}) => {
+        if (usage) reads.push(daemon ?? 'local');
+        return { ok: true, value: [{
+          id: adapter.id, capabilities: ['start'], identity: adapter.identity,
+          usage: {
+            fiveHour: { usedPercent: 21, resetAt: new Date(now + 3600000).toISOString() },
+            weekly: { usedPercent: daemon ? 37 : 15, resetAt: new Date(now + (daemon === 'near' ? 1.3 : 7) * 86400000).toISOString() },
+            checkedAt: now,
+          },
+        }] };
+      } } : op));
     app.sessionManager.setOperationRegistryProvider(() => operations);
     const alias = await call('neo.todo.add', {
       askId: matter.id, title: 'Native alias', instruction: 'Use the supplied model.',
@@ -300,6 +311,29 @@ try {
     const selected = (await call('neo.todo.read', { todoId: alias.todo.id })).startConfiguration;
     assert.equal(selected.requestedModel, 'native-id');
     assert.equal(selected.requestedEffort, 'medium');
+    const list = remoteDaemons.list;
+    try {
+      remoteDaemons.list = () => ['far', 'near'].map(daemonId => ({ daemonId, url: 'https://example.invalid' }));
+      reads.length = 0;
+      const across = await call('neo.todo.add', {
+        askId: matter.id, title: 'Across daemons', instruction: 'Pick by quota.',
+        plan: false, named: { workKind: 'general' }, after: [gate],
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/across.txt') } },
+        target: { verb: 'start', adapter: 'codex-desktop' },
+      });
+      assert.equal(across.ok, true, JSON.stringify(across));
+      const selected = sessions.get(across.todo.id);
+      const routing = across.todo.named.routing;
+      evidence.push({ reads, selected, routing });
+      console.log(JSON.stringify({ reads, selected, routing }));
+      assert.deepEqual(reads.sort(), ['far', 'local', 'near']);
+      assert.equal(routing.rankedFirst.login, 'codex-desktop@near');
+      assert.match(routing.rankedFirst.reason, /1.3 days/);
+      assert.equal(routing.admitted, true);
+      assert(selected?.verb === 'start' && selected.place?.daemon === 'near');
+    } finally {
+      remoteDaemons.list = list;
+    }
   } finally {
     app.sessionManager.setOperationRegistryProvider(() => registry);
     await native.dispose();
