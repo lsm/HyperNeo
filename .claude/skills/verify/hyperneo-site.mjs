@@ -30,7 +30,10 @@ const server = createServer(async (req, res) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
-const browser = await chromium.launch(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {});
+const browser = await chromium.launch({
+  args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
+});
 const problems = [];
 const notes = [];
 
@@ -125,6 +128,28 @@ await session('keyboard', { viewport: { width: 1280, height: 800 } }, async (pag
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('.todo')?.dataset.state === 'done', null, { timeout: 20000 });
   check(true, 'keyboard: a typed ask reaches done');
+});
+
+await session('microphone', { viewport: { width: 1280, height: 800 }, permissions: ['microphone'] }, async (page) => {
+  await page.evaluate(() => {
+    window.__streams = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      await new Promise((ok) => setTimeout(ok, 300));
+      const s = await real(c);
+      window.__streams.push(s);
+      return s;
+    };
+    const voice = document.getElementById('voice');
+    voice.click();
+    voice.click();
+  });
+  await page.waitForFunction(() => document.getElementById('voice').getAttribute('aria-pressed') === 'true', null, { timeout: 10000 });
+  await page.waitForTimeout(800);
+  await page.click('#voice');
+  await page.waitForTimeout(300);
+  const live = await page.evaluate(() => window.__streams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length);
+  check(live === 0, `microphone: a double click then Stop leaves no live track (${live} live)`);
 });
 
 await session('reduced', { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, async (page) => {
