@@ -21,8 +21,7 @@ import type {
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { LoadSpaceTaskViews } from '../../../daemon/src/storage/repositories/space-task-view.ts';
 import type { SessionManager } from '../../../daemon/src/lib/session-manager.ts';
 import type { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import { runSpaceDeletion, type DeleteSpaceResult } from '../managers/delete-space-pipeline.ts';
@@ -54,49 +53,6 @@ function validateConcurrentLimit(limit: unknown): number {
     );
   }
   return limit;
-}
-
-function pickCanonicalTaskForRun(tasks: SpaceTask[], runTitle?: string): SpaceTask {
-  const normalizedRunTitle = runTitle?.trim().toLowerCase();
-  if (normalizedRunTitle) {
-    const exactTitleMatch = tasks.find(
-      (task) => task.title.trim().toLowerCase() === normalizedRunTitle
-    );
-    if (exactTitleMatch) return exactTitleMatch;
-  }
-
-  return [...tasks].sort((a, b) => {
-    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
-    return a.taskNumber - b.taskNumber;
-  })[0];
-}
-
-function collapseToCanonicalTasks(
-  tasks: SpaceTask[],
-  workflowRuns: SpaceWorkflowRun[]
-): SpaceTask[] {
-  if (tasks.length === 0) return [];
-
-  const runsById = new Map(workflowRuns.map((run) => [run.id, run]));
-  const groupedByRun = new Map<string, SpaceTask[]>();
-  const canonical: SpaceTask[] = [];
-
-  for (const task of tasks) {
-    if (!task.workflowRunId) {
-      canonical.push(task);
-      continue;
-    }
-    const existing = groupedByRun.get(task.workflowRunId) ?? [];
-    existing.push(task);
-    groupedByRun.set(task.workflowRunId, existing);
-  }
-
-  for (const [runId, runTasks] of groupedByRun) {
-    const runTitle = runsById.get(runId)?.title;
-    canonical.push(pickCanonicalTaskForRun(runTasks, runTitle));
-  }
-
-  return canonical.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 const SUMMARY_TRUNCATION_LIMIT = 240;
@@ -150,14 +106,12 @@ function toSummaryTask(task: SpaceTask): SummarySpaceTask {
 export function setupSpaceHandlers(
   messageHub: MessageHub,
   spaceManager: SpaceManager,
-  taskRepo: SpaceTaskRepository,
-  workflowRunRepo: SpaceWorkflowRunRepository,
+  loadTasks: LoadSpaceTaskViews,
   internalEventBus: InternalEventBus<DaemonInternalEventMap>,
   spaceWorkflowManager: SpaceWorkflowManager,
   sessionManager?: SessionManager,
   spaceRuntimeService?: SpaceRuntimeService,
   seedAgents?: CreateSpaceDeps['seedAgents'],
-  stampTasks: (tasks: SpaceTask[]) => SpaceTask[] = (tasks) => tasks,
   canHostTaskWorktree?: CreateSpaceDeps['canHostTaskWorktree']
 ): void {
   messageHub.onRequest('space.create', async (data) => {
@@ -386,7 +340,8 @@ export function setupSpaceHandlers(
     const allSessions = sessionManager?.listSessions({ includeArchived: false }) ?? [];
     const sessionById = new Map(allSessions.map((s) => [s.id, s]));
 
-    return spaces.map((space) => {
+    const views = await loadTasks({ ids: spaces.map((space) => space.id), overview: false });
+    return spaces.map((space, index) => {
       const spaceSessions = space.sessionIds
         .map((id) => sessionById.get(id))
         .filter(
@@ -410,12 +365,7 @@ export function setupSpaceHandlers(
           lastActiveAt: s!.lastActiveAt ? new Date(s!.lastActiveAt).getTime() : 0,
         }));
 
-      const tasks = stampTasks(
-        collapseToCanonicalTasks(
-          taskRepo.listBySpace(space.id),
-          workflowRunRepo.listBySpace(space.id)
-        ).filter((t) => t.status !== 'done' && t.status !== 'cancelled')
-      );
+      const { tasks } = views[index];
 
       return {
         ...space,
@@ -443,17 +393,17 @@ export function setupSpaceHandlers(
       throw new Error(`Space not found: ${params.id ?? params.slug}`);
     }
 
-    const workflowRuns = workflowRunRepo.listBySpace(space.id);
-    const tasks = stampTasks(
-      collapseToCanonicalTasks(taskRepo.listBySpace(space.id), workflowRuns)
-    );
+    const [{ tasks, workflowRuns, archivedTaskCount }] = await loadTasks({
+      ids: [space.id],
+      overview: true,
+    });
 
     const result: SpaceOverviewResult = {
       space,
       tasks: params.summary ? tasks.map(toSummaryTask) : tasks,
       workflowRuns,
       sessions: space.sessionIds,
-      archivedTaskCount: taskRepo.countBySpace(space.id, 'archived'),
+      archivedTaskCount,
     };
 
     return result;
