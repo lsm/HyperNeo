@@ -104,7 +104,7 @@ with channel.makefile('rb') as stream:
                       and not os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')))
             result = {'structuredContent': {'window_id': arguments['window_id'], 'ui_tree_revision': 7 if stable else 8}}
         scenario = os.path.join(os.path.dirname(home), 'click-revision')
-        if os.path.exists(scenario) and name == 'get_window_state':
+        if name == 'get_window_state' and os.path.exists(scenario):
             revision += 1
             change = open(scenario).read() if arguments.get('session') == 'hyperneo-revision-check' else ''
             button = {'role': 'AXButton', 'walk_order': 1, 'element_index': 0,
@@ -118,6 +118,8 @@ with channel.makefile('rb') as stream:
                     'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}',
                     'elements': [button], 'observations': [{'role': 'AXStaticText', 'walk_order': 2,
                     'value': 'Changed' if change == 'context' else 'Original'}]}
+            if change == 'retry' and os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
+                button['label'] = 'Remove'
             if arguments.get('locate') and change != 'replaced':
                 tree['located'] = 1
             if change == 'moved':
@@ -127,7 +129,7 @@ with channel.makefile('rb') as stream:
             if change == 'partial':
                 tree['truncated'] = True
             result = {'structuredContent': tree}
-        if os.path.exists(scenario) and name == 'click':
+        if name == 'click' and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
@@ -2260,6 +2262,36 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision'] - 1:08x}:0")
         self.assertEqual((calls[1]['x'], calls[1]['y']), (60, 60))
+
+    def test_revision_refresh_is_bound_to_the_approved_click(self):
+        pid = finder()
+        window = dict(pid=pid, window_id=owned_window(pid))
+        for tool in ('click', 'press_key', 'get_window_state'):
+            self.call('fixture-admit', tool=tool, arguments=window)
+        self.start()
+        (self.work / 'click-revision').write_text('retry')
+        session = 'hyperneo-approval-fixture'
+        for case in ('unapproved', 'wrong-session', 'old-revision', 'key', 'retry'):
+            read = self.dispatch('get_window_state', dict(window, session=session, max_elements=600,
+                                 tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+            args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'],
+                        element_token=read['elements'][0]['element_token'])
+            if case == 'wrong-session':
+                args['session'] = 'other'
+            if case == 'old-revision':
+                args['ui_tree_revision'] -= 1
+            if case == 'key':
+                args['key'] = 'Return'
+            if case == 'retry':
+                args.update(fixture_effect='refused', fixture_away=True, fixture_ui_moves=True)
+            result = self.dispatch('press_key' if case == 'key' else 'click', args, workDir=str(self.work),
+                                   approvedCard=None if case == 'unapproved' else 'card')['result']
+            if case != 'retry':
+                self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False), case)
+        log = next(self.work.glob('log-*')).read_text()
+        self.assertEqual(log.count('call click '), 1)
+        self.assertNotIn('call press_key ', log)
+        self.assertNotIn('"delivery_mode": "foreground"', log)
 
     def test_changed_tree_refuses_input(self):
         pid = finder()

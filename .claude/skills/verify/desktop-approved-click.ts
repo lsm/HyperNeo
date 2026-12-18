@@ -29,7 +29,7 @@ for (const target of [{ element_token: 's00000001:0' }, { x: 60, y: 60 }]) {
     const result = await approved.perform();
     assert.equal(result.reason, change ? 'stale_revision' : null);
     assert.equal(result.dispatched, !change);
-    if (!change) assert.deepEqual(result.structuredContent, { effect: 'confirmed' });
+    if (!change) assert.equal((result.structuredContent as { effect: string }).effect, 'confirmed');
   }
 }
 console.log('approved=2 refused=4');
