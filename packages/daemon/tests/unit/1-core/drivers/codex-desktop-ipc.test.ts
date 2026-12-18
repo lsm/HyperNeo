@@ -514,6 +514,20 @@ describe('withCodexDesktopIpc', () => {
       }
     );
 
+    test('a newer finished turn supersedes the compaction decision even when idle', async () => {
+      const f = await fixture(() => {
+        throw new Error('Unexpected Desktop request');
+      });
+      const driver = driverFor(f.path);
+      const result = await driver.compact!(
+        { adapter: driver.id, id: 'one' },
+        { from: 'neo', caller: { source: 'internal' } },
+        'previous'
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'busy' });
+      expect(f.seen).toHaveLength(0);
+    });
+
     for (const desktop of [true, false]) {
       test.each(['aborted', 'saved', 'late'])(
         `reconciles %s compaction before input (Desktop owner: ${desktop})`,
@@ -602,6 +616,10 @@ describe('withCodexDesktopIpc', () => {
           if (scenario === 'saved')
             expect(result).toEqual({ ok: true, value: { compacted: true, turnId: 'summary' } });
           else expect(result.ok && result.value.compacted).toBe(false);
+          if (scenario === 'saved') {
+            expect(calls).toEqual(['compact']);
+            append('turn_aborted');
+          }
           if (scenario === 'late') {
             expect(calls).toEqual(['compact']);
             append('compacted');

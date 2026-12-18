@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { catchUpWorkerTurns, planTurnCatchUp } from '../../../../src/lib/neo/turn-recording.ts';
+import type {
+  WorkCallContext,
+  WorkRef,
+  WorkStatus,
+  WorkTurnFact,
+} from '../../../../src/lib/drivers/types.ts';
+import {
+  recordWorkerTurns,
+  catchUpWorkerTurns,
+  planTurnCatchUp,
+} from '../../../../src/lib/neo/turn-recording.ts';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -172,5 +182,107 @@ describe('catchUpWorkerRefs', () => {
       { ref: rejected, lastActivityAt: null },
     ]);
     db.close();
+  });
+});
+
+describe('recordWorkerTurns', () => {
+  const worker = { adapter: 'codex-desktop', id: 'worker' };
+  function liveTurn(id: string, first = 150_000, last = 190_000) {
+    return {
+      ...fact(id),
+      ended: 'completed',
+      inputs: ['input'],
+      usage: {
+        models: [],
+        context: { first, peak: Math.max(first, last), last },
+        usageComplete: true,
+      },
+    };
+  }
+
+  function recorder() {
+    let cursor: string | null = null;
+    const attempts: (string | undefined)[] = [];
+    const found: WorkTurnFact[] = [];
+    let status: WorkStatus = 'done';
+    const deps = {
+      liveSince: 2,
+      turns: {
+        cursor: () => cursor,
+        record: async (_ref: WorkRef, turns: readonly WorkTurnFact[]) => {
+          cursor = turns.at(-1)!.cursor;
+        },
+      },
+      read: async () => ({
+        kind: 'completed' as const,
+        value: { ok: true, value: { turns: found } },
+      }),
+      worker: async () => ({
+        status: async () => ({
+          ok: true as const,
+          value: {
+            ref: worker,
+            title: 'worker',
+            status,
+            place: { machine: 'local', name: 'worker' },
+            lastActivityAt: 2,
+          },
+        }),
+        compact: async (_ref: WorkRef, _context: WorkCallContext, id?: string) => {
+          attempts.push(id);
+          return { ok: true as const, value: { compacted: false } };
+        },
+      }),
+    };
+    const observe = (...turns: WorkTurnFact[]) => {
+      found.splice(0, found.length, ...turns);
+      return recordWorkerTurns(worker, deps);
+    };
+    return {
+      attempts,
+      observe,
+      found,
+      deps,
+      setStatus: (value: WorkStatus) => {
+        status = value;
+      },
+    };
+  }
+
+  test('uses only the latest final context and retries only at a new natural end', async () => {
+    const { attempts, observe, deps } = recorder();
+    await observe(liveTurn('older'), liveTurn('exact', 140_000, 150_000));
+    await observe(liveTurn('reduced', 310_000, 60_000));
+    expect(attempts).toEqual([]);
+    await observe(liveTurn('growing'));
+    await recordWorkerTurns(worker, deps);
+    await observe({ ...liveTurn('compaction'), inputs: [] });
+    await observe({ ...liveTurn('interrupted'), ended: 'aborted' });
+    expect(attempts).toEqual(['growing']);
+    await observe(liveTurn('next'));
+    expect(attempts).toEqual(['growing', 'next']);
+  });
+
+  test('skips incomplete, missing, stale, busy and historical readings', async () => {
+    const { attempts, observe, found, deps, setStatus } = recorder();
+    const partial = liveTurn('partial');
+    partial.usage.usageComplete = false;
+    await observe(partial);
+    await observe({ ...liveTurn('broken'), complete: false });
+    await observe({ ...liveTurn('missing'), usage: undefined });
+    const stale = liveTurn('stale');
+    await observe({
+      ...stale,
+      usage: { ...stale.usage, context: { first: 150_000, peak: 310_000 } },
+    });
+    await observe({ ...liveTurn('history'), endedAt: 1 });
+    found.push(liveTurn('catch-up'));
+    await catchUpWorkerTurns(worker, deps);
+    await observe(liveTurn('catch-up'));
+    setStatus('running');
+    await observe(liveTurn('busy'));
+    setStatus('done');
+    await recordWorkerTurns(worker, deps);
+    expect(attempts).toEqual([]);
   });
 });

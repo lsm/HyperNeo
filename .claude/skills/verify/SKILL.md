@@ -433,6 +433,8 @@ this exercises the SDK/MCP path but is not evidence of OS sandbox enforcement.
 Dispatch helpers use `codex-desktop-peer.ts` for a synthetic Desktop IPC peer.
 They put their run's `bin` first on PATH; the helper stubs `ps` and refuses
 `open`, so owner discovery cannot inspect or open the real desktop app.
+For compaction proofs the peer can acknowledge compact and interrupt requests.
+Have its callbacks write the corresponding rollout markers before replying.
 Explicit Desktop steering and thread creation use the IPC peer when it listens. Automatic Codex
 sends route by Desktop ownership: while the stubbed probe reports Desktop running
 they deliver through owner discovery plus follower steer or turn start, and their

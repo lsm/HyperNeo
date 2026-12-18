@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import {
+  type CodexAppServer,
+  compactCodexThread,
   CodexConnectError,
   codexConnectError,
   connectRecoveredCodexAppServer,
@@ -544,5 +546,39 @@ describe('codexConnectError', () => {
       'Could not connect to the Codex app-server at /x/control.sock: there is no socket file there'
     );
     expect(error.cause).toBe(cause);
+  });
+});
+
+describe('compactCodexThread', () => {
+  test('interruption ends the wait before any summary notification', async () => {
+    let notify: Parameters<NonNullable<CodexAppServer['onNotification']>>[0] = () => {};
+    let subscribed = false;
+    const server: CodexAppServer = {
+      close() {},
+      onNotification(listener) {
+        subscribed = true;
+        notify = listener;
+        return () => {
+          subscribed = false;
+        };
+      },
+      async call(method) {
+        if (method === 'thread/compact/start') {
+          for (const [event, id, status] of [
+            ['turn/started', 'summary', 'inProgress'],
+            ['turn/completed', 'old', 'completed'],
+            ['turn/completed', 'summary', 'interrupted'],
+          ])
+            notify({
+              jsonrpc: '2.0',
+              method: event,
+              params: { threadId: 'worker', turn: { id, status } },
+            });
+        }
+        return {};
+      },
+    };
+    expect(await compactCodexThread(server, 'worker')).toBeNull();
+    expect(subscribed).toBe(false);
   });
 });

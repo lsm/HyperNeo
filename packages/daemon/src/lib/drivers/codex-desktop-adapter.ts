@@ -1982,11 +1982,13 @@ const runCodexStart = (superpipe({})('codex-start-work') as PipelineAPI)
 
 export async function interruptCodexTurn(
   detail: CodexThreadDetail,
-  deps: CodexDesktopAdapterDeps
+  deps: CodexDesktopAdapterDeps,
+  expectedTurnId?: string
 ): Promise<Result<{ stopped: boolean }>> {
   const threadId = detail.thread.id;
   const turnId = await readActiveCodexTurn(detail.thread.rolloutPath);
-  if (!turnId) return { ok: true, value: { stopped: false } };
+  if (!turnId || (expectedTurnId && turnId !== expectedTurnId))
+    return { ok: true, value: { stopped: false } };
   return withCodexAppServer<{ stopped: boolean }>(deps, async (server) => {
     try {
       await server.call('turn/interrupt', { threadId, turnId });
@@ -2028,24 +2030,31 @@ const runCodexTurns = (superpipe({})('codex-turns') as PipelineAPI)
   deps: CodexDesktopAdapterDeps
 ) => Promise<Result<{ turns: WorkTurnFact[] }>>;
 
-function completedDesktopCompaction(lines: readonly string[]): { turnId?: string } | null {
+type CompactionAttempt = {
+  human: boolean;
+  expectedTurnId?: string;
+  reconcile?: () => Promise<boolean>;
+};
+
+type CompactDeps = CodexDesktopAdapterDeps & { attempt: CompactionAttempt };
+
+function completedDesktopCompaction(lines: readonly string[]) {
   let turn: { id?: string; persisted: boolean } | undefined;
   for (const line of lines) {
     const entry = parseLine(line);
-    const { type, turn_id, error } = entry?.payload ?? {};
+    const { type, turn_id } = entry?.payload ?? {};
     if (entry?.type === 'compacted' && turn) turn.persisted = true;
     if (entry?.type !== 'event_msg') continue;
     const id = typeof turn_id === 'string' && turn_id ? turn_id : undefined;
     if (type === 'task_started') {
+      if (turn) return { ...turn, ended: true };
       turn = { id, persisted: false };
       continue;
     }
     if (!turn || (turn.id && id && turn.id !== id)) continue;
-    if (type === 'task_complete' && turn.persisted && !error)
-      return turn.id ? { turnId: turn.id } : {};
-    if (type === 'task_complete' || type === 'turn_aborted') turn = undefined;
+    if (type === 'task_complete' || type === 'turn_aborted') return { ...turn, ended: true };
   }
-  return null;
+  return { ...turn, ended: false };
 }
 
 const codexThreadBusy = () => reject('busy', 'The Codex thread still has a live turn.');
@@ -2064,31 +2073,67 @@ function admitCodexCompactionFailure(error: unknown, threadId: string): Rejected
 
 async function compactIdleCodexThread(
   detail: CodexThreadDetail,
-  deps: CodexDesktopAdapterDeps
+  deps: CompactDeps
 ): Promise<Result<{ compacted: boolean; turnId?: string }>> {
+  const { attempt } = deps;
   const { id, rolloutPath: path } = detail.thread;
-  const idle = async () => !(await readActiveCodexTurn(path));
+  const idle = async () => {
+    if (attempt.human || deps.liveRequests?.facts(id).live?.active) return false;
+    if (!attempt.expectedTurnId) return !(await readOpenCodexTurn(path));
+    const marker = latestCodexTurnMarker(await readRolloutTail(path));
+    return marker?.type === 'task_complete' && marker.turn_id === attempt.expectedTurnId;
+  };
   try {
+    if (!(await idle())) return codexThreadBusy();
     const { size } = await stat(path);
     const route = await requestCodexDesktopCompaction(deps.desktopSocketPath, id, idle);
     if (route === 'busy') return codexThreadBusy();
-    if (route === 'no_owner') {
-      if (!(await idle())) return codexThreadBusy();
-      return await withCodexAppServer(deps, async (server) => {
-        const turnId = await compactCodexThread(server, id);
-        return turnId
-          ? { ok: true, value: { compacted: true, turnId } }
-          : reject('not_delivered', 'The Codex app-server did not confirm compaction.');
-      });
+    const deadline = deps.now() + WORKER_COMPACTION_TIMEOUT_MS;
+    const read = async () =>
+      completedDesktopCompaction((await readTailLines(path, ROLLOUT_TAIL_BYTES, size)).lines);
+    let stopped = false;
+    let target: string | undefined;
+    attempt.reconcile = async () => {
+      const state = await read();
+      target ??= state.id;
+      if (!target || state.ended || (await readOpenCodexTurn(path)) !== target) return false;
+      if (attempt.human && !stopped) {
+        stopped = true;
+        if (route === 'await_rollout')
+          await requestCodexDesktopCompaction(
+            deps.desktopSocketPath,
+            id,
+            async () => (await readOpenCodexTurn(path)) === target,
+            true
+          );
+        else await interruptCodexTurn(detail, deps, target);
+      }
+      return true;
+    };
+    const finished = async (turnId?: string) => {
+      target ??= turnId;
+      if (attempt.human) await attempt.reconcile?.();
+      return (await read()).ended || deps.now() >= deadline;
+    };
+    let failure = reject('not_delivered', 'Codex did not confirm compaction.');
+    try {
+      if (route === 'no_owner') {
+        const result = await withCodexAppServer(deps, async (server) => {
+          const turnId = await compactCodexThread(server, id, idle, finished);
+          return turnId ? { ok: true, value: { compacted: true, turnId } } : failure;
+        });
+        if (result.ok) return result;
+        failure = result;
+      } else {
+        while (!(await finished())) await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } catch (error) {
+      failure = admitCodexCompactionFailure(error, id);
     }
-    const deadline = Date.now() + WORKER_COMPACTION_TIMEOUT_MS;
-    do {
-      const { lines } = await readTailLines(path, ROLLOUT_TAIL_BYTES, size);
-      const compacted = completedDesktopCompaction(lines);
-      if (compacted) return { ok: true, value: { compacted: true, ...compacted } };
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    } while (Date.now() < deadline);
-    return reject('not_delivered', 'Codex Desktop did not confirm compaction.');
+    const { persisted, id: turnId } = await read();
+    return persisted && (!target || target === turnId)
+      ? { ok: true, value: { compacted: true, ...(turnId ? { turnId } : {}) } }
+      : failure;
   } catch (error) {
     return admitCodexCompactionFailure(error, id);
   }
@@ -2100,7 +2145,7 @@ const runCodexCompact = (superpipe({})('codex-compact-work') as PipelineAPI)
   .pipe(requireOpenCodexThread, 'compaction', 'result:compaction')
   .pipe(requireIdleCodexThread, 'compaction', 'result:compaction')
   .pipe(
-    async (detail: CodexThreadDetail, deps: CodexDesktopAdapterDeps) => ({
+    async (detail: CodexThreadDetail, deps: CompactDeps) => ({
       value: await compactIdleCodexThread(detail, deps),
     }),
     ['compaction', 'deps'],
@@ -2108,7 +2153,7 @@ const runCodexCompact = (superpipe({})('codex-compact-work') as PipelineAPI)
   )
   .endAsync('compaction') as (
   ref: WorkRef,
-  deps: CodexDesktopAdapterDeps
+  deps: CompactDeps
 ) => Promise<Result<{ compacted: boolean }>>;
 
 async function requireCodexArchiveIdle(
@@ -2266,7 +2311,10 @@ const runCodexUnarchive = (superpipe({})('codex-unarchive-work') as PipelineAPI)
 ) => Promise<Result<WorkUnarchived>>;
 
 export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAdapter {
-  const compactions = new Map<string, Promise<Result<{ compacted: boolean }>>>();
+  const compactions = new Map<
+    string,
+    { attempt: CompactionAttempt; pending: Promise<Result<{ compacted: boolean }>> }
+  >();
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
   const listing = createCodexListing();
   const list: CodexListThread = (thread) => {
@@ -2284,7 +2332,17 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
     from: string,
     mode: 'auto' | 'steer' | 'queue'
   ) => {
-    await compactions.get(ref.id);
+    const current = compactions.get(ref.id);
+    if (current) {
+      const { attempt, pending } = current;
+      if (from === 'chat') attempt.human = true;
+      const deadline = deps.now() + WORKER_COMPACTION_TIMEOUT_MS;
+      await pending;
+      while (await attempt.reconcile?.()) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (deps.now() >= deadline && (await attempt.reconcile?.())) return codexThreadBusy();
+      }
+    }
     const input = from === 'chat' ? message : `${message}\n${WORK_AGENT_INPUT}`;
     return admit(() =>
       mode === 'steer'
@@ -2353,11 +2411,12 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       runCodexStatus(ref, deps, since, receipt, compactions.has(ref.id)),
     turns: (ref, cursor, limit) => runCodexTurns(ref, cursor, limit, deps),
     stop: (ref) => runCodexStop(ref, deps),
-    compact: async (ref) => {
+    compact: async (ref, _context, expectedTurnId) => {
       if (compactions.has(ref.id))
         return reject('busy', 'Codex compaction is already in progress.');
-      const compaction = admit(() => runCodexCompact(ref, deps));
-      compactions.set(ref.id, compaction);
+      const attempt = { human: false, expectedTurnId };
+      const compaction = admit(() => runCodexCompact(ref, { ...deps, attempt }));
+      compactions.set(ref.id, { attempt, pending: compaction });
       try {
         return await compaction;
       } finally {
