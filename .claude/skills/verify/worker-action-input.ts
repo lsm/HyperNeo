@@ -479,6 +479,7 @@ try {
       call: { tool: 'click', args: { ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision } },
     };
     const outcomes = [
+      ['queued expiry', { not_done: 'approval_expired' }, 1],
       ['queued read', { done: 'Desktop host confirmed the action.' }, 1],
       ['queued', { done: 'Desktop host confirmed the action.' }, 2],
       ['queued drift', { not_done: 'context_changed' }, 1],
@@ -535,6 +536,9 @@ try {
         }
         return { reason: scenario.startsWith('queued') ? 'desktop_queued' : 'stale_revision', dispatched: scenario === 'input may have been sent' };
       };
+      const expiresAt = Date.now() + 800;
+      if (scenario === 'queued expiry')
+        db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?').run(expiresAt - 600000, question.id);
       const answer = await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
       if (scenario === 'queued read') {
         const elapsed = performance.now() - started;
@@ -563,6 +567,11 @@ try {
       const matter = await rpc('neo.matter.read', { questionId: question.id });
       const card = matter.entry.questions.find((item: { id: string }) => item.id === question.id);
       assert.deepEqual(card.action.outcome, outcome, scenario);
+      if (scenario === 'queued expiry') {
+        const calls = requests.slice(start).filter(read => read.approvedCard === question.id);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].dispatchByMs, expiresAt);
+      }
       assert.equal(attempts, expectedAttempts, scenario);
       assert.equal(dispatched, scenario === 'same target' || scenario === 'queued' || scenario === 'queued read' ? 1 : 0, scenario);
       if (scenario === 'same target' || scenario === 'queued') {
