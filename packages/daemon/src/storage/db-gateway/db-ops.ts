@@ -83,6 +83,7 @@ import {
   desktopContextHandoffWrites,
 } from '../repositories/desktop-context-handoff-worker.ts';
 import { desktopTodosRead } from '../../lib/desktop/opt-in.ts';
+import { auditPageRead } from '../../lib/audit/list-audit-entries.ts';
 import { desktopCallAuditWrite } from '../../lib/desktop/call-audit.ts';
 import {
   desktopClipboardReads,
@@ -386,6 +387,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     desktopTodosRead,
     desktopContextHandoffReads,
     desktopContextHandoffWrites,
+    auditPageRead,
     desktopCallAuditWrite,
     desktopClipboardReads,
     desktopClipboardWrites,

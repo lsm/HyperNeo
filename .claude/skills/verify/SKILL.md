@@ -620,6 +620,8 @@ For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-remov
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
 
+For Space audit log filters and pagination, check [audit pages](journeys/audit-list.md).
+
 For Space overview and list requests, check [task visibility](journeys/space-task-reads.md).
 
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
