@@ -41,7 +41,10 @@ function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }
     };
   }, [photo]);
   return typeof src === 'object' ? (
-    <div class="w-[90vw] max-w-3xl" onClick={(event) => event.stopPropagation()}>
+    <div
+      class="w-[90vw] max-w-3xl [&>video]:max-h-[90vh]"
+      onClick={(event) => event.stopPropagation()}
+    >
       <ArtifactVideo blob={src} title={photo.label} />
     </div>
   ) : src ? (
@@ -137,22 +140,31 @@ export function PhotoLightbox({
         )}
         {'source' in photo && photo.source && (
           <div
-            class="absolute right-5 top-5 max-w-[80vw] rounded-xl bg-surface px-3 py-2 text-sm text-fg"
+            class="absolute right-5 top-5 flex max-w-[80vw] flex-col items-end gap-1 text-sm text-fg"
             onClick={(event) => event.stopPropagation()}
           >
             <button
               type="button"
               aria-expanded={more}
-              class="p-1"
+              class="flex items-center gap-1 rounded-xl bg-surface px-3 py-2"
               onClick={() => setMore((open) => !open)}
             >
               {t('gallery.more')}
+              <span aria-hidden="true">{more ? '▴' : '▾'}</span>
             </button>
             {more && (
-              <p class="mt-1 flex items-center gap-2 break-all">
-                <span>{photo.source}</span>
-                <CopyButton text={photo.source} label={t('gallery.copy')} />
-              </p>
+              <div class="flex w-72 max-w-full items-start gap-2 rounded-xl bg-surface px-3 py-2">
+                <code class="min-w-0 flex-1 break-words font-mono text-xs">
+                  {photo.source
+                    .split('/')
+                    .flatMap((part, i) => (i ? ['/', <wbr />, part] : [part]))}
+                </code>
+                <CopyButton
+                  text={photo.source}
+                  label={t('gallery.copy')}
+                  copiedLabel={t('gallery.copied')}
+                />
+              </div>
             )}
           </div>
         )}

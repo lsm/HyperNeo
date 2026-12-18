@@ -366,6 +366,7 @@ export const en = {
   'chat.openFile': 'Open file: {name}',
   'gallery.more': 'More',
   'gallery.copy': 'Copy',
+  'gallery.copied': 'Copied',
   'chat.previousPhoto': 'Previous photo',
   'chat.nextPhoto': 'Next photo',
   'chat.openNamed': 'Open {name}',

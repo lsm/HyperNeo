@@ -362,6 +362,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'chat.openFile': '打开文件：{name}',
   'gallery.more': '更多',
   'gallery.copy': '复制',
+  'gallery.copied': '已复制',
   'chat.previousPhoto': '上一张照片',
   'chat.nextPhoto': '下一张照片',
   'chat.openNamed': '打开 {name}',
