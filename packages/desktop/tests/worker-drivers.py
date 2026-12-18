@@ -33,6 +33,7 @@ if '/slow/' in home:
     while not os.path.exists(os.path.join(home, 'd.release')):
         time.sleep(0.01)
 log = open(os.path.join(os.path.dirname(home), 'log-' + os.path.basename(home)), 'a', buffering=1)
+revision = 0
 with channel.makefile('rb') as stream:
     for line in stream:
         request = json.loads(line)
@@ -102,6 +103,32 @@ with channel.makefile('rb') as stream:
             stable = (os.path.exists(os.path.join(os.path.dirname(home), 'ui-stable'))
                       and not os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')))
             result = {'structuredContent': {'window_id': arguments['window_id'], 'ui_tree_revision': 7 if stable else 8}}
+        scenario = os.path.join(os.path.dirname(home), 'click-revision')
+        if os.path.exists(scenario) and name == 'get_window_state':
+            revision += 1
+            change = open(scenario).read() if arguments.get('session') == 'hyperneo-revision-check' else ''
+            button = {'role': 'AXButton', 'walk_order': 1, 'element_index': 0,
+                      'label': 'Remove' if change == 'target' else 'Confirm',
+                      'element_token': f's{revision:08x}:0',
+                      'frame': {'x': 110, 'y': 70, 'w': 80, 'h': 30}}
+            tree = {'window_id': arguments['window_id'], 'pid': arguments['pid'], 'window_title': 'Fixture',
+                    'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
+                    'screenshot_scale': 2, 'screenshot_frame_valid': True,
+                    'screenshot_width': 1600, 'screenshot_height': 1200,
+                    'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}',
+                    'elements': [button], 'observations': [{'role': 'AXStaticText', 'walk_order': 2,
+                    'value': 'Changed' if change == 'context' else 'Original'}]}
+            if arguments.get('locate') and change != 'replaced':
+                tree['located'] = 1
+            if change == 'moved':
+                button['frame']['x'] += 5
+            if change == 'scale':
+                tree['screenshot_scale'] = 1
+            if change == 'partial':
+                tree['truncated'] = True
+            result = {'structuredContent': tree}
+        if os.path.exists(scenario) and name == 'click':
+            result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'ui_tree_revision': 7, 'screenshot_frame_valid': True,
@@ -2206,6 +2233,33 @@ open(sys.argv[2], 'w').write(reply.decode())
                  if line.startswith('call click ')]
         self.assertEqual([call['delivery_mode'] for call in calls], ['background'], reply)
         print('approved_input=stale_window_not_retried')
+
+    def test_approved_click_uses_the_checked_revision_only_for_an_unchanged_page(self):
+        pid = finder()
+        window = dict(pid=pid, window_id=owned_window(pid))
+        self.call('fixture-admit', tool='click', arguments=window)
+        self.call('fixture-admit', tool='get_window_state', arguments=window)
+        self.start()
+        session = 'hyperneo-approval-fixture'
+        for token in (True, False):
+            for change in ('target', 'context', 'moved', 'partial', 'replaced' if token else 'scale', ''):
+                with self.subTest(token=token, change=change):
+                    (self.work / 'click-revision').write_text(change)
+                    read = self.dispatch('get_window_state', dict(window, session=session, max_elements=600,
+                                         tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+                    target = dict(element_token=read['elements'][0]['element_token']) if token else dict(x=60, y=60)
+                    args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'], **target)
+                    result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card')['result']
+                    if change:
+                        self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
+                    else:
+                        self.assertTrue(result['dispatched'], result)
+                        self.assertEqual(result['structuredContent']['effect'], 'confirmed')
+        calls = [json.loads(line[len('call click '):]) for line in next(self.work.glob('log-*')).read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision'] - 1:08x}:0")
+        self.assertEqual((calls[1]['x'], calls[1]['y']), (60, 60))
 
     def test_changed_tree_refuses_input(self):
         pid = finder()
