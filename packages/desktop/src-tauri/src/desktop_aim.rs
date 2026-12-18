@@ -220,6 +220,7 @@ pub(super) enum Aim {
     Press(String),
     Focus,
     Raises,
+    Ambiguous,
 }
 
 /// A click on or just beside a control presses it by token, and a click inside a text field
@@ -310,7 +311,7 @@ pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
             {
                 fields.insert("action".into(), json!("focus"));
             }
-            Aim::Focus | Aim::Raises => {}
+            Aim::Focus | Aim::Raises | Aim::Ambiguous => {}
         }
     }
     aimed
@@ -590,6 +591,26 @@ mod tests {
         assert!(!hidden(&listing(json!(true)), 7));
         assert!(!hidden(&listing(Value::Null), 7));
         assert!(!hidden(&listing(json!(false)), 8));
+    }
+
+    #[test]
+    fn a_click_over_two_different_controls_presses_neither() {
+        let row = |token: &str, label: &str, hidden: bool| {
+            let mut row = pressable(element("AXButton", token, 100.0, 100.0, 200.0, 30.0));
+            row["label"] = json!(label);
+            row["hidden"] = json!(hidden);
+            row
+        };
+        let read = read_with(json!([
+            row("s1:1", "Visa 3229", false),
+            row("s1:2", "Store Card 2770", true),
+        ]));
+        assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Ambiguous));
+        let same = read_with(json!([
+            row("s1:1", "Visa 3229", false),
+            row("s1:2", "Visa 3229", false),
+        ]));
+        assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(press("s1:2")));
     }
 
     #[test]
