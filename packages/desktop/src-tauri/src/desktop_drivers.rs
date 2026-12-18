@@ -932,14 +932,18 @@ impl Drivers {
                 .await
             {
                 Ok(id) => ticket = Some(id),
-                Err(reason) => {
+                Err(refusal) => {
                     if Call::stopped(&call) {
                         return Ok(stopped());
                     }
-                    if locked_use::opens_setup(reason) {
+                    if locked_use::opens_setup(refusal.reason) {
                         (self.show_setup)();
                     }
-                    return Ok(finish(bundle, class, "refused", json!(reason), false));
+                    let mut reply = finish(bundle, class, "refused", json!(refusal.reason), false);
+                    if let Some(message) = refusal.message {
+                        reply["content"] = json!([{"type": "text", "text": message}]);
+                    }
+                    return Ok(reply);
                 }
             }
         }

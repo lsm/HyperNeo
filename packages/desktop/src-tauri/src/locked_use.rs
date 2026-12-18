@@ -53,8 +53,34 @@ const LOCK_CHECK: Duration = Duration::from_millis(250);
 const RESUME: Duration = Duration::from_secs(600);
 pub(super) const SCREEN_LOCKED: &str = "screen_locked";
 pub(super) const DESKTOP_BUSY: &str = "desktop_busy";
+pub(super) const LOCKED_USE_PAUSED: &str = "locked_use_paused";
+const SCREEN_LOCKED_MESSAGE: &str = "The Mac is locked and HyperNeo Desktop could not unlock it with Locked Use. Call again once; if screen_locked comes back, Locked Use is not set up or was stopped, so report it to Neo and wait for the human to unlock the Mac.";
 
-type GateReply = Result<Grant, &'static str>;
+type GateReply = Result<Grant, Refusal>;
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Refusal {
+    pub(super) reason: &'static str,
+    pub(super) message: Option<String>,
+}
+
+impl From<&'static str> for Refusal {
+    fn from(reason: &'static str) -> Self {
+        let message = (reason == SCREEN_LOCKED).then(|| SCREEN_LOCKED_MESSAGE.to_owned());
+        Self { reason, message }
+    }
+}
+
+impl Refusal {
+    fn paused(wait: Duration) -> Self {
+        let minutes = wait.as_secs().div_ceil(60).max(1);
+        let unit = if minutes == 1 { "minute" } else { "minutes" };
+        Self {
+            reason: LOCKED_USE_PAUSED,
+            message: Some(format!("Locked Use is paused for {minutes} more {unit} after HyperNeo Desktop restarted or the owner used the Mac. Call again then; no one needs to unlock the Mac.")),
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct Call(pub(super) watch::Receiver<bool>);
@@ -261,7 +287,7 @@ impl Gatekeeper {
         worker: &str,
         locked: bool,
         call: Option<Call>,
-    ) -> Result<u64, &'static str> {
+    ) -> Result<u64, Refusal> {
         let (reply, answer) = oneshot::channel();
         let gate = Message::Gate {
             request: Pending {
@@ -272,9 +298,9 @@ impl Gatekeeper {
             locked,
         };
         if self.messages.send(gate).is_err() {
-            return Err(SCREEN_LOCKED);
+            return Err(SCREEN_LOCKED.into());
         }
-        let mut grant = answer.await.unwrap_or(Err(SCREEN_LOCKED))?;
+        let mut grant = answer.await.unwrap_or(Err(SCREEN_LOCKED.into()))?;
         grant.claimed = true;
         Ok(grant.ticket)
     }
@@ -367,7 +393,7 @@ fn depart(mut state: State, worker: &str, stop: bool) -> State {
 }
 
 pub(super) fn opens_setup(reason: &str) -> bool {
-    reason.starts_with("locked_use_")
+    reason.starts_with("locked_use_") && reason != LOCKED_USE_PAUSED
 }
 
 fn setup_refusal(reasons: &str) -> &'static str {
@@ -520,7 +546,7 @@ async fn run(
                         }
                     } else if let Some(reasons) = line.strip_prefix("ended ") {
                         for request in pending {
-                            let _ = request.reply.send(Err(setup_refusal(reasons)));
+                            let _ = request.reply.send(Err(setup_refusal(reasons).into()));
                         }
                         State::Releasing {
                             workers: BTreeSet::new(),
@@ -626,7 +652,7 @@ async fn run(
                 state
             } {
                 state if Call::stopped(&request.call) || request.reply.is_closed() => {
-                    let _ = request.reply.send(Err(SCREEN_LOCKED));
+                    let _ = request.reply.send(Err(SCREEN_LOCKED.into()));
                     state
                 }
                 State::Idle if !locked => {
@@ -655,7 +681,7 @@ async fn run(
                             until: Instant::now() + UNLOCK,
                         },
                         None => {
-                            let _ = request.reply.send(Err(SCREEN_LOCKED));
+                            let _ = request.reply.send(Err(SCREEN_LOCKED.into()));
                             State::Idle
                         }
                     }
@@ -670,7 +696,16 @@ async fn run(
                         }
                         State::Owned { .. } => state = release(state),
                         State::Releasing { workers, .. } if !workers.contains(&request.worker) => {
-                            let _ = request.reply.send(Err(DESKTOP_BUSY));
+                            let _ = request.reply.send(Err(DESKTOP_BUSY.into()));
+                        }
+                        State::Suppressed {
+                            since: Some(since), ..
+                        } => {
+                            let quiet = idle.map_or(RESUME, |read| {
+                                Duration::from_secs_f64(read().clamp(0.0, RESUME.as_secs_f64()))
+                            });
+                            let wait = RESUME.saturating_sub(since.elapsed()).max(RESUME - quiet);
+                            let _ = request.reply.send(Err(Refusal::paused(wait)));
                         }
                         _ => {}
                     }
@@ -987,13 +1022,22 @@ mod tests {
             reason: LOCKED_USE_PAUSED,
             message: Some(format!("Locked Use is paused for {minutes} after HyperNeo Desktop restarted or the owner used the Mac. Call again then; no one needs to unlock the Mac.")),
         };
-        assert_eq!(gate.gate("first", true, None).await, Err(paused("10 more minutes")));
+        assert_eq!(
+            gate.gate("first", true, None).await,
+            Err(paused("10 more minutes"))
+        );
         tokio::time::advance(RESUME - Duration::from_secs(61)).await;
-        assert_eq!(gate.gate("first", true, None).await, Err(paused("2 more minutes")));
+        assert_eq!(
+            gate.gate("first", true, None).await,
+            Err(paused("2 more minutes"))
+        );
 
         IDLE.store(599, Ordering::SeqCst);
         tokio::time::advance(Duration::from_secs(61)).await;
-        assert_eq!(gate.gate("first", true, None).await, Err(paused("1 more minute")));
+        assert_eq!(
+            gate.gate("first", true, None).await,
+            Err(paused("1 more minute"))
+        );
         IDLE.store(600, Ordering::SeqCst);
         tokio::time::resume();
         assert!(gate.gate("first", true, None).await.is_ok());
@@ -1012,7 +1056,10 @@ mod tests {
             tokio::spawn(task);
             assert!(gate.gate("worker", true, None).await.is_ok());
             assert_eq!(gate.shutdown().await, confirmed);
-            assert_eq!(gate.gate("worker", true, None).await, Err(SCREEN_LOCKED));
+            assert_eq!(
+                gate.gate("worker", true, None).await,
+                Err(SCREEN_LOCKED.into())
+            );
         }
     }
 
@@ -1032,10 +1079,16 @@ mod tests {
         );
         tokio::time::pause();
         tokio::spawn(task);
-        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        assert_eq!(
+            gate.gate("first", true, None).await,
+            Err(SCREEN_LOCKED.into())
+        );
         tokio::time::advance(RESUME + Duration::from_secs(1)).await;
         tokio::time::resume();
-        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        assert_eq!(
+            gate.gate("first", true, None).await,
+            Err(SCREEN_LOCKED.into())
+        );
         LOCKED.store(false, Ordering::SeqCst);
         assert!(gate.gate("first", false, None).await.is_ok());
         LOCKED.store(true, Ordering::SeqCst);

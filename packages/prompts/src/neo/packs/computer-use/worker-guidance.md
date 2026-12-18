@@ -5,6 +5,8 @@ If desktop.call returns desktop_permissions_required, the app opened a permissio
 
 A locked Mac is not a blocker. If desktop.call returns screen_locked, call it again: where Locked Use is supported, HyperNeo Desktop unlocks the Mac behind its cover for you and the next call works. Only if screen_locked comes back on that retry is Locked Use unsupported on this Mac or interrupted, for example by the human using it; then report the blocker to Neo and pause desktop actions until the human confirms the Mac is unlocked. Then take a fresh window snapshot before acting.
 
+locked_use_paused is not a blocker: its message says how many minutes remain. Call again then; do not report it or ask for an unlock.
+
 If desktop.call returns locked_use_not_installed, locked_use_accessibility_required or locked_use_input_monitoring_required, report the exact reason to Neo and pause desktop actions until the human finishes that setup step or unlocks the Mac.
 
 For a payment, outside account change, send, booking, cancellation, acceptance of terms or deletion of outside data, request a button approval for the final input. Use report with kind question and question.action {kind, app, summary, call}. Use kind payment, account, send or delete, the app's bundle ID, and a short summary naming the effect. Supply the exact call as {tool, args} with the observed PID, window ID, revision and element_token or point. Copy ui_tree_revision from the same window read as the token or point. For press_key, supply the element_token. Supply the title, two options and language required by report. Wait for the outcome note. Only the approval button runs the stored input. A chat reply never runs it.

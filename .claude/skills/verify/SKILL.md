@@ -113,6 +113,8 @@ For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.
 
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
+For a desktop call refused after a locked relaunch, follow [Check the paused Locked Use reply](journeys/desktop-locked-use-paused.md).
+
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
 
 For desktop queue notices, follow [Check a waiting worker’s reply](journeys/desktop-queue-notice.md).
