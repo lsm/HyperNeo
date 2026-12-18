@@ -5,7 +5,7 @@ type Json = Record<string, unknown>;
 
 export const MESSAGE_IMAGE_INLINE_CHARS = 32 * 1024;
 
-const SERVED_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+export const SERVED_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const PLACEHOLDER_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAQ0lEQVR42u3PMQ0AAAgDsPnXtwM5WOAlaVIDTTuvRUBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgagHEMQHDqn9gAwAAAABJRU5ErkJggg==';
 
