@@ -35,6 +35,8 @@ For a refused card action, check [question refusal feedback](journeys/question-r
 
 For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
 For workspace identity writes, check [identity persistence](journeys/nightly-identity-writes.md).
+
+For legacy repository ownership, check [nightly backfill](journeys/nightly-repository-backfill.md).
 For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
 For project cleanup, check [project history](journeys/cleanup-project-history.md).
 For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).

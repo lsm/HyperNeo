@@ -1,3 +1,4 @@
+import { defineDbOp } from '../../../../storage/db-gateway/db-op.ts';
 import type { Place, PlaceGroup } from '../../../drivers/types.ts';
 import type { NeoProjectFacts } from '../../project-cleanup.ts';
 import type { NeoProjectIdentityPolicy } from '../../project-mirror.ts';
@@ -31,8 +32,14 @@ export function neoMirroredAliases(
   );
 }
 
+export const codingProjectBackfill = defineDbOp<null, boolean>({
+  name: 'coding.project.backfill',
+  mode: 'write',
+  run: backfillNeoRepositoryIdentities,
+});
+
 export const codingProjectIdentity: NeoProjectIdentityPolicy = {
-  backfill: backfillNeoRepositoryIdentities,
+  backfill: codingProjectBackfill,
   facts: codingProjectFacts,
   mirroredAliases: neoMirroredAliases,
 };

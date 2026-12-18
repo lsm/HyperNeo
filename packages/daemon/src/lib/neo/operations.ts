@@ -325,7 +325,7 @@ export function neoReorganizeRuntime(
     getBinding: (sessionId) => service.repo.getBindingBySession(sessionId),
     rootSessionId: () => service.repo.defaultBinding()?.sessionId ?? null,
     recordIdentities: async () => {
-      if (identity.backfill(service.db.getDatabase())) service.notifyChanged();
+      if (await service.runDbOp(identity.backfill, null)) service.notifyChanged();
       const folders = await service.runDbOp(neoProjectIdentityFolders, hostname());
       await service.repo.recordIdentities(
         await readNeoProjectIdentities(folders, readWorkspaceIdentity)

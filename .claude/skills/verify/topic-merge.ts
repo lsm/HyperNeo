@@ -113,10 +113,14 @@ esac
       SELECT 'folder:remote'||char(0)||'history-'||i, 'archive' FROM n`);
     db.prepare("INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, 'archive')")
       .run(`folder:${hostname()}\0${folder}`);
+    db.prepare("INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, 'archive')")
+      .run('repo:synthetic/archive\0legacy');
+    let mainBackfillReads = 0;
     let mainFolderReads = 0, mainIdentityWrites = 0;
     const prepare = db.prepare;
     let mainTopicCounts = 0, mainCleanupReads = 0;
     db.prepare = function (sql, options) {
+      if (sql.includes("FROM neo_project_workspaces WHERE alias LIKE 'repo:%'")) mainBackfillReads++;
       if (sql.includes('INSERT OR IGNORE INTO neo_project_workspaces')) mainIdentityWrites++;
       if (sql.includes("FROM neo_project_workspaces WHERE alias LIKE 'folder:%'")) mainFolderReads++;
       if (sql.includes('AS liveAsks') || sql.includes('SELECT project_id AS projectId, alias FROM neo_project_workspaces')) mainCleanupReads++;
@@ -128,7 +132,7 @@ esac
     await app.jobProcessor.stop();
     process.env.PATH = previousPath;
     db.prepare = prepare;
-    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts, mainCleanupReads, mainFolderReads, mainIdentityWrites }));
+    console.log(JSON.stringify({ nightlyMs: performance.now() - start, mainTopicCounts, mainCleanupReads, mainFolderReads, mainIdentityWrites, mainBackfillReads }));
     const nightly = db
       .prepare('SELECT status FROM job_queue WHERE queue = ? ORDER BY created_at')
       .all(NEO_TOPICS_REORGANIZE_NIGHTLY) as { status: string }[];
@@ -147,6 +151,8 @@ esac
     assert.equal(mainTopicCounts, 0, 'Count all-time topics in the database worker');
     assert.deepEqual(db.prepare("SELECT id FROM neo_concerns WHERE id IN ('archive','unused')").all(), [{ id: 'archive' }]);
     assert.deepEqual(db.prepare("SELECT project_id FROM neo_project_workspaces WHERE alias = ?").get('git:' + root), { project_id: 'archive' });
+    assert.deepEqual(db.prepare("SELECT project_id FROM neo_project_workspaces WHERE alias = ?").get('repository:github.com/synthetic/archive'), { project_id: 'archive' });
+    assert.equal(mainBackfillReads, 0, 'Backfill repository identities in the database worker');
     assert.equal(mainIdentityWrites, 0, 'Record workspace identities in the database worker');
     assert.equal(mainFolderReads, 0, 'Read local identity folders in the worker');
     assert.equal(mainCleanupReads, 0, 'Read project cleanup facts off the main thread');
