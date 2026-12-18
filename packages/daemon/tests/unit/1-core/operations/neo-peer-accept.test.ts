@@ -134,6 +134,17 @@ test.each(['missing', 'foreign', 'system', 'task', 'unconsumed'])(
   }
 );
 
+test('accepts a peer invitation with consent from the turn consumedInputIds batch', async () => {
+  spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ credential: 'a'.repeat(64) }));
+  const peer = { name: 'Contact B', address: 'https://peer.invalid', code: 'synthetic' };
+  const batch = {
+    ...caller,
+    consumedInputId: undefined,
+    consumedInputIds: [crypto.randomUUID(), caller.consumedInputId!],
+  };
+  expect(await call('neo.peer.accept', peer, batch)).toMatchObject({ accepted: true });
+});
+
 test('the human input checks of peers, cards and publications leave the main connection alone', async () => {
   const find = spyOn(service.asks, 'find');
   const prompts = spyOn(db.getSDKMessageRepo(), 'getMessageByStatusAndUuid');

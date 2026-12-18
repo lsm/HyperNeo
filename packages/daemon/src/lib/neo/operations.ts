@@ -1202,13 +1202,22 @@ export function createNeoOperations(
           ? await service.receivedHumanInputs(caller.sessionId, source)
           : [];
         const conversationId = service.repo.conversationId();
-        const related = inputs.every(
-          (input) =>
-            !input?.replyTo ||
-            input.replyTo.kind === 'message' ||
-            readNeoReply(input.replyTo, service.todos)?.ask?.id === askId
+        const relatedInputs = inputs.filter(
+          (input): input is NonNullable<typeof input> =>
+            !!input &&
+            (!input.replyTo ||
+              input.replyTo.kind === 'message' ||
+              readNeoReply(input.replyTo, service.todos)?.ask?.id === askId)
         );
-        return conversationId && inputs.length && inputs.every(Boolean) && related
+        if (!ids)
+          return conversationId && relatedInputs.length
+            ? {
+                conversationId,
+                sourceMessageIds: relatedInputs.map((input) => input.requestId),
+                language: service.db.getGlobalSettings().language,
+              }
+            : null;
+        return conversationId && inputs.length && relatedInputs.length === inputs.length
           ? {
               conversationId,
               sourceMessageIds: source,

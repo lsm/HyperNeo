@@ -141,7 +141,7 @@ test('question cards bind every consumed human input from the turn and reject un
     await invoke(
       'neo.question.ask',
       { retireWhen: pendingTodoCheck, ...question, text: 'Unconsumed comparison?' },
-      { ...neo, consumedInputIds: [first, queued] }
+      { ...neo, consumedInputIds: [queued] }
     )
   ).toMatchObject({ value: { ok: true } });
   expect(service.publications.list(conversationId)).toHaveLength(0);

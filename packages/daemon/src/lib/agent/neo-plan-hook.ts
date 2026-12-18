@@ -9,7 +9,6 @@ import {
   type NeoPlanFacts,
   type NeoTurnContext,
 } from '../neo/plan-context-pipeline.ts';
-import type { ReceivedHumanInputsSource } from './question-input-origin.ts';
 import { withoutReferences } from '../neo/memory-review.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 
@@ -33,8 +32,7 @@ function memoryContext(memories: readonly NeoMemory[]): string | null {
 export function neoPlanContextHooks(
   readFacts: (withUnanswered?: boolean) => Promise<NeoPlanFacts>,
   searchMemories?: (query: string) => Promise<readonly NeoMemory[]>,
-  turns?: NeoTurnContext,
-  _receivedHumanInputs?: ReceivedHumanInputsSource
+  turns?: NeoTurnContext
 ): Pick<NonNullable<Options['hooks']>, 'SessionStart' | 'UserPromptSubmit'> {
   const context = createNeoPlanContext(readFacts, 12_000, turns);
   const start: HookCallback = async (input) => {
