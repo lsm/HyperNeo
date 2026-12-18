@@ -1,5 +1,6 @@
 import type { ContextInfo, Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { type CompactionRole, resolveCompactionPolicy } from '../neo/session-policy.ts';
 import type { Logger } from '../logger.ts';
 import type { SessionContextModelInfo } from '../model-service.ts';
 import {
@@ -34,6 +35,8 @@ export interface ContextBudgetEnforcementCtx {
   clearedDeadCompaction: boolean;
   limitRecoveryPending: boolean;
   modelInputWaiting?: boolean;
+  role?: CompactionRole;
+  naturalTurnId?: string;
   contextTracker: ContextTracker;
   messageQueue: MessageQueue;
   stateManager: ProcessingStateManager;
@@ -53,17 +56,41 @@ export function resolveBudgetThresholds(
 ): ContextBudgetEnforcementCtx {
   const effectiveWindow =
     ctx.contextInfo.totalCapacity > 0 ? ctx.contextInfo.totalCapacity : ctx.fallbackContextWindow;
+  if (ctx.role && !ctx.desktopContextBudget) {
+    const policy = resolveCompactionPolicy(ctx.role, effectiveWindow);
+    return { ...ctx, budgetKey: policy.ok ? (policy.value.turnEndTokens ?? 0) : 0 };
+  }
   return {
     ...ctx,
     budgetKey: contextBudgetThreshold(effectiveWindow ?? 0, ctx.contextInfo.autoCompactPercent),
   };
 }
 
+const lastAttempt = new WeakMap<ContextTracker, string>();
+
 export function runContextBudgetDecision(
   ctx: ContextBudgetEnforcementCtx
 ): ContextBudgetEnforcementCtx {
   const effectiveWindow =
     ctx.contextInfo.totalCapacity > 0 ? ctx.contextInfo.totalCapacity : ctx.fallbackContextWindow;
+  if (ctx.role && !ctx.desktopContextBudget) {
+    const eligible =
+      ctx.reason === 'turn-end' &&
+      ctx.naturalTurnId &&
+      lastAttempt.get(ctx.contextTracker) !== ctx.naturalTurnId &&
+      ctx.budgetKey > 0 &&
+      Number.isSafeInteger(ctx.contextInfo.totalUsed) &&
+      ctx.contextInfo.totalUsed > ctx.budgetKey &&
+      !ctx.stateManager.getIsCompacting() &&
+      ctx.stateManager.getState().status !== 'interrupted' &&
+      !ctx.messageQueue.size();
+    return {
+      ...ctx,
+      decision: eligible
+        ? { action: 'compact', reason: 'over_threshold_sdk_later' }
+        : { action: 'none', reason: 'below_threshold' },
+    };
+  }
   return {
     ...ctx,
     decision: decideContextBudgetCompaction({
@@ -88,6 +115,7 @@ export function runContextBudgetDecision(
 export function enqueueBudgetCompaction(
   ctx: ContextBudgetEnforcementCtx
 ): ContextBudgetEnforcementCtx {
+  if (ctx.role && ctx.naturalTurnId) lastAttempt.set(ctx.contextTracker, ctx.naturalTurnId);
   ctx.contextTracker.markCompactionTriggered(ctx.budgetKey);
   ctx.logger.info(
     `Daemon context-budget compaction for session ${ctx.sessionId} ` +
@@ -130,7 +158,8 @@ const runEnforceContextBudget = (
   superpipe({
     providerSkipsEnforcement: (ctx: ContextBudgetEnforcementCtx) =>
       !ctx.providerId ||
-      (!ctx.desktopContextBudget &&
+      (!ctx.role &&
+        !ctx.desktopContextBudget &&
         NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(ctx.providerId) &&
         ctx.contextInfo.autoCompactPercentOverride === undefined),
     limitRecoveryOwnsTurn: (ctx: ContextBudgetEnforcementCtx) =>

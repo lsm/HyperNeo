@@ -46,6 +46,7 @@ function enforcementHarness(overrides?: {
   const enqueue = mock(async () => 'compact-id');
   const messageQueue = {
     enqueue,
+    size: () => 0,
     hasOutstandingInternalCompaction: mock(() => overrides?.compactionOutstanding ?? false),
     isRunning: mock(() => overrides?.queueRunning ?? true),
   } as unknown as MessageQueue;
@@ -354,5 +355,53 @@ describe('reevaluate-context-budget pipeline', () => {
     expect(outcome.compactionEnqueued).toBe(false);
     expect(enqueue).not.toHaveBeenCalled();
     expect(removePendingInternalCompactions).not.toHaveBeenCalled();
+  });
+});
+
+describe('enforceContextBudget at a natural turn end', () => {
+  it.each(['neo', 'todoWorker'] as const)(
+    'compacts %s only once above 150k on a fresh result',
+    (role) => {
+      const { input, enqueue } = enforcementHarness({
+        providerId: 'anthropic',
+        totalUsed: 150_000,
+      });
+      const end = { ...input, role, naturalTurnId: 'one' };
+      expect(enforceContextBudget(end).compactionEnqueued).toBe(false);
+      end.contextInfo.totalUsed = 190_000;
+      for (const reason of ['event-tick', 'compact-boundary', 'model-switch'] as const)
+        expect(enforceContextBudget({ ...end, reason }).compactionEnqueued).toBe(false);
+      expect(enforceContextBudget({ ...end, modelInputWaiting: true }).compactionEnqueued).toBe(
+        false
+      );
+      expect(enforceContextBudget({ ...end, naturalTurnId: undefined }).compactionEnqueued).toBe(
+        false
+      );
+      expect(enforceContextBudget({ ...end, naturalTurnId: 'two' }).compactionEnqueued).toBe(true);
+      expect(enforceContextBudget({ ...end, naturalTurnId: 'two' }).compactionEnqueued).toBe(false);
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(enforceContextBudget({ ...end, naturalTurnId: 'three' }).compactionEnqueued).toBe(
+        true
+      );
+      expect(enqueue).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('leaves interrupted turns, small windows and ordinary chats alone', () => {
+    const { input, enqueue } = enforcementHarness({
+      processingStatus: 'interrupted',
+      totalUsed: 190_000,
+    });
+    expect(
+      enforceContextBudget({ ...input, role: 'neo', naturalTurnId: 'one' }).compactionEnqueued
+    ).toBe(false);
+    expect(enqueue).not.toHaveBeenCalled();
+    const small = enforcementHarness({ totalCapacity: 150_000, totalUsed: 155_000 });
+    expect(
+      enforceContextBudget({ ...small.input, role: 'neo', naturalTurnId: 'small' })
+        .compactionEnqueued
+    ).toBe(false);
+    const ordinary = enforcementHarness({ totalUsed: 190_000 });
+    expect(enforceContextBudget(ordinary.input).compactionEnqueued).toBe(false);
   });
 });

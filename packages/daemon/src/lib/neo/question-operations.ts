@@ -36,6 +36,7 @@ import type {
   NeoQuestionDraft,
   NeoCardReplyContext,
 } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { Logger } from '../logger.ts';
 import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { isVisibleHomeProposal, requireHomePath } from './home/save.ts';
@@ -1761,13 +1762,34 @@ export function createNeoQuestionOperations(
     .pipe(
       async (answered: { question: NeoQuestion; owner: string }): Promise<QuestionReceipt> => {
         const { question, owner } = answered;
-        if (question.action) await deliverAnswers(question.id);
-        const current = question.action ? (store.getQuestion(question.id) ?? question) : question;
-        const matterId =
-          current.sessionId && store.matterProposals.getMatterProposal(current.id)?.matterId;
-        await told(owner, current, neoQuestionAnsweredNote(current, matterId));
-        if (!question.action) await deliverAnswers(question.id);
-        return { ok: true, question: current };
+        const finish = async (): Promise<QuestionReceipt> => {
+          if (question.action) await deliverAnswers(question.id);
+          const current = question.action ? (store.getQuestion(question.id) ?? question) : question;
+          const matterId =
+            current.sessionId && store.matterProposals.getMatterProposal(current.id)?.matterId;
+          await told(owner, current, neoQuestionAnsweredNote(current, matterId));
+          if (!question.action) await deliverAnswers(question.id);
+          return { ok: true, question: current };
+        };
+        if (question.action?.call.tool !== 'click') return finish();
+        const delivery = finish();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const background = new Promise<QuestionReceipt & { accepted: true; jobId: string }>(
+          (resolve) => {
+            timer = setTimeout(() => {
+              delivery.catch((error) =>
+                new Logger('Neo').warn('Desktop answer delivery failed', error)
+              );
+              resolve({
+                ok: true,
+                accepted: true,
+                jobId: question.id,
+                question,
+              });
+            }, 5000);
+          }
+        );
+        return Promise.race([delivery, background]).finally(() => clearTimeout(timer));
       },
       'outcome',
       'outcome'
@@ -1927,7 +1949,13 @@ export function createNeoQuestionOperations(
       name: 'neo.question.answer',
       description: neoToolDescription('neo.question.answer'),
       inputSchema: Answer,
-      resultSchema: QuestionResult,
+      resultSchema: z.union([
+        QuestionRejected,
+        QuestionResult.options[1].extend({
+          accepted: z.literal(true).optional(),
+          jobId: z.string().optional(),
+        }),
+      ]),
       policy: { safetyClass: 'human_only' },
       execute: async (input, caller) => answer(input, caller),
     }),

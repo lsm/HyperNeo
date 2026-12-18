@@ -132,6 +132,7 @@ const host = createServer((socket) => {
     const reason = refusal?.reason ?? hostRefusal;
     const reply = JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: currentBundle, class: 'observe',
+      ...(reason === 'desktop_queued' && { occupied: 1 }),
       decision: reason ? 'refused' : 'allowed', reason, dispatched: refusal?.dispatched ?? !reason,
       structuredContent: read.tool === 'get_window_state'
         ? snapshotReply(read.arguments.locate !== undefined)
@@ -514,6 +515,10 @@ try {
       call: { tool: 'click', args: { ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision } },
     };
     const outcomes = [
+      ['queued expiry', { not_done: 'approval_expired' }, 1],
+      ['queued read', { done: 'Desktop host confirmed the action.' }, 1],
+      ['queued', { done: 'Desktop host confirmed the action.' }, 2],
+      ['queued drift', { not_done: 'context_changed' }, 1],
       ['same target', { done: 'Desktop host confirmed the action.' }, 2],
       ['missing target', { not_done: 'target_changed' }, 1],
       ['ambiguous target', { not_done: 'target_changed' }, 1],
@@ -540,26 +545,72 @@ try {
       const start = requests.length;
       let attempts = 0;
       let dispatched = 0;
+      const resumed = Promise.withResolvers<void>();
+      const started = performance.now();
+      if (scenario === 'queued read') {
+        hostRefusal = 'desktop_queued';
+        beforeReadReply = () => {
+          if (performance.now() - started > 11000) hostRefusal = null;
+        };
+      }
       beforeEffectReply = () => {
+        if (scenario === 'queued read') {
+          resumed.resolve();
+          attempts++;
+          dispatched++;
+          return;
+        }
         if (++attempts === 1) {
           revision = 7;
           currentToken = 's00000007:3';
           if (scenario === 'missing target') currentTarget = 'Different control';
           if (scenario === 'ambiguous target') duplicateTarget = true;
-          if (scenario === 'changed context') currentDraft = 'Different message';
+          if (scenario === 'changed context' || scenario === 'queued drift') currentDraft = 'Different message';
         } else if (scenario !== 'stale again') {
           dispatched++;
           return;
         }
-        return { reason: 'stale_revision', dispatched: scenario === 'input may have been sent' };
+        return { reason: scenario.startsWith('queued') ? 'desktop_queued' : 'stale_revision', dispatched: scenario === 'input may have been sent' };
       };
-      await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      const expiresAt = Date.now() + 800;
+      if (scenario === 'queued expiry')
+        db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?').run(expiresAt - 600000, question.id);
+      const answer = await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      if (scenario === 'queued read') {
+        const elapsed = performance.now() - started;
+        assert(elapsed < 9000, `Approval blocked for ${elapsed}ms`);
+        assert.equal(answer.accepted, true);
+        assert.equal(answer.jobId, question.id);
+        assert.equal(answer.question.state, 'answered');
+        assert.equal(attempts, 0);
+        assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+          'to.sessionId': neo, messageUuid: `neo-question:${question.id}`,
+        }).length, 0);
+        const sweep = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+        try {
+          await sweep.deliverQuestionAnswers();
+          assert.equal(hostRefusal, 'desktop_queued', 'Shared sweep waited for desktop release');
+        } finally {
+          await sweep.dispose();
+        }
+        hostRefusal = null;
+        beforeReadReply = undefined;
+        const guard = setTimeout(() => resumed.reject(new Error('Queued input never resumed')), 5000);
+        await resumed.promise;
+        clearTimeout(guard);
+        console.log(`PASS queued approval returned in ${Math.round(elapsed)}ms before desktop release`);
+      }
       const matter = await rpc('neo.matter.read', { questionId: question.id });
       const card = matter.entry.questions.find((item: { id: string }) => item.id === question.id);
       assert.deepEqual(card.action.outcome, outcome, scenario);
+      if (scenario === 'queued expiry') {
+        const calls = requests.slice(start).filter(read => read.approvedCard === question.id);
+        assert.equal(calls.length, 1);
+        assert.equal(calls[0].dispatchByMs, expiresAt);
+      }
       assert.equal(attempts, expectedAttempts, scenario);
-      assert.equal(dispatched, scenario === 'same target' ? 1 : 0, scenario);
-      if (scenario === 'same target') {
+      assert.equal(dispatched, scenario === 'same target' || scenario === 'queued' || scenario === 'queued read' ? 1 : 0, scenario);
+      if (scenario === 'same target' || scenario === 'queued') {
         const [read, firstClick, refresh, secondClick] = requests.slice(start);
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'click', 'get_window_state', 'click']);
         const session = (refresh.arguments as { session: string }).session;
@@ -572,6 +623,51 @@ try {
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'press_key']);
       console.log(`PASS stale approval ${scenario}: cards=1 attempts=${attempts} confirmed inputs=${dispatched}`);
     }
+    beforeEffectReply = undefined;
+    beforeReadReply = undefined;
+    const live = addFixtureTodo('live');
+    assert.equal((await report(click, 'en', live.id)).kind, 'accepted');
+    const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+      { kind: 'relay', todoId: live.id, text: 'Review action', options: [] },
+      { source: 'mcp', sessionId: neo, role: 'neo' });
+    assert(relay.kind === 'completed');
+    const { question } = relay.value as { question: { id: string } };
+    const start = requests.length;
+    const notices = () => db.prepare("SELECT sequence FROM neo_publications WHERE payload_json LIKE '%already using the desktop%'").all().length;
+    const initialNotices = notices();
+    assert(initialNotices > 0);
+    currentDraft = 'Updated message';
+    await new Promise<void>((resolve, reject) => {
+      const guard = setTimeout(() => reject(new Error('No replacement observed')), 15000);
+      let reads = 0;
+      beforeReadReply = () => {
+        reads++;
+        hostRefusal = reads === 2 ? 'desktop_queued' : reads === 5 ? 'desktop_host_error' : null;
+        if (store.getQuestion(question.id)?.replacedBy) {
+          assert(reads >= 9);
+          clearTimeout(guard);
+          beforeReadReply = undefined;
+          resolve();
+        }
+      };
+    });
+    const old = (await rpc('neo.question.get', { questionId: question.id })).question;
+    assert.equal(old.state, 'retired');
+    const matter = await rpc('neo.matter.read', { questionId: question.id });
+    const open = matter.entry.questions.filter((card: { state: string; todoId: string }) => card.state === 'open' && card.todoId === live.id);
+    assert.equal(open.length, 1);
+    assert.equal(notices(), initialNotices);
+    assert.equal(open[0].createdAt, store.getQuestion(question.id)!.createdAt);
+    assert.equal(open[0].id, old.replacedBy);
+    assert.equal(open[0].action.snapshot.rows.at(-1).value, currentDraft);
+    assert.equal(store.questionAnswers.list(old.replacedBy).length, 1);
+    db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?').run(Date.now() - 600000, old.replacedBy);
+    await rpc('neo.question.answer', { questionId: old.replacedBy, answer: ['Approve'] });
+    const expired = (await rpc('neo.question.get', { questionId: old.replacedBy })).question;
+    assert.equal(expired.state, 'retired');
+    assert.equal(expired.retiredReason, 'page changed, the worker will ask again');
+    assert.equal(requests.slice(start).filter(read => read.approvedCard).length, 0);
+    console.log('PASS changed page: replacements=1 expired=1 inputs=0');
   }
   const deleteWeb = process.argv.includes('--delete-web');
   if (deleteWeb || process.argv.includes('--delete-dialog')) {
@@ -625,7 +721,8 @@ try {
           if (!(after && scenario === 'missing dispatch')) clicks++;
           return reply({ effect: 'confirmed' });
         }
-        reads++;
+        const watching = store.openActionCards().some(card => card.todoId === fixture.id);
+        if (!watching) reads++;
         if (after && scenario === 'stale locate') return reply({}, 'stale_token');
         if (after && scenario === 'disconnected') host.close();
         if (after && ['host expired', 'early', 'late', 'matching expired', 'queue expired'].includes(scenario)) {

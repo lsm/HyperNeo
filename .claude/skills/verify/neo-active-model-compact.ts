@@ -42,7 +42,7 @@ const fixture = createServer(async (request, response) => {
       role: 'assistant',
       model: input.model,
       content: [{ type: 'text', text: 'OK' }],
-      usage: { input_tokens: input.stream ? 349_000 : 10, output_tokens: 1 },
+      usage: { input_tokens: input.stream ? 190_000 : 10, output_tokens: 1 },
       stop_reason: 'end_turn',
     };
     if (!input.stream) return response.end(JSON.stringify(message));
@@ -170,16 +170,17 @@ try {
   const decision = (line: string) =>
     line.includes('model=claude-opus-5-5') &&
     line.includes('trigger=turn-end') &&
-    line.includes('used=349000') &&
-    line.includes('threshold=350000') &&
+    line.includes('used=190000') &&
+    line.includes('threshold=150000') &&
     line.includes('sdkThreshold=350000') &&
-    line.includes('action=none') &&
-    line.includes('reason=below_threshold');
+    line.includes('action=compact');
+  const compacted = () => decisions.some((line) => line.includes('trigger=compact-boundary'));
   const decisionDeadline = Date.now() + 20_000;
-  while ((!decisions.some(decision) || live.getProcessingState().status !== 'idle') &&
+  while ((!compacted() || live.getProcessingState().status !== 'idle') &&
     Date.now() < decisionDeadline)
     await new Promise((resolve) => setTimeout(resolve, 25));
-  assert(decisions.some(decision), 'Opus did not log its 350,000-token decision');
+  assert(compacted(), 'No compact boundary after the natural turn end');
+  assert.equal(decisions.filter(decision).length, 1);
   assert.equal((await live.requestModelSwitch(fallback.model, fallback.provider)).success, true);
   const fallbackDeadline = Date.now() + 15_000;
   while (!live.queryObject && Date.now() < fallbackDeadline)

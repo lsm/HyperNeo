@@ -3,6 +3,7 @@ import type {
   NeoQuestionAction,
   NeoQuestionClipboardSnapshot,
 } from '@hyperneo/shared/types/neo-ask';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -283,25 +284,50 @@ export const readWorkerActionSnapshot = (
 export async function prepareWorkerAction(
   action: NeoQuestionAction,
   approvedCard: string,
+  expiresAt: number,
   readScope: () => Promise<WorkerActionScope>
 ) {
-  const deadline = performance.now() + APPROVAL_HOST_BUDGET_MS;
-  const prepared = await prepareWorkerActionAttempt(action, approvedCard, readScope, deadline);
-  if (!prepared.perform || action.call.tool !== 'click') return prepared;
-  const { perform, workDir } = prepared;
-  return {
-    perform: async () => {
-      const reply = await perform();
-      if (reply.decision !== 'refused' || reply.reason !== 'stale_revision' || reply.dispatched)
-        return reply;
-      const fresh = await prepareWorkerActionAttempt(
+  const click = action.call.tool === 'click';
+  const nextDeadline = () =>
+    performance.now() + Math.min(APPROVAL_HOST_BUDGET_MS, expiresAt - Date.now());
+  let deadline = nextDeadline();
+  let workDir: string | undefined;
+  const prepare = async () => {
+    for (;;) {
+      if (Date.now() >= expiresAt) return { refused: 'approval_expired' };
+      const attempt = await prepareWorkerActionAttempt(
         action,
         approvedCard,
+        expiresAt,
         readScope,
         deadline,
         workDir
       );
-      return fresh.perform ? fresh.perform() : { ...reply, reason: fresh.refused };
+      workDir ??= attempt.workDir;
+      if (!click || attempt.refused !== 'desktop_queued') return attempt;
+      await delay(1000);
+      deadline = nextDeadline();
+    }
+  };
+  const prepared = await prepare();
+  if (!prepared.perform || !click) return prepared;
+  const first = prepared.perform;
+  return {
+    perform: async () => {
+      let reply = await first();
+      let retriedRevision = false;
+      while (reply.decision === 'refused' && !reply.dispatched) {
+        if (reply.reason === 'desktop_queued') {
+          await delay(1000);
+          deadline = nextDeadline();
+        } else if (reply.reason === 'stale_revision' && !retriedRevision) {
+          retriedRevision = true;
+        } else break;
+        const fresh = await prepare();
+        if (!fresh.perform) return { ...reply, reason: fresh.refused };
+        reply = await fresh.perform();
+      }
+      return reply;
     },
   };
 }
@@ -315,6 +341,7 @@ const confirmed = (reply: Reply) =>
 async function followDelete(
   action: NeoQuestionAction,
   approvedCard: string,
+  expiresAt: number,
   readScope: () => Promise<WorkerActionScope>,
   before: SnapshotRead,
   deadline: number
@@ -347,7 +374,7 @@ async function followDelete(
     if (!current || current.workDir !== plan.workDir) return 'refused:scope_changed';
     const now = Date.now();
     const remaining = deadline - performance.now();
-    if (remaining <= 0) return 'refused:expired';
+    if (now >= expiresAt || remaining <= 0) return 'refused:expired';
     const { pid, window_id } = action.call.args;
     const onSent = () => {
       sent = true;
@@ -357,7 +384,7 @@ async function followDelete(
       tool: 'click',
       approvedCard,
       deadline,
-      dispatchByMs: now + Math.floor(remaining),
+      dispatchByMs: Math.min(expiresAt, now + Math.floor(remaining)),
       onSent,
       arguments: { pid, window_id, session, ...button },
     };
@@ -376,6 +403,7 @@ async function followDelete(
 async function prepareWorkerActionAttempt(
   action: NeoQuestionAction,
   approvedCard: string,
+  expiresAt: number,
   readScope: () => Promise<WorkerActionScope>,
   deadline: number,
   expectedWorkDir?: string
@@ -387,7 +415,7 @@ async function prepareWorkerActionAttempt(
   const read = await readWorkerActionSnapshot(action, scope, action.snapshot, deadline).catch(
     () => 'desktop_host_error'
   );
-  if (typeof read === 'string') return { refused: read };
+  if (typeof read === 'string') return { refused: read, workDir: scope.workDir ?? undefined };
   const drift = 'token' in read ? null : clipboardDrift(action.snapshot, read.snapshot);
   if (drift) return { refused: drift };
   const session = 'session' in read ? read.session : '';
@@ -399,6 +427,7 @@ async function prepareWorkerActionAttempt(
   );
   if (!plan) return { refused: reason };
   if (plan.workDir !== read.plan.workDir) return { refused: 'target_changed' };
+  if (Date.now() >= expiresAt) return { refused: 'approval_expired' };
   if (performance.now() >= deadline) return { refused: 'desktop_host_error' };
   const { tool, args } = action.call;
   const call =
@@ -431,6 +460,7 @@ async function prepareWorkerActionAttempt(
           approvedCard,
           ...(action.kind === 'step' && { stepPlan: action.plan }),
           deadline,
+          dispatchByMs: expiresAt,
           ...call,
           onQueued: scope.onQueued,
           onReply,
@@ -442,7 +472,14 @@ async function prepareWorkerActionAttempt(
       if (!('token' in read) || !confirmed(reply)) return reply;
       return {
         ...reply,
-        followup: await followDelete(action, approvedCard, readScope, read, followDeadline),
+        followup: await followDelete(
+          action,
+          approvedCard,
+          expiresAt,
+          readScope,
+          read,
+          followDeadline
+        ),
       };
     },
   };
