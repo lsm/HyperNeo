@@ -89,6 +89,7 @@ import {
   desktopClipboardWrites,
 } from '../repositories/desktop-clipboard-worker.ts';
 import { readWorkInput } from '../work-input.ts';
+import { codingProjectBackfill } from '../../lib/neo/packs/coding/project-cleanup.ts';
 import { codingMergeReads, codingMergeWrites } from '../../lib/neo/packs/coding/merge-facts-db.ts';
 import {
   codingAncestryReads,
@@ -395,6 +396,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingPollPageWrites,
     codingConnectorIdentityReads,
     readWorkInput,
+    codingProjectBackfill,
     codingMergeReads,
     codingMergeWrites,
     codingAncestryReads,
