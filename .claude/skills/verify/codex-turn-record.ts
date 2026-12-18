@@ -69,11 +69,11 @@ writeFileSync(
     }),
     ran(3, 'https://github.com/o/r/pull/1'),
     ran(4, 'x'.repeat(6 * 1024 * 1024)),
-    usage(4, 'big-turn', 'response-a', 100, 5),
     usage(4, 'big-turn', 'response-b', 130, 7),
     usage(4, 'big-turn', 'response-b', 130, 7, {
       input_tokens: 230, cached_input_tokens: 40, cache_write_input_tokens: 20, output_tokens: 12,
     }),
+    usage(4, 'big-turn', 'response-a', 100, 5),
     usage(4, 'unrelated-turn', 'response-other', 400, 50),
     completed(5, 'big-turn', 'Opened https://github.com/o/r/pull/1'),
     started(6, 'mention-turn'),
@@ -194,14 +194,14 @@ try {
   );
   const bigUsage = {
     models: [{ model: 'fixture-model', rounds: 2, input: 170, cacheRead: 40, cacheWrite: 20, output: 12 }],
-    context: { first: 100, peak: 130 },
+    context: { first: 100, peak: 130, last: 130 },
     usageComplete: true,
   };
   assert.deepEqual(recorded[0].usage, bigUsage);
   assert.equal(recorded[1].usage, undefined);
   assert.deepEqual(recorded[3].usage, {
     models: [{ model: 'fixture-model', rounds: 2, input: 70, cacheRead: 40, cacheWrite: 20, output: 9 }],
-    context: { first: 80, peak: 80 },
+    context: { first: 80, peak: 80, last: 50 },
     usageComplete: false,
   });
   assert.equal(recorded[5].usage?.usageComplete, false);
@@ -238,7 +238,7 @@ try {
   assert.deepEqual(next[7].urls, ['https://github.com/o/r/pull/3']);
   assert.deepEqual(next[7].usage, {
     models: [{ model: 'fixture-model', rounds: 1, input: 10, cacheRead: 20, cacheWrite: 10, output: 2 }],
-    context: { first: 40, peak: 40 },
+    context: { first: 40, peak: 40, last: 40 },
     usageComplete: true,
   });
   evidence.afterAppend = next[7];
@@ -260,7 +260,7 @@ try {
     usageComplete: true,
   });
   evidence.verified = true;
-  console.log('PASS: work.turns returned 10 turns, complete usage for compaction with a model, and absent usage for compaction without one');
+  console.log('PASS: work.turns returned 10 turns with final context from the last distinct response, none after a compaction, complete usage for compaction with a model, and absent usage for compaction without one');
 } finally {
   await socket.close();
   hub.cleanup();
