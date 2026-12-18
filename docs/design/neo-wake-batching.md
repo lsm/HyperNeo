@@ -116,11 +116,25 @@ compactions. Compare against the current policy before applying a change.
 
 Human input comes first. A compaction is a turn on the session, so input that arrives
 during it would queue behind it. When the waiting input is human, the daemon stops the
-compaction (the adapter's `stop`, as the stop button does) and runs the input on the
-uncompacted context. Input from Neo or the daemon waits, at most the existing 180-second
-compaction timeout (`WORKER_COMPACTION_TIMEOUT_MS`). A stopped, failed or timed-out
-compaction is logged and leaves the context as it was; the next natural turn end decides
-again, and there is no other retry.
+compaction (the adapter's `stop`, as the stop button does) and delivers the input once the
+stop is confirmed. On Codex the stop must also end the adapter's own wait. Today `deliver`
+in `drivers/codex-desktop-adapter.ts` awaits the compaction, the Desktop reader keeps
+polling after an aborted turn, and the app-server listener (`drivers/codex-app-server.ts`)
+ignores a turn that ends before a compaction event. An aborted compaction turn instead ends
+that wait at once as not compacted, so the input is delivered exactly once, without waiting
+for the timeout. Input from Neo or the daemon waits, at most the existing 180-second
+compaction timeout (`WORKER_COMPACTION_TIMEOUT_MS`).
+
+A stop, failure or timeout does not prove the context is unchanged: the provider may
+already have saved a summary whose completion was lost, or may finish after the timeout.
+So before sending queued input the adapter reads the thread's real state: on Codex, the
+rollout's latest `compacted` entry and active turn (`completedDesktopCompaction`,
+`readActiveCodexTurn`); on Claude, the session's latest compact boundary. A saved summary
+counts as this compaction even without its completion. A compaction turn still running is
+waited for, or stopped when the input is human. A completion that arrives after the
+timeout is recorded against that compaction and starts nothing: no second summary and no
+stop of the next turn. Either way the next natural turn end decides again, and there is no
+other retry.
 
 Between todos the existing rule stays: a reused worker is compacted before a new todo
 (`compactBeforeReuse`), whatever its size, because a new todo is a new job
@@ -193,8 +207,14 @@ and `system-map impact` over the files each step names.
    dependencies from `neo/service.ts`. Historical catch-up cannot trigger compaction.
    Check the turn is still current and idle before calling the adapter once. Test
    exactly 150k, 150k to 190k, 310k to 60k, incomplete usage, duplicate observations, human
-   interruption and retry at the next natural end only.
-   Estimate: 3 files, 110 lines, 230 test lines.
+   interruption and retry at the next natural end only. In `drivers/codex-desktop-adapter.ts`
+   and `drivers/codex-app-server.ts`, an aborted compaction turn ends the wait, and the
+   thread is reconciled before queued input. Tests on both Codex routes: a human message
+   during compaction, aborted before the summary is saved, is delivered exactly once before
+   the timeout, with no later success; a saved summary whose completion is missing counts as
+   compacted; a completion after the timeout starts no second summary and does not stop the
+   next turn.
+   Estimate: 5 files, 170 lines, 360 test lines.
 4. **Hard limit.** Wire the hard limit in `agent/query-options-builder.ts`,
    `agent/model-switch-handler.ts` and `drivers/codex-desktop-adapter.ts`. Test
    1M and 200k windows, a prior 10% setting, a model switch, Codex thread
