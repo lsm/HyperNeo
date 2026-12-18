@@ -20,7 +20,7 @@ fn notify<R: Runtime>(window: WebviewWindow<R>, title: String, card: String) {
     let app = if tauri::is_dev() {
         "com.apple.Terminal".to_string()
     } else {
-        window.config().identifier.clone()
+        window.app_handle().config().identifier.clone()
     };
     std::thread::spawn(move || {
         let _ = notify_rust::set_application(&app);
