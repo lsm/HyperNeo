@@ -68,11 +68,24 @@ export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly Stag
   return splitStagedVideos(ask, videos).ask;
 }
 
-export function stagedVideoProjection<R = Ask>(
+type Presenter<R> = (ask: Ask, videos: readonly StagedVideoFact[]) => R;
+
+export function stagedVideoProjection(
+  database: Database,
+  ledger: NeoConversationAskRepository,
+  page?: readonly Ask[]
+): <T extends Ask>(ask: T) => T;
+export function stagedVideoProjection<R>(
+  database: Database,
+  ledger: NeoConversationAskRepository,
+  page: readonly Ask[],
+  present: Presenter<R>
+): (ask: Ask) => R;
+export function stagedVideoProjection(
   database: Database,
   ledger: NeoConversationAskRepository,
   page: readonly Ask[] = [],
-  present: (ask: Ask, videos: readonly StagedVideoFact[]) => R = presentStagedVideos as never
+  present: Presenter<unknown> = presentStagedVideos
 ) {
   const artifacts = new ArtifactFileReadRepository(database);
   const inPage = new Map(page.map((ask) => [ask.requestId, ask]));
@@ -94,7 +107,7 @@ export function stagedVideoProjection<R = Ask>(
     return root;
   }
 
-  return <T extends Ask>(ask: T): R => {
+  return (ask: Ask) => {
     if (
       !Array.isArray(ask.content) ||
       !ask.content.some(
