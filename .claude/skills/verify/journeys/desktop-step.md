@@ -14,6 +14,6 @@ VERIFY_PROOF_PREFIX=step- bash .claude/skills/verify/proof-run.sh \
   python3 .claude/skills/verify/desktop-step.py "$CARGO_TARGET_DIR/debug/desktop-driver-fixture"
 ```
 
-Expect one card showing both destinations, one dispatch on approval and three
-rejected commitments. The native host should allow a click and a Return once
-each and refuse five mismatches or replays. Check exit zero.
+Expect one card showing both destinations, one dispatch on approval and four
+rejected commitments. A truncated read must report its node budget. The native host should allow a click and a Return once
+each and refuse six inputs. A protected default button must leave the Return available. Check exit zero.

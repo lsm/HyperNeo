@@ -478,6 +478,10 @@ try {
       call: { tool: 'click', args: { ...tokenTarget, ui_tree_revision: 5 } } };
     for (const label of ['Book and pay', 'PAY', 'Confirm order'])
       assert.equal((await report({ ...proposed, plan: { ...plan, steps: [first, { ...first, label }] } }, 'en', fixture.id)).kind, 'failed');
+    assert.equal((await report({ ...proposed, plan: { ...plan, steps: [{ ...first, leadsTo: 'Place_order' }] } }, 'en', fixture.id)).kind, 'failed');
+    truncated = true;
+    assert.deepEqual(await report(proposed, 'en', fixture.id), { kind: 'rejected', reason: 'context_incomplete: node_budget' });
+    truncated = false;
     const staged = await report(proposed, 'en', fixture.id);
     assert.equal(staged.kind, 'accepted', JSON.stringify(staged));
     const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
@@ -492,7 +496,7 @@ try {
     const effects = requests.filter(r => r.approvedCard === question.id);
     assert.equal(effects.length, 1);
     assert.deepEqual((effects[0] as { stepPlan?: unknown }).stepPlan, plan);
-    console.log('PASS step cards=1 planned inputs=2 dispatched=1 commitments refused=3');
+    console.log('PASS step cards=1 planned inputs=2 dispatched=1 commitments refused=4 truncated=1');
   }
   if (proveStaleClick) {
     await app.db.updateGlobalSettings({ language: 'en' });

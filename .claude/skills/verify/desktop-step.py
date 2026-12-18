@@ -14,7 +14,7 @@ try:
     second = dict(tool='press_key', page='Details', label='Name', leadsTo='Autofill')
     plan = dict(site='https://example.org', steps=[first, second])
 
-    def send(step, **params):
+    def send(step, default=None, **params):
         key = step['tool'] == 'press_key'
         row = dict(walk_order=1, role='AXTextField' if key else 'AXButton', label=step['label'])
         tree = dict(window, window_title=step['page'], located=1, elements=[row])
@@ -22,6 +22,7 @@ try:
         args = dict(window, element_token='s00000009:1', fixture_nudge=True)
         if key:
             args['key'] = 'Return'
+            args['fixture_key'] = {'default': {'label': default}}
         return host.dispatch(step['tool'], args, workDir=str(host.work), **params)['result']
 
     for step, site in [(first, 'https://other.example'), (dict(first, page='Review'), plan['site']),
@@ -29,8 +30,10 @@ try:
         assert send(step, approvedCard='card', stepPlan=dict(plan, site=site))['reason'] == 'action_needs_card'
     assert send(first, approvedCard='card', stepPlan=plan)['dispatched']
     assert send(first)['reason'] == 'action_needs_card'
+    refused = send(second, default='Submit')
+    assert refused['reason'] == 'action_needs_card' and not refused['dispatched']
     assert send(second)['dispatched']
     assert send(second)['reason'] == 'action_needs_card'
-    print('PASS approved=2 refused=5')
+    print('PASS approved=2 refused=6')
 finally:
     host.doCleanups()
