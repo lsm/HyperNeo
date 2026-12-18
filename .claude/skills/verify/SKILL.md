@@ -105,7 +105,8 @@ For Neo timeline ask reply state, check the [backfill and publication writes](jo
 For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
 
 For browser cleanup, follow [Verify the desktop sweep](journeys/desktop-sweep.md).
-For the staged timeline operation, check the [isolated timeline invocation](journeys/neo-timeline-operation.md).
+
+For timeline RPC registration, run the [Linux before-and-after gate](journeys/neo-timeline-rpc.md).
 
 For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
 
