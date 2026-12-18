@@ -9,6 +9,8 @@ import type {
 } from '@hyperneo/shared';
 import type { SQLiteValue } from '../types.ts';
 import { assertNoToolSelectionDefaults } from '../../lib/tools/session-tool-choice.ts';
+import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 
 export class SpaceRepository {
   constructor(private db: BunDatabase) {}
@@ -115,6 +117,10 @@ export class SpaceRepository {
     const stmt = this.db.prepare(query);
     const rows = stmt.all() as Record<string, unknown>[];
     return rows.map((r) => this.rowToSpace(r));
+  }
+
+  listSpacesAsync(includeArchived = false) {
+    return gatewayFor(this.db).call(spaceListReads, 'listSpaces', includeArchived);
   }
 
   updateSpace(id: string, params: UpdateSpaceParams): Space | null {
@@ -327,3 +333,7 @@ export class SpaceRepository {
     };
   }
 }
+
+export const spaceListReads = defineRepositoryOp('space.list.read', 'read', SpaceRepository, [
+  'listSpaces',
+] as const);

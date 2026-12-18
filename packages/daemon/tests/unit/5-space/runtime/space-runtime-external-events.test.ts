@@ -2980,6 +2980,172 @@ describe('SpaceRuntime external event subscriptions', () => {
       await runtime.stop();
     });
 
+    test('flag on: a Space paused while the warm reconciliation reads stays held', async () => {
+      await runtime.executeTick();
+      await runtime.stop();
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let releaseListSpaces: (() => void) | null = null;
+      const listSpacesBlocked = new Promise<void>((resolve) => {
+        releaseListSpaces = resolve;
+      });
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        const snapshot = await originalListSpaces(...args);
+        await listSpacesBlocked;
+        return snapshot;
+      };
+      const held = () =>
+        (runtime as unknown as { pausedSpaceIds: Set<string> }).pausedSpaceIds.has(SPACE_ID);
+
+      runtime.start();
+      await wait(30);
+      runtime.holdSpaceDeliveries(SPACE_ID);
+      releaseListSpaces!();
+      await wait(100);
+      spaceManager.listSpaces = originalListSpaces;
+
+      expect(held()).toBe(true);
+      await runtime.stop();
+    });
+
+    describe('Space holds that change while the warm reconciliation reads', () => {
+      const reconcileWith = async (
+        snapshotPaused: boolean,
+        beforeStart: () => void,
+        duringRead: () => void
+      ) => {
+        await runtime.executeTick();
+        await runtime.stop();
+        const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+        let release: (() => void) | null = null;
+        const blocked = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        spaceManager.listSpaces = async (
+          ...args: Parameters<typeof originalListSpaces>
+        ): ReturnType<typeof originalListSpaces> => {
+          const listed = await originalListSpaces(...args);
+          await blocked;
+          return listed.map((space) => ({ ...space, paused: snapshotPaused }));
+        };
+        beforeStart();
+        runtime.start();
+        await wait(30);
+        duringRead();
+        release!();
+        await wait(100);
+        spaceManager.listSpaces = originalListSpaces;
+        const held = (runtime as unknown as { pausedSpaceIds: Set<string> }).pausedSpaceIds.has(
+          SPACE_ID
+        );
+        await runtime.stop();
+        return held;
+      };
+
+      test('a pause and resume during the read keep the Space released', async () => {
+        const held = await reconcileWith(
+          true,
+          () => {},
+          () => {
+            runtime.holdSpaceDeliveries(SPACE_ID);
+            runtime.releaseSpaceDeliveries(SPACE_ID);
+          }
+        );
+        expect(held).toBe(false);
+      });
+
+      test('a resume and pause during the read keep the Space held', async () => {
+        const held = await reconcileWith(
+          false,
+          () => runtime.holdSpaceDeliveries(SPACE_ID),
+          () => {
+            runtime.releaseSpaceDeliveries(SPACE_ID);
+            runtime.holdSpaceDeliveries(SPACE_ID);
+          }
+        );
+        expect(held).toBe(true);
+      });
+    });
+
+    test('rehydration does not re-hold a Space that was resumed during its list read', async () => {
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let release: (() => void) | null = null;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        const listed = await originalListSpaces(...args);
+        await blocked;
+        return listed.map((space) => ({ ...space, paused: true }));
+      };
+      runtime.holdSpaceDeliveries(SPACE_ID);
+      const rehydrating = runtime.rehydrateExecutors();
+      await wait(30);
+      runtime.releaseSpaceDeliveries(SPACE_ID);
+      release!();
+      await rehydrating;
+      spaceManager.listSpaces = originalListSpaces;
+      expect(
+        (runtime as unknown as { pausedSpaceIds: Set<string> }).pausedSpaceIds.has(SPACE_ID)
+      ).toBe(false);
+    });
+
+    test('stalled-run recovery skips a Space paused during its list read', async () => {
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let release: (() => void) | null = null;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        const listed = await originalListSpaces(...args);
+        await blocked;
+        return listed.map((space) => ({ ...space, paused: false, stopped: false }));
+      };
+      const internals = runtime as unknown as {
+        config: { workflowRunRepo: { getActiveRuns: (spaceId: string) => unknown[] } };
+        recoverSingleRun: (run: unknown) => Promise<string>;
+      };
+      const getActiveRuns = internals.config.workflowRunRepo.getActiveRuns;
+      internals.config.workflowRunRepo.getActiveRuns = () => [{ id: 'stalled-run' }];
+      const recovered: unknown[] = [];
+      const originalRecover = internals.recoverSingleRun;
+      internals.recoverSingleRun = async (run) => {
+        recovered.push(run);
+        return 'none';
+      };
+      const recovering = runtime.recoverStalledRuns();
+      await wait(30);
+      runtime.holdSpaceDeliveries(SPACE_ID);
+      release!();
+      await recovering;
+      internals.recoverSingleRun = originalRecover;
+      internals.config.workflowRunRepo.getActiveRuns = getActiveRuns;
+      spaceManager.listSpaces = originalListSpaces;
+      expect(recovered).toEqual([]);
+    });
+
+    test('stalled-run recovery is retried after the Space list read fails', async () => {
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let failures = 1;
+      let reads = 0;
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        reads++;
+        if (failures-- > 0) throw new Error('gateway unavailable');
+        return originalListSpaces(...args);
+      };
+      await expect(runtime.recoverStalledRuns()).rejects.toThrow('gateway unavailable');
+      await expect(runtime.recoverStalledRuns()).resolves.toBeUndefined();
+      expect(reads).toBe(2);
+      spaceManager.listSpaces = originalListSpaces;
+    });
+
     test('flag on: a failed warm reconciliation is retried by a later tick', async () => {
       await runtime.executeTick();
       await runtime.stop();

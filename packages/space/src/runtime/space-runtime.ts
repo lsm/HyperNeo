@@ -737,6 +737,28 @@ export function mapNotificationEventToInternalEvent(event: SpaceNotificationEven
   }
 }
 
+class HeldSpaceSet extends Set<string> {
+  private readonly transitions = new Map<string, number>();
+
+  transitionsOf(spaceId: string): number {
+    return this.transitions.get(spaceId) ?? 0;
+  }
+
+  snapshotTransitions(): ReadonlyMap<string, number> {
+    return new Map(this.transitions);
+  }
+
+  override add(spaceId: string): this {
+    this.transitions.set(spaceId, this.transitionsOf(spaceId) + 1);
+    return super.add(spaceId);
+  }
+
+  override delete(spaceId: string): boolean {
+    this.transitions.set(spaceId, this.transitionsOf(spaceId) + 1);
+    return super.delete(spaceId);
+  }
+}
+
 export class SpaceRuntime {
   private executors = new Map<string, WorkflowExecutor>();
 
@@ -882,7 +904,7 @@ export class SpaceRuntime {
     return this.digestHandoffDebt.get(sessionId)?.has(uuid) ?? false;
   }
 
-  private pausedSpaceIds = new Set<string>();
+  private pausedSpaceIds = new HeldSpaceSet();
   private externalEventHandlingDepth = 0;
   private retainedEventRedispatchPending = false;
 
@@ -3901,8 +3923,14 @@ export class SpaceRuntime {
   private async runWarmReconciliation(gate: ReconciliationGate): Promise<void> {
     const pausedSpaceIds = new Set<string>();
     try {
-      for (const space of await this.config.spaceManager.listSpaces(false)) {
-        if (space.paused || space.stopped) {
+      const transitionsBefore = this.pausedSpaceIds.snapshotTransitions();
+      const listed = await this.config.spaceManager.listSpaces(false);
+      for (const space of listed) {
+        const changedDuringRead =
+          this.pausedSpaceIds.transitionsOf(space.id) !== (transitionsBefore.get(space.id) ?? 0);
+        if (changedDuringRead) {
+          if (this.pausedSpaceIds.has(space.id)) pausedSpaceIds.add(space.id);
+        } else if (space.paused || space.stopped) {
           pausedSpaceIds.add(space.id);
           this.pausedSpaceIds.add(space.id);
         } else {
@@ -5228,6 +5256,7 @@ export class SpaceRuntime {
   }
 
   async rehydrateExecutors(): Promise<void> {
+    const transitionsBefore = this.pausedSpaceIds.snapshotTransitions();
     const spaces = await this.config.spaceManager.listSpaces(false);
     const pausedSpaceIds = new Set<string>();
 
@@ -5264,7 +5293,12 @@ export class SpaceRuntime {
         this.config.taskRepo.listByWorkflowRunIdsIncludingArchived(spaceRuns.map((run) => run.id))
       );
       this.rehydrateWorkflowSubscriptions(space.id, spaceRuns, tasksByRun);
-      if (space.paused || space.stopped) {
+      const changedDuringRead =
+        this.pausedSpaceIds.transitionsOf(space.id) !== (transitionsBefore.get(space.id) ?? 0);
+      const held = changedDuringRead
+        ? this.pausedSpaceIds.has(space.id)
+        : space.paused || space.stopped;
+      if (held) {
         pausedSpaceIds.add(space.id);
         this.pausedSpaceIds.add(space.id);
         continue;
@@ -5429,18 +5463,30 @@ export class SpaceRuntime {
       );
     }
 
-    const spaces = await this.config.spaceManager.listSpaces(false);
+    const transitionsBefore = this.pausedSpaceIds.snapshotTransitions();
+    const spaces = await this.config.spaceManager.listSpaces(false).catch((err: unknown) => {
+      this.recoveryDone = false;
+      throw err;
+    });
+    const isHeld = (space: { id: string; paused?: boolean; stopped?: boolean }): boolean =>
+      this.pausedSpaceIds.transitionsOf(space.id) !== (transitionsBefore.get(space.id) ?? 0)
+        ? this.pausedSpaceIds.has(space.id)
+        : Boolean(space.paused || space.stopped);
     let blockedCount = 0;
     let completionPendingCount = 0;
     let skippedPausedCount = 0;
 
     for (const space of spaces) {
-      if (space.paused || space.stopped) {
+      if (isHeld(space)) {
         if (this.config.workflowRunRepo.getActiveRuns(space.id).length > 0) skippedPausedCount += 1;
         continue;
       }
       const inProgressRuns = this.config.workflowRunRepo.getActiveRuns(space.id);
       for (const run of inProgressRuns) {
+        if (isHeld(space)) {
+          skippedPausedCount += 1;
+          break;
+        }
         try {
           const outcome = await this.recoverSingleRun(run);
           if (outcome === 'blocked') blockedCount++;

@@ -686,6 +686,7 @@ For local connection history, check [unpaired connections](journeys/unpaired-con
 
 For the daily memory consolidation, check [memory consolidation](journeys/memory-consolidation-reads.md).
 
+For the Space overview list, check [Space list](journeys/space-list-read.md).
 For idle model routing reads, check [model routing preferences](journeys/model-routing-idle-reads.md).
 
 For Neo returning to preferred models, check [preferred model return](journeys/preferred-model-return-reads.md).
