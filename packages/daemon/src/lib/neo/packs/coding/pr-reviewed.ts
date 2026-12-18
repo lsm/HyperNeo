@@ -1,45 +1,76 @@
 import type { NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
-import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import type { NeoTodoCheckResult } from '../../pack-contract.ts';
-import type { CodingStageFact } from './stage-facts.ts';
+import { codingApprovalUrl } from './pr-approved.ts';
+import { runCodingGh, type LedgerQuotaRun } from './ledger-quota.ts';
+import { codingMergeGithubSchemas as schema } from './merge-operation.ts';
+
+export type CodingReview = {
+  state: string;
+  commit_id: string;
+  html_url: string;
+  user: { login: string } | null;
+};
+
+const login = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/\[bot\]$/, '');
 
 export function codingReviewedParams(check: NeoTodoCheck) {
   const { url, head, by } = check.params;
-  return typeof url === 'string' &&
-    !!parsePrUrl(url) &&
+  const pr = codingApprovalUrl(url);
+  return pr &&
     typeof head === 'string' &&
     /^[0-9a-f]{40}$/.test(head) &&
-    (by === undefined || (typeof by === 'string' && by.trim().length > 0))
-    ? { url, head, by: typeof by === 'string' ? by.trim().toLowerCase() : null }
+    typeof by === 'string' &&
+    login(by)
+    ? { pr, head, by: login(by) }
     : null;
 }
 
 export function codingReviewedDoneWhen(check: NeoTodoCheck): string | null {
   const params = codingReviewedParams(check);
-  return params
-    ? `${params.url} has a recorded review${params.by ? ` by ${params.by}` : ''} on head ${params.head}`
-    : null;
+  return params ? `${check.params.url} has a review by ${params.by} on head ${params.head}` : null;
 }
 
 export function codingReviewedResult(
   check: NeoTodoCheck,
-  facts: readonly CodingStageFact[]
+  reviews: readonly CodingReview[] | null
 ): NeoTodoCheckResult {
   const params = codingReviewedParams(check);
   const found =
     params &&
-    facts.find(
-      (fact) =>
-        fact.stage === 'review' &&
-        fact.head === params.head &&
-        fact.verdict !== 'inconclusive' &&
-        (!params.by ||
-          [
-            fact.actor.id,
-            ...(fact.actor.kind === 'agent' ? [fact.actor.model, fact.actor.harness] : []),
-          ].some((name) => name.toLowerCase().includes(params.by!)))
+    reviews?.find(
+      (review) =>
+        review.commit_id === params.head &&
+        !['PENDING', 'DISMISSED'].includes(review.state) &&
+        !!review.user &&
+        login(review.user.login) === params.by
     );
   return found
-    ? { done: true, evidence: `${params.url} reviewed on ${params.head} (${found.verdict}).` }
+    ? { done: true, evidence: `${found.html_url} reviewed ${params.head} (${found.state}).` }
     : { done: false, evidence: null };
+}
+
+export async function readCodingReviews(
+  check: NeoTodoCheck,
+  run: LedgerQuotaRun = runCodingGh
+): Promise<readonly CodingReview[] | null> {
+  const pr = codingReviewedParams(check)?.pr;
+  if (!pr) return null;
+  const result = await run(
+    [
+      'gh',
+      'api',
+      '--hostname',
+      pr.host,
+      '--paginate',
+      '--slurp',
+      `repos/${pr.owner}/${pr.repo}/pulls/${pr.number}/reviews`,
+    ],
+    'core'
+  ).catch(() => null);
+  const reviews = schema.Reviews.safeParse(result?.ok ? result.data : null);
+  return reviews.success ? reviews.data.flat() : null;
 }

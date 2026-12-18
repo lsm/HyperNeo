@@ -12,11 +12,12 @@ import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { codingApprovalUrl } from './pr-approved.ts';
-import { CodingStageFactsRepository, type CodingStageFact } from './stage-facts.ts';
+import { CodingStageFactsRepository } from './stage-facts.ts';
 import {
   codingReviewedDoneWhen,
   codingReviewedParams,
   codingReviewedResult,
+  type CodingReview,
 } from './pr-reviewed.ts';
 import { CodingDeliveryFactsRepository } from './delivery-facts.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
@@ -747,7 +748,7 @@ export function codingTodoCheckRefusal(
   if (draft.check?.kind === 'pr_reviewed')
     return codingReviewedParams(draft.check)
       ? null
-      : 'pr_reviewed_invalid: params must be {url: pull request, head: full 40-character commit, by?: reviewer model or harness}.';
+      : "pr_reviewed_invalid: params must be {url: pull request, head: full 40-character commit, by: the reviewer's GitHub login}.";
   if (draft.check?.kind === 'issue_closed')
     return codingIssueRef(draft.check)
       ? null
@@ -878,7 +879,7 @@ export function createCodingTodoPolicy(
           (typeof draft.check.params.url !== 'string' ||
             codingLinkIsComment(draft.check.params.url) === false)
         )
-          return 'coding_evidence_refused: use pr_merged, pr_approved, pr_reviewed {url, head, by?} for a review on an exact head, issue_closed, deployed, human_confirmed, or core.evidence {url} for an existing comment link.';
+          return 'coding_evidence_refused: use pr_merged, pr_approved, pr_reviewed {url, head, by} for a review on an exact head, issue_closed, deployed, human_confirmed, or core.evidence {url} for an existing comment link.';
         if (
           draft.check?.pack === 'coding' &&
           (draft.target?.verb === 'send' || draft.target?.verb === 'bind')
@@ -935,7 +936,7 @@ export function createCodingTodoPack(
   readRefs?: NeoRefStateReader,
   readApproval?: (url: string, persist: boolean) => Promise<NeoTodoCheckResult>,
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>,
-  readReviews?: (url: string) => Promise<readonly CodingStageFact[]>
+  readReviews?: (check: NeoTodoCheck) => Promise<readonly CodingReview[] | null>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
   type CheckTarget = Pick<NeoTodo, 'id' | 'check'>;
   const readFacts = async (todo: CheckTarget, persist = true): Promise<CodingTodoFacts | null> => {
@@ -947,14 +948,10 @@ export function createCodingTodoPack(
         external: await readApproval?.(String(todo.check.params.url), persist),
       };
     if (todo.check?.kind === 'pr_reviewed') {
-      const url = codingReviewedParams(todo.check)?.url;
       return {
         prs: [],
         observedAt: Date.now(),
-        external:
-          url && readReviews
-            ? codingReviewedResult(todo.check, await readReviews(url))
-            : { done: false, evidence: null },
+        external: codingReviewedResult(todo.check, (await readReviews?.(todo.check)) ?? null),
       };
     }
     if (todo.check?.kind === 'deployed')

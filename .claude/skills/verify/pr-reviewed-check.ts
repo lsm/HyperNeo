@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite';
 import { writeFile } from 'node:fs/promises';
-import { githubUrlKey } from '../../../packages/daemon/src/lib/github/parse-pr-url.ts';
 const [port, run] = process.argv.slice(2);
 if (!port || !run || port === '8399') throw new Error('usage: pr-reviewed-check.ts <test-port> <run-dir>');
 async function rpc(name: string, input: unknown) {
@@ -19,13 +18,10 @@ const db = new Database(`${run}/data/daemon.db`);
 db.query(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('review-ask',?,'Cross-model review','Wait for a review on one head','open',?,?)`).run(opened.sessionId, now, now);
 const todo = (id: string, position: number, reviewHead: string) =>
   db.query(`INSERT INTO neo_todos (id,matter_id,position,title,done_when,check_json,instruction,state,created_at,updated_at,started_at) VALUES (?,'review-ask',?,?,'Reviewed',?,'Review it','doing',?,?,?)`)
-    .run(id, position, id, JSON.stringify({ pack: 'coding', kind: 'pr_reviewed', params: { url, head: reviewHead, by: 'codex' } }), now, now, now);
+    .run(id, position, id, JSON.stringify({ pack: 'coding', kind: 'pr_reviewed', params: { url, head: reviewHead, by: 'Codex-Reviewer' } }), now, now, now);
 todo('review-current', 0, head);
 todo('review-stale', 1, other);
-const key = githubUrlKey(url);
-db.query('INSERT INTO pack_coding_stage_heads (url, head, observed_at) VALUES (?,?,?)').run(key, head, now);
-const fact = { url: key, head, stage: 'review', actor: { kind: 'agent', id: 'w1', model: 'gpt-5.5-sol', harness: 'codex' }, verdict: 'pass', acceptanceContract: 'contract', evidence: ['read-only review'] };
-db.query("INSERT INTO pack_coding_stage_facts (url, head, stage, fact_json) VALUES (?,?,'review',?)").run(key, head, JSON.stringify(fact));
+await writeFile(`${run}/reviews.json`, JSON.stringify([[{ state: 'COMMENTED', commit_id: head, html_url: `${url}#pullrequestreview-5`, user: { login: 'codex-reviewer[bot]', type: 'Bot' } }]]));
 const deadline = Date.now() + 210000;
 const read = (id: string) => db.query('SELECT state,evidence FROM neo_todos WHERE id = ?').get(id) as { state: string; evidence: string | null };
 while (Date.now() < deadline && read('review-current').state !== 'done') await Bun.sleep(1000);
@@ -34,4 +30,4 @@ await writeFile(`${run}/evidence/pr-reviewed-check.json`, JSON.stringify(evidenc
 db.close();
 if (evidence.current.state !== 'done' || !evidence.current.evidence?.includes(head)) throw new Error('Review on the exact head did not finish its todo');
 if (evidence.stale.state === 'done') throw new Error('A review on another head finished the stale todo');
-console.log('PASS: a recorded review on the exact head finishes its todo; a todo naming another head stays open.');
+console.log('PASS: a GitHub review by the named login on the exact head finishes its todo; a todo naming another head stays open.');
