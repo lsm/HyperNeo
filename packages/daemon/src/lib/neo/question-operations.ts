@@ -39,6 +39,8 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import { isVisibleHomeProposal, requireHomePath } from './home/save.ts';
 import { TodoCheck, requireNeoOpenAsk } from './todo-operations.ts';
 import {
+  neoHumanMessageRef,
+  neoInputWords,
   noNeoInputReads,
   resolveNeoInputMatter,
   type NeoInputBinding,
@@ -64,6 +66,7 @@ import {
   type PlanFacts,
 } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
+import { decideCardsAfterHumanMessage, quotesHumanWords } from './stale-card-decision.ts';
 import { neoSystemCardCodes, neoSystemCardTold } from './system-cards.ts';
 
 const ReportLine = z
@@ -526,8 +529,8 @@ function questionNeedsMatter(input: z.infer<typeof Ask>) {
   );
 }
 
-const Retire = z.object({ questionId: Text, reason: Text });
-const Discard = Retire.strict();
+const Discard = z.strictObject({ questionId: Text, reason: Text });
+const Retire = z.object({ questionId: Text, reason: Text, messageId: Text.optional() });
 const DiscardResult = z.union([
   z.object({ ok: z.literal(true) }),
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -1605,6 +1608,34 @@ export function createNeoQuestionOperations(
           : { value: question };
       },
       'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      async (
+        question: NeoQuestion,
+        input: z.infer<typeof Retire>,
+        caller: OperationCaller
+      ): Promise<Gate<NeoQuestion>> => {
+        if (!input.messageId) return { value: question };
+        const consumed = caller.consumedInputIds ?? [caller.consumedInputId];
+        const human = consumed.includes(input.messageId)
+          ? await inputs.input(caller, input.messageId)
+          : null;
+        if (!human)
+          return fail(
+            `unknown_message: "${input.messageId.slice(0, 80)}" is not a human message you received this turn. Pass the id of its <human-message> tag.`
+          );
+        const matches = decideCardsAfterHumanMessage(
+          [{ ...question, askId: 'askId' in question ? question.askId : undefined }],
+          [await neoHumanMessageRef(store, inputs, human)]
+        );
+        if (!matches.length)
+          return fail('message_mismatch: that message does not refer to this card or its matter.');
+        return quotesHumanWords(input.reason, neoInputWords(human.content))
+          ? { value: question }
+          : fail('quote_missing: quote the human words from that message in reason.');
+      },
+      ['outcome', 'input', 'caller'],
       'result:outcome'
     )
     .pipe(
