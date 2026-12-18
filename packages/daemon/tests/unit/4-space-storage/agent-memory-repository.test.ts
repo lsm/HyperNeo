@@ -900,6 +900,41 @@ describe('AgentMemoryRepository', () => {
     expect(page).toHaveLength(10);
   });
 
+  test('async consolidation re-embeds merged memories with the configured embedder', async () => {
+    const embedder = new TrackingEmbedder();
+    repo = new AgentMemoryRepository(db, undefined, embedder);
+    repo.write({
+      spaceId: 'space-a',
+      key: 'conventions.forms',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'conventions.forms.copy',
+      content: 'Use zod schemas for form validation.',
+    });
+    embedder.passageTexts = [];
+
+    const result = await repo.consolidateAsync({ spaceId: 'space-a', staleTtlMs: 0 });
+    const merged = db
+      .prepare(`SELECT id, embedding_status FROM space_agent_memory WHERE space_id = ?`)
+      .all('space-a') as Array<{ id: number; embedding_status: string }>;
+    const vectors = db.prepare(`SELECT memory_id FROM memory_vectors`).all() as Array<{
+      memory_id: number;
+    }>;
+
+    expect(result).toEqual({
+      spacesProcessed: 1,
+      duplicatesMerged: 1,
+      memoriesPruned: 0,
+      coreMemoriesWritten: expect.any(Number),
+    });
+    expect(merged).toHaveLength(1);
+    expect(merged[0].embedding_status).toBe('ready');
+    expect(embedder.passageTexts).toHaveLength(1);
+    expect(vectors.map((row) => row.memory_id)).toEqual([merged[0].id]);
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',

@@ -85,6 +85,8 @@ const DUPLICATE_COMPARISON_LIMIT = 1_000;
 const STALE_DELETE_BATCH_SIZE = 500;
 
 export class AgentMemoryRepository {
+  private mergedMemoryIds: number[] = [];
+
   constructor(
     private db: BunDatabase,
     private reactiveDb?: ReactiveDatabase,
@@ -244,8 +246,25 @@ export class AgentMemoryRepository {
     this.reactiveDb?.notifyChange('space_agent_memory');
   }
 
-  consolidateAsync(options?: AgentMemoryConsolidationOptions) {
-    return gatewayFor(this.db).call(agentMemoryConsolidationWrites, 'consolidate', options);
+  async consolidateAsync(
+    options?: AgentMemoryConsolidationOptions
+  ): Promise<AgentMemoryConsolidationResult> {
+    const { result, mergedMemoryIds } = await gatewayFor(this.db).call(
+      agentMemoryConsolidationWrites,
+      'consolidateCollecting',
+      options
+    );
+    for (const id of mergedMemoryIds) {
+      const row = this.readRowById(id);
+      if (row) this.updateEmbedding(row);
+    }
+    return result;
+  }
+
+  consolidateCollecting(options?: AgentMemoryConsolidationOptions) {
+    this.mergedMemoryIds = [];
+    const result = this.consolidate(options);
+    return { result, mergedMemoryIds: this.mergedMemoryIds };
   }
 
   consolidate(options?: AgentMemoryConsolidationOptions): AgentMemoryConsolidationResult {
@@ -349,6 +368,7 @@ export class AgentMemoryRepository {
       const row = this.readRowById(id);
       if (row) this.updateEmbedding(row);
     }
+    this.mergedMemoryIds.push(...touchedIds);
 
     return merged;
   }
@@ -882,5 +902,5 @@ export const agentMemoryConsolidationWrites = defineRepositoryOp(
   'agentMemory.consolidationWrites',
   'write',
   AgentMemoryRepository,
-  ['consolidate'] as const
+  ['consolidateCollecting'] as const
 );

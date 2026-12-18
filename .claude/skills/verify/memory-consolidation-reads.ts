@@ -29,7 +29,7 @@ try {
        INSERT INTO space_agent_memory (key, space_id, content, tags, created_at, updated_at)
        SELECT 'key-'||i, 'space-'||(i%10+1),
          'topic'||i||' alpha'||(i*7%97)||' beta'||(i*13%89)||' gamma'||(i*17%83)||' delta'||(i*19%79),
-         '', i, i FROM n`
+         '', (strftime('%s','now')*1000)-i, (strftime('%s','now')*1000)-i FROM n`
     )
     .run();
   const prepare = raw.prepare;
@@ -43,9 +43,15 @@ try {
     const start = performance.now();
     const result = await handler({ id: 'proof', queue: 'proof', payload: {} } as never);
     const elapsedMs = performance.now() - start;
-    console.log(JSON.stringify({ spacesProcessed: result.spacesProcessed, elapsedMs, mainReads }));
-    assert.equal(result.spacesProcessed, 10);
+    console.log(JSON.stringify({ spacesProcessed: result.spacesProcessed, pruned: result.memoriesPruned, merged: result.duplicatesMerged, elapsedMs, mainReads }));
     assert.equal(mainReads, 0);
+    assert.equal(result.spacesProcessed, 10);
+    assert.equal(result.memoriesPruned, 0);
+    assert.equal(result.duplicatesMerged, 0);
+    const kept = prepare.call(raw, 'SELECT COUNT(*) AS n FROM space_agent_memory').get() as {
+      n: number;
+    };
+    assert.equal(kept.n, 6000);
   } finally {
     raw.prepare = prepare;
   }
