@@ -1,0 +1,109 @@
+--- a/packages/daemon/src/storage/repositories/neo-timeline-page.ts
++++ b/packages/daemon/src/storage/repositories/neo-timeline-page.ts
+@@ -1,7 +1,7 @@
+ import { neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
+ import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-conversation-timeline';
+ import { z } from 'zod';
+-import { NEO_ANSWERED_CARDS_LIMIT, previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
++import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
+ import { snapshotNeoCardQuote } from '../../lib/neo/card-quote.ts';
+ import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
+ import { neoDerivedId } from '../../lib/neo/derived-id.ts';
+@@ -20,7 +20,7 @@
+ import { decodeNeoPublication } from './neo-publication-repository.ts';
+ import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+ import type { Database } from '../sqlite-compat.ts';
+-import { decodeRecentAnswerRow, type RecentAnswerRow } from './neo-answered-card-read.ts';
++import { decodeRecentAnswerRow, NEO_RECENT_ANSWERS, type RecentAnswerRow } from './neo-answered-card-read.ts';
+
+ type TimelineRow = NeoConversationTimelinePage['rows'][number];
+ type ProjectedFacts = {
+@@ -42,9 +42,6 @@
+ } & Pick<Fact, 'sendStatus' | 'messageDbId' | 'processing'>;
+
+ const rank = { human: 0, publication: 1, answer: 5 } as const;
+-const answersByScope = (scope: '?1' | "'shared'") => `SELECT answered_at, id FROM neo_questions
+-  WHERE scope = ${scope} AND answered_at IS NOT NULL AND answered_by IS NOT NULL
+-  ORDER BY answered_at DESC, id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
+ const cursorSchema = z.tuple([
+   z.uuid(),
+   z
+@@ -115,12 +112,8 @@
+       .prepare(`WITH RECURSIVE current_conversation AS MATERIALIZED (
+         SELECT id FROM neo_conversation WHERE singleton = 1 AND id = substr(?1, 5)
+       ), recent_answers AS MATERIALIZED (
+-        SELECT answers.answered_at, answers.id FROM current_conversation CROSS JOIN (
+-          SELECT * FROM (${answersByScope('?1')})
+-          UNION ALL
+-          SELECT * FROM (${answersByScope("'shared'")})
+-        ) answers
+-        ORDER BY answers.answered_at DESC, answers.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}
++        SELECT answers.answeredAt AS answered_at, answers.id
++        FROM current_conversation CROSS JOIN (${NEO_RECENT_ANSWERS}) AS answers
+       ), page_keys AS MATERIALIZED (SELECT * FROM (
+         ${messages('neo_conversation_asks', 'human')}
+         UNION ALL
+@@ -161,6 +154,15 @@
+           ON f.context_kind = 'message' AND f.context_id = root.request_id
+         WHERE root.retry_of IS NULL
+         GROUP BY root.sequence
++      ), replies AS (
++        SELECT ref.value AS requestId, CASE WHEN MAX(json_extract(p.payload_json, '$.workOn') IS NOT 1)
++          THEN 'answered' ELSE 'acknowledged' END AS replyStatus
++        FROM neo_publications p INDEXED BY idx_neo_publications_replies,
++          json_each(json_extract(p.payload_json, '$.replyTo')) ref
++        WHERE p.conversation_id = (SELECT id FROM current_conversation)
++          AND json_extract(p.payload_json, '$.replyTo') IS NOT NULL
++          AND ref.value IN (SELECT request_id FROM page_asks)
++        GROUP BY ref.value
+       ), deliveries AS MATERIALIZED (
+         SELECT a.sequence,
+           CASE WHEN m.seq IS NULL THEN (SELECT send_status FROM sdk_messages
+@@ -178,7 +180,7 @@
+       )
+       SELECT k.kind, k.timeMs, k.stableId, COALESCE(a.payload_json, p.payload_json) AS payloadJson,
+         COALESCE(a.created_at, p.created_at) AS createdAt, d.sendStatus, d.messageDbId, d.processing,
+-        a.reply_status AS replyStatus, failed.failure_reason AS reason, src.request_id AS sourceId,
++        replies.replyStatus, failed.failure_reason AS reason, src.request_id AS sourceId,
+         videos.refs AS videosJson,
+         CASE WHEN q.id IS NOT NULL THEN json_object(
+           'id', q.id, 'askId', q.matter_id, 'todoId', q.todo_id, 'kind', q.kind, 'text', q.text,
+@@ -213,6 +215,7 @@
+       LEFT JOIN page_asks a ON k.kind = 'human' AND a.sequence = k.stableId
+       LEFT JOIN videos ON videos.sequence = a.sequence
+       LEFT JOIN deliveries d ON d.sequence = a.sequence
++      LEFT JOIN replies ON replies.requestId = a.request_id
+       LEFT JOIN neo_front_inputs failed ON d.sendStatus = 'failed'
+         AND failed.conversation_id = a.conversation_id AND failed.message_id = a.request_id
+       LEFT JOIN neo_publications p ON k.kind = 'publication' AND p.sequence = k.stableId
+--- a/packages/daemon/src/storage/repositories/neo-answered-card-read.ts
++++ b/packages/daemon/src/storage/repositories/neo-answered-card-read.ts
+@@ -8,7 +8,7 @@
+   WHERE (COALESCE(parent.session_id, a.session_id) = ?1
+     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
+
+-const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
++export const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
+     q.cause, q.subject_json AS subject, q.yes_label AS yesLabel, q.no_label AS noLabel, q.answer,
+     q.answered_at AS answeredAt, q.answered_by AS answeredBy
+   FROM neo_questions q
+--- a/packages/daemon/src/storage/schema/migrations.ts
++++ b/packages/daemon/src/storage/schema/migrations.ts
+@@ -5,8 +5,6 @@
+ import { runMigration588 } from './m588-neo-todo-live-since.ts';
+ import { runMigration590 } from './m590-release-kept-index.ts';
+ import { runMigration592 } from './m592-neo-ask-retry-index.ts';
+-import { runMigration593 } from './m593-neo-answer-scope.ts';
+-import { runMigration594 } from './m594-neo-ask-reply-state.ts';
+ import { runMigration591 } from './m591-ledger-owner-indexes.ts';
+ import { runMigration585 } from './m585-worker-catch-up-indexes.ts';
+ import { runMigration586 } from './m586-neo-publication-answer-indexes.ts';
+@@ -1222,8 +1220,6 @@
+   run(migrationMarkerKey(590), () => runMigration590(db));
+   run(migrationMarkerKey(591), () => runMigration591(db));
+   run(migrationMarkerKey(592), () => runMigration592(db));
+-  run(migrationMarkerKey(593), () => runMigration593(db));
+-  run(migrationMarkerKey(594), () => runMigration594(db));
+   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
+
+   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);

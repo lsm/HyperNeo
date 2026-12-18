@@ -55,7 +55,7 @@ const cursorSchema = z.tuple([
   z.enum(['human', 'publication', 'answer']),
   z.union([z.number().int().positive(), z.string().min(1)]),
 ]);
-const inputSchema = z
+export const NeoTimelineReadInput = z
   .strictObject({
     conversationId: z.uuid(),
     cursor: z.base64url().optional(),
@@ -94,10 +94,10 @@ class NeoTimelinePageReads {
   constructor(private readonly db: Database) {}
 
   page(
-    input: z.input<typeof inputSchema>,
+    input: z.input<typeof NeoTimelineReadInput>,
     includeLocalVideos = false
   ): NeoConversationTimelinePage {
-    const { conversationId, cursor: encoded, direction, limit } = inputSchema.parse(input);
+    const { conversationId, cursor: encoded, direction, limit } = NeoTimelineReadInput.parse(input);
     const cursor = encoded ? decodeCursor(encoded, conversationId) : null;
     const forward = direction === 'forward';
     const order = forward ? 'ASC' : 'DESC';
