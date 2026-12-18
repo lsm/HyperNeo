@@ -2,7 +2,9 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, resolve } from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { chromium, devices } from 'playwright';
+import { createRequire } from 'node:module';
+
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
 
 const root = resolve(process.argv[2] || 'site');
 const out = resolve(process.argv[3] || 'site-evidence');

@@ -22,10 +22,12 @@ own origin. It checks:
   done, and Not now on a desktop action leaves it undone and says so;
 - keyboard: Tab reaches the composer, `/` focuses it, and a typed ask reaches
   done;
+- microphone, with Chromium's fake device: two quick clicks and then Stop
+  leave no live microphone track;
 - reduced motion: the hero field holds still and the stage still completes.
 
 Look at `desktop-first.png`, `phone-first.png`, `desktop-pointer.png` (the
 lines open around the pointer) and the `*-stage-card.png` and
-`*-stage-done.png` pairs. The microphone button needs a real microphone and a
-human click; check it by hand in a normal browser window: the lines open along
-the mark's split while you speak, and stopping releases the microphone.
+`*-stage-done.png` pairs. A real microphone still needs a human click; check
+it by hand in a normal browser window: the lines open along the mark's split
+while you speak, and stopping releases the microphone.

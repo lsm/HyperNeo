@@ -341,6 +341,8 @@
   let audio = null;
   let meter = 0;
 
+  let starting = false;
+
   async function startVoice() {
     if (!navigator.mediaDevices?.getUserMedia) {
       note.textContent =
@@ -348,6 +350,8 @@
       note.classList.add('warn');
       return;
     }
+    starting = true;
+    btn.setAttribute('aria-busy', 'true');
     try {
       label.textContent = 'Asking for the microphone…';
       stream = await navigator.mediaDevices.getUserMedia({
@@ -385,6 +389,9 @@
           ? 'Microphone not allowed. The lines still follow your pointer.'
           : 'No microphone available. The lines still follow your pointer.';
       note.classList.add('warn');
+    } finally {
+      starting = false;
+      btn.removeAttribute('aria-busy');
     }
   }
 
@@ -408,6 +415,7 @@
   }
 
   btn.addEventListener('click', () => {
+    if (starting) return;
     if (stream) stopVoice();
     else startVoice();
   });

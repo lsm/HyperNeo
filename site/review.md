@@ -46,6 +46,10 @@ Changed: replies fit the message (thanks, good night, Chinese greetings, emoji),
 
 Held up: no console errors, no requests leave the page, the injection string stays text, held cards stay held and finish after approval, finished rows beyond twelve are trimmed, the layout reflows mid-flow without sideways scroll, the microphone stops all tracks when turned off, and Copy puts both commands on the clipboard. Script cost measured over CDP: about 4 ms per second on the idle hero and 9 ms per second with twelve active todos, with no long tasks; the JS heap stayed near 10 MB. Keyboard: Tab reaches every control in order, `/` focuses the composer, a typed ask reaches done. Reduced motion: the field draws once and holds still, the map stops animating, and the stage still completes.
 
+### After review
+
+The review bot found that two clicks while the microphone prompt was open could start two streams, and Stop released only the last. A fake-device check reproduced one live track; clicks are now ignored while a request is pending, and the check passes. The verify helper now loads Playwright with `createRequire`, so the `NODE_PATH` the journey documents works.
+
 ## Source of each claim
 
 | Claim on the page | Source in this repository |
