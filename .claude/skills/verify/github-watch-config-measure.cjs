@@ -20,7 +20,7 @@ walk(ast);
 if (!callback || !admission) throw Error('Missing complete caller or admission gate');
 const sliceStart = source.indexOf("    hub.onRequest('space.github.watchRepo'");
 const sliceEnd = source.indexOf("    hub.onRequest('space.github.autoConfigureWebhook'", sliceStart);
-if (hash((source.slice(0, sliceStart) + source.slice(sliceEnd)).replace(pollingImport, '')) !== '41a01a0771b31c1a7238b4b41536b21189718121062f7f392b6704ee79c33ade') throw Error('Extension changed outside the watch callback');
+if (hash((source.slice(0, sliceStart) + source.slice(sliceEnd)).replace(pollingImport, '')) !== 'fe125547432a9cae5dbe9f14239e0c068407080c60d4dcad794697c410b93bc8') throw Error('Extension changed outside the watch callback');
 const sharedText = fs.readFileSync(shared, 'utf8');
 if (hash(sharedText.replace('export function readPollingSnapshot(', 'function readPollingSnapshot(')) !== '63c68646034af002fbd1e155e41e6092b61b840f5f59195c616829eb5a39869c') throw Error('Shared polling command changed beyond the snapshot export');
 const sharedAst = ts.createSourceFile(shared, sharedText, ts.ScriptTarget.Latest, true);

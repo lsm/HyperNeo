@@ -1,7 +1,10 @@
 import { gitHubWatchPollingWrite } from '../../../storage/repositories/github-watch-polling-write.ts';
 import { gitHubWatchedTableForScope } from '../../../storage/repositories/github-scope.ts';
 import { gitHubWatchedConfigWrite } from '../../../storage/repositories/github-watched-config-write.ts';
-import { gitHubWatchedRepoRead } from '../../../storage/repositories/github-watched-repo-read.ts';
+import {
+  gitHubHookCountRead,
+  gitHubWatchedRepoRead,
+} from '../../../storage/repositories/github-watched-repo-read.ts';
 import { gitHubPollingTimerReads } from '../../../storage/repositories/github-polling-usage-read.ts';
 import { gitHubPollingCapabilityReads } from '../../../storage/repositories/github-polling-usage-read.ts';
 import { gitHubPollingWrites } from '../../../storage/repositories/github-polling-enabled-write.ts';
@@ -648,7 +651,10 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         this.resetRateLimitObservation();
       }
       log.info('GitHub token removed from credential store');
-      return { success: true, autoRegisteredHookCount: this.repo.countAllAutoRegisteredHookRefs() };
+      return {
+        success: true,
+        autoRegisteredHookCount: await gatewayFor(this.db).run(gitHubHookCountRead, {}),
+      };
     });
 
     hub.onRequest('space.github.setPollingEnabled', async (data) => {
@@ -1360,7 +1366,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         configured: true,
         source,
         error: 'credential changed during validation',
-        autoRegisteredHookCount: this.repo.countAllAutoRegisteredHookRefs(),
       };
     }
     if (!token && this.githubToken) {
@@ -1374,7 +1379,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         configured: false,
         source: 'none',
         error: keychainError,
-        autoRegisteredHookCount: this.repo.countAllAutoRegisteredHookRefs(),
         validatedFingerprint: 'none',
       };
 
@@ -1395,10 +1399,8 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
           configured: true,
           source,
           error: 'credential changed during validation',
-          autoRegisteredHookCount: this.repo.countAllAutoRegisteredHookRefs(),
         };
       }
-      const autoRegisteredHookCount = this.repo.countAllAutoRegisteredHookRefs();
       if (response.ok) {
         const user = (await response.json()) as { login?: string };
         if (this.credentialGeneration !== validationGeneration) {
@@ -1406,7 +1408,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
             configured: true,
             source,
             error: 'credential changed during validation',
-            autoRegisteredHookCount,
           };
         }
         const successRateLimit = parseRateLimitHeaders(response);
@@ -1418,7 +1419,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
           configured: true,
           source,
           login: user.login,
-          autoRegisteredHookCount,
           validatedFingerprint: credentialFingerprint(token),
         };
       }
@@ -1432,7 +1432,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
             configured: true,
             source,
             error: 'credential changed during validation',
-            autoRegisteredHookCount,
           };
         }
         if (isRateLimitError(errorText)) {
@@ -1461,7 +1460,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         source,
         error: rateLimited ? `HTTP ${response.status} (rate limited)` : `HTTP ${response.status}`,
         authRejected: response.status === 401,
-        autoRegisteredHookCount,
         validatedFingerprint: credentialFingerprint(token),
       };
     } catch (error) {
@@ -1475,7 +1473,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
           : error instanceof Error
             ? error.message
             : 'validation failed',
-        autoRegisteredHookCount: this.repo.countAllAutoRegisteredHookRefs(),
         validatedFingerprint: credentialFingerprint(token),
       };
     }
@@ -1576,14 +1573,16 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     }
     const generationBefore = this.credentialGeneration;
     const sequenceBefore = ++this.tokenValidationSequence;
-    const token = await this.getTokenStatus();
+    const status = await this.getTokenStatus();
+    const autoRegisteredHookCount = await gatewayFor(this.db).run(gitHubHookCountRead, {});
+    const token = { ...status, autoRegisteredHookCount };
     if (this.credentialGeneration !== generationBefore) {
       if (this.lastTokenStatusGeneration === generationBefore) this.lastTokenStatus = null;
       return {
         configured: true,
         source: token.source,
         error: 'credential changed during validation',
-        autoRegisteredHookCount: this.repo.countAllAutoRegisteredHookRefs(),
+        autoRegisteredHookCount,
       };
     }
     if (this.tokenValidationSequence !== sequenceBefore) return token;
