@@ -87,15 +87,20 @@ async function runAll(page, label) {
   for (const chip of await page.locator('.chip').all()) await chip.click();
   await page.waitForSelector('.todo .card .yes', { timeout: 15000 });
   await page.locator('.stage').screenshot({ path: join(out, `${label}-stage-card.png`) });
-  for (let i = 0; i < 4; i++) {
+  let approved = 0;
+  const end = Date.now() + 45000;
+  while (Date.now() < end) {
+    if (await page.evaluate(() => [...document.querySelectorAll('.todo')].every((t) => t.dataset.state === 'done'))) break;
     const yes = page.locator('.todo .card .yes').first();
-    if (!(await yes.count())) {
-      await page.waitForTimeout(2500);
-      continue;
+    if (await yes.count()) {
+      await yes.click();
+      approved++;
+    } else {
+      await page.waitForTimeout(250);
     }
-    await yes.click();
   }
-  await page.waitForFunction(() => [...document.querySelectorAll('.todo')].every((t) => t.dataset.state === 'done'), null, { timeout: 30000 });
+  check(approved === 2, `${label}: both approval cards approved (${approved})`);
+  await page.waitForFunction(() => [...document.querySelectorAll('.todo')].every((t) => t.dataset.state === 'done'), null, { timeout: 5000 });
   await page.locator('.stage').screenshot({ path: join(out, `${label}-stage-done.png`) });
   check((await page.locator('.todo').count()) === 5, `${label}: five chips give five todos, all done`);
 }
