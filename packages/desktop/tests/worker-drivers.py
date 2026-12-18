@@ -2114,12 +2114,17 @@ open(sys.argv[2], 'w').write(reply.decode())
 
     def test_an_approved_input_retries_in_the_foreground(self):
         pid = finder()
-        self.call('fixture-admit', tool='click', arguments={'pid': pid})
-        reply = self.dispatch('click', {'pid': pid, 'fixture_effect': 'refused', 'fixture_away': True,
-                                     'repeatable': True},
-                              workDir=str(self.work), approvedCard='card-retry')['result']
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        read = self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))['result']
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         home = next(self.work.glob('d-*'))
+        (home.parent / 'ui-stable').touch()
+        reply = self.dispatch('click', dict(target, element_token='s00000001:2', fixture_effect='refused',
+                                            fixture_away=True, repeatable=True,
+                                            ui_tree_revision=read['structuredContent']['ui_tree_revision']),
+                              workDir=str(self.work), approvedCard='card-retry')['result']
         calls = [json.loads(line[len('call click '):])
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
