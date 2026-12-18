@@ -181,6 +181,19 @@ describe('Neo attachments', () => {
     const big = new File([new Uint8Array(4 * 1024 * 1024)], 'screen.png', { type: 'image/png' });
     await expect(readNeoAttachment(big)).rejects.toThrow(/screen\.png.*too large.*smaller/i);
   });
+  it('refuses an animated image over the limit instead of flattening it', async () => {
+    const createImageBitmap = vi.fn();
+    vi.stubGlobal('createImageBitmap', createImageBitmap);
+    const gif = new File([new Uint8Array(4 * 1024 * 1024)], 'loop.gif', { type: 'image/gif' });
+    await expect(readNeoAttachment(gif)).rejects.toThrow(/loop\.gif.*animat/i);
+    const head = new TextEncoder().encode('RIFF....WEBPVP8X....ANIM');
+    const webp = new Uint8Array(4 * 1024 * 1024);
+    webp.set(head);
+    await expect(
+      readNeoAttachment(new File([webp], 'loop.webp', { type: 'image/webp' }))
+    ).rejects.toThrow(/animat/i);
+    expect(createImageBitmap).not.toHaveBeenCalled();
+  });
   it('reports an unshrinkable photo through the attachment channel, not the connection error', async () => {
     vi.stubGlobal(
       'createImageBitmap',

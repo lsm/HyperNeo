@@ -11,6 +11,7 @@ import {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   fileToBase64,
+  isAnimatedImage,
   isOverImageLimit,
   shrinkImage,
   validateImageFile,
@@ -76,7 +77,12 @@ async function readFile(
   if (videos && isVideo(file)) return readVideo(file);
   const base = { id: generateUUID(), name: file.name, size: file.size };
   if (file.type.startsWith('image/')) {
-    const image = isOverImageLimit(file) ? await shrinkImage(file) : file;
+    const over = isOverImageLimit(file);
+    if (over && (await isAnimatedImage(file)))
+      throw new Error(
+        `${file.name} is an animated image over the size limit and cannot be shrunk without losing the animation. Attach a smaller file or a still screenshot.`
+      );
+    const image = over ? await shrinkImage(file) : file;
     if (!image)
       throw new Error(
         `${file.name} is too large to send and could not be made smaller. Attach a smaller image or crop the screenshot.`

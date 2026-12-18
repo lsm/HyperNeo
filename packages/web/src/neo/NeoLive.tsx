@@ -160,6 +160,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   useEffect(() => setSendFlight(null), [neo.sessionId]);
   const attachments = useNeoAttachments(neo.sessionId);
   const [attachNotice, setAttachNotice] = useState('');
+  useEffect(() => {
+    if (attachments.reading) setAttachNotice('');
+  }, [attachments.reading]);
   const [dragging, setDragging] = useState(false);
   const [narrow, setNarrow] = useState(() => !window.matchMedia('(min-width: 1120px)').matches);
   const [scenesOpen, setScenesOpenState] = useState(false);

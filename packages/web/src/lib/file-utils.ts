@@ -53,6 +53,13 @@ export function isOverImageLimit(file: File): boolean {
   return file.size > MAX_FILE_SIZE;
 }
 
+export async function isAnimatedImage(file: File): Promise<boolean> {
+  if (file.type === 'image/gif') return true;
+  const head = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
+  const text = new TextDecoder('latin1').decode(head);
+  return file.type === 'image/webp' ? text.includes('ANIM') : text.includes('acTL');
+}
+
 function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
 }
