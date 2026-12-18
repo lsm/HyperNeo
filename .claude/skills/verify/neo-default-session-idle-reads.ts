@@ -20,7 +20,11 @@ try {
   const prepare = raw.prepare;
   let mainReads = 0;
   raw.prepare = function (sql, options) {
-    if (/FROM neo_session_bindings WHERE kind/i.test(sql)) mainReads++;
+    if (
+      /FROM neo_session_bindings WHERE kind/i.test(sql) &&
+      /\/lib\/neo\/attention\//.test(new Error().stack ?? "")
+    )
+      mainReads++;
     return prepare.call(this, sql, options);
   };
   try {

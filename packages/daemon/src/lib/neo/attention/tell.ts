@@ -35,14 +35,14 @@ export type AttendSessionAttention = (
 
 export const neoAttentionDelivery = (
   db: Database,
-  session: () => string | null,
+  session: () => string | null | Promise<string | null>,
   requestRound?: (kind: 'p1' | 'chore') => Promise<void> | undefined
 ) => ({
   hold: async (
     { uuid, text, told, latestOnly, repeats, chore }: Message,
     event: NeoAttentionEvent
   ): Promise<boolean | 'target_gone'> => {
-    const sessionId = session();
+    const sessionId = await session();
     if (!sessionId) return false;
     if (event.targetSessionId && event.targetSessionId !== sessionId) return 'target_gone';
     const { key, fingerprint, entryArgs } = sessionEventSubmission({

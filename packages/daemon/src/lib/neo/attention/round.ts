@@ -170,7 +170,7 @@ export function createNeoAttentionRound(deps: {
   limits(): { running: number; perGroup: number; hold?: string | null };
   turns: NeoTurnEffects;
   messages(now: number): Promise<NeoTurnEntry[]>;
-  session(): string | undefined;
+  session(): string | undefined | Promise<string | undefined>;
   busy(sessionId: string): boolean;
   held(sessionId: string, legacyOnly: boolean): Promise<HeldNeoAttention[]>;
   runDbOp: RunDbOp;
@@ -303,7 +303,7 @@ export function createNeoAttentionRound(deps: {
         pending = undefined;
         const snapshot = settled ? undefined : sweep;
         sweep = undefined;
-        const sessionId = deps.session();
+        const sessionId = await deps.session();
         const targets = sessionId ? [sessionId] : [];
         if (scanLegacy) {
           const legacySessions = await deps

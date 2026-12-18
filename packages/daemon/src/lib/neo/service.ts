@@ -588,7 +588,7 @@ export class NeoService {
         this.todoSessions
       ),
       messages: (now) => this.waitingMessages(now),
-      session: () => this.defaultSessionId(),
+      session: () => this.defaultSessionIdAsync(),
       busy,
       held: async (sessionId, legacyOnly) =>
         (await this.runDbOp(heldNeoNotes, { sessionId, legacyOnly })).map((row) => ({
@@ -626,7 +626,7 @@ export class NeoService {
         }),
         ...neoAttentionDelivery(
           attentionDb,
-          () => this.defaultSessionId() ?? null,
+          async () => (await this.defaultSessionIdAsync()) ?? null,
           (kind) => (this.disposed ? undefined : this.attentionRound.trigger(kind))
         ),
         dropped: (event, reason) =>
@@ -1862,6 +1862,10 @@ export class NeoService {
       'updated'
     )
     .endAsync('updated') as (sessionId: string) => Promise<void>;
+
+  defaultSessionIdAsync(): Promise<string | undefined> {
+    return this.db.gateway.call(neoFrontTargetsReads, 'defaultSession');
+  }
 
   defaultSessionId(): string | undefined {
     return this.repo.defaultBinding()?.sessionId;
