@@ -1515,8 +1515,7 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        if request.approved_card.is_none()
-                            && clipboard["changed"] != true
+                        if clipboard["changed"] != true
                             && delivery::wants_foreground(body)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
@@ -1544,7 +1543,17 @@ impl Drivers {
                         {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
-                            match action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await {
+                            let guard = if request.approved_card.is_some() {
+                                if arguments["ui_tree_revision"].is_null() {
+                                    Ok(false)
+                                } else {
+                                    let view = arguments["window_id"].as_u64().and_then(|id| active.views.get(&id));
+                                    action_guard::revision(&mut active.channel, arguments, view, by).await.map(|_| false)
+                                }
+                            } else {
+                                action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await
+                            };
+                            match guard {
                                 Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
                                     acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                         || self.retire(&worker_id, &mut worker).await.is_ok();
