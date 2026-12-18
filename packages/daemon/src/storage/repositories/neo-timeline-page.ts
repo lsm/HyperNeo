@@ -1,11 +1,13 @@
 import { neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
 import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-conversation-timeline';
 import { z } from 'zod';
+import { NEO_ANSWERED_CARDS_LIMIT, previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { snapshotNeoCardQuote } from '../../lib/neo/card-quote.ts';
 import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { frontSessionId } from '../../lib/neo/front-mode.ts';
 import { presentMessageStatuses, type Fact } from '../../lib/neo/message-status.ts';
+import { neoSystemCardPacks } from '../../lib/neo/packs/system-cards.ts';
 import {
   presentStagedVideos,
   type StagedVideoFact,
@@ -18,12 +20,9 @@ import {
 import { decodeNeoPublication } from './neo-publication-repository.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { NEO_RECENT_ANSWERS } from './neo-answered-card-read.ts';
+import { decodeRecentAnswerRow, type RecentAnswerRow } from './neo-answered-card-read.ts';
 
 type TimelineRow = NeoConversationTimelinePage['rows'][number];
-type StagedRow =
-  | Omit<Extract<TimelineRow, { kind: 'answer' }>, 'answer'>
-  | Exclude<TimelineRow, { kind: 'answer' }>;
 type ProjectedFacts = {
   kind: TimelineRow['kind'];
   timeMs: number;
@@ -38,9 +37,14 @@ type ProjectedFacts = {
   imagesJson: string;
   videosJson: string | null;
   replyStatus: Fact['replyStatus'] | null;
+  answerJson: string | null;
+  answerTodosJson: string | null;
 } & Pick<Fact, 'sendStatus' | 'messageDbId' | 'processing'>;
 
 const rank = { human: 0, publication: 1, answer: 5 } as const;
+const answersByScope = (scope: '?1' | "'shared'") => `SELECT answered_at, id FROM neo_questions
+  WHERE scope = ${scope} AND answered_at IS NOT NULL AND answered_by IS NOT NULL
+  ORDER BY answered_at DESC, id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
 const cursorSchema = z.tuple([
   z.uuid(),
   z
@@ -89,7 +93,10 @@ function cursorCondition(
 class NeoTimelinePageReads {
   constructor(private readonly db: Database) {}
 
-  page(input: z.input<typeof inputSchema>, includeLocalVideos = false) {
+  page(
+    input: z.input<typeof inputSchema>,
+    includeLocalVideos = false
+  ): NeoConversationTimelinePage {
     const { conversationId, cursor: encoded, direction, limit } = inputSchema.parse(input);
     const cursor = encoded ? decodeCursor(encoded, conversationId) : null;
     const forward = direction === 'forward';
@@ -108,8 +115,12 @@ class NeoTimelinePageReads {
       .prepare(`WITH RECURSIVE current_conversation AS MATERIALIZED (
         SELECT id FROM neo_conversation WHERE singleton = 1 AND id = substr(?1, 5)
       ), recent_answers AS MATERIALIZED (
-        SELECT answers.answeredAt AS answered_at, answers.id
-        FROM current_conversation CROSS JOIN (${NEO_RECENT_ANSWERS}) AS answers
+        SELECT answers.answered_at, answers.id FROM current_conversation CROSS JOIN (
+          SELECT * FROM (${answersByScope('?1')})
+          UNION ALL
+          SELECT * FROM (${answersByScope("'shared'")})
+        ) answers
+        ORDER BY answers.answered_at DESC, answers.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}
       ), page_keys AS MATERIALIZED (SELECT * FROM (
         ${messages('neo_conversation_asks', 'human')}
         UNION ALL
@@ -150,15 +161,6 @@ class NeoTimelinePageReads {
           ON f.context_kind = 'message' AND f.context_id = root.request_id
         WHERE root.retry_of IS NULL
         GROUP BY root.sequence
-      ), replies AS (
-        SELECT ref.value AS requestId, CASE WHEN MAX(json_extract(p.payload_json, '$.workOn') IS NOT 1)
-          THEN 'answered' ELSE 'acknowledged' END AS replyStatus
-        FROM neo_publications p INDEXED BY idx_neo_publications_replies,
-          json_each(json_extract(p.payload_json, '$.replyTo')) ref
-        WHERE p.conversation_id = (SELECT id FROM current_conversation)
-          AND json_extract(p.payload_json, '$.replyTo') IS NOT NULL
-          AND ref.value IN (SELECT request_id FROM page_asks)
-        GROUP BY ref.value
       ), deliveries AS MATERIALIZED (
         SELECT a.sequence,
           CASE WHEN m.seq IS NULL THEN (SELECT send_status FROM sdk_messages
@@ -176,8 +178,16 @@ class NeoTimelinePageReads {
       )
       SELECT k.kind, k.timeMs, k.stableId, COALESCE(a.payload_json, p.payload_json) AS payloadJson,
         COALESCE(a.created_at, p.created_at) AS createdAt, d.sendStatus, d.messageDbId, d.processing,
-        replies.replyStatus, failed.failure_reason AS reason, src.request_id AS sourceId,
+        a.reply_status AS replyStatus, failed.failure_reason AS reason, src.request_id AS sourceId,
         videos.refs AS videosJson,
+        CASE WHEN q.id IS NOT NULL THEN json_object(
+          'id', q.id, 'askId', q.matter_id, 'todoId', q.todo_id, 'kind', q.kind, 'text', q.text,
+          'options', q.options, 'todos', q.todos, 'cause', q.cause, 'subject', q.subject_json,
+          'yesLabel', q.yes_label, 'noLabel', q.no_label, 'answer', q.answer,
+          'answeredAt', k.timeMs, 'answeredBy', q.answered_by) END AS answerJson,
+        CASE WHEN q.id IS NOT NULL THEN (SELECT json_group_array(json_object('id', t.id, 'title', t.title))
+          FROM neo_todos t WHERE t.id IN (SELECT value FROM json_each(q.todos) UNION SELECT q.todo_id)
+        ) END AS answerTodosJson,
         (SELECT json_group_array(json_object('requestId', i.request_id, 'index', i.block_index,
           'width', i.width, 'height', i.height, 'thumbnail',
           json(CASE WHEN length(i.thumbnail_media_type) AND length(i.thumbnail_data)
@@ -203,10 +213,10 @@ class NeoTimelinePageReads {
       LEFT JOIN page_asks a ON k.kind = 'human' AND a.sequence = k.stableId
       LEFT JOIN videos ON videos.sequence = a.sequence
       LEFT JOIN deliveries d ON d.sequence = a.sequence
-      LEFT JOIN replies ON replies.requestId = a.request_id
       LEFT JOIN neo_front_inputs failed ON d.sendStatus = 'failed'
         AND failed.conversation_id = a.conversation_id AND failed.message_id = a.request_id
       LEFT JOIN neo_publications p ON k.kind = 'publication' AND p.sequence = k.stableId
+      LEFT JOIN neo_questions q ON k.kind = 'answer' AND q.id = k.stableId
       LEFT JOIN neo_conversation_asks src ON src.conversation_id = p.conversation_id
         AND src.request_id = p.payload_json ->> '$.askOrigin.messageId'
         AND src.payload_json ->> '$.askOrigin.sessionId' = p.payload_json ->> '$.askOrigin.sessionId'
@@ -226,7 +236,7 @@ class NeoTimelinePageReads {
     if (hasMore) facts.pop();
     if (!forward) facts.reverse();
     const rows = facts.map((fact) => presentRow(conversationId, fact));
-    const encode = (key: StagedRow | undefined) =>
+    const encode = (key: TimelineRow | undefined) =>
       key
         ? Buffer.from(
             JSON.stringify([conversationId, key.timeMs, key.kind, key.stableId])
@@ -242,11 +252,21 @@ class NeoTimelinePageReads {
   }
 }
 
-function presentRow(conversationId: string, fact: ProjectedFacts): StagedRow {
+function presentRow(conversationId: string, fact: ProjectedFacts): TimelineRow {
   const { timeMs, stableId, createdAt, payloadJson, sourceId } = fact;
   const key = (kind: string, id: string) => JSON.stringify([conversationId, kind, id]);
   if (typeof stableId === 'string')
-    return { kind: 'answer', timeMs, stableId, key: key('answer', stableId) };
+    return {
+      kind: 'answer',
+      timeMs,
+      stableId,
+      key: key('answer', stableId),
+      answer: previewNeoAnsweredCard(
+        decodeRecentAnswerRow(JSON.parse(fact.answerJson!) as RecentAnswerRow),
+        JSON.parse(fact.answerTodosJson!) as { id: string; title: string }[],
+        neoSystemCardPacks
+      ),
+    };
   const stored = { sequence: stableId, createdAt, payloadJson };
   if (fact.kind === 'publication') {
     const publication = decodeNeoPublication(stored);

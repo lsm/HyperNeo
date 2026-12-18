@@ -3,7 +3,11 @@ import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy
 import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
 import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
-import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
+import {
+  decodeRecentAnswerRow,
+  readNeoConversationMatterIds,
+  readNeoRecentAnswerRows,
+} from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import { neoPlanStepLoss, neoTodosAfterWrites } from '../../lib/neo/todo-removal.ts';
 import {
@@ -565,15 +569,7 @@ export class NeoMatterRepository {
 
   private recentAnswers(root: string | null) {
     const rows = readNeoRecentAnswerRows(this.db, root);
-    const questions = rows.reverse().map(({ askId, todoId, subject, ...row }) => ({
-      ...row,
-      ...(askId === null ? {} : { askId }),
-      ...(subject ? { subject: JSON.parse(subject) as NeoQuestion['subject'] } : {}),
-      ...(todoId ? { todoId } : {}),
-      options: parsed<string[]>(row.options),
-      answer: parsed<NeoQuestionAnswer>(row.answer),
-      todos: JSON.parse(row.todos) as string[],
-    }));
+    const questions = rows.reverse().map(decodeRecentAnswerRow);
     const todoIds = [
       ...new Set(
         questions.flatMap((question) => [
