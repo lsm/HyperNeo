@@ -50,10 +50,15 @@ const usage = (used: number) => ({
 });
 
 describe('taskSize', () => {
+  test('uses medium for missing estimates and uncertain research', () => {
+    expect(taskSize('design', undefined, { plan: true }).size).toBe('medium');
+    expect(taskSize('investigate', { steps: 8 }, { producesFollowUp: true }).size).toBe('medium');
+    expect(taskSize('research', { steps: 1 }, {}).size).toBe('medium');
+  });
+
   test('large work takes precedence over a small estimate', () => {
     for (const change of [
       { kind: 'design' },
-      { kind: 'investigate' },
       { plan: true },
       { producesFollowUp: true },
       { estimate: { files: 4, lines: 1 } },
@@ -82,6 +87,20 @@ describe('taskSize', () => {
 });
 
 describe('chooseLines', () => {
+  test('a harder report moves one size from the previous start, capped at large', () => {
+    const standard = { ...models[0], id: 'middle', tier: 'standard' as const };
+    for (const [harderFrom, size, model, effort] of [
+      ['small', 'medium', 'middle', 'medium'],
+      ['medium', 'large', 'big', 'high'],
+      ['large', 'large', 'big', 'high'],
+    ] as const) {
+      const task = { ...input, harderFrom, models: [...models, standard] };
+      const result = chooseLines(task);
+      expect(result.size).toBe(size);
+      expect(result.ranked[0].line).toMatchObject({ model, effort });
+    }
+  });
+
   test('fits provider settings to the task and prefers the next higher tier', () => {
     expect(chooseLines(input).ranked[0].line).toEqual(sized);
     expect(chooseLines(factsFor({ plan: true })).ranked[0].line).toMatchObject({

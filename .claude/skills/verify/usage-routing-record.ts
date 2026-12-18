@@ -147,6 +147,15 @@ try {
   const read = await call('neo.todo.read', { todoId: automatic.todo.id });
   assert.equal(read.startConfiguration.requestedModel, sized.model);
   assert.equal(read.startConfiguration.requestedEffort, sized.effort);
+  const medium = await call('neo.todo.add', {
+    askId: matter.id, title: 'Unestimated investigation', instruction: 'Check the cause.',
+    named: { workKind: 'investigate' }, plan: false, after: [gate],
+    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/unknown.txt') } },
+    target: { verb: 'start', adapter: 'hyperneo' },
+  });
+  assert.equal(medium.ok, true, JSON.stringify(medium));
+  assert.equal(medium.todo.named.routing.size, 'medium');
+  assert.equal(medium.todo.named.routing.line.effort, 'medium');
   const models = getAvailableModels('global');
   getProviderRegistry().register({
     id: 'kimi',
