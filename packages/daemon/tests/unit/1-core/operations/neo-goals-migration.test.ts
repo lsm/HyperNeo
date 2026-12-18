@@ -12,7 +12,15 @@ function legacy() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
-  db.exec('ALTER TABLE neo_matters RENAME TO neo_asks; PRAGMA foreign_keys=OFF');
+  db.exec(`
+    DROP TRIGGER neo_questions_scope_insert;
+    DROP TRIGGER neo_questions_scope_reassign;
+    DROP TRIGGER neo_matters_answer_scope_reassign;
+    DROP INDEX idx_neo_questions_answer_scope;
+    ALTER TABLE neo_questions DROP COLUMN scope;
+    ALTER TABLE neo_matters RENAME TO neo_asks;
+    PRAGMA foreign_keys=OFF;
+  `);
   runMigration406(db);
   for (const table of ['neo_asks', 'goal_journal']) {
     const { sql } = db.prepare('SELECT sql FROM sqlite_master WHERE name=?').get(table) as {
