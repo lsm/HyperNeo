@@ -288,7 +288,7 @@ export function setupProviderHandlers(deps: ProviderHandlerDeps): void {
 
   messageHub.onRequest('providers.listRemoteModels', async (data: unknown) => {
     const request = validateRemoteModelRequest(data);
-    const record = providerRepo.getProvider(request.id);
+    const record = await gateway.call(providerRpcReads, 'getProvider', request.id);
     if (!record) throw new Error(`Provider ${request.id} not found`);
     const options = normalizeRemoteModelOptions(request.options);
     const provider = getProviderRegistry().get(record.providerId);
