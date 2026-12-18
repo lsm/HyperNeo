@@ -165,6 +165,42 @@ describe('the Neo attention round and one-day card', () => {
     await round.dispose();
   });
 
+  test('a round whose session lookup fails is retried instead of dropped', async () => {
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    const failures: unknown[] = [];
+    const looked = Promise.withResolvers<void>();
+    let lookups = 0;
+    const round = createNeoAttentionRound({
+      sessions,
+      packs: () => [],
+      limits: () => ({ running: 6, perGroup: 3 }),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }, sessions),
+      messages: async () => [],
+      session: async () => {
+        lookups++;
+        if (lookups === 1) throw new Error('read queue full');
+        looked.resolve();
+        return ROOT;
+      },
+      busy: () => true,
+      held: async () => [],
+      now: () => T0,
+      named: () => {},
+      clone: {
+        state: () => ({ running: false, held: new Set(), free: () => true }),
+        start: async () => {},
+      },
+      runDbOp: run,
+      failed: (error) => failures.push(error),
+      sessionRetryMs: 10,
+    });
+    await round.trigger('sweep');
+    await looked.promise;
+    await round.dispose();
+    expect(failures).toHaveLength(1);
+    expect(lookups).toBe(2);
+  });
+
   test('a sweep arriving during a round keeps the pending settled trigger', async () => {
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
