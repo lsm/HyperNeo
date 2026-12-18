@@ -124,13 +124,18 @@ function workerActionCard(
     return { text: clipboardCardText(action.snapshot, zh), options };
   if (action.kind === 'step') {
     const { site, steps } = action.plan!;
+    const heading = zh ? '\u8868\u5355\u6b65\u9aa4 · 10 \u5206\u949f' : 'Form steps · 10 min';
+    const input = zh
+      ? { click: '\u70b9\u51fb', press_key: '\u6309\u56de\u8f66\u952e' }
+      : { click: 'Click', press_key: 'Return' };
     return {
       options,
       text: [
-        `${site} · ${action.app} #${action.call.args.window_id} · 10 min`,
+        heading,
+        `${site} · ${action.app} #${action.call.args.window_id}`,
         ...steps.map(
           ({ page, tool, label, leadsTo }, i) =>
-            `${i + 1}. ${page} · ${tool === 'click' ? 'Click' : 'Return'} “${label}” → ${leadsTo}`
+            `${i + 1}. ${page} · ${input[tool]} “${label}” → ${leadsTo}`
         ),
       ].join('\n'),
     };
