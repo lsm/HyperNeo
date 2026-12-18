@@ -115,6 +115,43 @@ describe('neo.model.rank', () => {
     });
   });
 
+  test('remote HyperNeo checks each provider before ranking its quota against the local login', async () => {
+    const lines = [
+      claude,
+      ...['spent', 'signed-out', 'roomy'].map((provider) => ({
+        ...claude,
+        provider,
+        daemon: 'peer',
+        harness: 'hyperneo',
+      })),
+    ];
+    const peer = {
+      ok: true,
+      value: [
+        {
+          id: 'hyperneo',
+          capabilities: ['start'],
+          providers: [
+            { provider: 'spent', availability: 'ready', windows: used(10, 100).result.windows },
+            { provider: 'signed-out', availability: 'not signed in' },
+            {
+              provider: 'roomy',
+              availability: 'ready',
+              windows: used(21, 37, 180, 1.3).result.windows,
+            },
+          ],
+        },
+      ],
+    };
+    expect(await invoke({ peer }, lines)).toMatchObject({
+      ranked: [{ line: lines[3], reason: expect.stringContaining('1.3 days') }, { line: lines[0] }],
+      skipped: expect.arrayContaining([
+        { line: lines[1], reason: 'usage exhausted' },
+        { line: lines[2], reason: 'not signed in' },
+      ]),
+    });
+  });
+
   test('reads a line that names this machine as local as a line here', async () => {
     const here = { ...desktop, daemon: 'local' };
     expect(await invoke({ here: adapters(20) }, [here])).toMatchObject({

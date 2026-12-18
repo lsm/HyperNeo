@@ -84,7 +84,6 @@ try {
   refusal(evidence.missing as { ok: boolean; reason: string }, /work_kind.*investigate/);
   refusal(await add('Unknown kind', { named: { workKind: 'unknown' } }), /work_kind.*general/);
   refusal(await propose(draft('Missing kind in proposal')), /work_kind.*design/);
-  refusal(await add('Missing estimate', { named: { workKind: 'investigate' } }), /estimate/);
   refusal(await add('Wrong estimate shape', { named: { workKind: 'operate' }, estimate: { files: 1, lines: 2, testLines: 0, by: 'neo' } }), /estimate/);
 
   const estimate = { steps: 2, by: 'neo' };

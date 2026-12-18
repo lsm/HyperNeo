@@ -1,6 +1,7 @@
 import { neoToolDescription } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import { THINKING, thinkingRank } from '@hyperneo/shared/thinking';
 import type { NeoPackSetting } from '@hyperneo/shared/types/neo-snapshot';
 import type { RateLimitHoldReason } from '@hyperneo/shared';
 import type { Database } from '../../storage/sqlite-compat.ts';
@@ -50,7 +51,26 @@ const Routes = z.array(
     .strict()
 );
 const LineRules = z.array(
-  z.object({ line: PlacedLine, only: LineFilter.optional(), never: LineFilter.optional() }).strict()
+  z
+    .object({
+      line: PlacedLine,
+      only: LineFilter.optional(),
+      never: LineFilter.optional(),
+      allow: z.boolean().optional(),
+      minEffort: z.enum(THINKING).optional(),
+      maxEffort: z.enum(THINKING).optional(),
+    })
+    .strict()
+    .refine(
+      ({ line, only, never, allow, minEffort, maxEffort }) =>
+        (allow === undefined && !minEffort && !maxEffort) ||
+        (!only &&
+          !never &&
+          !line.effort &&
+          !line.harness &&
+          !line.daemon &&
+          (!minEffort || !maxEffort || thinkingRank(minEffort) <= thinkingRank(maxEffort)))
+    )
 );
 const HoldRules = z.array(
   z

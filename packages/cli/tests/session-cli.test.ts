@@ -75,6 +75,17 @@ describe('hyperneo send, question and build', () => {
     ])
       expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
   });
+  test('send --harder names the todo and requires a reason', () => {
+    const args = ['send', 'neo:root', '--harder', 'todo'];
+    expect(planSessionCommand([...args, 'New dependency'], 'worker')).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'New dependency', kind: 'done', harder: 'todo' },
+      },
+    });
+    expect(planSessionCommand(args, 'worker')).toHaveProperty('reason');
+    expect(planSessionCommand([...args, '--kind', 'done'], 'worker')).toHaveProperty('reason');
+  });
   test('send --remaining submits a done report with what is left of the todo', () => {
     const remaining = { todoId: 'todo', items: ['next PR'] };
     const json = JSON.stringify(remaining);
