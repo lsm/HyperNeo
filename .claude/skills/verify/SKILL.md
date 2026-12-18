@@ -624,6 +624,8 @@ For session watcher reads, follow [model hold refreshes](journeys/watch-working.
 
 For live working-list changes, follow [session events](journeys/working-events.md).
 
+For external event history, check [delivery lookups](journeys/session-delivery-lookups.md).
+
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
 
 For missing dependencies, check [proposal planning](journeys/proposal-dependencies.md).

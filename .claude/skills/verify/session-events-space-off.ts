@@ -86,6 +86,10 @@ try {
   evidence.subscriptions = await invoke('event.external.subscription.list');
   assert.equal(evidence.subscriptions.stored.length, 1);
 
+  raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO session_external_events
+      (id,source,topic,dedupe_key,occurred_at,ingested_at,summary,payload_json,created_at)
+    SELECT 'old-'||i,'github','history','old-'||i,i,i,'Historical event','{}',i FROM n`);
   const publisher = new ExternalEventService(
     new SessionExternalEventStore(raw),
     app.internalEventBus
@@ -115,7 +119,22 @@ try {
   assert.equal(evidence.deliveries.deliveries[0]?.eventId, 'proof-event');
   assert.equal(evidence.deliveries.deliveries[0]?.state, 'pending');
   assert(evidence.message);
-  evidence.get = await invoke('event.external.get', { eventId: 'proof-event' });
+  const prepare = raw.prepare;
+  let mainJobReads = 0;
+  raw.prepare = function (sql, options) {
+    if (sql.includes('SELECT * FROM job_queue') && sql.includes('ORDER BY created_at DESC, rowid DESC')) mainJobReads++;
+    return prepare.call(this, sql, options);
+  };
+  const start = performance.now();
+  try {
+    const visible = await invoke('event.external.delivery.list');
+    assert.deepEqual(visible.deliveries.map((item: { eventId: string }) => item.eventId), ['proof-event']);
+    evidence.get = await invoke('event.external.get', { eventId: 'proof-event' });
+  } finally {
+    raw.prepare = prepare;
+  }
+  console.log(JSON.stringify({ deliveryMs: performance.now() - start, mainJobReads }));
+  assert.equal(mainJobReads, 0, 'Read delivery jobs in the database worker');
   assert.equal(evidence.get.event.id, 'proof-event');
 
   evidence.unsubscribe = await invoke('event.external.unsubscribe', { prUrl: PR });
