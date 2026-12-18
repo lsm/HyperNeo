@@ -124,6 +124,7 @@ fn anywhere(target: &Desc, id: &str, deadline: Instant) -> Result<bool, Event> {
     let ordinal = objc2_foundation::NSData::with_bytes(&code(b"all ").to_ne_bytes());
     let every = Desc::descriptorWithDescriptorType_data(code(b"abso"), Some(&ordinal))
         .ok_or(Event::Failed)?;
+    // "every window" is form formAbsolutePosition (indx) keyed by a typeAbsoluteOrdinal (abso) of kAEAll.
     let all = object(b"cwin", &Desc::nullDescriptor(), b"indx", &every)?;
     let tab = matching(b"CrTb", &all, b"ID  ", id)?;
     exists(target, &tab, deadline)
