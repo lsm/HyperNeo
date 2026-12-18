@@ -240,7 +240,10 @@ export function createDevicePairingOperations({
     .pipe(listUnpaired, 'caller', 'connections')
     .endAsync('connections') as Run<ReturnType<typeof listUnpaired>>;
 
-  const listWouldRefuse = () => ({ ok: true as const, requests: pairing().listWouldRefuse() });
+  const listWouldRefuse = async () => ({
+    ok: true as const,
+    requests: await pairing().listWouldRefuseAsync(),
+  });
   const wouldRefuse = (superpipe({})('device.would_refuse.list') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(requireLocal, 'caller', 'result:requests')
