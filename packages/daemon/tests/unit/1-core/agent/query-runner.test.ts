@@ -404,14 +404,17 @@ describe('QueryRunner', () => {
       const ctx = createContext({
         db: { ...mockDb, getDatabase: () => sqlite } as unknown as Database,
       });
+      vi.stubEnv('CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', '10');
       runner = new QueryRunner(ctx, factory);
       await runner.start();
       await ctx.queryPromise;
       expect(handleErrorSpy.mock.calls).toEqual([]);
       const options = factory.mock.calls[0][0].options;
       expect(options?.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+      expect(options?.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE).toBeUndefined();
       expect(options?.settings).toEqual({ autoCompactWindow: 333_000 });
     } finally {
+      vi.unstubAllEnvs();
       sqlite.close();
       registry.unregister('kimi');
       if (previous) registry.register(previous);
