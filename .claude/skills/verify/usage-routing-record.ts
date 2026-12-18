@@ -329,14 +329,15 @@ try {
       }),
     } as Parameters<typeof createCodexDesktopAdapter>[0]);
     const claude = createClaudeCodeAdapter({ machine: 'local', spawn: () => assert.fail('No client launch') });
-    native.workAdapters = () => [adapter, claude];
+    const hyperneo = { ...claude, id: 'hyperneo', identity: { configurable: true } };
+    native.workAdapters = () => [adapter, claude, hyperneo];
     const nativeAdd = createNeoOperations(native).find(op => op.name === 'neo.todo.add')!;
     const reads: string[] = [];
     const now = Date.now();
     const deliveries: unknown[] = [];
     const verbs = (machine: string) => createWorkVerbOperations({
       daemonName: machine,
-      adapters: () => [adapter, claude].map(driver => ({
+      adapters: () => [adapter, claude, hyperneo].map(driver => ({
         ...driver,
         ...(driver === adapter && machine !== 'local' ? {
           startModels: async () => [{ id: 'native-' + machine, efforts: ['medium'] }]
@@ -347,7 +348,19 @@ try {
             place: request.place, status: 'running', lastActivityAt: now } };
         },
       })),
-      availableModels: async () => models,
+      availableModels: async () => [...models, ...['spent','signed-out','roomy'].map(provider => ({
+        ...models[0], id: provider + '-id', provider, alias: provider,
+      }))],
+      provider: id => ({
+        isAvailable: async () => true,
+        getAuthStatus: async () => ({ isAuthenticated: id !== 'signed-out' }),
+        getUsage: async () => ({
+          supported: true, provider: id, windows: [{
+            label: '7 days', used: id === 'roomy' ? 37 : 100, limit: 100,
+            resetAt: new Date(now + (machine === 'near' ? 1.3 : 7) * 86400000).toISOString(),
+          }],
+        }),
+      } as Provider),
       usage: async () => {
         reads.push(machine);
         const usage = {
@@ -410,6 +423,19 @@ try {
         assert.equal(outcome.value.ref.daemon, 'near');
         assert.deepEqual(deliveries.at(-1), { machine: 'near', place: { machine: 'near', name: 'Home', folder: join(run, 'home', 'near') }, model: selected.model, effort: selected.effort });
       }
+      const remote = await call('neo.todo.add', {
+        askId: matter.id, title: 'Provider usage across peers', instruction: 'Use the available provider.',
+        plan: false, named: { workKind: 'general' }, after: [gate],
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/provider.txt') } },
+        target: { verb: 'start', adapter: 'hyperneo' },
+      });
+      assert.equal(remote.ok, true, JSON.stringify(remote));
+      const picked = remote.todo.named.routing;
+      console.log(JSON.stringify({remoteProvider: picked.line, reason: picked.rankedFirst.reason}));
+      assert.equal(picked.line.provider, 'roomy');
+      assert.equal(picked.line.daemon, 'near');
+      assert.match(picked.rankedFirst.reason, /37% used.*1.3 days/);
+      assert.equal(picked.admitted, true);
       assert.equal(deliveries.length, 2);
       evidence.push({ deliveries });
     } finally {
