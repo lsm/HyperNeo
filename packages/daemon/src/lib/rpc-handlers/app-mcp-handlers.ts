@@ -23,7 +23,10 @@ import type {
 import { isBuiltInMcpServerName } from '../mcp/built-in-servers.ts';
 import { scopeChainForSession } from '../mcp/resolve-mcp-servers.ts';
 import { Logger } from '../logger.ts';
-import { retargetsOAuth } from '../../storage/repositories/app-mcp-server-repository.ts';
+import {
+  appMcpRegistryRead,
+  retargetsOAuth,
+} from '../../storage/repositories/app-mcp-server-repository.ts';
 
 const log = new Logger('app-mcp-handlers');
 
@@ -51,7 +54,7 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
   const { db, internalEventBus, invoke } = ctx;
 
   messageHub.onRequest('mcp.registry.list', async () => {
-    const servers = db.appMcpServers.list();
+    const servers = await db.gateway.run(appMcpRegistryRead, undefined);
     return { servers } satisfies { servers: AppMcpServer[] };
   });
 
