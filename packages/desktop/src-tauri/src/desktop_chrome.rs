@@ -62,7 +62,11 @@ fn deliver(event: &Desc, deadline: Instant) -> Result<Item, Event> {
     }
     let reply = event
         .sendEventWithOptions_timeout_error(
-            NSAppleEventSendOptions::DefaultOptions,
+            if event.eventID() == code(b"crel") {
+                NSAppleEventSendOptions::DefaultOptions
+            } else {
+                NSAppleEventSendOptions::WaitForReply | NSAppleEventSendOptions::NeverInteract
+            },
             remaining.as_secs_f64(),
         )
         .map_err(|e| error(e.code()))?;
@@ -72,6 +76,86 @@ fn deliver(event: &Desc, deadline: Instant) -> Result<Item, Event> {
         }
     }
     Ok(reply)
+}
+
+fn authorized(target: &Desc) -> bool {
+    #[cfg(test)]
+    if !super::super::delivery::live_proof() {
+        return true;
+    }
+    extern "C" {
+        fn AEDeterminePermissionToAutomateTarget(
+            target: *const std::ffi::c_void,
+            class: u32,
+            id: u32,
+            ask: u8,
+        ) -> i32;
+    }
+    unsafe {
+        let address = target.aeDesc().cast();
+        AEDeterminePermissionToAutomateTarget(address, code(b"****"), code(b"****"), 0) == 0
+    }
+}
+
+fn query(target: &Desc, action: Code, spec: &Desc, deadline: Instant) -> Result<Item, Event> {
+    let query = Desc::appleEventWithEventClass_eventID_targetDescriptor_returnID_transactionID(
+        code(b"core"),
+        code(action),
+        Some(target),
+        -1,
+        0,
+    );
+    query.setParamDescriptor_forKeyword(spec, code(b"----"));
+    deliver(&query, deadline)?
+        .paramDescriptorForKeyword(code(b"----"))
+        .ok_or(Event::Failed)
+}
+
+fn exists(target: &Desc, spec: &Desc, deadline: Instant) -> Result<bool, Event> {
+    let answer = query(target, b"doex", spec, deadline)?;
+    if answer.descriptorType() != code(b"bool") {
+        return Err(Event::Failed);
+    }
+    Ok(answer.booleanValue() != 0)
+}
+
+pub(super) fn present(record: &super::Opened) -> Result<bool, Event> {
+    let target = Desc::descriptorWithProcessIdentifier(record.pid);
+    if !authorized(&target) {
+        return Ok(false);
+    }
+    let id = record
+        .tab
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| record.tab.to_string());
+    let windows = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", &record.token)?;
+    let tabs = matching(b"CrTb", &windows, b"ID  ", &id)?;
+    exists(&target, &tabs, Instant::now() + Duration::from_secs(2))
+}
+
+pub(super) fn missing(record: &super::Opened) -> bool {
+    #[cfg(test)]
+    if !super::super::delivery::live_proof() {
+        return record.token == "hn-gone";
+    }
+    if super::super::target::recorded_window(record, None)["value"]["bundle_id"]
+        != "com.google.Chrome"
+    {
+        return false;
+    }
+    let target = Desc::descriptorWithProcessIdentifier(record.pid);
+    let Ok(windows) = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", &record.token) else {
+        return false;
+    };
+    authorized(&target)
+        && query(
+            &target,
+            b"getd",
+            &windows,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .is_ok_and(|list| list.descriptorType() == code(b"list") && list.numberOfItems() == 0)
 }
 
 // Chrome.sdef defines cwin (window), GNam (given name), CrTb (tab) and ID (tab ID).
@@ -95,9 +179,20 @@ fn run(pid: i32, name: &str, tab: Option<Value>) -> Result<String, Event> {
         };
         let windows = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", name)?;
         let tabs = matching(b"CrTb", &windows, b"ID  ", &id)?;
+        if !authorized(&target) {
+            return Err(Event::Failed);
+        }
         let close = command(b"clos");
         close.setParamDescriptor_forKeyword(&tabs, code(b"----"));
         deliver(&close, deadline)?;
+        let ordinal = objc2_foundation::NSData::with_bytes(&code(b"all ").to_ne_bytes());
+        let every = Desc::descriptorWithDescriptorType_data(code(b"abso"), Some(&ordinal))
+            .ok_or(Event::Failed)?;
+        let all = object(b"cwin", &Desc::nullDescriptor(), b"indx", &every)?;
+        let anywhere = matching(b"CrTb", &all, b"ID  ", &id)?;
+        if exists(&target, &anywhere, deadline)? {
+            return Err(Event::Failed);
+        }
         return Ok(String::new());
     }
     let create = command(b"crel");
@@ -216,6 +311,18 @@ mod fixture {
                     "getd",
                     String::from_utf8(id.to_be_bytes().to_vec()).ok()?
                 ])
+            }
+            b"doex" => {
+                let tabs = event.paramDescriptorForKeyword(code(b"----"))?;
+                let parent = tabs.descriptorForKeyword(code(b"from"))?;
+                let named =
+                    parent.descriptorForKeyword(code(b"form"))?.enumCodeValue() == code(b"test");
+                let present = named || predicate(&tabs, b"CrTb", b"ID  ")? == "88";
+                reply.setParamDescriptor_forKeyword(
+                    &Desc::descriptorWithBoolean(present.into()),
+                    code(b"----"),
+                );
+                return Some(Ok(reply));
             }
             b"clos" => {
                 let tabs = event.paramDescriptorForKeyword(code(b"----"))?;

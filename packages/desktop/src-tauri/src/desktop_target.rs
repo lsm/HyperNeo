@@ -286,9 +286,13 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
 
 // Cleanup must still find managed tabs opened in other profiles before an upgrade.
 // Only a host record supplies this target, never worker arguments.
-pub(super) fn recorded_window(record: &super::tabs::Opened, id: u32) -> Value {
+pub(super) fn recorded_window(record: &super::tabs::Opened, id: Option<u32>) -> Value {
     resolve_target(
-        "get_window_state",
+        if id.is_some() {
+            "get_window_state"
+        } else {
+            "list_windows"
+        },
         &json!({"pid": record.pid, "window_id": id}),
         record.instance.as_ref(),
         false,

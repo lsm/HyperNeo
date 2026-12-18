@@ -1769,9 +1769,12 @@ impl Drivers {
 
     /// Closes the recorded tabs of todos that are no longer live, one sweep at a time.
     async fn close_ended(&self, live: &[String]) -> Result<Value> {
-        let _one = self.sweep.lock().await;
+        let Ok(_one) = self.sweep.try_lock() else {
+            return Err("desktop_busy".into());
+        };
+        let mut report = tabs::inventory();
         let mark = self.dispatched.lock().unwrap().mark();
-        let mut closed = 0;
+        let mut closed = 0usize;
         for (worker_id, directory) in tabs::holders(&self.records) {
             if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
@@ -1784,7 +1787,10 @@ impl Drivers {
                 .or_default()
                 .clone();
             let worker = slot.lock().await;
-            let records = tabs::read(&directory);
+            let mut records = tabs::read(&directory);
+            if let Ok(rows) = &mut records {
+                rows.sort_by_key(|r| r.created_at);
+            }
             if let Err(error) = &records {
                 log::warn!("Desktop closeEnded skipped {worker_id}: {error}");
             }
@@ -1800,17 +1806,32 @@ impl Drivers {
                     continue;
                 };
                 let skip = self.dispatched.lock().unwrap().active(&record.todo, live);
-                if skip || self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+                if skip
+                    || self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                    || !self.locked.cleanup_allowed().await
+                {
                     kept.push(record);
                     continue;
                 }
                 if !tabs::process_exists(record.pid) {
                     continue;
                 }
-                let Some(window) = tabs::window(&record) else {
+                let window = match tabs::lookup(&record) {
+                    Ok(Some(window)) => window,
+                    Ok(None) => continue,
+                    Err(()) => {
+                        kept.push(record);
+                        continue;
+                    }
+                };
+                if !tabs::present(&record)
+                    || !self.locked.cleanup_allowed().await
+                    || self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                    || !target::alive(&window.instance, window.window)
+                {
                     kept.push(record);
                     continue;
-                };
+                }
                 let reserved = {
                     let dispatched = self.dispatched.lock().unwrap();
                     let desk = self.desk.lock().unwrap();
@@ -1832,7 +1853,12 @@ impl Drivers {
                     kept.push(record);
                 }
             }
-            if let Err(error) = records.and_then(|_| tabs::write(&directory, &kept)) {
+            if let Err(error) = records.and_then(|rows| {
+                if rows.len() == kept.len() {
+                    return Ok(());
+                }
+                tabs::write(&directory, &kept)
+            }) {
                 log::warn!("Desktop closeEnded left {worker_id} unchanged: {error}");
             }
             let idle = worker.is_none();
@@ -1843,7 +1869,13 @@ impl Drivers {
             }
         }
         self.dispatched.lock().unwrap().forget(mark);
-        Ok(json!({"closed": closed}))
+        report["closed"] = json!(closed);
+        let chrome = &mut report["browsers"]["chrome"];
+        chrome["skipped"] = json!(chrome["seen"]
+            .as_u64()
+            .unwrap_or_default()
+            .saturating_sub(closed as u64));
+        Ok(report)
     }
 
     /// The only way a driver leaves its slot: its exit is confirmed, or the worker is marked

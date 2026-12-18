@@ -54,13 +54,40 @@ impl Dispatched {
     }
 }
 
+pub(super) fn inventory() -> Value {
+    let windows = platform_macos::windows::all_windows();
+    let mut browsers = serde_json::Map::new();
+    for (name, bundle) in [
+        ("chrome", "com.google.Chrome"),
+        ("safari", "com.apple.Safari"),
+        ("firefox", "org.mozilla.firefox"),
+    ] {
+        let apps = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+            &objc2_foundation::NSString::from_str(bundle),
+        );
+        let seen = windows
+            .iter()
+            .filter(|w| apps.iter().any(|app| app.processIdentifier() == w.pid))
+            .count();
+        browsers.insert(
+            name.into(),
+            serde_json::json!({"running": apps.len(), "seen": seen, "skipped": seen}),
+        );
+    }
+    serde_json::json!({"seen": windows.len(), "browsers": browsers, "closed": 0})
+}
+
 pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
+    lookup(record).ok().flatten()
+}
+
+pub(super) fn lookup(record: &Opened) -> std::result::Result<Option<super::leases::Target>, ()> {
     if record.todo.is_empty()
         || !record.token.starts_with("hn-")
         || record.token.len() <= 3
         || !(record.tab.is_number() || record.tab.as_str().is_some_and(|id| !id.is_empty()))
     {
-        return None;
+        return Err(());
     }
     let live = || {
         platform_macos::windows::all_windows()
@@ -75,18 +102,23 @@ pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
     let ids = if super::delivery::live_proof() {
         live()
     } else {
-        let path = std::env::var_os("FIXTURE_CHROME_WINDOWS")?;
+        let path = std::env::var_os("FIXTURE_CHROME_WINDOWS").ok_or(())?;
         let listing: BTreeMap<String, Vec<u32>> =
-            serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-        listing.get(&record.token)?.clone()
+            serde_json::from_slice(&fs::read(path).map_err(|_| ())?).map_err(|_| ())?;
+        listing.get(&record.token).cloned().unwrap_or_default()
     };
-    let [id] = ids.as_slice() else { return None };
-    let resolved = super::target::recorded_window(record, *id);
+    if ids.is_empty() && chrome::missing(record) {
+        return Ok(None);
+    }
+    let [id] = ids.as_slice() else { return Err(()) };
+    let resolved = super::target::recorded_window(record, Some(*id));
     #[cfg(not(test))]
     if resolved["value"]["bundle_id"] != "com.google.Chrome" {
-        return None;
+        return Err(());
     }
     super::leases::Target::of(&resolved["value"])
+        .map(Some)
+        .ok_or(())
 }
 
 pub(super) fn opened(todo: &str, pid: i32, token: &str, event: &Event) -> Option<Opened> {
@@ -120,6 +152,10 @@ mod chrome;
 
 pub(super) fn open(pid: i32, name: &str) -> Event {
     chrome::send(pid, name, None)
+}
+
+pub(super) fn present(record: &Opened) -> bool {
+    chrome::present(record).unwrap_or(false)
 }
 
 pub(super) fn close(record: &Opened) -> Event {
