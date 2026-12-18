@@ -1777,10 +1777,10 @@ open(sys.argv[2], 'w').write(reply.decode())
         records.parent.parent.chmod(0o700)
         opened = [dict(todo='ended', pid=pid, token=f'hn-{key}', tab=tab, createdAt=age)
                   for key, tab, age in [('recent', 88, 2**50), ('old', 3, 1),
-                                        ('gone', 4, 2), ('unknown', 5, 3)]]
+                                        ('gone', 4, 2), ('unknown', 5, 3), ('absent', 99, 4)]]
         records.write_text(json.dumps(opened))
         listing = self.root / 'windows.json'
-        listing.write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened[:2]}))
+        listing.write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened[:2] + opened[4:]}))
         sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-worker-a'])['result']
         report = sweep()
         self.assertEqual(report['closed'], 1)

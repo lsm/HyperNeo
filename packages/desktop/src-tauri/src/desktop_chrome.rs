@@ -120,18 +120,22 @@ fn exists(target: &Desc, spec: &Desc, deadline: Instant) -> Result<bool, Event> 
 }
 
 pub(super) fn present(record: &super::Opened) -> Result<bool, Event> {
-    let target = Desc::descriptorWithProcessIdentifier(record.pid);
-    if !authorized(&target) {
-        return Ok(false);
-    }
-    let id = record
-        .tab
-        .as_str()
-        .map(str::to_owned)
-        .unwrap_or_else(|| record.tab.to_string());
-    let windows = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", &record.token)?;
-    let tabs = matching(b"CrTb", &windows, b"ID  ", &id)?;
-    exists(&target, &tabs, Instant::now() + Duration::from_secs(2))
+    tokio::task::block_in_place(|| {
+        autoreleasepool(|_| {
+            let target = Desc::descriptorWithProcessIdentifier(record.pid);
+            if !authorized(&target) {
+                return Err(Event::Denied);
+            }
+            let id = record
+                .tab
+                .as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| record.tab.to_string());
+            let windows = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", &record.token)?;
+            let tabs = matching(b"CrTb", &windows, b"ID  ", &id)?;
+            exists(&target, &tabs, Instant::now() + Duration::from_secs(2))
+        })
+    })
 }
 
 pub(super) fn missing(record: &super::Opened) -> bool {
@@ -144,18 +148,25 @@ pub(super) fn missing(record: &super::Opened) -> bool {
     {
         return false;
     }
-    let target = Desc::descriptorWithProcessIdentifier(record.pid);
-    let Ok(windows) = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", &record.token) else {
-        return false;
-    };
-    authorized(&target)
-        && query(
-            &target,
-            b"getd",
-            &windows,
-            Instant::now() + Duration::from_secs(2),
-        )
-        .is_ok_and(|list| list.descriptorType() == code(b"list") && list.numberOfItems() == 0)
+    tokio::task::block_in_place(|| {
+        autoreleasepool(|_| {
+            let target = Desc::descriptorWithProcessIdentifier(record.pid);
+            let Ok(windows) = matching(b"cwin", &Desc::nullDescriptor(), b"GNam", &record.token)
+            else {
+                return false;
+            };
+            authorized(&target)
+                && query(
+                    &target,
+                    b"getd",
+                    &windows,
+                    Instant::now() + Duration::from_secs(2),
+                )
+                .is_ok_and(|list| {
+                    list.descriptorType() == code(b"list") && list.numberOfItems() == 0
+                })
+        })
+    })
 }
 
 // Chrome.sdef defines cwin (window), GNam (given name), CrTb (tab) and ID (tab ID).
@@ -318,7 +329,8 @@ mod fixture {
                 let parent = tabs.descriptorForKeyword(code(b"from"))?;
                 let named =
                     parent.descriptorForKeyword(code(b"form"))?.enumCodeValue() == code(b"test");
-                let present = named || predicate(&tabs, b"CrTb", b"ID  ")? == "88";
+                let id = predicate(&tabs, b"CrTb", b"ID  ")?;
+                let present = if named { id != "99" } else { id == "88" };
                 reply.setParamDescriptor_forKeyword(
                     &Desc::descriptorWithBoolean(present.into()),
                     code(b"----"),

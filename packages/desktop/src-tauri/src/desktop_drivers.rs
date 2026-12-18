@@ -1820,8 +1820,12 @@ impl Drivers {
                         Ok(None) => break 'decide false,
                         Err(()) => break 'decide true,
                     };
-                    if !tabs::present(&record)
-                        || !self.locked.cleanup_allowed().await
+                    match tabs::present(&record) {
+                        tabs::Seen::Absent => break 'decide false,
+                        tabs::Seen::Unknown => break 'decide true,
+                        tabs::Seen::Present => {}
+                    }
+                    if !self.locked.cleanup_allowed().await
                         || self.closing.load(std::sync::atomic::Ordering::SeqCst)
                         || !target::alive(&window.instance, window.window)
                     {

@@ -154,8 +154,18 @@ pub(super) fn open(pid: i32, name: &str) -> Event {
     chrome::send(pid, name, None)
 }
 
-pub(super) fn present(record: &Opened) -> bool {
-    chrome::present(record).unwrap_or(false)
+pub(super) enum Seen {
+    Present,
+    Absent,
+    Unknown,
+}
+
+pub(super) fn present(record: &Opened) -> Seen {
+    match chrome::present(record) {
+        Ok(true) => Seen::Present,
+        Ok(false) => Seen::Absent,
+        Err(_) => Seen::Unknown,
+    }
 }
 
 pub(super) fn close(record: &Opened) -> Event {
