@@ -737,6 +737,28 @@ export function mapNotificationEventToInternalEvent(event: SpaceNotificationEven
   }
 }
 
+class HeldSpaceSet extends Set<string> {
+  private readonly transitions = new Map<string, number>();
+
+  transitionsOf(spaceId: string): number {
+    return this.transitions.get(spaceId) ?? 0;
+  }
+
+  snapshotTransitions(): ReadonlyMap<string, number> {
+    return new Map(this.transitions);
+  }
+
+  override add(spaceId: string): this {
+    this.transitions.set(spaceId, this.transitionsOf(spaceId) + 1);
+    return super.add(spaceId);
+  }
+
+  override delete(spaceId: string): boolean {
+    this.transitions.set(spaceId, this.transitionsOf(spaceId) + 1);
+    return super.delete(spaceId);
+  }
+}
+
 export class SpaceRuntime {
   private executors = new Map<string, WorkflowExecutor>();
 
@@ -882,7 +904,7 @@ export class SpaceRuntime {
     return this.digestHandoffDebt.get(sessionId)?.has(uuid) ?? false;
   }
 
-  private pausedSpaceIds = new Set<string>();
+  private pausedSpaceIds = new HeldSpaceSet();
   private externalEventHandlingDepth = 0;
   private retainedEventRedispatchPending = false;
 
@@ -3901,9 +3923,11 @@ export class SpaceRuntime {
   private async runWarmReconciliation(gate: ReconciliationGate): Promise<void> {
     const pausedSpaceIds = new Set<string>();
     try {
-      const heldBefore = new Set(this.pausedSpaceIds);
-      for (const space of await this.config.spaceManager.listSpaces(false)) {
-        const changedDuringRead = this.pausedSpaceIds.has(space.id) !== heldBefore.has(space.id);
+      const transitionsBefore = this.pausedSpaceIds.snapshotTransitions();
+      const listed = await this.config.spaceManager.listSpaces(false);
+      for (const space of listed) {
+        const changedDuringRead =
+          this.pausedSpaceIds.transitionsOf(space.id) !== (transitionsBefore.get(space.id) ?? 0);
         if (changedDuringRead) {
           if (this.pausedSpaceIds.has(space.id)) pausedSpaceIds.add(space.id);
         } else if (space.paused || space.stopped) {
@@ -5433,7 +5457,10 @@ export class SpaceRuntime {
       );
     }
 
-    const spaces = await this.config.spaceManager.listSpaces(false);
+    const spaces = await this.config.spaceManager.listSpaces(false).catch((err: unknown) => {
+      this.recoveryDone = false;
+      throw err;
+    });
     let blockedCount = 0;
     let completionPendingCount = 0;
     let skippedPausedCount = 0;
