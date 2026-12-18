@@ -11,7 +11,7 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { workerStartedIn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { FindWorkResultSchema, type RemoteDaemons } from '../drivers/find-operation.ts';
-import type { Place } from '../drivers/types.ts';
+import type { Place, Rejected } from '../drivers/types.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
@@ -29,30 +29,43 @@ async function userNamedPath(
   );
 }
 
-async function confirmedRemoteRepository(place: Place, remote?: RemoteDaemons): Promise<boolean> {
+async function otherPlaceRefusal(place: Place, remote?: RemoteDaemons): Promise<Rejected | null> {
   const { daemon, folder, codeIdentity } = place;
-  if (
-    !daemon ||
-    !folder ||
-    place.spaceId ||
-    !codeIdentity?.startsWith('git:') ||
-    !remote?.list().some(({ daemonId }) => daemonId === daemon)
-  )
-    return false;
+  if (!remote || !daemon || !folder || place.spaceId || !codeIdentity?.startsWith('git:'))
+    return reject(
+      'invalid_place',
+      'A different place requires an exact path named by the user in chat. Omit place for the shared home; never invent a folder under home.'
+    );
+  if (!remote.list().some(({ daemonId }) => daemonId === daemon))
+    return reject(
+      'invalid_place',
+      `Cannot confirm ${folder} because ${daemon} is not attached.`,
+      true
+    );
   const reply = await remote
     .invoke(daemon, 'work.find', { localOnly: true, folder, adapters: [] })
     .catch(() => null);
   const found = FindWorkResultSchema.safeParse(reply);
-  return (
-    found.success &&
-    found.data.places.some(
-      ({ place: match }) =>
-        !match.daemon &&
-        match.machine === place.machine &&
-        match.folder === folder &&
-        match.codeIdentity === codeIdentity
-    )
+  if (!found.success || found.data.unreachable.length)
+    return reject(
+      'unreachable',
+      `Could not confirm ${folder} on ${daemon}. Retry work.find on that daemon when it is available.`,
+      true
+    );
+  const matches = found.data.places.some(
+    ({ place: match }) =>
+      !match.daemon &&
+      match.machine === place.machine &&
+      match.folder === folder &&
+      match.codeIdentity === codeIdentity
   );
+  return matches
+    ? null
+    : reject(
+        'invalid_place',
+        `No matching Git checkout at ${folder} on ${daemon}. Run work.find on that daemon and check the repository before retrying.`,
+        true
+      );
 }
 
 export type NeoStartPlacePolicy = (
@@ -114,17 +127,14 @@ export function neoStartPlace(deps: {
       (!local || folder !== home) &&
       !(local && folder && workerStartedIn(deps.db, deps.machine, folder)) &&
       (!caller.sessionId ||
-        !(await userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name))) &&
-      (input.createFolder ||
-        caller.planCheckAttempt ||
-        !(await confirmedRemoteRepository(place, deps.remote)))
-    )
-      return {
-        reason: reject(
-          'invalid_place',
-          'A different place requires an exact path named by the user in chat. Omit place for the shared home; never invent a folder under home.'
-        ),
-      };
+        !(await userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name)))
+    ) {
+      const reason = await otherPlaceRefusal(
+        place,
+        input.createFolder || caller.planCheckAttempt ? undefined : deps.remote
+      );
+      if (reason) return { reason };
+    }
     if (folder && (!input.place || input.createFolder)) {
       if (!isAbsolute(folder) || normalize(folder) !== folder)
         return { reason: reject('invalid_place', `${folder} is not a plain absolute path.`) };

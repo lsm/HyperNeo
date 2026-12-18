@@ -19,4 +19,8 @@ must return `mirror.reason` equal to `invalid_place` with a read mirror detail.
 An unavailable model makes a missed folder check observable as `unsupported_model`
 without launching another worker.
 
+Check that `unrelatedDetail` names the folder and daemon and recommends a fresh
+`work.find`. After the owner stops, retrying the original place must return
+`offline.reason` equal to `unreachable` with the original folder and daemon.
+
 Before the fix the add returned success but the todo was blocked and unbound.
