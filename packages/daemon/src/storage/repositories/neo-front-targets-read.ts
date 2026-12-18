@@ -13,6 +13,10 @@ class NeoFrontTargetsReader {
     return this.repo.defaultBinding()?.sessionId;
   }
 
+  conversation() {
+    return this.repo.readConversationId();
+  }
+
   targets() {
     return {
       conversation: this.repo.readConversationId(),
@@ -25,5 +29,5 @@ export const neoFrontTargetsReads = defineRepositoryOp(
   'neo.frontTargetsRead',
   'read',
   NeoFrontTargetsReader,
-  ['targets', 'defaultSession'] as const
+  ['targets', 'defaultSession', 'conversation'] as const
 );

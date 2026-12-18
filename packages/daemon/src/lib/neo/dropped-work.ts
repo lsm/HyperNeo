@@ -6,6 +6,7 @@ import type {
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from './derived-id.ts';
+import { neoFrontTargetsReads } from '../../storage/repositories/neo-front-targets-read.ts';
 import type { NeoService } from './service.ts';
 
 const WAITING_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -41,8 +42,10 @@ const format = (counts: Record<string, number>) =>
 export const publishDroppedWork = (superpipe({})('neo-daily-dropped-work') as PipelineAPI)
   .input(['service', 'now', 'append'])
   .pipe(
-    (service: NeoService) => {
-      const conversation = service.repo.conversationId();
+    async (service: NeoService) => {
+      const conversation =
+        (await service.db.gateway.call(neoFrontTargetsReads, 'conversation')) ??
+        service.repo.conversationId();
       return conversation ? { value: { conversation } } : { reason: null };
     },
     'service',
