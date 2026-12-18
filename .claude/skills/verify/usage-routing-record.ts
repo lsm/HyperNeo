@@ -97,7 +97,7 @@ try {
   assert.equal(ranking.size, 'small');
   assert.ok(ranking.rankingId);
   const sized = ranking.ranked[0].line;
-  const add = (title: string, rankingId?: string) =>
+  const add = (title: string, rankingId?: string, automatic = false) =>
     call('neo.todo.add', {
       askId: matter.id,
       title,
@@ -107,7 +107,7 @@ try {
       named: { workKind: 'operate' },
       estimate: { steps: 2, by: 'neo' },
       after: [gate],
-      target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: sized.model, effort: sized.effort },
+      target: { verb: 'start', adapter: 'hyperneo', ...(automatic ? {} : { provider: 'anthropic', model: sized.model, effort: sized.effort }) },
       ...(rankingId ? { rankingId } : {}),
     });
   const routed = await add('Synthetic routed', ranking.rankingId);
@@ -138,6 +138,12 @@ try {
   assert.equal(observed.unranked?.rankedFirst, null);
   assert.equal(observed.unranked?.admitted, null);
   assert.equal(observed.gate, null);
+  const automatic = await add('Synthetic automatic', undefined, true);
+  assert.equal(automatic.ok, true, JSON.stringify(automatic));
+  const saved = stored(automatic.todo.id);
+  assert.deepEqual(saved, observed.routed);
+  assert.match((saved?.rankedFirst as { reason: string }).reason, /usage unknown/);
+  console.log('Automatic start matches the ranked start with unknown usage');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/usage-routing-record.json'), JSON.stringify(evidence, null, 2));

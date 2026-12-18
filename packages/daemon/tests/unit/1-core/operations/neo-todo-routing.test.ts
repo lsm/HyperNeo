@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { ModelInfo } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
@@ -55,6 +56,8 @@ function setup(routingEnabled = true) {
   const routing = createModelRoutingPack({
     database: () => db,
     provider: (id) => providers[id],
+    models: () =>
+      [tight, roomy].map(({ model, provider }) => ({ id: model, provider }) as ModelInfo),
     now: () => NOW,
   });
   const packs = [...createTodoCheckPacks(db), routing];
@@ -70,7 +73,12 @@ function setup(routingEnabled = true) {
     invoke: async () => ({ kind: 'completed', value: { ok: true, value: {} } }),
   });
   const enabledPacks = () => (routingEnabled ? packs : packs.filter((pack) => pack !== routing));
-  const controls = { ...runner, resolveTarget: existingTodoTarget, enabledPacks };
+  const controls = {
+    ...runner,
+    resolveTarget: existingTodoTarget,
+    enabledPacks,
+    identity: async () => ({ configurable: true }),
+  };
   const gateway = gatewayFor(db);
   const operations = wireNeoTodoMutations(
     (writeHold) =>
@@ -127,6 +135,22 @@ function setup(routingEnabled = true) {
 }
 
 describe('named.routing on neo.todo.add', () => {
+  test('an unpinned start stores the line with more room and its ranking', async () => {
+    const { db, add, sessions, routingOf } = setup();
+    try {
+      const todo = await add('Automatic', {
+        target: { verb: 'start', adapter: 'hyperneo', place },
+      });
+      expect(sessions.get(todo.id)).toMatchObject({ provider: 'kimi', model: 'k2', effort: 'low' });
+      expect(routingOf(todo.id)).toMatchObject({
+        rankedFirst: { login: 'kimi', reason: expect.stringContaining('10% used') },
+        admitted: true,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   test('two rankings before one add record the one whose id was passed', async () => {
     const { db, rank, add, routingOf } = setup();
     try {
@@ -187,7 +211,7 @@ describe('named.routing on neo.todo.add', () => {
     const { db, add, routingOf, invoke, ask } = setup();
     try {
       const send = await add('Send', {
-        target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
+        target: { ...startOn(roomy), verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
       });
       const none = await add('None', {});
       expect(routingOf(send.id)).toBeUndefined();
