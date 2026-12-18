@@ -54,6 +54,8 @@ For shorthand references across open matters, check [project lookup reuse](journ
 
 For duplicate pull request proposals, check [project repository reads](journeys/matter-project-reads.md).
 
+For a todo that waits on a review of one exact head, check [the pr_reviewed check](journeys/pr-reviewed-check.md).
+
 For human merge notices, check [candidate handoffs](journeys/candidate-handoffs.md).
 
 For merge sweep inventory, check [open pull requests](journeys/merge-open-rows.md).
