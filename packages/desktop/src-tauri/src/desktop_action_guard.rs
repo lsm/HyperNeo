@@ -100,7 +100,55 @@ unsafe fn default_button_needs_card(app: ax::AXUIElementRef, window: Option<u32>
     })
 }
 
-fn key_needs_card(args: &Value, pid: i32, window: Option<u32>, key: Key) -> bool {
+fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
+    key == Some(Key::Return)
+        && bundle == "com.google.Chrome"
+        && args["window_id"]
+            .as_u64()
+            .is_some_and(|id| id > 0 && id <= u32::MAX as u64)
+        && args["element_token"].is_null()
+        && (args["modifiers"].is_null() || args["modifiers"].as_array().is_some_and(Vec::is_empty))
+}
+
+fn chrome_address(
+    parents: impl Iterator<Item = impl AsRef<str>>,
+    value: impl FnOnce() -> Option<String>,
+) -> bool {
+    // Web content can also expose a toolbar. Prove the entire path to the
+    // window before reading the field, without relying on a localized label.
+    let mut toolbar = false;
+    for role in parents.take(16) {
+        match role.as_ref() {
+            "AXGroup" => {}
+            "AXToolbar" => toolbar = true,
+            "AXWindow" if toolbar => {
+                return value().is_some_and(|text| {
+                    text.split_once("://").is_some_and(|(scheme, rest)| {
+                        matches!(scheme, "https" | "http")
+                            && !rest.is_empty()
+                            && !rest.starts_with(['/', '?', '#'])
+                            && !rest.contains(char::is_whitespace)
+                    })
+                });
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
+    let focus = node;
+    let mut owned = Vec::new();
+    let parents = std::iter::from_fn(|| {
+        node = ax::copy_element_attr(node, "AXParent")?;
+        owned.push(take(node));
+        ax::copy_string_attr(node, "AXRole")
+    });
+    chrome_address(parents, || ax::copy_string_attr(focus, "AXValue"))
+}
+
+fn key_needs_card(args: &Value, pid: i32, window: Option<u32>, key: Key, navigation: bool) -> bool {
     let untargeted = args["element_token"].is_null();
     #[cfg(test)]
     if !super::delivery::live_proof() {
@@ -122,16 +170,21 @@ fn key_needs_card(args: &Value, pid: i32, window: Option<u32>, key: Key) -> bool
             let in_scope = window.is_none_or(|id| {
                 exact_target::element_window_id(focus).is_some_and(|owner| owner.is(id))
             });
-            if in_scope
-                && (labels(focus)
-                    || (key == Key::Return
-                        && text_entry(
-                            ax::copy_string_attr(focus, "AXRole").as_deref(),
-                            ax::copy_string_attr(focus, "AXSubrole").as_deref(),
-                            ax::copy_string_attr(focus, "AXIdentifier").as_deref() == Some(ADDRESS),
-                        )))
-            {
+            if in_scope && labels(focus) {
                 return true;
+            }
+            if in_scope && key == Key::Return {
+                let role = ax::copy_string_attr(focus, "AXRole");
+                let subrole = ax::copy_string_attr(focus, "AXSubrole");
+                let address = ax::copy_string_attr(focus, "AXIdentifier").as_deref()
+                    == Some(ADDRESS)
+                    || (navigation
+                        && role.as_deref() == Some("AXTextField")
+                        && subrole.as_deref() != Some("AXSecureTextField")
+                        && omnibox(focus));
+                if text_entry(role.as_deref(), subrole.as_deref(), address) {
+                    return true;
+                }
             }
         }
         key == Key::Return && default_button_needs_card(app, window)
@@ -219,6 +272,7 @@ pub(super) async fn revision(
 
 pub(super) async fn preflight(
     channel: &mut Channel,
+    bundle: &Value,
     tool: &str,
     args: &mut Value,
     frame: Option<Frame>,
@@ -290,9 +344,10 @@ pub(super) async fn preflight(
 
     let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
     if let Some(pid) = pid.filter(|_| key.is_some() || (pointer && !token)) {
+        let navigation = chrome_return(bundle, args, key);
         let args = args.clone();
         let checked = tokio::task::spawn_blocking(move || match key {
-            Some(key) => key_needs_card(&args, pid, window, key),
+            Some(key) => key_needs_card(&args, pid, window, key, navigation),
             None => point_needs_card(&args, pid, window, frame),
         });
         if timeout_at(by, checked)
@@ -305,4 +360,59 @@ pub(super) async fn preflight(
         }
     }
     Ok(raises)
+}
+
+#[cfg(test)]
+mod peer_tests {
+    use super::*;
+
+    #[test]
+    fn chrome_return_requires_a_native_toolbar_and_a_web_address() {
+        let native = ["AXGroup", "AXToolbar", "AXGroup", "AXWindow"];
+        let url = "https://example.com/path?q=test";
+        let accepts = |parents: &[&str], value: &str| {
+            chrome_address(parents.iter().copied(), || Some(value.to_owned()))
+        };
+        assert!(accepts(&native, url));
+        assert!(accepts(&native, "http://example.com"));
+        for value in [
+            "",
+            "send a message",
+            "javascript:void(0)",
+            "file:///tmp",
+            "https://",
+        ] {
+            assert!(!accepts(&native, value));
+        }
+        for parents in [
+            &["AXToolbar", "AXWebArea", "AXWindow"][..],
+            &["AXToolbar", "AXSheet", "AXWindow"],
+            &["AXToolbar", "AXPopover", "AXWindow"],
+            &["AXGroup", "AXWindow"],
+            &["AXToolbar"],
+        ] {
+            assert!(!chrome_address(parents.iter().copied(), || panic!(
+                "read outside toolbar"
+            )));
+        }
+    }
+
+    #[test]
+    fn only_plain_return_on_the_focused_chrome_field_is_navigation() {
+        let accepts = |bundle: &Value, args: &Value| {
+            chrome_return(bundle, args, activation_key("press_key", args))
+        };
+        let chrome = json!("com.google.Chrome");
+        let args = json!({"key":"Return","window_id":42});
+        assert!(accepts(&chrome, &args));
+        assert!(!accepts(&json!("other.app"), &args));
+        for args in [
+            json!({"key":"Return"}),
+            json!({"key":"Space","window_id":42}),
+            json!({"key":"Return","window_id":42,"modifiers":["cmd"]}),
+            json!({"key":"Return","window_id":42,"element_token":"s00000001:4"}),
+        ] {
+            assert!(!accepts(&chrome, &args));
+        }
+    }
 }
