@@ -5,6 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
+import { workStartConfiguration } from '../../../drivers/start-configuration.ts';
 import type { WorkAdapter } from '../../../drivers/types.ts';
 import { fitThinking, THINKING } from '@hyperneo/shared/thinking';
 import { usableModels } from '../../../usable-models.ts';
@@ -250,7 +251,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const now = deps.now ?? Date.now;
   const deadline = deps.readDeadlineMs ?? READ_DEADLINE_MS;
   const readings = new Map<string, UsageReading>();
-  const rankings = new Map<string, { ranking: NeoLineRanking; at: number; automatic: boolean }>();
+  type Automatic = { automatic: true; providerPinned?: true };
+  const rankings = new Map<
+    string,
+    { ranking: NeoLineRanking; at: number; automatic?: Automatic }
+  >();
   const providers = (candidates: readonly NeoLine[]) => [
     ...new Set(candidates.map((line) => line.provider)),
   ];
@@ -372,10 +377,10 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         )
       )
     );
-    return chooseLines({ ...choice, checks });
+    return chooseLines({ ...choice, checks, retainAlternatives: !!task.catalog });
   };
 
-  const remember = <T extends NeoLineRanking>(ranking: T, automatic = false) => {
+  const remember = <T extends NeoLineRanking>(ranking: T, automatic?: Automatic) => {
     const rankingId = crypto.randomUUID();
     for (const [id, kept] of rankings) if (now() - kept.at > USAGE_STALE_MS) rankings.delete(id);
     rankings.set(rankingId, { ranking, at: now(), automatic });
@@ -524,7 +529,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       const { estimate, plan, producesFollowUp, named } = draft;
       const kind = typeof named?.workKind === 'string' ? named.workKind : 'general';
       const task = { estimate, plan, producesFollowUp, harderFrom: draft.harderFrom };
-      const effort = sizeEffort(taskSize(kind, estimate, task).size);
+      const effort = sizeEffort(task.harderFrom ? taskSize(kind, estimate, task).size : 'medium');
       const { adapter: harness, provider, model, place } = target;
       const daemon = place?.daemon;
       const lookup = !daemon && provider ? deps.startModels?.(harness) : undefined;
@@ -535,6 +540,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
             []
           )
         : undefined;
+      const selectedModel =
+        native && model ? workStartConfiguration.select({ model }, native) : { model };
+      if ('ok' in selectedModel) return { reason: selectedModel.detail };
       const models =
         daemon || native || (!provider && harness !== 'hyperneo')
           ? []
@@ -557,7 +565,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
             models.filter((m) => m.provider === row.provider),
             name
           )?.id ?? name;
-        if (model && resolve(model) !== row.id) continue;
+        if (selectedModel.model && resolve(selectedModel.model) !== row.id) continue;
         const saved = routes.find((entry) =>
           names({ ...entry, model: resolve(entry.model), effort: undefined }, line)
         );
@@ -615,16 +623,24 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         };
       return {
         provider: first.provider,
-        model: model ?? first.model,
+        model: selectedModel.model ?? first.model,
         effort: first.effort,
-        rankingId: remember(ranking, !model && !target.effort).rankingId,
+        rankingId: remember(
+          ranking,
+          model || target.effort
+            ? undefined
+            : {
+                automatic: true,
+                ...(provider ? { providerPinned: true } : {}),
+              }
+        ).rankingId,
       };
     },
     routingFor: ({ rankingId, draft, target }) => {
       const kept = rankingId ? rankings.get(rankingId) : undefined;
       const current = kept && now() - kept.at <= USAGE_STALE_MS ? kept.ranking : null;
       const record = routingRecord(draft, target, current);
-      return record && current && kept?.automatic ? { ...record, automatic: true } : record;
+      return record && current && kept?.automatic ? { ...record, ...kept.automatic } : record;
     },
     operations: [
       defineOperation({

@@ -1011,14 +1011,19 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { todo, ask } = context;
     let { target } = context;
     const routing = todo.named?.routing as
-      | { harder?: boolean; size: 'small' | 'medium' | 'large' }
+      | { harder?: boolean; providerPinned?: boolean; size: 'small' | 'medium' | 'large' }
       | undefined;
     let promotion;
     if (routing?.harder && target.verb === 'start' && ranker?.rankStart) {
       const draft = { ...todo, harderFrom: routing.size };
       const selected = await ranker.rankStart({
         draft,
-        target: { ...target, model: undefined, effort: undefined },
+        target: {
+          ...target,
+          provider: routing.providerPinned ? target.provider : undefined,
+          model: undefined,
+          effort: undefined,
+        },
         scope: {
           repo:
             neoTodoRepository({ ...todo, target }, enabledPacks(), { ask, todo, start: true }) ??

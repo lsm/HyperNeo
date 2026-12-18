@@ -198,7 +198,8 @@ The active worker can report a harder task with `report` using `kind: "done"`,
 The report leaves the current session running. When model and effort were automatic,
 the next fresh start of that todo uses the previous size plus one, from small to medium
 or medium to large. Duplicate reports count once. Claiming the start consumes the flag
-and records the new size, rule and ranking. Saved choices and restrictions still apply.
+and records the new size, rule and ranking. A provider chosen automatically is
+ranked again. An explicit or adapter-fixed provider stays fixed.
 
 Size picks a **tier** and an effort. The core names no provider and no model:
 
@@ -233,12 +234,15 @@ takes part only in quota ranking, where unknown usage ranks as ordinary room. Co
 which publish their own Claude ids (`providers/anthropic-copilot/models.ts:5`), get tiers only from
 their own entries, never from Anthropic's.
 
-When an automatic start needs a model, equal eligible lines within a provider favor
-its declared default (`getModelForTier('default')` or the native catalog's `isDefault`).
-If absent or unavailable, catalog order breaks the tie. A usable tier takes precedence
-over that fallback. Medium prefers standard, then strong, then cheap. A saved route
-can still specify the exact pair. A remote start needs a matching saved line when
-its model catalog is unavailable.
+Every provider has a fallback pair for automatic starts. Use its declared model
+(`getModelForTier('default')` or the native catalog's `isDefault`) and medium
+thinking effort, fitted to that model's supported levels. If the default model is
+unavailable, use the first eligible catalog model. An untiered provider therefore
+starts at medium effort even for a small estimate. A usable tier supplies both
+model and effort from the size table. Medium prefers standard, then strong, then cheap.
+Keep other eligible models in the ranking if a rule or hold excludes the preferred tier.
+Explicit choices and saved model and effort pairs take precedence. A remote start
+needs a matching saved line when its model catalog is unavailable.
 
 Matching uses catalog ids, starts use what resolves. Holds, rules and saved routes name catalog
 ids (`readHolds`, `pack.ts:251`), and `names` and the hold check compare models exactly

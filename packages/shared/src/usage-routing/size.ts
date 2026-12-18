@@ -59,6 +59,7 @@ export type Choice = RankInput &
     models: readonly Model[];
     tiers?: readonly (ModelTier & { id?: string })[];
     checks?: ReadonlyMap<string, boolean>;
+    retainAlternatives?: boolean;
   };
 type Proposal = { line: NeoLine; catalogId: string; position: number; check?: string };
 
@@ -128,12 +129,22 @@ export const proposalsFor = (input: Choice, { size } = sizeOf(input)) =>
   input.candidates.map((line) => proposeLine(line, size, input));
 
 function sizeLine(input: Choice, proposals: Proposal[][]) {
-  return input.candidates.map((line, i) => {
+  const sized = input.candidates.map((line, i) => {
     const chosen = proposals[i].find((p) => !p.check || input.checks?.get(p.check));
     return chosen
       ? { ...chosen.line, routedAs: line, catalogId: chosen.catalogId, position: chosen.position }
       : { ...line, unsized: true };
   });
+  if (!input.retainAlternatives) return sized;
+  const alternatives = input.candidates.filter(
+    (line) =>
+      !sized.some(
+        (candidate) =>
+          candidate.provider === line.provider &&
+          (candidate.catalogId ?? candidate.model) === line.model
+      )
+  );
+  return [...sized, ...alternatives];
 }
 
 export const chooseLines = (superpipe({})('choose-lines') as PipelineAPI)

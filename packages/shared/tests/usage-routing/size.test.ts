@@ -233,6 +233,18 @@ describe('chooseLines', () => {
     expect(result.ranked[0].line).toEqual({ ...sized, effort: 'medium' });
   });
 
+  test('automatic sizing keeps an eligible alternative when the cheap tier is held', () => {
+    const result = chooseLines(
+      factsFor({
+        retainAlternatives: true,
+        candidates: [line, { ...line, model: 'fast' }],
+        holds: [{ provider, model: 'fast', waiting: true }],
+      })
+    );
+    expect(result.ranked.map(({ line }) => line.model)).toEqual(['big']);
+    expect(result.skipped[0].reason).toContain('held');
+  });
+
   test('holds and rules judge catalog ids even when a tier names an alias', () => {
     const id = 'claude-sonnet-5-5';
     const target = { provider, model: id };

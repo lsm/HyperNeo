@@ -87,6 +87,8 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For automatic worker starts, check [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
+
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).

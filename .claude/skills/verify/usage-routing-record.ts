@@ -6,6 +6,8 @@ import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/r
 import { planSessionCommand } from '../../../packages/cli/src/session-cli.ts';
 import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+import { createCodexDesktopAdapter } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
@@ -232,6 +234,15 @@ try {
   assert.equal(known.todo.named.routing.rankedFirst.login, 'kimi');
   assert.equal(known.todo.named.routing.line.model, 'k2');
   assert.match(known.todo.named.routing.rankedFirst.reason, /60% used/);
+  const pinned = await call('neo.todo.add', {
+    askId: matter.id, title: 'Provider only', instruction: 'Use the supplied provider.',
+    plan: false, named: { workKind: 'general' }, after: [gate],
+    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/pinned.txt') } },
+    target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic' },
+  });
+  assert.equal(pinned.todo.named.routing.providerPinned, true);
+  assert.equal(pinned.todo.named.routing.line.provider, 'anthropic');
+  assert.equal(pinned.todo.named.routing.line.effort, 'medium');
   const affected = known.todo.id;
   const other = await app.sessionManager.createSession({ title: 'Other worker', workspacePath: join(run, 'home'), config: { queryMode: 'manual' } });
   const current = { adapter: 'hyperneo', id: other };
@@ -258,6 +269,41 @@ try {
   assert.equal(preferred.todo.named.routing.rankedFirst.login, 'anthropic');
   assert.equal(preferred.todo.named.routing.line.model, 'claude-opus-5-5');
   assert.equal(preferred.todo.named.routing.line.effort, 'medium');
+  const native = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  try {
+    const adapter = createCodexDesktopAdapter({
+      bootstrapServer: async () => ({
+        call: async (method: string) => {
+          assert.equal(method, 'model/list');
+          return { nextCursor: null, data: [{
+            id: 'catalog-id', model: 'native-id', displayName: 'Native Model', isDefault: true,
+            supportedReasoningEfforts: ['low', 'medium', 'high'].map(reasoningEffort => ({ reasoningEffort })),
+          }] };
+        },
+        close: async () => {},
+      }),
+    } as Parameters<typeof createCodexDesktopAdapter>[0]);
+    native.workAdapters = () => [adapter];
+    const nativeAdd = createNeoOperations(native).find(op => op.name === 'neo.todo.add')!;
+    const operations = createOperationRegistry(registry.entries.map(op =>
+      op.name === nativeAdd.name ? nativeAdd : op.name === 'work.adapters' ? { ...op, execute: async () => ({
+        ok: true, value: [{ id: adapter.id, capabilities: ['start'] }]
+      }) } : op));
+    app.sessionManager.setOperationRegistryProvider(() => operations);
+    const alias = await call('neo.todo.add', {
+      askId: matter.id, title: 'Native alias', instruction: 'Use the supplied model.',
+      plan: false, named: { workKind: 'general' }, after: [gate],
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/native.txt') } },
+      target: { verb: 'start', adapter: 'codex-desktop', model: 'native model' },
+    });
+    assert.equal(alias.ok, true, JSON.stringify(alias));
+    const selected = (await call('neo.todo.read', { todoId: alias.todo.id })).startConfiguration;
+    assert.equal(selected.requestedModel, 'native-id');
+    assert.equal(selected.requestedEffort, 'medium');
+  } finally {
+    app.sessionManager.setOperationRegistryProvider(() => registry);
+    await native.dispose();
+  }
   db.prepare('INSERT OR REPLACE INTO pack_coding_todos (todo_id, repo) VALUES (?, ?)').run(gate, 'github.com/sample/project');
   const never = { repos: ['sample/project'] };
   saveNeoPackPreference(db, 'model-routing', scope, 'rules', [
@@ -267,7 +313,7 @@ try {
   ], Date.now());
   const excluded = await add('Inherited repository', undefined, true);
   assert.match(excluded.reason, /excluded by a rule/, JSON.stringify(excluded));
-  console.log('Verified automatic selection, one replacement start and inherited repository rules.');
+  console.log('Verified automatic selection, two replacements, native alias and inherited repository rules.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/usage-routing-record.json'), JSON.stringify(evidence, null, 2));
