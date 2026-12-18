@@ -1,4 +1,5 @@
 import { messageImageAt } from '../../lib/rpc-handlers/message-image-link.ts';
+import { readImageAt } from '../../lib/rpc-handlers/read-image-refs.ts';
 import { capSdkMessage } from '../../lib/rpc-handlers/message-output-cap.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
@@ -14,11 +15,15 @@ class SingleMessageReader extends SDKMessageRepository {
   image(sessionId: string, messageUuid: string, index: number) {
     return messageImageAt(this.getMessageByUuid(sessionId, messageUuid), index);
   }
+
+  readImage(sessionId: string, messageUuid: string, toolUseId: string, index: number) {
+    return readImageAt(this.getMessageByUuid(sessionId, messageUuid), toolUseId, index);
+  }
 }
 
 export const singleMessageReads = defineRepositoryOp(
   'sdk.message.single.read',
   'read',
   SingleMessageReader,
-  ['read', 'image'] as const
+  ['read', 'image', 'readImage'] as const
 );

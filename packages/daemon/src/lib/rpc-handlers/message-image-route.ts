@@ -3,9 +3,10 @@ import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { singleMessageReads } from '../../storage/repositories/sdk-single-message-read.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 
-const IMAGE_PATH = /^\/api\/sessions\/([^/]+)\/messages\/([^/]+)\/images\/(\d+)$/;
+const IMAGE_PATH =
+  /^\/api\/sessions\/([^/]+)\/messages\/([^/]+)\/(?:images\/(\d+)|read-images\/([^/]+)\/(\d+))$/;
 
-type Target = { sessionId: string; uuid: string; index: number };
+type Target = { sessionId: string; uuid: string; index: number; toolUseId: string | null };
 type Image = { mediaType: string; data: string };
 
 const refused = (body: string, status: number) =>
@@ -17,7 +18,8 @@ function decodeTarget(path: RegExpExecArray): { value: Target } | { reason: Resp
       value: {
         sessionId: decodeURIComponent(path[1]),
         uuid: decodeURIComponent(path[2]),
-        index: Number(path[3]),
+        index: Number(path[3] ?? path[5]),
+        toolUseId: path[4] === undefined ? null : decodeURIComponent(path[4]),
       },
     };
   } catch {
@@ -40,8 +42,10 @@ export function createMessageImageHandler(
     )
     .pipe(decodeTarget, 'path', 'result:response')
     .pipe(
-      ({ sessionId, uuid, index }: Target) =>
-        gateway().call(singleMessageReads, 'image', sessionId, uuid, index),
+      ({ sessionId, uuid, index, toolUseId }: Target) =>
+        toolUseId === null
+          ? gateway().call(singleMessageReads, 'image', sessionId, uuid, index)
+          : gateway().call(singleMessageReads, 'readImage', sessionId, uuid, toolUseId, index),
       'response',
       'image'
     )

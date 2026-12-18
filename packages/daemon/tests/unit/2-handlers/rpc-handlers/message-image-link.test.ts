@@ -166,4 +166,58 @@ describe('message image route', () => {
     expect(await handler(human)(url('/api/other'), null)).toBeNull();
     expect(await handler(human)(new Request(url(path), { method: 'POST' }), null)).toBeNull();
   });
+
+  describe('Read tool images', () => {
+    const second = png(40).toString('base64');
+    const seedRead = async () => {
+      db = await createTestDb();
+      await db.createSession(createTestSession(SESSION));
+      await db.saveSDKMessage(SESSION, {
+        type: 'user',
+        uuid: 'result',
+        session_id: 'sdk-session',
+        parent_tool_use_id: null,
+        tool_use_result: { type: 'text', file: { content: 'raw result' } },
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'call/1',
+              content: [{ type: 'text', text: 'ok' }, image(large), image(second)],
+            },
+            { type: 'tool_result', tool_use_id: 'call-2', content: [image(second)] },
+          ],
+        },
+      } as never);
+    };
+    const readPath = (toolUseId: string, index: number, uuid = 'result', session = SESSION) =>
+      `/api/sessions/${session}/messages/${uuid}/read-images/${encodeURIComponent(toolUseId)}/${index}`;
+
+    test('streams only the bound image bytes', async () => {
+      await seedRead();
+      const first = (await handler(human)(url(readPath('call/1', 0)), null))!;
+      expect(first.status).toBe(200);
+      expect(first.headers.get('content-type')).toBe('image/png');
+      expect(first.headers.get('cache-control')).toBe('no-store');
+      expect(Buffer.from(await first.arrayBuffer()).toString('base64')).toBe(large);
+      const next = (await handler(human)(url(readPath('call/1', 1)), null))!;
+      expect(Buffer.from(await next.arrayBuffer()).toString('base64')).toBe(second);
+    });
+
+    test('an unpaired caller gets 401', async () => {
+      await seedRead();
+      expect((await handler(null)(url(readPath('call/1', 0)), null))!.status).toBe(401);
+    });
+
+    test.each([
+      ['a missing index', readPath('call/1', 2)],
+      ['another tool call', readPath('call-3', 0)],
+      ['another message', readPath('call/1', 0, 'nope')],
+      ['another session', readPath('call/1', 0, 'other', 'other')],
+    ])('%s is not found', async (_name, target) => {
+      await seedRead();
+      expect((await handler(human)(url(target), null))!.status).toBe(404);
+    });
+  });
 });

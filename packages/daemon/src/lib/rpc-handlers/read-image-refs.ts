@@ -1,6 +1,6 @@
 import { neoImageSize } from '../neo/image-size.ts';
 import { isRecord } from '../record.ts';
-import { decodedBytes } from './message-image-link.ts';
+import { decodedBytes, SERVED_MEDIA_TYPES } from './message-image-link.ts';
 
 type Json = Record<string, unknown>;
 type Pixels = { mediaType: string; data: string };
@@ -34,29 +34,45 @@ function imagesOf(block: Json, structured: Pixels | null): Pixels[] {
   return found.length || !structured ? found : [structured];
 }
 
-export function readImageRefs(message: Json): ReadImageRef[] {
+function readImageGroups(message: Json): { toolUseId: string; images: Pixels[] }[] {
   const inner = message.message;
   const content = isRecord(inner) && Array.isArray(inner.content) ? inner.content : [];
   const structured = structuredImage(message.tool_use_result);
-  return content.flatMap((block) => {
-    if (!isRecord(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string')
-      return [];
-    const toolUseId = block.tool_use_id;
-    return imagesOf(block, content.length === 1 ? structured : null).map(
-      ({ mediaType, data }, index) => {
-        const size = neoImageSize(data);
-        return {
-          id: `read:${toolUseId}:${index}`,
-          toolUseId,
-          index,
-          mediaType,
-          bytes: decodedBytes(data),
-          width: size?.width ?? null,
-          height: size?.height ?? null,
-        };
-      }
-    );
-  });
+  return content.flatMap((block) =>
+    !isRecord(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string'
+      ? []
+      : [
+          {
+            toolUseId: block.tool_use_id,
+            images: imagesOf(block, content.length === 1 ? structured : null),
+          },
+        ]
+  );
+}
+
+export function readImageRefs(message: Json): ReadImageRef[] {
+  return readImageGroups(message).flatMap(({ toolUseId, images }) =>
+    images.map(({ mediaType, data }, index) => {
+      const size = neoImageSize(data);
+      return {
+        id: `read:${toolUseId}:${index}`,
+        toolUseId,
+        index,
+        mediaType,
+        bytes: decodedBytes(data),
+        width: size?.width ?? null,
+        height: size?.height ?? null,
+      };
+    })
+  );
+}
+
+export function readImageAt(message: unknown, toolUseId: string, index: number): Pixels | null {
+  const group = isRecord(message)
+    ? readImageGroups(message).find((entry) => entry.toolUseId === toolUseId)
+    : undefined;
+  const image = group?.images[index];
+  return image && SERVED_MEDIA_TYPES.includes(image.mediaType) ? image : null;
 }
 
 export function captureReadImages<T extends Json>(message: T): T & { readImages?: ReadImageRef[] } {
