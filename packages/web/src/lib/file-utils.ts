@@ -79,12 +79,15 @@ function gifFrameCount(bytes: Uint8Array): number {
   return frames;
 }
 
-function pngIsAnimated(bytes: Uint8Array): boolean {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const type = (at: number) => String.fromCharCode(...bytes.subarray(at + 4, at + 8));
-  for (let i = 8; i + 8 <= bytes.length; i += view.getUint32(i) + 12) {
-    if (type(i) === 'acTL') return true;
-    if (type(i) === 'IDAT') return false;
+async function pngIsAnimated(file: File): Promise<boolean> {
+  for (let at = 8; at + 8 <= file.size; ) {
+    const header = new DataView(await file.slice(at, at + 8).arrayBuffer());
+    if (header.byteLength < 8) return false;
+    const type = String.fromCharCode(...new Uint8Array(header.buffer));
+    const name = type.slice(4);
+    if (name === 'acTL') return true;
+    if (name === 'IDAT') return false;
+    at += header.getUint32(0) + 12;
   }
   return false;
 }
@@ -94,7 +97,7 @@ export async function isAnimatedImage(file: File): Promise<boolean> {
   const head = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
   if (file.type === 'image/webp')
     return String.fromCharCode(...head.subarray(12, 16)) === 'VP8X' && (head[20] & 0x02) !== 0;
-  return pngIsAnimated(head);
+  return pngIsAnimated(file);
 }
 
 function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {

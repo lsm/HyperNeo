@@ -231,6 +231,24 @@ describe('Neo attachments', () => {
     ).rejects.toThrow(/animat/i);
     expect(createImageBitmap).not.toHaveBeenCalled();
   });
+  it('refuses an animated PNG whose animation chunk follows a large metadata chunk', async () => {
+    const createImageBitmap = vi.fn();
+    vi.stubGlobal('createImageBitmap', createImageBitmap);
+    const png = new Uint8Array(4 * 1024 * 1024);
+    const view = new DataView(png.buffer);
+    png.set([137, 80, 78, 71, 13, 10, 26, 10]);
+    view.setUint32(8, 13);
+    png.set(new TextEncoder().encode('IHDR'), 12);
+    view.setUint32(33, 100 * 1024);
+    png.set(new TextEncoder().encode('tEXt'), 37);
+    const next = 33 + 12 + 100 * 1024;
+    view.setUint32(next, 8);
+    png.set(new TextEncoder().encode('acTL'), next + 4);
+    await expect(
+      readNeoAttachment(new File([png], 'loop.png', { type: 'image/png' }))
+    ).rejects.toThrow(/animat/i);
+    expect(createImageBitmap).not.toHaveBeenCalled();
+  });
   it('reports an unshrinkable photo through the attachment channel, not the connection error', async () => {
     vi.stubGlobal(
       'createImageBitmap',
