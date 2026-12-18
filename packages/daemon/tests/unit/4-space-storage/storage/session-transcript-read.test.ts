@@ -73,6 +73,37 @@ const result = (i: number, is_error = false) => [
 ];
 
 describe('readSessionTranscript', () => {
+  test('captures Read image refs on a prompt row before the wire drops tool output', () => {
+    const png = Buffer.alloc(32);
+    png.set([0x89, 0x50, 0x4e, 0x47], 0);
+    png.writeUInt32BE(6, 16);
+    png.writeUInt32BE(4, 20);
+    const read = {
+      type: 'tool_result',
+      tool_use_id: 'tool-1',
+      content: [
+        {
+          type: 'image',
+          source: { type: 'base64', media_type: 'image/png', data: png.toString('base64') },
+        },
+      ],
+    };
+    put('prompt', 'user', [read, ...text('Look at this')]);
+    const [row] = readSessionTranscript(db, 's', {}).rows;
+    expect(row.readImages).toEqual([
+      {
+        id: 'read:tool-1:0',
+        toolUseId: 'tool-1',
+        index: 0,
+        mediaType: 'image/png',
+        bytes: 32,
+        width: 6,
+        height: 4,
+      },
+    ]);
+    expect(JSON.stringify(row)).not.toContain('tool_use_result');
+  });
+
   test('pages whole turns and exposes steps only from the turn read', () => {
     for (let i = 1; i <= 11; i++) {
       put(`prompt-${i}`, 'user', `Prompt ${i}`);

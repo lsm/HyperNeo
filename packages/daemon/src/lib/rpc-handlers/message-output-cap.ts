@@ -1,4 +1,5 @@
 import { linkMessageImages } from './message-image-link.ts';
+import { captureReadImages } from './read-image-refs.ts';
 
 export const MESSAGE_OUTPUT_CAP_CHARS = 16 * 1024;
 const WHOLE_STRING_CHARS = 64;
@@ -154,4 +155,7 @@ export function capMessageOutput<T extends Json>(message: T, limit = MESSAGE_OUT
 export const capSdkMessage =
   (sessionId: string | null) =>
   <T>(message: T): T =>
-    linkMessageImages(capMessageOutput(message as unknown as Json), sessionId) as unknown as T;
+    linkMessageImages(
+      capMessageOutput(captureReadImages(message as unknown as Json)),
+      sessionId
+    ) as unknown as T;
