@@ -10,9 +10,11 @@ import {createOperationRegistry,defineOperation} from '../../../packages/daemon/
 import {createOperationMcpHandler} from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import type {WorkRef} from '../../../packages/daemon/src/lib/drivers/types.ts';
 import type {NeoPublication} from '../../../packages/shared/src/types/neo-publication.ts';
+import type { NeoConversationTimelinePage } from '../../../packages/shared/src/types/neo-conversation-timeline.ts';
 
 const run=resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.HOME,join(run,'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 mkdirSync(join(run,'evidence'),{recursive:true});mkdirSync(join(run,'bin'),{recursive:true});
 writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 73\n',{mode:0o700});
 let app:Awaited<ReturnType<typeof createDaemonApp>>|undefined;
@@ -79,13 +81,31 @@ try{
   ws!.onmessage=event=>{const response=JSON.parse(String(event.data));if((response.requestId??response.id)!==id)return;clearTimeout(timeout);response.error?reject(new Error(JSON.stringify(response.error))):resolve(response.data.value??response.data);};
   ws!.send(JSON.stringify({id,type:'REQ',sessionId:'global',method:'operation.invoke',data:{name,input},timestamp:new Date().toISOString(),version:'1.0.0'}));
  });
- const before=app.db.getDatabase().prepare('SELECT payload_json FROM neo_publications ORDER BY sequence').all();
- for(const name of ['neo.publication.read','neo.conversation.read']){
-  reads.length=0;const page=await rpc(name,{conversationId,limit:100});assert.equal(page.ok,true);
+ const db = app.db.getDatabase();
+ db.run(
+  `UPDATE neo_publications SET payload_json = json_set(payload_json, '$.revisions', json(?))
+   WHERE conversation_id = ? AND publication_id = ?`,
+  JSON.stringify([{
+   revisionId: crypto.randomUUID(),
+   fullText: 'Earlier synthetic reply',
+   createdAt: '2000-01-01T00:00:00.000Z',
+   session: 'codex-desktop:earlier-thread',
+  }]),
+  conversationId,
+  first.publication.publicationId
+ );
+ const before=db.prepare('SELECT payload_json FROM neo_publications ORDER BY sequence').all();
+ for(const name of ['neo.publication.read','neo.conversation.read','neo.conversation.timeline.read']){
+  reads.length=0;const page=await rpc(name,{conversationId,limit:100});
+  if (name !== 'neo.conversation.timeline.read') assert.equal(page.ok,true);
   const items=page.items as (NeoPublication & {role?:string;publication?:NeoPublication})[];
-  const publications=name==='neo.publication.read'?items:items.filter(item=>item.role==='neo').map(item=>item.publication!);
+  const publications = name === 'neo.conversation.timeline.read'
+   ? (page.rows as NeoConversationTimelinePage['rows']).flatMap(row => row.kind === 'publication' ? [row.publication] : [])
+   : name === 'neo.publication.read' ? items : items.filter(item => item.role==='neo').map(item => item.publication!);
   assert.equal(publications.length,9);
   const current=publications.find(item=>item.publicationId===first.publication.publicationId)!;assert.equal(current.sessionSource?.adapter,'codex-desktop');
+  assert.equal(current.sessionSource?.link, 'codex://threads/native-thread', name);
+  assert.equal(current.revisions?.[0]?.sessionSource?.link, 'codex://threads/earlier-thread', name);
   const desktop=publications.find(item=>item.session===desktopSession);
   assert(desktop, `${name} must return the Desktop publication`);
   assertDesktopSource(desktop.sessionSource);
@@ -99,6 +119,6 @@ try{
  assert.equal(retained.fullText,first.publication.fullText);assert.equal(retained.sessionSource,null);
  assert.deepEqual(app.db.getDatabase().prepare('SELECT payload_json FROM neo_publications ORDER BY sequence').all(),before);
  assert(before.every(row=>!String((row as {payload_json:string}).payload_json).includes('sessionSource')));
- Object.assign(observed,{passed:true,wireField:'sessionSource',qualifiedAndBare:true,localNeoAndSpace:true,safeLinks:true,producerCannotInject:true,retry:true,bothReadDoors:true,batchDedup:true,storedPayloadUnchanged:true});
+ Object.assign(observed,{passed:true,wireField:'sessionSource',qualifiedAndBare:true,localNeoAndSpace:true,safeLinks:true,producerCannotInject:true,retry:true,readDoors:3,revisionOpenTarget:true,batchDedup:true,storedPayloadUnchanged:true});
 }finally{ws?.close();await app?.cleanup();}
 observed.resourcesClosed=true;writeFileSync(join(run,'evidence/publication-open-target.json'),JSON.stringify(observed,null,2));console.log(JSON.stringify(observed));
