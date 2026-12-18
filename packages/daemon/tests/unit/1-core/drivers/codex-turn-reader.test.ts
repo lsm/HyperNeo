@@ -3,6 +3,7 @@ import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readCodexTurnFacts } from '../../../../src/lib/drivers/codex-turn-reader';
+import { WorkTurnFactSchema } from '../../../../src/lib/drivers/types';
 
 const at = (second: number) => `2026-11-06T04:00:${String(second).padStart(2, '0')}.000Z`;
 const ms = (second: number) => Date.parse(at(second));
@@ -97,7 +98,7 @@ describe('readCodexTurnFacts', () => {
             output: 4,
           },
         ],
-        context: { first: 30, peak: 30 },
+        context: { first: 30, peak: 30, last: 30 },
         usageComplete: withFinalTotals,
       });
     }
@@ -141,9 +142,46 @@ describe('readCodexTurnFacts', () => {
       models: [
         { model: 'fixture-model', rounds: 1, input: 15, cacheRead: 10, cacheWrite: 5, output: 2 },
       ],
-      context: { first: 30, peak: 30 },
+      context: { first: 30, peak: 30, last: 30 },
       usageComplete: false,
     });
+  });
+
+  test('final context is the last distinct response, not a repeat or the peak', async () => {
+    const sized = (input: number) => ({ ...callUsage, input_tokens: input });
+    write(
+      started(1, 'turn-1'),
+      modelContext(2),
+      usageRecord(3, 'first', sized(150_000)),
+      usageRecord(4, 'second', sized(190_000)),
+      usageRecord(5, 'third', sized(170_000)),
+      usageRecord(6, 'second', sized(190_000)),
+      completed(7, 'turn-1')
+    );
+    const [turn] = await readCodexTurnFacts(path);
+    expect(turn.usage?.context).toEqual({ first: 150_000, peak: 190_000, last: 170_000 });
+  });
+
+  test('a compaction after the last call leaves no final context until a new call', async () => {
+    const sized = (input: number) => ({ ...callUsage, input_tokens: input });
+    const compacted = (second: number) =>
+      JSON.stringify({ timestamp: at(second), type: 'compacted', payload: { message: '' } });
+    write(
+      started(1, 'turn-1'),
+      modelContext(2),
+      usageRecord(3, 'first', sized(310_000)),
+      compacted(4),
+      completed(5, 'turn-1'),
+      started(6, 'turn-1'),
+      modelContext(7),
+      usageRecord(8, 'second', sized(310_000)),
+      compacted(9),
+      usageRecord(10, 'third', sized(60_000)),
+      completed(11, 'turn-1')
+    );
+    const [stale, measured] = await readCodexTurnFacts(path);
+    expect(stale.usage?.context).toEqual({ first: 310_000, peak: 310_000 });
+    expect(measured.usage?.context).toEqual({ first: 310_000, peak: 310_000, last: 60_000 });
   });
 
   test('adds the client id Codex writes for a user item that ran, and nothing without one', async () => {
@@ -303,5 +341,34 @@ describe('readCodexTurnFacts', () => {
     expect(first).toHaveLength(10);
     const rest = await readCodexTurnFacts(path, first.at(-1)?.cursor);
     expect(rest.map((turn) => turn.id)).toEqual(['turn-10', 'turn-11', 'turn-12']);
+  });
+});
+
+describe('WorkTurnFactSchema', () => {
+  test('older facts without a final context still parse', () => {
+    const usage = {
+      models: [],
+      context: { first: 30, peak: 30 },
+      usageComplete: true,
+    };
+    const fact = {
+      id: 'turn-1',
+      startedAt: 1,
+      endedAt: 2,
+      ended: 'completed',
+      inputs: [],
+      urls: [],
+      finalUrls: [],
+      complete: true,
+      cursor: '{}',
+      usage,
+    };
+    expect(WorkTurnFactSchema.parse(fact).usage?.context).toEqual({ first: 30, peak: 30 });
+    expect(
+      WorkTurnFactSchema.safeParse({
+        ...fact,
+        usage: { ...usage, context: { first: 30, peak: 30, last: 'x' } },
+      }).success
+    ).toBe(false);
   });
 });

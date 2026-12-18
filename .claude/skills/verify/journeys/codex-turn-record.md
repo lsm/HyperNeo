@@ -8,6 +8,8 @@ each turn under its native turn ID. New turns appended later continue from the c
 The big turn has two distinct Codex responses, duplicate records carrying the
 final cumulative totals, and a record for another turn. Storage and `work.turns`
 report two calls with cache tokens counted once and the final totals verified.
+Final context is the last distinct response's input, even when an earlier
+response repeats after it.
 A turn with no usage leaves the field absent. An unreadable
 turn or a mismatch with Codex's cumulative turn totals keeps the known cost and
 marks it incomplete, even if a later record omits those totals. The appended
@@ -15,7 +17,8 @@ turn gets its own total.
 
 Two appended compaction turns use Codex's rollout order: start, usage, compacted
 history, turn context, completion. In `work.turns`, the record with a model has
-complete usage under that model. The record without a model leaves usage absent.
+complete usage under that model and no final context, because the compaction
+came after its last call. The record without a model leaves usage absent.
 
 The daemon then restarts with the usage column already present and its migration
 marker missing. Startup restores the marker and preserves all ten turns.

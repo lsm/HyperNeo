@@ -61628,6 +61628,9 @@
                                   "first": {
                                     "type": "number"
                                   },
+                                  "last": {
+                                    "type": "number"
+                                  },
                                   "peak": {
                                     "type": "number"
                                   }
@@ -86086,6 +86089,9 @@
                               "additionalProperties": false,
                               "properties": {
                                 "first": {
+                                  "type": "number"
+                                },
+                                "last": {
                                   "type": "number"
                                 },
                                 "peak": {

@@ -33,6 +33,7 @@ export type CodexOpenTurn = {
   complete: boolean;
   model?: string;
   calls: Map<string, CodexCall>;
+  lastInput?: number;
   missingUsage?: true;
   reportedTotals?: TokenTotals;
 };
@@ -81,7 +82,7 @@ function turnUsage(turn: CodexOpenTurn, complete: boolean): WorkTurnFact['usage'
   }
   return {
     models: [...models.values()],
-    context: { first, peak },
+    context: { first, peak, ...(turn.lastInput === undefined ? {} : { last: turn.lastInput }) },
     usageComplete:
       complete &&
       !turn.missingUsage &&
@@ -146,9 +147,12 @@ export function foldCodexTurnLine(
     const { response_id, usage, turn_token_usage } = call.data;
     if (usage.cached_input_tokens + usage.cache_write_input_tokens > usage.input_tokens)
       return { turn: { ...turn, missingUsage: true } };
-    if (!turn.calls.has(response_id)) turn.calls.set(response_id, { ...usage, model });
-    return { turn: { ...turn, reportedTotals: turn_token_usage ?? turn.reportedTotals } };
+    const reportedTotals = turn_token_usage ?? turn.reportedTotals;
+    if (turn.calls.has(response_id)) return { turn: { ...turn, reportedTotals } };
+    turn.calls.set(response_id, { ...usage, model });
+    return { turn: { ...turn, lastInput: usage.input_tokens, reportedTotals } };
   }
+  if (entry.type === 'compacted') return { turn: { ...turn, lastInput: undefined } };
   if (entry.type === 'event_msg' && payload.type === 'task_complete') {
     const final = withUrls(turn, payload.last_agent_message);
     const ended = payload.error ? 'errored' : 'completed';

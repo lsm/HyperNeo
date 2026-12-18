@@ -140,7 +140,7 @@ export const WorkTurnFactSchema = z.object({
           output: z.number(),
         })
       ),
-      context: z.object({ first: z.number(), peak: z.number() }),
+      context: z.object({ first: z.number(), peak: z.number(), last: z.number().optional() }),
       usageComplete: z.boolean(),
     })
     .optional(),

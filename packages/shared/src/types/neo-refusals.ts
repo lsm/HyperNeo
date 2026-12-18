@@ -165,6 +165,8 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'No image with that imageId is in this conversation. Use an imageId from the conversation’s messages.',
   invalid_agent_reference:
     'The agent reference does not match the target session. Pass the agent and session ids exactly as work.find returned them.',
+  invalid_compaction_limits:
+    'Compaction limits must be positive whole token counts, with the turn-end threshold below the hard limit. Fix the pair and try again.',
   invalid_epic_url:
     'The epic must be a GitHub issue URL such as https://github.com/owner/repo/issues/123. Pass the issue’s URL.',
   invalid_input: 'The input does not match this operation’s schema. Fix the fields and try again.',
