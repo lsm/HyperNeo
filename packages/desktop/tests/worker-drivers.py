@@ -663,9 +663,11 @@ open(sys.argv[2], 'w').write(reply.decode())
         wait_until(lambda: not alive(driver['pid']))
         self.assertFalse((self.root / 'desktop/control.sock').exists())
 
-    def assert_locked_replacement(self, cause):
+    def assert_locked_replacement(self, cause, reason='screen_locked', message='could not unlock it with Locked Use'):
         self.launch_replacement(FIXTURE_LOCKED_LAUNCH='1')
-        self.assertEqual(self.dispatch_call('replacement', fixture_screen_locked=True)['reason'], 'screen_locked')
+        reply = self.dispatch_call('replacement', fixture_screen_locked=True)
+        self.assertEqual(reply['reason'], reason)
+        self.assertIn(message, reply['content'][0]['text'])
         self.process.send_signal(signal.SIGINT)
         self.assertEqual(self.process.wait(timeout=10), 0)
         self.assertIn('Locked Use suppressed at startup: ' + cause, self.process.stderr.read())
@@ -684,7 +686,9 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(exited.exists())
         self.assertFalse((self.root / 'desktop/control.sock').exists())
         self.assertEqual((self.root / 'desktop/control.lock').stat().st_size, 0)
-        self.assert_locked_replacement('waiting for quiet period')
+        self.assert_locked_replacement(
+            'waiting for quiet period', 'locked_use_paused',
+            'Locked Use is paused for 10 more minutes after HyperNeo Desktop restarted')
 
     def test_sigterm_with_unconfirmed_release_keeps_unclean_marker(self):
         _, exited = self.turn_guardian()

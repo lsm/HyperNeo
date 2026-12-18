@@ -8,6 +8,7 @@ import {
   createDesktopCallOperation,
   decideDesktopCall,
 } from '../../../../src/lib/desktop/call-operation.ts';
+import { dispatchAuditedDesktopCall } from '../../../../src/lib/desktop/call-audit.ts';
 import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.ts';
 import { desktopTodosRead } from '../../../../src/lib/desktop/opt-in.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -657,3 +658,26 @@ test('a malformed host reply does not leak reply bytes into the audit or tool er
     error: 'Invalid desktop host reply.',
   });
 });
+
+test.each(['clipboard_status', 'clipboard_clear', 'clipboard_save'])(
+  'a refused %s keeps the host message for the worker',
+  async (tool) => {
+    reason = 'locked_use_paused';
+    dispatched = false;
+    body = { content: [{ type: 'text', text: 'Locked Use is paused for 3 more minutes.' }] };
+    const reply = await dispatchAuditedDesktopCall(
+      root,
+      {
+        worker: 'worker-a',
+        workDir: root,
+        apps: ['org.example.app'],
+        todo: 'todo',
+        todos: ['todo'],
+        tool,
+        arguments: { pid: 123 },
+      },
+      () => {}
+    );
+    expect(reply).toMatchObject({ reason: 'locked_use_paused', content: body.content });
+  }
+);
