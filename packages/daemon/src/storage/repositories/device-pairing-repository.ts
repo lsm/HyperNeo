@@ -250,6 +250,10 @@ export class DevicePairingRepository {
       .all() as ReturnType<DevicePairingRepository['listDevices']>;
   }
 
+  listUnpairedAsync() {
+    return gatewayFor(this.db).call(pairingStateReads, 'listUnpaired');
+  }
+
   listUnpaired(): {
     client: 'browser' | 'native';
     origin: string | null;
