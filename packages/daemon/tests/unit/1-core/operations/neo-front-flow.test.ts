@@ -2607,6 +2607,14 @@ test('looking up a published message never reads it on the main connection', asy
   expect(find).not.toHaveBeenCalled();
 });
 
+test('the daily dropped-work publication finds its conversation without the main connection', async () => {
+  const lookup = vi.spyOn(service.repo, 'conversationId');
+  const append = vi.fn(() => ({ accepted: true }));
+  await publishDroppedWork(service, 1, append as never);
+  expect(append).toHaveBeenCalledWith(expect.objectContaining({ conversationId }));
+  expect(lookup).not.toHaveBeenCalled();
+});
+
 test('two settled inputs are each handed to Neo once and nothing is published', async () => {
   const first = await deliveredConvoInput();
   const second = await deliveredConvoInput();
