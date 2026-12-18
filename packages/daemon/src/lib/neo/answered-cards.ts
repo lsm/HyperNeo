@@ -86,7 +86,7 @@ type AnsweredQuestion = Pick<
 
 export function previewNeoAnsweredCard(
   question: AnsweredQuestion,
-  todos: readonly NeoTodo[],
+  todos: readonly Pick<NeoTodo, 'id' | 'title'>[],
   packs?: Parameters<typeof neoSystemCardCodes>[2]
 ): NeoAnsweredCard {
   const { id, askId, text, yesLabel, noLabel, kind, answeredBy, answeredAt, options } = question;

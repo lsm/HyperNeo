@@ -10,6 +10,7 @@ import {
   timelinePublication,
 } from './neo-timeline-projection-fixture.ts';
 import { neoTimelinePageReads } from '../../../../src/storage/repositories/neo-timeline-page.ts';
+import { NeoMatterRepository } from '../../../../src/storage/repositories/neo-matter-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -49,6 +50,35 @@ function answer(
 }
 
 describe('neo.conversation.timeline.page keys', () => {
+  test('projects the same bounded answered cards as the snapshot', () =>
+    withTimeline((db, reader) => {
+      seedTimelineProjections(db);
+      db.run(
+        `INSERT INTO neo_questions (id, matter_id, todo_id, kind, text, answer,
+          todos, options, cause, created_at, answered_at, answered_by)
+        VALUES ('start-card', 'matter', NULL, 'start', 'Start', '["todo","missing"]',
+            '["todo","missing"]', NULL, NULL, 0, ?1, 'button'),
+          ('design-card', 'matter', 'todo', 'choice', 'Review', '"Yes"',
+            '[]', '["Yes","No"]', 'plan-design-scope', 0, ?1, 'chat'),
+          ('long-card', 'matter', NULL, 'reply', ?2, ?3,
+            '[]', NULL, NULL, 0, ?1, 'chat')`,
+        tie,
+        '💬'.repeat(150),
+        JSON.stringify('💬'.repeat(220))
+      );
+      const expected =
+        new NeoMatterRepository(db).snapshot(undefined, 20, false, undefined, [], {
+          id: conversationId,
+          readAnswers: true,
+        }).answeredCards ?? [];
+      expect(expected).toHaveLength(3);
+      const cards = reader
+        .page({ conversationId, limit: 3 })
+        .rows.map((row) => row.kind === 'answer' && row.answer);
+      expect(cards).toEqual(expected);
+      expect(cards[2]).toMatchObject({ picked: [{ value: 'Saved todo title' }, { value: '' }] });
+    }));
+
   test('walks same-millisecond ties across mixed pages in both directions', () =>
     withTimeline((db, reader) => {
       for (const [sequence, time] of [
