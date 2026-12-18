@@ -28,6 +28,9 @@ try {
   await transport.initialize();
   const { id } = await hub.request<{ id: string }>('space.create', { name: 'Workshop', workspacePath });
   assert(id);
+  const otherPath = join(run, 'other');
+  mkdirSync(otherPath);
+  const other = await hub.request<{ id: string }>('space.create', { name: 'Other', workspacePath: otherPath });
   const db = app.db.getDatabase();
   db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20002)
     INSERT INTO space_tasks (id, space_id, task_number, title, status, created_at, updated_at)
@@ -46,6 +49,7 @@ try {
     assert.deepEqual(overview.tasks.map(t => t.id), ['task-2', 'task-1']);
     const list = await hub.request<Row[]>('space.listWithTasks', { summary: true });
     assert.deepEqual(list.find(space => space.id === id)?.tasks.map(t => t.id), ['task-1']);
+    assert.deepEqual(list.find(space => space.id === other.id)?.tasks, []);
   } finally {
     db.prepare = prepare;
   }

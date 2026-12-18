@@ -620,6 +620,8 @@ For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-remov
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
 
+For Space overview and list requests, check [task visibility](journeys/space-task-reads.md).
+
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
 
 For live working-list changes, follow [session events](journeys/working-events.md).

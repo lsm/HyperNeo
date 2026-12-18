@@ -7,6 +7,7 @@ import type {
   SpaceWorkspace,
   SpaceWorkflowRun,
 } from '@hyperneo/shared';
+import { readSpaceTaskViews } from '../../../../src/storage/repositories/space-task-view.ts';
 import { setupSpaceHandlers } from '../../../../../space/src/rpc/space-handlers';
 import {
   WorkspaceRegistrationError,
@@ -242,8 +243,7 @@ describe('space-handlers', () => {
     setupSpaceHandlers(
       hub,
       spaceManager,
-      taskRepo,
-      runRepo,
+      async (request) => readSpaceTaskViews(request, taskRepo, runRepo, (tasks) => tasks),
       internalEventBus,
       workflowManager ?? createMockSpaceWorkflowManager(),
       sessionManager,
