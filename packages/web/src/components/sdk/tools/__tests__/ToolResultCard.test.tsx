@@ -641,6 +641,30 @@ describe('ToolResultCard Component', () => {
       ).toHaveLength(2);
     });
 
+    it('keeps every content image beside an uncapped structured image, in one row', () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-mixed"
+          input={{ file_path: '/art/mixed.png' }}
+          output={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BBBB' } },
+            ],
+          }}
+          structuredOutput={{ type: 'image', file: { type: 'image/png', base64: 'AAAA' } }}
+          defaultExpanded={true}
+        />
+      );
+      const buttons = screen.getAllByRole('button', {
+        name: 'Open image read from /art/mixed.png',
+      });
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0].parentElement?.className).toContain('flex-wrap');
+    });
+
     it('keeps rendering a Read image passed directly as the tool output', () => {
       render(
         <ToolResultCard

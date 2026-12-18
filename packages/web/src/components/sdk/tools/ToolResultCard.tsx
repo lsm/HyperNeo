@@ -41,10 +41,6 @@ function readImageSources(
   output: unknown,
   linked: (index: number) => string | null
 ): { src: string; fullSrc?: string }[] {
-  const structuredImage = readImageSource(structuredOutput);
-  if (structuredImage) return [{ src: structuredImage }];
-  const directImage = readImageSource(output);
-  if (directImage) return [{ src: directImage }];
   const content =
     output && typeof output === 'object' ? (output as Record<string, unknown>).content : null;
   let index = -1;
@@ -57,9 +53,12 @@ function readImageSources(
     const fullSrc = 'data_capped' in record ? linked(index) : null;
     return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
   });
+  if (found.length) return found;
+  const whole = readImageSource(structuredOutput) ?? readImageSource(output);
+  if (whole) return [{ src: whole }];
   const structured = structuredOutput as Record<string, unknown> | null;
   const fullSrc = structured?.type === 'image' && 'data_capped' in structured ? linked(0) : null;
-  return found.length || !fullSrc ? found : [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }];
+  return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
 }
 
 function readContentText(output: unknown): string | null {
@@ -488,7 +487,9 @@ function ToolResultCardBody({
                   File unchanged: {readOutput.file.filePath}
                 </div>
               ) : readOutput.type === 'image' && readImages.length > 0 ? (
-                <MessagePhotos photos={readPhotos} />
+                <div class="flex flex-wrap gap-2">
+                  <MessagePhotos photos={readPhotos} />
+                </div>
               ) : (
                 <pre class="text-xs bg-surface-raised p-3 rounded overflow-x-auto border border-line">
                   {JSON.stringify(readOutput, null, 2)}
@@ -497,7 +498,9 @@ function ToolResultCardBody({
             ) : readImages.length > 0 ? (
               <div class="space-y-2">
                 {readText && <div class="text-xs text-fg-muted">{readText}</div>}
-                <MessagePhotos photos={readPhotos} />
+                <div class="flex flex-wrap gap-2">
+                  <MessagePhotos photos={readPhotos} />
+                </div>
               </div>
             ) : readText ? (
               <CodeViewer
