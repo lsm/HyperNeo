@@ -15,6 +15,7 @@ import {
   isOverImageLimit,
   shrinkImage,
   validateImageFile,
+  validateImageType,
 } from '../lib/file-utils.ts';
 import type { NeoVideo } from './neo-intake.ts';
 
@@ -36,7 +37,7 @@ function admitFile(file: File, videos = false): { value: File } | { reason: stri
       ? { value: file }
       : { reason: 'Videos must be non-empty and at most 100 MiB.' };
   if (file.type.startsWith('image/')) {
-    const error = isOverImageLimit(file) ? null : validateImageFile(file);
+    const error = isOverImageLimit(file) ? validateImageType(file) : validateImageFile(file);
     return error ? { reason: error } : { value: file };
   }
   if (

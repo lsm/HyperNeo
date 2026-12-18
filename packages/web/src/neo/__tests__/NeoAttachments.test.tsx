@@ -181,10 +181,33 @@ describe('Neo attachments', () => {
     const big = new File([new Uint8Array(4 * 1024 * 1024)], 'screen.png', { type: 'image/png' });
     await expect(readNeoAttachment(big)).rejects.toThrow(/screen\.png.*too large.*smaller/i);
   });
+  it('refuses an unsupported image type over the limit and shrinks a still GIF', async () => {
+    const bmp = new File([new Uint8Array(4 * 1024 * 1024)], 'big.bmp', { type: 'image/bmp' });
+    expect(await readNeoAttachment(bmp)).toContain('Only images are supported');
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 100, height: 100, close: vi.fn() }))
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) =>
+      callback(new Blob(['small']))
+    );
+    const still = new File([new Uint8Array(4 * 1024 * 1024)], 'still.gif', { type: 'image/gif' });
+    expect(await readNeoAttachment(still)).toMatchObject({
+      kind: 'image',
+      image: { media_type: 'image/jpeg' },
+    });
+    vi.restoreAllMocks();
+  });
   it('refuses an animated image over the limit instead of flattening it', async () => {
     const createImageBitmap = vi.fn();
     vi.stubGlobal('createImageBitmap', createImageBitmap);
-    const gif = new File([new Uint8Array(4 * 1024 * 1024)], 'loop.gif', { type: 'image/gif' });
+    const frames = new Uint8Array(4 * 1024 * 1024);
+    frames.set([0x21, 0xf9, 0x04, 0, 0, 0, 0x21, 0xf9, 0x04]);
+    const gif = new File([frames], 'loop.gif', { type: 'image/gif' });
     await expect(readNeoAttachment(gif)).rejects.toThrow(/loop\.gif.*animat/i);
     const head = new TextEncoder().encode('RIFF....WEBPVP8X....ANIM');
     const webp = new Uint8Array(4 * 1024 * 1024);

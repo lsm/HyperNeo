@@ -54,7 +54,13 @@ export function isOverImageLimit(file: File): boolean {
 }
 
 export async function isAnimatedImage(file: File): Promise<boolean> {
-  if (file.type === 'image/gif') return true;
+  if (file.type === 'image/gif') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let frames = 0;
+    for (let i = 0; i + 2 < bytes.length && frames < 2; i++)
+      if (bytes[i] === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 0x04) frames++;
+    return frames > 1;
+  }
   const head = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
   const text = new TextDecoder('latin1').decode(head);
   return file.type === 'image/webp' ? text.includes('ANIM') : text.includes('acTL');
@@ -94,10 +100,13 @@ export async function shrinkImage(file: File): Promise<File | null> {
   }
 }
 
+export function validateImageType(file: File): string | null {
+  return isValidImageType(file.type) ? null : `Only images are supported (PNG, JPEG, GIF, WebP)`;
+}
+
 export function validateImageFile(file: File): string | null {
-  if (!isValidImageType(file.type)) {
-    return `Only images are supported (PNG, JPEG, GIF, WebP)`;
-  }
+  const typeError = validateImageType(file);
+  if (typeError) return typeError;
 
   if (!isValidFileSize(file.size)) {
     return `Image must be under ${getMaxFileSizeMB()}MB`;
