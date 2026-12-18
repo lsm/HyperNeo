@@ -178,6 +178,7 @@ export function createNeoAttentionRound(deps: {
   failed(error: unknown): void;
   clone: Clone;
   named(matterIds: readonly string[], neoBusy: boolean): void;
+  sessionRetryMs?: number;
 }) {
   const readSteps = async (now: number): Promise<NeoStepSnapshot> => {
     const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
@@ -303,7 +304,16 @@ export function createNeoAttentionRound(deps: {
         pending = undefined;
         const snapshot = settled ? undefined : sweep;
         sweep = undefined;
-        const sessionId = await deps.session();
+        let sessionId: string | undefined;
+        try {
+          sessionId = await deps.session();
+        } catch (error) {
+          deps.failed(error);
+          queueRound({ settled, sweep: scanLegacy, helperOnly });
+          clearTimeout(backlogTimer);
+          backlogTimer = setTimeout(() => void trigger('chore'), deps.sessionRetryMs ?? 1000);
+          return;
+        }
         const targets = sessionId ? [sessionId] : [];
         if (scanLegacy) {
           const legacySessions = await deps
