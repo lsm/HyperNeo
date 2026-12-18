@@ -79,6 +79,7 @@ export interface ToolResultCardProps {
   input: unknown;
   output?: unknown;
   structuredOutput?: unknown;
+  readImages?: readonly { toolUseId: string; index: number }[];
   isError?: boolean;
   variant?: ToolCardVariant;
   defaultExpanded?: boolean;

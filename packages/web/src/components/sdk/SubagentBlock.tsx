@@ -597,6 +597,7 @@ function NestedMessageRenderer({
             | {
                 content: unknown;
                 structuredOutput?: unknown;
+                readImages?: readonly { toolUseId: string; index: number }[];
                 isOutputRemoved?: boolean;
                 messageUuid?: string;
                 sessionId?: string;
@@ -613,6 +614,7 @@ function NestedMessageRenderer({
               input={toolBlock.input}
               output={resultData?.content}
               structuredOutput={resultData?.structuredOutput}
+              readImages={resultData?.readImages}
               isError={
                 ((resultData?.content as Record<string, unknown>)?.is_error as boolean) || false
               }

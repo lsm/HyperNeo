@@ -290,7 +290,7 @@ describe('SDKAssistantMessage', () => {
       fireEvent.click(getByRole('button', { name: /Read.*file.txt/ }));
 
       const trigger = getByRole('button', {
-        name: 'Open Image read from /test/file.txt full size',
+        name: 'Open image read from /test/file.txt',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
     });

@@ -380,6 +380,7 @@ function ToolUseBlock({
     | {
         content: unknown;
         structuredOutput?: unknown;
+        readImages?: readonly { toolUseId: string; index: number }[];
         messageUuid?: string;
         sessionId?: string;
         isOutputRemoved?: boolean;
@@ -560,6 +561,7 @@ function ToolUseBlock({
       input={block.input}
       output={content}
       structuredOutput={structuredOutput}
+      readImages={resultData?.readImages}
       isError={((content as Record<string, unknown>)?.is_error as boolean) || false}
       variant="default"
       messageUuid={messageUuid}

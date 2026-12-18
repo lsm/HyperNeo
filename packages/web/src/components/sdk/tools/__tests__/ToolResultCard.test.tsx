@@ -522,7 +522,7 @@ describe('ToolResultCard Component', () => {
       );
 
       const trigger = screen.getByRole('button', {
-        name: 'Open Image read from /art/picture.png full size',
+        name: 'Open image read from /art/picture.png',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe(src);
       fireEvent.click(trigger);
@@ -558,9 +558,158 @@ describe('ToolResultCard Component', () => {
 
       expect(screen.getByText('Image loaded')).toBeTruthy();
       const trigger = screen.getByRole('button', {
-        name: 'Open Image read from /art/picture.jpg full size',
+        name: 'Open image read from /art/picture.jpg',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
+    });
+
+    it('links a capped Read image by session, result and tool call and pages both images', async () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read/big"
+          sessionId="s 1"
+          messageUuid="u1"
+          input={{ file_path: '/art/big.png' }}
+          output={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+              { type: 'image', data_capped: { chars: 9000000 } },
+            ],
+          }}
+          defaultExpanded={true}
+        />
+      );
+
+      const [, big] = screen.getAllByRole('button', {
+        name: 'Open image read from /art/big.png',
+      });
+      expect(big.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+      fireEvent.click(big);
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('2 / 2');
+      expect(dialog.querySelector('img')?.getAttribute('src')).toBe(
+        '/api/sessions/s%201/messages/u1/read-images/read%2Fbig/1'
+      );
+    });
+
+    it('links a capped structured Read image and keeps every content image', async () => {
+      const capped = {
+        type: 'image',
+        file: { base64: '', type: 'image/png' },
+        data_capped: { chars: 9 },
+      };
+      const { unmount } = render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-structured"
+          sessionId="s1"
+          messageUuid="u2"
+          input={{ file_path: '/art/s.png' }}
+          output={{ type: 'tool_result', content: [] }}
+          structuredOutput={capped}
+          defaultExpanded={true}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Open image read from /art/s.png' }));
+      expect((await screen.findByRole('dialog')).querySelector('img')?.getAttribute('src')).toBe(
+        '/api/sessions/s1/messages/u2/read-images/read-structured/0'
+      );
+      unmount();
+
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-two"
+          sessionId="s1"
+          messageUuid="u3"
+          input={{ file_path: '/art/two.png' }}
+          output={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', data_capped: { chars: 9 } },
+              { type: 'image', data_capped: { chars: 9 } },
+            ],
+          }}
+          structuredOutput={capped}
+          defaultExpanded={true}
+        />
+      );
+      expect(
+        screen.getAllByRole('button', { name: 'Open image read from /art/two.png' })
+      ).toHaveLength(2);
+    });
+
+    it('keeps every content image beside an uncapped structured image, in one row', () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-mixed"
+          input={{ file_path: '/art/mixed.png' }}
+          output={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+              { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BBBB' } },
+            ],
+          }}
+          structuredOutput={{ type: 'image', file: { type: 'image/png', base64: 'AAAA' } }}
+          defaultExpanded={true}
+        />
+      );
+      const buttons = screen.getAllByRole('button', {
+        name: 'Open image read from /art/mixed.png',
+      });
+      expect(buttons).toHaveLength(2);
+      expect(buttons[0].parentElement?.className).toContain('flex-wrap');
+    });
+
+    it('adds Read images the feed cap left out, using the captured refs', async () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-cut"
+          sessionId="s1"
+          messageUuid="u4"
+          input={{ file_path: '/art/cut.png' }}
+          output={{
+            type: 'tool_result',
+            content: [{ type: 'text', text: 'long text' }],
+            output_capped: { chars: 99999 },
+          }}
+          readImages={[
+            { toolUseId: 'read-cut', index: 0 },
+            { toolUseId: 'read-cut', index: 1 },
+            { toolUseId: 'other', index: 0 },
+          ]}
+          defaultExpanded={true}
+        />
+      );
+      const buttons = screen.getAllByRole('button', { name: 'Open image read from /art/cut.png' });
+      expect(buttons).toHaveLength(2);
+      fireEvent.click(buttons[1]);
+      expect((await screen.findByRole('dialog')).querySelector('img')?.getAttribute('src')).toBe(
+        '/api/sessions/s1/messages/u4/read-images/read-cut/1'
+      );
+    });
+
+    it('keeps an uncapped structured Read image inline when refs exist', () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-inline"
+          sessionId="s1"
+          messageUuid="u5"
+          input={{ file_path: '/art/inline.png' }}
+          output={{ type: 'tool_result', content: [] }}
+          structuredOutput={{ type: 'image', file: { type: 'image/png', base64: 'AAAA' } }}
+          readImages={[{ toolUseId: 'read-inline', index: 0 }]}
+          defaultExpanded={true}
+        />
+      );
+      const trigger = screen.getByRole('button', { name: 'Open image read from /art/inline.png' });
+      expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
     });
 
     it('keeps rendering a Read image passed directly as the tool output', () => {
@@ -575,7 +724,7 @@ describe('ToolResultCard Component', () => {
       );
 
       const trigger = screen.getByRole('button', {
-        name: 'Open Image read from /art/direct.webp full size',
+        name: 'Open image read from /art/direct.webp',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/webp;base64,CCCC');
     });

@@ -70,6 +70,7 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
 For oversized Neo photos, check [shrinking before send](journeys/neo-oversize-photo.md).
 
 For the web gallery More panel, check [source and Copy](journeys/web-gallery-more.md).
+For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
 
 ## Rules

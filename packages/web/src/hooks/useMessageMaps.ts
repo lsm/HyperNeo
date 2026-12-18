@@ -15,6 +15,7 @@ import { arraysShallowEqual, mapsEqual, setsEqual } from '../lib/collection-equa
 export interface ToolResultData {
   content: unknown;
   structuredOutput?: unknown;
+  readImages?: readonly { toolUseId: string; index: number }[];
   messageUuid: string | undefined;
   sessionId: string;
   isOutputRemoved: boolean;
@@ -53,6 +54,7 @@ function toolResultsEqual(a: ToolResultData, b: ToolResultData): boolean {
   return (
     a.content === b.content &&
     a.structuredOutput === b.structuredOutput &&
+    a.readImages === b.readImages &&
     a.messageUuid === b.messageUuid &&
     a.sessionId === b.sessionId &&
     a.isOutputRemoved === b.isOutputRemoved
@@ -103,6 +105,7 @@ export function useMessageMaps(
                   !isReplacementRemoved && resultBlocks.length === 1
                     ? msg.tool_use_result
                     : undefined,
+                readImages: (msg as { readImages?: ToolResultData['readImages'] }).readImages,
                 messageUuid: msg.uuid,
                 sessionId,
                 isOutputRemoved: isRemoved,
