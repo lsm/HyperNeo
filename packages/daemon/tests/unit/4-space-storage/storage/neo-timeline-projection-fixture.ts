@@ -45,7 +45,7 @@ export function seedTimelineProjections(db: Database) {
     };
     input.askOrigin.messageId = input.requestId;
     db.run(
-      'INSERT INTO neo_conversation_asks VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO neo_conversation_asks (sequence, conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)',
       i,
       timelineConversationId,
       input.requestId,
