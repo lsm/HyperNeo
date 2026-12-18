@@ -353,6 +353,15 @@ export class AgentMemoryRepository {
       .all(spaceId, DUPLICATE_COMPARISON_LIMIT) as AgentMemoryRow[];
     const deletedIds = new Set<number>();
     const touchedIds = new Set<number>();
+    const tokenCache = new Map<number, Set<string> | null>();
+    const tokensOf = (id: number): Set<string> | null => {
+      const cached = tokenCache.get(id);
+      if (cached !== undefined) return cached;
+      const row = this.readRowById(id);
+      const tokens = row ? memoryTokens(row.content) : null;
+      tokenCache.set(id, tokens);
+      return tokens;
+    };
     let merged = 0;
 
     for (const candidate of initialRows) {
@@ -361,19 +370,21 @@ export class AgentMemoryRepository {
       if (!target) continue;
       for (const otherCandidate of initialRows) {
         if (otherCandidate.id === target.id || deletedIds.has(otherCandidate.id)) continue;
-        const other = this.readRowById(otherCandidate.id);
-        if (!other) continue;
-        const similarity = jaccardSimilarity(
-          memoryTokens(target.content),
-          memoryTokens(other.content)
-        );
+        const otherTokens = tokensOf(otherCandidate.id);
+        const targetTokens = tokensOf(target.id);
+        if (!otherTokens || !targetTokens) continue;
+        const similarity = jaccardSimilarity(targetTokens, otherTokens);
         if (similarity < threshold) continue;
 
+        const other = this.readRowById(otherCandidate.id);
+        if (!other) continue;
         const mergeTarget = chooseMergeTarget(target, other);
         const source = mergeTarget.id === target.id ? other : target;
         this.mergeMemoryRows(mergeTarget, source);
         deletedIds.add(source.id);
         touchedIds.add(mergeTarget.id);
+        tokenCache.delete(mergeTarget.id);
+        tokenCache.delete(source.id);
         merged++;
         if (source.id === target.id) break;
         target = this.readRowById(mergeTarget.id) ?? mergeTarget;
