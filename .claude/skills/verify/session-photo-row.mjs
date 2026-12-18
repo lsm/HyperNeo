@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
 const [port, directory] = process.argv.slice(2);
-assert(port && directory, 'usage: message-image-link.mjs <port> <run-dir>');
+assert(port && directory, 'usage: session-photo-row.mjs <port> <run-dir>');
 assert.notEqual(port, '8399');
 const run = resolve(directory);
 const env = { ...process.env, VERIFY_PORT: port };

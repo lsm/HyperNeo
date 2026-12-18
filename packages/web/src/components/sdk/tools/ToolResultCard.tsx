@@ -33,15 +33,18 @@ function readImageSource(value: unknown): string | null {
   return `data:${mediaType};base64,${data}`;
 }
 
+const CAPPED_IMAGE_PLACEHOLDER =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAQ0lEQVR42u3PMQ0AAAgDsPnXtwM5WOAlaVIDTTuvRUBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgagHEMQHDqn9gAwAAAABJRU5ErkJggg==';
+
 function readImageSources(
   structuredOutput: unknown,
   output: unknown,
   linked: (index: number) => string | null
-): string[] {
+): { src: string; fullSrc?: string }[] {
   const structuredImage = readImageSource(structuredOutput);
-  if (structuredImage) return [structuredImage];
+  if (structuredImage) return [{ src: structuredImage }];
   const directImage = readImageSource(output);
-  if (directImage) return [directImage];
+  if (directImage) return [{ src: directImage }];
   if (!output || typeof output !== 'object') return [];
   const content = (output as Record<string, unknown>).content;
   if (!Array.isArray(content)) return [];
@@ -50,8 +53,10 @@ function readImageSources(
     const record = block as Record<string, unknown> | null;
     if (record?.type !== 'image') return [];
     index += 1;
-    const src = readImageSource(block) ?? ('data_capped' in record ? linked(index) : null);
-    return src ? [src] : [];
+    const src = readImageSource(block);
+    if (src) return [{ src }];
+    const fullSrc = 'data_capped' in record ? linked(index) : null;
+    return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
   });
 }
 
@@ -154,7 +159,7 @@ function ToolResultCardBody({
     toolName === 'Read' ? readImageSources(structuredOutput, output, linkedReadImage) : [];
   const readPath = inputRecord?.file_path as string | undefined;
   const readLabel = readPath ? `Image read from ${readPath}` : 'Image read by agent';
-  const readPhotos = readImages.map((src) => ({ src, label: readLabel }));
+  const readPhotos = readImages.map((image) => ({ ...image, label: readLabel }));
   const readText = toolName === 'Read' ? readContentText(output) : null;
 
   const colors = getToolColors(toolName);

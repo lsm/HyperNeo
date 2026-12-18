@@ -582,15 +582,16 @@ describe('ToolResultCard Component', () => {
         />
       );
 
-      const [small, big] = screen.getAllByRole('button', {
+      const [, big] = screen.getAllByRole('button', {
         name: 'Open image read from /art/big.png',
       });
-      expect(big.querySelector('img')?.getAttribute('src')).toBe(
+      expect(big.querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+      fireEvent.click(big);
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('2 / 2');
+      expect(dialog.querySelector('img')?.getAttribute('src')).toBe(
         '/api/sessions/s%201/messages/u1/read-images/read%2Fbig/1'
       );
-      fireEvent.click(small);
-      const dialog = await screen.findByRole('dialog');
-      expect(dialog.textContent).toContain('1 / 2');
     });
 
     it('keeps rendering a Read image passed directly as the tool output', () => {
