@@ -81,6 +81,7 @@ export function NeoComposer({
   draft,
   onDraft,
   onError,
+  onAttachError,
   onTranscript,
   onSend,
   preference,
@@ -111,6 +112,7 @@ export function NeoComposer({
   draft: string;
   onDraft: (value: string) => void;
   onError: (message: string) => void;
+  onAttachError?: (message: string) => void;
   onTranscript: (text: string) => void;
   onSend: (
     input: Parameters<ReturnType<typeof createNeoIntakeClient>['send']>[0],
@@ -472,7 +474,7 @@ export function NeoComposer({
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
-          void attachments.add(files, onError, !forSession);
+          void attachments.add(files, onAttachError ?? onError, !forSession);
         }}
       />
       {showVoiceRecording ? (
@@ -501,7 +503,7 @@ export function NeoComposer({
             const files = Array.from(event.clipboardData?.files ?? []);
             if (files.length) {
               event.preventDefault();
-              void attachments.add(files, onError, !forSession);
+              void attachments.add(files, onAttachError ?? onError, !forSession);
             }
           }}
           onKeyDown={(event) => {

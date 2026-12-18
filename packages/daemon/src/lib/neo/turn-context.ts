@@ -16,5 +16,6 @@ export function neoTurnContext(db: Database): NeoTurnContext {
   return {
     now: () => context().now(),
     missedReplies: (now) => context().missedReplies(now),
+    cardsAfterMessages: (sessionId, ids) => context().cardsAfterMessages(sessionId, ids),
   };
 }

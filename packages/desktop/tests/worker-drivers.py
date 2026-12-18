@@ -79,6 +79,8 @@ with channel.makefile('rb') as stream:
             open(arguments['fixture_background_wait'], 'w').close()
             time.sleep(0.5)
         returning = os.path.join(os.path.dirname(home), 'return-on-list')
+        if escalated and arguments.get('fixture_ui_moves'):
+            open(os.path.join(os.path.dirname(home), 'ui-moved'), 'w').close()
         if escalated and isinstance(arguments.get('fixture_away'), str) and not os.path.exists(returning):
             os.remove(arguments['fixture_away'])
         if escalated:
@@ -97,7 +99,9 @@ with channel.makefile('rb') as stream:
                 arguments.get('fixture_copy_mode', arguments.get('delivery_mode')) == arguments.get('delivery_mode')):
             subprocess.run(arguments['fixture_copy'], check=True)
         if name == 'get_window_state' and arguments.get('session') == 'hyperneo-revision-check':
-            result = {'structuredContent': {'window_id': arguments['window_id'], 'ui_tree_revision': 8}}
+            stable = (os.path.exists(os.path.join(os.path.dirname(home), 'ui-stable'))
+                      and not os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')))
+            result = {'structuredContent': {'window_id': arguments['window_id'], 'ui_tree_revision': 7 if stable else 8}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'ui_tree_revision': 7, 'screenshot_frame_valid': True,
@@ -1753,9 +1757,62 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(sweep()['result']['closed'], 1)
         print('busy=deferred leased=deferred after_stop=1')
 
+    def test_sweep_skips_suppressed_locked_launch(self):
+        started, _ = self.turn_guardian()
+        records = self.lifecycle() / 'opened.json'
+        records.parent.mkdir(mode=0o700, parents=True)
+        records.parent.parent.chmod(0o700)
+        pid = finder()
+        opened = [dict(todo='ended', pid=pid, token='hn-old', tab=3)]
+        records.write_text(json.dumps(opened))
+        (self.root / 'windows.json').write_text(json.dumps({'hn-old': [owned_window(pid)]}))
+        self.assertEqual(self.call('closeEnded', worker=None, todos=[])['result']['closed'], 0)
+        self.assertFalse(started.exists())
+        self.assertEqual(self.chrome_events(), [])
+        self.assertEqual(json.loads(records.read_text()), opened)
+
+    test_sweep_skips_suppressed_locked_launch.desktop_env = {'FIXTURE_LOCKED_LAUNCH': '1'}
+
+    def test_sweep_verifies_closure_without_extending_cover(self):
+        started, exited = self.turn_guardian()
+        pid = finder()
+        records = self.lifecycle('worker-0') / 'opened.json'
+        records.parent.mkdir(mode=0o700, parents=True)
+        records.parent.parent.chmod(0o700)
+        opened = [dict(todo='ended', pid=pid, token=f'hn-{key}', tab=tab, createdAt=age)
+                  for key, tab, age in [('recent', 88, 2**50), ('old', 3, 1),
+                                        ('gone', 4, 2), ('unknown', 5, 3), ('absent', 99, 4), ('moved', 77, 5)]]
+        records.write_text(json.dumps(opened))
+        listing = self.root / 'windows.json'
+        listing.write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened[:2] + opened[4:]}))
+        sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-worker-a'])['result']
+        report = sweep()
+        self.assertEqual(report['closed'], 1)
+        chrome = report['browsers']['chrome']
+        self.assertEqual(chrome['skipped'], chrome['seen'])
+        self.assertFalse(started.exists())
+        self.assertEqual([event[-1] for event in self.chrome_events()], ['3', '88'])
+        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [88, 5, 77])
+        listing.unlink()
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, workDir=str(self.work))
+        self.assertTrue(started.exists())
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        listing.write_text(json.dumps({'hn-unknown': [owned_window(pid)]}))
+        self.assertEqual(sweep()['closed'], 1)
+        self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [88, 77])
+        self.assertFalse(exited.exists())
+        print('uncovered=1 covered=1 unverified=retained missing=retired')
+
     def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
         sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-live'])
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 0}})
+        report = sweep()['result']
+        self.assertEqual(set(report), {'seen', 'closed', 'browsers'})
+        self.assertEqual(report['closed'], 0)
+        self.assertEqual(set(report['browsers']), {'chrome', 'safari', 'firefox'})
+        for counts in report['browsers'].values():
+            self.assertEqual(set(counts), {'running', 'seen', 'skipped'})
+            self.assertEqual(counts['seen'], counts['skipped'])
+            self.assertTrue(all(type(value) is int for value in counts.values()))
         self.assertEqual(self.chrome_events(), [])
         quit_chrome = subprocess.Popen(['/usr/bin/true'])
         quit_chrome.wait()
@@ -1776,7 +1833,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         broken.write_text('[{"todo": "todo-done", "unknown": 1}]')
         refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
         self.assertEqual(refused['result']['dispatched'], False, refused)
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
+        self.assertEqual(sweep()['result']['closed'], 1)
         self.assertEqual(self.chrome_events(), [
             [self.process.pid, chrome, 'clos', 'hn-done', '2'],
             [self.process.pid, chrome, 'clos', 'hn-denied', '4'],
@@ -1784,7 +1841,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         ])
         kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
         self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved', 'ended'])
-        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
+        self.assertEqual(sweep()['result']['closed'], 1)
         self.assertEqual(self.chrome_events()[3], [self.process.pid, chrome, 'clos', 'hn-again', '3'])
         self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
@@ -2107,6 +2164,44 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(all(reply['result']['dispatched'] for reply in replies), replies)
         self.assertEqual(lines, ['begin', 'end', 'begin', 'end'])
         print('foreground=serialized')
+
+    def test_an_approved_input_retries_in_the_foreground(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        read = self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        home = next(self.work.glob('d-*'))
+        (home.parent / 'ui-stable').touch()
+        reply = self.dispatch('click', dict(target, element_token='s00000001:2', fixture_effect='refused',
+                                            fixture_away=True, repeatable=True,
+                                            ui_tree_revision=read['structuredContent']['ui_tree_revision']),
+                              workDir=str(self.work), approvedCard='card-retry')['result']
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([call['delivery_mode'] for call in calls], ['background', 'foreground'], reply)
+        self.assertEqual(reply['structuredContent']['delivery'], {'mode': 'foreground'})
+        print('approved_input=foreground_retry')
+
+    def test_an_approved_input_is_not_retried_after_the_window_changed(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        read = self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (next(self.work.glob('d-*')).parent / 'ui-stable').touch()
+        arguments = dict(target, element_token='s00000001:2', fixture_effect='refused', fixture_away=True, repeatable=True,
+                         fixture_ui_moves=True, ui_tree_revision=read['structuredContent']['ui_tree_revision'])
+        reply = self.dispatch('click', arguments, workDir=str(self.work), approvedCard='card-moved')['result']
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([call['delivery_mode'] for call in calls], ['background'], reply)
+        print('approved_input=stale_window_not_retried')
 
     def test_changed_tree_refuses_input(self):
         pid = finder()

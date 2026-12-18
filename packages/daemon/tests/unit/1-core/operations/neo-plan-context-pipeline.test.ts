@@ -73,6 +73,7 @@ test('keeps missed replies in prompts alongside plan changes', async () => {
     {
       now: () => 2_000_000,
       missedReplies: async () => ['unanswered-message'],
+      cardsAfterMessages: async () => [],
     }
   );
   const prompt = await context('prompt');

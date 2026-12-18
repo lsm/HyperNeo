@@ -2,7 +2,8 @@ import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-w
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts';
-import { neoInputWords } from './input-matter.ts';
+import { neoHumanMessageRef, neoInputWords, type NeoInputReads } from './input-matter.ts';
+import { decideCardsAfterHumanMessage } from './stale-card-decision.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
 import { planBreakdownLine, rankAvailableLines } from './plan-check.ts';
@@ -2309,6 +2310,22 @@ export class NeoService {
       now: Date.now,
       missedReplies: async (now) =>
         (await this.unresolvedMessages(now, false)).slice(-20).map(({ id }) => id),
+      cardsAfterMessages: async (sessionId, ids) => {
+        const reads: NeoInputReads = {
+          input: async () => null,
+          publication: (id) => {
+            const conversationId = this.repo.conversationId();
+            return conversationId ? this.publications.read(conversationId, id) : null;
+          },
+        };
+        const humans = (await this.receivedHumanInputs(sessionId, ids)).filter(
+          (human) => human !== null
+        );
+        const refs = await Promise.all(
+          humans.map((human) => neoHumanMessageRef(this.todos, reads, human))
+        );
+        return decideCardsAfterHumanMessage(this.todos.openSessionQuestions(sessionId), refs);
+      },
     });
   }
 
