@@ -4,7 +4,9 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import {
   presentAskMedia,
   presentPublicationMedia,
+  presentStagedVideoMedia,
 } from '../../../src/lib/neo/conversation-media.ts';
+import { stagedVideoText } from '../../../src/lib/neo/staged-video-text.ts';
 
 const ref = (imageId: string) => ({
   type: 'image_ref' as const,
@@ -68,9 +70,18 @@ describe('presentPublicationMedia', () => {
 
 describe('presentStagedVideoMedia', () => {
   test('keeps a staged video between two photos in send order', () => {
-    const fact = { artifactId: 'v1', sourcePath: '/tmp/clip.mov', snapshot: 's', displayName: 'clip.mov' };
+    const fact = {
+      artifactId: 'v1',
+      sourcePath: '/tmp/clip.mov',
+      snapshot: 's',
+      displayName: 'clip.mov',
+    };
     const out = presentStagedVideoMedia(
-      ask([ref('7:0'), { type: 'text', text: stagedVideoText(fact.sourcePath, fact.artifactId) }, ref('7:2')]),
+      ask([
+        ref('7:0'),
+        { type: 'text', text: stagedVideoText(fact.sourcePath, fact.artifactId) },
+        ref('7:2'),
+      ]),
       [fact]
     );
     expect(out.media?.map((m) => m.id)).toEqual(['slot:7:0', 'slot:video:v1', 'slot:7:2']);

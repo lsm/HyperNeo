@@ -3,16 +3,16 @@ import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-con
 import { z } from 'zod';
 import { NEO_ANSWERED_CARDS_LIMIT, previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { snapshotNeoCardQuote } from '../../lib/neo/card-quote.ts';
-import { presentAskMedia, presentPublicationMedia } from '../../lib/neo/conversation-media.ts';
+import {
+  presentPublicationMedia,
+  presentStagedVideoMedia,
+} from '../../lib/neo/conversation-media.ts';
 import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { frontSessionId } from '../../lib/neo/front-mode.ts';
 import { presentMessageStatuses, type Fact } from '../../lib/neo/message-status.ts';
 import { neoSystemCardPacks } from '../../lib/neo/packs/system-cards.ts';
-import {
-  presentStagedVideos,
-  type StagedVideoFact,
-} from '../../lib/neo/staged-video-projection.ts';
+import type { StagedVideoFact } from '../../lib/neo/staged-video-projection.ts';
 import { stagedVideoText } from '../../lib/neo/staged-video-text.ts';
 import {
   decodeNeoConversationAsk,
@@ -304,10 +304,10 @@ function presentRow(conversationId: string, fact: ProjectedFacts): TimelineRow {
     [presented],
     JSON.parse(fact.imagesJson) as NeoConversationAskImageRow[]
   );
-  const withMedia = fact.videosJson
-    ? presentStagedVideos(withImages, JSON.parse(fact.videosJson) as StagedVideoFact[])
-    : withImages;
-  const projected = presentAskMedia(withMedia);
+  const projected = presentStagedVideoMedia(
+    withImages,
+    fact.videosJson ? (JSON.parse(fact.videosJson) as StagedVideoFact[]) : []
+  );
   return {
     kind: 'human',
     timeMs,

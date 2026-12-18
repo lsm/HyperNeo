@@ -16,25 +16,37 @@ export type StagedVideoFact = {
   displayName: string;
 };
 
-export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly StagedVideoFact[]): T {
-  if (!videos.length || !Array.isArray(ask.content)) return ask;
+export function splitStagedVideos<T extends Ask>(
+  ask: T,
+  videos: readonly StagedVideoFact[]
+): { ask: T; at: number[] } {
+  if (!videos.length || !Array.isArray(ask.content)) return { ask, at: [] };
   const remaining = videos.map((video) => ({
     video,
     current: stagedVideoText(video.sourcePath, video.artifactId),
     legacy: stagedVideoText(video.sourcePath),
   }));
   const ordered: StagedVideoFact[] = [];
+  const at: number[] = [];
+  let kept = 0;
   const content = ask.content.filter((block: Block) => {
-    if (block.type !== 'text' || !block.text) return true;
+    if (block.type !== 'text' || !block.text) {
+      kept += 1;
+      return true;
+    }
     const index = remaining.findIndex(
       ({ current, legacy }) => block.text === current || block.text === legacy
     );
-    if (index < 0) return true;
+    if (index < 0) {
+      kept += 1;
+      return true;
+    }
     const [match] = remaining.splice(index, 1);
     ordered.push(match.video);
+    at.push(kept);
     return false;
   });
-  return {
+  const split = {
     ...ask,
     content,
     videoAttachments: [...ordered, ...remaining.map(({ video }) => video)].map(
@@ -46,12 +58,18 @@ export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly Stag
       })
     ),
   };
+  return { ask: split, at };
 }
 
-export function stagedVideoProjection(
+export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly StagedVideoFact[]): T {
+  return splitStagedVideos(ask, videos).ask;
+}
+
+export function stagedVideoProjection<R = Ask>(
   database: Database,
   ledger: NeoConversationAskRepository,
-  page: readonly Ask[] = []
+  page: readonly Ask[] = [],
+  present: (ask: Ask, videos: readonly StagedVideoFact[]) => R = presentStagedVideos as never
 ) {
   const artifacts = new ArtifactFileReadRepository(database);
   const inPage = new Map(page.map((ask) => [ask.requestId, ask]));
@@ -73,22 +91,22 @@ export function stagedVideoProjection(
     return root;
   }
 
-  return <T extends Ask>(ask: T): T => {
+  return <T extends Ask>(ask: T): R => {
     if (
       !Array.isArray(ask.content) ||
       !ask.content.some(
         (block: Block) => block.type === 'text' && block.text && hasStagedVideoPrefix(block.text)
       )
     )
-      return ask;
+      return present(ask, []);
     const requestId = originalRequest(ask);
-    if (!requestId) return ask;
+    if (!requestId) return present(ask, []);
     const rows = artifacts.list(
       { kind: 'message', id: requestId },
       undefined,
       Number.MAX_SAFE_INTEGER
     );
-    return presentStagedVideos(
+    return present(
       ask,
       (rows ?? []).map((row) => ({
         artifactId: row.artifact_id,
