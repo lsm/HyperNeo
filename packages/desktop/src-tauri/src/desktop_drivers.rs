@@ -1544,7 +1544,12 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = if request.approved_card.is_some() {
-                                Ok(false)
+                                if arguments["ui_tree_revision"].is_null() {
+                                    Ok(false)
+                                } else {
+                                    let view = arguments["window_id"].as_u64().and_then(|id| active.views.get(&id));
+                                    action_guard::revision(&mut active.channel, arguments, view, by).await.map(|_| false)
+                                }
                             } else {
                                 action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await
                             };
