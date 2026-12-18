@@ -33,6 +33,13 @@ const server = createServer(async (req, res) => {
 await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
+const bad = await fetch(`${url}%ff`).then((r) => r.status, (e) => e.message);
+const after = await fetch(url).then((r) => r.status, (e) => e.message);
+if (bad !== 400 || after !== 200) {
+  console.log(`PROBLEMS\nserver: malformed path gave ${bad}, then the page gave ${after}`);
+  process.exit(1);
+}
+
 const browser = await chromium.launch({
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
