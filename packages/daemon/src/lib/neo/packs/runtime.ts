@@ -152,10 +152,11 @@ export function createNeoService(...args: NeoServiceArgs) {
             ),
           tell: (ref, key, text, todoId) => configured.sendToRef(ref, key, text, todoId),
           wake: (key, text) => configured.wakeNeo(key, text),
-          neoSessionId: () => configured.defaultSessionId() ?? null,
+          neoSessionId: async () => (await configured.defaultSessionIdAsync()) ?? null,
         },
         attend: async (event) =>
-          !!configured.defaultSessionId() && 'told' in (await configured.attend(event)),
+          !!(await configured.defaultSessionIdAsync()) &&
+          'told' in (await configured.attend(event)),
         projectRepos,
       });
       const invoke = (...[name, input, caller]: [string, unknown, OperationCaller]) =>
