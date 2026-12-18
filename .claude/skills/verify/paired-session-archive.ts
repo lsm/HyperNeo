@@ -11,6 +11,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Place, Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { COMPACT_SUMMARY_COMMAND } from '../../../packages/daemon/src/lib/agent/message-queue.ts';
+import { getNeoReadCheckoutPath } from '../../../packages/daemon/src/lib/neo/packs/coding/read-checkout-path.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -135,17 +136,21 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
   new NeoTodoSessionRepository(raw).bind(todo.id, ref('doing'), Date.now());
 
   mkdirSync(fixtures);
-  execFileSync('git', ['init', '-q', '-b', 'dev'], { cwd: fixtures });
-  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'Fixture'], {
-    cwd: fixtures,
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: 'Archive proof',
-      GIT_AUTHOR_EMAIL: 'proof@example.com',
-      GIT_COMMITTER_NAME: 'Archive proof',
-      GIT_COMMITTER_EMAIL: 'proof@example.com',
-    },
-  });
+  const initProject = (cwd: string) => {
+    execFileSync('git', ['init', '-q', '-b', 'dev', cwd]);
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'Fixture'], {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Archive proof',
+        GIT_AUTHOR_EMAIL: 'proof@example.com',
+        GIT_COMMITTER_NAME: 'Archive proof',
+        GIT_COMMITTER_EMAIL: 'proof@example.com',
+      },
+    });
+  };
+  initProject(fixtures);
+  if (repository) initProject(getNeoReadCheckoutPath('example', 'project'));
   const origin = join(run, 'origin.git');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'dev', origin], { cwd: run });
   execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: fixtures });
@@ -452,7 +457,20 @@ if (process.argv.includes('--owner')) {
         });
         evidence.unrelated = refused.reason;
         assert.equal(refused.reason, 'invalid_place', JSON.stringify(refused));
-        console.log('PASS: one todo delivered to the discovered paired repository.');
+        const mirror = getNeoReadCheckoutPath('example', 'project', join(dir, 'data'));
+        const lookup = await call<{ places: { place: Place }[] }>('work.find', {
+          daemon: target.daemon, folder: mirror, adapters: ['hyperneo'],
+        });
+        const checkout = lookup.places.find(group => group.place.folder === mirror)?.place;
+        assert(checkout?.codeIdentity?.startsWith('git:'));
+        const denied = await call<{ reason: string; detail: string }>('work.start', {
+          todoId: added.todo.id, adapter: target.adapter, ...identity, model: 'missing-model',
+          title: 'Read mirror', message: 'Do not deliver', place: checkout,
+        });
+        evidence.mirror = denied;
+        assert.equal(denied.reason, 'invalid_place', JSON.stringify(denied));
+        assert.match(denied.detail, /read mirror/);
+        console.log('PASS: one paired delivery, unrelated folder and owner read mirror refused.');
       } else if (compact) {
         const next = todos.addTodo('next-todo', matter.id, {
           title: 'Check again', instruction: 'Next paired task', check: null,

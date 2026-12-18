@@ -378,6 +378,23 @@ describe('read checkout placement', () => {
       detail: expect.stringContaining('read mirror'),
     });
   });
+  test('the owner checks forwarded starts against its own read mirror', async () => {
+    const resolve = neoStartPlace({
+      db,
+      machine: 'local',
+      policy: createCodingStartPlacePolicy(db),
+    });
+    const paired = { source: 'rpc', device: { kind: 'daemon', deviceId: 'peer' } } as const;
+    const input = { adapter: 'synthetic', title: 'Task', message: 'Inspect' };
+    const place = { machine: 'local', name: 'Project', folder: view() };
+    expect(await resolve({ ...input, place }, paired)).toMatchObject({
+      reason: { reason: 'invalid_place', detail: expect.stringContaining('read mirror') },
+    });
+    const project = { ...place, folder: join(root, 'project') };
+    expect(await resolve({ ...input, place: project }, paired)).toEqual({
+      value: { ...input, place: project },
+    });
+  });
   test('a ready local read checkout does not admit a remote or other-machine place', async () => {
     execFileSync('git', ['init', '-q', view()]);
     execFileSync('git', ['-C', view(), 'read-tree', '--empty']);
