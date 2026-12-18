@@ -49,6 +49,44 @@ function getMaxFileSizeMB(): number {
   return Math.floor((MAX_FILE_SIZE / (1024 * 1024)) * 100) / 100;
 }
 
+export function isOverImageLimit(file: File): boolean {
+  return file.size > MAX_FILE_SIZE;
+}
+
+function canvasBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+}
+
+export async function shrinkImage(file: File): Promise<File | null> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return null;
+  }
+  try {
+    let scale = Math.min(1, Math.sqrt(MAX_FILE_SIZE / file.size) * 1.2);
+    for (let attempt = 0; attempt < 6; attempt++, scale *= 0.75) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext('2d');
+      if (!context) return null;
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await canvasBlob(canvas, 0.85);
+      if (blob && blob.size > 0 && blob.size <= MAX_FILE_SIZE) {
+        const name = file.name.replace(/\.[^./\\]+$/, '') || 'image';
+        return new File([blob], `${name}.jpg`, { type: 'image/jpeg' });
+      }
+    }
+    return null;
+  } finally {
+    bitmap.close();
+  }
+}
+
 export function validateImageFile(file: File): string | null {
   if (!isValidImageType(file.type)) {
     return `Only images are supported (PNG, JPEG, GIF, WebP)`;

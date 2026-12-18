@@ -41,7 +41,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function composer(sessionId = crypto.randomUUID(), onError = vi.fn()) {
+function composer(
+  sessionId = crypto.randomUUID(),
+  onError = vi.fn(),
+  onAttachError?: (message: string) => void
+) {
   const store = {
     sessionInfo: signal(null),
     isWorking: signal(false),
@@ -55,6 +59,7 @@ function composer(sessionId = crypto.randomUUID(), onError = vi.fn()) {
       draft=""
       onDraft={vi.fn()}
       onError={onError}
+      onAttachError={onAttachError}
       onTranscript={vi.fn()}
       onSend={sendMessage}
     />
@@ -175,6 +180,26 @@ describe('Neo attachments', () => {
     );
     const big = new File([new Uint8Array(4 * 1024 * 1024)], 'screen.png', { type: 'image/png' });
     await expect(readNeoAttachment(big)).rejects.toThrow(/screen\.png.*too large.*smaller/i);
+  });
+  it('reports an unshrinkable photo through the attachment channel, not the connection error', async () => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('decode');
+      })
+    );
+    const onError = vi.fn();
+    const onAttachError = vi.fn();
+    render(composer(undefined, onError, onAttachError));
+    fireEvent.change(screen.getByLabelText('Attach photos or files', { selector: 'input' }), {
+      target: {
+        files: [new File([new Uint8Array(4 * 1024 * 1024)], 'big.png', { type: 'image/png' })],
+      },
+    });
+    await waitFor(() =>
+      expect(onAttachError).toHaveBeenCalledWith(expect.stringMatching(/big\.png/))
+    );
+    expect(onError).not.toHaveBeenCalled();
   });
   it('preserves Markdown fences inside a text attachment', async () => {
     const file = await readNeoAttachment(
