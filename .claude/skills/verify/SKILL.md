@@ -87,7 +87,7 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
-For automatic worker starts, check [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
+For automatic worker starts, check [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
 
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 

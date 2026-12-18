@@ -41,6 +41,7 @@ import {
   type ModelTier,
   type Choice,
   chooseLines,
+  fitCandidate,
   proposalsFor,
   type LineHold,
   type LineRule,
@@ -349,7 +350,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const sizeRanking = async (
     input: RankInput,
     task:
-      | (Task & { catalog?: Choice['models']; pinned?: boolean; peers?: Map<string, Adapters> })
+      | (Task & {
+          catalog?: Choice['models'];
+          pinned?: 'model' | 'effort';
+          peers?: Map<string, Adapters>;
+        })
       | undefined
   ) => {
     if (!task) return rankLines(input);
@@ -368,7 +373,6 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       })),
       rules: input.prefs.rules.map((rule) => ({ ...rule, line: canonical(rule.line) })),
     };
-    if (task.pinned) return rankLines({ ...input, prefs: catalogPrefs });
     const choice: Choice = {
       ...input,
       ...task,
@@ -378,6 +382,14 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       retainAlternatives: !!task.catalog,
       prefs: task.catalog ? catalogPrefs : input.prefs,
     };
+    if (task.pinned)
+      return rankLines({
+        ...choice,
+        candidates:
+          task.pinned === 'model'
+            ? choice.candidates.map((line) => fitCandidate(line, choice))
+            : choice.candidates,
+      });
     const pending = new Map<string, NeoLine>();
     for (const { line, check } of proposalsFor(choice).flat()) if (check) pending.set(check, line);
     const checks = new Map(
@@ -666,7 +678,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         ...task,
         catalog,
         peers,
-        pinned: !!(model || target.effort),
+        pinned: target.effort ? 'effort' : model ? 'model' : undefined,
       });
       const first = ranking.ranked[0]?.line;
       if (!first?.effort)

@@ -166,11 +166,14 @@ try {
   assert.equal(card.ok, true, JSON.stringify(card));
   const question = await call('neo.question.get', { questionId: card.questionId });
   assert.match(question.question.text, /synthetic-haiku/);
-  assert.match(question.question.text, /medium/);
+  assert.match(question.question.text, /minimum effort medium/);
+  assert.match(question.question.text, /maximum effort medium/);
+  assert.match(question.question.text, /exclude/);
   const before = await add('Release before approval', undefined, true);
+  assert.equal(before.todo.named.routing.line.model, haiku.id);
   assert.equal(before.todo.named.routing.line.effort, 'low');
   const answer = app.sessionManager.getOperationRegistry().entries.find(op => op.name === 'neo.question.answer')!;
-  const applied = await answer.execute({ questionId: card.questionId, answer: 'Apply these settings' }, {source: 'rpc'});
+  const applied = await answer.execute({ questionId: card.questionId, answer: 'Apply these settings' }, {source: 'rpc', principal: 'local'});
   assert.equal(applied.ok, true, JSON.stringify(applied));
   const approved = await call('pack.preferences.get', { pack: 'model-routing', scope, key: 'rules' });
   assert.deepEqual(approved.preference.value, policy);
@@ -178,10 +181,16 @@ try {
   const config = (await call('neo.todo.read', {todoId: release.todo.id})).startConfiguration;
   assert.equal(config.requestedModel, haiku.id);
   assert.equal(config.requestedEffort, 'medium');
+  saveNeoPackPreference(db, 'model-routing', scope, 'routes', [
+    { kind: 'operate', lines: [{ ...policy[0].line, effort: 'high' }] }
+  ], Date.now());
+  const capped = await add('Saved high effort', undefined, true);
+  assert.equal(capped.todo.named.routing.line.effort, 'medium');
+  saveNeoPackPreference(db, 'model-routing', scope, 'routes', [], Date.now());
   setModelsCache(new Map([['global', initial]]));
   const unavailable = await add('No allowed model', undefined, true);
   assert.match(unavailable.reason, /identity_required/);
-  console.log(JSON.stringify({ release: config.requestedModel, before: 'low', after: config.requestedEffort, unavailable: unavailable.reason }));
+  console.log(JSON.stringify({ release: config.requestedModel, before: before.todo.named.routing.line.effort, after: config.requestedEffort, capped: capped.todo.named.routing.line.effort, unavailable: unavailable.reason }));
   const rules = (lines: unknown[]) => saveNeoPackPreference(db, 'model-routing', scope, 'rules', lines.map(line => ({ line, never: { kinds: ['operate'] } })), Date.now());
   rules([{ provider: 'anthropic', model: 'sonnet' }]);
   const alternate = await add('Excluded cheap tier', undefined, true);

@@ -238,6 +238,22 @@ takes part only in quota ranking, where unknown usage ranks as ordinary room. Co
 which publish their own Claude ids (`providers/anthropic-copilot/models.ts:5`), get tiers only from
 their own entries, never from Anthropic's.
 
+### Model eligibility and effort limits
+
+Neo reads the existing global `model-routing` preference `rules` with
+`pack.preferences.get` and proposes the complete updated list with
+`pack.preferences.ask`. The human confirms the change. Existing `only` and
+`never` filters still apply to work kinds, repositories and projects.
+
+For example, add `{"line":{"provider":"anthropic","model":"haiku"},"minEffort":"medium","maxEffort":"high"}`
+to keep a small release at medium or higher without restricting other models.
+Use the catalog model ID or a recognized alias. On a model entry, `allow:false`
+excludes it. If a provider has any `allow:true` entries, only those models are
+eligible for that provider. Exclusion wins. A range alone leaves eligibility
+unchanged. Sizing fits the effort to a supported level inside the inclusive
+range, including saved routes and fallback models. An empty intersection skips
+the model. An explicit effort is never silently changed.
+
 Every provider has a fallback pair for automatic starts. Use its declared model
 (`getModelForTier('default')` or the native catalog's `isDefault`) and medium
 thinking effort, fitted to that model's supported levels. If the default model is
