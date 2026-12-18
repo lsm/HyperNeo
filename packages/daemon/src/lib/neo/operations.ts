@@ -1055,7 +1055,9 @@ export function createNeoOperations(
       service.db.getDatabase(),
       (items) => service.presentPublications(items)
     ),
-    createNeoTimelineReadOperation(conversationReader),
+    createNeoTimelineReadOperation(conversationReader, (items) =>
+      service.presentPublications(items)
+    ),
     createNeoConversationAskReadOperation(
       service.repo,
       service.asks,

@@ -1,4 +1,5 @@
 import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-conversation-timeline';
+import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoConversationReader } from '../../storage/repositories/neo-conversation-reader.ts';
@@ -40,13 +41,36 @@ const resultSchema: z.ZodType<NeoConversationTimelinePage> = z.object({
   hasMore: z.boolean(),
 });
 
-export function createNeoTimelineReadOperation(ledger: NeoConversationReader) {
+export function createNeoTimelineReadOperation(
+  ledger: NeoConversationReader,
+  presentPublications: (items: NeoPublication[]) => Promise<NeoPublication[]>
+) {
   type Input = z.infer<typeof NeoTimelineReadInput>;
   const read = (superpipe({})('neo.conversation.timeline.read') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
       (input: Input, caller: OperationCaller) => ledger.readTimeline(input, caller),
       ['input', 'caller'],
+      'storedPage'
+    )
+    .pipe(
+      async (page: NeoConversationTimelinePage): Promise<NeoConversationTimelinePage> => {
+        const publications = await presentPublications(
+          page.rows.flatMap((row) => (row.kind === 'publication' ? [row.publication] : []))
+        );
+        const byId = new Map(
+          publications.map((publication) => [publication.publicationId, publication])
+        );
+        return {
+          ...page,
+          rows: page.rows.map((row) =>
+            row.kind === 'publication'
+              ? { ...row, publication: byId.get(row.publication.publicationId) ?? row.publication }
+              : row
+          ),
+        };
+      },
+      'storedPage',
       'page'
     )
     .endAsync('page') as (

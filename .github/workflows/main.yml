@@ -585,6 +585,15 @@ jobs:
             if [ "$status" -ne 0 ]; then exit "$status"; fi
           done
 
+      - name: Verify Neo publication Open targets
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/neo-publication-open-target"
+          status=0
+          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" .claude/skills/verify/publication-open-target.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Gate the Neo timeline RPC at 20 ms p95
         if: matrix.shard == 'shared'
         timeout-minutes: 8
