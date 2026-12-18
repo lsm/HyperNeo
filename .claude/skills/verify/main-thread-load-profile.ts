@@ -61,6 +61,9 @@ try {
       json_object('type', CASE WHEN i%2=0 THEN 'user' ELSE 'assistant' END, 'uuid', 'u'||i,
         'message', json_object('content', json_array(json_object('type','text','text', printf('%0600d', i))))),
       strftime('%Y-%m-%dT%H:%M:%fZ', 1.7e9 + i, 'unixepoch'), 'consumed', 'u'||i, 1, 0, 'text' FROM n`);
+  raw.exec(`INSERT INTO message_search_content (kind, source_id, message_id, session_id, message_type, title, body, timestamp)
+    SELECT 'message', id, sdk_uuid, session_id, message_type, 'Synthetic ' || session_id,
+      'synthetic deployment note number ' || substr(id, 2) || ' about the release', 1700000000000 + CAST(substr(id, 2) AS INTEGER) FROM sdk_messages`);
   raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<${jobs})
     INSERT INTO job_queue(id, queue, payload, run_at, created_at, status)
     SELECT 'job'||i, CASE WHEN i%3=0 THEN 'message_delivery' ELSE 'mailbox' END,
@@ -106,19 +109,22 @@ try {
     ["message.count", { sessionId: "synthetic-7" }],
     ["message.sessionTranscript", { sessionId: "synthetic-7" }],
     ["session.messages.byStatus", { sessionId: "synthetic-7", status: "consumed" }],
-    ["message.search", { query: "000000000012", limit: 20 }],
+    ["message.search", { query: "deployment", limit: 20 }],
     ["workspace.history", {}],
     ["space.listWithTasks", { includeArchived: false, summary: true }],
     ["models.list", {}],
   ];
   const latency: Record<string, number> = {};
   const errors: Record<string, string> = {};
+  let searchHits = 0;
   for (let round = 0; round < 3; round++) {
     await Promise.all(
       requests.map(async ([method, params]) => {
         const start = performance.now();
         try {
-          await hub.request(method, params);
+          const result = await hub.request(method, params);
+          if (method === "message.search")
+            searchHits = (result as { results: unknown[] }).results.length;
         } catch (error) {
           errors[method] = String((error as Error).message).slice(0, 120);
         }
@@ -129,6 +135,7 @@ try {
       }),
     );
   }
+  await new Promise((done) => setTimeout(done, 50));
   clearInterval(timer);
   raw.prepare = prepare;
   slow.sort((a, b) => b.ms - a.ms);
@@ -137,6 +144,7 @@ try {
     JSON.stringify(
       {
         worstBlockMs,
+        searchHits,
         blocksOver250: blocks.filter((ms) => ms > 250).length,
         blocksOver1000: blocks.filter((ms) => ms > 1000).length,
         latencyMs: latency,
@@ -149,6 +157,8 @@ try {
       1,
     ),
   );
+  assert.deepEqual(errors, {});
+  assert.ok(searchHits > 0, "the search returned no matches");
   assert.ok(worstBlockMs < 250, `the event loop blocked for ${worstBlockMs} ms`);
 } finally {
   await transport.close();
