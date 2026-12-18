@@ -589,7 +589,7 @@ jobs:
         if: matrix.shard == 'shared'
         timeout-minutes: 8
         run: |
-          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/neo-timeline-rpc-gate.sh +            "$RUNNER_TEMP/neo-timeline-rpc"
+          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/neo-timeline-rpc-gate.sh "$RUNNER_TEMP/neo-timeline-rpc"
 
       - name: Upload Neo timeline RPC comparison
         if: always() && matrix.shard == 'shared'

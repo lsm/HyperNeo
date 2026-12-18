@@ -15,10 +15,10 @@ cp "$patch" "$evidence/"
 git apply --check "$patch"
 
 run_variant() {
-  local variant=$1 size proof_exit failed=0
+  local variant=$1 size proof_exit failed=0 proof="$verify/neo-timeline-rpc.ts"
   for size in 10000 100000; do
     proof_exit=0
-    bash "$verify/proof-run.sh" "$evidence/$variant-$size" +      "$verify/neo-timeline-rpc.ts" "$size" "$variant" || proof_exit=$?
+    bash "$verify/proof-run.sh" "$evidence/$variant-$size" "$proof" "$size" "$variant" || proof_exit=$?
     cat "$evidence/$variant-$size/proof.log" "$evidence/$variant-$size/run-status.json"
     if [[ "$proof_exit" -ne 0 ]]; then failed=1; fi
   done
