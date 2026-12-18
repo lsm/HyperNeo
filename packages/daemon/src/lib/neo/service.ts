@@ -87,7 +87,7 @@ import {
 } from '../../storage/repositories/work-cleanup-worker.ts';
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
-import { closeEndedDesktopTabs } from '../desktop/close-ended.ts';
+import { closeEndedDesktopTabs, type DesktopSweepReply } from '../desktop/close-ended.ts';
 import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
 import {
@@ -280,7 +280,7 @@ export class NeoService {
 
   readonly sessionWatcher: NeoSessionWatcher;
   private watching: Promise<unknown> | null = null;
-  private closingTabs: Promise<unknown> | null = null;
+  private closingTabs: Promise<DesktopSweepReply> | null = null;
   private disposed = false;
   private diskHold: string | null = null;
   private catchingUpTurns = false;
@@ -2194,6 +2194,20 @@ export class NeoService {
       );
   }
 
+  sweepDesktopTabs = (): Promise<DesktopSweepReply> =>
+    (this.closingTabs ??= closeEndedDesktopTabs(
+      () => this.runDbOp(desktopTodosRead, {}),
+      (id) => this.db.getSession(id),
+      getDataDir()
+    )
+      .catch((error): DesktopSweepReply => {
+        this.log.warn('Desktop tab cleanup pending', error);
+        return { ok: false, error: 'desktop_sweep_failed' };
+      })
+      .finally(() => {
+        this.closingTabs = null;
+      }));
+
   async refreshDriverWork(): Promise<void> {
     await this.renewAttachedClaudeLinkHolds().catch((error) =>
       this.log.warn('Could not read attached Desktop links', error)
@@ -2202,15 +2216,7 @@ export class NeoService {
     await runLagPhase('neo:driver:todo_refresh', () =>
       this.todoRunner.refresh((message, error) => this.log.warn(message, error))
     );
-    this.closingTabs ??= closeEndedDesktopTabs(
-      () => this.runDbOp(desktopTodosRead, {}),
-      (id) => this.db.getSession(id),
-      getDataDir()
-    )
-      .catch((error) => this.log.warn('Desktop tab cleanup pending', error))
-      .finally(() => {
-        this.closingTabs = null;
-      });
+    void this.sweepDesktopTabs();
     if (this.watching || this.disposed) return;
     this.watching = runLagPhase('neo:driver:session_watch', async () => {
       const settleReady = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {

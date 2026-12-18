@@ -7,6 +7,8 @@ import {
   fileNightlyReview,
   readNightlyEvidence,
 } from '../../storage/repositories/neo-nightly-review-worker.ts';
+import type { DesktopSweepReply } from '../desktop/close-ended.ts';
+import { NIGHTLY_SWEEP_WAIT_MS, nightlySweep } from '../desktop/sweep-report.ts';
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { ScheduleSource, SessionScheduler } from '../scheduler/session-schedules.ts';
@@ -64,6 +66,7 @@ export interface MemoryReviewDeps {
   rules(): string[];
   notify(conversationId: string): void;
   packs(): readonly NeoPack[];
+  desktopSweep(): Promise<DesktopSweepReply>;
 }
 
 async function readProviderFacts(db: Database) {
@@ -222,11 +225,13 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
     deliver: async (schedule, _messageId, brief, _expiresAt, update) => {
       const { attempt } = readNote(update?.note ?? null);
       if (!attempt) throw new Error('Nightly review delivery has no bound run.');
+      const sweep = await nightlySweep(deps.desktopSweep, NIGHTLY_SWEEP_WAIT_MS);
+      if (scheduler.repo.get(schedule.id)?.status !== 'active') return 'unconfirmed';
       try {
         await sessions.nightlyReview.start({
           parentId: schedule.sourceId,
           runId: attempt.runId,
-          brief,
+          brief: `${brief}\n\n${sweep}\nInclude this line in the full details of the report.`,
           ...attempt.selection,
         });
       } catch (error) {

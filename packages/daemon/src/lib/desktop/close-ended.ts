@@ -3,6 +3,16 @@ import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { liveDesktopTodos, type DesktopTodoRow } from './opt-in.ts';
 
+export type DesktopSweepReply = {
+  ok: boolean;
+  result?: {
+    closed?: number;
+    seen?: number;
+    browsers?: Record<string, { running?: number; seen?: number; skipped?: number }>;
+  };
+  error?: string;
+};
+
 async function sendCloseEnded(dataDir: string, todos: string[]) {
   const client = createConnection({
     path: join(dataDir, 'desktop/control.sock'),
@@ -37,4 +47,4 @@ export const closeEndedDesktopTabs = (superpipe({})('desktop-close-ended') as Pi
   readTodos: () => Promise<DesktopTodoRow[]>,
   getSession: (id: string) => { status?: string } | null,
   dataDir: string
-) => Promise<{ ok: boolean; result?: { closed: number }; error?: string }>;
+) => Promise<DesktopSweepReply>;
