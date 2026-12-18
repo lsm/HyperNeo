@@ -1,3 +1,4 @@
+import { fitThinking, parseThinking, THINKING, thinkingRank, type Thinking } from '../thinking.ts';
 import type { ProviderUsageResult } from '../provider/index.ts';
 
 export const THIS_MACHINE = 'local';
@@ -19,7 +20,14 @@ export type NeoLineRanking = {
 type LineFilter = { kinds?: string[]; repos?: string[]; projects?: string[] };
 export type RouteLine = NeoLine & { stopAtPercent?: number };
 export type Route = { kind: string; repos?: string[]; lines: RouteLine[] };
-export type LineRule = { line: NeoLine; only?: LineFilter; never?: LineFilter };
+export type LineRule = {
+  line: NeoLine;
+  only?: LineFilter;
+  never?: LineFilter;
+  allow?: boolean;
+  minEffort?: Thinking;
+  maxEffort?: Thinking;
+};
 export type LineHold = {
   provider: string;
   model: string;
@@ -60,7 +68,11 @@ export const usesProviderLogin = (line: NeoLine) =>
   !line.daemon && (line.harness === undefined || line.harness === 'hyperneo');
 
 export const loginOf = (line: NeoLine) =>
-  usesProviderLogin(line) ? line.provider : `${line.harness ?? 'hyperneo'}@${line.daemon ?? ''}`;
+  usesProviderLogin(line)
+    ? line.provider
+    : !line.harness || line.harness === 'hyperneo'
+      ? `hyperneo@${line.daemon}/${line.provider}`
+      : `${line.harness}@${line.daemon ?? ''}`;
 
 export const names = (route: NeoLine, line: NeoLine) =>
   route.provider === line.provider &&
@@ -78,8 +90,48 @@ const matches = (filter: LineFilter, kind: string, scope: NeoLineScope) =>
   (!filter.projects ||
     (scope.projectId !== undefined && filter.projects.includes(scope.projectId)));
 
+export function boundedEffort(
+  line: NeoLine,
+  rules: readonly LineRule[],
+  levels?: readonly string[]
+) {
+  const bounds = rules.filter(
+    (rule) => (rule.minEffort || rule.maxEffort) && names(rule.line, line)
+  );
+  if (!bounds.length) return line.effort;
+  const requested = parseThinking(line.effort);
+  if (!requested) return;
+  const supported = THINKING.filter(
+    (level, index) =>
+      (!levels?.length || levels.includes(level)) &&
+      bounds.every(
+        (rule) =>
+          (!rule.minEffort || index >= thinkingRank(rule.minEffort)) &&
+          (!rule.maxEffort || index <= thinkingRank(rule.maxEffort))
+      )
+  );
+  return fitThinking(requested, supported, 'up');
+}
+
+export function modelAllowed(line: NeoLine, rules: readonly LineRule[]) {
+  const provider = rules.filter(
+    (rule) => rule.line.provider === line.provider && rule.allow !== undefined
+  );
+  return (
+    !provider.some((rule) => !rule.allow && names(rule.line, line)) &&
+    (!provider.some((rule) => rule.allow) ||
+      provider.some((rule) => rule.allow && names(rule.line, line)))
+  );
+}
+
 function allowed(line: NeoLine, input: RankInput): boolean {
+  if (!modelAllowed(line, input.prefs.rules)) return false;
   const rules = input.prefs.rules.filter((rule) => names(rule.line, line));
+  if (
+    rules.some((rule) => rule.minEffort || rule.maxEffort) &&
+    (!line.effort || boundedEffort(line, rules) !== line.effort)
+  )
+    return false;
   if (rules.some((rule) => rule.never && matches(rule.never, input.kind, input.scope)))
     return false;
   const only = rules.flatMap((rule) => (rule.only ? [rule.only] : []));

@@ -437,6 +437,15 @@ describe('codex-desktop start', () => {
     expect(released).toBe(false);
   });
 
+  test('lists start candidates without opening a worker', async () => {
+    const { instance, calls, closed } = adapter({ call: async () => catalog });
+    expect(await instance.startModels?.()).toMatchObject([
+      { id: model.model, efforts: ['medium'], isDefault: true },
+    ]);
+    expect(calls.map(([method]) => method)).toEqual(['model/list']);
+    expect(closed()).toBe(true);
+  });
+
   test('resolves an alias and returns the model confirmed by thread/start', async () => {
     const { instance, calls, closed } = adapter({
       call: async (method) =>

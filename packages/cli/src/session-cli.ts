@@ -86,11 +86,20 @@ export function planSessionCommand(
     command === 'send' &&
     (target === '--from' ||
       target === '--breakdown' ||
+      target === '--harder' ||
       target === '--remaining' ||
       target === '--question' ||
       rest.includes('--from'))
   )
     return { reason: SESSION_CLI_USAGE };
+  if (command === 'send' && rest.includes('--harder')) {
+    const [flag, harder, ...message] = rest;
+    const text = message.join(' ').trim();
+    if (message.some((arg) => arg.startsWith('--'))) return { reason: SESSION_CLI_USAGE };
+    return target && flag === '--harder' && harder && !harder.startsWith('-') && text
+      ? { value: { name: 'message.send', input: { to: target, text, kind: 'done', harder } } }
+      : { reason: SESSION_CLI_USAGE };
+  }
   if (command === 'send' && target && rest[0] === '--remaining') {
     const [, json, ...message] = rest;
     const text = message.join(' ');

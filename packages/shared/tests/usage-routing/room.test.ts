@@ -203,8 +203,8 @@ describe('a saved route or rule that names a machine', () => {
   const mini = { ...here, daemon: 'mini' };
   const machines = (prefs: RankInput['prefs']) =>
     rank(
-      { a: weekly(10, 2), 'hyperneo@mini': weekly(60, 5) },
-      { candidates: [here, mini], prefs, availability: { a: 'ready', 'hyperneo@mini': 'ready' } }
+      { a: weekly(10, 2), 'hyperneo@mini/a': weekly(60, 5) },
+      { candidates: [here, mini], prefs, availability: { a: 'ready', 'hyperneo@mini/a': 'ready' } }
     );
   const anyMachine = { provider: 'a', model: 'm' };
 
