@@ -6,6 +6,8 @@ Use one indexed `UNION ALL` in the daemon to page human messages, Neo publicatio
 
 Add `neo.conversation.timeline.read` with the snapshot's local and paired human authorization. Check the requested conversation against the current `neo_conversation` row inside the statement. Keep `neo.conversation.read` for agent tools.
 
+The timeline RPC reads the stored answer scope and ask reply status. The legacy `neo.snapshot` and `neo.open` answered-card reader uses `NEO_RECENT_ANSWERS` to resolve membership at read time and supplies the parity check for timeline answers. Legacy `neo.conversation.read` gets delivery facts from `readMessageFacts`, which aggregates publication replies at read time.
+
 Return `conversationId`, `rows`, `firstCursor`, `lastCursor`, and `hasMore` in the requested direction. Default to 20 rows. Every row carries `kind`, `timeMs`, `stableId`, and a stable render key. The three payloads are `NeoConversationAskPageItem` with delivery, quotes, and media references, `NeoPublication` with a nullable renderable reply preview and source key, and `NeoAnsweredCard` with the existing bounded preview. Reuse the current display types. The daemon assembles reply and card previews so the client needs no lookup across history rows.
 
 The opaque cursor binds the conversation and the exclusive tuple `(timeMs, kind, stableId)`. Use the existing ranks (human `0`, publication `1`, answer `5`). In each branch bind `T` as the cursor's canonical UTC ISO string with milliseconds for messages and as integer milliseconds for answers. For older pages use this predicate.
@@ -28,7 +30,7 @@ Project details for the selected page keys within that statement.
 
 - For delivery, read reply status from the selected `neo_conversation_asks` row, which also stores the selected publication ID. Use indexed `sdk_messages` lookups by origin session and message UUID, falling back to the failed front-session message when the origin row is missing. Join `sessions` for processing state. For failed rows, join `neo_front_inputs` by conversation and request for `failure_reason`. Use the partial `idx_neo_conversation_asks_retry_of` index on `(conversation_id, json_extract(payload_json, '$.retryOf'))` for rows where that JSON field is present and non-null. Match the later retry by the original request ID and check its request ID against the existing retry-ID derivation before setting `supersededBy`. Preserve the existing requirement for a front-input row. Reuse the status formatter.
 - For quotes, read source asks by publication origin and use `neo_questions`, `neo_todos`, and `neo_matters` for older question, todo, and matter quotes without stored excerpts.
-- For answered cards, read the referenced `neo_todos` by ID and reuse the existing answer preview formatter. PR 4 owns this read.
+- For answered cards, read the referenced `neo_todos` by ID and reuse the existing answer preview formatter. Slice 4c owns this read.
 - For images, gather `neo_conversation_ask_images` by conversation and request. For local staged videos, follow the selected asks' `retryOf` chains to the original request using the existing unique `(conversation_id, request_id)` index. Stop on missing links or cycles. Join `artifact_files` by the original message context and reuse its digest and receipt title for the video reference. Keep existing video authorization and defer file bytes until opened.
 
 The SQL statement covers history keys and those display facts. `previewContext` keeps its existing async `artifact.file.get` lookup for asks that carry a preview reference. That operation performs additional reads, checks access and compares the snapshot digest before presenting the current title or stored fallback. Count it separately and include its latency in the 20 ms page budget. Clients still make one timeline RPC for the page.
@@ -47,7 +49,7 @@ Build both RPC variants from the registration PR's candidate commit. For the bas
 
 ## PR split
 
-1. Define the final response shape above and the indexed page-key query. Walk same-millisecond rows of all three kinds across page boundaries in both directions, using multiple IDs per kind and a page size that cuts through ties. Assert the exact order and zero skips or duplicates. Cover the 30-eligible-answer limit with newer foreign answers. Capture the branch plans on the large synthetic fixture. Keep the incomplete RPC unregistered.
+1. Define the final response shape above and the indexed page-key query. The original answer branch walks the answer chronology index and checks membership at read time. Walk same-millisecond rows of all three kinds across page boundaries in both directions, using multiple IDs per kind and a page size that cuts through ties. Assert the exact order and zero skips or duplicates. Cover the 30-eligible-answer limit with newer foreign answers. Capture the branch plans on the large synthetic fixture. Keep the incomplete RPC unregistered.
 
    Estimate: 7 files, 175 lines, 115 test lines.
 
@@ -59,7 +61,7 @@ Build both RPC variants from the registration PR's candidate commit. For the bas
 
    Estimate: 5 files, 180 lines, 100 test lines.
 
-4. Complete the daemon reader in four sequential PRs. Each migration lands with its write maintenance and upgrade proof. The staged reader starts using both facts after both migrations land.
+4. After PRs 1–3, complete the daemon reader in four sequential PRs (4a, 4b, 4c, 4d). Each migration lands with its write maintenance and upgrade proof. Slice 4c uses both facts in the staged reader, and 4d registers the RPC.
 
    **4a. Store answer scope.** Add the column, partial index, batched backfill, and transactional maintenance for question and matter changes. Prove resumption after an interrupted batch and scope parity after matter moves.
 
