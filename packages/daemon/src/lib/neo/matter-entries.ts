@@ -1,4 +1,5 @@
 import { projectNeoCardActions } from './card-policy.ts';
+import { presentNeoQuestionMedia, presentNeoTodoMedia } from './card-media.ts';
 import { matterSchema, toMatter } from './matter-operation.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type {
@@ -161,45 +162,49 @@ export function summarizeNeoMatterEntry(entry: NeoAskEntry): NeoAskEntry {
       questionRefs: entry.questions.map(({ id, replacedBy }) => ({ id, replacedBy })),
     },
     ask: { ...entry.ask, request: '', outcome: null },
-    todos: entry.todos.map((todo) => ({
-      ...todo,
-      instruction: null,
-      report: null,
-      evidence: null,
-      reason: null,
-      blockedReason: null,
-      nextAction: null,
-      named:
-        typeof todo.named?.requestFrom === 'string' ||
-        typeof todo.named?.desktopControl === 'boolean'
-          ? {
-              ...(typeof todo.named?.requestFrom === 'string'
-                ? { requestFrom: todo.named.requestFrom }
-                : {}),
-              ...(typeof todo.named?.desktopControl === 'boolean'
-                ? { desktopControl: todo.named.desktopControl }
-                : {}),
-            }
-          : null,
-      check: null,
-      artifacts: undefined,
-      status: line(todo.status),
-      statusCodes: todo.statusCodes?.map((code) => ({
-        ...code,
-        params: Object.fromEntries(
-          Object.entries(code.params).map(([key, value]) => [key, line(value)])
-        ),
-      })),
-    })),
+    todos: entry.todos.map((todo) =>
+      presentNeoTodoMedia({
+        ...todo,
+        instruction: null,
+        report: null,
+        evidence: null,
+        reason: null,
+        blockedReason: null,
+        nextAction: null,
+        named:
+          typeof todo.named?.requestFrom === 'string' ||
+          typeof todo.named?.desktopControl === 'boolean'
+            ? {
+                ...(typeof todo.named?.requestFrom === 'string'
+                  ? { requestFrom: todo.named.requestFrom }
+                  : {}),
+                ...(typeof todo.named?.desktopControl === 'boolean'
+                  ? { desktopControl: todo.named.desktopControl }
+                  : {}),
+              }
+            : null,
+        check: null,
+        artifacts: undefined,
+        status: line(todo.status),
+        statusCodes: todo.statusCodes?.map((code) => ({
+          ...code,
+          params: Object.fromEntries(
+            Object.entries(code.params).map(([key, value]) => [key, line(value)])
+          ),
+        })),
+      })
+    ),
     questions: entry.questions
       .filter((question) => question.state === 'open')
       .map((question) =>
-        question.document && question.document.length > NEO_QUESTION_DOCUMENT_PREVIEW_CHARS
-          ? {
-              ...question,
-              document: `${question.document.slice(0, NEO_QUESTION_DOCUMENT_PREVIEW_CHARS)}\n\n[Document preview truncated]`,
-            }
-          : question
+        presentNeoQuestionMedia(
+          question.document && question.document.length > NEO_QUESTION_DOCUMENT_PREVIEW_CHARS
+            ? {
+                ...question,
+                document: `${question.document.slice(0, NEO_QUESTION_DOCUMENT_PREVIEW_CHARS)}\n\n[Document preview truncated]`,
+              }
+            : question
+        )
       ),
   };
 }
@@ -242,7 +247,7 @@ function projectNeoTodoEntries(
   statusLines: ReadonlyMap<string, NeoStatusLine>
 ): NeoTodoEntry[] {
   return shown.map((todo) => ({
-    ...todo,
+    ...presentNeoTodoMedia(todo),
     doneWhen:
       todo.check?.pack === 'core' &&
       todo.check.kind === 'evidence' &&
@@ -273,7 +278,7 @@ export function projectNeoMatterEntries(
       todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, statusLines),
       doneCount: todos.filter((todo) => todo.state === 'done').length,
       questions: questions.map((card) => {
-        const question = projectNeoCardActions(card);
+        const question = presentNeoQuestionMedia(projectNeoCardActions(card));
         return {
           ...question,
           ...(question.kind === 'choice' && question.options

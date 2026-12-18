@@ -29,6 +29,7 @@ import type {
 import { neoLabelledOptions, isAgentResolvedQuestion } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import { MediaFields } from './card-media.ts';
 import type {
   NeoAskTodoRepository,
   NeoQuestionDraft,
@@ -633,6 +634,7 @@ const Followup = z
   .optional();
 
 export const NeoQuestionSchema = z.object({
+  ...MediaFields,
   discardAction: z.literal(true).optional(),
   retireWhen: TodoCheck.optional(),
   sourceSession: WorkerOpenSourceSchema.optional(),

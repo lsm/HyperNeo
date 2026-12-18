@@ -1,4 +1,5 @@
 import { projectNeoCardActions } from './card-policy.ts';
+import { presentNeoQuestionMedia } from './card-media.ts';
 import { matterSchema, toMatter } from './matter-operation.ts';
 import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
 import { NeoAnsweredCardsSchema } from './answered-cards.ts';
@@ -701,7 +702,7 @@ export function createNeoOperations(
         : await service.runDbOp(neoProjectAliasReads, { requested, detailed, pageOnly });
     const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map(
       (question) => ({
-        ...projectNeoCardActions(question),
+        ...presentNeoQuestionMedia(projectNeoCardActions(question)),
         ...neoSystemCardCodes(question, [], service.installedPacks()),
       })
     );
