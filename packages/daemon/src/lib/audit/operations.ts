@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import type { Database } from '../../storage/sqlite-compat.ts';
 import {
   defineOperation,
   type OperationCaller,
@@ -13,10 +14,10 @@ import {
   type SpaceCallerAdmission,
   type SpaceCallerRejection,
 } from '../operations/space-caller-admission.ts';
-import { queryAuditEntriesPage, type AuditEntryView } from './list-audit-entries.ts';
+import { auditPageRead, type AuditEntryView } from './list-audit-entries.ts';
 
 export interface AuditOperationDependencies {
-  readonly auditLogRepo: McpAuditLogRepository;
+  readonly db: Database;
 }
 
 const AuditEntrySchema = z.object({
@@ -97,17 +98,20 @@ export function resolveAuditScope(
   return 'value' in scope ? scope : { reason: reject(scope.reason, SCOPE_MESSAGES[scope.reason]) };
 }
 
-export function listAuditEntriesPage(
+export async function listAuditEntriesPage(
   spaceId: string,
   input: AuditListInput,
   deps: AuditOperationDependencies
-): AuditListResult {
+): Promise<AuditListResult> {
   try {
-    const page = queryAuditEntriesPage(deps.auditLogRepo, spaceId, {
-      task_id: input.taskId,
-      session_id: input.sessionId,
-      limit: input.limit,
-      offset: input.offset,
+    const page = await gatewayFor(deps.db).run(auditPageRead, {
+      spaceId,
+      query: {
+        task_id: input.taskId,
+        session_id: input.sessionId,
+        limit: input.limit,
+        offset: input.offset,
+      },
     });
     return { ok: true, entries: page.entries, total: page.total, hasMore: page.has_more };
   } catch (err) {

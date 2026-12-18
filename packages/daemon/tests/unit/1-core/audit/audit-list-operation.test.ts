@@ -7,7 +7,6 @@ import {
   type OperationDefinition,
 } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
@@ -76,7 +75,6 @@ const SEEDED: SeededRow[] = [
 
 interface Harness {
   db: Database;
-  repo: McpAuditLogRepository;
   operations: Map<string, OperationDefinition>;
   rows: SeededRow[];
 }
@@ -103,12 +101,11 @@ function harness(): Harness {
   createSpaceTables(db);
   const state: Harness = {
     db,
-    repo: new McpAuditLogRepository(db),
     operations: new Map(),
     rows: SEEDED.map((row) => ({ ...row })),
   };
   for (const row of state.rows) insertRow(db, row);
-  for (const operation of createAuditOperations({ auditLogRepo: state.repo })) {
+  for (const operation of createAuditOperations({ db })) {
     state.operations.set(operation.name, operation);
   }
   return state;

@@ -103,6 +103,8 @@ For desktop action serialization, follow [Check desktop input isolation](journey
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
 
+For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older
@@ -621,6 +623,8 @@ For final merge admission, follow [the repository policy recheck](journeys/codin
 For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-removed-todos.md).
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
+
+For Space audit log filters and pagination, check [audit pages](journeys/audit-list.md).
 
 For Space overview and list requests, check [task visibility](journeys/space-task-reads.md).
 
