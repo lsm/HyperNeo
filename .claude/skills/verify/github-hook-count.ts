@@ -25,6 +25,9 @@ ExternalEventExtensionManager.prototype.register = function(extension) {
     Object.assign(extension, {
       credentialStore: { get: async () => undefined, delete: async () => { clears++; } },
       githubToken: undefined,
+    });
+    assert('options' in extension && extension.options);
+    Object.assign(extension.options, {
       fetchImpl: async () => {
         requests++;
         throw new Error('Unexpected external request');
