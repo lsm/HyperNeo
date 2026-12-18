@@ -45,11 +45,10 @@ function readImageSources(
   if (structuredImage) return [{ src: structuredImage }];
   const directImage = readImageSource(output);
   if (directImage) return [{ src: directImage }];
-  if (!output || typeof output !== 'object') return [];
-  const content = (output as Record<string, unknown>).content;
-  if (!Array.isArray(content)) return [];
+  const content =
+    output && typeof output === 'object' ? (output as Record<string, unknown>).content : null;
   let index = -1;
-  return content.flatMap((block) => {
+  const found = (Array.isArray(content) ? content : []).flatMap((block) => {
     const record = block as Record<string, unknown> | null;
     if (record?.type !== 'image') return [];
     index += 1;
@@ -58,6 +57,9 @@ function readImageSources(
     const fullSrc = 'data_capped' in record ? linked(index) : null;
     return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
   });
+  const structured = structuredOutput as Record<string, unknown> | null;
+  const fullSrc = structured?.type === 'image' && 'data_capped' in structured ? linked(0) : null;
+  return found.length || !fullSrc ? found : [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }];
 }
 
 function readContentText(output: unknown): string | null {
@@ -486,7 +488,7 @@ function ToolResultCardBody({
                   File unchanged: {readOutput.file.filePath}
                 </div>
               ) : readOutput.type === 'image' && readImages.length > 0 ? (
-                <MessagePhotos photos={readPhotos.slice(0, 1)} />
+                <MessagePhotos photos={readPhotos} />
               ) : (
                 <pre class="text-xs bg-surface-raised p-3 rounded overflow-x-auto border border-line">
                   {JSON.stringify(readOutput, null, 2)}

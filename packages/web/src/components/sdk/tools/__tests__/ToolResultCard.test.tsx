@@ -594,6 +594,53 @@ describe('ToolResultCard Component', () => {
       );
     });
 
+    it('links a capped structured Read image and keeps every content image', async () => {
+      const capped = {
+        type: 'image',
+        file: { base64: '', type: 'image/png' },
+        data_capped: { chars: 9 },
+      };
+      const { unmount } = render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-structured"
+          sessionId="s1"
+          messageUuid="u2"
+          input={{ file_path: '/art/s.png' }}
+          output={{ type: 'tool_result', content: [] }}
+          structuredOutput={capped}
+          defaultExpanded={true}
+        />
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Open image read from /art/s.png' }));
+      expect((await screen.findByRole('dialog')).querySelector('img')?.getAttribute('src')).toBe(
+        '/api/sessions/s1/messages/u2/read-images/read-structured/0'
+      );
+      unmount();
+
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-two"
+          sessionId="s1"
+          messageUuid="u3"
+          input={{ file_path: '/art/two.png' }}
+          output={{
+            type: 'tool_result',
+            content: [
+              { type: 'image', data_capped: { chars: 9 } },
+              { type: 'image', data_capped: { chars: 9 } },
+            ],
+          }}
+          structuredOutput={capped}
+          defaultExpanded={true}
+        />
+      );
+      expect(
+        screen.getAllByRole('button', { name: 'Open image read from /art/two.png' })
+      ).toHaveLength(2);
+    });
+
     it('keeps rendering a Read image passed directly as the tool output', () => {
       render(
         <ToolResultCard
