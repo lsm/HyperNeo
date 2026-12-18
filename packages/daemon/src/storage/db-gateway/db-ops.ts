@@ -347,6 +347,7 @@ import { pairingRevokeWrites } from '../repositories/pairing-revoke-write.ts';
 import { browserJoinWrites } from '../repositories/browser-join-write.ts';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import { pairingStateReads } from '../repositories/pairing-state-read.ts';
+import { spaceAgentReminderReads } from '../repositories/space-agent-reminder-repository.ts';
 import { humanDeviceResetWrites } from '../repositories/human-device-reset-write.ts';
 import { humanDeviceResetReads } from '../repositories/human-device-reset-read.ts';
 import { workspaceHistoryRemoveWrites } from '../repositories/workspace-history-remove-write.ts';
@@ -645,6 +646,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     browserJoinWrites,
     connectedDeviceReads,
     pairingStateReads,
+    spaceAgentReminderReads,
     neoIntakeLookupReads,
     humanDeviceResetWrites,
     humanDeviceResetReads,

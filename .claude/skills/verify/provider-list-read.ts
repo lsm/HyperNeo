@@ -1,3 +1,4 @@
+import type { Provider } from '../../../packages/shared/src/provider/index.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -31,8 +32,10 @@ try {
     SELECT 'fixture-'||i, 'synthetic-'||i, 'Provider '||i, 'built_in', 'none', 0, i%2, i, i FROM n`).run();
   const prepare = raw.prepare;
   let mainReads = 0;
+  let providerReads = 0;
   raw.prepare = function (sql, options) {
     if (/FROM providers ORDER BY/i.test(sql)) mainReads++;
+    if (/FROM providers WHERE id =/i.test(sql)) providerReads++;
     return prepare.call(this, sql, options);
   };
   try {
@@ -47,6 +50,17 @@ try {
     assert(fixtures.every(row => row.available === false && row.isEnabled === false));
     console.log(JSON.stringify({ count: fixtures.length, listMs, mainReads }));
     assert.equal(mainReads, 0);
+    const { getProviderRegistry } = await import('../../../packages/daemon/src/lib/providers/registry.ts');
+    getProviderRegistry().register({
+      id: 'synthetic-9999',
+      listRemoteModels: async () => [{ id: 'fixture-model' }],
+    } as unknown as Provider);
+    const modelStart = performance.now();
+    const models = await hub.request('providers.listRemoteModels', { id: 'fixture-9999' });
+    const modelMs = performance.now() - modelStart;
+    assert.deepEqual(models, { models: [{ id: 'fixture-model', name: 'fixture-model', provider: 'synthetic-9999' }] });
+    console.log(JSON.stringify({ modelMs, providerReads }));
+    assert.equal(providerReads, 0);
   } finally {
     raw.prepare = prepare;
   }

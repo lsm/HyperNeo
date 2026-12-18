@@ -13,6 +13,12 @@ import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { codingApprovalUrl } from './pr-approved.ts';
 import { CodingStageFactsRepository } from './stage-facts.ts';
+import {
+  codingReviewedDoneWhen,
+  codingReviewedParams,
+  codingReviewedResult,
+  type CodingReview,
+} from './pr-reviewed.ts';
 import { CodingDeliveryFactsRepository } from './delivery-facts.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
@@ -669,7 +675,7 @@ export function codingTodoRepository(
   if (issue) return neoGitRepo(`github.com/${issue.owner}/${issue.repo}`);
   const urls =
     todo.check?.pack === 'coding'
-      ? todo.check.kind === 'pr_approved'
+      ? todo.check.kind === 'pr_approved' || todo.check.kind === 'pr_reviewed'
         ? [todo.check.params.url]
         : todo.check.params.urls
       : null;
@@ -719,6 +725,7 @@ function codingIssueCheck(issue: NeoRefState | undefined): NeoTodoCheckResult {
 }
 
 export function codingTodoDoneWhen(check: NeoTodoCheck): string | null {
+  if (check.kind === 'pr_reviewed') return codingReviewedDoneWhen(check);
   if (check.kind === 'pr_approved')
     return `${check.params.url} approved under the repository's saved merge policy`;
   if (check.kind === 'issue_closed') return `${check.params.issue} completed`;
@@ -738,6 +745,10 @@ export function codingTodoCheckRefusal(
     return codingApprovalUrl(draft.check.params.url)
       ? null
       : 'pr_approved_invalid_url: params.url must name a pull request.';
+  if (draft.check?.kind === 'pr_reviewed')
+    return codingReviewedParams(draft.check)
+      ? null
+      : "pr_reviewed_invalid: params must be {url: pull request, head: full 40-character commit, by: the reviewer's GitHub login}.";
   if (draft.check?.kind === 'issue_closed')
     return codingIssueRef(draft.check)
       ? null
@@ -868,7 +879,7 @@ export function createCodingTodoPolicy(
           (typeof draft.check.params.url !== 'string' ||
             codingLinkIsComment(draft.check.params.url) === false)
         )
-          return 'coding_evidence_refused: use pr_merged, pr_approved, issue_closed, coding.deployed, human_confirmed, or core.evidence {url} for a review or comment link.';
+          return 'coding_evidence_refused: use pr_merged, pr_approved, pr_reviewed {url, head, by} for a review on an exact head, issue_closed, deployed, human_confirmed, or core.evidence {url} for an existing comment link.';
         if (
           draft.check?.pack === 'coding' &&
           (draft.target?.verb === 'send' || draft.target?.verb === 'bind')
@@ -924,7 +935,8 @@ export function createCodingTodoPack(
   readPrs: NeoWorkPrReader,
   readRefs?: NeoRefStateReader,
   readApproval?: (url: string, persist: boolean) => Promise<NeoTodoCheckResult>,
-  readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>
+  readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>,
+  readReviews?: (check: NeoTodoCheck) => Promise<readonly CodingReview[] | null>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
   type CheckTarget = Pick<NeoTodo, 'id' | 'check'>;
   const readFacts = async (todo: CheckTarget, persist = true): Promise<CodingTodoFacts | null> => {
@@ -935,6 +947,13 @@ export function createCodingTodoPack(
         observedAt: Date.now(),
         external: await readApproval?.(String(todo.check.params.url), persist),
       };
+    if (todo.check?.kind === 'pr_reviewed') {
+      return {
+        prs: [],
+        observedAt: Date.now(),
+        external: codingReviewedResult(todo.check, (await readReviews?.(todo.check)) ?? null),
+      };
+    }
     if (todo.check?.kind === 'deployed')
       return {
         prs: [],
@@ -954,7 +973,9 @@ export function createCodingTodoPack(
   };
   const checked = (todo: CheckTarget, facts: CodingTodoFacts) => {
     const { required, replacements } = codingCheckPrs(todo, facts.prs);
-    return todo.check?.kind === 'pr_approved' || todo.check?.kind === 'deployed'
+    return todo.check?.kind === 'pr_approved' ||
+      todo.check?.kind === 'pr_reviewed' ||
+      todo.check?.kind === 'deployed'
       ? (facts.external ?? { done: false, evidence: null })
       : todo.check?.kind === 'issue_closed'
         ? codingIssueCheck(facts.issue)
