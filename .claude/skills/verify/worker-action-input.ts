@@ -612,7 +612,7 @@ try {
     const open = matter.entry.questions.filter((card: { state: string; todoId: string }) => card.state === 'open' && card.todoId === live.id);
     assert.equal(open.length, 1);
     assert.equal(notices(), initialNotices);
-    assert.equal(open[0].createdAt, old.createdAt);
+    assert.equal(open[0].createdAt, store.getQuestion(question.id)!.createdAt);
     assert.equal(open[0].id, old.replacedBy);
     assert.equal(open[0].action.snapshot.rows.at(-1).value, currentDraft);
     assert.equal(store.questionAnswers.list(old.replacedBy).length, 1);

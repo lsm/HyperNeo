@@ -2179,16 +2179,20 @@ export class NeoService {
       todoId,
       sourceSession.daemon ? undefined : sourceSession.id
     );
-    const deadline = performance.now() + 5000;
-    const read = await readWorkerActionSnapshot(action, scope, stored, deadline);
-    if (read !== 'target_changed' && read !== 'context_changed') return;
-    const fresh = await readWorkerActionSnapshot(action, scope, undefined, deadline).catch(
-      () => null
-    );
-    const verified =
-      fresh && typeof fresh !== 'string' && 'token' in fresh
-        ? await readWorkerActionSnapshot(action, scope, fresh.snapshot, deadline).catch(() => null)
-        : null;
+    const observe = (snapshot?: typeof action.snapshot) =>
+      readWorkerActionSnapshot(
+        action,
+        { ...scope, onQueued: undefined },
+        snapshot,
+        performance.now() + 5000
+      );
+    const changed = (reason: unknown) =>
+      reason === 'target_changed' || reason === 'context_changed';
+    if (!changed(await observe(stored)) || this.disposed) return;
+    const fresh = await observe();
+    const verified = typeof fresh === 'string' ? fresh : await observe(fresh.snapshot);
+    if (typeof verified === 'string' && !changed(verified) && verified !== 'target_unverified')
+      return;
     if (this.disposed) return;
     this.todos.inTransaction(() => {
       const current = this.todos.getQuestion(card.id);
@@ -2196,7 +2200,10 @@ export class NeoService {
       const now = Date.now();
       if (
         now >= card.createdAt + ACTION_CARD_LIFETIME_MS ||
-        !verified ||
+        (card.askId &&
+          this.todos
+            .listQuestions(card.askId)
+            .some((previous) => previous.replacedBy === card.id)) ||
         typeof verified === 'string' ||
         !('token' in verified) ||
         verified.snapshot.window !== stored.window ||
@@ -2214,7 +2221,8 @@ export class NeoService {
         crypto.randomUUID(),
         {
           ...card,
-          text: card.text.startsWith(warning) ? card.text : warning + '\n' + card.text,
+          approvalStartedAt: card.createdAt,
+          text: warning + '\n' + card.text,
           action: { ...action, snapshot: verified.snapshot },
         },
         now
