@@ -1,5 +1,5 @@
 import { messageImageFullUrl } from '../../neo/neo-message-images.ts';
-import { PhotoThumbnail } from '../PhotoLightbox.tsx';
+import { MessagePhotos } from '../MessagePhotos.tsx';
 import { CheckGlyph } from '../icons/common-glyphs.tsx';
 import type { SDKMessage } from '@hyperneo/shared/sdk/sdk.d.ts';
 import type { MessageDeliveryRetryInfo, MessageDeliveryStatus } from '@hyperneo/shared';
@@ -379,24 +379,17 @@ export function SDKUserMessage({
       </div>
 
       {imageBlocks.length > 0 && (
-        <div class="mt-3 space-y-2">
-          {imageBlocks.map((img, idx) => {
-            const source = img.source as Record<string, unknown>;
-            const mediaType = source.media_type as string;
-            const data = source.data as string;
-            const src = `data:${mediaType};base64,${data}`;
-            const fullSrc = messageImageFullUrl(img);
-
-            return (
-              <div key={idx} class="rounded overflow-hidden border border-line-strong/50">
-                {fullSrc ? (
-                  <PhotoThumbnail src={src} fullSrc={fullSrc} label="Attached image" />
-                ) : (
-                  <img src={src} alt="Attached image" class="max-w-full h-auto" />
-                )}
-              </div>
-            );
-          })}
+        <div class="mt-3 flex flex-wrap gap-2">
+          <MessagePhotos
+            photos={imageBlocks.map((img) => {
+              const source = img.source as Record<string, unknown>;
+              return {
+                src: `data:${source.media_type as string};base64,${source.data as string}`,
+                fullSrc: messageImageFullUrl(img),
+                label: 'Attached image',
+              };
+            })}
+          />
         </div>
       )}
 

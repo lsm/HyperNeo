@@ -24,7 +24,7 @@ for (const target of [{ element_token: 's00000001:0' }, { x: 60, y: 60 }]) {
     const action = { kind: 'send', app, summary: 'Confirm fixture', call: { tool: 'click', args } } as const;
     const initial = await readWorkerActionSnapshot(action, scope);
     assert(typeof initial !== 'string' && 'token' in initial, JSON.stringify(initial));
-    const approved = await prepareWorkerAction({ ...action, snapshot: initial.snapshot }, 'card', async () => scope);
+    const approved = await prepareWorkerAction({ ...action, snapshot: initial.snapshot }, 'card', Date.now() + 600000, async () => scope);
     assert(approved.perform, JSON.stringify(approved));
     const result = await approved.perform();
     assert.equal(result.reason, change ? 'stale_revision' : null);

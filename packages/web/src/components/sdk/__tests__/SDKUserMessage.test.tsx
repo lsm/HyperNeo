@@ -253,6 +253,16 @@ describe('SDKUserMessage', () => {
       );
     });
 
+    it('opens small inline images as one paged gallery', () => {
+      const message = createImageMessage();
+      const content = message.message.content as unknown as Record<string, unknown>[];
+      content.push({ ...content[1] });
+      render(<SDKUserMessage message={message} />);
+
+      fireEvent.click(screen.getAllByRole('button', { name: /attached image/i })[0]);
+      expect(screen.getByTestId(ATTACHMENT_LIGHTBOX_TEST_ID).textContent).toContain('1 / 2');
+    });
+
     it('should render text alongside images', () => {
       const message = createImageMessage();
       const { container } = render(<SDKUserMessage message={message} />);

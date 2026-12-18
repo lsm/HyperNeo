@@ -1,3 +1,4 @@
+import type { CodexAppServer } from '../../../../src/lib/drivers/codex-app-server';
 import {
   subscribeToStructuredLogs,
   configureLogger,
@@ -407,7 +408,10 @@ describe('withCodexDesktopIpc', () => {
   });
 
   describe('Desktop-owned worker', () => {
-    function driverFor(path: string) {
+    function driverFor(
+      path: string,
+      overrides: Partial<Parameters<typeof createCodexDesktopAdapter>[0]> = {}
+    ) {
       const statePath = join(directory, 'overlap-state.sqlite');
       const db = new Database(statePath);
       db.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT DEFAULT 'never');
@@ -453,6 +457,7 @@ describe('withCodexDesktopIpc', () => {
         homeDir: directory,
         gitCheckout: async () => null,
         newId: () => `input-${++nextId}`,
+        ...overrides,
       });
     }
 
@@ -508,6 +513,148 @@ describe('withCodexDesktopIpc', () => {
         });
       }
     );
+
+    test('a newer finished turn supersedes the compaction decision even when idle', async () => {
+      const f = await fixture(() => {
+        throw new Error('Unexpected Desktop request');
+      });
+      const driver = driverFor(f.path);
+      const result = await driver.compact!(
+        { adapter: driver.id, id: 'one' },
+        { from: 'neo', caller: { source: 'internal' } },
+        'previous'
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'busy' });
+      expect(f.seen).toHaveLength(0);
+    });
+
+    for (const desktop of [true, false]) {
+      test.each(['aborted', 'saved', 'late', 'missing rollout', 'human after timeout'])(
+        `reconciles %s compaction before input (Desktop owner: ${desktop})`,
+        async (scenario) => {
+          const accepted = Promise.withResolvers<void>();
+          const calls: string[] = [];
+          let now = Date.now();
+          let notify: Parameters<NonNullable<CodexAppServer['onNotification']>>[0] = () => {};
+          const append = (type: string, turn_id = 'summary') =>
+            appendFileSync(
+              rollout,
+              JSON.stringify(
+                type === 'compacted' ? { type } : { type: 'event_msg', payload: { type, turn_id } }
+              ) + '\n'
+            );
+          const event = (method: string, status: string) =>
+            notify({
+              jsonrpc: '2.0',
+              method,
+              params: { threadId: 'one', turn: { id: 'summary', status } },
+            });
+          function start() {
+            calls.push('compact');
+            append('task_started');
+            event('turn/started', 'inProgress');
+            if (scenario === 'saved') append('compacted');
+            accepted.resolve();
+          }
+          function stop() {
+            calls.push('interrupt');
+            append('turn_aborted');
+            event('turn/completed', 'interrupted');
+          }
+          const f = await fixture((message, _socket, send) => {
+            const reply = { type: 'response', requestId: message.requestId, resultType: 'success' };
+            if (message.method === 'thread-owner-discovery') {
+              send(
+                desktop
+                  ? { ...reply, handledByClientId: 'owner' }
+                  : { ...reply, resultType: 'error', error: 'no-client-found' }
+              );
+              return;
+            }
+            if (message.method === 'thread-follower-compact-thread') start();
+            if (message.method === 'thread-follower-interrupt-turn') stop();
+            if (message.method === 'thread-follower-steer-turn') calls.push('send');
+            send({ ...reply, result: { result: { turnId: 'next' } } });
+          });
+          const rollout = join(directory, 'rollout.jsonl');
+          const driver = driverFor(f.path, {
+            now: () => now,
+            desktopRunning: async () => desktop,
+            appServer: async () => ({
+              onNotification(listener) {
+                notify = listener;
+                return () => {
+                  notify = () => {};
+                };
+              },
+              close() {},
+              async call(method, params) {
+                if (method === 'thread/compact/start') start();
+                if (method === 'turn/interrupt') {
+                  expect(params.turnId).toBe('summary');
+                  stop();
+                }
+                if (method === 'thread/loaded/list') return { data: ['one'] };
+                if (method === 'thread/turns/list' || method === 'thread/queue/list')
+                  return { data: [] };
+                if (method === 'thread/queue/add') {
+                  calls.push('send');
+                  return { queuedSubmission: { id: 'queued' } };
+                }
+                if (method === 'thread/queue/start') return { turn: { id: 'next' } };
+                return {};
+              },
+            }),
+          });
+          const ref = { adapter: driver.id, id: 'one' };
+          const neo = { from: 'neo', caller: { source: 'internal' as const } };
+          const human = { from: 'chat', caller: { source: 'rpc' as const } };
+          const compacting = driver.compact!(ref, neo);
+          await accepted.promise;
+          if (scenario === 'human after timeout') {
+            now += 180_001;
+            expect((await compacting).ok).toBe(false);
+            expect(calls).toEqual(['compact']);
+            expect(await driver.send!(ref, 'continue', human)).toMatchObject({
+              ok: true,
+              value: { delivered: true },
+            });
+            expect(calls).toEqual(['compact', 'interrupt', 'send']);
+            return;
+          }
+          const sending = driver.send!(ref, 'continue', scenario === 'aborted' ? human : neo);
+          if (scenario === 'missing rollout') {
+            renameSync(rollout, rollout + '.moved');
+            const [summary, delivery] = await Promise.all([compacting, sending]);
+            expect(summary.ok).toBe(false);
+            expect(delivery).toMatchObject({ ok: false, reason: 'not_delivered', notSent: true });
+            expect(calls).toEqual(['compact']);
+            return;
+          }
+          if (scenario !== 'aborted') now += 180_001;
+          const result = await compacting;
+          if (scenario === 'saved')
+            expect(result).toEqual({ ok: true, value: { compacted: true, turnId: 'summary' } });
+          else expect(result.ok && result.value.compacted).toBe(false);
+          if (scenario === 'saved') {
+            expect(calls).toEqual(['compact']);
+            append('turn_aborted');
+          }
+          if (scenario === 'late') {
+            expect(calls).toEqual(['compact']);
+            append('compacted');
+            append('task_complete');
+            event('turn/completed', 'completed');
+          }
+          expect(await sending).toMatchObject({ ok: true, value: { delivered: true } });
+          append('task_started', 'next');
+          event('turn/completed', 'completed');
+          expect(calls).toEqual(
+            scenario === 'aborted' ? ['compact', 'interrupt', 'send'] : ['compact', 'send']
+          );
+        }
+      );
+    }
 
     test.each([
       { ack: true, startedId: 'compact', finishedId: 'compact' },

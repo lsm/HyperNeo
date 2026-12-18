@@ -79,10 +79,13 @@ export function syncOnCodexTurns(server: CodexAppServer, sync: () => void): Code
 
 export async function compactCodexThread(
   server: CodexAppServer,
-  threadId: string
+  threadId: string,
+  idle?: () => Promise<boolean>,
+  finished?: (turnId?: string) => Promise<boolean>
 ): Promise<string | null> {
   if (!server.onNotification) return null;
   await server.call('thread/resume', { threadId });
+  if (idle && !(await idle())) return null;
   let complete!: (turnId: string | null) => void;
   const completed = new Promise<string | null>((resolve) => {
     complete = resolve;
@@ -99,23 +102,34 @@ export async function compactCodexThread(
         }
       | undefined;
     if (params?.threadId !== threadId) return;
-    if (message.method === 'turn/started') startedTurn = params.turn?.id;
+    if (message.method === 'turn/started') startedTurn ??= params.turn?.id;
     if (
-      message.method === 'thread/compacted' ||
-      (message.method === 'item/completed' && params.item?.type === 'contextCompaction')
+      (!params.turnId || params.turnId === startedTurn) &&
+      (message.method === 'thread/compacted' ||
+        (message.method === 'item/completed' && params.item?.type === 'contextCompaction'))
     )
       compactedTurn = params.turnId ?? startedTurn;
     if (
       message.method === 'turn/completed' &&
-      typeof compactedTurn === 'string' &&
-      params.turn?.id === compactedTurn
+      typeof startedTurn === 'string' &&
+      params.turn?.id === startedTurn
     )
-      complete(params.turn.status === 'completed' ? compactedTurn : null);
+      complete(
+        params.turn.status === 'completed' && compactedTurn === startedTurn ? startedTurn : null
+      );
   });
   const timeout = setTimeout(() => complete(null), WORKER_COMPACTION_TIMEOUT_MS);
   try {
     await server.call('thread/compact/start', { threadId });
-    return await completed;
+    if (!finished) return await completed;
+    for (;;) {
+      const result = await Promise.race([
+        completed,
+        new Promise<void>((resolve) => setTimeout(resolve, 250)),
+      ]);
+      if (result !== undefined) return result;
+      if (await finished(typeof startedTurn === 'string' ? startedTurn : undefined)) return null;
+    }
   } finally {
     clearTimeout(timeout);
     unsubscribe();

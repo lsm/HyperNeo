@@ -63,7 +63,8 @@ function discoverCodexDesktopOwner(client: CodexDesktopIpc, threadId: string) {
 export async function requestCodexDesktopCompaction(
   socketPath: string | undefined,
   threadId: string,
-  idle: () => Promise<boolean>
+  idle: () => Promise<boolean>,
+  interrupt = false
 ): Promise<'await_rollout' | 'busy' | 'no_owner'> {
   if (!socketPath) return 'no_owner';
   try {
@@ -77,9 +78,9 @@ export async function requestCodexDesktopCompaction(
         if (!(await idle())) return 'busy';
         const detail = await client
           .call(
-            'thread-follower-compact-thread',
+            interrupt ? 'thread-follower-interrupt-turn' : 'thread-follower-compact-thread',
             { conversationId: threadId },
-            1,
+            interrupt ? 4 : 1,
             owner.handledByClientId
           )
           .then(

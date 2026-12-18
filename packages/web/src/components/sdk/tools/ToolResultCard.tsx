@@ -13,7 +13,7 @@ import { cn } from '../../../lib/utils.ts';
 import { connectionManager } from '../../../lib/connection-manager.ts';
 import { toast } from '../../../lib/toast.ts';
 import { ConfirmModal } from '../../ui/ConfirmModal.tsx';
-import { ReadImagePreview } from './ReadImagePreview.tsx';
+import { MessagePhotos } from '../../MessagePhotos.tsx';
 import { type CappedOutput, FullOutputNotice, useFullToolOutput } from './FullOutputNotice.tsx';
 import { useFoldedActivity } from '../chat-display-mode.ts';
 
@@ -33,15 +33,39 @@ function readImageSource(value: unknown): string | null {
   return `data:${mediaType};base64,${data}`;
 }
 
-function readImageSources(structuredOutput: unknown, output: unknown): string[] {
-  const structuredImage = readImageSource(structuredOutput);
-  if (structuredImage) return [structuredImage];
-  const directImage = readImageSource(output);
-  if (directImage) return [directImage];
-  if (!output || typeof output !== 'object') return [];
-  const content = (output as Record<string, unknown>).content;
-  if (!Array.isArray(content)) return [];
-  return content.map(readImageSource).filter((src): src is string => src !== null);
+const CAPPED_IMAGE_PLACEHOLDER =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAQ0lEQVR42u3PMQ0AAAgDsPnXtwM5WOAlaVIDTTuvRUBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgagHEMQHDqn9gAwAAAABJRU5ErkJggg==';
+
+function readImageSources(
+  structuredOutput: unknown,
+  output: unknown,
+  linked: (index: number) => string | null,
+  omitted: number
+): { src: string; fullSrc?: string }[] {
+  const content =
+    output && typeof output === 'object' ? (output as Record<string, unknown>).content : null;
+  let index = -1;
+  const found = (Array.isArray(content) ? content : []).flatMap((block) => {
+    const record = block as Record<string, unknown> | null;
+    if (record?.type !== 'image') return [];
+    index += 1;
+    const src = readImageSource(block);
+    if (src) return [{ src }];
+    const fullSrc = 'data_capped' in record ? linked(index) : null;
+    return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
+  });
+  const whole = readImageSource(structuredOutput) ?? readImageSource(output);
+  if (!found.length && whole) return [{ src: whole }];
+  const trailing = Array.from(
+    { length: Math.max(0, omitted - found.length) },
+    (_, i) => i + found.length
+  )
+    .flatMap((i) => linked(i) ?? [])
+    .map((fullSrc) => ({ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }));
+  if (found.length || trailing.length) return [...found, ...trailing];
+  const structured = structuredOutput as Record<string, unknown> | null;
+  const fullSrc = structured?.type === 'image' && 'data_capped' in structured ? linked(0) : null;
+  return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
 }
 
 function readContentText(output: unknown): string | null {
@@ -111,6 +135,7 @@ function ToolResultCardBody({
   input,
   output,
   structuredOutput,
+  readImages: capturedImages,
   isError = false,
   variant = 'default',
   defaultExpanded,
@@ -135,7 +160,22 @@ function ToolResultCardBody({
     isFileReadOutput(structuredOutput) && structuredOutput.type === 'image'
       ? structuredOutput
       : output;
-  const readImages = toolName === 'Read' ? readImageSources(structuredOutput, output) : [];
+  const linkedReadImage = (index: number) =>
+    sessionId && messageUuid && toolId
+      ? `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageUuid)}/read-images/${encodeURIComponent(toolId)}/${index}`
+      : null;
+  const readImages =
+    toolName === 'Read'
+      ? readImageSources(
+          structuredOutput,
+          output,
+          linkedReadImage,
+          capturedImages?.filter((image) => image.toolUseId === toolId).length ?? 0
+        )
+      : [];
+  const readPath = inputRecord?.file_path as string | undefined;
+  const readLabel = readPath ? `Image read from ${readPath}` : 'Image read by agent';
+  const readPhotos = readImages.map((image) => ({ ...image, label: readLabel }));
   const readText = toolName === 'Read' ? readContentText(output) : null;
 
   const colors = getToolColors(toolName);
@@ -462,10 +502,9 @@ function ToolResultCardBody({
                   File unchanged: {readOutput.file.filePath}
                 </div>
               ) : readOutput.type === 'image' && readImages.length > 0 ? (
-                <ReadImagePreview
-                  src={readImages[0]}
-                  filePath={inputRecord?.file_path as string | undefined}
-                />
+                <div class="flex flex-wrap gap-2">
+                  <MessagePhotos photos={readPhotos} />
+                </div>
               ) : (
                 <pre class="text-xs bg-surface-raised p-3 rounded overflow-x-auto border border-line">
                   {JSON.stringify(readOutput, null, 2)}
@@ -474,13 +513,9 @@ function ToolResultCardBody({
             ) : readImages.length > 0 ? (
               <div class="space-y-2">
                 {readText && <div class="text-xs text-fg-muted">{readText}</div>}
-                {readImages.map((src, index) => (
-                  <ReadImagePreview
-                    key={index}
-                    src={src}
-                    filePath={inputRecord?.file_path as string | undefined}
-                  />
-                ))}
+                <div class="flex flex-wrap gap-2">
+                  <MessagePhotos photos={readPhotos} />
+                </div>
               </div>
             ) : readText ? (
               <CodeViewer

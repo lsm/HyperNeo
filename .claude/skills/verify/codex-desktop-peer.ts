@@ -5,6 +5,8 @@ import { join } from 'node:path';
 export async function syntheticCodexDesktop(
   run: string,
   options: {
+    compact?: () => void;
+    interrupt?: () => void;
     active?: () => boolean;
     start: (request: { params: { turnStart: { request: { input: { text: string }[] } } } }) => string;
     steer?: () => string;
@@ -25,7 +27,11 @@ export async function syntheticCodexDesktop(
         const size = buffer.readUInt32LE(0);
         const request = JSON.parse(buffer.subarray(4, size + 4).toString());
         buffer = buffer.subarray(size + 4);
-        const response = request.method === 'initialize'
+        const action = request.method === 'thread-follower-compact-thread' ? options.compact
+          : request.method === 'thread-follower-interrupt-turn' ? options.interrupt : undefined;
+        action?.();
+        const response = action ? { resultType: 'success', result: { ok: true } }
+          : request.method === 'initialize'
           ? { resultType: 'success', result: { clientId: 'synthetic-client' } }
           : request.method === 'thread-owner-discovery'
             ? { resultType: 'success', handledByClientId: 'synthetic-owner' }

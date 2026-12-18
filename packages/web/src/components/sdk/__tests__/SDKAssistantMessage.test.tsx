@@ -215,6 +215,26 @@ function createErrorMessage(
 }
 
 describe('SDKAssistantMessage', () => {
+  it('pages through a photo-only reply in minimal mode', () => {
+    const message = createTextOnlyMessage('');
+    const url = '/api/sessions/s/messages/m/images/1';
+    message.message.content = ['YWJj', 'ZGVm'].map((data, index) => ({
+      type: 'image',
+      source: { type: 'base64', media_type: 'image/png', data },
+      full: index === 1 ? { url } : undefined,
+    }));
+    const { getByRole } = render(
+      <ChatDisplayModeContext.Provider value="minimal">
+        <SDKAssistantMessage message={message} />
+      </ChatDisplayModeContext.Provider>
+    );
+    fireEvent.click(getByRole('button', { name: 'Open attached photo 2' }));
+    const source = () => getByRole('dialog').querySelector('img')?.getAttribute('src');
+    expect(source()).toBe(url);
+    fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    expect(source()).toBe('data:image/png;base64,YWJj');
+  });
+
   describe('Basic Rendering', () => {
     it('should render with data-testid attribute', () => {
       const message = createTextOnlyMessage('Hello world');
@@ -290,7 +310,7 @@ describe('SDKAssistantMessage', () => {
       fireEvent.click(getByRole('button', { name: /Read.*file.txt/ }));
 
       const trigger = getByRole('button', {
-        name: 'Open Image read from /test/file.txt full size',
+        name: 'Open image read from /test/file.txt',
       });
       expect(trigger.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,AAAA');
     });

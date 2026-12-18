@@ -18,6 +18,8 @@ import {
   isToolUseBlock,
 } from '@hyperneo/shared/sdk/type-guards';
 import { useEffect, useState } from 'preact/hooks';
+import { neoMessagePhotos } from '../../neo/neo-message-images.ts';
+import { MessagePhotos } from '../MessagePhotos.tsx';
 import { toast } from '../../lib/toast.ts';
 import { cn, copyToClipboard } from '../../lib/utils.ts';
 import { ChatErrorActions, type ChatErrorRowAction } from '../ChatErrorRow.tsx';
@@ -136,6 +138,10 @@ export function SDKAssistantMessage({
     return date.toLocaleString();
   };
 
+  const photos = neoMessagePhotos(message).map((photo, index) => ({
+    ...photo,
+    label: `Attached photo ${index + 1}`,
+  }));
   const textBlocks = contentBlocks.filter(isTextBlock);
   const errorText = hasError ? getTextContent() : '';
   const apiError = hasError && isApiErrorText(errorText);
@@ -288,6 +294,11 @@ export function SDKAssistantMessage({
         />
       ))}
 
+      {photos.length > 0 && (
+        <div class="flex flex-wrap gap-2">
+          <MessagePhotos photos={photos} />
+        </div>
+      )}
       {textBlockBubble && (
         <div class="w-full space-y-3">
           {textBlockBubble}
@@ -297,7 +308,8 @@ export function SDKAssistantMessage({
     </div>
   );
 
-  if (minimal && textBlocks.length === 0 && toolBlocks.length === 0) return null;
+  if (minimal && photos.length === 0 && textBlocks.length === 0 && toolBlocks.length === 0)
+    return null;
 
   return messageContent;
 }
@@ -380,6 +392,7 @@ function ToolUseBlock({
     | {
         content: unknown;
         structuredOutput?: unknown;
+        readImages?: readonly { toolUseId: string; index: number }[];
         messageUuid?: string;
         sessionId?: string;
         isOutputRemoved?: boolean;
@@ -560,6 +573,7 @@ function ToolUseBlock({
       input={block.input}
       output={content}
       structuredOutput={structuredOutput}
+      readImages={resultData?.readImages}
       isError={((content as Record<string, unknown>)?.is_error as boolean) || false}
       variant="default"
       messageUuid={messageUuid}

@@ -168,6 +168,7 @@ export interface NeoTodoRunnerDeps {
   memories?: (query: string) => Promise<readonly NeoMemory[]>;
   workerNames?: () => NeoWorkerNameSource | undefined;
   workerCompact?: WorkerCompact;
+  recordTurns?: (ref: WorkRef) => Promise<void>;
   store: NeoAskTodoRepository;
   sessions: NeoTodoSessionRepository;
   invoke(
@@ -1593,6 +1594,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .endAsync('ended') as (todoId: string) => Promise<void>;
 
   const observe = async (id: string, outcome: OperationOutcome, ref: WorkRef) => {
+    if (
+      ref.adapter === 'codex-desktop' &&
+      !ref.daemon &&
+      readDriverLive(outcome)?.status === 'done'
+    )
+      await deps.recordTurns?.(ref);
     const turns = readDriverTurnEnds(outcome);
     if (!turns.length) return;
     const context = await sessions.read('turnContext', id, ref);

@@ -18,16 +18,22 @@ Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses. Builtin-module spies and matcher semantics
 require this Vitest entry point when running the home operation contracts.
 
+For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
+
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 
 For the Desktop banner on a new approval card, check [the approval banner](journeys/approval-banner.md).
+
+For an open or queued approval, [change the page before the click](journeys/live-click-approval.md).
 
 For a revision refusal after approving a desktop click, use the [approved
 click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+
+For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
 
 For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
@@ -72,6 +78,8 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
 For oversized Neo photos, check [shrinking before send](journeys/neo-oversize-photo.md).
 
 For the web gallery More panel, check [source and Copy](journeys/web-gallery-more.md).
+For assistant and Neo photos, check [both message galleries](journeys/web-assistant-photos.md).
+For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
 
 ## Rules
@@ -434,6 +442,8 @@ this exercises the SDK/MCP path but is not evidence of OS sandbox enforcement.
 Dispatch helpers use `codex-desktop-peer.ts` for a synthetic Desktop IPC peer.
 They put their run's `bin` first on PATH; the helper stubs `ps` and refuses
 `open`, so owner discovery cannot inspect or open the real desktop app.
+For compaction proofs the peer can acknowledge compact and interrupt requests.
+Have its callbacks write the corresponding rollout markers before replying.
 Explicit Desktop steering and thread creation use the IPC peer when it listens. Automatic Codex
 sends route by Desktop ownership: while the stubbed probe reports Desktop running
 they deliver through owner discovery plus follower steer or turn start, and their
