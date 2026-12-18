@@ -261,6 +261,8 @@ export type NeoQuestionDraft = Pick<
 > &
   Pick<NeoQuestion, 'cause'> & { todos?: readonly string[]; inputMessageId?: string };
 
+export const ACTION_CARD_LIFETIME_MS = 10 * 60_000;
+
 const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, input_message_id AS inputMessageId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
@@ -1688,6 +1690,28 @@ export class NeoMatterRepository {
     };
   }
 
+  openActionCards() {
+    return this.actionQuestions("state = 'open' AND action_json IS NOT NULL");
+  }
+
+  private actionQuestions(condition: string) {
+    return (this.db.prepare(`${QUESTION_SELECT} WHERE ${condition}`).all() as QuestionRow[]).map(
+      toQuestion
+    );
+  }
+
+  retireActionCard(card: NeoQuestion, now: number) {
+    return this.inTransaction(() =>
+      this.retireQuestionAndNotify(
+        card,
+        'page changed, the worker will ask again',
+        now,
+        `Desktop approval ${card.id} expired or changed. No input was sent. Have the worker read the page and request one fresh approval if still needed.`,
+        new NeoRepository(this.db).defaultBinding()?.sessionId
+      )
+    );
+  }
+
   openQuestionChecks() {
     const attached = this.listQuestionsForMatters(this.listOpenMatters().map((ask) => ask.id));
     const standalone = this.readAskQuestions(
@@ -2038,6 +2062,10 @@ export class NeoMatterRepository {
     requireUnheld = false,
     matterKey: NeoMatterKey = () => null
   ): NeoQuestion | null | string {
+    if (question.action && now >= question.createdAt + ACTION_CARD_LIFETIME_MS) {
+      this.retireActionCard(question, now);
+      return 'question_closed: page changed, the worker will ask again';
+    }
     let settingsChanged: 'rules' | 'preferences' | undefined;
     const changed = this.db.transaction(() => {
       const proposal = question.sessionId && this.matterProposals.getMatterProposal(question.id);
@@ -2193,13 +2221,9 @@ export class NeoMatterRepository {
   }
 
   unappliedArchiveCards(): NeoQuestion[] {
-    return (
-      this.db
-        .prepare(
-          `${QUESTION_SELECT} WHERE archive_json IS NOT NULL AND state = 'answered' AND actions_applied_at IS NULL`
-        )
-        .all() as QuestionRow[]
-    ).map(toQuestion);
+    return this.actionQuestions(
+      "archive_json IS NOT NULL AND state = 'answered' AND actions_applied_at IS NULL"
+    );
   }
 
   replaceQuestion(
@@ -2384,6 +2408,7 @@ export const neoTodoReads = defineRepositoryOp(
     'proposalReceipt',
     'proposalTodos',
     'openQuestionChecks',
+    'openActionCards',
     'hasOpenQuestion',
     'snapshot',
     'planContext',

@@ -478,6 +478,7 @@ try {
       call: { tool: 'click', args: { ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision } },
     };
     const outcomes = [
+      ['queued read', { done: 'Desktop host confirmed the action.' }, 1],
       ['queued', { done: 'Desktop host confirmed the action.' }, 2],
       ['queued drift', { not_done: 'context_changed' }, 1],
       ['same target', { done: 'Desktop host confirmed the action.' }, 2],
@@ -506,7 +507,21 @@ try {
       const start = requests.length;
       let attempts = 0;
       let dispatched = 0;
+      if (scenario === 'queued read') {
+        hostRefusal = 'desktop_queued';
+        beforeReadReply = () => {
+          beforeReadReply = () => {
+            hostRefusal = null;
+            beforeReadReply = undefined;
+          };
+        };
+      }
       beforeEffectReply = () => {
+        if (scenario === 'queued read') {
+          attempts++;
+          dispatched++;
+          return;
+        }
         if (++attempts === 1) {
           revision = 7;
           currentToken = 's00000007:3';
@@ -524,7 +539,7 @@ try {
       const card = matter.entry.questions.find((item: { id: string }) => item.id === question.id);
       assert.deepEqual(card.action.outcome, outcome, scenario);
       assert.equal(attempts, expectedAttempts, scenario);
-      assert.equal(dispatched, scenario === 'same target' || scenario === 'queued' ? 1 : 0, scenario);
+      assert.equal(dispatched, scenario === 'same target' || scenario === 'queued' || scenario === 'queued read' ? 1 : 0, scenario);
       if (scenario === 'same target' || scenario === 'queued') {
         const [read, firstClick, refresh, secondClick] = requests.slice(start);
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'click', 'get_window_state', 'click']);
@@ -538,6 +553,42 @@ try {
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'press_key']);
       console.log(`PASS stale approval ${scenario}: cards=1 attempts=${attempts} confirmed inputs=${dispatched}`);
     }
+    beforeEffectReply = undefined;
+    beforeReadReply = undefined;
+    const live = addFixtureTodo('live');
+    assert.equal((await report(click, 'en', live.id)).kind, 'accepted');
+    const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+      { kind: 'relay', todoId: live.id, text: 'Review action', options: [] },
+      { source: 'mcp', sessionId: neo, role: 'neo' });
+    assert(relay.kind === 'completed');
+    const { question } = relay.value as { question: { id: string } };
+    const start = requests.length;
+    currentDraft = 'Updated message';
+    await new Promise<void>((resolve, reject) => {
+      const guard = setTimeout(() => reject(new Error('No replacement observed')), 10000);
+      beforeReadReply = () => {
+        if (store.getQuestion(question.id)?.replacedBy) {
+          clearTimeout(guard);
+          beforeReadReply = undefined;
+          resolve();
+        }
+      };
+    });
+    const old = (await rpc('neo.question.get', { questionId: question.id })).question;
+    assert.equal(old.state, 'retired');
+    const matter = await rpc('neo.matter.read', { questionId: question.id });
+    const open = matter.entry.questions.filter((card: { state: string; todoId: string }) => card.state === 'open' && card.todoId === live.id);
+    assert.equal(open.length, 1);
+    assert.equal(open[0].id, old.replacedBy);
+    assert.equal(open[0].action.snapshot.rows.at(-1).value, currentDraft);
+    assert.equal(store.questionAnswers.list(old.replacedBy).length, 1);
+    db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?').run(Date.now() - 600000, old.replacedBy);
+    await rpc('neo.question.answer', { questionId: old.replacedBy, answer: ['Approve'] });
+    const expired = (await rpc('neo.question.get', { questionId: old.replacedBy })).question;
+    assert.equal(expired.state, 'retired');
+    assert.equal(expired.retiredReason, 'page changed, the worker will ask again');
+    assert.equal(requests.slice(start).filter(read => read.approvedCard).length, 0);
+    console.log('PASS changed page: replacements=1 expired=1 inputs=0');
   }
   const deleteWeb = process.argv.includes('--delete-web');
   if (deleteWeb || process.argv.includes('--delete-dialog')) {

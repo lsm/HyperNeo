@@ -3,6 +3,7 @@ import type {
   NeoQuestionAction,
   NeoQuestionClipboardSnapshot,
 } from '@hyperneo/shared/types/neo-ask';
+import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -230,23 +231,45 @@ export async function prepareWorkerAction(
   approvedCard: string,
   readScope: () => Promise<WorkerActionScope>
 ) {
-  const deadline = performance.now() + APPROVAL_HOST_BUDGET_MS;
-  const prepared = await prepareWorkerActionAttempt(action, approvedCard, readScope, deadline);
-  if (!prepared.perform || action.call.tool !== 'click') return prepared;
-  const { perform, workDir } = prepared;
-  return {
-    perform: async () => {
-      const reply = await perform();
-      if (reply.decision !== 'refused' || reply.reason !== 'stale_revision' || reply.dispatched)
-        return reply;
-      const fresh = await prepareWorkerActionAttempt(
+  const click = action.call.tool === 'click';
+  const waitUntil = performance.now() + 600_000;
+  let deadline = performance.now() + APPROVAL_HOST_BUDGET_MS;
+  let workDir: string | undefined;
+  const prepare = async () => {
+    for (;;) {
+      const attempt = await prepareWorkerActionAttempt(
         action,
         approvedCard,
         readScope,
         deadline,
         workDir
       );
-      return fresh.perform ? fresh.perform() : { ...reply, reason: fresh.refused };
+      workDir ??= attempt.workDir;
+      if (!click || attempt.refused !== 'desktop_queued' || performance.now() >= waitUntil)
+        return attempt;
+      await delay(1000);
+      deadline = Math.min(waitUntil, performance.now() + APPROVAL_HOST_BUDGET_MS);
+    }
+  };
+  const prepared = await prepare();
+  if (!prepared.perform || !click) return prepared;
+  const first = prepared.perform;
+  return {
+    perform: async () => {
+      let reply = await first();
+      let retriedRevision = false;
+      while (reply.decision === 'refused' && !reply.dispatched) {
+        if (reply.reason === 'desktop_queued' && performance.now() < waitUntil) {
+          await delay(1000);
+          deadline = Math.min(waitUntil, performance.now() + APPROVAL_HOST_BUDGET_MS);
+        } else if (reply.reason === 'stale_revision' && !retriedRevision) {
+          retriedRevision = true;
+        } else break;
+        const fresh = await prepare();
+        if (!fresh.perform) return { ...reply, reason: fresh.refused };
+        reply = await fresh.perform();
+      }
+      return reply;
     },
   };
 }
@@ -332,7 +355,7 @@ async function prepareWorkerActionAttempt(
   const read = await readWorkerActionSnapshot(action, scope, action.snapshot, deadline).catch(
     () => 'desktop_host_error'
   );
-  if (typeof read === 'string') return { refused: read };
+  if (typeof read === 'string') return { refused: read, workDir: scope.workDir ?? undefined };
   const drift = 'token' in read ? null : clipboardDrift(action.snapshot, read.snapshot);
   if (drift) return { refused: drift };
   const session = 'session' in read ? read.session : '';
