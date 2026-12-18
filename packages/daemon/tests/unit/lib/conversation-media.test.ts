@@ -137,3 +137,21 @@ describe('second review regressions', () => {
     expect(out.media?.map((m) => m.id)).toEqual(['ref:/tmp/photo.png']);
   });
 });
+
+describe('cited preview snapshots', () => {
+  test('lists a cited image after sent photos and keeps an unavailable one refused', () => {
+    const cited = (name: string, state: 'available' | 'unavailable') =>
+      ({
+        ...ask([ref('7:0')]),
+        previewContext: { artifactId: 'a1', snapshot: 's', displayName: name, state },
+      }) as unknown as NeoConversationAskPageItem;
+    const ok = presentAskMedia(cited('shot.png', 'available'));
+    expect(ok.media?.map((m) => [m.id, m.kind, m.availability])).toEqual([
+      ['slot:7:0', 'image', 'unchecked'],
+      ['saved:preview:a1', 'image', 'unchecked'],
+    ]);
+    const gone = presentAskMedia(cited('clip.mov', 'unavailable'));
+    expect(gone.media?.[1]).toMatchObject({ kind: 'video', availability: 'unavailable' });
+    expect(presentAskMedia(cited('notes.md', 'available')).media).toHaveLength(1);
+  });
+});

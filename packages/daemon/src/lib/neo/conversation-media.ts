@@ -49,6 +49,9 @@ const meta = (
   ...rest,
 });
 
+const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif|svg)$/i;
+const VIDEO_NAME = /\.(?:mp4|mov|m4v|webm)$/i;
+
 const videoMeta = (video: NonNullable<NeoConversationAskPageItem['videoAttachments']>[number]) =>
   meta('video', `video:${video.artifactId}`, video.displayName, 'sent', {
     refusal: video.state === 'available' ? null : 'unavailable',
@@ -100,6 +103,20 @@ export function askMediaInput(
   });
   placeVideos(ask.content.length);
   for (const video of videos.slice(placed)) media.push(videoMeta(video));
+  const cited = ask.previewContext;
+  const citedKind =
+    cited &&
+    (VIDEO_NAME.test(cited.displayName)
+      ? 'video'
+      : IMAGE_NAME.test(cited.displayName)
+        ? 'image'
+        : null);
+  if (cited && citedKind)
+    media.push(
+      meta(citedKind, `preview:${cited.artifactId}`, cited.displayName, 'attachment', {
+        refusal: cited.state === 'available' ? null : 'unavailable',
+      })
+    );
   return { fields, media };
 }
 
