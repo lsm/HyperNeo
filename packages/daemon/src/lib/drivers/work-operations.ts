@@ -2235,7 +2235,7 @@ async function listWorkAdapters(
     if (!requested?.capabilities.includes('start') || !requested.identity) return;
     const provider = requested.identity.fixedProvider;
     if (requested.startModels && provider)
-      return (await requested.startModels()).map(({ id, efforts, isDefault }) => ({
+      return (await requested.startModels())?.map(({ id, efforts, isDefault }) => ({
         provider,
         id,
         efforts: [...efforts],
@@ -2253,7 +2253,7 @@ async function listWorkAdapters(
         efforts: m.effortLevels ?? m.codexReasoning?.levels ?? [],
       }));
   };
-  const catalog = models().catch(() => []);
+  const catalog = models().catch(() => undefined);
   const providersFor = async () => {
     if (!withUsage || startFor !== 'hyperneo') return;
     const ids = new Set((await catalog)?.map((row) => row.provider));

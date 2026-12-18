@@ -566,9 +566,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       const lookup = !place?.daemon && provider ? deps.startModels?.(harness) : undefined;
       const native = lookup
         ? await within(
-            lookup.catch(() => []),
+            lookup.catch(() => undefined),
             deadline,
-            []
+            undefined
           )
         : undefined;
       const selectedModel =

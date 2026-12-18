@@ -2337,7 +2337,7 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
           return 'reason' in catalog ? catalog.reason : { ok: true, value: catalog.value };
         }
       );
-      return models.ok ? models.value : [];
+      return models.ok ? models.value : undefined;
     },
     resolveStartConfiguration: (request) =>
       withCodexAppServer({ appServer: deps.bootstrapServer }, (server) =>
