@@ -54,22 +54,25 @@ const pairing = rpc('device.pair.create', { kind: 'human', name: 'Photo row brow
 assert.equal(pairing.approval, 'approved');
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
+let page;
+const shot = (name) =>
+  page.screenshot({ path: `${run}/evidence/${name}.png`, mask: [page.getByText(/\/data\/Neo$/)], maskColor: '#e5e7eb' });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   assert.equal((await page.request.post(`${origin}/pair`, { headers: { origin }, data: { code: pairing.code, name: 'Photo row browser' } })).status(), 200);
   await page.goto(`${origin}/session/${sessionId}`);
   await page.getByText('Two photos for the row').waitFor({ timeout: 30000 });
   const photos = page.getByRole('button', { name: /^Open attached image/i });
   await photos.first().waitFor({ timeout: 10000 });
   evidence.userPhotos = await photos.count();
-  await page.screenshot({ path: `${run}/evidence/session-photos-row.png` });
+  await shot('session-photos-row');
   await photos.first().click();
   const lightbox = page.getByTestId('attachment-lightbox');
   await lightbox.waitFor({ timeout: 10000 });
   evidence.userGallery = (await lightbox.innerText()).match(/\d+ \/ \d+/)?.[0] ?? 'single';
   await lightbox.locator('img').waitFor({ timeout: 10000 });
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: `${run}/evidence/session-photos-gallery.png` });
+  await shot('session-photos-gallery');
   await page.keyboard.press('Escape');
 
   const reads = page.getByRole('button', { name: /^Open image read from \/art\/big\.png/i });
@@ -77,7 +80,7 @@ try {
   if (!(await reads.count())) await page.getByText('Read', { exact: true }).first().click();
   await reads.first().waitFor({ timeout: 20000 });
   evidence.readPhotos = await reads.count();
-  await page.screenshot({ path: `${run}/evidence/session-read-row.png` });
+  await shot('session-read-row');
   await reads.nth(1).click();
   await lightbox.waitFor({ timeout: 10000 });
   evidence.readGallery = (await lightbox.innerText()).match(/\d+ \/ \d+/)?.[0] ?? 'single';
@@ -85,7 +88,10 @@ try {
   await page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await full.elementHandle(), { timeout: 20000 });
   evidence.readOpened = await full.evaluate((el) => ({ src: new URL(el.src).pathname.replace(/^.*(\/messages)/, '$1'), width: el.naturalWidth }));
   await page.waitForTimeout(1000);
-  await page.screenshot({ path: `${run}/evidence/session-read-gallery.png` });
+  await shot('session-read-gallery');
+} catch (error) {
+  await shot('session-failure').catch(() => {});
+  throw error;
 } finally {
   writeFileSync(`${run}/evidence/session-photo-row.json`, JSON.stringify(evidence, null, 2));
   await browser.close();
