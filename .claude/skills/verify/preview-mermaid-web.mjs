@@ -75,7 +75,6 @@ try {
     pairCode: (pair.value ?? pair).code,
   });
   for (const width of [1280, 390]) {
-    const initialViolationCount = evidence.violations.length;
     const context = await browser.newContext({ storageState, viewport: { width, height: 900 } });
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
@@ -139,16 +138,18 @@ try {
     await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Document]' }).waitFor({ state: 'hidden' });
     if (width === 1280) evidence.hiddenMountRecovered = true;
     for (const [name] of probes) {
-      await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor();
+      await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor({ state: 'hidden' });
     }
     await page.locator('pre code.language-mermaid').filter({ hasText: invalid }).waitFor();
     await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Size limit]' }).waitFor();
-    await page.waitForFunction(() => document.querySelectorAll('iframe[title="Mermaid diagram"]').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('iframe[title="Mermaid diagram"]').length === 4);
+    for (let index = 0; index < 4; index += 1) {
+      const diagram = diagrams.nth(index).contentFrame();
+      await diagram.locator('svg').waitFor();
+      assert.equal(await diagram.locator('img, image, video, source, foreignObject').count(), 0);
+    }
     assert.deepEqual(evidence.requests, []);
-    const violations = evidence.violations.slice(initialViolationCount);
-    assert(violations.some((entry) => entry.includes('img-src') && entry.endsWith('/poster.png')));
-    assert(violations.some((entry) => entry.includes('img-src') && entry.endsWith('/image.png')));
-    assert(violations.some((entry) => entry.includes('media-src') && entry.endsWith('/video.mp4')));
+    assert.deepEqual(evidence.violations, []);
     await page.screenshot({ path: join(run, 'evidence', `mermaid-preview-${width}.png`) });
     await page.getByRole('button', { name: 'Source', exact: true }).click();
     assert.equal(await diagrams.count(), 0);

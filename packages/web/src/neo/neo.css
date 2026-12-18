@@ -1034,7 +1034,7 @@
     right: 60px;
   }
 
-  .neo-shell .mermaid {
+  .neo-shell div.mermaid {
     padding-right: 120px !important;
     min-height: 60px;
   }

@@ -4,7 +4,12 @@ import MarkdownRenderer from '../MarkdownRenderer';
 
 const mermaidRun = vi.hoisted(() => vi.fn());
 vi.mock('mermaid', () => ({
-  default: { initialize: vi.fn(), parse: vi.fn(async () => true), run: mermaidRun },
+  default: {
+    initialize: vi.fn(),
+    parse: vi.fn(async () => true),
+    registerPlugins: vi.fn(),
+    run: mermaidRun,
+  },
 }));
 
 afterEach(() => {

@@ -44,7 +44,6 @@
             maxTextSize,
             maxEdges: 500,
             suppressErrorRendering: true,
-            secure: [...mermaid.mermaidAPI.defaultConfig.secure, 'dompurifyConfig'],
           });
           const { svg } = await mermaid.render('artifact-diagram', source);
           if (failed) return;
