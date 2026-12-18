@@ -43,6 +43,8 @@ When a publication is inserted, edited, or deleted, update the asks named in its
 
 Require **p95 ≤ 20 ms** from daemon RPC receipt through response encoding, including authorized preview lookups, on a standard 4-vCPU Linux CI runner with Bun 1.4.4. After 20 warm-ups, record 200 requests per direction (initial, older, forward) on fresh synthetic databases with 10,000 and 100,000 rows per kind. Run every case with and without a concurrent synthetic writer. Report before and after nearest-rank p95 for the full RPC and the history statement, with sample counts and runner class. Verify one history statement per page and count preview lookups separately. Confirm the chronology and scope seeks in the query plan. Preserve the exact newest 30 eligible answers among newer foreign answers, including fixtures with fewer than 30 eligible answers. Also cover replies spread across a large conversation, late asks, edited or deleted replies, long retry chains, legacy rows, and pages with failed deliveries and preview or video references. Drive the real RPC and Web reader on current `dev` once wired. Use only synthetic data.
 
+Build both RPC variants from the registration PR's candidate commit. For the baseline build, CI applies a checked-in Verify patch that restores the scan paths from PR 3 (`0d7b6d5cb9`). It uses the original answer chronology index and membership filter, expands publication reply lists, and skips the two new migrations and their write maintenance. Keep the same RPC registration, payload assembly, encoding, fixture seeds, and writer workload in both builds. Record the candidate commit and baseline patch with the measurements, assert payload parity, and apply the 20 ms gate to the candidate.
+
 ## PR split
 
 1. Define the final response shape above and the indexed page-key query. Walk same-millisecond rows of all three kinds across page boundaries in both directions, using multiple IDs per kind and a page size that cuts through ties. Assert the exact order and zero skips or duplicates. Cover the 30-eligible-answer limit with newer foreign answers. Capture the branch plans on the large synthetic fixture. Keep the incomplete RPC unregistered.
@@ -57,9 +59,23 @@ Require **p95 ≤ 20 ms** from daemon RPC receipt through response encoding, inc
 
    Estimate: 5 files, 180 lines, 100 test lines.
 
-4. Land the answer-scope and ask reply facts as separate prerequisites within the production line budget. Add the answer formatter's todo facts and register the complete RPC with the response shape fixed in PR 1. Verify SQL count and payload parity. Require p95 ≤ 20 ms for each direction, fixture, and writer setting before clients switch.
+4. Complete the daemon reader in four sequential PRs. Each migration lands with its write maintenance and upgrade proof. The staged reader starts using both facts after both migrations land.
 
-   Estimate: 6 files, 170 lines, 110 test lines.
+   **4a. Store answer scope.** Add the column, partial index, batched backfill, and transactional maintenance for question and matter changes. Prove resumption after an interrupted batch and scope parity after matter moves.
+
+   Estimate: 5 files, 110 production lines, 110 test lines.
+
+   **4b. Store reply state on asks.** Add reply status and publication ID, backfill in batches, and maintain both fields in the publication and ask transactions. Prove late asks, multiple replies, and edit and delete behavior through the write paths.
+
+   Estimate: 5 files, 155 production lines, 135 test lines.
+
+   **4c. Complete staged pages.** Read the indexed answer scope and stored reply state, add the answer formatter's todo facts, and prove response parity through the staged reader.
+
+   Estimate: 7 files, 145 production lines, 60 test lines.
+
+   **4d. Register the timeline RPC.** Use the response shape from PR 1 and run both full-RPC builds in CI. Gate on payload parity, one history statement per page, and candidate p95 ≤ 20 ms for every direction, fixture, and writer setting.
+
+   Estimate: 12 files, 75 production lines, 380 test lines, plus generated API metadata.
 
 5. Switch Web to the timeline API. Keep existing placement for wakes, notices, and open questions. Opt out of the old answer snapshot field and keep legacy APIs for other callers. Drive the real Web reader and confirm the daemon stays at p95 ≤ 20 ms on the same synthetic fixtures.
 
