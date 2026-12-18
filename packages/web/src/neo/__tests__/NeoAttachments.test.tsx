@@ -142,6 +142,40 @@ describe('Neo attachments', () => {
       readNeoAttachment(new File(['a\0b'], 'binary.txt', { type: 'text/plain' }))
     ).rejects.toThrow('UTF-8');
   });
+  it('shrinks a photo over the size limit instead of refusing it', async () => {
+    const draw = vi.fn();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => ({ width: 4000, height: 3000, close: vi.fn() }))
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillRect: vi.fn(),
+      drawImage: draw,
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
+      this: HTMLCanvasElement,
+      callback
+    ) {
+      callback(new Blob(['x'.repeat(this.width > 2000 ? 5 * 1024 * 1024 : 1024)]));
+    });
+    const big = new File([new Uint8Array(4 * 1024 * 1024)], 'screen.png', { type: 'image/png' });
+    const result = await readNeoAttachment(big);
+    if (typeof result === 'string') throw new Error(result);
+    expect(result).toMatchObject({ kind: 'image', image: { media_type: 'image/jpeg' } });
+    expect(result.kind === 'image' && result.image.data.length).toBeLessThan(3.75 * 1024 * 1024);
+    expect(draw).toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+  it('explains what to do when a photo over the limit cannot be shrunk', async () => {
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('decode');
+      })
+    );
+    const big = new File([new Uint8Array(4 * 1024 * 1024)], 'screen.png', { type: 'image/png' });
+    await expect(readNeoAttachment(big)).rejects.toThrow(/screen\.png.*too large.*smaller/i);
+  });
   it('preserves Markdown fences inside a text attachment', async () => {
     const file = await readNeoAttachment(
       new File(['```js\nhello\n```'], 'example.md', { type: 'text/markdown' })
