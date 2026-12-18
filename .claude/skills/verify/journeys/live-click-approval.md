@@ -13,7 +13,9 @@ desktop only after a shared delivery sweep returns. Check the final outcome
 through the matter RPC.
 
 Queue the read and the click separately. Each unchanged page should receive one
-input. Change the text during a queued click and expect zero inputs.
+input while the card is valid. Queue a click with 800 milliseconds left and
+check that the host receives the original expiry and no retry or input.
+Change the text during a queued click and expect zero inputs.
 
 Change a field while a card is open. Queue the first follow-up read and fail
 the next verification. Expect no extra desktop wait notices and no reset of the

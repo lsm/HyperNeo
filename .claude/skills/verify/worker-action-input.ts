@@ -685,7 +685,8 @@ try {
           if (!(after && scenario === 'missing dispatch')) clicks++;
           return reply({ effect: 'confirmed' });
         }
-        reads++;
+        const watching = store.openActionCards().some(card => card.todoId === fixture.id);
+        if (!watching) reads++;
         if (after && scenario === 'stale locate') return reply({}, 'stale_token');
         if (after && scenario === 'disconnected') host.close();
         if (after && ['host expired', 'early', 'late', 'matching expired', 'queue expired'].includes(scenario)) {

@@ -2276,10 +2276,13 @@ export class NeoService {
       this.deliverForward.bind(this),
       warn,
       (card) =>
-        applyWorkerCardAction(card, this.db.gateway, ({ action, id, todoId, sourceSession }) =>
-          prepareWorkerAction(action, id, () =>
-            this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
-          )
+        applyWorkerCardAction(
+          card,
+          this.db.gateway,
+          ({ action, id, todoId, sourceSession, createdAt }) =>
+            prepareWorkerAction(action, id, createdAt + ACTION_CARD_LIFETIME_MS, () =>
+              this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
+            )
         ),
       (id) => this.runDbOp(neoAnswerDeliveryReads, { questionId: id })
     )(questionId).catch(warn);

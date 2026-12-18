@@ -132,7 +132,16 @@ describe('readWorkerActionSnapshot', () => {
 describe('prepareWorkerAction', () => {
   const snapshot = { bundle: app, change_count: 9, type: 'text' as const, byte_length: 31 };
   const prepare = (action: object) =>
-    prepareWorkerAction(action as NeoQuestionAction, 'card', async () => scope());
+    prepareWorkerAction(action as NeoQuestionAction, 'card', Date.now() + 600000, async () =>
+      scope()
+    );
+
+  test('rejects an expired approval before reading the desktop', async () => {
+    const read = vi.fn(async () => scope());
+    const result = await prepareWorkerAction({ ...clear, snapshot }, 'card', Date.now(), read);
+    expect(result).toEqual({ refused: 'approval_expired' });
+    expect(read).not.toHaveBeenCalled();
+  });
 
   test('sends the approved call with the count and file the card showed', async () => {
     const file = join(realpathSync(workDir), 'codes.txt');
