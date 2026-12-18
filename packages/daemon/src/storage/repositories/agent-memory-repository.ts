@@ -1,4 +1,5 @@
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { agentMemoryPageRead } from './agent-memory-page-worker.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { AgentMemoryEntry, AgentMemorySearchResult } from '@hyperneo/shared';
@@ -241,6 +242,10 @@ export class AgentMemoryRepository {
       )
       .run(Date.now(), spaceId, normalizeKey(key));
     this.reactiveDb?.notifyChange('space_agent_memory');
+  }
+
+  consolidateAsync(options?: AgentMemoryConsolidationOptions) {
+    return gatewayFor(this.db).call(agentMemoryConsolidationWrites, 'consolidate', options);
   }
 
   consolidate(options?: AgentMemoryConsolidationOptions): AgentMemoryConsolidationResult {
@@ -872,3 +877,10 @@ function buildFtsQuery(query: string): string | null {
   if (terms.length === 0) return null;
   return terms.map((term) => `"${term.replace(/"/g, '""')}"`).join(' ');
 }
+
+export const agentMemoryConsolidationWrites = defineRepositoryOp(
+  'agentMemory.consolidationWrites',
+  'write',
+  AgentMemoryRepository,
+  ['consolidate'] as const
+);

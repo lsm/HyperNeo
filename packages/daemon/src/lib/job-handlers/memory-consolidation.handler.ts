@@ -12,7 +12,7 @@ export function createMemoryConsolidationHandler(
   return async (job: Job): Promise<Record<string, unknown>> => {
     const nextRunAt = Date.now() + NEXT_RUN_DELAY_MS;
     if (jobQueue) await enqueueMemoryConsolidationIfMissing(jobQueue, nextRunAt);
-    const result = memoryRepo.consolidate(buildConsolidationOptions(job.payload));
+    const result = await memoryRepo.consolidateAsync(buildConsolidationOptions(job.payload));
     return { ...result, nextRunAt };
   };
 }

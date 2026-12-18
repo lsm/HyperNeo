@@ -67,7 +67,7 @@ describe('createMemoryConsolidationHandler', () => {
   it('passes only defined payload options to repository consolidation', async () => {
     const calls: Record<string, unknown>[] = [];
     const memoryRepo = {
-      consolidate(options: Record<string, unknown>) {
+      consolidateAsync(options: Record<string, unknown>) {
         calls.push(options);
         return {
           spacesProcessed: 1,
@@ -104,7 +104,7 @@ describe('createMemoryConsolidationHandler', () => {
   it('preserves explicit staleTtlMs zero payload', async () => {
     const calls: Record<string, unknown>[] = [];
     const memoryRepo = {
-      consolidate(options: Record<string, unknown>) {
+      consolidateAsync(options: Record<string, unknown>) {
         calls.push(options);
         return {
           spacesProcessed: 0,
@@ -123,7 +123,7 @@ describe('createMemoryConsolidationHandler', () => {
 
   it('self-schedules next memory consolidation job when queue is provided', async () => {
     const memoryRepo = {
-      consolidate() {
+      consolidateAsync() {
         return {
           spacesProcessed: 0,
           duplicatesMerged: 0,
@@ -151,7 +151,7 @@ describe('createMemoryConsolidationHandler', () => {
 
   it('schedules next memory consolidation job before repository consolidation runs', async () => {
     const memoryRepo = {
-      consolidate() {
+      consolidateAsync() {
         throw new Error('consolidation failed');
       },
     };
