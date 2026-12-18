@@ -665,6 +665,35 @@ describe('ToolResultCard Component', () => {
       expect(buttons[0].parentElement?.className).toContain('flex-wrap');
     });
 
+    it('adds Read images the feed cap left out, using the captured refs', async () => {
+      render(
+        <ToolResultCard
+          toolName="Read"
+          toolId="read-cut"
+          sessionId="s1"
+          messageUuid="u4"
+          input={{ file_path: '/art/cut.png' }}
+          output={{
+            type: 'tool_result',
+            content: [{ type: 'text', text: 'long text' }],
+            output_capped: { chars: 99999 },
+          }}
+          readImages={[
+            { toolUseId: 'read-cut', index: 0 },
+            { toolUseId: 'read-cut', index: 1 },
+            { toolUseId: 'other', index: 0 },
+          ]}
+          defaultExpanded={true}
+        />
+      );
+      const buttons = screen.getAllByRole('button', { name: 'Open image read from /art/cut.png' });
+      expect(buttons).toHaveLength(2);
+      fireEvent.click(buttons[1]);
+      expect((await screen.findByRole('dialog')).querySelector('img')?.getAttribute('src')).toBe(
+        '/api/sessions/s1/messages/u4/read-images/read-cut/1'
+      );
+    });
+
     it('keeps rendering a Read image passed directly as the tool output', () => {
       render(
         <ToolResultCard

@@ -39,7 +39,8 @@ const CAPPED_IMAGE_PLACEHOLDER =
 function readImageSources(
   structuredOutput: unknown,
   output: unknown,
-  linked: (index: number) => string | null
+  linked: (index: number) => string | null,
+  omitted: number
 ): { src: string; fullSrc?: string }[] {
   const content =
     output && typeof output === 'object' ? (output as Record<string, unknown>).content : null;
@@ -53,7 +54,13 @@ function readImageSources(
     const fullSrc = 'data_capped' in record ? linked(index) : null;
     return fullSrc ? [{ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }] : [];
   });
-  if (found.length) return found;
+  const trailing = Array.from(
+    { length: Math.max(0, omitted - found.length) },
+    (_, i) => i + found.length
+  )
+    .flatMap((i) => linked(i) ?? [])
+    .map((fullSrc) => ({ src: CAPPED_IMAGE_PLACEHOLDER, fullSrc }));
+  if (found.length || trailing.length) return [...found, ...trailing];
   const whole = readImageSource(structuredOutput) ?? readImageSource(output);
   if (whole) return [{ src: whole }];
   const structured = structuredOutput as Record<string, unknown> | null;
@@ -128,6 +135,7 @@ function ToolResultCardBody({
   input,
   output,
   structuredOutput,
+  readImages: capturedImages,
   isError = false,
   variant = 'default',
   defaultExpanded,
@@ -157,7 +165,14 @@ function ToolResultCardBody({
       ? `/api/sessions/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageUuid)}/read-images/${encodeURIComponent(toolId)}/${index}`
       : null;
   const readImages =
-    toolName === 'Read' ? readImageSources(structuredOutput, output, linkedReadImage) : [];
+    toolName === 'Read'
+      ? readImageSources(
+          structuredOutput,
+          output,
+          linkedReadImage,
+          capturedImages?.filter((image) => image.toolUseId === toolId).length ?? 0
+        )
+      : [];
   const readPath = inputRecord?.file_path as string | undefined;
   const readLabel = readPath ? `Image read from ${readPath}` : 'Image read by agent';
   const readPhotos = readImages.map((image) => ({ ...image, label: readLabel }));
