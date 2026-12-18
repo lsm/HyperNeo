@@ -470,7 +470,7 @@ pub(super) async fn preflight(
     frame: Option<Frame>,
     by: Instant,
     may_aim: bool,
-    grant: Option<&mut Grant>,
+    grant: Option<&Grant>,
 ) -> Result<(bool, bool), &'static str> {
     let key = activation_key(tool, args);
     let pointer = matches!(tool, "click" | "double_click" | "right_click");
@@ -506,10 +506,7 @@ pub(super) async fn preflight(
             .find(|row| row["walk_order"].as_u64() == Some(order))
             .ok_or("target_unverified")?;
         if let Some(grant) = grant {
-            if grant.matches(tool, args, current, element, by).await {
-                grant.plan["steps"].as_array_mut().unwrap().remove(0);
-                granted = true;
-            }
+            granted = grant.matches(tool, args, current, element, by).await;
         }
         if !granted && protected_element(element, key) {
             return Err(CARD);

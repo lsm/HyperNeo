@@ -1415,7 +1415,7 @@ impl Drivers {
                             scope: scope.clone(), plan, until: Instant::now() + Duration::from_secs(600),
                         });
                         let frame = active.frame(args);
-                        let grant = pending.as_mut().or(active.grant.as_mut()).filter(|g| g.scope == scope);
+                        let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope);
                         match action_guard::preflight(
                             &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true, grant,
                         ).await {
@@ -1603,9 +1603,6 @@ impl Drivers {
                     let mut body = Value::Null;
                     let mut reason = match outcome {
                         Ok(Ok(result)) => {
-                            if used_step && result["structuredContent"]["effect"] == "confirmed" && pending.is_some() {
-                                active.grant = pending;
-                            }
                             body = result;
                             acting.settled = true;
                             Value::Null
@@ -1673,6 +1670,20 @@ impl Drivers {
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
+                    }
+                    if used_step && sent {
+                        if let Some(active) = worker.as_mut() {
+                            let effect = &body["structuredContent"]["effect"];
+                            if reason.is_null() && effect == "confirmed" {
+                                active.grant = pending.or_else(|| active.grant.take()).and_then(|mut grant| {
+                                    let steps = grant.plan["steps"].as_array_mut()?;
+                                    steps.remove(0);
+                                    (!steps.is_empty()).then_some(grant)
+                                });
+                            } else if effect != "refused" {
+                                active.grant = None;
+                            }
+                        }
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);

@@ -54,6 +54,7 @@ const Detail = z
   .min(1)
   .max(100)
   .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+const normalizeStepText = (text: string) => text.normalize('NFKC').replaceAll('_', ' ');
 const commitment =
   /\b(pay(?:ment|now)?|buy(?:now)?|purchase|(?:place)?order|delete|remove|send|transfer|final|checkout|terms|agree|subscribe|cancel|save)\b/i;
 export const StepPlan = z.strictObject({
@@ -63,7 +64,7 @@ export const StepPlan = z.strictObject({
       z.strictObject({
         tool: z.enum(['click', 'press_key']),
         label: Detail.refine((label) => {
-          const text = label.normalize('NFKC').replaceAll('_', ' ');
+          const text = normalizeStepText(label);
           return (
             /^[\x20-\x7e]+$/.test(text) &&
             !commitment.test(text) &&
@@ -72,7 +73,7 @@ export const StepPlan = z.strictObject({
           );
         }),
         page: Detail,
-        leadsTo: Detail.refine((text) => !commitment.test(text.normalize('NFKC'))),
+        leadsTo: Detail.refine((text) => !commitment.test(normalizeStepText(text))),
       })
     )
     .min(1)
@@ -240,18 +241,19 @@ async function reviewRead(
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
   const read = approvalSnapshot(reply.structuredContent, action.call, stored, action.confirm);
+  if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
+    return approvalReadFailure(read.reason, dataDir);
+  if (!read.value) return { reason: read.reason };
   if (action.kind === 'step') {
     const first = action.plan?.steps[0];
     if (
       !first ||
-      first.page !== read.value?.snapshot.window ||
+      first.page !== read.value.snapshot.window ||
       first.label !== read.value.snapshot.target.label
     )
       return { reason: 'target_changed' };
   }
-  if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
-    return approvalReadFailure(read.reason, dataDir);
-  return read.value ? { value: { ...read.value, plan, session } } : { reason: read.reason };
+  return { value: { ...read.value, plan, session } };
 }
 
 export const readWorkerActionSnapshot = (
