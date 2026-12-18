@@ -585,6 +585,26 @@ jobs:
             if [ "$status" -ne 0 ]; then exit "$status"; fi
           done
 
+      - name: Verify the Neo timeline answer index
+        if: matrix.shard == 'shared'
+        timeout-minutes: 6
+        run: |
+          status=0
+          for size in 10000 100000; do
+            evidence="$RUNNER_TEMP/neo-timeline-answer-index-$size"
+            TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+              .claude/skills/verify/neo-timeline-answer-index.ts "$size" || status=1
+            cat "$evidence/proof.log" "$evidence/run-status.json" || status=1
+          done
+          exit "$status"
+
+      - name: Upload Neo timeline index evidence
+        if: always() && matrix.shard == 'shared'
+        uses: actions/upload-artifact@v7
+        with:
+          name: neo-timeline-answer-index
+          path: ${{ runner.temp }}/neo-timeline-answer-index-*/neo-timeline-answer-index.json
+
       - name: Verify Neo publication Open targets
         if: matrix.shard == 'shared'
         run: |

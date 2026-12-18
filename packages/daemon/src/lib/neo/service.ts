@@ -23,6 +23,7 @@ import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
+import { neoFrontTargetsReads } from '../../storage/repositories/neo-front-targets-read.ts';
 import { neoSessionTrackWrites } from '../../storage/repositories/neo-session-track-write.ts';
 import {
   neoMatterSettlementWrites,
@@ -958,9 +959,12 @@ export class NeoService {
 
   async returnToPreferredModels(now = Date.now()): Promise<void> {
     const settings = this.db.getGlobalSettings();
-    const conversation = this.repo.readConversationId();
+    const { conversation, defaultSessionId } = await this.db.gateway.call(
+      neoFrontTargetsReads,
+      'targets'
+    );
     const targets: [string | undefined, NeoModelPreference | undefined][] = [
-      [this.repo.defaultBinding()?.sessionId, settings.neo?.preferences],
+      [defaultSessionId, settings.neo?.preferences],
       [conversation ? frontSessionId(conversation) : undefined, settings.neo?.front?.model],
     ];
     for (const [sessionId, preference] of targets) {
