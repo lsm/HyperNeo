@@ -91,6 +91,8 @@ For Neo model picks, check [inherited compaction](journeys/neo-inherited-compact
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
 
+For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
+
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
