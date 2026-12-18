@@ -935,6 +935,24 @@ describe('AgentMemoryRepository', () => {
     expect(vectors.map((row) => row.memory_id)).toEqual([merged[0].id]);
   });
 
+  test('async consolidation sends one write command per Space', async () => {
+    seedSpace('space-c');
+    for (const spaceId of ['space-a', 'space-b', 'space-c']) {
+      repo.write({ spaceId, key: 'conventions.forms', content: 'Use zod schemas.' });
+    }
+    const spy = spyOn(AgentMemoryRepository.prototype, 'consolidateCollecting');
+
+    const result = await repo.consolidateAsync({ staleTtlMs: 0 });
+
+    expect(spy.mock.calls.map(([options]) => options?.spaceId)).toEqual([
+      'space-a',
+      'space-b',
+      'space-c',
+    ]);
+    spy.mockRestore();
+    expect(result.spacesProcessed).toBe(3);
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',

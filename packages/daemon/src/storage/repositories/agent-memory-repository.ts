@@ -249,16 +249,32 @@ export class AgentMemoryRepository {
   async consolidateAsync(
     options?: AgentMemoryConsolidationOptions
   ): Promise<AgentMemoryConsolidationResult> {
-    const { result, mergedMemoryIds } = await gatewayFor(this.db).call(
-      agentMemoryConsolidationWrites,
-      'consolidateCollecting',
-      options
-    );
-    for (const id of mergedMemoryIds) {
-      const row = this.readRowById(id);
-      if (row) this.updateEmbedding(row);
+    const gateway = gatewayFor(this.db);
+    const spaceIds = options?.spaceId
+      ? [options.spaceId]
+      : await gateway.call(agentMemoryConsolidationWrites, 'listSpaceIdsWithMemories');
+    const total: AgentMemoryConsolidationResult = {
+      spacesProcessed: 0,
+      duplicatesMerged: 0,
+      memoriesPruned: 0,
+      coreMemoriesWritten: 0,
+    };
+    for (const spaceId of spaceIds) {
+      const { result, mergedMemoryIds } = await gateway.call(
+        agentMemoryConsolidationWrites,
+        'consolidateCollecting',
+        { ...options, spaceId }
+      );
+      total.spacesProcessed += result.spacesProcessed;
+      total.duplicatesMerged += result.duplicatesMerged;
+      total.memoriesPruned += result.memoriesPruned;
+      total.coreMemoriesWritten += result.coreMemoriesWritten;
+      for (const id of mergedMemoryIds) {
+        const row = this.readRowById(id);
+        if (row) this.updateEmbedding(row);
+      }
     }
-    return result;
+    return total;
   }
 
   consolidateCollecting(options?: AgentMemoryConsolidationOptions) {
@@ -319,7 +335,7 @@ export class AgentMemoryRepository {
     return rows.map((row) => ({ ...rowToEntry(row), score: row.score }));
   }
 
-  private listSpaceIdsWithMemories(): string[] {
+  listSpaceIdsWithMemories(): string[] {
     const rows = this.db
       .prepare(`SELECT DISTINCT space_id FROM space_agent_memory ORDER BY space_id ASC`)
       .all() as Array<{ space_id: string }>;
@@ -902,5 +918,5 @@ export const agentMemoryConsolidationWrites = defineRepositoryOp(
   'agentMemory.consolidationWrites',
   'write',
   AgentMemoryRepository,
-  ['consolidateCollecting'] as const
+  ['consolidateCollecting', 'listSpaceIdsWithMemories'] as const
 );
