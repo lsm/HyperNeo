@@ -52,18 +52,20 @@ Have the worker check the app before repeating the input.
 An approval with an unknown outcome may have acted before the daemon restarted.
 Have the worker inspect the app before taking another action.
 
-One desktop worker uses this Mac at a time. HyperNeo Desktop gives the desktop
-to workers in the order they first call desktop.call. After the current
-worker's todo ends, that worker is stopped or archived, or it makes no call for
-three minutes, the next one gets the desktop on its next call, within about a
-minute. Waiting workers get desktop_queued and keep their place. A worker
-that gets desktop_busy hears that another task is using the desktop; it waits
-for that task to finish and continues on its own, so no one needs to act. A worker
-waiting on the human keeps the others waiting for up to three minutes, so
-finish or stop its todo once it no longer needs the Mac.
+By default, four workers can share this Mac. HyperNeo Desktop reads
+HYPERNEO_DESKTOP_MAX_WORKERS at startup (1–4, with 1 for a single worker).
+Workers get slots in the order they first call desktop.call. A slot opens
+when the todo ends, Stop confirms exit or the worker goes idle for three
+minutes. Finish or stop a todo once it no longer needs the Mac.
+
+A waiting worker gets desktop_queued and keeps its place. HyperNeo posts the
+occupied count once per todo in the matter’s conversation. Do not repeat it.
+Workers retry window_busy silently. desktop_busy means another task is using the desktop.
+The worker retries on its own.
 
 Workers proceed on a locked Mac. With Locked Use installed, HyperNeo Desktop
-unlocks the Mac behind a cover while a worker acts and locks it again after.
+shares one covered session across admitted workers, one action at a time.
+The Mac relocks when the last worker leaves, on Stop or on timeout.
 A worker reports screen_locked only when Locked Use is not supported or was
 interrupted; then ask the human to unlock the Mac. For locked_use_not_installed,
 locked_use_accessibility_required or locked_use_input_monitoring_required, name

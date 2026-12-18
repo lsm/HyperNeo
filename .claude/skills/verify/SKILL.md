@@ -101,6 +101,8 @@ For the staged Neo timeline, check [answer and delivery parity](journeys/neo-tim
 
 For the staged timeline operation, check the [isolated timeline invocation](journeys/neo-timeline-operation.md).
 
+For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
+
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
@@ -667,6 +669,8 @@ For proposal buttons before a matter exists, follow [standalone cards in chat](j
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
+
+For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
 
 For the paired device list, check [device history](journeys/paired-device-list.md).
 

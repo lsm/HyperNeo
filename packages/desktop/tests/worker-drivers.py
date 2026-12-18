@@ -272,6 +272,11 @@ def window_ids():
     return [foundation.CFArrayGetValueAtIndex(windows, index) for index in range(min(20, foundation.CFArrayGetCount(windows)))]
 
 
+def single_slot(test):
+    test.desktop_env = {'HYPERNEO_DESKTOP_MAX_WORKERS': '1'}
+    return test
+
+
 class WorkerDrivers(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='dh-', dir='/tmp')
@@ -294,7 +299,7 @@ class WorkerDrivers(unittest.TestCase):
         self.process = subprocess.Popen(
             [str(RUNNER), str(self.root), str(self.binary), self.path],
             env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test', 'FIXTURE_PARENT_ONLY': 'scrub-me',
-                 **({'FIXTURE_TWO_SLOTS': '1'} if self._testMethodName == 'test_shared_guardian_handoff' else {}),
+                 **getattr(getattr(self, self._testMethodName), 'desktop_env', {}),
                  'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json'),
                  'FIXTURE_CHROME_PID': str(finder()), 'FIXTURE_CHROME_WINDOWS': str(self.root / 'windows.json'),
                  'FIXTURE_PASTEBOARD': self.pasteboard},
@@ -1533,6 +1538,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(entry, 'call launch_app ' + json.dumps({'bundle_id': canonical}))
         print(f'launch_approved=1 other_app_refused=1 canonical_bundle_id={canonical}')
 
+    @single_slot
     def test_second_worker_waits_for_a_held_window_until_the_holder_stops(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
@@ -1561,6 +1567,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             replies = [reply.result(timeout=25) for reply in replies]
         return timeline.read_text().split(), replies
 
+    @single_slot
     def test_reading_a_window_keeps_it_for_the_same_todos_input(self):
         pid = finder()
         for tool in ('get_window_state', 'click'):
@@ -1577,6 +1584,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(act['dispatched'], act)
         print('read_then_act=same_todo other_worker=desktop_queued')
 
+    @single_slot
     def test_stop_keeps_the_window_until_the_running_input_ends(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
@@ -1782,6 +1790,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
         print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
 
+    @single_slot
     def test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
         self.call('fixture-admit', tool='click', arguments={'pid': finder()})
@@ -1807,7 +1816,8 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('queue=fifo holder_todo_done=next_worker')
 
-    def test_a_cancelled_or_unconfirmed_worker_gives_up_its_place_in_line(self):
+    @single_slot
+    def test_cancellation_leaves_but_unconfirmed_stop_keeps_the_slot(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
         self.call('fixture-admit', tool='click', arguments={'pid': dock})
         todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
@@ -1835,10 +1845,15 @@ open(sys.argv[2], 'w').write(reply.decode())
         saved['startedAt']['microseconds'] += 1
         record.write_text(json.dumps(saved))
         self.assertFalse(self.call('stop', 'worker-c')['ok'])
-        reply = turn('worker-a', todos)
-        self.assertTrue(reply['dispatched'], reply)
-        print('cancelled_waiter=left_line unconfirmed_stop=left_line')
+        reply = turn('worker-a', todos[:2])
+        self.assertEqual((reply['reason'], reply['occupied']), ('desktop_queued', 1))
+        saved['startedAt']['microseconds'] -= 1
+        record.write_text(json.dumps(saved))
+        self.assertTrue(self.call('stop', 'worker-c')['ok'])
+        self.assertTrue(turn('worker-a', todos[:2])['dispatched'])
+        print('cancelled_waiter=left_line unconfirmed_stop=pinned')
 
+    @single_slot
     def test_a_worker_stopped_while_it_waits_does_not_rejoin_the_line(self):
         todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
         places = {'worker-a': self.work}
@@ -1859,6 +1874,37 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('stopped_waiter=left_line next_worker=dispatched')
+
+    def test_four_workers_share_one_guardian_and_the_fifth_waits(self):
+        started, exited = self.turn_guardian()
+        workers = ['worker-' + name for name in 'abcdef']
+        todos = ['todo-' + worker for worker in workers]
+        for worker in workers:
+            (self.work / worker).mkdir()
+
+        def listing(worker, **args):
+            return self.dispatch('list_windows', args, worker=worker, todos=todos,
+                                 workDir=str(self.work / worker))['result']
+
+        listing(workers[0], fixture_screen_locked=True)
+        wait_until(started.exists)
+        for worker in workers[:4]:
+            reply = listing(worker)
+            self.assertTrue(reply['dispatched'], reply)
+            self.pids.append(json.loads((self.lifecycle(worker) / 'driver.json').read_text())['pid'])
+        for worker in reversed(workers[:4]):
+            self.assertTrue(listing(worker)['dispatched'])
+        for worker in workers[4:]:
+            reply = listing(worker)
+            self.assertEqual((reply['reason'], reply['occupied'], reply['dispatched']),
+                             ('desktop_queued', 4, False))
+        todos.pop(1)
+        reply = listing(workers[5], fixture_deadline=True)
+        self.assertEqual((reply['reason'], reply['occupied']), ('desktop_queued', 4))
+        self.assertTrue(listing(workers[4])['dispatched'])
+        self.pids.append(json.loads((self.lifecycle(workers[4]) / 'driver.json').read_text())['pid'])
+        self.assertFalse(exited.exists())
+        print('covered_workers=4 queued=2 fifth_admitted=1 guardian_exits=0')
 
     def test_shared_guardian_handoff(self):
         linger = self.root / 'linger'
@@ -1951,6 +1997,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
         print(f"held_locked_use={busy['reason']} after_release=dispatched")
 
+    @single_slot
     def test_a_held_worker_stops_keeping_a_locked_mac_once_its_driver_exits(self):
         started, _ = self.turn_guardian()
         pid = finder()

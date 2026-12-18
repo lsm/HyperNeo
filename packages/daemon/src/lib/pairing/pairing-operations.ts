@@ -230,7 +230,10 @@ export function createDevicePairingOperations({
     .pipe(listDevices, 'caller', 'devices')
     .endAsync('devices') as Run<ReturnType<typeof listDevices>>;
 
-  const listUnpaired = () => ({ ok: true as const, connections: pairing().listUnpaired() });
+  const listUnpaired = async () => ({
+    ok: true as const,
+    connections: await pairing().listUnpairedAsync(),
+  });
   const unpaired = (superpipe({})('device.unpaired.list') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(requireLocal, 'caller', 'result:connections')

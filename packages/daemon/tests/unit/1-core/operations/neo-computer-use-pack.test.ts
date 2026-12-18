@@ -36,7 +36,7 @@ test('tells workers to keep going on a locked Mac and to wait their turn', () =>
   expect(guidance).toContain('A locked Mac is not a blocker.');
   expect(guidance).toContain('desktop_queued');
   expect(createComputerUsePack().instructions()).toContain(
-    'One desktop worker uses this Mac at a time.'
+    'By default, four workers can share this Mac.'
   );
 });
 
