@@ -277,6 +277,12 @@ describe('Neo daemon notes', () => {
     }
   );
 
+  test('wakeNeo returns false without queuing a message when Neo is unbound', async () => {
+    db.getDatabase().prepare('DELETE FROM neo_session_bindings WHERE session_id = ?').run(rootId);
+    expect(await service.wakeNeo('unbound', 'PR requires action.')).toBe(false);
+    expect(queued('unbound')).toEqual([]);
+  });
+
   test('wakeNeo keeps structured PR events immediate', async () => {
     await service.wakeNeo('structured-pr', 'PR requires action.');
     expect(queued('structured-pr')).toEqual(['immediate']);
