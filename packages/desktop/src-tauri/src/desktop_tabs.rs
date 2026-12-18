@@ -62,25 +62,26 @@ pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
     {
         return None;
     }
+    let live = || {
+        platform_macos::windows::all_windows()
+            .into_iter()
+            .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
+            .map(|w| w.window_id)
+            .collect::<Vec<_>>()
+    };
     #[cfg(not(test))]
-    let ids: Vec<_> = platform_macos::windows::all_windows()
-        .into_iter()
-        .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
-        .map(|w| w.window_id)
-        .collect();
+    let ids = live();
     #[cfg(test)]
-    let ids = {
+    let ids = if super::delivery::live_proof() {
+        live()
+    } else {
         let path = std::env::var_os("FIXTURE_CHROME_WINDOWS")?;
         let listing: BTreeMap<String, Vec<u32>> =
             serde_json::from_slice(&fs::read(path).ok()?).ok()?;
         listing.get(&record.token)?.clone()
     };
     let [id] = ids.as_slice() else { return None };
-    let resolved = super::target::resolve(
-        "get_window_state",
-        &serde_json::json!({"pid":record.pid, "window_id": id}),
-        record.instance.as_ref(),
-    );
+    let resolved = super::target::recorded_window(record, *id);
     #[cfg(not(test))]
     if resolved["value"]["bundle_id"] != "com.google.Chrome" {
         return None;
@@ -130,6 +131,9 @@ pub(super) fn process_exists(pid: i32) -> bool {
     signalled || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
+#[path = "desktop_chrome_profile.rs"]
+pub(super) mod profile;
+
 fn chrome_candidate(
     path: &[u8],
     policy: impl FnOnce() -> Option<NSApplicationActivationPolicy>,
@@ -141,7 +145,7 @@ fn chrome_candidate(
         && policy() == Some(NSApplicationActivationPolicy::Regular)
 }
 
-/// Interactive Chrome processes for this user, including those on other Spaces.
+/// Interactive Chrome using this account's normal data directory, even on another Space.
 pub(super) fn chrome_pids() -> Vec<i32> {
     #[cfg(test)]
     if let Ok(pid) = std::env::var("FIXTURE_CHROME_PID") {
@@ -175,6 +179,7 @@ pub(super) fn chrome_pids() -> Vec<i32> {
                     NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
                         .map(|app| app.activationPolicy())
                 })
+                && profile::owns(*pid)
         })
         .collect()
 }
@@ -234,6 +239,57 @@ mod tests {
             created_at: 0,
             instance: None,
         }
+    }
+
+    #[test]
+    fn chrome_launch_uses_the_account_data_root_without_forcing_a_new_instance() {
+        let account = tempfile::tempdir().unwrap();
+        let data = account
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        fs::create_dir_all(data.join("Default")).unwrap();
+        let launch = profile::launch(account.path()).unwrap();
+        assert_eq!(
+            launch,
+            json!({
+                "bundle_id": "com.google.Chrome",
+                "additional_arguments": [format!("--user-data-dir={}", data.display())]
+            })
+        );
+        assert!(!account
+            .path()
+            .join("Library/Application Support/HyperNeo")
+            .exists());
+    }
+
+    #[test]
+    fn chrome_launch_never_starts_over_an_existing_profile_lock() {
+        use std::os::unix::fs::symlink;
+        let account = tempfile::tempdir().unwrap();
+        let data = account
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        fs::create_dir_all(&data).unwrap();
+        let lock = data.join("SingletonLock");
+        symlink("host-name-4242", &lock).unwrap();
+        assert_eq!(profile::owner(&data, "host-name"), Ok(Some(4242)));
+        assert!(profile::launch(account.path()).is_none());
+        assert!(profile::owner(&data, "different-host").is_err());
+        fs::remove_file(&lock).unwrap();
+        symlink("host-name-invalid", &lock).unwrap();
+        assert!(profile::launch(account.path()).is_none());
+        fs::remove_file(&lock).unwrap();
+        fs::write(&lock, b"").unwrap();
+        assert!(profile::launch(account.path()).is_none());
+    }
+
+    #[test]
+    fn chrome_launch_refuses_a_redirected_data_directory() {
+        let account = tempfile::tempdir().unwrap();
+        let root = account.path().join("Library/Application Support");
+        fs::create_dir_all(root.join("Other/Chrome")).unwrap();
+        std::os::unix::fs::symlink(root.join("Other"), root.join("Google")).unwrap();
+        assert!(profile::launch(account.path()).is_none());
     }
 
     #[test]
