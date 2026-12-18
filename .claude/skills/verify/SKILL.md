@@ -681,6 +681,8 @@ For host and origin checks, see [requests that would be refused](journeys/would-
 
 For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
 
+For the daily memory consolidation, check [memory consolidation](journeys/memory-consolidation-reads.md).
+
 For Neo returning to preferred models, check [preferred model return](journeys/preferred-model-return-reads.md).
 
 For the long-horizon reminder scan, check [reminder scan](journeys/reminder-scan-reads.md).
