@@ -295,11 +295,16 @@ export function createNeoQuestionAnswerDelivery(
       }
     }
     for (const { route, card } of pending) {
-      if (card?.action) {
-        if (!questionId) await applyWorker(card);
-        if (!actionReady(store.getQuestion(route.questionId))) continue;
-      }
-      await deliver(route).catch(warn);
+      if (!questionId && card?.action && applyingWorkerCards.has(card.id)) continue;
+      const finish = async () => {
+        if (card?.action) {
+          if (!questionId) await applyWorker(card);
+          if (!actionReady(store.getQuestion(route.questionId))) return;
+        }
+        await deliver(route);
+      };
+      const delivery = finish().catch(warn);
+      if (questionId || card?.action?.call.tool !== 'click' || actionReady(card)) await delivery;
     }
   };
 }

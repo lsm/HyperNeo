@@ -35,6 +35,7 @@ import {
   isToolUseBlock,
 } from '@hyperneo/shared/sdk/type-guards';
 import type { UUID } from 'crypto';
+import { neoTodoSessionReads } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { Database } from '../../storage/database.ts';
 import { applyProgressToolResults, applyProgressToolUses } from '../session/session-progress.ts';
 import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
@@ -1179,12 +1180,20 @@ export class SDKMessageHandler {
       }
 
       let enforcedTurnEnd = false;
+      const turnEnd =
+        isSDKResultSuccess(message) &&
+        !message.is_error &&
+        message.num_turns > 0 &&
+        !this.suppressIdleOnTurnEnd &&
+        !resultLimitError
+          ? { naturalTurnId: message.uuid }
+          : 'turn-end';
       const settlePlan = isSDKResultMessage(message)
         ? this.routeResultTurnEnd(resultEventInput())
         : null;
       if (settlePlan?.fallbackSetIdle) {
         const compactingClear = this.clearStaleCompacting();
-        await this.refreshContextUsage('turn-end', undefined, invocationGeneration, resultOwner);
+        await this.refreshContextUsage(turnEnd, undefined, invocationGeneration, resultOwner);
         enforcedTurnEnd = true;
         await compactingClear;
         await this.settleIdleForInvocation(invocationGeneration, undefined, resultOwner);
@@ -1232,7 +1241,7 @@ export class SDKMessageHandler {
           if (this.usesSessionStateChangedTurnEnd) {
             this.armTrailingIdleDeliveryGate(invocationGeneration);
           }
-          await this.refreshContextUsage('turn-end', undefined, invocationGeneration);
+          await this.refreshContextUsage(turnEnd, undefined, invocationGeneration, resultOwner);
         }
         await compactingClear;
         releaseTurnEndGate?.();
@@ -1990,11 +1999,12 @@ export class SDKMessageHandler {
   }
 
   private refreshContextUsage(
-    reason: 'event-tick' | 'turn-end' | 'compact-boundary',
+    trigger: 'event-tick' | 'turn-end' | 'compact-boundary' | { naturalTurnId: string },
     deadlineAt?: number,
     invocationGeneration?: number | null,
     fenceOwner?: IdleOwnerScope
   ): Promise<void> {
+    const reason = typeof trigger === 'string' ? trigger : 'turn-end';
     this.eventsSinceContextRefresh = 0;
 
     if (this.isInvocationStale(invocationGeneration ?? null)) return Promise.resolve();
@@ -2008,7 +2018,7 @@ export class SDKMessageHandler {
       const chainDeadline = deadlineAt ?? Date.now() + DELIVERY_GATE_WINDOW_MS;
       const pending = this.pendingContextRefresh;
       this.pendingContextRefresh = pending.then(() =>
-        this.refreshContextUsage(reason, chainDeadline, invocationGeneration, ownerAtRequest)
+        this.refreshContextUsage(trigger, chainDeadline, invocationGeneration, ownerAtRequest)
       );
       this.ctx.messageQueue.setDeliveryGate(
         boundedDeliveryGate(
@@ -2080,7 +2090,22 @@ export class SDKMessageHandler {
             );
           });
         if (!agentReportsWindow && !isRefreshStale()) {
+          const coordinator = neoCoordinatorBinding(this.ctx.db, session.id);
+          const worker =
+            !coordinator &&
+            !desktopContextBudget &&
+            reason === 'turn-end' &&
+            (await this.ctx.db.gateway?.call(
+              neoTodoSessionReads,
+              'doingTodoOn',
+              { adapter: 'hyperneo', id: session.id },
+              null,
+              ['doing', 'blocked']
+            ));
+          if (isRefreshStale()) return;
           const outcome = enforceContextBudget({
+            role: coordinator ? 'neo' : worker ? 'todoWorker' : undefined,
+            naturalTurnId: typeof trigger === 'string' ? undefined : trigger.naturalTurnId,
             sessionId: session.id,
             providerId: session.config.provider,
             reason,
@@ -2096,10 +2121,7 @@ export class SDKMessageHandler {
             stateManager: this.ctx.stateManager,
             logger: this.logger,
           });
-          if (
-            (reason === 'turn-end' || reason === 'compact-boundary') &&
-            neoCoordinatorBinding(this.ctx.db, session.id)
-          ) {
+          if ((reason === 'turn-end' || reason === 'compact-boundary') && coordinator) {
             const threshold = outcome.budgetKey || contextInfo.autoCompactThreshold;
             this.logger.info(
               `Neo context-budget decision: model=${contextInfo.model ?? fenceModel} ` +

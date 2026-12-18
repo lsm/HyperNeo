@@ -45,7 +45,10 @@ type OperationMcpRegistration = [
   fullDesktopSnapshots?: () => boolean,
 ];
 
-const WorkerReport = z.object({
+const WorkerReport = z.strictObject({
+  app: z.never().optional(),
+  summary: z.never().optional(),
+  call: z.never().optional(),
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
   harder: z
@@ -60,7 +63,7 @@ const WorkerReport = z.object({
     'IDs of completed copy steps marked on desktop actions.'
   ),
   question: z
-    .object({
+    .strictObject({
       title: z.string().trim().min(1).max(80),
       options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
       language: z.enum(['en', 'zh-Hans']),

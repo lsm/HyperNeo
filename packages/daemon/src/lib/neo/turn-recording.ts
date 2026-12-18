@@ -1,11 +1,15 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { WorkTurnRepository } from '../../storage/repositories/work-turn-repository.ts';
-import type { WorkRef, WorkTurnFact } from '../drivers/types.ts';
+import { resolveCompactionPolicy } from './session-policy.ts';
+import type { WorkAdapter, WorkRef, WorkTurnFact } from '../drivers/types.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 
 const CATCH_UP_TURNS = 500;
 
 type Deps = {
+  liveSince?: number;
+  warn?(error: unknown): void;
+  worker?(ref: WorkRef): Promise<Pick<WorkAdapter, 'compact' | 'status'> | undefined>;
   turns: {
     cursor(ref: WorkRef): string | null | Promise<string | null>;
     record: WorkTurnRepository['record'];
@@ -23,22 +27,63 @@ export const readRecordableTurns = (outcome: OperationOutcome): WorkTurnFact[] =
   throw new Error(`${reply.reason}: ${reply.detail}`);
 };
 
-export const recordWorkerTurns = (superpipe({})('neo.work.record-turns') as PipelineAPI)
-  .input(['ref', 'deps'])
+async function compactLatestTurn(ref: WorkRef, turn: WorkTurnFact, deps: Deps) {
+  const policy = resolveCompactionPolicy('todoWorker', undefined);
+  if (
+    ref.adapter !== 'codex-desktop' ||
+    ref.daemon ||
+    !turn.complete ||
+    turn.ended !== 'completed' ||
+    !turn.inputs.length ||
+    !turn.usage?.usageComplete ||
+    deps.liveSince === undefined ||
+    turn.endedAt < deps.liveSince ||
+    !policy.ok ||
+    !policy.value.turnEndTokens ||
+    (turn.usage.context.last ?? 0) <= policy.value.turnEndTokens
+  )
+    return;
+  const worker = await deps.worker?.(ref);
+  if (!worker?.compact) return;
+  const status = await worker.status?.(ref);
+  if (
+    !status?.ok ||
+    status.value.status !== 'done' ||
+    status.value.archived ||
+    (await deps.turns.cursor(ref)) !== turn.cursor
+  )
+    return;
+  void worker
+    .compact(ref, { from: 'neo', caller: { source: 'internal', role: 'neo' } }, turn.id)
+    .catch((error) => deps.warn?.(error));
+}
+
+const recordTurnBatch = (superpipe({})('neo.work.record-turns') as PipelineAPI)
+  .input(['ref', 'deps', 'limit'])
   .pipe(
-    async (ref: WorkRef, deps: Deps) => deps.read(ref, await deps.turns.cursor(ref)),
-    ['ref', 'deps'],
+    async (ref: WorkRef, deps: Deps, limit?: number) =>
+      deps.read(ref, await deps.turns.cursor(ref), limit),
+    ['ref', 'deps', 'limit'],
     'read'
   )
   .pipe(readRecordableTurns, 'read', 'found')
   .pipe(
     async (ref: WorkRef, found: WorkTurnFact[], deps: Deps) => {
-      if (found.length) await deps.turns.record(ref, found);
+      const latest = found.at(-1);
+      if (latest && latest.cursor !== (await deps.turns.cursor(ref))) {
+        await deps.turns.record(ref, found);
+        await compactLatestTurn(ref, latest, deps);
+      }
+      return found.length;
     },
     ['ref', 'found', 'deps'],
     'recorded'
   )
-  .endAsync('recorded') as (ref: WorkRef, deps: Deps) => Promise<void>;
+  .endAsync('recorded') as (ref: WorkRef, deps: Deps, limit?: number) => Promise<number>;
+
+export async function recordWorkerTurns(ref: WorkRef, deps: Deps): Promise<void> {
+  await recordTurnBatch(ref, deps);
+}
 
 export const planTurnCatchUp = <T extends { ref: WorkRef; lastActivityAt: number | null }>(
   workers: readonly T[],
@@ -50,10 +95,7 @@ export const planTurnCatchUp = <T extends { ref: WorkRef; lastActivityAt: number
   );
 
 export async function catchUpWorkerTurns(ref: WorkRef, deps: Deps): Promise<boolean> {
-  const cursor = await deps.turns.cursor(ref);
-  const found = readRecordableTurns(await deps.read(ref, cursor, CATCH_UP_TURNS));
-  if (found.length) await deps.turns.record(ref, found);
-  return found.length < CATCH_UP_TURNS;
+  return (await recordTurnBatch(ref, deps, CATCH_UP_TURNS)) < CATCH_UP_TURNS;
 }
 
 type CatchUpWorker = { ref: WorkRef; lastActivityAt: number | null };

@@ -271,6 +271,7 @@ try {
 
 const interrupted = new Database(dbPath);
 try {
+  interrupted.exec('PRAGMA busy_timeout = 10000');
   const removed = interrupted
     .prepare('DELETE FROM migration_markers WHERE key = ?')
     .run('migration_577');

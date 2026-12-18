@@ -104,6 +104,40 @@ function setup(
 }
 
 describe('neo.question operations', () => {
+  test('an approval expires at ten minutes even before the next window check', () => {
+    const { db, store, seeded } = setup();
+    try {
+      const ordinary = seeded('Keep this question open');
+      const draft = {
+        text: 'Send this message?',
+        kind: 'choice' as const,
+        options: ['Approve', "Don't approve"],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        action: {
+          kind: 'send' as const,
+          app: 'example',
+          summary: 'Send',
+          call: { tool: 'press_key', args: {} },
+        },
+      };
+      const early = store.askQuestion('early', 'ask', draft, 1000);
+      const late = store.askQuestion('late', 'ask', draft, 1000);
+      expect(store.answerQuestion(early, ['Approve'], 'button', 600999)?.state).toBe('answered');
+      expect(store.openActionCards().map((card) => card.id)).toEqual(['late']);
+      expect(store.answerQuestion(late, ['Approve'], 'button', 601000)).toBeNull();
+      expect(store.getQuestion('late')).toMatchObject({
+        state: 'retired',
+        answer: null,
+        retiredReason: 'page changed, the worker will ask again',
+      });
+      expect(store.getQuestion(ordinary.id)?.state).toBe('open');
+    } finally {
+      db.close();
+    }
+  });
+
   test('only the owning Neo can retire or record a reply to a standalone card', async () => {
     const h = setup();
     try {

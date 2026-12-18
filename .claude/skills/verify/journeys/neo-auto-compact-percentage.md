@@ -7,7 +7,22 @@ sessions apply the pending value at idle. A model switch that changes the
 percentage starts a fresh SDK query so it receives the new threshold.
 
 Neo's own SDK query no longer takes this percentage: its mid-turn compaction
-follows the hard limit. Check that with the [Neo hard limit journey](neo-hard-limit.md).
+follows the hard limit ([Neo hard limit journey](neo-hard-limit.md)). For live
+SDK readback, set `VERIFY_CLAUDE` to the pinned native executable and run:
+
+```bash
+bash .claude/skills/verify/proof-run.sh /tmp/neo-active-model-compact-fresh \
+  .claude/skills/verify/neo-active-model-compact.ts
+```
+
+The isolated daemon saves Neo's 35% default through authenticated RPC. The
+1M Opus 5.5 query reports 300,000 tokens, the hard limit. Finish a synthetic Opus
+turn at 190,000 input tokens. Require one turn-end compaction at the 150,000 soft
+threshold, an SDK threshold of 300,000 and a subsequent compact boundary. A 1M
+Sonnet fallback without a percentage also reports 300,000 tokens. Give its
+canonical model entry an explicit 42% and switch back to it through its `sonnet`
+alias: the SDK still reports 300,000, and no startup log names 350,000 or
+420,000. Read `neo-active-model-compact.json` and `run-status.json`.
 
 Run the repeatable RPC proof and focused contracts from the worktree root:
 

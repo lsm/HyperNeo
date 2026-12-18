@@ -12,7 +12,8 @@ only threshold 300000. The 200K Neo and `side` cases compact at the native 167K.
 The [percentage RPC proof](neo-auto-compact-percentage.md) opens Neo with a
 saved 70% and requires a built SDK window of 333000 (hard limit plus the 33K
 reserve) with no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; the ordinary session still
-builds 733000.
+builds 733000. The live `neo-active-model-compact.ts` helper in that journey reads
+300000 from the real SDK for a saved 35% and an explicit 42% fallback.
 
 Turn end: the daemon's turn-end and post-switch context checks read Neo's model
 info without the stored percentage, so a saved 10% on 1M reports the SDK's 300000
