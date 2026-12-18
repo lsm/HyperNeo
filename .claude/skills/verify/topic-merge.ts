@@ -174,6 +174,25 @@ esac
     }
     console.log(JSON.stringify({ previewMs: performance.now() - previewStart, mainBindingReads }));
     assert.equal(mainBindingReads, 0, 'Read cleanup bindings in the database worker');
+    db.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'mailbox'").run(Date.now() + 86400000);
+    assert.equal(db.prepare("UPDATE job_queue SET run_at = 0, payload = json_set(payload, '$.lastRunAt', null) WHERE queue = ? AND status = 'pending'")
+      .run(NEO_TOPICS_REORGANIZE_NIGHTLY).changes, 1);
+    let mainWakeReads = 0;
+    db.prepare = function (sql, options) {
+      if (sql.includes("FROM neo_session_bindings WHERE kind = 'neo'")) mainWakeReads++;
+      return prepare.call(this, sql, options);
+    };
+    const wakeStart = performance.now();
+    try {
+      await app.jobProcessor.tick();
+      await app.jobProcessor.stop();
+    } finally {
+      db.prepare = prepare;
+    }
+    console.log(JSON.stringify({ wakeMs: performance.now() - wakeStart, mainWakeReads }));
+    const recipients = db.prepare("SELECT json_extract(payload, '$.to.sessionId') AS id FROM job_queue WHERE queue = 'mailbox' AND payload LIKE '%Daily topic tidy%'").all();
+    assert.deepEqual(recipients, [{ id: neo }, { id: neo }]);
+    assert.equal(mainWakeReads, 0, 'Resolve the nightly wake recipient in the worker');
     db.exec("DELETE FROM neo_matters WHERE id LIKE 'old-%'");
     assert.match(turns[0].payload, /neo\.topic\.merge/);
     assert.equal(JSON.parse(turns[0].payload).to.sessionId, neo);
