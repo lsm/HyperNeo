@@ -173,25 +173,25 @@ describe('a pull request its todo waits on', () => {
   });
   afterEach(() => db.close());
 
-  test('reaches Neo as a stuck step after two hours of silence, then the helper while it lasts', async () => {
+  test('reaches Neo as a stuck step after the two-hour review wait and batching delay, then the helper while it lasts', async () => {
     await at(T0 + 2 * HOUR - MINUTE);
     expect(rounds()).toEqual([]);
-    await at(T0 + 2 * HOUR);
+    await at(T0 + 2 * HOUR + 10 * MINUTE);
     expect(rounds()).toHaveLength(1);
     expect(rounds()[0]).toContain('Stuck');
     expect(rounds()[0]).toContain(URL);
     expect(rounds()[0]).toContain('for 2 h');
-    await at(T0 + 2 * HOUR + 31 * MINUTE);
+    await at(T0 + 2 * HOUR + 50 * MINUTE);
     expect(rounds()).toHaveLength(1);
     expect(sweep.helped).toEqual([expect.stringContaining(URL)]);
   });
 
-  test('reaches Neo half an hour after the bot reports a timeout, quoting the bot', async () => {
+  test('reaches Neo after the timeout wait and batching delay when the bot reports a timeout, quoting the bot', async () => {
     comment(FAILURE, T0 + 35 * MINUTE);
     comment(runs(['60b7d3f', 'changes'], ['c467466', 'failed']), T0 + 35 * MINUTE + 1_000);
     await at(T0 + 64 * MINUTE);
     expect(rounds()).toEqual([]);
-    await at(T0 + 66 * MINUTE);
+    await at(T0 + 76 * MINUTE);
     expect(rounds()).toEqual([expect.stringContaining(FAILURE)]);
     expect(rounds()[0]).toContain(URL);
   });
@@ -200,7 +200,7 @@ describe('a pull request its todo waits on', () => {
     comment(FAILURE, T0);
     comment(runs(['c467466', 'failed']), T0 + 1_000);
     ledger('waiting_review', T0 + 10 * MINUTE);
-    await at(T0 + 41 * MINUTE);
+    await at(T0 + 51 * MINUTE);
     expect(rounds()).toEqual([expect.stringContaining(FAILURE)]);
   });
 
@@ -252,7 +252,7 @@ describe('a pull request its todo waits on', () => {
       },
       T0
     );
-    await at(T0 + DAY);
+    await at(T0 + DAY + 10 * MINUTE);
     expect(rounds()).toEqual([]);
   });
 
@@ -268,10 +268,10 @@ describe('a pull request its todo waits on', () => {
     db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
     await at(T0 + HOUR - MINUTE);
     expect(rounds()).toEqual([]);
-    await at(T0 + HOUR);
+    await at(T0 + HOUR + 10 * MINUTE);
     expect(rounds()).toEqual([expect.stringContaining(URL)]);
     expect(rounds()[0]).toContain('in conflict with its base');
-    await at(T0 + HOUR + 31 * MINUTE);
+    await at(T0 + HOUR + 50 * MINUTE);
     expect(rounds()).toHaveLength(1);
     expect(sweep.helped).toEqual([expect.stringContaining('in conflict with its base')]);
   });
@@ -281,7 +281,7 @@ describe('a pull request its todo waits on', () => {
     ledger('draft', T0);
     await at(T0 + DAY - MINUTE);
     expect(rounds()).toEqual([]);
-    await at(T0 + DAY);
+    await at(T0 + DAY + 10 * MINUTE);
     expect(rounds()).toEqual([expect.stringContaining(URL)]);
     expect(rounds()[0]).toContain('draft');
   });
@@ -295,13 +295,13 @@ describe('a pull request its todo waits on', () => {
     limit.run('wait.draft', T0);
     await at(T0 + HOUR - MINUTE);
     expect(rounds()).toEqual([]);
-    await at(T0 + HOUR);
+    await at(T0 + HOUR + 10 * MINUTE);
     expect(rounds()).toEqual([expect.stringContaining('waiting for a review verdict')]);
     waitsForMerge();
     ledger('draft', T0 + 2 * HOUR);
     await at(T0 + 3 * HOUR - MINUTE);
     expect(rounds()).toHaveLength(1);
-    await at(T0 + 3 * HOUR);
+    await at(T0 + 3 * HOUR + 10 * MINUTE);
     expect(rounds()[1]).toContain('draft without a push for 1 h');
   });
 

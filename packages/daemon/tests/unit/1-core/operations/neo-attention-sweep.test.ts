@@ -184,15 +184,15 @@ describe('the Neo attention sweep', () => {
 
   test('a failed todo with an idle worker is one message to Neo', async () => {
     failed(started(add('todo-1'), 'done'));
-    await sweep(T0);
-    await sweep(T0 + 5 * 60_000);
+    await sweep(T0 + 10 * 60_000);
+    await sweep(T0 + 15 * 60_000);
     expect(wakes()).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1): it failed')]);
   });
 
   test('a todo with no start target after its prerequisite finished wakes Neo', async () => {
     store.updateTodo(add('first'), { state: 'done', finishedAt: T0 }, T0);
     add('todo-1', { dependsOn: ['first'] });
-    await sweep(T0);
+    await sweep(T0 + 10 * 60_000);
     expect(wakes()).toEqual([
       expect.stringContaining(
         '- Todo "Ship it" (todo-1): it is ready and the daemon cannot start it'
@@ -233,7 +233,7 @@ describe('the Neo attention sweep', () => {
 
   test('an idle worker with nothing to wait on wakes Neo', async () => {
     started(add('todo-1'), 'stopped');
-    await sweep(T0);
+    await sweep(T0 + 10 * 60_000);
     expect(wakes()).toEqual([
       expect.stringContaining(
         '- Todo "Ship it" (todo-1): its worker is idle and nothing is pending'
@@ -314,25 +314,25 @@ describe('the Neo attention sweep', () => {
     expect([wakes(), digests()]).toEqual([[], []]);
   });
 
-  test('a check-only todo with no instruction is on Neo’s list at once, its second reminder goes to the helper, then Neo’s every 30 minutes', async () => {
+  test('a check-only todo with no instruction reaches Neo after ten minutes and the helper on the next reminder', async () => {
     add('todo-1', {
       instruction: null,
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://x/pull/1'] } },
     });
     const sent: number[] = [];
-    for (let minutes = 0; minutes <= 2 * 60; minutes += 10) {
+    for (let minutes = 10; minutes <= 2 * 60; minutes += 40) {
       const before = wakes().length;
       await sweep(T0 + minutes * 60_000);
-      if (wakes().length > before) sent.push(minutes / 60);
+      if (wakes().length > before) sent.push(minutes);
     }
-    expect(sent).toEqual([0, 1, 1.5, 2]);
+    expect(sent).toEqual([10, 90]);
     expect(sweep.helped).toEqual([expect.stringContaining('(todo-1): it has no instruction')]);
     expect(wakes()[0]).toEqual(
       expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction')
     );
   });
 
-  test('a check-only todo whose pull request is still open is on Neo’s list at once, not the pack’s', async () => {
+  test('a check-only todo whose pull request is still open reaches Neo after ten minutes', async () => {
     packs = [
       {
         id: 'coding',
@@ -344,7 +344,7 @@ describe('the Neo attention sweep', () => {
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://x/pull/1'] } },
     });
     const sent: number[] = [];
-    await sweep(T0);
+    await sweep(T0 + 10 * 60_000);
     expect(wakes()).toEqual([
       expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction'),
     ]);
@@ -418,7 +418,7 @@ describe('the Neo attention sweep', () => {
 
   test('tracked work that was never approved stays on Neo’s list when its worker is idle', async () => {
     started(add('tracked', { approvedAt: null, instruction: 'Review the host choice.' }), 'done');
-    await sweep(T0);
+    await sweep(T0 + 10 * 60_000);
     expect(wakes()).toEqual([
       expect.stringContaining(
         '- Todo "Ship it" (tracked): its worker is idle and nothing is pending'
@@ -432,8 +432,8 @@ describe('the Neo attention sweep', () => {
     await sweep(T0);
     expect(wakes()).toEqual([]);
     store.updateTodo(plan, { state: 'done', finishedAt: T0 }, T0);
-    await sweep(T0);
-    await sweep(T0 + 30 * 60_000);
+    await sweep(T0 + 10 * 60_000);
+    await sweep(T0 + 50 * 60_000);
     expect(wakes()).toHaveLength(2);
     expect(
       wakes().every((text) =>
@@ -449,7 +449,7 @@ describe('the Neo attention sweep', () => {
 
   test('a finished ask is listed until settled', async () => {
     store.updateTodo(add('todo-1'), { state: 'done', finishedAt: T0 }, T0);
-    await sweep(T0);
+    await sweep(T0 + 10 * 60_000);
     expect(wakes()).toHaveLength(1);
     expect(wakes()[0]).toContain('Ask "Cache layer" (ask-1): all todos are finished');
     store.settleMatter(store.getMatter('ask-1')!, 'done', 'Shipped', T0);

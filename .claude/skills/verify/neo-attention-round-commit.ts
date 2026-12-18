@@ -122,7 +122,7 @@ try {
       ],
       [],
       { busy: true, settled: true },
-      now
+      now + 10 * 60_000
     );
   const commit = (round: ReturnType<typeof plan>) =>
     app.db.gateway.run(neoAttentionCommitRound, {

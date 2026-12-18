@@ -57,7 +57,7 @@ describe('Neo wake batching', () => {
       now: () => Date.now(),
       named: () => {},
       clone: {
-        state: () => ({ running: false, held: new Set(), free: () => true }),
+        state: () => ({ running: false, held: new Set(), free: () => false }),
         start: async () => {
           throw new Error('unexpected helper');
         },
@@ -108,11 +108,68 @@ describe('Neo wake batching', () => {
     expect(messages()[0]).not.toContain('First');
   });
 
+  it('restores the deadline of a line deferred by a question on the same subject', async () => {
+    await send('driver.health', 'Health warning');
+    await vi.advanceTimersByTimeAsync(9 * minute);
+    await send('worker.report', 'Choose?', 'step', { kind: 'question' });
+    expect(messages()).toHaveLength(1);
+    expect(messages()[0]).not.toContain('Health warning');
+    await vi.advanceTimersByTimeAsync(minute);
+    expect(messages()).toContainEqual(expect.stringContaining('Health warning'));
+  });
+
   it('does not deliver a done report on settle', async () => {
     await send('worker.report', 'Finished', 'step', { kind: 'done' });
     await round.trigger('settled');
     expect(messages()).toHaveLength(0);
   });
+
+  it.each(['reported', 'discovered'])(
+    'delivers a %s stall immediately and waits ten minutes after the four-hour rung',
+    async (source) => {
+      const store = new NeoAskTodoRepository(db);
+      const now = Date.now();
+      store.openMatter({
+        id: 'matter',
+        title: 'Build',
+        request: 'Build',
+        sessionId,
+        projectId: null,
+        originMessageId: null,
+        createdAt: now,
+      });
+      const todo = store.addTodo(
+        'step',
+        'matter',
+        {
+          title: 'Build',
+          doneWhen: 'Built',
+          instruction: null,
+          approvedAt: now,
+          dependsOn: [],
+          check: null,
+          named: null,
+        },
+        now
+      );
+      store.updateTodo(todo, { state: 'blocked', blockedBy: 'stalled' }, now);
+      if (source === 'reported') await send('todo.stalled', 'Worker stalled');
+      else await round.trigger('sweep');
+      expect(messages()).toEqual([
+        expect.stringContaining(source === 'reported' ? 'Worker stalled' : 'still stalled'),
+      ]);
+      await vi.advanceTimersByTimeAsync(240 * minute);
+      await round.trigger('sweep');
+      await vi.advanceTimersByTimeAsync(10 * minute - 1);
+      expect(messages()).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(messages()).toHaveLength(2);
+      expect(messages()).toContainEqual(expect.stringContaining('told 1 time before'));
+      await vi.advanceTimersByTimeAsync(24 * 60 * minute);
+      await round.trigger('sweep');
+      expect(messages()).toHaveLength(2);
+    }
+  );
 
   it('delivers a confirmed merge immediately', async () => {
     await send('coding.merge_confirmed', 'Merged');

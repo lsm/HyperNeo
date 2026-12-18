@@ -245,7 +245,7 @@ export function createNeoAttentionRound(deps: {
         for (const { entry, cardId } of stuck.raise)
           if (!(await deps.turns.raise(entry, cardId))) deps.turns.escalate(entry, now);
         for (const entry of stuck.open) deps.turns.escalate(entry, now);
-        if (!legacyOnly) wakeForBacklog(plan.nextBacklogAt);
+        if (!legacyOnly) wakeAtDeadline(plan.rerun ? undefined : plan.nextWakeAt);
         if (!plan.message && !plan.clone && !plan.consume.length && !inactive.length) {
           if (!legacyOnly) waiting = new Map(plan.waiting);
           return;
@@ -270,6 +270,8 @@ export function createNeoAttentionRound(deps: {
             consume: committed.handed ?? [],
           });
         }
+        if (plan.rerun && committed.kind !== 'stale')
+          queueRound({ settled: false, sweep: legacyOnly, helperOnly: false });
         return committed;
       },
       ['plan', 'stuck', 'target', 'now'],
@@ -284,17 +286,17 @@ export function createNeoAttentionRound(deps: {
 
   let pending: Pending | undefined;
   let running: Promise<void> | undefined;
-  let backlogTimer: ReturnType<typeof setTimeout> | undefined;
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
   function queueRound({ settled, sweep, helperOnly }: Pending) {
     pending ??= { settled: false, sweep: false, helperOnly: true };
     pending.settled ||= settled;
     pending.sweep ||= sweep;
     pending.helperOnly &&= helperOnly;
   }
-  function wakeForBacklog(at: number | undefined) {
-    clearTimeout(backlogTimer);
+  function wakeAtDeadline(at: number | undefined) {
+    clearTimeout(wakeTimer);
     if (at !== undefined)
-      backlogTimer = setTimeout(() => void trigger('chore'), Math.max(0, at - deps.now()));
+      wakeTimer = setTimeout(() => void trigger('sweep'), Math.max(0, at - deps.now()));
   }
 
   async function drain(sweep?: NeoStepSnapshot) {
@@ -310,8 +312,8 @@ export function createNeoAttentionRound(deps: {
         } catch (error) {
           deps.failed(error);
           queueRound({ settled, sweep: scanLegacy, helperOnly });
-          clearTimeout(backlogTimer);
-          backlogTimer = setTimeout(() => void trigger('chore'), deps.sessionRetryMs ?? 1000);
+          clearTimeout(wakeTimer);
+          wakeTimer = setTimeout(() => void trigger('chore'), deps.sessionRetryMs ?? 1000);
           return;
         }
         const targets = sessionId ? [sessionId] : [];
@@ -358,7 +360,7 @@ export function createNeoAttentionRound(deps: {
     trigger,
     async dispose() {
       await running;
-      clearTimeout(backlogTimer);
+      clearTimeout(wakeTimer);
     },
   };
 }

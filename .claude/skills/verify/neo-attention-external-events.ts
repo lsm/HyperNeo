@@ -18,6 +18,7 @@ import {
 import { parseMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { DbGateway } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -42,6 +43,16 @@ const config = {
   disableWorktrees: true,
   disableGoalProcessing: true,
 };
+const queued = Promise.withResolvers<void>();
+const runOp = DbGateway.prototype.run;
+DbGateway.prototype.run = new Proxy(runOp, {
+  apply(target, receiver, args) {
+    const result = Reflect.apply(target, receiver, args);
+    if (args[0].name === 'neo.attention.commitRound' && args[1].plan.message)
+      void result.then(() => queued.resolve(), queued.reject);
+    return result;
+  },
+});
 const app = await createDaemonApp({ config, verbose: false });
 const port = app.server.port;
 const hub = new MessageHub({ defaultSessionId: 'global' });
@@ -51,6 +62,7 @@ const transport = new WebSocketClientTransport({
   createSocket: (url) => createLocalSocket(url),
 });
 hub.registerTransport(transport);
+const realNow = Date.now;
 const evidence: Record<string, unknown> = { port, pass: false };
 try {
   assert(port && port !== 8399);
@@ -170,9 +182,26 @@ try {
       sessionId: neo,
       processingState: { status: 'idle' },
     });
+  const held = app.jobQueue.listActiveByPayload('neo_notes', { 'to.sessionId': neo });
+  assert.equal(held.length, 2);
+  const first = Math.min(...held.map((job) => job.createdAt));
+  const deadlineAt = first + 10 * 60_000;
+  const start = performance.now();
+  Date.now = () => deadlineAt - 500 + Math.floor(performance.now() - start);
   await settle();
+  assert.equal(mailbox(neo).length, 1, 'settling before the deadline releases nothing');
+  evidence.pendingOnSettle = held.length;
+  const timer = setTimeout(() => queued.reject(new Error('Missing deadline wake')), 5000);
+  try {
+    await queued.promise;
+  } finally {
+    clearTimeout(timer);
+  }
   const [round] = mailbox(neo).filter((entry) => entry?.origin === 'neo.attention');
   assert(round?.messageUuid);
+  const waited = Date.now() - first;
+  assert(waited >= 600_000 && waited < 605_000);
+  evidence.waitedMs = waited;
   const roundId = round.messageUuid;
   const body = String(round.message.message.content);
   evidence.round = body;
@@ -221,6 +250,8 @@ try {
   });
   evidence.pass = true;
 } finally {
+  DbGateway.prototype.run = runOp;
+  Date.now = realNow;
   await transport.close();
   await app.cleanup();
   writeFileSync(

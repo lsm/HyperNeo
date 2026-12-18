@@ -140,7 +140,7 @@ describe('neo.attention.tell', () => {
     expect(wakes()).toBe(0);
   });
 
-  test('asks for a round when it stores a chore, and not for other progress', async () => {
+  test('requests planning once per inserted chore or other progress line', async () => {
     const requested: string[] = [];
     const attend = createNeoAttention({
       kinds: () => NEO_ATTENTION_KINDS,
@@ -162,7 +162,7 @@ describe('neo.attention.tell', () => {
     expect(requested).toEqual(chores.map(() => 'chore'));
     for (const kind of ['turn.human_work', 'external.event', 'driver.health'])
       await attend(step({ kind, facts: { text: kind } }), 1_000);
-    expect(requested).toHaveLength(chores.length);
+    expect(requested).toHaveLength(chores.length + 3);
     expect(held()).toBe(7);
   });
 

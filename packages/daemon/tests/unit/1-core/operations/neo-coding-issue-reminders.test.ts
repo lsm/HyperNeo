@@ -171,7 +171,7 @@ describe('coding.unclaimed-issues', () => {
   async function neoTakes(hours: number) {
     const now = at(hours);
     const held = readHeldNeoNotes(db, NEO).map((row) => ({ ...row, covered: false }));
-    const plan = planNeoRound(held, [], [], { busy: false, settled: true }, now);
+    const plan = planNeoRound(held, [], [], { busy: false, settled: true }, now + 10 * 60_000);
     await gateway.run(neoAttentionCommitRound, {
       sessionId: NEO,
       now,
