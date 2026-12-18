@@ -2,6 +2,8 @@ import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
@@ -142,7 +144,7 @@ try {
   const automatic = await add('Synthetic automatic', undefined, true);
   assert.equal(automatic.ok, true, JSON.stringify(automatic));
   const saved = stored(automatic.todo.id);
-  assert.deepEqual(saved, observed.routed);
+  assert.deepEqual(saved, { ...observed.routed, automatic: true });
   assert.match((saved?.rankedFirst as { reason: string }).reason, /usage unknown/);
   const read = await call('neo.todo.read', { todoId: automatic.todo.id });
   assert.equal(read.startConfiguration.requestedModel, sized.model);
@@ -156,9 +158,47 @@ try {
   assert.equal(medium.ok, true, JSON.stringify(medium));
   assert.equal(medium.todo.named.routing.size, 'medium');
   assert.equal(medium.todo.named.routing.line.effort, 'medium');
+  const todoId = automatic.todo.id;
+  const sessions = new NeoTodoSessionRepository(db);
+  const worker = await app.sessionManager.createSession({ title: 'Synthetic worker', workspacePath: join(run, 'home'), config: { queryMode: 'manual' } });
+  const fromRef = { adapter: 'hyperneo', id: worker };
+  sessions.recordRef(todoId, fromRef, Date.now());
+  store.updateTodo(store.getTodo(todoId)!, { state: 'doing', startedAt: Date.now(), dependsOn: [] }, Date.now());
+  const report = createOperationMcpHandler(
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ sessionId: worker, role: 'direct_task_worker' })
+  );
+  for (const harder of [medium.todo.id, todoId, todoId]) {
+    const reply = await report({ name: 'message.send', input: { to: sender, kind: 'done', text: 'More dependencies found', harder } });
+    evidence.push({ harder, reply });
+    const result = JSON.parse(reply.content[0].text);
+    assert.equal(result.kind, harder === todoId ? 'accepted' : 'rejected', JSON.stringify(reply));
+  }
+  assert.deepEqual(stored(todoId), { ...saved, harder: true });
+  assert.deepEqual(sessions.readRef(todoId), fromRef);
+  const starts: unknown[] = [];
+  const registry = createOperationRegistry(app.sessionManager.getOperationRegistry().entries.map((op) =>
+    op.name === 'work.start' ? { ...op, execute: async (input) => {
+      starts.push(input);
+      evidence.push({ start: input });
+      return { ok: true, value: { ref: { adapter: 'hyperneo', id: 'synthetic-replacement' }, title: 'Replacement', place: { machine: 'fixture', folder: run, name: 'fixture' }, status: 'running', lastActivityAt: Date.now() } };
+    } } : op));
+  app.sessionManager.setOperationRegistryProvider(() => registry);
+  const next = await call('neo.todo.retarget', { todoId, fromRef });
+  assert.equal(next.ok, true, JSON.stringify(next));
+  assert.equal(starts.length, 1, JSON.stringify(next));
+  assert.equal(next.todo.state, 'doing', JSON.stringify(next));
+  assert.equal((starts[0] as { effort: string }).effort, 'medium');
+  assert.equal(stored(todoId)?.size, 'medium');
+  assert.equal(stored(todoId)?.rule, 'harder');
+  assert.equal(stored(todoId)?.harder, undefined);
+  const reread = await call('neo.todo.read', { todoId });
+  assert.equal(reread.startConfiguration.requestedModel, 'claude-opus-5-5');
+  assert.equal(reread.startConfiguration.requestedEffort, 'medium');
   const models = getAvailableModels('global');
   getProviderRegistry().register({
     id: 'kimi',
+    getModelForTier: () => 'k2',
     isAvailable: async () => true,
     getUsage: async () => ({
       supported: true,
@@ -166,9 +206,10 @@ try {
       windows: [{ label: 'week', used: 60, limit: 100, resetAt: null }],
     }),
   } as Provider);
-  setModelsCache(new Map([['global', [...models, { ...models[0], id: 'k2', alias: 'k2', provider: 'kimi' }]]]));
+  setModelsCache(new Map([['global', [...models, ...['other', 'k2'].map(id => ({ ...models[0], id, alias: id, tier: undefined, provider: 'kimi' }))]]]));
   const known = await add('Synthetic known', undefined, true);
   assert.equal(known.todo.named.routing.rankedFirst.login, 'kimi');
+  assert.equal(known.todo.named.routing.line.model, 'k2');
   assert.match(known.todo.named.routing.rankedFirst.reason, /60% used/);
   const scope = { kind: 'global' as const, key: '' };
   saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'operate', lines: [line] }], Date.now());
@@ -176,7 +217,16 @@ try {
   assert.equal(preferred.todo.named.routing.rankedFirst.login, 'anthropic');
   assert.equal(preferred.todo.named.routing.line.model, 'claude-opus-5-5');
   assert.equal(preferred.todo.named.routing.line.effort, 'medium');
-  console.log('Three automatic starts verified by MCP: unknown usage, known peer, saved route');
+  db.prepare('INSERT OR REPLACE INTO pack_coding_todos (todo_id, repo) VALUES (?, ?)').run(gate, 'github.com/sample/project');
+  const never = { repos: ['sample/project'] };
+  saveNeoPackPreference(db, 'model-routing', scope, 'rules', [
+    { line, never },
+    { line: { ...line, model: 'claude-sonnet-5-5', effort: 'low' }, never },
+    ...['other', 'k2'].map(model => ({ line: { harness: 'hyperneo', provider: 'kimi', model }, never })),
+  ], Date.now());
+  const excluded = await add('Inherited repository', undefined, true);
+  assert.match(excluded.reason, /excluded by a rule/, JSON.stringify(excluded));
+  console.log('Verified automatic selection, one replacement start and inherited repository rules.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/usage-routing-record.json'), JSON.stringify(evidence, null, 2));

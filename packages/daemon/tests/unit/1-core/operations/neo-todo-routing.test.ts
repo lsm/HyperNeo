@@ -200,6 +200,10 @@ describe('named.routing on neo.todo.add', () => {
       const scope = { kind: 'global' as const, key: '' };
       const input = {
         ...work,
+        check: {
+          ...pendingTodoCheck,
+          params: { url: 'https://github.com/sample/project/pull/1#pullrequestreview-1' },
+        },
         named: { ...work.named, repository: 'sample/project' },
         target: { verb: 'start', adapter: 'hyperneo', place },
       };
@@ -216,7 +220,8 @@ describe('named.routing on neo.todo.add', () => {
       );
       expect(
         await invoke('neo.todo.add', {
-          ...input,
+          ...work,
+          target: { verb: 'start', adapter: 'hyperneo' },
           askId: ask.id,
           title: 'Refused',
           instruction: 'Do it.',
