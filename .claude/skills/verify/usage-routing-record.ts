@@ -143,6 +143,11 @@ try {
   assert.equal(observed.unranked?.rankedFirst, null);
   assert.equal(observed.unranked?.admitted, null);
   assert.equal(observed.gate, null);
+  const scope = { kind: 'global' as const, key: '' };
+  const rules = (lines: unknown[]) => saveNeoPackPreference(db, 'model-routing', scope, 'rules', lines.map(line => ({ line, never: { kinds: ['operate'] } })), Date.now());
+  rules([{ provider: 'anthropic', model: 'sonnet' }]);
+  const alternate = await add('Excluded cheap tier', undefined, true);
+  rules([]);
   const automatic = await add('Synthetic automatic', undefined, true);
   assert.equal(automatic.ok, true, JSON.stringify(automatic));
   const saved = stored(automatic.todo.id);
@@ -227,7 +232,27 @@ try {
   assert.equal(known.todo.named.routing.rankedFirst.login, 'kimi');
   assert.equal(known.todo.named.routing.line.model, 'k2');
   assert.match(known.todo.named.routing.rankedFirst.reason, /60% used/);
-  const scope = { kind: 'global' as const, key: '' };
+  const affected = known.todo.id;
+  const other = await app.sessionManager.createSession({ title: 'Other worker', workspacePath: join(run, 'home'), config: { queryMode: 'manual' } });
+  const current = { adapter: 'hyperneo', id: other };
+  sessions.recordRef(affected, current, Date.now());
+  store.updateTodo(store.getTodo(affected)!, { state: 'doing', startedAt: Date.now(), dependsOn: [] }, Date.now());
+  const notify = createOperationMcpHandler(() => registry, () => ({ sessionId: other, role: 'direct_task_worker' }));
+  const receipt = await notify({ name: 'message.send', input: { to: sender, kind: 'done', harder: affected, text: 'More work' } });
+  assert.equal(JSON.parse(receipt.content[0].text).kind, 'accepted');
+  rules(['k2', 'other'].map(model => ({ provider: 'kimi', model })));
+  const moved = await call('neo.todo.retarget', { todoId: affected, fromRef: current });
+  rules([]);
+  const observedDefaults = {
+    defaultEffort: known.todo.named.routing.line.effort,
+    alternate: alternate.todo?.named.routing.line.model ?? alternate.reason,
+    promotedProvider: moved.todo?.named.routing.line.provider ?? moved.reason,
+    starts: starts.length,
+  };
+  console.log(JSON.stringify(observedDefaults));
+  assert.deepEqual(observedDefaults, {
+    defaultEffort: 'medium', alternate: 'claude-opus-5-5', promotedProvider: 'anthropic', starts: 2,
+  });
   saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'operate', lines: [line] }], Date.now());
   const preferred = await add('Synthetic preferred', undefined, true);
   assert.equal(preferred.todo.named.routing.rankedFirst.login, 'anthropic');

@@ -63,7 +63,14 @@ function setup(routingEnabled = true) {
       ),
     startModels: (id) =>
       id === 'codex-desktop'
-        ? Promise.resolve([{ id: 'native', efforts: ['medium'], isDefault: true }])
+        ? Promise.resolve([
+            {
+              id: 'native',
+              aliases: ['Native Model'],
+              efforts: ['low', 'medium', 'high'],
+              isDefault: true,
+            },
+          ])
         : undefined,
     workAdapters: async () => ({
       ok: true,
@@ -155,7 +162,11 @@ describe('named.routing on neo.todo.add', () => {
       const todo = await add('Automatic', {
         target: { verb: 'start', adapter: 'hyperneo', place },
       });
-      expect(sessions.get(todo.id)).toMatchObject({ provider: 'kimi', model: 'k2', effort: 'low' });
+      expect(sessions.get(todo.id)).toMatchObject({
+        provider: 'kimi',
+        model: 'k2',
+        effort: 'medium',
+      });
       expect(routingOf(todo.id)).toMatchObject({
         rankedFirst: { login: 'kimi', reason: expect.stringContaining('10% used') },
         admitted: true,
@@ -176,6 +187,15 @@ describe('named.routing on neo.todo.add', () => {
         model: 'opus',
         effort: 'high',
       });
+      const alias = await add('Native alias', {
+        target: { verb: 'start', adapter: 'codex-desktop', model: 'native model', place },
+        estimate: undefined,
+      });
+      expect(sessions.get(alias.id)).toMatchObject({ model: 'native', effort: 'medium' });
+      const pinned = await add('Provider only', {
+        target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', place },
+      });
+      expect(routingOf(pinned.id)).toMatchObject({ automatic: true, providerPinned: true });
       const native = await add('Native', {
         target: { verb: 'start', adapter: 'codex-desktop', place },
       });
