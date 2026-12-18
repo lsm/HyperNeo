@@ -460,6 +460,7 @@ describe('planNeoRound', () => {
         expect(plan.nextWakeAt).toBe(since + WAIT);
       } else {
         expect(text).toMatch(/Question 0[\s\S]*Oldest 🚀[\s\S]*3 more not shown/u);
+        expect(plan.message?.content ?? []).toContainEqual({ type: 'text', text: oldest.text });
         expect(ids(plan.consume)).toEqual(['q0', 'z']);
       }
     }

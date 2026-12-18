@@ -279,14 +279,15 @@ try {
   const report = holdWorker(incident);
   const reportRound = (
     row: typeof report.row,
-    additional: (typeof report.row & { covered: boolean })[] = []
+    additional: (typeof report.row & { covered: boolean })[] = [],
+    at = now
   ) =>
     planNeoRound(
       [{ ...row, covered: false }, ...additional],
       [],
       [],
       { busy: true, settled: false },
-      now
+      at
     );
   const reportPlan = reportRound(report.row);
   assert(reportPlan.message);
@@ -299,8 +300,15 @@ try {
   const replacement = holdWorker(incident);
   assert.notEqual(replacement.accepted.messageId, report.accepted.messageId);
   const covered = holdWorker('synthetic-covered-report');
-  const replacementPlan = reportRound(replacement.row, [{ ...covered.row, covered: true }]);
+  const review = hold('review', 'Review: ' + '🚀'.repeat(250) + ' End of review.');
+  const replacementPlan = reportRound(replacement.row, [
+    { ...covered.row, covered: true },
+    { ...review, kind: 'external.event' },
+  ], later);
   assert(replacementPlan.message);
+  assert(Buffer.byteLength(replacementPlan.message.text) <= 4096);
+  assert(replacementPlan.message.text.includes('Review:'));
+  assert(!replacementPlan.message.text.includes('End of review.'));
   const replacementCommit = await commit(replacementPlan);
   assert.equal(replacementCommit.kind, 'enqueued');
   assert.deepEqual(await commit(replacementPlan), replacementCommit);
@@ -325,6 +333,7 @@ try {
   const delivered = sdk.getDeliveryContent(sessionId, replacementUuid);
   assert(Array.isArray(delivered?.content));
   assert(delivered.content.some((block) => block.type === 'text' && block.text === reportText));
+  assert(delivered.content.some((block) => block.type === 'text' && block.text === review.text));
   assert.deepEqual(delivered.content.filter((block) => block.type === 'image'), [image]);
   assert(
     delivered.content.some(
@@ -340,6 +349,8 @@ try {
   assert.equal(lookUp(incident, false, later).receipt, null, 'a consumed cardless report can recur');
   assert.deepEqual(lookUp(incident, true, later).receipt, replacement.accepted);
   evidence.workerReport = {
+    previewBytes: Buffer.byteLength(replacementPlan.message.text),
+    receivedReviewBytes: Buffer.byteLength(review.text),
     receivedImageCount: 1,
     receivedHandoffSha256: file.sha256,
     legacyReceipt: legacy.messageId,

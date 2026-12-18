@@ -23,7 +23,9 @@ A synthetic worker report enters through held-row admission. Retrying while held
 or while its round is live returns the same worker receipt. After a synthetic
 mailbox failure the retry gets a new receipt and its replacement reaches the
 deferred message list. Inspect the stored input for text past the round preview
-limit, the original image and the hash-checked handoff reference. A covered report
+limit, the original image and the hash-checked handoff reference. The same
+round previews an overdue review within 4096 bytes. The stored input must
+include the entire review through its final sentence. A covered report
 in the same round contributes neither attachment. The proof sets the replacement's consumed state through the
 delivery repository and removes its completed note. Card-backed retries still
 return the replacement receipt, and cardless retries can recur after ten minutes.

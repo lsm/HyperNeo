@@ -186,6 +186,6 @@ describe('Neo wake batching', () => {
     await send('worker.report', 'Choose?' + long, 'question', { kind: 'question' });
     const rounds = messages();
     expect(rounds).toHaveLength(3);
-    expect(rounds.find((text) => text.includes('Choose?'))).toContain('z🚀');
+    expect(rounds.find((text) => text.includes('Choose?'))).toContain('z' + long);
   });
 });
