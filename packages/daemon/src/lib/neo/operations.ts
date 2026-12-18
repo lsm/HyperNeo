@@ -327,7 +327,7 @@ export function neoReorganizeRuntime(
     recordIdentities: async () => {
       if (identity.backfill(service.db.getDatabase())) service.notifyChanged();
       const folders = await service.runDbOp(neoProjectIdentityFolders, hostname());
-      service.repo.projectMerges.recordIdentities(
+      await service.repo.recordIdentities(
         await readNeoProjectIdentities(folders, readWorkspaceIdentity)
       );
     },

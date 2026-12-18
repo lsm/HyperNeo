@@ -470,4 +470,9 @@ export class NeoRepository {
     const row = this.db.prepare('SELECT id FROM neo_conversation').get() as { id: string } | null;
     return row?.id ?? null;
   }
+
+  async recordIdentities(fresh: Readonly<Record<string, readonly string[]>>): Promise<void> {
+    if (Object.keys(fresh).length === 0) return;
+    await gatewayFor(this.db).call(neoProjectCleanupWrites, 'recordIdentities', fresh);
+  }
 }
