@@ -14,13 +14,20 @@ export interface AgentMemoryCoreEntry extends AgentMemoryEntry {
   score: number;
 }
 
+export interface PlannedMemoryMerge {
+  targetId: number;
+  sourceId: number;
+  targetKey: string;
+  sourceKey: string;
+}
+
 export interface AgentMemoryConsolidationOptions {
   spaceId?: string;
   staleTtlMs?: number;
   duplicateJaccardThreshold?: number;
   coreLimit?: number;
   mergeTimeBudgetMs?: number;
-  mergePlan?: ReadonlyArray<readonly [number, number]>;
+  mergePlan?: ReadonlyArray<PlannedMemoryMerge>;
 }
 
 export interface AgentMemoryConsolidationResult {
@@ -362,7 +369,7 @@ export class AgentMemoryRepository {
     threshold: number,
     budgetMs: number,
     cursor = 0
-  ): { pairs: Array<[number, number]>; nextCursor: number } {
+  ): { pairs: PlannedMemoryMerge[]; nextCursor: number } {
     const deadline = performance.now() + budgetMs;
     const initialRows = this.db
       .prepare(
@@ -382,7 +389,7 @@ export class AgentMemoryRepository {
       return tokens;
     };
     const deletedIds = new Set<number>();
-    const pairs: Array<[number, number]> = [];
+    const pairs: PlannedMemoryMerge[] = [];
     const count = initialRows.length;
     const start = count === 0 ? 0 : cursor % count;
     let processed = 0;
@@ -403,7 +410,12 @@ export class AgentMemoryRepository {
         rows.set(mergeTarget.id, combined);
         tokenCache.delete(mergeTarget.id);
         deletedIds.add(source.id);
-        pairs.push([mergeTarget.id, source.id]);
+        pairs.push({
+          targetId: mergeTarget.id,
+          sourceId: source.id,
+          targetKey: mergeTarget.key,
+          sourceKey: source.key,
+        });
         if (source.id === target.id) break;
         target = combined;
       }
@@ -416,7 +428,7 @@ export class AgentMemoryRepository {
     spaceId: string,
     threshold: number,
     budgetMs: number,
-    plan?: ReadonlyArray<readonly [number, number]>
+    plan?: ReadonlyArray<PlannedMemoryMerge>
   ): number {
     let pairs = plan;
     if (!pairs) {
@@ -431,10 +443,12 @@ export class AgentMemoryRepository {
     }
     const touchedIds = new Set<number>();
     let merged = 0;
-    for (const [targetId, sourceId] of pairs) {
+    for (const { targetId, sourceId, targetKey, sourceKey } of pairs) {
       const target = this.readRowById(targetId);
       const source = this.readRowById(sourceId);
       if (!target || !source) continue;
+      if (target.space_id !== spaceId || source.space_id !== spaceId) continue;
+      if (target.key !== targetKey || source.key !== sourceKey) continue;
       if (jaccardSimilarity(memoryTokens(target.content), memoryTokens(source.content)) < threshold)
         continue;
       this.mergeMemoryRows(target, source);

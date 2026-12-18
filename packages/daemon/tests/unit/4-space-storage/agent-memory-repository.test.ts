@@ -1043,6 +1043,37 @@ describe('AgentMemoryRepository', () => {
     );
   });
 
+  test('planned merges are skipped when a planned id now belongs to another Space', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    const plan = repo.planDuplicateMerges('space-a', 0.8, 10_000);
+    db.prepare(
+      `UPDATE space_agent_memory SET space_id = 'space-b', key = 'reused' WHERE key = 'forms.two'`
+    ).run();
+    db.prepare(
+      `UPDATE space_agent_memory SET space_id = 'space-b', key = 'reused.two' WHERE key = 'forms.one'`
+    ).run();
+    repo.write({
+      spaceId: 'space-a',
+      key: 'other',
+      content: 'Use zod schemas for form validation.',
+    });
+
+    const result = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0, mergePlan: plan.pairs });
+
+    expect(plan.pairs).toHaveLength(1);
+    expect(result.duplicatesMerged).toBe(0);
+    expect(await repo.list('space-b')).toHaveLength(2);
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',
