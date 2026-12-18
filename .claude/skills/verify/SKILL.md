@@ -650,4 +650,6 @@ For notes sent during worker startup, check [paired follow-ups](journeys/paired-
 
 For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).
 
+For a todo using a Git place from work.find, check [paired repository dispatch](journeys/paired-repository-place.md).
+
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).

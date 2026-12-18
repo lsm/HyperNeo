@@ -1,3 +1,5 @@
+import { approveMatter } from '../../../packages/daemon/tests/unit/helpers/approved-matter.ts';
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -7,7 +9,7 @@ import { Client } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import type { Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import type { Place, Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { COMPACT_SUMMARY_COMMAND } from '../../../packages/daemon/src/lib/agent/message-queue.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { releaseNeoTodoWorkers } from '../../../packages/daemon/src/lib/neo/todo-release.ts';
@@ -31,6 +33,7 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const selectWorker = process.argv.includes('--same-matter');
+const repository = selectWorker && process.argv.includes('--repository');
 const prepared = selectWorker && process.argv.includes('--prepared');
 const closeDuringCompaction = prepared && process.argv.includes('--close-during-compaction');
 const preparation = (head: string) => ({ pack: 'coding', parameters: { target: 'dev', head } });
@@ -187,12 +190,12 @@ if (process.argv.includes('--owner')) {
   try {
     await seedOwner(owner);
     if (compact) {
-      await owner.db.createSession({ ...session, id: deliveryId, workspacePath: run,
+      await owner.db.createSession({ ...session, id: deliveryId, workspacePath: repository ? fixtures : run,
         ...(selectWorker && { config: { ...session.config, model: identity.model,
           provider: identity.provider, thinkingLevel: identity.effort } }),
       });
       recordWorkerStarted(owner.db.getDatabase(), ref(deliveryId), {
-        startedBy: root, machine: 'owner', folder: run, harness: 'hyperneo',
+        startedBy: root, machine: 'owner', folder: repository ? fixtures : run, harness: 'hyperneo',
         ...(prepared && { preparation: preparation('first') }),
       });
       const live = await owner.sessionManager.getSessionForControl(deliveryId);
@@ -413,6 +416,44 @@ if (process.argv.includes('--owner')) {
         }), /requires a paired daemon/);
         bindings.recordRef(todo.id, target);
         todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+        if (selectWorker) {
+          await owner.rpc('providers.create', {
+            params: { providerId: identity.provider, displayName: 'Local mock', kind: 'built_in',
+              authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
+            credentials: { apiKey: 'sk-devproxy-test-key' },
+          });
+          await owner.rpc('models.list', { forceRefresh: true });
+        }
+      }
+      if (repository) {
+        approveMatter(todos, matter);
+        const folder = join(dir, 'fixtures');
+        const found = await call<{ places: { place: Place }[] }>(
+          'work.find', { daemon: target.daemon, folder, adapters: ['hyperneo'] }
+        );
+        const place = found.places.find(group => group.place.folder === folder)?.place;
+        assert(place?.codeIdentity?.startsWith('git:'), JSON.stringify(found));
+        const added = await call<{ ok: boolean; todo: { id: string } }>('neo.todo.add',
+          withTodoOperationWork('neo.todo.add', {
+            askId: matter.id, after: [todo.id], title: 'Inspect the project', plan: false,
+            instruction: 'Next paired task', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'result') } },
+            target: { verb: 'start', adapter: target.adapter, place, ...identity },
+          }));
+        evidence.repository = { place, added };
+        assert(added.ok, JSON.stringify(added));
+        assert.deepEqual(bindings.readRef(added.todo.id), target, JSON.stringify(added));
+        const received = (await inbox(1)).match(/Next paired task/g) ?? [];
+        assert.equal(received.length, 1);
+        evidence.received = received.length;
+        const refused = await call<{ reason: string }>('work.start', {
+          todoId: added.todo.id, adapter: target.adapter, ...identity,
+          title: 'Unrelated folder', message: 'Do not deliver',
+          place: { ...place, folder: join(dir, 'tmp') },
+        });
+        evidence.unrelated = refused.reason;
+        assert.equal(refused.reason, 'invalid_place', JSON.stringify(refused));
+        console.log('PASS: one todo delivered to the discovered paired repository.');
+      } else if (compact) {
         const next = todos.addTodo('next-todo', matter.id, {
           title: 'Check again', instruction: 'Next paired task', check: null,
           doneWhen: 'Checked', named: null, approvedAt: Date.now(),
@@ -424,12 +465,6 @@ if (process.argv.includes('--owner')) {
             conversationId, requestId, askOrigin: { sessionId: root, messageId: requestId },
             content: `Continue in ${dir}`,
           }).accepted);
-          await owner.rpc('providers.create', {
-            params: { providerId: identity.provider, displayName: 'Local mock', kind: 'built_in',
-              authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
-            credentials: { apiKey: 'sk-devproxy-test-key' },
-          });
-          await owner.rpc('models.list', { forceRefresh: true });
           bindings.create(next.id, {
             verb: 'start', adapter: target.adapter, ...identity,
             place: { daemon: target.daemon, machine: 'owner', folder: dir, name: 'Project' },

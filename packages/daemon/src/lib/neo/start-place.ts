@@ -10,6 +10,8 @@ import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { workerStartedIn } from '../../storage/repositories/work-started-sessions-worker.ts';
+import { FindWorkResultSchema, type RemoteDaemons } from '../drivers/find-operation.ts';
+import type { Place } from '../drivers/types.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
@@ -27,6 +29,32 @@ async function userNamedPath(
   );
 }
 
+async function confirmedRemoteRepository(place: Place, remote?: RemoteDaemons): Promise<boolean> {
+  const { daemon, folder, codeIdentity } = place;
+  if (
+    !daemon ||
+    !folder ||
+    place.spaceId ||
+    !codeIdentity?.startsWith('git:') ||
+    !remote?.list().some(({ daemonId }) => daemonId === daemon)
+  )
+    return false;
+  const reply = await remote
+    .invoke(daemon, 'work.find', { localOnly: true, folder, adapters: [] })
+    .catch(() => null);
+  const found = FindWorkResultSchema.safeParse(reply);
+  return (
+    found.success &&
+    found.data.places.some(
+      ({ place: match }) =>
+        !match.daemon &&
+        match.machine === place.machine &&
+        match.folder === folder &&
+        match.codeIdentity === codeIdentity
+    )
+  );
+}
+
 export type NeoStartPlacePolicy = (
   todo: NeoTodo | null,
   ask: NeoAsk | null,
@@ -38,6 +66,7 @@ export function neoStartPlace(deps: {
   machine: string;
   workspaceRoot?: string;
   policy: NeoStartPlacePolicy;
+  remote?: RemoteDaemons;
 }): NonNullable<WorkVerbDeps['startPlace']> {
   return async (input, caller) => {
     if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
@@ -79,7 +108,10 @@ export function neoStartPlace(deps: {
       (!local || folder !== home) &&
       !(local && folder && workerStartedIn(deps.db, deps.machine, folder)) &&
       (!caller.sessionId ||
-        !(await userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name)))
+        !(await userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name))) &&
+      (input.createFolder ||
+        caller.planCheckAttempt ||
+        !(await confirmedRemoteRepository(place, deps.remote)))
     )
       return {
         reason: reject(

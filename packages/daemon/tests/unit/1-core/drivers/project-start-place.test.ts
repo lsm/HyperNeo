@@ -461,6 +461,9 @@ describe('pack-selected start placement', () => {
         reason: { reason: 'invalid_place' },
       });
     }
+    expect(await resolve({ ...input, place, createFolder: true }, caller)).toMatchObject({
+      reason: { reason: 'invalid_place' },
+    });
     remote.invoke.mockRejectedValueOnce(new Error('offline'));
     expect(await resolve({ ...input, place }, caller)).toMatchObject({
       reason: { reason: 'invalid_place' },
