@@ -80,7 +80,8 @@ try {
     cursor: (await read({ conversationId, limit: 21 })).firstCursor!,
   };
   const inputs = { initial, older, forward };
-  const answers = readNeoRecentAnswerRows(db, `neo:${conversationId}`);
+  const readSnapshotAnswers = () => readNeoRecentAnswerRows(db, `neo:${conversationId}`);
+  const answers = readSnapshotAnswers();
   assert.equal(answers.length, size === 10_000 ? 17 : 30);
   const expected = await Promise.all(Object.values(inputs).map(read));
   const baseline = await read({ conversationId, limit: 100 });
@@ -92,15 +93,37 @@ try {
     answers.map(({ id }) => id).reverse()
   );
 
+  const explain = (sql: string, args: (string | number | null)[]) =>
+    (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map(
+      ({ detail }) => detail
+    );
+
+  function snapshotPlan() {
+    let details: string[] = [];
+    readNeoRecentAnswerRows(
+      {
+        prepare(sql: string) {
+          return {
+            all(root: string | null) {
+              details = explain(sql, [root]);
+              return [];
+            },
+          };
+        },
+      } as unknown as Database,
+      `neo:${conversationId}`
+    );
+    assert(details.some((line) => line.includes(index)));
+    return details;
+  }
+
   function plan(input: Input) {
     let details: string[] = [];
     const runner = new neoTimelinePageReads.Repository({
       prepare(sql: string) {
         return {
           all(...args: (string | number | null)[]) {
-            details = (
-              db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]
-            ).map(({ detail }) => detail);
+            details = explain(sql, args);
             return [];
           },
         };
@@ -125,6 +148,7 @@ try {
   }
 
   const beforePlan = plan(initial);
+  const beforeSnapshotPlan = snapshotPlan();
   const results = [];
   let indexBuildMs = 0;
   let writerLockMs = 0;
@@ -158,7 +182,7 @@ try {
           ['answered_at', 'id', 'matter_id', 'session_id']
         );
         assert.deepEqual(await Promise.all(Object.values(inputs).map(read)), expected);
-        assert.deepEqual(readNeoRecentAnswerRows(db, `neo:${conversationId}`), answers);
+        assert.deepEqual(readSnapshotAnswers(), answers);
       }
       for (const writing of [false, true]) {
         for (const [direction, input] of Object.entries(inputs)) {
@@ -177,10 +201,14 @@ try {
               }, 10)
             : undefined;
           try {
-            for (let n = 0; n < warmups; n++) await read(input);
+            for (let n = 0; n < warmups; n++) {
+              await read(input);
+              readSnapshotAnswers();
+            }
             const offset = statements.length;
             const previewOffset = previewReads;
             const elapsed: number[] = [];
+            const snapshotElapsed: number[] = [];
             let expectedPreviews = 0;
             for (let n = 0; n < samples; n++) {
               const count = statements.length;
@@ -192,6 +220,9 @@ try {
               expectedPreviews += page.rows.filter(
                 (row) => row.kind === 'human' && row.ask.previewContext
               ).length;
+              const snapshotStart = performance.now();
+              readSnapshotAnswers();
+              snapshotElapsed.push(performance.now() - snapshotStart);
             }
             assert(expectedPreviews > 0);
             assert.equal(previewReads - previewOffset, expectedPreviews);
@@ -209,6 +240,7 @@ try {
               previewReads: expectedPreviews,
               pageP95Ms: p95(elapsed),
               sqlP95Ms: p95(statements.slice(offset)),
+              snapshotAnswersP95Ms: p95(snapshotElapsed),
             };
             results.push(result);
             console.log(JSON.stringify(result));
@@ -234,6 +266,8 @@ try {
         writerLockMs,
         beforePlan,
         afterPlan: plan(initial),
+        beforeSnapshotPlan,
+        afterSnapshotPlan: snapshotPlan(),
         results,
       },
       null,

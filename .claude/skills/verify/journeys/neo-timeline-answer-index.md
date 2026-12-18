@@ -14,9 +14,10 @@ The isolated daemon reads one page using the production history reader. Each
 fixture puts newer foreign answers ahead of eligible answers. One fixture has
 fewer than 30 eligible answers. Verify the returned order and membership against
 the snapshot and require identical results before and after the real migration
-on the same rows. The staged reader uses two answer-scope seeks and reads stored
-reply state. The evidence includes both plans, index build time, and the writer
-lock window.
+on the same rows. Measure the snapshot answer query before and after the migration
+and verify its plan uses the rebuilt chronology index. The staged reader uses
+two answer-scope seeks and reads stored reply state. The evidence includes the
+plans for both readers, index build time, and the writer lock window.
 
 Measure the page through preview hydration and JSON encoding, and measure the
 history SQL separately. Each direction uses 200 samples after 20 warm-ups,
