@@ -87,7 +87,7 @@ export function PhotoLightbox({
       else if (count > 1 && event.key === 'ArrowRight') move(1);
       else if (event.key === 'Tab') {
         const buttons = Array.from(
-          dialog.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []
+          dialog.current?.querySelectorAll<HTMLElement>('button:enabled, video[controls]') ?? []
         );
         const position = buttons.findIndex((button) => button === document.activeElement);
         const next =

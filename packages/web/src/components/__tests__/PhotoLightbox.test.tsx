@@ -56,3 +56,15 @@ it('reads a media page by its media ID, not its path', async () => {
     maxBytes: 0,
   });
 });
+
+it('moves Tab focus onto the video controls', async () => {
+  const focus = vi.spyOn(HTMLVideoElement.prototype, 'focus').mockImplementation(() => {});
+  const photos = [
+    { label: 'clip.mp4', kind: 'video' as const, load: async () => new Blob(['v']) },
+    { label: 'b.png', src: 'data:image/png;base64,AA==' },
+  ];
+  render(<PhotoLightbox label="clip.mp4" photos={photos} onClose={() => {}} />);
+  await screen.findByLabelText('clip.mp4', { selector: 'video' });
+  fireEvent.keyDown(document, { key: 'Tab' });
+  expect(focus).toHaveBeenCalledTimes(1);
+});
