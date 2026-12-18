@@ -1135,6 +1135,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       };
     }) satisfies NonNullable<WorkVerbDeps['preparePlanCheck']>,
     startPlace: neoStartPlace({
+      remote: remoteDaemons,
       db: db(),
       machine,
       workspaceRoot: context.deps.config.workspaceRoot,

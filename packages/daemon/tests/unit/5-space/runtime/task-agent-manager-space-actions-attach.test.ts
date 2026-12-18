@@ -18,7 +18,6 @@ import { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { hasRuntimeWorkerOperations } from '../../../../src/lib/session/sub-session-identity.ts';
 import type { TaskAgentManagerConfig } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
-import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import {
   createTestDb,
@@ -455,7 +454,7 @@ describe('TaskAgentManager — worker operations attach (#4600)', () => {
     const auditDb = new Database(':memory:');
     createSpaceTables(auditDb);
     const auditOperations = createAuditOperations({
-      auditLogRepo: new McpAuditLogRepository(auditDb),
+      db: auditDb,
     });
     const registry = catalogRegistry(auditOperations);
     expect(registry.entries.some((operation) => operation.name === 'space.audit.list')).toBe(true);

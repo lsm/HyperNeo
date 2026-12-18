@@ -46,12 +46,20 @@ await denied(workspace, ['nested']);
 await denied(workspace, ['pipe']);
 for (const segments of [[], ['..', 'outside', 'report.bin'], ['nested/report.bin'], ['nested', 'report.bin\0ignored']]) await denied(workspace, segments);
 await denied(workspace, ['missing', 'report.bin']);
-await assert.rejects(withArtifactDescriptor(workspace, ['nested', 'report.bin'], () => { throw new Error('synthetic consumer failure'); }), /synthetic consumer failure/);
+await assert.rejects(withArtifactDescriptor(workspace, ['nested', 'report.bin'], (fd) => {
+  capturedFd = fd;
+  throw new Error('synthetic consumer failure');
+}), /synthetic consumer failure/);
+assert.throws(() => fstatSync(capturedFd), { code: 'EBADF' });
 for (let count = 0; count < 50; count++) {
-  const result = await withArtifactDescriptor(workspace, ['nested', 'report.bin'], read);
+  const result = await withArtifactDescriptor(workspace, ['nested', 'report.bin'], (fd) => {
+    capturedFd = fd;
+    return read(fd);
+  });
+  assert.throws(() => fstatSync(capturedFd), { code: 'EBADF' });
   assert(result.accepted && result.value.equals(bytes));
 }
-assert.equal(readdirSync(descriptorDirectory).length, before);
+assert(readdirSync(descriptorDirectory).length <= before, 'preview opens leaked descriptors');
 const originalParent = join(workspace, 'nested');
 const stable = await withArtifactDescriptor(workspace, ['nested', 'report.bin'], (fd) => {
   renameSync(originalParent, join(workspace, 'retained-parent'));

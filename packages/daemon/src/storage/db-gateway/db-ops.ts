@@ -3,6 +3,7 @@ import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts'
 import { hyperneoWorkDetailRead } from '../repositories/hyperneo-work-detail-read.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
+import { agentMemoryPageRead } from '../repositories/agent-memory-page-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { goalRoundReads, goalRoundWrites } from '../repositories/goal-round-worker.ts';
 import { goalStepReads, goalStepWrites } from '../repositories/goal-step-worker.ts';
@@ -27,7 +28,10 @@ import {
 import { neoTrackerReads, neoTrackerWrites } from '../repositories/neo-tracker-mirror.ts';
 import { gitHubWatchPollingWrite } from '../repositories/github-watch-polling-write.ts';
 import { gitHubWatchedConfigWrite } from '../repositories/github-watched-config-write.ts';
-import { gitHubWatchedRepoRead } from '../repositories/github-watched-repo-read.ts';
+import {
+  gitHubHookCountRead,
+  gitHubWatchedRepoRead,
+} from '../repositories/github-watched-repo-read.ts';
 import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   pairingRequestReads,
@@ -83,6 +87,7 @@ import {
   desktopContextHandoffWrites,
 } from '../repositories/desktop-context-handoff-worker.ts';
 import { desktopTodosRead } from '../../lib/desktop/opt-in.ts';
+import { auditPageRead } from '../../lib/audit/list-audit-entries.ts';
 import { desktopCallAuditWrite } from '../../lib/desktop/call-audit.ts';
 import {
   desktopClipboardReads,
@@ -386,6 +391,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     desktopTodosRead,
     desktopContextHandoffReads,
     desktopContextHandoffWrites,
+    auditPageRead,
     desktopCallAuditWrite,
     desktopClipboardReads,
     desktopClipboardWrites,
@@ -536,6 +542,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     readWorkActivityRows,
     markDesktopWorkers,
     neoPlanCheckReads,
+    agentMemoryPageRead,
     neoMemoryReads,
     neoMemoryWrites,
     goalRoundReads,
@@ -648,6 +655,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     gitHubPollingWrites,
     gitHubPollingCapabilityReads,
     gitHubPollingTimerReads,
+    gitHubHookCountRead,
     gitHubWatchedRepoRead,
     gitHubWatchedConfigWrite,
     gitHubWatchPollingWrite,

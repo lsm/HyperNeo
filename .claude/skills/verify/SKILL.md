@@ -93,6 +93,10 @@ For Neo model picks, check [inherited compaction](journeys/neo-inherited-compact
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
 
+For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
+
+For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
+
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
@@ -102,6 +106,8 @@ For desktop queue notices, follow [Check a waiting worker’s reply](journeys/de
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
+
+For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
 
 ## Launch
 
@@ -622,6 +628,10 @@ For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-remov
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
 
+For unfiltered memory lists, check [agent memory pages](journeys/agent-memory-page.md).
+
+For Space audit log filters and pagination, check [audit pages](journeys/audit-list.md).
+
 For Space overview and list requests, check [task visibility](journeys/space-task-reads.md).
 
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
@@ -652,4 +662,8 @@ For notes sent during worker startup, check [paired follow-ups](journeys/paired-
 
 For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).
 
+For a todo using a Git place from work.find, check [paired repository dispatch](journeys/paired-repository-place.md).
+
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
+
+For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).

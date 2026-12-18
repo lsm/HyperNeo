@@ -41,7 +41,7 @@ export function seedTimelineMedia(db: Database) {
   const putAsk = (n: number, fields: Partial<NeoConversationAskInput> = {}) => {
     const ask = { ...timelineAsk(n), ...fields };
     db.run(
-      'INSERT INTO neo_conversation_asks VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO neo_conversation_asks (sequence, conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)',
       n,
       ask.conversationId,
       ask.requestId,

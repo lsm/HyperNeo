@@ -60,7 +60,7 @@ describe('neo.conversation.timeline.page keys', () => {
       ]) {
         const iso = new Date(time).toISOString();
         db.run(
-          'INSERT INTO neo_conversation_asks VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO neo_conversation_asks (sequence, conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?, ?)',
           sequence,
           conversationId,
           timelineId(sequence),
