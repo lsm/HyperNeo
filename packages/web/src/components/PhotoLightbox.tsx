@@ -2,11 +2,13 @@ import { fileRow } from '../lib/file-row.ts';
 import { t } from '../lib/i18n/index.ts';
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { ArtifactVideo } from './artifacts/ArtifactVideo.tsx';
+import { CopyButton } from './ui/CopyButton.tsx';
 import { Portal } from './ui/Portal.tsx';
 
 export const ATTACHMENT_LIGHTBOX_TEST_ID = 'attachment-lightbox';
 
-export type GalleryPhoto = { label: string } & (
+export type GalleryPhoto = { label: string; kind?: 'image' | 'video'; source?: string } & (
   | { src: string }
   | { load: (signal: AbortSignal) => Promise<Blob | string> }
 );
@@ -18,7 +20,7 @@ export function galleryStep(index: number, count: number, step: number) {
 }
 
 function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }> }) {
-  const [src, setSrc] = useState<string>();
+  const [src, setSrc] = useState<string | Blob>();
   const [error, setError] = useState<string>();
   useEffect(() => {
     const controller = new AbortController();
@@ -27,7 +29,8 @@ function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }
       .load(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setSrc(typeof result === 'string' ? result : (url = URL.createObjectURL(result)));
+        if (photo.kind === 'video' && typeof result !== 'string') setSrc(result);
+        else setSrc(typeof result === 'string' ? result : (url = URL.createObjectURL(result)));
       })
       .catch((cause: Error) => {
         if (!controller.signal.aborted) setError(cause.message);
@@ -37,7 +40,11 @@ function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }
       if (url) URL.revokeObjectURL(url);
     };
   }, [photo]);
-  return src ? (
+  return typeof src === 'object' ? (
+    <div class="w-[90vw] max-w-3xl" onClick={(event) => event.stopPropagation()}>
+      <ArtifactVideo blob={src} title={photo.label} />
+    </div>
+  ) : src ? (
     <img src={src} alt={photo.label} class={imageClass} />
   ) : (
     <p role="status" class="rounded bg-surface p-2">
@@ -64,6 +71,7 @@ export function PhotoLightbox({
   const gallery = useRef(photos).current;
   const count = gallery?.length ?? 1;
   const [index, setIndex] = useState(galleryStep(startIndex, count, 0));
+  const [more, setMore] = useState(false);
   const move = (step: number) => setIndex((i) => galleryStep(i, count, step));
   const photo = gallery?.[index] ?? { src, label };
   useEffect(() => {
@@ -126,6 +134,27 @@ export function PhotoLightbox({
           <LoadedPhoto key={index} photo={photo} />
         ) : (
           <img src={photo.src} alt={photo.label} class={imageClass} />
+        )}
+        {'source' in photo && photo.source && (
+          <div
+            class="absolute right-5 top-5 max-w-[80vw] rounded-xl bg-surface px-3 py-2 text-sm text-fg"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              aria-expanded={more}
+              class="p-1"
+              onClick={() => setMore((open) => !open)}
+            >
+              {t('gallery.more')}
+            </button>
+            {more && (
+              <p class="mt-1 flex items-center gap-2 break-all">
+                <span>{photo.source}</span>
+                <CopyButton text={photo.source} label={t('gallery.copy')} />
+              </p>
+            )}
+          </div>
         )}
         {count > 1 && (
           <div

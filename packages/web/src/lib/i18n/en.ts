@@ -364,6 +364,8 @@ export const en = {
   'live.retryFailed': 'Could not retry this message. Please try again.',
   'chat.you': 'You',
   'chat.openFile': 'Open file: {name}',
+  'gallery.more': 'More',
+  'gallery.copy': 'Copy',
   'chat.previousPhoto': 'Previous photo',
   'chat.nextPhoto': 'Next photo',
   'chat.openNamed': 'Open {name}',

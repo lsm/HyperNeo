@@ -1,0 +1,58 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import type { MessageHub } from '@hyperneo/shared';
+import { afterEach, expect, it, vi } from 'vitest';
+import { galleryPage } from '../../lib/live-file-client.ts';
+import { connectionState } from '../../lib/state.ts';
+import { PhotoLightbox } from '../PhotoLightbox.tsx';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+it('shows a video page and the source with Copy under More', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText },
+    configurable: true,
+  });
+  const photos = [
+    { label: 'a.png', src: 'data:image/png;base64,AA==' },
+    {
+      label: 'clip.mp4',
+      kind: 'video' as const,
+      source: '/work/clip.mp4',
+      load: async () => new Blob(['v']),
+    },
+  ];
+  render(<PhotoLightbox label="a.png" photos={photos} startIndex={1} onClose={() => {}} />);
+  expect(await screen.findByLabelText('clip.mp4', { selector: 'video' })).toBeTruthy();
+  expect(screen.queryByText('/work/clip.mp4')).toBeNull();
+  fireEvent.click(screen.getByText('More'));
+  expect(screen.getByText('/work/clip.mp4')).toBeTruthy();
+  fireEvent.click(screen.getByTitle('Copy'));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith('/work/clip.mp4'));
+});
+
+it('reads a media page by its media ID, not its path', async () => {
+  connectionState.value = 'connected';
+  const request = vi.fn().mockResolvedValue({ accepted: false, reason: 'missing' });
+  const source = { kind: 'todo' as const, id: 't1' };
+  const page = galleryPage(
+    { request } as unknown as MessageHub,
+    {
+      kind: 'reference',
+      source,
+      reference: '/shots/a.png',
+      mediaId: 'ref:/shots/a.png',
+    },
+    'a.png'
+  );
+  await expect(page.load(new AbortController().signal)).rejects.toThrow('missing');
+  expect(request.mock.calls[0][1].input).toEqual({
+    sourceMessageOrCard: source,
+    mediaId: 'ref:/shots/a.png',
+    offset: 0,
+    maxBytes: 0,
+  });
+});
