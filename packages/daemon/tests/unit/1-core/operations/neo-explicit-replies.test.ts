@@ -133,6 +133,45 @@ test('questions retain explicit human references without marking them answered',
   ).toBe(false);
 });
 
+test('question cards bind every consumed human input from the turn and reject unconsumed ones', async () => {
+  const first = await received();
+  const second = await received();
+  const queued = await received('human', sessionId, false);
+  expect(
+    await invoke(
+      'neo.question.ask',
+      { retireWhen: pendingTodoCheck, ...question, text: 'Unconsumed comparison?' },
+      { ...neo, consumedInputIds: [queued] }
+    )
+  ).toMatchObject({ value: { ok: true } });
+  expect(service.publications.list(conversationId)).toHaveLength(0);
+  expect(
+    await invoke(
+      'neo.question.ask',
+      { retireWhen: pendingTodoCheck, ...question },
+      { ...neo, consumedInputIds: [first, second] }
+    )
+  ).toMatchObject({ value: { ok: true } });
+  expect(service.publications.list(conversationId)).toMatchObject([
+    { cardReply: { sourceMessageIds: [first, second].sort() } },
+  ]);
+});
+
+test('question cards keep a >100-message turn within the publication source limit', async () => {
+  const ids: string[] = [];
+  for (let index = 0; index < 101; index++) ids.push(await received());
+  expect(
+    await invoke(
+      'neo.question.ask',
+      { retireWhen: pendingTodoCheck, ...question },
+      { ...neo, consumedInputIds: ids }
+    )
+  ).toMatchObject({ value: { ok: true } });
+  const sources = service.publications.list(conversationId)?.[0]?.cardReply?.sourceMessageIds;
+  expect(sources).toHaveLength(100);
+  expect(sources).toEqual(ids.slice(-100).sort());
+});
+
 test.each(['unknown', 'foreign', 'system', 'task', 'failed'])(
   'publish rejects a %s reference while question.ask omits it',
   async (kind) => {

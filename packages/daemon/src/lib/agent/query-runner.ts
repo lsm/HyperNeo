@@ -794,8 +794,10 @@ export class QueryRunner {
     const questionOrigin = () => questionInputs.origin();
     const humanInputs = new QuestionInputScope(
       session.id,
-      () => attemptToken.isLive() && this.isRunOwnershipLive(queryGeneration)
+      () => attemptToken.isLive() && this.isRunOwnershipLive(queryGeneration),
+      true
     );
+    const receivedHumanInputs = () => humanInputs.receivedHumanInputs();
     const attemptHook = this.createAttemptBoundPreToolUseHook(attemptToken, questionOrigin);
 
     let startupPermit: SdkStartupPermit | null = null;
@@ -1099,6 +1101,7 @@ export class QueryRunner {
           askUserQuestionHook: attemptHook,
           canUseTool: this.createAttemptBoundCanUseTool(attemptToken, questionOrigin),
           operationInputOrigin: () => humanInputs.origin(),
+          receivedHumanInputs,
           desktopTurn: () => (live() ? desktopTurn : null),
           session: providerSession,
           onCompactionConfigured: (percent) => {

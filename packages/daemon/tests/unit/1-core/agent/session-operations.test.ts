@@ -6,6 +6,7 @@ import { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
   createOperationRegistry,
   defineOperation,
+  type OperationCaller,
   type OperationRegistry,
 } from '../../../../src/lib/operations/registry';
 import { createDiscoveryOperations } from '../../../../src/lib/operations/discovery';
@@ -104,6 +105,39 @@ describe('session operation MCP attachment', () => {
         }
       }
     }
+  });
+
+  test('scoped operation callers receive all consumed human input IDs without caching the scope', async () => {
+    let seen: Pick<OperationCaller, 'consumedInputId' | 'consumedInputIds'> = {};
+    const registry = createOperationRegistry([
+      defineOperation({
+        name: 'neo.probeInputs',
+        description: 'Probe human inputs',
+        inputSchema: z.object({}),
+        resultSchema: z.unknown(),
+        execute: async (_input, caller) => {
+          seen = {
+            consumedInputId: caller.consumedInputId,
+            consumedInputIds: caller.consumedInputIds,
+          };
+          return null;
+        },
+      }),
+    ]);
+    await db.createSession(createTestSession('neo:inputs'));
+    const session = await restore('neo:inputs');
+    session.setCallerScopeResolver(() => ({ role: 'neo', sessionId: 'neo:inputs' }));
+    session.setOperationRegistryProvider(() => registry);
+    const ids = ['human-1', 'human-2'];
+    const scoped = await session.getOperationMcpServer(
+      () => ({ messageId: 'human-1' }),
+      undefined,
+      () => ids
+    );
+    expect(scoped).not.toBe(await session.getOperationMcpServer());
+    const result = await operationInvoke(scoped)({ name: 'neo.probeInputs', input: {} }, {});
+    expect(result.isError).not.toBe(true);
+    expect(seen).toEqual({ consumedInputId: 'human-1', consumedInputIds: ids });
   });
 
   test('a worker sees direct reporting and discovery alongside invoke', async () => {

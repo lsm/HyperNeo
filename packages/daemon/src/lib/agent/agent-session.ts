@@ -305,6 +305,7 @@ import {
 } from './query-options-builder.ts';
 import { setKeyBridgeThinkingOff } from '../providers/provider-key-bridge.ts';
 import { QueryRunner, type QueryRunnerContext, type TrackedAgentProcess } from './query-runner.ts';
+import type { ReceivedHumanInputsSource } from './question-input-origin.ts';
 import { RateLimitWatchdog } from './rate-limit-watchdog.ts';
 import { selectStaleSubmittedDeliveries } from './reconciler-sweep.ts';
 import { RewindHandler, type RewindHandlerContext, type RewindPoint } from './rewind-handler.ts';
@@ -417,15 +418,20 @@ export class AgentSession
 
   async getOperationMcpServer(
     inputOrigin?: () => { messageId: string } | null,
-    desktopTurn?: () => DesktopTurn | null
+    desktopTurn?: () => DesktopTurn | null,
+    receivedHumanInputs?: ReceivedHumanInputsSource
   ): Promise<ReturnType<typeof createOperationMcpServer>> {
-    const registration = await this.getOperationMcpRegistration(inputOrigin, desktopTurn);
+    const registration = await this.getOperationMcpRegistration(
+      inputOrigin,
+      desktopTurn,
+      receivedHumanInputs
+    );
     const descriptionRole = registration[3];
     const descriptionKey =
       descriptionRole === 'neo'
         ? JSON.stringify([descriptionRole, enabledOperationPacks(this.resolveOperationRegistry())])
         : descriptionRole;
-    const scoped = inputOrigin || desktopTurn;
+    const scoped = inputOrigin || desktopTurn || receivedHumanInputs;
     if (!scoped && this.operationMcpServer && this.operationMcpServerKey === descriptionKey)
       return this.operationMcpServer;
     const server = createOperationMcpServer(...registration);
@@ -438,7 +444,8 @@ export class AgentSession
 
   async getOperationMcpRegistration(
     inputOrigin?: () => { messageId: string } | null,
-    desktopTurn?: () => DesktopTurn | null
+    desktopTurn?: () => DesktopTurn | null,
+    receivedHumanInputs?: ReceivedHumanInputsSource
   ): Promise<Parameters<typeof createOperationMcpServer>> {
     if (this.session.id.startsWith(NEO_NIGHTLY_PREFIX))
       throw new Error('Nightly operations require a scoped grant.');
@@ -467,6 +474,7 @@ export class AgentSession
         return {
           ...this.operationCallerIdentity(),
           consumedInputId: inputOrigin?.()?.messageId,
+          consumedInputIds: receivedHumanInputs?.(),
           desktopTurn: turn,
         };
       },

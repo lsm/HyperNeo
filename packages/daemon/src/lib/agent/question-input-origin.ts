@@ -6,6 +6,7 @@ type Origin = NonNullable<PendingUserQuestion['inputOrigin']>;
 type Gate<T> = { value: T } | { reason: null };
 type Input = { sessionId: string; messageIds: readonly string[] };
 export type QuestionInputOriginSource = () => Origin | null;
+export type ReceivedHumanInputsSource = () => readonly string[];
 
 export function requireQuestionInputScope(
   sessionId: string,
@@ -40,14 +41,19 @@ export class QuestionInputScope {
 
   constructor(
     private readonly sessionId: string,
-    private readonly live: () => boolean
+    private readonly live: () => boolean,
+    private readonly retainAll = false
   ) {}
 
   recordInput(message: SDKUserMessage & { internal?: boolean }): void {
     if (message.internal || !message.uuid) this.unknown = true;
     if (message.parent_tool_use_id || message.internal || !message.uuid) return;
-    if (this.messageIds.length < 2 && !this.messageIds.includes(message.uuid))
+    if ((this.retainAll || this.messageIds.length < 2) && !this.messageIds.includes(message.uuid))
       this.messageIds.push(message.uuid);
+  }
+
+  receivedHumanInputs(): readonly string[] {
+    return this.live() && !this.unknown ? [...this.messageIds] : [];
   }
 
   endTurn(): void {

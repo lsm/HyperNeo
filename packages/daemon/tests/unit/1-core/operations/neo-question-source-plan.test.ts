@@ -70,6 +70,76 @@ test.each([undefined, null])(
   }
 );
 
+test('a standalone card keeps its single origin and binds the current turn batch', async () => {
+  const first = await received('First draft note');
+  const second = await received('Second draft note');
+  const earlier = await received('Earlier draft note');
+  const asked = await invoke(
+    'neo.question.ask',
+    { ...question, input: first },
+    { ...neo, consumedInputIds: [first, second] }
+  );
+  const card = (asked as { value: { question: { id: string } } }).value.question;
+  expect(service.todos.getQuestion(card.id)?.inputMessageId).toBe(first);
+  await invoke(
+    'neo.question.ask',
+    { ...question, input: earlier, text: 'Older draft note?' },
+    { ...neo, consumedInputIds: [first, second] }
+  );
+  const page = (await invoke('neo.publication.read', { conversationId }, human)) as {
+    value: { items: { cardReply?: { sourceMessageIds: string[]; questionId: string } }[] };
+  };
+  expect(page.value.items.map((row) => row.cardReply?.sourceMessageIds)).toEqual([
+    [first, second].sort(),
+    [earlier],
+  ]);
+});
+
+test('a standalone reply skips a batch answer to another matter card', async () => {
+  service.todos.openMatter({
+    id: 'other',
+    title: 'Other',
+    request: 'Other matter',
+    sessionId,
+    projectId: null,
+    originMessageId: null,
+    createdAt: 1,
+  });
+  const other = (await invoke('neo.question.ask', {
+    ...question,
+    askId: 'other',
+    kind: 'choice',
+    options: ['Keep', 'Drop'],
+  })) as { value: { question: { id: string } } };
+  const answer = crypto.randomUUID();
+  await invoke(
+    'neo.message.send',
+    {
+      sessionId,
+      requestId: answer,
+      content: 'Keep',
+      replyTo: { kind: 'question', id: other.value.question.id },
+    },
+    human
+  );
+  const repo = db.getSDKMessageRepo();
+  repo.updateMessageStatus([repo.findMessageIdByUuid(sessionId, answer)!], 'consumed');
+  const first = await received('First draft note');
+  const second = await received('Second draft note');
+  const standalone = (await invoke(
+    'neo.question.ask',
+    { ...question, input: first },
+    { ...neo, consumedInputIds: [first, answer, second] }
+  )) as { value: { question: { id: string } } };
+  const page = (await invoke('neo.publication.read', { conversationId }, human)) as {
+    value: { items: { cardReply?: { sourceMessageIds: string[]; questionId: string } }[] };
+  };
+  expect(page.value.items.at(-1)?.cardReply).toMatchObject({
+    questionId: standalone.value.question.id,
+    sourceMessageIds: [first, second].sort(),
+  });
+});
+
 test.each([
   { pack: 'core', kind: 'human_confirmed', params: { questionId: 'approval' } },
   { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Finished' } },

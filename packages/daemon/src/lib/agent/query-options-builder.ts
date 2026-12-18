@@ -104,7 +104,10 @@ import {
   createOutputLimiterPreHook,
   resolveConfig,
 } from './output-limiter-hook.ts';
-import type { QuestionInputOriginSource } from './question-input-origin.ts';
+import type {
+  QuestionInputOriginSource,
+  ReceivedHumanInputsSource,
+} from './question-input-origin.ts';
 import type { DesktopTurn } from '../desktop/host-dispatch.ts';
 import {
   DESKTOP_MCP_SERVER_NAME,
@@ -299,7 +302,8 @@ export interface QueryOptionsBuilderContext {
   getGithubToken?(): Promise<string | null>;
   getOperationMcpServer?(
     inputOrigin?: QuestionInputOriginSource,
-    desktopTurn?: () => DesktopTurn | null
+    desktopTurn?: () => DesktopTurn | null,
+    receivedHumanInputs?: ReceivedHumanInputsSource
   ): SdkMcpServerConfig | Promise<SdkMcpServerConfig>;
   getNightlyOperationMcpServer?(): SdkMcpServerConfig;
   mcpOAuthProxy?(id: string, name: string): Promise<SdkMcpServerConfig | undefined>;
@@ -471,6 +475,7 @@ export class QueryOptionsBuilder {
     askUserQuestionHook?: HookCallback;
     canUseTool?: CanUseTool;
     operationInputOrigin?: QuestionInputOriginSource;
+    receivedHumanInputs?: ReceivedHumanInputsSource;
     desktopTurn?: () => DesktopTurn | null;
     session?: import('@hyperneo/shared').Session;
     onCompactionConfigured?: (autoCompactPercent: number | undefined) => void;
@@ -639,7 +644,8 @@ export class QueryOptionsBuilder {
         ? undefined
         : await this.ctx.getOperationMcpServer?.(
             overrides?.operationInputOrigin,
-            overrides?.desktopTurn
+            overrides?.desktopTurn,
+            overrides?.receivedHumanInputs
           );
     const mergedMcpServers = await this.computeEffectiveMcpServers(toolInputs, config);
 
