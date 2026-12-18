@@ -478,6 +478,8 @@ try {
       call: { tool: 'click', args: { ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision } },
     };
     const outcomes = [
+      ['queued', { done: 'Desktop host confirmed the action.' }, 2],
+      ['queued drift', { not_done: 'context_changed' }, 1],
       ['same target', { done: 'Desktop host confirmed the action.' }, 2],
       ['missing target', { not_done: 'target_changed' }, 1],
       ['ambiguous target', { not_done: 'target_changed' }, 1],
@@ -510,20 +512,20 @@ try {
           currentToken = 's00000007:3';
           if (scenario === 'missing target') currentTarget = 'Different control';
           if (scenario === 'ambiguous target') duplicateTarget = true;
-          if (scenario === 'changed context') currentDraft = 'Different message';
+          if (scenario === 'changed context' || scenario === 'queued drift') currentDraft = 'Different message';
         } else if (scenario !== 'stale again') {
           dispatched++;
           return;
         }
-        return { reason: 'stale_revision', dispatched: scenario === 'input may have been sent' };
+        return { reason: scenario.startsWith('queued') ? 'desktop_queued' : 'stale_revision', dispatched: scenario === 'input may have been sent' };
       };
       await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
       const matter = await rpc('neo.matter.read', { questionId: question.id });
       const card = matter.entry.questions.find((item: { id: string }) => item.id === question.id);
       assert.deepEqual(card.action.outcome, outcome, scenario);
       assert.equal(attempts, expectedAttempts, scenario);
-      assert.equal(dispatched, scenario === 'same target' ? 1 : 0, scenario);
-      if (scenario === 'same target') {
+      assert.equal(dispatched, scenario === 'same target' || scenario === 'queued' ? 1 : 0, scenario);
+      if (scenario === 'same target' || scenario === 'queued') {
         const [read, firstClick, refresh, secondClick] = requests.slice(start);
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'click', 'get_window_state', 'click']);
         const session = (refresh.arguments as { session: string }).session;
