@@ -953,7 +953,44 @@ describe('AgentMemoryRepository', () => {
     expect(result.spacesProcessed).toBe(3);
   });
 
-  test('consolidation stops comparing duplicates once the time budget is spent and finishes next run', async () => {
+  test('consolidation resumes duplicate comparison where the time budget stopped it', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'a.unrelated',
+      content: 'Deploy with the release script.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'b.forms',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'c.forms',
+      content: 'Use zod schemas for form validation.',
+    });
+    db.prepare(
+      `UPDATE space_agent_memory SET updated_at = CASE key WHEN 'a.unrelated' THEN 3 WHEN 'b.forms' THEN 2 ELSE 1 END`
+    ).run();
+
+    const first = await repo.consolidateAsync({
+      spaceId: 'space-a',
+      staleTtlMs: 0,
+      mergeTimeBudgetMs: 0,
+    });
+    const afterFirst = (await repo.list('space-a')).length;
+    const second = await repo.consolidateAsync({
+      spaceId: 'space-a',
+      staleTtlMs: 0,
+      mergeTimeBudgetMs: 0,
+    });
+
+    expect(first.duplicatesMerged).toBe(0);
+    expect(afterFirst).toBe(3);
+    expect(second.duplicatesMerged).toBe(1);
+  });
+
+  test('async consolidation compares duplicates in a read before the write command', async () => {
     repo.write({
       spaceId: 'space-a',
       key: 'forms.one',
@@ -964,14 +1001,19 @@ describe('AgentMemoryRepository', () => {
       key: 'forms.two',
       content: 'Use zod schemas for form validation.',
     });
+    const plan = spyOn(AgentMemoryRepository.prototype, 'planDuplicateMerges');
+    const write = spyOn(AgentMemoryRepository.prototype, 'consolidateCollecting');
+    const sync = spyOn(AgentMemoryRepository.prototype, 'consolidate');
 
-    const limited = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0, mergeTimeBudgetMs: 0 });
-    const afterLimited = (await repo.list('space-a')).length;
-    const resumed = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0 });
+    const result = await repo.consolidateAsync({ spaceId: 'space-a', staleTtlMs: 0 });
 
-    expect(limited.duplicatesMerged).toBe(0);
-    expect(afterLimited).toBe(2);
-    expect(resumed.duplicatesMerged).toBe(1);
+    expect(plan).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0][0]?.mergePlan).toHaveLength(1);
+    expect(plan.mock.invocationCallOrder[0]).toBeLessThan(sync.mock.invocationCallOrder[0]);
+    expect(result.duplicatesMerged).toBe(1);
+    plan.mockRestore();
+    write.mockRestore();
+    sync.mockRestore();
   });
 
   test('consolidation merges duplicate memories and combines access counts', () => {
