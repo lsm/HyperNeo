@@ -360,6 +360,8 @@ env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_US
   HYPERNEO_DATA_DIR="$RUN/data" LOG_LEVEL=warn bun "$PROOF" "$RUN"
 ```
 
+For remote model selection, check [provider lookup](journeys/remote-model-provider.md).
+
 For provider settings, check [provider listing](journeys/provider-list-read.md).
 
 For session tool settings, check [MCP override precedence](journeys/session-mcp-list.md).
