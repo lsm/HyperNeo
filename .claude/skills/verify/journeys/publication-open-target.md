@@ -9,21 +9,21 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/public
 
 The helper owns an ephemeral real daemon, fresh HOME/data and a refusing GitHub
 stub. Only work.find/work.status metadata for synthetic native sessions is scripted;
-publication MCP admission/writes and both client WebSocket read doors are real.
+publication MCP admission and writes and all three WebSocket read paths are real.
 The signed failing regression shows a successful publication whose response lacks
 its Open target. After the fix, `sessionSource` carries the existing work-card
 source shape (id, adapter, name, label, provider, link, optional daemon).
 Claude Desktop carries its session identity and Remote Control state with
 `link: null`, even when status still contains a saved bridge URL. Check this
-in the publish receipt and both client read doors.
+in the publish receipt and the client read paths.
 
 Check qualified and exact bare Codex and Claude Desktop IDs, local/Neo/Space sessions,
 linkless/unsafe native links, ambiguous IDs, unavailable lookup, input injection,
 and idempotent retries. An explicit Neo session is refused as unknown_session.
-Old `session` values stay unchanged. Both
-neo.publication.read and neo.conversation.read carry targets;
-repeated sessions share a page-local lookup. No source metadata is persisted in
-publication payloads. Require wrapper exit zero and resourcesClosed true.
+`neo.publication.read` and `neo.conversation.read` carry targets for publications
+and revisions. The same proof checks the [staged timeline operation](neo-timeline-operation.md).
+Repeated sessions share a page-local lookup. Require wrapper exit zero and
+`resourcesClosed: true`.
 
 Run the publication/session-source/conversation operation suites and repo checks.
 This additive optional field uses the existing wire protocol version; clients may
