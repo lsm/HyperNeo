@@ -983,13 +983,17 @@ mod tests {
         );
         tokio::time::pause();
         tokio::spawn(task);
-        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
-        tokio::time::advance(RESUME - Duration::from_secs(1)).await;
-        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        let paused = |minutes: &str| Refusal {
+            reason: LOCKED_USE_PAUSED,
+            message: Some(format!("Locked Use is paused for {minutes} after HyperNeo Desktop restarted or the owner used the Mac. Call again then; no one needs to unlock the Mac.")),
+        };
+        assert_eq!(gate.gate("first", true, None).await, Err(paused("10 more minutes")));
+        tokio::time::advance(RESUME - Duration::from_secs(61)).await;
+        assert_eq!(gate.gate("first", true, None).await, Err(paused("2 more minutes")));
 
         IDLE.store(599, Ordering::SeqCst);
-        tokio::time::advance(Duration::from_secs(1)).await;
-        assert_eq!(gate.gate("first", true, None).await, Err(SCREEN_LOCKED));
+        tokio::time::advance(Duration::from_secs(61)).await;
+        assert_eq!(gate.gate("first", true, None).await, Err(paused("1 more minute")));
         IDLE.store(600, Ordering::SeqCst);
         tokio::time::resume();
         assert!(gate.gate("first", true, None).await.is_ok());
