@@ -1,5 +1,6 @@
 import { eastAsianWidth } from 'get-east-asian-width';
 import type { ArtifactProjection, ArtifactRef, PublicHandoffReference } from './artifact-file.ts';
+import type { MediaDisplay } from './media-present.ts';
 import type { WorkerIdentity } from './worker-identity.ts';
 import type { RemoteControlState } from './remote-control.ts';
 
@@ -152,7 +153,7 @@ export type NeoTodoEstimate = { by: 'design' | 'neo' } & (
   | { steps: number }
 );
 
-export interface NeoTodo extends ArtifactProjection {
+export interface NeoTodo extends ArtifactProjection, Partial<MediaDisplay> {
   worker?: WorkerIdentity | null;
   desktopApps?: NeoDesktopApp[];
   id: string;
@@ -276,6 +277,8 @@ export type NeoBilingualText = { en: string; zh: string };
 export type NeoSettingCardSubject = { text: NeoBilingualText; options: NeoBilingualText[] };
 
 export type NeoQuestion = NeoQuestionOwner & {
+  media?: MediaDisplay['media'];
+  display?: MediaDisplay['display'];
   answerProvenance?: NeoAnswerProvenance;
   subject?: NeoPlanSubject | NeoHomeConflictSubject | NeoPackCardSubject | NeoSettingCardSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];

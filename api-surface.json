@@ -29125,6 +29125,9 @@
                       },
                       "type": "array"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "doneWhen": {
                       "type": "string"
                     },
@@ -29217,6 +29220,12 @@
                     },
                     "matterId": {
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "named": {
                       "anyOf": [
@@ -30257,6 +30266,9 @@
                             "const": true,
                             "type": "boolean"
                           },
+                          "display": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
                           "document": {
                             "type": [
                               "string",
@@ -30282,6 +30294,12 @@
                           },
                           "matterId": {
                             "type": "string"
+                          },
+                          "media": {
+                            "items": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
+                            "type": "array"
                           },
                           "multiple": {
                             "type": "boolean"
@@ -30753,6 +30771,9 @@
                             },
                             "type": "array"
                           },
+                          "display": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
                           "doneWhen": {
                             "type": "string"
                           },
@@ -30845,6 +30866,12 @@
                           },
                           "matterId": {
                             "type": "string"
+                          },
+                          "media": {
+                            "items": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
+                            "type": "array"
                           },
                           "named": {
                             "anyOf": [
@@ -31484,6 +31511,9 @@
                       },
                       "type": "array"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "doneWhen": {
                       "type": "string"
                     },
@@ -31570,6 +31600,12 @@
                     },
                     "matterId": {
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "named": {
                       "anyOf": [
@@ -32639,6 +32675,9 @@
                       },
                       "type": "array"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "doneWhen": {
                       "type": "string"
                     },
@@ -32725,6 +32764,12 @@
                     },
                     "matterId": {
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "named": {
                       "anyOf": [
@@ -33775,6 +33820,9 @@
                           "const": true,
                           "type": "boolean"
                         },
+                        "display": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
                         "document": {
                           "type": [
                             "string",
@@ -33800,6 +33848,12 @@
                         },
                         "matterId": {
                           "type": "string"
+                        },
+                        "media": {
+                          "items": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
+                          "type": "array"
                         },
                         "multiple": {
                           "type": "boolean"
@@ -34273,6 +34327,9 @@
                               },
                               "type": "array"
                             },
+                            "display": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
                             "doneWhen": {
                               "type": "string"
                             },
@@ -34365,6 +34422,12 @@
                             },
                             "matterId": {
                               "type": "string"
+                            },
+                            "media": {
+                              "items": {
+                                "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                              },
+                              "type": "array"
                             },
                             "named": {
                               "anyOf": [
@@ -35172,6 +35235,9 @@
                       },
                       "type": "array"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "doneWhen": {
                       "type": "string"
                     },
@@ -35258,6 +35324,12 @@
                     },
                     "matterId": {
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "named": {
                       "anyOf": [
@@ -35844,6 +35916,9 @@
                       },
                       "type": "array"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "doneWhen": {
                       "type": "string"
                     },
@@ -35930,6 +36005,12 @@
                     },
                     "matterId": {
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "named": {
                       "anyOf": [
@@ -38602,6 +38683,9 @@
                       "const": true,
                       "type": "boolean"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "document": {
                       "type": [
                         "string",
@@ -38624,6 +38708,12 @@
                         "reply"
                       ],
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "multiple": {
                       "type": "boolean"
@@ -39709,6 +39799,9 @@
                             "const": true,
                             "type": "boolean"
                           },
+                          "display": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
                           "document": {
                             "type": [
                               "string",
@@ -39731,6 +39824,12 @@
                               "reply"
                             ],
                             "type": "string"
+                          },
+                          "media": {
+                            "items": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
+                            "type": "array"
                           },
                           "multiple": {
                             "type": "boolean"
@@ -40205,6 +40304,9 @@
                             },
                             "type": "array"
                           },
+                          "display": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
                           "doneWhen": {
                             "type": "string"
                           },
@@ -40294,6 +40396,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "media": {
+                            "items": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
+                            "type": "array"
                           },
                           "named": {
                             "anyOf": [
@@ -44098,6 +44206,9 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "display": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -44120,6 +44231,12 @@
                           "reply"
                         ],
                         "type": "string"
+                      },
+                      "media": {
+                        "items": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
+                        "type": "array"
                       },
                       "multiple": {
                         "type": "boolean"
@@ -44914,6 +45031,9 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "display": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -44936,6 +45056,12 @@
                           "reply"
                         ],
                         "type": "string"
+                      },
+                      "media": {
+                        "items": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
+                        "type": "array"
                       },
                       "multiple": {
                         "type": "boolean"
@@ -46521,6 +46647,9 @@
                     "const": true,
                     "type": "boolean"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "document": {
                     "type": [
                       "string",
@@ -46543,6 +46672,12 @@
                       "reply"
                     ],
                     "type": "string"
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "multiple": {
                     "type": "boolean"
@@ -48142,6 +48277,9 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "display": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -48164,6 +48302,12 @@
                           "reply"
                         ],
                         "type": "string"
+                      },
+                      "media": {
+                        "items": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
+                        "type": "array"
                       },
                       "multiple": {
                         "type": "boolean"
@@ -48958,6 +49102,9 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "display": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -48980,6 +49127,12 @@
                           "reply"
                         ],
                         "type": "string"
+                      },
+                      "media": {
+                        "items": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
+                        "type": "array"
                       },
                       "multiple": {
                         "type": "boolean"
@@ -49990,6 +50143,9 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "display": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -50012,6 +50168,12 @@
                           "reply"
                         ],
                         "type": "string"
+                      },
+                      "media": {
+                        "items": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
+                        "type": "array"
                       },
                       "multiple": {
                         "type": "boolean"
@@ -50806,6 +50968,9 @@
                         "const": true,
                         "type": "boolean"
                       },
+                      "display": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -50828,6 +50993,12 @@
                           "reply"
                         ],
                         "type": "string"
+                      },
+                      "media": {
+                        "items": {
+                          "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                        },
+                        "type": "array"
                       },
                       "multiple": {
                         "type": "boolean"
@@ -53739,6 +53910,9 @@
                       "const": true,
                       "type": "boolean"
                     },
+                    "display": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
                     "document": {
                       "type": [
                         "string",
@@ -53761,6 +53935,12 @@
                         "reply"
                       ],
                       "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                      },
+                      "type": "array"
                     },
                     "multiple": {
                       "type": "boolean"
@@ -54846,6 +55026,9 @@
                             "const": true,
                             "type": "boolean"
                           },
+                          "display": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
                           "document": {
                             "type": [
                               "string",
@@ -54868,6 +55051,12 @@
                               "reply"
                             ],
                             "type": "string"
+                          },
+                          "media": {
+                            "items": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
+                            "type": "array"
                           },
                           "multiple": {
                             "type": "boolean"
@@ -55342,6 +55531,9 @@
                             },
                             "type": "array"
                           },
+                          "display": {
+                            "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                          },
                           "doneWhen": {
                             "type": "string"
                           },
@@ -55431,6 +55623,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "media": {
+                            "items": {
+                              "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                            },
+                            "type": "array"
                           },
                           "named": {
                             "anyOf": [
@@ -57155,6 +57353,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -57238,6 +57439,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -57618,6 +57825,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -57701,6 +57911,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -58081,6 +58297,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -58164,6 +58383,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -58906,6 +59131,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -58989,6 +59217,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -59384,6 +59618,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -59467,6 +59704,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -59889,6 +60132,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -59972,6 +60218,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -60367,6 +60619,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -60450,6 +60705,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -60848,6 +61109,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -60931,6 +61195,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [
@@ -61345,6 +61615,9 @@
                     },
                     "type": "array"
                   },
+                  "display": {
+                    "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                  },
                   "doneWhen": {
                     "type": "string"
                   },
@@ -61428,6 +61701,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "media": {
+                    "items": {
+                      "x-zod-unrepresentable": "Custom types cannot be represented in JSON Schema"
+                    },
+                    "type": "array"
                   },
                   "named": {
                     "anyOf": [

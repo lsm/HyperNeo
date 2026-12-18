@@ -15,6 +15,7 @@ import type {
 } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import { MediaFields } from './card-media.ts';
 import { NeoTopicPick } from './matter-topic.ts';
 import type {
   NeoAskTodoRepository,
@@ -605,6 +606,7 @@ const Remove = z.object({
 });
 
 export const NeoTodoSchema = z.object({
+  ...MediaFields,
   worker: WorkerIdentitySchema.nullable().optional(),
   desktopApps: z.array(z.object({ bundleId: z.string(), name: z.string() })).optional(),
   id: z.string(),
