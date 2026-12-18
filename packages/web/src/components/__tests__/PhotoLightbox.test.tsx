@@ -68,3 +68,19 @@ it('moves Tab focus onto the video controls', async () => {
   fireEvent.keyDown(document, { key: 'Tab' });
   expect(focus).toHaveBeenCalledTimes(1);
 });
+
+it('leaves arrow keys and swipes on a video to its own controls', async () => {
+  const photos = [
+    { label: 'clip.mp4', kind: 'video' as const, load: async () => new Blob(['v']) },
+    { label: 'b.png', src: 'data:image/png;base64,AA==' },
+  ];
+  render(<PhotoLightbox label="clip.mp4" photos={photos} onClose={() => {}} />);
+  const video = await screen.findByLabelText('clip.mp4', { selector: 'video' });
+  fireEvent.keyDown(video, { key: 'ArrowRight' });
+  const touch = (x: number) => ({ clientX: x, clientY: 0 }) as Touch;
+  fireEvent.touchStart(video, { touches: [touch(200)] });
+  fireEvent.touchEnd(video, { changedTouches: [touch(20)] });
+  expect(screen.getByText('1 / 2')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'ArrowRight' });
+  await screen.findByText('2 / 2');
+});

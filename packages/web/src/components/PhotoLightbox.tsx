@@ -56,6 +56,9 @@ function LoadedPhoto({ photo }: { photo: Extract<GalleryPhoto, { load: unknown }
   );
 }
 
+const onVideo = (event: Event) =>
+  event.target instanceof Element && !!event.target.closest('video');
+
 const imageClass = 'max-h-[90vh] max-w-[90vw] object-contain rounded-lg shadow-2xl';
 
 export function PhotoLightbox({
@@ -83,8 +86,8 @@ export function PhotoLightbox({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
-      else if (count > 1 && event.key === 'ArrowLeft') move(-1);
-      else if (count > 1 && event.key === 'ArrowRight') move(1);
+      else if (count > 1 && !onVideo(event) && event.key === 'ArrowLeft') move(-1);
+      else if (count > 1 && !onVideo(event) && event.key === 'ArrowRight') move(1);
       else if (event.key === 'Tab') {
         const buttons = Array.from(
           dialog.current?.querySelectorAll<HTMLElement>('button:enabled, video[controls]') ?? []
@@ -115,7 +118,9 @@ export function PhotoLightbox({
         onClick={onClose}
         onTouchStart={(event) => {
           touch.current =
-            event.touches.length === 1 && (window.visualViewport?.scale ?? 1) <= 1
+            event.touches.length === 1 &&
+            !onVideo(event) &&
+            (window.visualViewport?.scale ?? 1) <= 1
               ? event.touches[0]
               : undefined;
         }}
