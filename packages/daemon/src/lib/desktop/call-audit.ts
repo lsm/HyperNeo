@@ -118,6 +118,7 @@ export async function dispatchAuditedDesktopCall(
     reply.clipboard = completed ? (reply.clipboard ?? 'unverifiable') : 'unverifiable';
     reply.clipboard_changed = copyStep ? provesClipboardCopy(reply.clipboard) : undefined;
   }
+  const notice = reply.decision === 'refused' ? reply.content : undefined;
   const target = {
     bundle_id: reply.bundle_id ?? fallback.bundle_id,
     class: reply.class ?? fallback.class,
@@ -134,7 +135,7 @@ export async function dispatchAuditedDesktopCall(
     return {
       ...reply,
       reason,
-      content: undefined,
+      content: notice,
       clipboard: undefined,
       clipboard_changed: undefined,
       structuredContent: saved,
@@ -160,7 +161,7 @@ export async function dispatchAuditedDesktopCall(
     return {
       ...reply,
       reason,
-      content: undefined,
+      content: notice,
       structuredContent: reason ? undefined : status.data,
     };
   }
