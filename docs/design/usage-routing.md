@@ -7,7 +7,7 @@ Checked against dev 3ba378422c.
 One measurable result: a new worker start goes to the subscription with the most unused quota,
 and runs at a model and effort sized to its task. Measured per todo, before and after (section 4).
 
-## What exists
+## Baseline before automatic routing
 
 - `work.adapters {usage: true}` reads plan usage per adapter and machine: `fiveHour` and `weekly`,
   each `{usedPercent, resetAt}` or `'unknown'` (`PlanUsageSchema`,
@@ -29,7 +29,7 @@ and runs at a model and effort sized to its task. Measured per todo, before and 
 - The usage ledger attributes tokens to `todo:<id>` (`usage.query groupBy: attribution`,
   `packages/daemon/src/lib/usage/query.ts`).
 
-What it misses:
+Gaps in that baseline
 
 1. Nothing maps a task's size to a model and effort. Neo picks them by judgment for each todo.
 2. The daemon's own start path ranks without room: `rankLines` hook calls `rank(..., false)` and
@@ -120,7 +120,12 @@ a constant.
 
 ## 2. Plugging into the start target
 
-The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. The changes:
+With model routing enabled, Neo supplies a start adapter and optional place to
+`neo.todo.add`. The daemon fills missing provider, model and effort from eligible lines
+for that adapter and machine. It uses the matter's repository and project, saved routes,
+exclusions, holds, usage and task size. Unknown usage stays unknown. Explicit fields
+constrain the choice. A fully specified target, a send, a bind or a desktop control
+profile keeps its existing path. With routing disabled Neo supplies the identity.
 
 - `neo.model.rank` takes optional `estimate`, `plan` and `producesFollowUp`, beside `kind`. When
   given, it sizes the task (section 3) and rewrites each candidate's model and effort from the size
@@ -165,9 +170,9 @@ The start target stays Neo's choice at `neo.todo.add`, after `neo.model.rank`. T
     existing scope (`NeoLineScope`), which the hook already receives unchanged through
     `runtime.ts:115` and `chooseLine` (`pack-selection.ts:54-61`); the hook then runs the skip
     checks even with no preferences. Ordinary calls leave it unset and keep the pass-through.
-- `neo.todo.add.md:11` and `neo.model.rank.md` gain one sentence each: pass the todo's estimate,
-  plan and producesFollowUp flags, use the returned model and effort, and pass the returned
-  `rankingId` to `neo.todo.add`. A target the human named stays.
+- To compare machines or drivers, Neo can invoke the on-demand `neo.model.rank`
+  operation and pass its `rankingId` with the complete target. Automatic starts
+  record the winning line and reason without a separate call.
 
 No new operation, table or service. Section Delivery lists the files and estimates.
 
@@ -179,12 +184,21 @@ the first matching row:
 
 | Size | When |
 |---|---|
-| large | kind `design` or `investigate`; or `plan: true`; or `producesFollowUp: true`; or files ≥ 4; or lines > 150; or steps ≥ 6 |
+| one size higher, capped at large | the assigned worker reported harder work since the previous automatic start |
+| medium | estimate absent, or uncertain research (`investigate` on todos, also `research` in the ranking core) |
+| large | kind `design`; or `plan: true`; or `producesFollowUp: true`; or files ≥ 4; or lines > 150; or steps ≥ 6 |
 | small | files ≤ 1 and lines ≤ 50; or steps ≤ 2 |
-| medium | everything else, including `coding.review` (no estimate) |
+| medium | everything else |
 
-`testLines` does not count: tests are cheap to write next to a clear fix. Ambiguous work is caught
-by kind and flags, because the estimate cannot show it.
+`testLines` does not affect size. Estimates are optional and fixed at creation.
+An estimate, when present, must match the work kind.
+
+The active worker can report a harder task with `report` using `kind: "done"`,
+`harder: true` and a reason, or `hyperneo send <Neo> --harder <todo-id> <reason>`.
+The report leaves the current session running. When model and effort were automatic,
+the next fresh start of that todo uses the previous size plus one, from small to medium
+or medium to large. Duplicate reports count once. Claiming the start consumes the flag
+and records the new size, rule and ranking. Saved choices and restrictions still apply.
 
 Size picks a **tier** and an effort. The core names no provider and no model:
 
@@ -218,6 +232,13 @@ chosen model publishes no effort levels keeps its model and effort untouched: it
 takes part only in quota ranking, where unknown usage ranks as ordinary room. Copilot catalogs,
 which publish their own Claude ids (`providers/anthropic-copilot/models.ts:5`), get tiers only from
 their own entries, never from Anthropic's.
+
+When an automatic start needs a model, equal eligible lines within a provider favor
+its declared default (`getModelForTier('default')` or the native catalog's `isDefault`).
+If absent or unavailable, catalog order breaks the tie. A usable tier takes precedence
+over that fallback. Medium prefers standard, then strong, then cheap. A saved route
+can still specify the exact pair. A remote start needs a matching saved line when
+its model catalog is unavailable.
 
 Matching uses catalog ids, starts use what resolves. Holds, rules and saved routes name catalog
 ids (`readHolds`, `pack.ts:251`), and `names` and the hold check compare models exactly
@@ -302,7 +323,7 @@ subscriptions and Codex stay apart:
 ```
 
 `neo.todo.add` takes an optional `rankingId`. `rankedFirst` is the first line of that ranking,
-which the pack keeps in memory by id for 15 minutes. A missing or expired id gives
+which the pack keeps in memory by id for 15 minutes. For manually named targets a missing or expired id gives
 `rankedFirst: null` and `admitted: null` (unknown), so a ranking is never matched to the wrong
 todo. `admitted` is true when the admitted target's `login` equals `rankedFirst.login`; it measures
 Neo's adherence at admission only. The start itself can still move (the coding fallback above), so

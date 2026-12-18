@@ -18,6 +18,7 @@ const table = {
 type Size = keyof typeof table;
 export const sizeEffort = (size: Size) => table[size].effort;
 export type Task = {
+  harderFrom?: Size;
   estimate?: { files: number; lines: number; testLines?: number } | { steps: number };
   plan?: boolean;
   producesFollowUp?: boolean;
@@ -28,15 +29,19 @@ export function taskSize(
   flags: Task
 ): { size: Size; rule: string } {
   const large = (rule: string) => ({ size: 'large' as const, rule });
-  if (kind === 'design' || kind === 'investigate') return large(kind);
+  if (flags.harderFrom)
+    return { size: flags.harderFrom === 'small' ? 'medium' : 'large', rule: 'harder' };
+  if (!estimate || kind === 'investigate' || kind === 'research')
+    return { size: 'medium', rule: 'default' };
+  if (kind === 'design') return large(kind);
   if (flags.plan) return large('plan');
   if (flags.producesFollowUp) return large('producesFollowUp');
-  if (estimate && 'files' in estimate) {
+  if ('files' in estimate) {
     if (estimate.files >= 4) return large('files>=4');
     if (estimate.lines > 150) return large('lines>150');
     if (estimate.files <= 1 && estimate.lines <= 50)
       return { size: 'small', rule: 'files<=1,lines<=50' };
-  } else if (estimate) {
+  } else {
     if (estimate.steps >= 6) return large('steps>=6');
     if (estimate.steps <= 2) return { size: 'small', rule: 'steps<=2' };
   }

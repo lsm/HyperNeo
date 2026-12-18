@@ -210,6 +210,10 @@ describe('named.routing on neo.todo.add', () => {
       saveNeoPackPreference(db, 'model-routing', scope, 'rules', [{ line: roomy, never }], NOW);
       const allowed = await add('Allowed', input);
       expect(sessions.get(allowed.id)).toMatchObject({ provider: 'anthropic' });
+      db.prepare('INSERT OR REPLACE INTO pack_coding_todos (todo_id, repo) VALUES (?, ?)').run(
+        allowed.id,
+        'github.com/sample/project'
+      );
       saveNeoPackPreference(
         db,
         'model-routing',

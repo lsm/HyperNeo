@@ -903,7 +903,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     if (
       !todo?.instruction ||
       !todo.check ||
-      !packs.includes(todo.check.pack) ||
+      (!packs.includes(todo.check.pack) &&
+        !(todo.named?.routing as { harder?: boolean })?.harder) ||
       todo.state !== 'todo' ||
       todo.startedAt !== null ||
       (target?.verb !== 'start' && target?.verb !== 'send')

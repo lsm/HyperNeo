@@ -24,16 +24,15 @@ export function neoTodoWorkRefusal(
   if (!kind)
     return `work_kind_required: set named.workKind to one of ${kinds.map(({ id }) => id).join(', ')}.`;
   const size = draft.estimate;
+  if (!size) return null;
   switch (kind.estimate) {
     case 'files':
-      return size && 'files' in size
+      return 'files' in size
         ? null
         : `estimate_required: ${kind.id} needs estimate {files, lines, testLines, by}.`;
     case 'steps':
-      return size && 'steps' in size
-        ? null
-        : `estimate_required: ${kind.id} needs estimate {steps, by}.`;
+      return 'steps' in size ? null : `estimate_required: ${kind.id} needs estimate {steps, by}.`;
     case 'none':
-      return size ? `estimate_unexpected: omit estimate for ${kind.id}.` : null;
+      return `estimate_unexpected: omit estimate for ${kind.id}.`;
   }
 }

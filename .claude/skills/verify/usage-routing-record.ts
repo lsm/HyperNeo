@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { planSessionCommand } from '../../../packages/cli/src/session-cli.ts';
+import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -83,7 +85,7 @@ try {
     title: 'Synthetic gate',
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/done.txt') } },
     plan: false,
-        instruction: 'Synthetic gate step',
+    instruction: 'Synthetic gate step',
     named: { workKind: 'general' },
     estimate: { steps: 1, by: 'neo' },
     after: [],
@@ -168,12 +170,25 @@ try {
     () => app.sessionManager.getOperationRegistry(),
     () => ({ sessionId: worker, role: 'direct_task_worker' })
   );
-  for (const harder of [medium.todo.id, todoId, todoId]) {
-    const reply = await report({ name: 'message.send', input: { to: sender, kind: 'done', text: 'More dependencies found', harder } });
+  for (const harder of [medium.todo.id, todoId]) {
+    const plan = planSessionCommand(['send', sender, '--harder', harder, 'More dependencies found'], worker);
+    assert('value' in plan);
+    const reply = await report(plan.value);
     evidence.push({ harder, reply });
     const result = JSON.parse(reply.content[0].text);
     assert.equal(result.kind, harder === todoId ? 'accepted' : 'rejected', JSON.stringify(reply));
   }
+  let workerReport: ReturnType<typeof createOperationMcpHandler> | undefined;
+  registerOperationMcpTools(
+    (name, _description, _schema, invoke) => { if (name === 'report') workerReport = invoke; },
+    () => app.sessionManager.getOperationRegistry(),
+    () => ({ sessionId: worker, role: 'direct_task_worker' }),
+    undefined, 'worker', () => ({ to: sender, todoId })
+  );
+  assert(workerReport);
+  const duplicate = await workerReport({ kind: 'done', text: 'Another dependency found', harder: true });
+  evidence.push({ duplicate });
+  assert.equal(duplicate.content[0].text, 'Report received.');
   assert.deepEqual(stored(todoId), { ...saved, harder: true });
   assert.deepEqual(sessions.readRef(todoId), fromRef);
   const starts: unknown[] = [];
@@ -189,6 +204,7 @@ try {
   assert.equal(starts.length, 1, JSON.stringify(next));
   assert.equal(next.todo.state, 'doing', JSON.stringify(next));
   assert.equal((starts[0] as { effort: string }).effort, 'medium');
+  assert.equal((starts[0] as { model: string }).model, 'claude-opus-5-5');
   assert.equal(stored(todoId)?.size, 'medium');
   assert.equal(stored(todoId)?.rule, 'harder');
   assert.equal(stored(todoId)?.harder, undefined);

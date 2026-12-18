@@ -23633,6 +23633,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "harder": {
+            "description": "Todo ID for a harder-than-sized progress report. Use kind done.",
+            "minLength": 1,
+            "type": "string"
+          },
           "idempotencyKey": {
             "maxLength": 200,
             "minLength": 1,

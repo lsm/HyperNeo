@@ -8,6 +8,8 @@ import {
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
+import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import type { WorkRef } from '../../lib/drivers/types.ts';
 import { NeoMatterRepository } from './neo-matter-repository.ts';
 
 type Hold = Parameters<typeof holdNeoWorkerReport>[2];
@@ -21,6 +23,7 @@ export type NeoWorkerReport = Pick<
   text: string;
   note: string;
   todoId: string | null;
+  harder?: WorkRef;
   request: boolean;
   retry?: { key: string; fingerprint: string };
   now: number;
@@ -33,7 +36,12 @@ export const recordNeoWorkerReport = defineDbOp({
     db: Database,
     report: NeoWorkerReport,
     changes
-  ): { closed: string } | (Held & { opened: boolean }) => {
+  ):
+    | { closed: string }
+    | (Omit<Held, 'receipt'> & {
+        receipt: Held['receipt'] | { kind: 'rejected'; reason: string };
+        opened: boolean;
+      }) => {
     const { incident, request, retry, now } = report;
     let opened = false;
     const onChanged = () => {
@@ -46,6 +54,26 @@ export const recordNeoWorkerReport = defineDbOp({
     const todoId = request ? neoRequestTodoId(incident) : report.todoId;
     let urgent = false;
     const submit = () => {
+      if (report.harder && todoId) {
+        const context = new NeoTodoSessionRepository(db).reportContext(todoId, report.harder);
+        const todo = context?.todo;
+        const routing = todo?.named?.routing as { automatic?: boolean } | undefined;
+        if (
+          !todo ||
+          todo.state !== 'doing' ||
+          context?.ask.sessionId !== report.sessionId ||
+          !routing?.automatic
+        )
+          return {
+            kind: 'rejected' as const,
+            reason: 'harder requires your active, automatically sized todo.',
+          };
+        store.updateTodo(
+          todo,
+          { named: { ...todo.named, routing: { ...routing, harder: true } } },
+          now
+        );
+      }
       const held = holdNeoWorkerReport(
         jobs,
         {

@@ -15,6 +15,7 @@ export function createRemoteSendForwarder(
         ...(input.kind ? { kind: input.kind } : {}),
         ...(input.check ? { check: input.check } : {}),
         ...(input.steps ? { steps: input.steps } : {}),
+        ...(input.harder ? { harder: input.harder } : {}),
         ...(input.remaining ? { remaining: input.remaining } : {}),
         ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         ...(input.deliveryMode === undefined ? {} : { deliveryMode: input.deliveryMode }),

@@ -307,7 +307,7 @@ export function wireNeoTodoAdd(
           draft: input,
           target: { ...target, provider: target.provider ?? fixed },
           scope: {
-            repo: neoTodoRepository(input, enabled, { ask: null }) ?? undefined,
+            repo: neoTodoRepository(input, enabled, { ask }) ?? undefined,
             projectId: ask.projectId ?? undefined,
           },
         });
