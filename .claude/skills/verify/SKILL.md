@@ -21,6 +21,8 @@ require this Vitest entry point when running the home operation contracts.
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 
+For the Desktop banner on a new approval card, check [the approval banner](journeys/approval-banner.md).
+
 For a revision refusal after approving a desktop click, use the [approved
 click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).

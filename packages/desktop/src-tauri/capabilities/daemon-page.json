@@ -10,6 +10,7 @@
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
     "approval:allow-confirm",
-    "session-links:allow-open"
+    "session-links:allow-open",
+    "notification:allow-notify"
   ]
 }

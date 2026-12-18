@@ -592,6 +592,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'session.toolStatus.interrupted': '已中断',
   'session.assistant': '助手',
   'session.loadEarlier': '加载更早的消息',
+  'neo.approvalBanner': '请批准：{summary}',
   'link.openFailed': '无法打开链接。你可以复制链接并在浏览器中打开。',
   'session.loadFailed': '这个会话没能打开。',
   'session.followReady': '远程控制已开启，再点一次打开。',

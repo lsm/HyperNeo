@@ -290,6 +290,7 @@ fn grant_daemon_page<R: Runtime>(window: &tauri::WebviewWindow<R>, url: &tauri::
 		.permission("core:window:allow-internal-toggle-maximize")
 		.permission("approval:allow-confirm")
 		.permission("session-links:allow-open")
+		.permission("notification:allow-notify")
 		.permission("shell:allow-open");
 	if let Err(error) = tauri::Manager::add_capability(window, capability) {
 		log::warn!("Could not grant the joined HyperNeo its window permissions: {error}");
