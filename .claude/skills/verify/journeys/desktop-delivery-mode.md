@@ -13,7 +13,8 @@ After five idle seconds, the host may retry once if the driver explicitly
 refused the action and recommended foreground delivery. A suspected no-op
 or an unverifiable result may mean input already reached the app. Neither
 permits a retry, even with `repeatable: true`. The host removes the flag
-before dispatch. Approval cards reject it.
+before dispatch. Approval cards reject it. An approved input gets the same one
+foreground retry after a refusal, without a second card check.
 
 Follow the [desktop copy journey](desktop-copy.md) to check clipboard evidence
 when the driver cannot verify a Chromium button press.
@@ -33,6 +34,7 @@ cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.tom
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
   WorkerDrivers.test_host_chooses_the_delivery_mode \
+  WorkerDrivers.test_an_approved_input_retries_in_the_foreground \
   WorkerDrivers.test_an_uncertain_chromium_key_is_never_replayed \
   WorkerDrivers.test_a_stopped_turn_never_retries_in_the_foreground \
   WorkerDrivers.test_foreground_calls_on_different_apps_take_turns
@@ -44,6 +46,7 @@ person prevents the retry. Check for these lines and a final `OK`.
 
 ```text
 stopped_turn=no_foreground_retry
+approved_input=foreground_retry
 delivery=host_chosen missed_hint=reworded foreground=refusal_while_away returned=stayed_background
 chromium_key=no_retry native_key=background present=background no_window=background
 foreground=serialized
