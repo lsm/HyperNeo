@@ -8,6 +8,7 @@ import type { ContextTracker } from './context-tracker.ts';
 import { ContextFetcher } from './context-fetcher.ts';
 import { DISABLE_THINKING_ENV } from './query-options-builder.ts';
 import { resolveSessionContextModelInfo } from '../model-service.ts';
+import { neoCompactionView } from '../neo/session-policy.ts';
 import { codexSessionRefusal } from './session-engine.ts';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 
@@ -180,7 +181,9 @@ export class SDKRuntimeConfig {
 
     try {
       const fetcher = new ContextFetcher(session.id);
-      const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(session);
+      const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(
+        neoCompactionView(this.ctx.db, session)
+      );
       const contextInfo = await fetcher.fetch(queryObject, modelInfo, cacheKey);
       if (!contextInfo) return;
       contextTracker.updateWithDetailedBreakdown(contextInfo);

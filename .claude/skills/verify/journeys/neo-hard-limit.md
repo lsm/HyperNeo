@@ -14,6 +14,11 @@ saved 70% and requires a built SDK window of 333000 (hard limit plus the 33K
 reserve) with no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`; the ordinary session still
 builds 733000.
 
+Turn end: the daemon's turn-end and post-switch context checks read Neo's model
+info without the stored percentage, so a saved 10% on 1M reports the SDK's 300000
+threshold while an ordinary chat at 10% reports 100000
+(`neo-auto-compact-context.test.ts`).
+
 Model switch: a live switch keeps the query only when the window, and so the
 limit, is the same. A different window restarts the query, which rebuilds the
 limit (`model-switch-handler.test.ts`).

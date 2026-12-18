@@ -63,6 +63,7 @@ import { neoHelperTools, neoReadTools } from '../neo/session-config.ts';
 import {
   NEO_NIGHTLY_PREFIX,
   neoCloneParent,
+  neoCompactionView,
   neoRuntimeBinding,
   neoSessionCompactPercent,
   neoSessionHardLimit,
@@ -505,10 +506,9 @@ export class QueryOptionsBuilder {
             db: this.ctx.db,
             nativeWebTools: providerContext.provider.capabilities.nativeWebTools === true,
           });
-    const { modelInfo } = await resolveSessionContextModelInfo({
-      ...session,
-      config: { ...session.config, autoCompactPercent: neoCompactPercent },
-    });
+    const { modelInfo } = await resolveSessionContextModelInfo(
+      neoCompactionView(this.ctx.db, session)
+    );
     const sdkModelId = providerContext.getSdkModelId();
     let sdkFallbackModel: string | undefined;
     const providerEpoch = getProviderCatalogEpoch(providerId);

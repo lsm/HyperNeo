@@ -21,9 +21,10 @@ loopback daemon, uses synthetic model metadata and makes no provider requests.
 Its resources close in finally. No live daemon, credentials or real DB are used.
 
 The RPC proof checks that Neo's preference and an ordinary session's setting
-both defer a busy-session change until idle. With a 1M model and 70%, each has a
-700K context budget and the same SDK window adjustment; no compaction is forced
-at 699,999 tokens, and the threshold triggers at 700K. An ordinary session with
+both defer a busy-session change until idle. With a 1M model and 70%, the stored
+setting resolves to a 700K budget; no compaction is forced at 699,999 tokens, and
+the threshold triggers at 700K. The ordinary session builds that SDK window; Neo's
+live query and turn-end check ignore the stored percentage. An ordinary session with
 no override retains its default. Neo preferences still clamp 1 to 10 and 101 to
 100, reject non-integers, preserve the setting across reopening, and expose the
 same preference/snapshot API used by the Settings page in #8121.

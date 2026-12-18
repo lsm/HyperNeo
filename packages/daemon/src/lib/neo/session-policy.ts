@@ -60,6 +60,15 @@ export function neoSessionCompactPercent(
   return neoCoordinatorBinding(db, session.id) ? undefined : session.config.autoCompactPercent;
 }
 
+export function neoCompactionView<T extends Pick<Session, 'id' | 'config'>>(
+  db: Database | undefined,
+  session: T
+): T {
+  return neoCoordinatorBinding(db, session.id)
+    ? { ...session, config: { ...session.config, autoCompactPercent: undefined } }
+    : session;
+}
+
 export function neoSessionHardLimit(
   db: Database | undefined,
   sessionId: string,
