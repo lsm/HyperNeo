@@ -17,6 +17,10 @@ class PairingStateReader {
     return new DevicePairingRepository(this.db).listUnpaired();
   }
 
+  listWouldRefuse() {
+    return new DevicePairingRepository(this.db).listWouldRefuse();
+  }
+
   isActiveDevice(id: string) {
     return new DevicePairingRepository(this.db).isActiveDevice(id);
   }
@@ -26,5 +30,5 @@ export const pairingStateReads = defineRepositoryOp(
   'pairing.state.read',
   'read',
   PairingStateReader,
-  ['isActiveDevice', 'listDevices', 'listPending', 'listUnpaired'] as const
+  ['isActiveDevice', 'listDevices', 'listPending', 'listUnpaired', 'listWouldRefuse'] as const
 );

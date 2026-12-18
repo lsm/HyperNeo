@@ -4,9 +4,10 @@ import type {
 } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
-import type { SpaceAgentRepository } from './space-agent-repository.ts';
+import { SpaceAgentRepository } from './space-agent-repository.ts';
 import { rowToReminder } from './space-agent-repository-helpers.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { agentReminderDeleteWrites } from './agent-reminder-delete-write.ts';
 
 export class SpaceAgentReminderRepository {
@@ -97,6 +98,16 @@ export class SpaceAgentReminderRepository {
     return rows.map(rowToReminder);
   }
 
+  listDueRemindersAsync(now: number, limit?: number, excludeIds?: string[]) {
+    return gatewayFor(this.db).call(
+      spaceAgentReminderReads,
+      'listDueReminders',
+      now,
+      limit,
+      excludeIds
+    );
+  }
+
   advanceReminderAfterFire(
     id: string,
     expectedNextRunAt: number,
@@ -168,3 +179,22 @@ export class SpaceAgentReminderRepository {
     }
   }
 }
+
+class SpaceAgentReminderReader {
+  private readonly reminders: SpaceAgentReminderRepository;
+
+  constructor(db: BunDatabase) {
+    this.reminders = new SpaceAgentReminderRepository(db, new SpaceAgentRepository(db));
+  }
+
+  listDueReminders(now: number, limit?: number, excludeIds?: string[]) {
+    return this.reminders.listDueReminders(now, limit, excludeIds);
+  }
+}
+
+export const spaceAgentReminderReads = defineRepositoryOp(
+  'space.agentReminderReads',
+  'read',
+  SpaceAgentReminderReader,
+  ['listDueReminders'] as const
+);

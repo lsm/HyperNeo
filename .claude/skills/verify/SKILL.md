@@ -54,6 +54,8 @@ For shorthand references across open matters, check [project lookup reuse](journ
 
 For duplicate pull request proposals, check [project repository reads](journeys/matter-project-reads.md).
 
+For a todo that waits on a review of one exact head, check [the pr_reviewed check](journeys/pr-reviewed-check.md).
+
 For human merge notices, check [candidate handoffs](journeys/candidate-handoffs.md).
 
 For merge sweep inventory, check [open pull requests](journeys/merge-open-rows.md).
@@ -98,6 +100,8 @@ For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-time
 For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
 
 For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
+
+For the staged timeline operation, check the [isolated timeline invocation](journeys/neo-timeline-operation.md).
 
 For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
 
@@ -359,6 +363,8 @@ mkdir -p "$RUN/home" "$RUN/tmp"
 env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_USE_DEV_PROXY=1 \
   HYPERNEO_DATA_DIR="$RUN/data" LOG_LEVEL=warn bun "$PROOF" "$RUN"
 ```
+
+For remote model selection, check [provider lookup](journeys/remote-model-provider.md).
 
 For provider settings, check [provider listing](journeys/provider-list-read.md).
 
@@ -668,9 +674,13 @@ For proposal answers and their read-only cards, follow [proposal answers in chat
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
 
+For host and origin checks, see [requests that would be refused](journeys/would-refuse-requests.md).
+
 For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
 
 For the Space overview list, check [Space list](journeys/space-list-read.md).
+
+For the long-horizon reminder scan, check [reminder scan](journeys/reminder-scan-reads.md).
 
 For the paired device list, check [device history](journeys/paired-device-list.md).
 

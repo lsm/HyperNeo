@@ -40,7 +40,7 @@ export const providerRpcReads = defineRepositoryOp(
   'providers.rpc.read',
   'read',
   ProviderRpcRepository,
-  ['listProviders']
+  ['listProviders', 'getProvider']
 );
 
 export const providerRpcWrites = defineRepositoryOp(
