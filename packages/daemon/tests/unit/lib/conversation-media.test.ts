@@ -65,3 +65,15 @@ describe('presentPublicationMedia', () => {
     expect(out.revisions?.[0].display).toEqual({ fullText: 'old Image 1' });
   });
 });
+
+describe('presentStagedVideoMedia', () => {
+  test('keeps a staged video between two photos in send order', () => {
+    const fact = { artifactId: 'v1', sourcePath: '/tmp/clip.mov', snapshot: 's', displayName: 'clip.mov' };
+    const out = presentStagedVideoMedia(
+      ask([ref('7:0'), { type: 'text', text: stagedVideoText(fact.sourcePath, fact.artifactId) }, ref('7:2')]),
+      [fact]
+    );
+    expect(out.media?.map((m) => m.id)).toEqual(['slot:7:0', 'slot:video:v1', 'slot:7:2']);
+    expect(out.content).toHaveLength(2);
+  });
+});
