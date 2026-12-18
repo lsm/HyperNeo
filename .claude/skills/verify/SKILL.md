@@ -20,6 +20,8 @@ require this Vitest entry point when running the home operation contracts.
 
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
 
+For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
+
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 
