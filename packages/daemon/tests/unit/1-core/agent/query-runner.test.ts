@@ -19,7 +19,7 @@ import {
 import type { LimitRetryHint } from '../../../../src/lib/agent/limit-error-classifier';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 import type { Session, MessageHub } from '@hyperneo/shared';
-import { DEFAULT_GLOBAL_SETTINGS } from '@hyperneo/shared';
+import { DEFAULT_GLOBAL_SETTINGS, generateUUID } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import { initializeProviders } from '../../../../src/lib/providers/factory';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
@@ -363,6 +363,60 @@ describe('QueryRunner', () => {
       }
     }
   );
+
+  it('keeps the Neo hard-limit window over a provider full-window default', async () => {
+    const registry = initializeProviders();
+    const previous = registry.get('kimi');
+    if (previous) registry.unregister('kimi');
+    registry.register({
+      id: 'kimi',
+      displayName: 'Synthetic Kimi',
+      isAvailable: async () => true,
+      getAuthStatus: async () => ({ isAuthenticated: true, method: 'api_key' }),
+      ownsModel: (id: string) => id === 'kimi-neo-window',
+      buildSdkConfig: () => ({
+        envVars: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000000' },
+        isAnthropicCompatible: true,
+      }),
+    } as unknown as Provider);
+    const sqlite = new SQLite(':memory:');
+    try {
+      createNeoTables(sqlite);
+      mockSession.id = `neo:${generateUUID()}`;
+      sqlite
+        .prepare('INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES (?,NULL,?)')
+        .run(mockSession.id, 'neo');
+      mockSession.workspacePath = null;
+      mockSession.config.provider = 'kimi';
+      mockSession.config.model = 'kimi-neo-window';
+      buildSpy.mockImplementation(async () => ({
+        model: 'kimi-neo-window',
+        settings: { autoCompactWindow: 333_000 },
+      }));
+      const fake = {
+        close: () => {},
+        interrupt: async () => undefined,
+        [Symbol.asyncIterator]: async function* () {
+          yield { type: 'system', subtype: 'init', session_id: 'synthetic' } as SDKMessage;
+        },
+      } as unknown as QueryLike;
+      const factory = mock((_input: Parameters<typeof query>[0]) => fake);
+      const ctx = createContext({
+        db: { ...mockDb, getDatabase: () => sqlite } as unknown as Database,
+      });
+      runner = new QueryRunner(ctx, factory);
+      await runner.start();
+      await ctx.queryPromise;
+      expect(handleErrorSpy.mock.calls).toEqual([]);
+      const options = factory.mock.calls[0][0].options;
+      expect(options?.env).not.toHaveProperty('CLAUDE_CODE_AUTO_COMPACT_WINDOW');
+      expect(options?.settings).toEqual({ autoCompactWindow: 333_000 });
+    } finally {
+      sqlite.close();
+      registry.unregister('kimi');
+      if (previous) registry.register(previous);
+    }
+  });
 
   describe('constructor', () => {
     it('should create runner with dependencies', () => {
