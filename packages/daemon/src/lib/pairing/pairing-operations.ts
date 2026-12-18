@@ -129,7 +129,10 @@ export function createDevicePairingOperations({
     .pipe(createCode, ['input', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
-  const listPending = () => ({ ok: true as const, pending: pairing().listPending(now()) });
+  const listPending = async () => ({
+    ok: true as const,
+    pending: await pairing().listPendingAsync(now()),
+  });
   const pending = (superpipe({})('device.pair.pending') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
