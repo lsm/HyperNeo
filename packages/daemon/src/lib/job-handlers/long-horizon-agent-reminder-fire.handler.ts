@@ -67,7 +67,7 @@ export async function handleLongHorizonAgentReminderFire(
 
   let deadlineHit = false;
   scanLoop: while (scanned < MAX_PER_SCAN) {
-    const due = reminderRepo.listDueReminders(now, PAGE_SIZE, Array.from(attempted));
+    const due = await reminderRepo.listDueRemindersAsync(now, PAGE_SIZE, Array.from(attempted));
     if (due.length === 0) break;
     for (const reminder of due) {
       if (Date.now() - scanStartedAt > SCAN_DEADLINE_MS) {
