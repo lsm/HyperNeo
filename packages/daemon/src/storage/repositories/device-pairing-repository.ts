@@ -228,6 +228,10 @@ export class DevicePairingRepository {
       .get(id);
   }
 
+  listDevicesAsync() {
+    return gatewayFor(this.db).call(pairingStateReads, 'listDevices');
+  }
+
   listDevices(): {
     id: string;
     name: string;

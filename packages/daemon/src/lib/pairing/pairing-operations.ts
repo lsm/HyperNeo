@@ -209,11 +209,12 @@ export function createDevicePairingOperations({
     .pipe(settleDecision(DENY_NEEDS_PAIRED_HUMAN), ['decided', 'input'], 'denied')
     .endAsync('denied') as Run<{ ok: true }>;
 
-  const listDevices = (caller: OperationCaller) => ({
+  const listDevices = async (caller: OperationCaller) => ({
     ok: true as const,
-    devices: pairing()
-      .listDevices()
-      .map((device) => ({ ...device, current: device.id === caller.device?.deviceId })),
+    devices: (await pairing().listDevicesAsync()).map((device) => ({
+      ...device,
+      current: device.id === caller.device?.deviceId,
+    })),
   });
   const list = (superpipe({})('device.list') as PipelineAPI)
     .input(['input', 'caller'])

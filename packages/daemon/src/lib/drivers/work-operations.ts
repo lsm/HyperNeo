@@ -1,3 +1,6 @@
+import type { Provider } from '@hyperneo/shared/provider';
+import { readAccess } from '../providers/usage-access.ts';
+import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
 import { sameEffort } from '@hyperneo/shared/thinking';
 import {
@@ -121,6 +124,8 @@ export interface WorkVerbDeps {
   adapters(): readonly WorkAdapter[];
   health?: () => Record<string, DriverHealth> | Promise<Record<string, DriverHealth>>;
   usage?: () => Promise<Record<string, PlanUsage>>;
+  availableModels?: () => Promise<readonly ModelInfo[]>;
+  provider?: (id: string) => Provider | undefined;
   remote: RemoteDaemons;
   daemonName: string;
   qualifyReplyOrigin?: (from: string) => string;
@@ -425,6 +430,40 @@ export const WorkAdaptersResultSchema = workResultSchema(
       identity: AdapterIdentitySchema.optional(),
       health: WorkDriverHealthSchema.optional(),
       usage: PlanUsageSchema.optional(),
+      providers: z
+        .array(
+          z.object({
+            provider: z.string(),
+            availability: z.enum([
+              'ready',
+              'not signed in',
+              'not configured',
+              'availability unknown',
+            ]),
+            windows: z
+              .array(
+                z.object({
+                  label: z.string(),
+                  used: z.number(),
+                  limit: z.number(),
+                  resetAt: z.string().nullable(),
+                })
+              )
+              .optional(),
+          })
+        )
+        .optional(),
+      startModels: z
+        .array(
+          z.object({
+            id: z.string(),
+            provider: z.string(),
+            efforts: z.array(z.string()),
+            tier: z.enum(['cheap', 'standard', 'strong']).optional(),
+            isDefault: z.boolean().optional(),
+          })
+        )
+        .optional(),
       unsupportedCapabilities: z.partialRecord(RoutedCapabilitySchema, z.string()).optional(),
     })
   )
@@ -2174,26 +2213,68 @@ const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI
 const WorkAdaptersInputSchema = z.object({
   daemon: z.string().min(1).optional(),
   usage: z.boolean().optional(),
+  startFor: z.string().min(1).optional(),
 });
 
 async function listWorkAdapters(
-  { daemon, usage: withUsage }: z.infer<typeof WorkAdaptersInputSchema>,
+  { daemon, usage: withUsage, startFor }: z.infer<typeof WorkAdaptersInputSchema>,
   deps: WorkVerbDeps
 ): Promise<z.infer<typeof WorkAdaptersResultSchema>> {
   if (daemon && daemon !== deps.daemonName)
     return forwardWork(
       daemon,
       'work.adapters',
-      withUsage ? { usage: true } : {},
+      { ...(withUsage ? { usage: true } : {}), ...(startFor ? { startFor } : {}) },
       WorkAdaptersResultSchema,
       deps.remote,
       withUsage ? REMOTE_USAGE_TIMEOUT_MS : undefined
     );
-  const [health, usage] = await Promise.all([
+  const adapters = deps.adapters();
+  const requested = adapters.find((entry) => entry.id === startFor);
+  const models = async () => {
+    if (!requested?.capabilities.includes('start') || !requested.identity) return;
+    const provider = requested.identity.fixedProvider;
+    if (requested.startModels && provider)
+      return (await requested.startModels())?.map(({ id, efforts, isDefault }) => ({
+        provider,
+        id,
+        efforts: [...efforts],
+        isDefault,
+      }));
+    return (await deps.availableModels?.())
+      ?.filter((m) => m.available !== false && (!provider || m.provider === provider))
+      .map((m) => ({
+        provider: m.provider,
+        id: m.id,
+        tier: m.tier,
+        isDefault: [m.id, m.alias].includes(
+          deps.provider?.(m.provider)?.getModelForTier?.('default') ?? ''
+        ),
+        efforts: m.effortLevels ?? m.codexReasoning?.levels ?? [],
+      }));
+  };
+  const catalog = models().catch(() => undefined);
+  const providersFor = async () => {
+    if (!withUsage || startFor !== 'hyperneo') return;
+    const ids = new Set((await catalog)?.map((row) => row.provider));
+    return Promise.all(
+      [...ids].map(async (provider) => {
+        const owner = deps.provider?.(provider);
+        const { availability } = await readAccess(owner).catch(() => ({
+          availability: 'availability unknown' as const,
+        }));
+        const usage =
+          availability === 'ready' ? await owner?.getUsage?.().catch(() => undefined) : undefined;
+        return { provider, availability, ...(usage?.supported ? { windows: usage.windows } : {}) };
+      })
+    );
+  };
+  const [health, usage, startModels, providers] = await Promise.all([
     deps.health?.(),
     withUsage ? deps.usage?.() : undefined,
+    catalog,
+    providersFor(),
   ]);
-  const adapters = deps.adapters();
   const ids = new Set([...adapters.map((adapter) => adapter.id), ...Object.keys(health ?? {})]);
   return {
     ok: true,
@@ -2219,6 +2300,8 @@ async function listWorkAdapters(
         ...(adapter?.supportsStartPreparation && { supportsStartPreparation: true }),
         ...(health?.[id] ? { health: health[id] } : {}),
         ...(usage?.[id] ? { usage: usage[id] } : {}),
+        ...(id === startFor && startModels ? { startModels } : {}),
+        ...(id === 'hyperneo' && providers ? { providers } : {}),
         ...(adapter?.unsupportedCapabilities
           ? { unsupportedCapabilities: adapter.unsupportedCapabilities }
           : {}),

@@ -87,6 +87,8 @@ For pull request visibility, check [watch list filtering](journeys/ledger-watch-
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For automatic worker starts, check [Codex catalog fallback](journeys/codex-catalog-fallback.md), [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
+
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
 
 For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
@@ -94,6 +96,8 @@ For Neo timeline media, check [media references and preview authorization](journ
 For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
 
 For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
+
+For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
 
 For Locked Use handoffs, follow [Check the shared guardian](journeys/desktop-shared-guardian.md).
 
@@ -659,6 +663,8 @@ For proposal buttons before a matter exists, follow [standalone cards in chat](j
 For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
+
+For the paired device list, check [device history](journeys/paired-device-list.md).
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 

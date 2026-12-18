@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
-import { readNeoRecentAnswerRows } from '../../../packages/daemon/src/storage/repositories/neo-answered-card-read.ts';
+import { NeoMatterRepository } from '../../../packages/daemon/src/storage/repositories/neo-matter-repository.ts';
 import { neoTimelinePageReads } from '../../../packages/daemon/src/storage/repositories/neo-timeline-page.ts';
 import type { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
@@ -52,7 +52,8 @@ try {
     }
     db.run(
       `${numbers} INSERT INTO neo_questions (id, session_id, text, kind, created_at, answered_by, answered_at)
-      SELECT printf('q-%06d', n), CASE WHEN n <= 31 THEN ? ELSE ? END, 'Synthetic answer', 'reply',
+      SELECT printf('q-%06d', n), CASE WHEN n = 2 THEN 'worker' WHEN n <= 31 THEN ? ELSE ? END,
+        'Synthetic answer', 'reply',
         0, 'chat', CASE WHEN n <= 31 THEN ? ELSE ? + n END FROM numbers`,
       root,
       foreign,
@@ -74,6 +75,12 @@ try {
     const setMatter = `UPDATE neo_questions SET session_id = NULL, matter_id = ? WHERE id = ?`;
     db.run(setMatter, 'local-child', 'q-000031');
     db.run(setMatter, 'foreign-child', `q-${size}`);
+    db.exec(`
+      INSERT INTO neo_todos (id, matter_id, position, title, done_when, created_at, updated_at)
+      VALUES ('chosen-todo', 'local-child', 0, 'Saved todo title', '', 0, 0);
+      UPDATE neo_questions SET kind = 'start', todos = '["chosen-todo","missing"]',
+        answer = '["chosen-todo","missing"]' WHERE id = 'q-000031';
+    `);
   }, 'immediate')();
 
   const gateway = gatewayFor(db);
@@ -96,13 +103,16 @@ try {
               for (const index of [
                 'idx_neo_conversation_asks_chronology',
                 'idx_neo_publications_chronology',
-                'idx_neo_questions_recent_answers',
               ]) {
                 assert(
                   plans[label].some((detail) => detail.includes(index)),
                   `${label}: ${index}`
                 );
               }
+              assert.equal(
+                plans[label].filter((detail) => detail.includes('idx_neo_questions_answer_scope (scope=?')).length,
+                2
+              );
             }
             return db.prepare(sql).all(...args);
           },
@@ -122,13 +132,13 @@ try {
   );
   assert.deepEqual(forward.rows, head.rows);
   const keys = [...older.rows, ...head.rows];
-  const ids = keys.filter(({ kind }) => kind === 'answer').map(({ stableId }) => stableId);
-  assert.deepEqual(
-    ids,
-    readNeoRecentAnswerRows(db, root)
-      .reverse()
-      .map(({ id }) => id)
-  );
+  const cards = keys.flatMap((row) => row.kind === 'answer' ? [row.answer] : []);
+  const expected = new NeoMatterRepository(db)
+    .snapshot(undefined, 20, false, undefined, [], { id: conversationId, readAnswers: true })
+    .answeredCards;
+  assert.deepEqual(cards, expected);
+  assert.deepEqual(cards.at(-1)?.picked, [{ value: 'Saved todo title' }, { value: '' }]);
+  const ids = cards.map(({ questionId }) => questionId);
   assert.deepEqual(
     ids,
     Array.from({ length: 30 }, (_, n) => `q-${String(n + 2).padStart(6, '0')}`)
@@ -152,7 +162,7 @@ try {
     JSON.stringify({ rowsPerKind: size, ids, plans, head, older, forward }, null, 2)
   );
   console.log(
-    `Verified ${ids.length} eligible answers, ${keys.length} keys and ${Object.keys(plans).length} indexed plans across ${size} rows per kind.`
+    `Verified ${cards.length} answer previews, ${keys.length} keys and ${Object.keys(plans).length} indexed plans across ${size} rows per kind.`
   );
 } finally {
   await app.cleanup();

@@ -277,6 +277,20 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     scope: NeoLineScope
   ): NeoLineRanking | Promise<NeoLineRanking>;
   routeLines?(kind: string, scope: NeoLineScope): readonly NeoLine[];
+  rankStart?(input: {
+    draft: RoutingDraft;
+    target: Extract<NeoTodoTarget, { verb: 'start' }>;
+    scope: NeoLineScope;
+  }): Promise<
+    | {
+        provider: string;
+        model: string;
+        effort: string;
+        rankingId: string;
+        place?: Extract<NeoTodoTarget, { verb: 'start' }>['place'];
+      }
+    | { reason: string }
+  >;
   routingFor?(input: {
     rankingId?: string;
     draft: RoutingDraft;
@@ -346,7 +360,15 @@ export type NeoSystemCard = Pick<
 >;
 export type NeoSystemCardCodes = { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] };
 export type NeoSystemCards = Readonly<
-  Record<string, { codes(card: NeoSystemCard, family: readonly NeoTodo[]): NeoSystemCardCodes }>
+  Record<
+    string,
+    {
+      codes(
+        card: NeoSystemCard,
+        family: readonly Pick<NeoTodo, 'id' | 'title'>[]
+      ): NeoSystemCardCodes;
+    }
+  >
 >;
 
 export interface NeoPackRuntime {

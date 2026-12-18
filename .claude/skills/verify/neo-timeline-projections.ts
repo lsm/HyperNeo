@@ -41,17 +41,17 @@ try {
   db.exec(`DROP INDEX ${index}`);
   db.run("DELETE FROM migration_markers WHERE key = 'migration_592'");
   db.transaction(() => {
-    db.run(`${numbers} INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at)
-      SELECT ?1, id, json_object('conversationId', ?1, 'publicationId', id, 'shortText', 'Synthetic reply',
-        'fullText', 'Synthetic reply', 'replyTo', json_array(id, ?2), 'workOn', json('true')),
-        '2029-01-01T00:00:00.000Z'
-      FROM (SELECT printf('20000000-0000-4000-8000-%012d', n) AS id FROM numbers)`, conversationId, timelineId(7));
     db.run(`${numbers} INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, created_at)
       SELECT ?1, id, json_object('conversationId', ?1, 'requestId', id, 'retryOf', original,
         'askOrigin', json_object('sessionId', 'neo:' || ?1, 'messageId', id), 'content', 'Synthetic ask'),
         '2029-01-01T00:00:00.000Z'
       FROM (SELECT printf('20000000-0000-4000-8000-%012d', n) AS id,
         printf('30000000-0000-4000-8000-%012d', n) AS original FROM numbers)`, conversationId);
+    db.run(`${numbers} INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at)
+      SELECT ?1, id, json_object('conversationId', ?1, 'publicationId', id, 'shortText', 'Synthetic reply',
+        'fullText', 'Synthetic reply', 'replyTo', json_array(id, ?2), 'workOn', json('true')),
+        '2029-01-01T00:00:00.000Z'
+      FROM (SELECT printf('20000000-0000-4000-8000-%012d', n) AS id FROM numbers)`, conversationId, timelineId(7));
   }, 'immediate')();
   const otherWriter = new Database(dbPath);
   let indexBuildMs: number;
@@ -93,7 +93,7 @@ try {
   const head = await gateway.call(neoTimelinePageReads, 'page', input);
   assert.deepEqual(head, reader.page(input));
   assert.equal(statements, 1);
-  assert(plan.some((detail) => detail.includes('COVERING INDEX idx_neo_publications_replies (conversation_id=?)')));
+  assert(!plan.some((detail) => detail.includes('idx_neo_publications_replies')));
   assert(
     plan.some((detail) => detail.includes(index) && detail.includes('conversation_id=?') && detail.includes('<expr>=?')),
     plan.filter((detail) => detail.includes(index)).join('\n')
@@ -128,7 +128,7 @@ try {
   writeFileSync(join(run, 'evidence/neo-timeline-projections.json'), JSON.stringify({
     syntheticHistoryRowsPerKind: size, statements, plan, indexBuildMs, writerLockMs, head, old,
   }, null, 2));
-  console.log(`Verified ${asks.length + 1} delivery rows, 4 card excerpts, 1 external-page reply, and 2 indexed lookups across ${size} historical asks and replies.`);
+  console.log(`Verified ${asks.length + 1} delivery rows, 4 card excerpts, 1 external-page reply, and the retry lookup across ${size} historical asks and replies.`);
   console.log(`Synthetic migration: ${indexBuildMs.toFixed(1)} ms build, ${writerLockMs.toFixed(1)} ms writer lock window.`);
 } finally {
   await app.cleanup();

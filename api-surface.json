@@ -23633,6 +23633,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "harder": {
+            "description": "Todo ID for a harder-than-sized progress report. Use kind done.",
+            "minLength": 1,
+            "type": "string"
+          },
           "idempotencyKey": {
             "maxLength": 200,
             "minLength": 1,
@@ -73751,6 +73756,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "startFor": {
+            "minLength": 1,
+            "type": "string"
+          },
           "usage": {
             "type": "boolean"
           }
@@ -73885,6 +73894,98 @@
                         "configurable"
                       ],
                       "type": "object"
+                    },
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "availability": {
+                            "enum": [
+                              "ready",
+                              "not signed in",
+                              "not configured",
+                              "availability unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "windows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "number"
+                                },
+                                "resetAt": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "used": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "used",
+                                "limit",
+                                "resetAt"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "availability"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "startModels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "efforts": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "isDefault": {
+                            "type": "boolean"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "tier": {
+                            "enum": [
+                              "cheap",
+                              "standard",
+                              "strong"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "provider",
+                          "efforts"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "steerBehavior": {
                       "const": "best_effort",

@@ -573,6 +573,18 @@ jobs:
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
+      - name: Verify the staged Neo timeline payload
+        if: matrix.shard == 'shared'
+        run: |
+          for journey in neo-timeline-page-keys neo-timeline-projections neo-timeline-media; do
+            evidence="$RUNNER_TEMP/$journey"
+            status=0
+            TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" \
+              ".claude/skills/verify/$journey.ts" || status=$?
+            cat "$evidence/proof.log" "$evidence/run-status.json"
+            if [ "$status" -ne 0 ]; then exit "$status"; fi
+          done
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-

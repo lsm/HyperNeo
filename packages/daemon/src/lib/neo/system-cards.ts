@@ -57,6 +57,6 @@ export const neoSystemCardKind = (cause: string | null | undefined, packs: PackC
 
 export const neoSystemCardCodes = (
   card: NeoSystemCard,
-  family: readonly NeoTodo[],
+  family: readonly Pick<NeoTodo, 'id' | 'title'>[],
   packs: PackCards = []
 ): NeoSystemCardCodes => neoSystemCardKind(card.cause, packs)?.codes(card, family) ?? {};
