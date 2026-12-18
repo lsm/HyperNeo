@@ -5256,6 +5256,7 @@ export class SpaceRuntime {
   }
 
   async rehydrateExecutors(): Promise<void> {
+    const transitionsBefore = this.pausedSpaceIds.snapshotTransitions();
     const spaces = await this.config.spaceManager.listSpaces(false);
     const pausedSpaceIds = new Set<string>();
 
@@ -5292,7 +5293,12 @@ export class SpaceRuntime {
         this.config.taskRepo.listByWorkflowRunIdsIncludingArchived(spaceRuns.map((run) => run.id))
       );
       this.rehydrateWorkflowSubscriptions(space.id, spaceRuns, tasksByRun);
-      if (space.paused || space.stopped) {
+      const changedDuringRead =
+        this.pausedSpaceIds.transitionsOf(space.id) !== (transitionsBefore.get(space.id) ?? 0);
+      const held = changedDuringRead
+        ? this.pausedSpaceIds.has(space.id)
+        : space.paused || space.stopped;
+      if (held) {
         pausedSpaceIds.add(space.id);
         this.pausedSpaceIds.add(space.id);
         continue;

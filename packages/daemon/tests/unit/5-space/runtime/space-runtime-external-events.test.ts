@@ -3068,6 +3068,31 @@ describe('SpaceRuntime external event subscriptions', () => {
       });
     });
 
+    test('rehydration does not re-hold a Space that was resumed during its list read', async () => {
+      const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
+      let release: (() => void) | null = null;
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      spaceManager.listSpaces = async (
+        ...args: Parameters<typeof originalListSpaces>
+      ): ReturnType<typeof originalListSpaces> => {
+        const listed = await originalListSpaces(...args);
+        await blocked;
+        return listed.map((space) => ({ ...space, paused: true }));
+      };
+      runtime.holdSpaceDeliveries(SPACE_ID);
+      const rehydrating = runtime.rehydrateExecutors();
+      await wait(30);
+      runtime.releaseSpaceDeliveries(SPACE_ID);
+      release!();
+      await rehydrating;
+      spaceManager.listSpaces = originalListSpaces;
+      expect(
+        (runtime as unknown as { pausedSpaceIds: Set<string> }).pausedSpaceIds.has(SPACE_ID)
+      ).toBe(false);
+    });
+
     test('stalled-run recovery is retried after the Space list read fails', async () => {
       const originalListSpaces = spaceManager.listSpaces.bind(spaceManager);
       let failures = 1;
