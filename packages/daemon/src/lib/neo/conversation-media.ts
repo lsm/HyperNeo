@@ -49,8 +49,6 @@ const meta = (
   ...rest,
 });
 
-const STAGED_MARKER = /^Attached video: .+\nAttachment ID: \S+$/;
-
 const videoMeta = (video: NonNullable<NeoConversationAskPageItem['videoAttachments']>[number]) =>
   meta('video', `video:${video.artifactId}`, video.displayName, 'sent', {
     refusal: video.state === 'available' ? null : 'unavailable',
@@ -71,8 +69,7 @@ export function askMediaInput(
   };
   ask.content.forEach((block, index) => {
     placeVideos(index);
-    if (block.type === 'text' && block.text && !STAGED_MARKER.test(block.text))
-      fields[`content.${index}`] = block.text;
+    if (block.type === 'text' && block.text) fields[`content.${index}`] = block.text;
     if (block.type === 'image' && block.source.type === 'base64')
       media.push(
         meta(

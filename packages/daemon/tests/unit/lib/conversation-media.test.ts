@@ -110,13 +110,6 @@ describe('review regressions', () => {
     } as unknown as NeoPublication);
     expect(out.media?.map((m) => m.id)).toEqual(['ref:/tmp/short.png', 'ref:/tmp/full.png']);
   });
-
-  test('ignores unprojected staged video placeholder text', () => {
-    const out = presentAskMedia(
-      ask([{ type: 'text', text: stagedVideoText('/tmp/clip.mov', 'v1') }])
-    );
-    expect(out.media).toEqual([]);
-  });
 });
 
 describe('second review regressions', () => {
@@ -137,8 +130,10 @@ describe('second review regressions', () => {
     expect(out.media?.map((m) => m.id)).toEqual(['slot:video:v1', 'slot:7:1']);
   });
 
-  test('projects ordinary text that starts with the video prefix', () => {
-    const out = presentAskMedia(ask([{ type: 'text', text: 'Attached video: /tmp/photo.png' }]));
+  test('projects unmatched text in the staged marker format', () => {
+    const out = presentAskMedia(
+      ask([{ type: 'text', text: 'Attached video: /tmp/photo.png\nAttachment ID: v1' }])
+    );
     expect(out.media?.map((m) => m.id)).toEqual(['ref:/tmp/photo.png']);
   });
 });
