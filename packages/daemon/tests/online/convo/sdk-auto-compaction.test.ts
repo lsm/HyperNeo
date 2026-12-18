@@ -26,7 +26,7 @@ test.each([
   'side',
   'opus1m',
   'opus-native',
-  'neo35',
+  'neo1m',
   'daemon',
   'worker',
 ] as const)(
@@ -36,11 +36,11 @@ test.each([
     const worker = kind === 'worker';
     const manual = daemon || worker;
     const side = kind === 'side';
-    const neo = kind === 'neo' || kind === 'neo35' || side;
-    const oneM = kind.startsWith('opus') || kind === 'neo35';
+    const neo = kind === 'neo' || kind === 'neo1m' || side;
+    const oneM = kind.startsWith('opus') || kind === 'neo1m';
     const native = kind === 'opus-native';
     const model = oneM ? 'claude-opus-5-5' : 'claude-haiku-4-5-20251001';
-    const percent = kind === 'neo35' ? 35 : oneM ? 90 : 60;
+    const percent = kind === 'neo1m' ? 10 : oneM ? 90 : 60;
     const capacity = oneM ? 1_000_000 : 200000;
     const run = createTestDirectory(join(tmpdir(), 'sdk-auto-compact-'));
     await mkdir(join(run, 'workspace'));
@@ -122,13 +122,15 @@ test.each([
           turn === 2
             ? native
               ? nativeCompactionUsage
-              : kind === 'neo35'
-                ? 360000
+              : kind === 'neo1m'
+                ? 310000
                 : oneM
                   ? 905000
-                  : 125000
-            : turn === 1 && kind === 'neo35'
-              ? 250000
+                  : neo
+                    ? 190000
+                    : 125000
+            : turn === 1 && kind === 'neo1m'
+              ? 290000
               : 1000;
         if (manual) usage = daemon && turn === 1 ? 125000 : 1000;
         content =
@@ -464,7 +466,11 @@ test.each([
         ).toBe(true);
       }
       expect(beforeCrossing).toMatchObject({
-        autoCompactThreshold: native ? expect.any(Number) : (capacity * percent) / 100,
+        autoCompactThreshold: native
+          ? expect.any(Number)
+          : neo
+            ? Math.min(300000, capacity - 33000)
+            : (capacity * percent) / 100,
         isAutoCompactEnabled: true,
       });
       if (native) {
@@ -521,11 +527,11 @@ test.each([
       );
       expect(continued).toBeGreaterThan(compacted);
       expect(built).toHaveLength(1);
-      if (kind === 'neo35') {
+      if (kind === 'neo1m') {
         const debug = await readFile(join(run, 'sdk-debug.log'), 'utf8');
         const thresholds = [...debug.matchAll(/> threshold (\d+)/g)].map((m) => Number(m[1]));
         expect(thresholds.length).toBeGreaterThan(0);
-        expect(new Set(thresholds)).toEqual(new Set([350000]));
+        expect(new Set(thresholds)).toEqual(new Set([300000]));
       }
       expect(summaryCalls).toBeGreaterThan(0);
       expect(receipts.size).toBe(2);

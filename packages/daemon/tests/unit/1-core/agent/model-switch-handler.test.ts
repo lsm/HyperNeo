@@ -33,6 +33,7 @@ import { dirname, join } from 'node:path';
 import { Database as SQLite } from '../../../../src/storage/sqlite-compat';
 import { createNeoTables } from '../../../../src/storage/schema/neo';
 import { getSDKSessionFilePath } from '../../../../src/lib/sdk-session-file-manager';
+import { queryCompactionSettings } from '../../../../src/lib/agent/query-like';
 
 const TEST_MODELS: ModelInfo[] = [
   {
@@ -556,6 +557,62 @@ describe('ModelSwitchHandler', () => {
         expect(setModelSpy).toHaveBeenCalledWith(mockSession.config.model);
         expect(restartSpy).not.toHaveBeenCalled();
         expect(reevaluateSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps Neo live only when the hard-limit window stays the same', async () => {
+        const sqlite = new SQLite(':memory:');
+        try {
+          createNeoTables(sqlite);
+          mockSession.id = `neo:${generateUUID()}`;
+          sqlite
+            .prepare('INSERT INTO neo_session_bindings VALUES (?, NULL, ?)')
+            .run(mockSession.id, 'neo');
+          mockSession.config.model = 'fixture-a';
+          mockSession.config.autoCompactPercent = 10;
+          const fixture = (id: string, contextWindow: number) => ({
+            ...TEST_MODELS[0],
+            id,
+            alias: id,
+            contextWindow,
+          });
+          setModelsCache(
+            new Map([
+              [
+                'global',
+                [
+                  fixture('fixture-a', 1_000_000),
+                  fixture('fixture-b', 1_000_000),
+                  fixture('fixture-c', 200_000),
+                ],
+              ],
+            ])
+          );
+          const queryObject = { setModel: setModelSpy } as unknown as Query;
+          queryCompactionSettings.set(queryObject, { autoCompactPercent: undefined });
+          handler = createHandler({
+            queryObject,
+            db: {
+              ...mockDb,
+              getDatabase: () => sqlite,
+              getGlobalSettings: () => ({
+                neo: {
+                  preferences: {
+                    model: 'fixture-a',
+                    provider: 'anthropic',
+                    autoCompactPercent: 10,
+                    fallbacks: [
+                      { model: 'fixture-b', provider: 'anthropic', autoCompactPercent: 60 },
+                    ],
+                  },
+                },
+              }),
+            } as unknown as Database,
+          });
+          expect(await handler.canSwitchLive('fixture-b', 'anthropic')).toBe(true);
+          expect(await handler.canSwitchLive('fixture-c', 'anthropic')).toBe(false);
+        } finally {
+          sqlite.close();
+        }
       });
     });
 

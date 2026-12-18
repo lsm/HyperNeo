@@ -1299,6 +1299,73 @@ describe('QueryOptionsBuilder', () => {
       }
     });
 
+    it('compacts Neo mid-turn only at the hard limit, whatever a prior percentage said', async () => {
+      const fixture = (id: string, contextWindow: number) => ({
+        id,
+        name: id,
+        provider: 'anthropic' as const,
+        available: true,
+        contextWindow,
+      });
+      setModelsCache(
+        new Map([
+          ['global', [fixture('fixture-1m', 1_000_000), fixture('fixture-200k', 200_000)]],
+        ]) as Parameters<typeof setModelsCache>[0]
+      );
+      const sqlite = new BunDatabase(':memory:');
+      try {
+        createNeoTables(sqlite);
+        const neoId = `neo:${generateUUID()}`;
+        sqlite
+          .prepare(
+            'INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES (?,NULL,?)'
+          )
+          .run(neoId, 'neo');
+        builder = new QueryOptionsBuilder({
+          ...mockContext,
+          db: {
+            ...mockContext.db!,
+            getDatabase: () => sqlite,
+            getGlobalSettings: () => ({
+              settingSources: [],
+              neo: {
+                preferences: {
+                  model: 'fixture-1m',
+                  provider: 'anthropic',
+                  thinkingLevel: 'high',
+                  autoCompactPercent: 10,
+                  fallbacks: [],
+                },
+              },
+            }),
+          } as unknown as QueryOptionsBuilderContext['db'],
+        });
+        const built = async (id: string, model: string) => {
+          mockSession.id = id;
+          mockSession.config.model = model;
+          mockSession.config.autoCompactPercent = 10;
+          const options = await builder.build();
+          return {
+            window: (options.settings as { autoCompactWindow?: number } | undefined)
+              ?.autoCompactWindow,
+            percent: options.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE,
+          };
+        };
+        expect(await built(neoId, 'fixture-1m')).toEqual({ window: 333_000, percent: undefined });
+        expect(await built(neoId, 'fixture-200k')).toEqual({
+          window: 200_000,
+          percent: undefined,
+        });
+        expect(await built('ordinary', 'fixture-1m')).toEqual({
+          window: 133_000,
+          percent: undefined,
+        });
+      } finally {
+        sqlite.close();
+        setModelsCache(new Map());
+      }
+    });
+
     it('should not override SDK auto-compaction settings for native anthropic provider', async () => {
       const options = await builder.build();
       expect(options.settings).toEqual({

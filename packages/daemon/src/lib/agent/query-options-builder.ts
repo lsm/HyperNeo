@@ -65,6 +65,7 @@ import {
   neoCloneParent,
   neoRuntimeBinding,
   neoSessionCompactPercent,
+  neoSessionHardLimit,
 } from '../neo/session-policy.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import {
@@ -599,17 +600,29 @@ export class QueryOptionsBuilder {
             ...this.buildPluginsFromSkills(toolInputs),
             ...this.buildPluginsFromBuiltinSkills(toolInputs),
           ];
-    const sessionHasAutoCompactWindow = hasExplicitAutoCompactWindow(config);
+    const declaredWindow = this.routedContextWindow(providerId, modelInfo?.contextWindow);
+    const hardLimit = neoSessionHardLimit(this.ctx.db, session.id, declaredWindow ?? undefined);
+    const compactConfig =
+      hardLimit === undefined
+        ? config
+        : {
+            ...config,
+            autoCompactWindow: Math.min(
+              hardLimit + autoCompactReserveTokens(providerId),
+              declaredWindow || Infinity
+            ),
+          };
+    const sessionHasAutoCompactWindow = hasExplicitAutoCompactWindow(compactConfig);
     const providerSettings = buildProviderSettings(
       providerId,
-      this.routedContextWindow(providerId, modelInfo?.contextWindow),
+      declaredWindow,
       this.ctx.session.config.model,
       modelInfo?.autoCompactPercent,
       modelInfo?.autoCompactPercentOverride
     );
     const compactPercent = sessionHasAutoCompactWindow
       ? undefined
-      : (config.autoCompactPercent ??
+      : (compactConfig.autoCompactPercent ??
         modelInfo?.autoCompactPercentOverride ??
         (NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(providerId)
           ? undefined
@@ -627,7 +640,6 @@ export class QueryOptionsBuilder {
         ? { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: String(resolveAutoCompactPercent(compactPercent)) }
         : {}),
     };
-    const declaredWindow = this.routedContextWindow(providerId, modelInfo?.contextWindow);
     const windowEnv =
       NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(providerId) ||
       !declaredWindow ||
@@ -706,8 +718,8 @@ export class QueryOptionsBuilder {
       settings: withSdkTranscriptRetention({
         ...providerSettings,
         ...(desktop ? { disableBundledSkills: true } : {}),
-        ...(sessionHasAutoCompactWindow && config.autoCompactWindow !== undefined
-          ? { autoCompactWindow: config.autoCompactWindow }
+        ...(sessionHasAutoCompactWindow
+          ? { autoCompactWindow: compactConfig.autoCompactWindow }
           : {}),
         precomputeCompactionEnabled: true,
       }),

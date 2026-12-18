@@ -6,25 +6,8 @@ primary model. If neither is set, the provider keeps its native threshold. Busy
 sessions apply the pending value at idle. A model switch that changes the
 percentage starts a fresh SDK query so it receives the new threshold.
 
-For live SDK readback, set `VERIFY_CLAUDE` to the pinned native executable and run:
-
-```bash
-bash .claude/skills/verify/proof-run.sh /tmp/neo-active-model-compact-fresh \
-  .claude/skills/verify/neo-active-model-compact.ts
-```
-
-The isolated daemon saves Neo's 35% default through authenticated RPC. The
-1M Opus 5.5 query reports 350,000 tokens. Finish a synthetic Opus turn at
-349,000 input tokens and require the turn-end decision log to report both
-the effective and SDK thresholds at 350,000 with reason `below_threshold`.
-A 1M Sonnet fallback without a percentage also reports 350,000 tokens. Switch
-from the running primary to the same fallback using its `sonnet` alias after
-giving its canonical model entry an explicit 42%. Require a fresh SDK query at
-420,000 tokens. Both values must appear in
-the startup log. Save 55% during a restart while the ordinary session config
-still says 42%. Once the SDK is running at 550,000 tokens, switch to the model
-configured for 42% before applying the pending session setting. The new SDK
-must report 420,000. Read `neo-active-model-compact.json` and `run-status.json`.
+Neo's own SDK query no longer takes this percentage: its mid-turn compaction
+follows the hard limit. Check that with the [Neo hard limit journey](neo-hard-limit.md).
 
 Run the repeatable RPC proof and focused contracts from the worktree root:
 
