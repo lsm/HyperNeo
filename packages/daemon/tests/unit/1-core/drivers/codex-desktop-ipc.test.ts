@@ -529,7 +529,7 @@ describe('withCodexDesktopIpc', () => {
     });
 
     for (const desktop of [true, false]) {
-      test.each(['aborted', 'saved', 'late'])(
+      test.each(['aborted', 'saved', 'late', 'missing rollout'])(
         `reconciles %s compaction before input (Desktop owner: ${desktop})`,
         async (scenario) => {
           const accepted = Promise.withResolvers<void>();
@@ -538,7 +538,7 @@ describe('withCodexDesktopIpc', () => {
           let notify: Parameters<NonNullable<CodexAppServer['onNotification']>>[0] = () => {};
           const append = (type: string, turn_id = 'summary') =>
             appendFileSync(
-              join(directory, 'rollout.jsonl'),
+              rollout,
               JSON.stringify(
                 type === 'compacted' ? { type } : { type: 'event_msg', payload: { type, turn_id } }
               ) + '\n'
@@ -576,6 +576,7 @@ describe('withCodexDesktopIpc', () => {
             if (message.method === 'thread-follower-steer-turn') calls.push('send');
             send({ ...reply, result: { result: { turnId: 'next' } } });
           });
+          const rollout = join(directory, 'rollout.jsonl');
           const driver = driverFor(f.path, {
             now: () => now,
             desktopRunning: async () => desktop,
@@ -611,6 +612,14 @@ describe('withCodexDesktopIpc', () => {
           const compacting = driver.compact!(ref, neo);
           await accepted.promise;
           const sending = driver.send!(ref, 'continue', scenario === 'aborted' ? human : neo);
+          if (scenario === 'missing rollout') {
+            renameSync(rollout, rollout + '.moved');
+            const [summary, delivery] = await Promise.all([compacting, sending]);
+            expect(summary.ok).toBe(false);
+            expect(delivery).toMatchObject({ ok: false, reason: 'not_delivered', notSent: true });
+            expect(calls).toEqual(['compact']);
+            return;
+          }
           if (scenario !== 'aborted') now += 180_001;
           const result = await compacting;
           if (scenario === 'saved')
