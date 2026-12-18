@@ -16,25 +16,40 @@ export type StagedVideoFact = {
   displayName: string;
 };
 
-export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly StagedVideoFact[]): T {
-  if (!videos.length || !Array.isArray(ask.content)) return ask;
+export function splitStagedVideos<T extends Ask>(
+  ask: T,
+  videos: readonly StagedVideoFact[]
+): { ask: T; at: number[]; from: number[] } {
+  if (!videos.length || !Array.isArray(ask.content)) return { ask, at: [], from: [] };
   const remaining = videos.map((video) => ({
     video,
     current: stagedVideoText(video.sourcePath, video.artifactId),
     legacy: stagedVideoText(video.sourcePath),
   }));
   const ordered: StagedVideoFact[] = [];
-  const content = ask.content.filter((block: Block) => {
-    if (block.type !== 'text' || !block.text) return true;
+  const at: number[] = [];
+  const from: number[] = [];
+  let kept = 0;
+  const content = ask.content.filter((block: Block, position: number) => {
+    if (block.type !== 'text' || !block.text) {
+      kept += 1;
+      from.push(position);
+      return true;
+    }
     const index = remaining.findIndex(
       ({ current, legacy }) => block.text === current || block.text === legacy
     );
-    if (index < 0) return true;
+    if (index < 0) {
+      kept += 1;
+      from.push(position);
+      return true;
+    }
     const [match] = remaining.splice(index, 1);
     ordered.push(match.video);
+    at.push(kept);
     return false;
   });
-  return {
+  const split = {
     ...ask,
     content,
     videoAttachments: [...ordered, ...remaining.map(({ video }) => video)].map(
@@ -46,12 +61,31 @@ export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly Stag
       })
     ),
   };
+  return { ask: split, at, from };
 }
+
+export function presentStagedVideos<T extends Ask>(ask: T, videos: readonly StagedVideoFact[]): T {
+  return splitStagedVideos(ask, videos).ask;
+}
+
+type Presenter<R> = (ask: Ask, videos: readonly StagedVideoFact[]) => R;
 
 export function stagedVideoProjection(
   database: Database,
   ledger: NeoConversationAskRepository,
-  page: readonly Ask[] = []
+  page?: readonly Ask[]
+): <T extends Ask>(ask: T) => T;
+export function stagedVideoProjection<R>(
+  database: Database,
+  ledger: NeoConversationAskRepository,
+  page: readonly Ask[],
+  present: Presenter<R>
+): (ask: Ask) => R;
+export function stagedVideoProjection(
+  database: Database,
+  ledger: NeoConversationAskRepository,
+  page: readonly Ask[] = [],
+  present: Presenter<unknown> = presentStagedVideos
 ) {
   const artifacts = new ArtifactFileReadRepository(database);
   const inPage = new Map(page.map((ask) => [ask.requestId, ask]));
@@ -73,22 +107,22 @@ export function stagedVideoProjection(
     return root;
   }
 
-  return <T extends Ask>(ask: T): T => {
+  return (ask: Ask) => {
     if (
       !Array.isArray(ask.content) ||
       !ask.content.some(
         (block: Block) => block.type === 'text' && block.text && hasStagedVideoPrefix(block.text)
       )
     )
-      return ask;
+      return present(ask, []);
     const requestId = originalRequest(ask);
-    if (!requestId) return ask;
+    if (!requestId) return present(ask, []);
     const rows = artifacts.list(
       { kind: 'message', id: requestId },
       undefined,
       Number.MAX_SAFE_INTEGER
     );
-    return presentStagedVideos(
+    return present(
       ask,
       (rows ?? []).map((row) => ({
         artifactId: row.artifact_id,

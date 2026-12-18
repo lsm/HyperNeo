@@ -5,6 +5,7 @@ import {
   readNeoConversationImage,
   readNeoConversationPage,
 } from '../../lib/neo/conversation-page.ts';
+import { presentAskMedia, presentStagedVideoMedia } from '../../lib/neo/conversation-media.ts';
 import { stagedVideoProjection } from '../../lib/neo/staged-video-projection.ts';
 import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';
 
@@ -26,11 +27,10 @@ class NeoConversationAskPageReads {
           )
         )
       : result.items;
+    const project = stagedVideoProjection(this.db, ledger, result.items, presentStagedVideoMedia);
     return {
       ...result,
-      items: include.videos
-        ? items.map(stagedVideoProjection(this.db, ledger, result.items))
-        : items,
+      items: items.map((item) => (include.videos ? project(item) : presentAskMedia(item))),
     };
   }
 
