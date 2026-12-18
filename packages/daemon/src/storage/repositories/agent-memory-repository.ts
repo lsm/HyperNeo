@@ -1,4 +1,5 @@
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { agentMemoryPageRead } from './agent-memory-page-worker.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { AgentMemoryEntry, AgentMemorySearchResult } from '@hyperneo/shared';
@@ -13,11 +14,20 @@ export interface AgentMemoryCoreEntry extends AgentMemoryEntry {
   score: number;
 }
 
+export interface PlannedMemoryMerge {
+  targetId: number;
+  sourceId: number;
+  targetKey: string;
+  sourceKey: string;
+}
+
 export interface AgentMemoryConsolidationOptions {
   spaceId?: string;
   staleTtlMs?: number;
   duplicateJaccardThreshold?: number;
   coreLimit?: number;
+  mergeTimeBudgetMs?: number;
+  mergePlan?: ReadonlyArray<PlannedMemoryMerge>;
 }
 
 export interface AgentMemoryConsolidationResult {
@@ -81,9 +91,16 @@ const DEFAULT_STALE_MEMORY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const DEFAULT_DUPLICATE_JACCARD_THRESHOLD = 0.82;
 const DEFAULT_CORE_MEMORY_LIMIT = 10;
 const DUPLICATE_COMPARISON_LIMIT = 1_000;
+const DEFAULT_MERGE_TIME_BUDGET_MS = 10_000;
+const STALE_MEMORY_CONDITION = `(last_accessed_at IS NULL OR last_accessed_at < ?)
+					AND updated_at < ?
+					AND (access_count = 0 OR last_accessed_at IS NOT NULL)`;
 const STALE_DELETE_BATCH_SIZE = 500;
 
 export class AgentMemoryRepository {
+  private mergedMemoryIds: number[] = [];
+  private mergeCursors = new Map<string, number>();
+
   constructor(
     private db: BunDatabase,
     private reactiveDb?: ReactiveDatabase,
@@ -243,15 +260,56 @@ export class AgentMemoryRepository {
     this.reactiveDb?.notifyChange('space_agent_memory');
   }
 
+  async consolidateAsync(
+    options?: AgentMemoryConsolidationOptions
+  ): Promise<AgentMemoryConsolidationResult> {
+    const gateway = gatewayFor(this.db);
+    const spaceIds = options?.spaceId
+      ? [options.spaceId]
+      : await gateway.call(agentMemoryConsolidationWrites, 'listSpaceIdsWithMemories');
+    const total: AgentMemoryConsolidationResult = {
+      spacesProcessed: 0,
+      duplicatesMerged: 0,
+      memoriesPruned: 0,
+      coreMemoriesWritten: 0,
+    };
+    for (const spaceId of spaceIds) {
+      const plan = await gateway.call(
+        agentMemoryDuplicatePlans,
+        'planDuplicateMerges',
+        spaceId,
+        normalizeDuplicateThreshold(options),
+        options?.mergeTimeBudgetMs ?? DEFAULT_MERGE_TIME_BUDGET_MS,
+        this.mergeCursors.get(spaceId) ?? 0,
+        normalizeStaleTtl(options)
+      );
+      this.mergeCursors.set(spaceId, plan.nextCursor);
+      const { result, mergedMemoryIds } = await gateway.call(
+        agentMemoryConsolidationWrites,
+        'consolidateCollecting',
+        { ...options, spaceId, mergePlan: plan.pairs }
+      );
+      total.spacesProcessed += result.spacesProcessed;
+      total.duplicatesMerged += result.duplicatesMerged;
+      total.memoriesPruned += result.memoriesPruned;
+      total.coreMemoriesWritten += result.coreMemoriesWritten;
+      for (const id of mergedMemoryIds) {
+        const row = this.readRowById(id);
+        if (row) this.updateEmbedding(row);
+      }
+    }
+    return total;
+  }
+
+  consolidateCollecting(options?: AgentMemoryConsolidationOptions) {
+    this.mergedMemoryIds = [];
+    const result = this.consolidate(options);
+    return { result, mergedMemoryIds: this.mergedMemoryIds };
+  }
+
   consolidate(options?: AgentMemoryConsolidationOptions): AgentMemoryConsolidationResult {
-    const staleTtlMs =
-      options?.staleTtlMs !== undefined
-        ? Math.max(0, options.staleTtlMs)
-        : DEFAULT_STALE_MEMORY_TTL_MS;
-    const duplicateJaccardThreshold = Math.min(
-      1,
-      Math.max(0, options?.duplicateJaccardThreshold ?? DEFAULT_DUPLICATE_JACCARD_THRESHOLD)
-    );
+    const staleTtlMs = normalizeStaleTtl(options);
+    const duplicateJaccardThreshold = normalizeDuplicateThreshold(options);
     const coreLimit = normalizeLimit(options?.coreLimit ?? DEFAULT_CORE_MEMORY_LIMIT, 50);
     const spaceIds = options?.spaceId ? [options.spaceId] : this.listSpaceIdsWithMemories();
     const result: AgentMemoryConsolidationResult = {
@@ -265,7 +323,13 @@ export class AgentMemoryRepository {
       for (const spaceId of spaceIds) {
         result.spacesProcessed++;
         result.memoriesPruned += this.pruneStaleMemories(spaceId, staleTtlMs);
-        result.duplicatesMerged += this.mergeDuplicateMemories(spaceId, duplicateJaccardThreshold);
+        result.duplicatesMerged += this.mergeDuplicateMemories(
+          spaceId,
+          duplicateJaccardThreshold,
+          options?.mergeTimeBudgetMs ?? DEFAULT_MERGE_TIME_BUDGET_MS,
+          options?.mergePlan,
+          staleTtlMs
+        );
         result.coreMemoriesWritten += this.refreshCoreMemories(spaceId, coreLimit);
       }
     });
@@ -295,55 +359,120 @@ export class AgentMemoryRepository {
     return rows.map((row) => ({ ...rowToEntry(row), score: row.score }));
   }
 
-  private listSpaceIdsWithMemories(): string[] {
+  listSpaceIdsWithMemories(): string[] {
     const rows = this.db
       .prepare(`SELECT DISTINCT space_id FROM space_agent_memory ORDER BY space_id ASC`)
       .all() as Array<{ space_id: string }>;
     return rows.map((row) => row.space_id);
   }
 
-  private mergeDuplicateMemories(spaceId: string, threshold: number): number {
+  planDuplicateMerges(
+    spaceId: string,
+    threshold: number,
+    budgetMs: number,
+    cursor = 0,
+    staleTtlMs = 0
+  ): { pairs: PlannedMemoryMerge[]; nextCursor: number } {
+    const deadline = performance.now() + budgetMs;
+    const staleCutoff = Date.now() - staleTtlMs;
     const initialRows = this.db
       .prepare(
         `SELECT * FROM space_agent_memory
-				 WHERE space_id = ?
+				 WHERE space_id = ? AND (? <= 0 OR NOT (${STALE_MEMORY_CONDITION}))
 				 ORDER BY updated_at DESC, key ASC
 				 LIMIT ?`
       )
-      .all(spaceId, DUPLICATE_COMPARISON_LIMIT) as AgentMemoryRow[];
+      .all(
+        spaceId,
+        staleTtlMs,
+        staleCutoff,
+        staleCutoff,
+        DUPLICATE_COMPARISON_LIMIT
+      ) as AgentMemoryRow[];
+    const rows = new Map(initialRows.map((row) => [row.id, row]));
+    const tokenCache = new Map<number, Set<string>>();
+    const tokensOf = (row: AgentMemoryRow): Set<string> => {
+      const cached = tokenCache.get(row.id);
+      if (cached) return cached;
+      const tokens = memoryTokens(row.content);
+      tokenCache.set(row.id, tokens);
+      return tokens;
+    };
     const deletedIds = new Set<number>();
-    const touchedIds = new Set<number>();
-    let merged = 0;
+    const pairs: PlannedMemoryMerge[] = [];
+    const count = initialRows.length;
+    const start = count === 0 ? 0 : cursor % count;
+    let processed = 0;
 
-    for (const candidate of initialRows) {
+    for (; processed < count; processed++) {
+      if (processed > 0 && performance.now() >= deadline) break;
+      const candidate = initialRows[(start + processed) % count];
       if (deletedIds.has(candidate.id)) continue;
-      let target = this.readRowById(candidate.id);
-      if (!target) continue;
+      let target = rows.get(candidate.id) as AgentMemoryRow;
       for (const otherCandidate of initialRows) {
         if (otherCandidate.id === target.id || deletedIds.has(otherCandidate.id)) continue;
-        const other = this.readRowById(otherCandidate.id);
-        if (!other) continue;
-        const similarity = jaccardSimilarity(
-          memoryTokens(target.content),
-          memoryTokens(other.content)
-        );
-        if (similarity < threshold) continue;
+        const other = rows.get(otherCandidate.id) as AgentMemoryRow;
+        if (jaccardSimilarity(tokensOf(target), tokensOf(other)) < threshold) continue;
 
         const mergeTarget = chooseMergeTarget(target, other);
         const source = mergeTarget.id === target.id ? other : target;
-        this.mergeMemoryRows(mergeTarget, source);
+        const combined = combineMemoryRows(mergeTarget, source);
+        rows.set(mergeTarget.id, combined);
+        tokenCache.delete(mergeTarget.id);
         deletedIds.add(source.id);
-        touchedIds.add(mergeTarget.id);
-        merged++;
+        pairs.push({
+          targetId: mergeTarget.id,
+          sourceId: source.id,
+          targetKey: mergeTarget.key,
+          sourceKey: source.key,
+        });
         if (source.id === target.id) break;
-        target = this.readRowById(mergeTarget.id) ?? mergeTarget;
+        target = combined;
       }
+    }
+
+    return { pairs, nextCursor: processed >= count ? 0 : (start + processed) % count };
+  }
+
+  private mergeDuplicateMemories(
+    spaceId: string,
+    threshold: number,
+    budgetMs: number,
+    plan?: ReadonlyArray<PlannedMemoryMerge>,
+    staleTtlMs = 0
+  ): number {
+    let pairs = plan;
+    if (!pairs) {
+      const planned = this.planDuplicateMerges(
+        spaceId,
+        threshold,
+        budgetMs,
+        this.mergeCursors.get(spaceId) ?? 0,
+        staleTtlMs
+      );
+      this.mergeCursors.set(spaceId, planned.nextCursor);
+      pairs = planned.pairs;
+    }
+    const touchedIds = new Set<number>();
+    let merged = 0;
+    for (const { targetId, sourceId, targetKey, sourceKey } of pairs) {
+      const target = this.readRowById(targetId);
+      const source = this.readRowById(sourceId);
+      if (!target || !source) continue;
+      if (target.space_id !== spaceId || source.space_id !== spaceId) continue;
+      if (target.key !== targetKey || source.key !== sourceKey) continue;
+      if (jaccardSimilarity(memoryTokens(target.content), memoryTokens(source.content)) < threshold)
+        continue;
+      this.mergeMemoryRows(target, source);
+      touchedIds.add(targetId);
+      merged++;
     }
 
     for (const id of touchedIds) {
       const row = this.readRowById(id);
       if (row) this.updateEmbedding(row);
     }
+    this.mergedMemoryIds.push(...touchedIds);
 
     return merged;
   }
@@ -359,16 +488,7 @@ export class AgentMemoryRepository {
   private mergeMemoryRows(target: AgentMemoryRow, source: AgentMemoryRow): void {
     const currentTarget = this.readRowById(target.id) ?? target;
     const currentSource = this.readRowById(source.id) ?? source;
-    const tags = normalizeTags([
-      ...parseTags(currentTarget.tags),
-      ...parseTags(currentSource.tags),
-    ]);
-    const content = mergeMemoryContent(currentTarget.content, currentSource.content);
-    const updatedAt = Math.max(currentTarget.updated_at, currentSource.updated_at);
-    const lastAccessedAt = maxNullable(
-      currentTarget.last_accessed_at,
-      currentSource.last_accessed_at
-    );
+    const combined = combineMemoryRows(currentTarget, currentSource);
     this.db
       .prepare(
         `UPDATE space_agent_memory
@@ -378,11 +498,11 @@ export class AgentMemoryRepository {
 				 WHERE id = ?`
       )
       .run(
-        content,
-        serializeTags(tags),
-        updatedAt,
-        currentTarget.access_count + currentSource.access_count,
-        lastAccessedAt,
+        combined.content,
+        combined.tags,
+        combined.updated_at,
+        combined.access_count,
+        combined.last_accessed_at,
         crypto.randomUUID(),
         currentTarget.id
       );
@@ -395,10 +515,7 @@ export class AgentMemoryRepository {
     const staleRows = this.db
       .prepare(
         `SELECT id FROM space_agent_memory
-				 WHERE space_id = ?
-					AND (last_accessed_at IS NULL OR last_accessed_at < ?)
-					AND updated_at < ?
-					AND (access_count = 0 OR last_accessed_at IS NOT NULL)`
+				 WHERE space_id = ? AND ${STALE_MEMORY_CONDITION}`
       )
       .all(spaceId, cutoff, cutoff) as Array<{ id: number }>;
     if (staleRows.length === 0) return 0;
@@ -721,6 +838,30 @@ function chooseMergeTarget(left: AgentMemoryRow, right: AgentMemoryRow): AgentMe
   return left.key.localeCompare(right.key) <= 0 ? left : right;
 }
 
+function combineMemoryRows(target: AgentMemoryRow, source: AgentMemoryRow): AgentMemoryRow {
+  return {
+    ...target,
+    tags: serializeTags(normalizeTags([...parseTags(target.tags), ...parseTags(source.tags)])),
+    content: mergeMemoryContent(target.content, source.content),
+    updated_at: Math.max(target.updated_at, source.updated_at),
+    access_count: target.access_count + source.access_count,
+    last_accessed_at: maxNullable(target.last_accessed_at, source.last_accessed_at),
+  };
+}
+
+function normalizeStaleTtl(options?: AgentMemoryConsolidationOptions): number {
+  return options?.staleTtlMs !== undefined
+    ? Math.max(0, options.staleTtlMs)
+    : DEFAULT_STALE_MEMORY_TTL_MS;
+}
+
+function normalizeDuplicateThreshold(options?: AgentMemoryConsolidationOptions): number {
+  return Math.min(
+    1,
+    Math.max(0, options?.duplicateJaccardThreshold ?? DEFAULT_DUPLICATE_JACCARD_THRESHOLD)
+  );
+}
+
 function mergeMemoryContent(left: string, right: string): string {
   if (left === right || left.includes(right)) return left;
   if (right.includes(left)) return right;
@@ -872,3 +1013,18 @@ function buildFtsQuery(query: string): string | null {
   if (terms.length === 0) return null;
   return terms.map((term) => `"${term.replace(/"/g, '""')}"`).join(' ');
 }
+
+export const agentMemoryConsolidationWrites = defineRepositoryOp(
+  'agentMemory.consolidationWrites',
+  'write',
+  AgentMemoryRepository,
+  ['consolidateCollecting', 'listSpaceIdsWithMemories'] as const
+);
+
+export const agentMemoryDuplicatePlans = defineRepositoryOp(
+  'agentMemory.duplicatePlans',
+  'read',
+  AgentMemoryRepository,
+  ['planDuplicateMerges'] as const,
+  ['planDuplicateMerges']
+);

@@ -900,6 +900,210 @@ describe('AgentMemoryRepository', () => {
     expect(page).toHaveLength(10);
   });
 
+  test('async consolidation re-embeds merged memories with the configured embedder', async () => {
+    const embedder = new TrackingEmbedder();
+    repo = new AgentMemoryRepository(db, undefined, embedder);
+    repo.write({
+      spaceId: 'space-a',
+      key: 'conventions.forms',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'conventions.forms.copy',
+      content: 'Use zod schemas for form validation.',
+    });
+    embedder.passageTexts = [];
+
+    const result = await repo.consolidateAsync({ spaceId: 'space-a', staleTtlMs: 0 });
+    const merged = db
+      .prepare(`SELECT id, embedding_status FROM space_agent_memory WHERE space_id = ?`)
+      .all('space-a') as Array<{ id: number; embedding_status: string }>;
+    const vectors = db.prepare(`SELECT memory_id FROM memory_vectors`).all() as Array<{
+      memory_id: number;
+    }>;
+
+    expect(result).toEqual({
+      spacesProcessed: 1,
+      duplicatesMerged: 1,
+      memoriesPruned: 0,
+      coreMemoriesWritten: expect.any(Number),
+    });
+    expect(merged).toHaveLength(1);
+    expect(merged[0].embedding_status).toBe('ready');
+    expect(embedder.passageTexts).toHaveLength(1);
+    expect(vectors.map((row) => row.memory_id)).toEqual([merged[0].id]);
+  });
+
+  test('async consolidation sends one write command per Space', async () => {
+    seedSpace('space-c');
+    for (const spaceId of ['space-a', 'space-b', 'space-c']) {
+      repo.write({ spaceId, key: 'conventions.forms', content: 'Use zod schemas.' });
+    }
+    const spy = spyOn(AgentMemoryRepository.prototype, 'consolidateCollecting');
+
+    const result = await repo.consolidateAsync({ staleTtlMs: 0 });
+
+    expect(spy.mock.calls.map(([options]) => options?.spaceId)).toEqual([
+      'space-a',
+      'space-b',
+      'space-c',
+    ]);
+    spy.mockRestore();
+    expect(result.spacesProcessed).toBe(3);
+  });
+
+  test('consolidation resumes duplicate comparison where the time budget stopped it', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'a.unrelated',
+      content: 'Deploy with the release script.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'b.forms',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'c.forms',
+      content: 'Use zod schemas for form validation.',
+    });
+    db.prepare(
+      `UPDATE space_agent_memory SET updated_at = CASE key WHEN 'a.unrelated' THEN 3 WHEN 'b.forms' THEN 2 ELSE 1 END`
+    ).run();
+
+    const first = await repo.consolidateAsync({
+      spaceId: 'space-a',
+      staleTtlMs: 0,
+      mergeTimeBudgetMs: 0,
+    });
+    const afterFirst = (await repo.list('space-a')).length;
+    const second = await repo.consolidateAsync({
+      spaceId: 'space-a',
+      staleTtlMs: 0,
+      mergeTimeBudgetMs: 0,
+    });
+
+    expect(first.duplicatesMerged).toBe(0);
+    expect(afterFirst).toBe(3);
+    expect(second.duplicatesMerged).toBe(1);
+  });
+
+  test('async consolidation compares duplicates in a read before the write command', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    const plan = spyOn(AgentMemoryRepository.prototype, 'planDuplicateMerges');
+    const write = spyOn(AgentMemoryRepository.prototype, 'consolidateCollecting');
+    const sync = spyOn(AgentMemoryRepository.prototype, 'consolidate');
+
+    const result = await repo.consolidateAsync({ spaceId: 'space-a', staleTtlMs: 0 });
+
+    expect(plan).toHaveBeenCalledTimes(1);
+    expect(write.mock.calls[0][0]?.mergePlan).toHaveLength(1);
+    expect(plan.mock.invocationCallOrder[0]).toBeLessThan(sync.mock.invocationCallOrder[0]);
+    expect(result.duplicatesMerged).toBe(1);
+    plan.mockRestore();
+    write.mockRestore();
+    sync.mockRestore();
+  });
+
+  test('planned merges are skipped when a memory stopped being a duplicate before they apply', () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    const plan = repo.planDuplicateMerges('space-a', 0.8, 10_000);
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Deploy with the release script.',
+    });
+
+    const result = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0, mergePlan: plan.pairs });
+
+    expect(plan.pairs).toHaveLength(1);
+    expect(result.duplicatesMerged).toBe(0);
+    expect(repo.read('space-a', 'forms.two', { recordAccess: false })?.content).toBe(
+      'Deploy with the release script.'
+    );
+  });
+
+  test('planned merges are skipped when a planned id now belongs to another Space', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'forms.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    const plan = repo.planDuplicateMerges('space-a', 0.8, 10_000);
+    db.prepare(
+      `UPDATE space_agent_memory SET space_id = 'space-b', key = 'reused' WHERE key = 'forms.two'`
+    ).run();
+    db.prepare(
+      `UPDATE space_agent_memory SET space_id = 'space-b', key = 'reused.two' WHERE key = 'forms.one'`
+    ).run();
+    repo.write({
+      spaceId: 'space-a',
+      key: 'other',
+      content: 'Use zod schemas for form validation.',
+    });
+
+    const result = repo.consolidate({ spaceId: 'space-a', staleTtlMs: 0, mergePlan: plan.pairs });
+
+    expect(plan.pairs).toHaveLength(1);
+    expect(result.duplicatesMerged).toBe(0);
+    expect(await repo.list('space-b')).toHaveLength(2);
+  });
+
+  test('async consolidation plans duplicates among the memories that survive pruning', async () => {
+    repo.write({
+      spaceId: 'space-a',
+      key: 'stale',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'fresh.one',
+      content: 'Use zod schemas for form validation.',
+    });
+    repo.write({
+      spaceId: 'space-a',
+      key: 'fresh.two',
+      content: 'Use zod schemas for form validation.',
+    });
+    db.prepare(
+      `UPDATE space_agent_memory SET updated_at = 2, last_accessed_at = 1, access_count = 9 WHERE key = 'stale'`
+    ).run();
+    db.prepare(
+      `UPDATE space_agent_memory SET updated_at = 1, last_accessed_at = ? WHERE key LIKE 'fresh.%'`
+    ).run(Date.now());
+
+    const result = await repo.consolidateAsync({ spaceId: 'space-a', staleTtlMs: 60_000 });
+
+    expect(result.memoriesPruned).toBe(1);
+    expect(result.duplicatesMerged).toBe(1);
+    expect(await repo.list('space-a')).toHaveLength(1);
+  });
+
   test('consolidation merges duplicate memories and combines access counts', () => {
     repo.write({
       spaceId: 'space-a',
