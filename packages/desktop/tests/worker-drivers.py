@@ -1782,7 +1782,10 @@ open(sys.argv[2], 'w').write(reply.decode())
         listing = self.root / 'windows.json'
         listing.write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened[:2]}))
         sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-worker-a'])['result']
-        self.assertEqual(sweep()['closed'], 1)
+        report = sweep()
+        self.assertEqual(report['closed'], 1)
+        chrome = report['browsers']['chrome']
+        self.assertEqual(chrome['skipped'], chrome['seen'])
         self.assertFalse(started.exists())
         self.assertEqual([event[-1] for event in self.chrome_events()], ['3', '88'])
         self.assertEqual([r['tab'] for r in json.loads(records.read_text())], [5, 88])

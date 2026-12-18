@@ -1775,6 +1775,7 @@ impl Drivers {
         let mut report = tabs::inventory();
         let mark = self.dispatched.lock().unwrap().mark();
         let mut closed = 0usize;
+        let mut gone = std::collections::HashSet::new();
         for (worker_id, directory) in tabs::holders(&self.records) {
             if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
                 break;
@@ -1849,6 +1850,9 @@ impl Drivers {
                 self.leases.lock().unwrap().finish_close();
                 if matches!(event, tabs::Event::Done(_)) {
                     closed += 1;
+                    if !target::alive(&window.instance, window.window) {
+                        gone.insert(window.window);
+                    }
                 } else {
                     kept.push(record);
                 }
@@ -1874,7 +1878,7 @@ impl Drivers {
         chrome["skipped"] = json!(chrome["seen"]
             .as_u64()
             .unwrap_or_default()
-            .saturating_sub(closed as u64));
+            .saturating_sub(gone.len() as u64));
         Ok(report)
     }
 
