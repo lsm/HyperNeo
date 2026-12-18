@@ -32,8 +32,20 @@ interface OwnSubscriptionDependencies {
 }
 
 export interface SessionEventDependencies extends OwnSubscriptionDependencies {
-  events: Pick<SessionExternalEventStore, 'getById' | 'listRecent'>;
   getSession: (sessionId: string) => Session | null;
+  listDeliveries: (
+    sessionId: string,
+    input: z.infer<typeof DeliveryListInput>
+  ) => Promise<ReturnType<typeof readSessionDeliveries>>;
+  getEvent: (
+    sessionId: string,
+    eventId: string,
+    isNeo: boolean
+  ) => Promise<ReturnType<typeof readSessionEvent>>;
+}
+
+export interface SessionEventStore {
+  events: Pick<SessionExternalEventStore, 'getById' | 'listRecent'>;
   deliveryJob: (sessionId: string, event: ExternalEvent) => Job | null;
   sendStatus: (sessionId: string, messageUuid: string) => SendStatus | null;
 }
@@ -191,7 +203,7 @@ function toDelivery(
 export function readSessionDeliveries(
   sessionId: string,
   input: z.infer<typeof DeliveryListInput>,
-  deps: Pick<SessionEventDependencies, 'events' | 'deliveryJob' | 'sendStatus'>
+  deps: SessionEventStore
 ) {
   const deliveries = deps.events.listRecent(RECENT_EVENT_WINDOW).flatMap((record) => {
     const job = deps.deliveryJob(sessionId, record.event);
@@ -215,11 +227,11 @@ export function readSessionDeliveries(
 export function readSessionEvent(
   sessionId: string,
   input: { eventId: string },
-  deps: Pick<SessionEventDependencies, 'events' | 'deliveryJob'>,
-  caller: OperationCaller
+  deps: Pick<SessionEventStore, 'events' | 'deliveryJob'>,
+  isNeo: boolean
 ) {
   const record = deps.events.getById(input.eventId);
-  const visible = caller.role === 'neo' || (record && deps.deliveryJob(sessionId, record.event));
+  const visible = isNeo || (record && deps.deliveryJob(sessionId, record.event));
   return record && visible ? { event: record.event, state: record.state } : 'event_not_found';
 }
 
@@ -306,7 +318,11 @@ export function createSessionEventOperations(
         z.object({ event: ExternalEventSchema, state: ExternalEventStateSchema }),
         z.enum(['caller_denied', 'session_inactive', 'event_not_found']),
       ]),
-      execute: ownSessionPipeline(superpipe({ deps })('event.external.get'), readSessionEvent),
+      execute: ownSessionPipeline(
+        superpipe({ deps })('event.external.get'),
+        (sessionId, input: { eventId: string }, deps, caller) =>
+          deps.getEvent(sessionId, input.eventId, caller.role === 'neo')
+      ),
     }),
     defineOperation({
       name: 'event.external.delivery.list',
@@ -316,7 +332,8 @@ export function createSessionEventOperations(
       resultSchema: z.union([z.object({ deliveries: z.array(DeliverySchema) }), REJECTIONS]),
       execute: ownSessionPipeline(
         superpipe({ deps })('event.external.delivery.list'),
-        readSessionDeliveries
+        (sessionId, input: z.infer<typeof DeliveryListInput>, deps) =>
+          deps.listDeliveries(sessionId, input)
       ),
     }),
   ];

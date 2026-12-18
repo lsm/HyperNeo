@@ -163,6 +163,10 @@ import { heldNeoNotes } from '../repositories/neo-attention-round-read.ts';
 import { neoWakeQueueWrite } from '../repositories/neo-wake-queue-repository.ts';
 import { externalEventSweeps } from '../repositories/space-external-event-sweep-repository.ts';
 import {
+  sessionDeliveryList,
+  sessionEventDetail,
+} from '../../lib/external-events/session-event-reads.ts';
+import {
   ingestSessionEvent,
   readLatestSessionPrState,
 } from '../../lib/external-events/session-external-event-store.ts';
@@ -474,6 +478,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     messageSearchVectorReads,
     restartRecoveryReads,
     cleanupJobs,
+    sessionDeliveryList,
+    sessionEventDetail,
     ingestSessionEvent,
     readLatestSessionPrState,
     recordNeoWorkerReport,
