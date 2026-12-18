@@ -80,8 +80,8 @@ try {
     cursor: (await read({ conversationId, limit: 21 })).firstCursor!,
   };
   const inputs = { initial, older, forward };
-  const readSnapshotAnswers = () => readNeoRecentAnswerRows(db, `neo:${conversationId}`);
-  const answers = readSnapshotAnswers();
+  const root = `neo:${conversationId}`;
+  const answers = readNeoRecentAnswerRows(db, root);
   assert.equal(answers.length, size === 10_000 ? 17 : 30);
   const expected = await Promise.all(Object.values(inputs).map(read));
   const baseline = await read({ conversationId, limit: 100 });
@@ -93,25 +93,25 @@ try {
     answers.map(({ id }) => id).reverse()
   );
 
-  const explain = (sql: string, args: (string | number | null)[]) =>
-    (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map(
+  const explain = (connection: Database, sql: string, args: (string | number | null)[]) =>
+    (connection.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map(
       ({ detail }) => detail
     );
 
-  function snapshotPlan() {
+  function snapshotPlan(connection: Database) {
     let details: string[] = [];
     readNeoRecentAnswerRows(
       {
         prepare(sql: string) {
           return {
             all(root: string | null) {
-              details = explain(sql, [root]);
+              details = explain(connection, sql, [root]);
               return [];
             },
           };
         },
       } as unknown as Database,
-      `neo:${conversationId}`
+      root
     );
     assert(details.some((line) => line.includes(index)));
     return details;
@@ -123,7 +123,7 @@ try {
       prepare(sql: string) {
         return {
           all(...args: (string | number | null)[]) {
-            details = explain(sql, args);
+            details = explain(db, sql, args);
             return [];
           },
         };
@@ -148,7 +148,12 @@ try {
   }
 
   const beforePlan = plan(initial);
-  const beforeSnapshotPlan = snapshotPlan();
+  type Phase = 'before' | 'after';
+  const snapshotPlans: Partial<Record<Phase, string[]>> = {};
+  const snapshotSamples: Record<Phase, [number[], number[]]> = {
+    before: [[], []],
+    after: [[], []],
+  };
   const results = [];
   let indexBuildMs = 0;
   let writerLockMs = 0;
@@ -157,7 +162,7 @@ try {
   try {
     upgrade.exec('PRAGMA busy_timeout = 1000');
     const write = writer.prepare('UPDATE synthetic_writer SET n = n + 1');
-    for (const phase of ['before', 'after']) {
+    for (const phase of ['before', 'after'] as const) {
       if (phase === 'after') {
         upgrade.exec('BEGIN IMMEDIATE');
         const start = performance.now();
@@ -176,84 +181,112 @@ try {
         writerLockMs = performance.now() - start;
         writer.exec('BEGIN IMMEDIATE');
         writer.exec('ROLLBACK');
-        const columns = upgrade.prepare(`PRAGMA index_info(${index})`).all() as { name: string }[];
+        assert.deepEqual(await Promise.all(Object.values(inputs).map(read)), expected);
+      }
+      const snapshot = new Database(dbPath, { readonly: true });
+      try {
+        const columns = snapshot.prepare(`PRAGMA index_info(${index})`).all() as { name: string }[];
         assert.deepEqual(
           columns.map(({ name }) => name),
-          ['answered_at', 'id', 'matter_id', 'session_id']
+          phase === 'before'
+            ? ['answered_at', 'id']
+            : ['answered_at', 'id', 'matter_id', 'session_id']
         );
-        assert.deepEqual(await Promise.all(Object.values(inputs).map(read)), expected);
+        const readSnapshotAnswers = () => readNeoRecentAnswerRows(snapshot, root);
         assert.deepEqual(readSnapshotAnswers(), answers);
-      }
-      for (const writing of [false, true]) {
-        for (const [direction, input] of Object.entries(inputs)) {
-          let writes = 0;
-          let busyWrites = 0;
-          let writerError: unknown;
-          const timer = writing
-            ? setInterval(() => {
-                try {
-                  write.run();
-                  writes++;
-                } catch (error) {
-                  if (isSqliteBusyError(error)) busyWrites++;
-                  else writerError = error;
-                }
-              }, 10)
-            : undefined;
-          try {
-            for (let n = 0; n < warmups; n++) {
-              await read(input);
-              readSnapshotAnswers();
+        snapshotPlans[phase] = snapshotPlan(snapshot);
+        for (const writing of [false, true]) {
+          for (const [direction, input] of Object.entries(inputs)) {
+            let writes = 0;
+            let busyWrites = 0;
+            let writerError: unknown;
+            const timer = writing
+              ? setInterval(() => {
+                  try {
+                    write.run();
+                    writes++;
+                  } catch (error) {
+                    if (isSqliteBusyError(error)) busyWrites++;
+                    else writerError = error;
+                  }
+                }, 10)
+              : undefined;
+            try {
+              for (let n = 0; n < warmups; n++) {
+                await read(input);
+                readSnapshotAnswers();
+              }
+              const offset = statements.length;
+              const previewOffset = previewReads;
+              const elapsed: number[] = [];
+              const snapshotElapsed: number[] = [];
+              let expectedPreviews = 0;
+              for (let n = 0; n < samples; n++) {
+                const count = statements.length;
+                const start = performance.now();
+                const page = await read(input);
+                JSON.stringify(page);
+                elapsed.push(performance.now() - start);
+                assert.equal(
+                  statements.length - count,
+                  1,
+                  `${phase} ${direction} history SQL count`
+                );
+                expectedPreviews += page.rows.filter(
+                  (row) => row.kind === 'human' && row.ask.previewContext
+                ).length;
+                const snapshotStart = performance.now();
+                readSnapshotAnswers();
+                snapshotElapsed.push(performance.now() - snapshotStart);
+              }
+              assert(expectedPreviews > 0);
+              assert.equal(previewReads - previewOffset, expectedPreviews);
+              assert.equal(writerError, undefined);
+              assert(!writing || writes > 0);
+              const result = {
+                phase,
+                direction,
+                writing,
+                writes,
+                busyWrites,
+                warmups,
+                samples,
+                historyStatements: statements.length - offset,
+                previewReads: expectedPreviews,
+                pageP95Ms: p95(elapsed),
+                sqlP95Ms: p95(statements.slice(offset)),
+                snapshotAnswersP95Ms: p95(snapshotElapsed),
+              };
+              snapshotSamples[phase][Number(writing)].push(...snapshotElapsed);
+              results.push(result);
+              console.log(JSON.stringify(result));
+            } finally {
+              clearInterval(timer);
             }
-            const offset = statements.length;
-            const previewOffset = previewReads;
-            const elapsed: number[] = [];
-            const snapshotElapsed: number[] = [];
-            let expectedPreviews = 0;
-            for (let n = 0; n < samples; n++) {
-              const count = statements.length;
-              const start = performance.now();
-              const page = await read(input);
-              JSON.stringify(page);
-              elapsed.push(performance.now() - start);
-              assert.equal(statements.length - count, 1, `${phase} ${direction} history SQL count`);
-              expectedPreviews += page.rows.filter(
-                (row) => row.kind === 'human' && row.ask.previewContext
-              ).length;
-              const snapshotStart = performance.now();
-              readSnapshotAnswers();
-              snapshotElapsed.push(performance.now() - snapshotStart);
-            }
-            assert(expectedPreviews > 0);
-            assert.equal(previewReads - previewOffset, expectedPreviews);
-            assert.equal(writerError, undefined);
-            assert(!writing || writes > 0);
-            const result = {
-              phase,
-              direction,
-              writing,
-              writes,
-              busyWrites,
-              warmups,
-              samples,
-              historyStatements: statements.length - offset,
-              previewReads: expectedPreviews,
-              pageP95Ms: p95(elapsed),
-              sqlP95Ms: p95(statements.slice(offset)),
-              snapshotAnswersP95Ms: p95(snapshotElapsed),
-            };
-            results.push(result);
-            console.log(JSON.stringify(result));
-          } finally {
-            clearInterval(timer);
           }
         }
+      } finally {
+        snapshot.close();
       }
     }
   } finally {
     upgrade.close();
     writer.close();
   }
+  const snapshotAnswersByWriter = [false, true].map((writing) => {
+    const before = snapshotSamples.before[Number(writing)];
+    const after = snapshotSamples.after[Number(writing)];
+    assert.equal(before.length, samples * Object.keys(inputs).length);
+    assert.equal(after.length, before.length);
+    const comparison = {
+      writing,
+      samples: before.length,
+      beforeP95Ms: p95(before),
+      afterP95Ms: p95(after),
+    };
+    console.log(JSON.stringify({ snapshotAnswerComparison: comparison }));
+    return comparison;
+  });
   mkdirSync(join(run, 'evidence'));
   writeFileSync(
     join(run, 'evidence/neo-timeline-answer-index.json'),
@@ -266,8 +299,8 @@ try {
         writerLockMs,
         beforePlan,
         afterPlan: plan(initial),
-        beforeSnapshotPlan,
-        afterSnapshotPlan: snapshotPlan(),
+        snapshotPlans,
+        snapshotAnswersByWriter,
         results,
       },
       null,
@@ -280,6 +313,14 @@ try {
       .every(({ pageP95Ms }) => pageP95Ms <= budgetMs),
     `At least one ${size}-row page p95 exceeds ${budgetMs} ms after the index migration`
   );
+  if (size === 100_000) {
+    for (const { writing, beforeP95Ms, afterP95Ms } of snapshotAnswersByWriter) {
+      assert(
+        afterP95Ms <= beforeP95Ms,
+        `Snapshot answer p95 regressed from ${beforeP95Ms.toFixed(2)} to ${afterP95Ms.toFixed(2)} ms (writer: ${writing})`
+      );
+    }
+  }
 } finally {
   unsubscribe();
   await app.cleanup();
