@@ -138,15 +138,6 @@ export class GitHubEventExtensionRepository {
     return countGitHubSpacesWithPollingIntent(this.db);
   }
 
-  countAllAutoRegisteredHookRefs(): number {
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count FROM ${gitHubWatchedSource(this.db)} WHERE webhook_auto_registered = 1 AND webhook_remote_id IS NOT NULL`
-      )
-      .get() as { count: number } | undefined;
-    return row?.count ?? 0;
-  }
-
   removeWatchedRepo(spaceId: string, owner: string, repo: string): boolean {
     const table = gitHubWatchedTableForScope(spaceId);
     if (!schemaTableExists(this.db, table)) return false;

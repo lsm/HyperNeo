@@ -657,3 +657,5 @@ For notes sent during worker startup, check [paired follow-ups](journeys/paired-
 For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).
 
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
+
+For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
