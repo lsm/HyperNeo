@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const CARD: &str = "action_needs_card";
-const VERBS: &str = "pay buy purchase transfer final order send book delete remove confirm submit accept";
+const VERBS: &str =
+    "pay buy purchase transfer final order send book delete remove confirm submit accept";
 const CHINESE_VERBS: &str = "支付 付款 购买 購買 下单 下單 发送 發送 傳送 预订 預訂 删除 刪除 移除 确认 確認 提交 送出 同意 接受 取消订单 取消訂單";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -400,7 +401,7 @@ pub(super) struct Grant {
 fn document(pid: i32, window: u32) -> Option<String> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
-        return Some("https://example.org/search".into());
+        return Some("https://example.org?form=1#details".into());
     }
     unsafe {
         let app = ax::AXUIElementCreateApplication(pid);
@@ -456,7 +457,11 @@ impl Grant {
             return false;
         };
         let read = tokio::task::spawn_blocking(move || document(pid, window));
-        matches!(timeout_at(by, read).await, Ok(Ok(Some(url))) if url == site || url.strip_prefix(site).is_some_and(|rest| rest.starts_with('/')))
+        let Ok(Ok(Some(document))) = timeout_at(by, read).await else {
+            return false;
+        };
+        url::Url::parse(&document)
+            .is_ok_and(|url| url.scheme() == "https" && url.origin().ascii_serialization() == site)
             && Instant::now() < self.until
     }
 }

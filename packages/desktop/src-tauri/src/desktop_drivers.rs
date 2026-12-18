@@ -1536,7 +1536,7 @@ impl Drivers {
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        if !used_step && clipboard["changed"] != true
+                        if clipboard["changed"] != true
                             && delivery::wants_foreground(body)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
@@ -1564,15 +1564,24 @@ impl Drivers {
                         {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
-                            let guard = if request.approved_card.is_some() {
-                                if arguments["ui_tree_revision"].is_null() {
-                                    Ok(false)
-                                } else {
-                                    action_guard::revision(active, arguments, approval.as_ref(), by).await.map(|_| false)
+                            let guard = async {
+                                if request.approved_card.is_some() || used_step {
+                                    if !arguments["ui_tree_revision"].is_null() {
+                                        action_guard::revision(active, arguments, approval.as_ref(), by).await?;
+                                    }
+                                    if !used_step {
+                                        return Ok(());
+                                    }
                                 }
-                            } else {
-                                action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false, None).await.map(|(raises, _)| raises)
-                            };
+                                let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
+                                let (_, granted) = action_guard::preflight(
+                                    &mut active.channel, &bundle, tool, arguments, frame, by, false, grant,
+                                ).await?;
+                                if used_step && !granted {
+                                    return Err("action_needs_card");
+                                }
+                                Ok(())
+                            }.await;
                             match guard {
                                 Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
                                     acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
