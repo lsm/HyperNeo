@@ -358,7 +358,7 @@ export class SpaceManager {
   }
 
   async listSpaces(includeArchived = false): Promise<Space[]> {
-    return this.spaceRepo.listSpaces(includeArchived);
+    return this.spaceRepo.listSpacesAsync(includeArchived);
   }
 
   async updateSpace(id: string, params: UpdateSpaceParams): Promise<Space> {
