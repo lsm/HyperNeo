@@ -79,6 +79,8 @@ with channel.makefile('rb') as stream:
             open(arguments['fixture_background_wait'], 'w').close()
             time.sleep(0.5)
         returning = os.path.join(os.path.dirname(home), 'return-on-list')
+        if escalated and arguments.get('fixture_ui_moves'):
+            open(os.path.join(os.path.dirname(home), 'ui-moved'), 'w').close()
         if escalated and isinstance(arguments.get('fixture_away'), str) and not os.path.exists(returning):
             os.remove(arguments['fixture_away'])
         if escalated:
@@ -97,7 +99,9 @@ with channel.makefile('rb') as stream:
                 arguments.get('fixture_copy_mode', arguments.get('delivery_mode')) == arguments.get('delivery_mode')):
             subprocess.run(arguments['fixture_copy'], check=True)
         if name == 'get_window_state' and arguments.get('session') == 'hyperneo-revision-check':
-            result = {'structuredContent': {'window_id': arguments['window_id'], 'ui_tree_revision': 8}}
+            stable = (os.path.exists(os.path.join(os.path.dirname(home), 'ui-stable'))
+                      and not os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')))
+            result = {'structuredContent': {'window_id': arguments['window_id'], 'ui_tree_revision': 7 if stable else 8}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
                 'window_id': arguments['window_id'], 'ui_tree_revision': 7, 'screenshot_frame_valid': True,
@@ -2122,6 +2126,24 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual([call['delivery_mode'] for call in calls], ['background', 'foreground'], reply)
         self.assertEqual(reply['structuredContent']['delivery'], {'mode': 'foreground'})
         print('approved_input=foreground_retry')
+
+    def test_an_approved_input_is_not_retried_after_the_window_changed(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        read = self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (next(self.work.glob('d-*')).parent / 'ui-stable').touch()
+        arguments = dict(target, element_token='s00000001:2', fixture_effect='refused', fixture_away=True, repeatable=True,
+                         fixture_ui_moves=True, ui_tree_revision=read['structuredContent']['ui_tree_revision'])
+        reply = self.dispatch('click', arguments, workDir=str(self.work), approvedCard='card-moved')['result']
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([call['delivery_mode'] for call in calls], ['background'], reply)
+        print('approved_input=stale_window_not_retried')
 
     def test_changed_tree_refuses_input(self):
         pid = finder()
