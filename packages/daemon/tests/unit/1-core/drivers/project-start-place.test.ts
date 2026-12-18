@@ -417,6 +417,56 @@ describe('read checkout placement', () => {
 describe('pack-selected start placement', () => {
   const input = { todoId: 'todo', adapter: 'synthetic', title: 'Task', message: 'Synthetic work' };
 
+  test('only an attached daemon can confirm an unnamed Git place for its folder', async () => {
+    const folder = join(root, 'project');
+    const project = {
+      machine: 'peer',
+      folder,
+      name: 'Project',
+      codeIdentity: `git:${'a'.repeat(40)}`,
+    };
+    const place = { ...project, daemon: 'attached' };
+    const remote = {
+      list: () => [{ daemonId: 'attached' }],
+      invoke: vi.fn(async () => ({
+        places: [
+          {
+            place: project,
+            lastActivityAt: 0,
+            openCount: 0,
+            archivedCount: 0,
+            adapters: [],
+            work: [],
+          },
+        ],
+        unreachable: [],
+      })),
+    };
+    const deps = { db, machine: 'local', policy: createCodingStartPlacePolicy(db), remote };
+    const resolve = neoStartPlace(deps);
+    expect(await resolve({ ...input, place }, caller)).toMatchObject({ value: { place } });
+    expect(remote.invoke).toHaveBeenCalledWith(
+      place.daemon,
+      'work.find',
+      expect.objectContaining({ folder, localOnly: true })
+    );
+    for (const override of [
+      { folder: join(root, 'invented') },
+      { machine: 'other' },
+      { daemon: 'unattached' },
+      { codeIdentity: `git:${'b'.repeat(40)}` },
+      { codeIdentity: undefined, repoName: 'Project' },
+    ]) {
+      expect(await resolve({ ...input, place: { ...place, ...override } }, caller)).toMatchObject({
+        reason: { reason: 'invalid_place' },
+      });
+    }
+    remote.invoke.mockRejectedValueOnce(new Error('offline'));
+    expect(await resolve({ ...input, place }, caller)).toMatchObject({
+      reason: { reason: 'invalid_place' },
+    });
+  });
+
   test('an explicit-place policy accepts a supplied place without human path intake', async () => {
     const place = { machine: 'local', folder: join(root, 'repository'), name: 'Repository' };
     const decide = vi.fn(() => 'explicit' as const);
