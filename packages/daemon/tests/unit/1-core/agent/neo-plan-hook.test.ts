@@ -112,3 +112,68 @@ test('ignores stopword-only overlap in an unrelated query', async () => {
   ).not.toContain('Memories');
   expect(searches).toEqual(['What is the weather there?']);
 });
+
+test('the root Stop hook reminds once about cards after a human message', async () => {
+  const reads: string[][] = [];
+  const hooks = neoPlanContextHooks(
+    async () => ({ asks: [], todos: [], questions: [] }),
+    undefined,
+    {
+      now: () => 0,
+      missedReplies: async () => [],
+      cardsAfterMessages: async (sessionId, ids) => {
+        reads.push([sessionId, ...ids]);
+        return [{ cardId: 'q1', messageIds: ['m1', 'm2'], question: 'When should I call?' }];
+      },
+    },
+    { sessionId: 's1', humanInputs: () => ['m1', 'm2'] }
+  );
+  const stop = (active: boolean) =>
+    hooks.Stop![0].hooks[0](
+      {
+        session_id: 'synthetic',
+        transcript_path: '',
+        cwd: '/synthetic',
+        hook_event_name: 'Stop',
+        stop_hook_active: active,
+        last_assistant_message: '',
+      } as HookInput,
+      undefined,
+      { signal: new AbortController().signal }
+    );
+  const first = await stop(false);
+  expect(first).toMatchObject({ decision: 'block' });
+  expect((first as { reason: string }).reason).toBe(
+    [
+      'Review these open questions against the listed human messages.',
+      'Use neo.question.recordReply only for a clear answer sent as a reply to that card.',
+      'If an unquoted answer or redirect makes the question unnecessary, use neo.question.retire with messageId and quote the human in reason.',
+      'If the question changed, use replaces. If unclear, unrelated or awaiting a button, leave it open.',
+      'Card q1 | messages m1, m2 | When should I call?',
+    ].join('\n')
+  );
+  expect(await stop(true)).toEqual({});
+  expect(reads).toEqual([['s1', 'm1', 'm2']]);
+});
+
+test('the root Stop hook stays quiet without human messages or matching cards', async () => {
+  let humans: string[] = [];
+  let cards: { cardId: string; messageIds: string[]; question: string }[] = [];
+  const hooks = neoPlanContextHooks(
+    async () => ({ asks: [], todos: [], questions: [] }),
+    undefined,
+    { now: () => 0, missedReplies: async () => [], cardsAfterMessages: async () => cards },
+    { sessionId: 's1', humanInputs: () => humans }
+  );
+  const stop = () =>
+    hooks.Stop![0].hooks[0](
+      { hook_event_name: 'Stop', stop_hook_active: false } as HookInput,
+      undefined,
+      { signal: new AbortController().signal }
+    );
+  expect(await stop()).toEqual({});
+  humans = ['m1'];
+  expect(await stop()).toEqual({});
+  cards = [{ cardId: 'q1', messageIds: ['m1'], question: 'Q' }];
+  expect(await stop()).toMatchObject({ decision: 'block' });
+});

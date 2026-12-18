@@ -700,3 +700,5 @@ For a todo using a Git place from work.find, check [paired repository dispatch](
 For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
 
 For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
+
+For a card a human message made unnecessary, check [the one-shot reminder](journeys/stale-card-reminder.md).
