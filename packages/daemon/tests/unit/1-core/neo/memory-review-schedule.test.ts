@@ -59,6 +59,7 @@ function setup() {
     rules: () => [],
     notify: () => {},
     packs: () => [],
+    desktopSweep: async () => ({ ok: false, error: 'desktop_app_not_connected' }),
   };
   scheduler.registerSource(memoryReviewSource(deps));
   ensureMemoryReview(deps, neo, now);
@@ -195,4 +196,26 @@ test('a review with nothing unfinished files without waking Neo', async () => {
   } finally {
     await rm(reportFolder, { recursive: true, force: true });
   }
+});
+
+test('delivery adds the desktop sweep counts to the child brief', async () => {
+  const { deps } = setup();
+  const starts: { brief: string }[] = [];
+  const source = memoryReviewSource({
+    ...deps,
+    sessions: {
+      nightlyReview: { start: async (input: { brief: string }) => starts.push(input) },
+    } as never,
+    desktopSweep: async () => ({ ok: true, result: { closed: 1, seen: 2, browsers: {} } }),
+  });
+  const note = JSON.stringify({
+    attempt: {
+      runId: crypto.randomUUID(),
+      window: nightlyReviewWindow(new Date(now)),
+      selection: { model: 'sonnet', provider: 'anthropic', reason: 'same_model' },
+    },
+  });
+  await source.deliver!({ sourceId: neo } as never, 'm', 'BRIEF', 0, { note } as never);
+  expect(starts[0]?.brief).toContain('BRIEF');
+  expect(starts[0]?.brief).toContain('2 windows open, 1 recorded tabs closed');
 });
