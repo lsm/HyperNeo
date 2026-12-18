@@ -1,7 +1,7 @@
 import { getDataDir } from '@hyperneo/daemon/lib/data-dir';
 import { secureDataRoot } from '@hyperneo/daemon/lib/data-root-private';
 import { Hono } from 'hono';
-import { serveStatic } from 'hono/bun';
+import { serveStatic } from '@hono/bun';
 import { createDaemonApp } from '@hyperneo/daemon/app';
 import type { Config } from '@hyperneo/daemon/config';
 import { warmupSDKCliBinary } from '@hyperneo/daemon/lib/agent/sdk-cli-resolver';

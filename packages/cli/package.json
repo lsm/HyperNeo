@@ -14,7 +14,8 @@
   "dependencies": {
     "@hyperneo/daemon": "workspace:*",
     "@hyperneo/shared": "workspace:*",
-    "hono": "4.13.19",
+    "@hono/bun": "1.0.2",
+    "hono": "5.0.3",
     "qrcode-generator": "2.0.4",
     "superpipe": "0.21.0",
     "vite": "8.3.8"
