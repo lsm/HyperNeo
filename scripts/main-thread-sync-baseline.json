@@ -651,7 +651,7 @@
     "db": 8
   },
   "packages/daemon/src/storage/repositories/provider-repository.ts": {
-    "db": 30
+    "db": 16
   },
   "packages/daemon/src/storage/repositories/provider-rpc-writes.ts": {
     "db": 2
@@ -661,6 +661,9 @@
   },
   "packages/daemon/src/storage/repositories/remote-daemon-secret-repository.ts": {
     "db": 4
+  },
+  "packages/daemon/src/storage/repositories/row-table.ts": {
+    "db": 7
   },
   "packages/daemon/src/storage/repositories/sdk-message-body-write.ts": {
     "db": 6
@@ -699,7 +702,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/skill-repository.ts": {
-    "db": 18
+    "db": 8
   },
   "packages/daemon/src/storage/repositories/space-agent-goal-scope-repository.ts": {
     "db": 22
