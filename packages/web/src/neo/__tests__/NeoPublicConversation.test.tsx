@@ -619,6 +619,19 @@ describe('durable public conversation presentation', () => {
     }
   );
 
+  it('copies the stored text, not the display text, for a publication with media', async () => {
+    const value = publication({
+      shortText: '/tmp/shot.png',
+      fullText: '/tmp/shot.png',
+      display: { shortText: '', fullText: '' },
+    });
+    render(<NeoPublicConversation conversation={conversation([], [value])} />);
+    const copy = await screen.findByRole('button', { name: 'Copy Neo’s message' });
+    expect(copy.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(copy);
+    await waitFor(() => expect(clipboard).toHaveBeenLastCalledWith('/tmp/shot.png'));
+  });
+
   it('copies the whole Markdown message while Details copy stays block-only', async () => {
     const value = publication({ shortText: 'The comparison is ready. Nothing has been executed.' });
     const { container } = render(
