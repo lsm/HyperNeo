@@ -529,7 +529,7 @@ describe('withCodexDesktopIpc', () => {
     });
 
     for (const desktop of [true, false]) {
-      test.each(['aborted', 'saved', 'late', 'missing rollout'])(
+      test.each(['aborted', 'saved', 'late', 'missing rollout', 'human after timeout'])(
         `reconciles %s compaction before input (Desktop owner: ${desktop})`,
         async (scenario) => {
           const accepted = Promise.withResolvers<void>();
@@ -611,6 +611,17 @@ describe('withCodexDesktopIpc', () => {
           const human = { from: 'chat', caller: { source: 'rpc' as const } };
           const compacting = driver.compact!(ref, neo);
           await accepted.promise;
+          if (scenario === 'human after timeout') {
+            now += 180_001;
+            expect((await compacting).ok).toBe(false);
+            expect(calls).toEqual(['compact']);
+            expect(await driver.send!(ref, 'continue', human)).toMatchObject({
+              ok: true,
+              value: { delivered: true },
+            });
+            expect(calls).toEqual(['compact', 'interrupt', 'send']);
+            return;
+          }
           const sending = driver.send!(ref, 'continue', scenario === 'aborted' ? human : neo);
           if (scenario === 'missing rollout') {
             renameSync(rollout, rollout + '.moved');

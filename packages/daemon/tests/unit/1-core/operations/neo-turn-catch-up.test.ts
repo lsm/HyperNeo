@@ -263,6 +263,15 @@ describe('recordWorkerTurns', () => {
     expect(attempts).toEqual(['growing', 'next']);
   });
 
+  test('a sweep before the watcher decides once for the latest live turn', async () => {
+    const { attempts, found, deps } = recorder();
+    found.push({ ...liveTurn('history'), endedAt: 1 }, liveTurn('live'));
+    await catchUpWorkerTurns(worker, deps);
+    expect(attempts).toEqual(['live']);
+    await recordWorkerTurns(worker, deps);
+    expect(attempts).toEqual(['live']);
+  });
+
   test('skips incomplete, missing, stale, busy and historical readings', async () => {
     const { attempts, observe, found, deps, setStatus } = recorder();
     const partial = liveTurn('partial');
@@ -276,9 +285,9 @@ describe('recordWorkerTurns', () => {
       usage: { ...stale.usage, context: { first: 150_000, peak: 310_000 } },
     });
     await observe({ ...liveTurn('history'), endedAt: 1 });
-    found.push(liveTurn('catch-up'));
+    found.push({ ...liveTurn('catch-up'), endedAt: 1 });
     await catchUpWorkerTurns(worker, deps);
-    await observe(liveTurn('catch-up'));
+    await recordWorkerTurns(worker, deps);
     setStatus('running');
     await observe(liveTurn('busy'));
     setStatus('done');
