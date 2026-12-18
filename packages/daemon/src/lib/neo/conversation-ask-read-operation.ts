@@ -86,6 +86,8 @@ const ImageRefSchema = z
   })
   .strict();
 
+import { MediaDisplayShape } from './conversation-media.ts';
+
 export const NeoConversationAskPageSchema = z.object({
   conversationId: z.uuid(),
   requestId: z.uuid(),
@@ -109,6 +111,7 @@ export const NeoConversationAskPageSchema = z.object({
     })
     .optional(),
   messageStatus: z.enum(NEO_MESSAGE_STATUSES).optional(),
+  ...MediaDisplayShape,
 });
 
 async function readAskStatus(

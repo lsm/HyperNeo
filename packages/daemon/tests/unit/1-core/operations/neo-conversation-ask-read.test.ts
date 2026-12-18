@@ -171,7 +171,12 @@ describe('durable public ask reads', () => {
       );
       expect(await invoke()).toEqual({
         kind: 'completed',
-        value: { ok: true, conversationId, items: [stored.ask], nextAfter: stored.ask.sequence },
+        value: {
+          ok: true,
+          conversationId,
+          items: [{ ...stored.ask, media: [], display: {} }],
+          nextAfter: stored.ask.sequence,
+        },
       });
       expect(await invoke()).toEqual(await invoke());
       expect(mailbox.rows()).toEqual([]);
@@ -186,11 +191,21 @@ describe('durable public ask reads', () => {
     if (!first.accepted || !second.accepted) throw new Error('fixture append failed');
     expect(await invoke({ conversationId, limit: 1 })).toEqual({
       kind: 'completed',
-      value: { ok: true, conversationId, items: [first.ask], nextAfter: first.ask.sequence },
+      value: {
+        ok: true,
+        conversationId,
+        items: [{ ...first.ask, media: [], display: {} }],
+        nextAfter: first.ask.sequence,
+      },
     });
     expect(await invoke({ conversationId, after: first.ask.sequence, limit: 1 })).toEqual({
       kind: 'completed',
-      value: { ok: true, conversationId, items: [second.ask], nextAfter: second.ask.sequence },
+      value: {
+        ok: true,
+        conversationId,
+        items: [{ ...second.ask, media: [], display: {} }],
+        nextAfter: second.ask.sequence,
+      },
     });
     expect(await invoke({ conversationId, after: second.ask.sequence })).toEqual({
       kind: 'completed',
@@ -258,7 +273,7 @@ describe('durable public ask reads', () => {
       expect(await operation.execute(page, human)).toEqual({
         ok: true,
         conversationId,
-        items: [stored.ask],
+        items: [{ ...stored.ask, media: [], display: {} }],
         nextAfter: stored.ask.sequence,
       });
     } finally {

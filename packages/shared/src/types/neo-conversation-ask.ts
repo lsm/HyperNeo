@@ -2,6 +2,7 @@ import type { NeoPreviewReference } from './neo-preview-context.ts';
 import type { SDKUserMessage } from '../sdk/sdk.d.ts';
 import type { NeoReplyTo } from './neo-ask.ts';
 import type { NeoInputOrigin } from './neo-message.ts';
+import type { MediaDisplay } from './media-present.ts';
 
 export const NEO_MESSAGE_STATUSES = [
   'received',
@@ -50,8 +51,9 @@ export interface NeoConversationImageRef {
   readonly thumbnail: { readonly mediaType: string; readonly data: string } | null;
 }
 
-export type NeoConversationAskPageItem = Omit<NeoConversationAsk, 'content'> & {
-  readonly content: ReadonlyArray<
-    Exclude<NeoConversationAsk['content'], string>[number] | NeoConversationImageRef
-  >;
-};
+export type NeoConversationAskPageItem = Omit<NeoConversationAsk, 'content'> &
+  Partial<MediaDisplay> & {
+    readonly content: ReadonlyArray<
+      Exclude<NeoConversationAsk['content'], string>[number] | NeoConversationImageRef
+    >;
+  };

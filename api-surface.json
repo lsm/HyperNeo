@@ -26524,6 +26524,195 @@
                           ],
                           "type": "object"
                         },
+                        "display": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "media": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "enum": [
+                                      "unchecked",
+                                      "available"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "null"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "const": "unavailable",
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
                         "messageStatus": {
                           "enum": [
                             "received",
@@ -27158,6 +27347,195 @@
                               ],
                               "type": "object"
                             },
+                            "display": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "media": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "availability": {
+                                        "enum": [
+                                          "unchecked",
+                                          "available"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "byteLength": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "caption": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "height": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "image",
+                                          "video"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "null"
+                                      },
+                                      "source": {
+                                        "type": "string"
+                                      },
+                                      "thumbnail": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "data": {
+                                                "type": "string"
+                                              },
+                                              "mediaType": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "mediaType",
+                                              "data"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "width": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "caption",
+                                      "source",
+                                      "byteLength",
+                                      "width",
+                                      "height",
+                                      "thumbnail",
+                                      "availability",
+                                      "reason"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "availability": {
+                                        "const": "unavailable",
+                                        "type": "string"
+                                      },
+                                      "byteLength": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "caption": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "height": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "image",
+                                          "video"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "source": {
+                                        "type": "string"
+                                      },
+                                      "thumbnail": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "data": {
+                                                "type": "string"
+                                              },
+                                              "mediaType": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "mediaType",
+                                              "data"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "width": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "caption",
+                                      "source",
+                                      "byteLength",
+                                      "width",
+                                      "height",
+                                      "thumbnail",
+                                      "availability",
+                                      "reason"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "type": "array"
+                            },
                             "messageStatus": {
                               "enum": [
                                 "received",
@@ -27606,6 +27984,15 @@
                               "description": "The publication is a copyable deliverable: fullText is the whole message and may exceed the ordinary reply cap.",
                               "type": "boolean"
                             },
+                            "display": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
                             "editedAt": {
                               "format": "date-time",
                               "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
@@ -27654,6 +28041,186 @@
                                 "type": "object"
                               },
                               "maxItems": 16,
+                              "type": "array"
+                            },
+                            "media": {
+                              "items": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "availability": {
+                                        "enum": [
+                                          "unchecked",
+                                          "available"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "byteLength": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "caption": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "height": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "image",
+                                          "video"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "null"
+                                      },
+                                      "source": {
+                                        "type": "string"
+                                      },
+                                      "thumbnail": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "data": {
+                                                "type": "string"
+                                              },
+                                              "mediaType": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "mediaType",
+                                              "data"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "width": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "caption",
+                                      "source",
+                                      "byteLength",
+                                      "width",
+                                      "height",
+                                      "thumbnail",
+                                      "availability",
+                                      "reason"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "availability": {
+                                        "const": "unavailable",
+                                        "type": "string"
+                                      },
+                                      "byteLength": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "caption": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "height": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "image",
+                                          "video"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "reason": {
+                                        "type": "string"
+                                      },
+                                      "source": {
+                                        "type": "string"
+                                      },
+                                      "thumbnail": {
+                                        "anyOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "data": {
+                                                "type": "string"
+                                              },
+                                              "mediaType": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "mediaType",
+                                              "data"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "width": {
+                                        "type": [
+                                          "number",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "kind",
+                                      "caption",
+                                      "source",
+                                      "byteLength",
+                                      "width",
+                                      "height",
+                                      "thumbnail",
+                                      "availability",
+                                      "reason"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
                               "type": "array"
                             },
                             "producerInput": {
@@ -27735,9 +28302,198 @@
                                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                                     "type": "string"
                                   },
+                                  "display": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  },
                                   "fullText": {
                                     "maxLength": 64000,
                                     "type": "string"
+                                  },
+                                  "media": {
+                                    "items": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "availability": {
+                                              "enum": [
+                                                "unchecked",
+                                                "available"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "byteLength": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            },
+                                            "caption": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "height": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            },
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "enum": [
+                                                "image",
+                                                "video"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "reason": {
+                                              "type": "null"
+                                            },
+                                            "source": {
+                                              "type": "string"
+                                            },
+                                            "thumbnail": {
+                                              "anyOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "data": {
+                                                      "type": "string"
+                                                    },
+                                                    "mediaType": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "mediaType",
+                                                    "data"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "width": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "caption",
+                                            "source",
+                                            "byteLength",
+                                            "width",
+                                            "height",
+                                            "thumbnail",
+                                            "availability",
+                                            "reason"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "availability": {
+                                              "const": "unavailable",
+                                              "type": "string"
+                                            },
+                                            "byteLength": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            },
+                                            "caption": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "height": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            },
+                                            "id": {
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "enum": [
+                                                "image",
+                                                "video"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "reason": {
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "type": "string"
+                                            },
+                                            "thumbnail": {
+                                              "anyOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "data": {
+                                                      "type": "string"
+                                                    },
+                                                    "mediaType": {
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "mediaType",
+                                                    "data"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "width": {
+                                              "type": [
+                                                "number",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "id",
+                                            "kind",
+                                            "caption",
+                                            "source",
+                                            "byteLength",
+                                            "width",
+                                            "height",
+                                            "thumbnail",
+                                            "availability",
+                                            "reason"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    "type": "array"
                                   },
                                   "producerInput": {
                                     "additionalProperties": false,
@@ -42354,6 +43110,15 @@
                     "description": "The publication is a copyable deliverable: fullText is the whole message and may exceed the ordinary reply cap.",
                     "type": "boolean"
                   },
+                  "display": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
                   "editedAt": {
                     "format": "date-time",
                     "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
@@ -42402,6 +43167,186 @@
                       "type": "object"
                     },
                     "maxItems": 16,
+                    "type": "array"
+                  },
+                  "media": {
+                    "items": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "availability": {
+                              "enum": [
+                                "unchecked",
+                                "available"
+                              ],
+                              "type": "string"
+                            },
+                            "byteLength": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "caption": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "height": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "image",
+                                "video"
+                              ],
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "null"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "thumbnail": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "data": {
+                                      "type": "string"
+                                    },
+                                    "mediaType": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "mediaType",
+                                    "data"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "width": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "caption",
+                            "source",
+                            "byteLength",
+                            "width",
+                            "height",
+                            "thumbnail",
+                            "availability",
+                            "reason"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "availability": {
+                              "const": "unavailable",
+                              "type": "string"
+                            },
+                            "byteLength": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "caption": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "height": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "image",
+                                "video"
+                              ],
+                              "type": "string"
+                            },
+                            "reason": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "thumbnail": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "data": {
+                                      "type": "string"
+                                    },
+                                    "mediaType": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "mediaType",
+                                    "data"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "width": {
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "caption",
+                            "source",
+                            "byteLength",
+                            "width",
+                            "height",
+                            "thumbnail",
+                            "availability",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
                     "type": "array"
                   },
                   "producerInput": {
@@ -42483,9 +43428,198 @@
                           "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                           "type": "string"
                         },
+                        "display": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
                         "fullText": {
                           "maxLength": 64000,
                           "type": "string"
+                        },
+                        "media": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "enum": [
+                                      "unchecked",
+                                      "available"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "null"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "const": "unavailable",
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
                         },
                         "producerInput": {
                           "additionalProperties": false,
@@ -43038,6 +44172,15 @@
                       "description": "The publication is a copyable deliverable: fullText is the whole message and may exceed the ordinary reply cap.",
                       "type": "boolean"
                     },
+                    "display": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "editedAt": {
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
@@ -43086,6 +44229,186 @@
                         "type": "object"
                       },
                       "maxItems": 16,
+                      "type": "array"
+                    },
+                    "media": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "availability": {
+                                "enum": [
+                                  "unchecked",
+                                  "available"
+                                ],
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "caption": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "height": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "image",
+                                  "video"
+                                ],
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "null"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "thumbnail": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "data": {
+                                        "type": "string"
+                                      },
+                                      "mediaType": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "mediaType",
+                                      "data"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "caption",
+                              "source",
+                              "byteLength",
+                              "width",
+                              "height",
+                              "thumbnail",
+                              "availability",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "availability": {
+                                "const": "unavailable",
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "caption": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "height": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "image",
+                                  "video"
+                                ],
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "thumbnail": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "data": {
+                                        "type": "string"
+                                      },
+                                      "mediaType": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "mediaType",
+                                      "data"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "caption",
+                              "source",
+                              "byteLength",
+                              "width",
+                              "height",
+                              "thumbnail",
+                              "availability",
+                              "reason"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
                       "type": "array"
                     },
                     "producerInput": {
@@ -43167,9 +44490,198 @@
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
                             "type": "string"
                           },
+                          "display": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          },
                           "fullText": {
                             "maxLength": 64000,
                             "type": "string"
+                          },
+                          "media": {
+                            "items": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "availability": {
+                                      "enum": [
+                                        "unchecked",
+                                        "available"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "byteLength": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "caption": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "height": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "video"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "null"
+                                    },
+                                    "source": {
+                                      "type": "string"
+                                    },
+                                    "thumbnail": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "data": {
+                                              "type": "string"
+                                            },
+                                            "mediaType": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "mediaType",
+                                            "data"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "width": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "kind",
+                                    "caption",
+                                    "source",
+                                    "byteLength",
+                                    "width",
+                                    "height",
+                                    "thumbnail",
+                                    "availability",
+                                    "reason"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "availability": {
+                                      "const": "unavailable",
+                                      "type": "string"
+                                    },
+                                    "byteLength": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "caption": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "height": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    },
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "image",
+                                        "video"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "type": "string"
+                                    },
+                                    "source": {
+                                      "type": "string"
+                                    },
+                                    "thumbnail": {
+                                      "anyOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "data": {
+                                              "type": "string"
+                                            },
+                                            "mediaType": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "mediaType",
+                                            "data"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "width": {
+                                      "type": [
+                                        "number",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "kind",
+                                    "caption",
+                                    "source",
+                                    "byteLength",
+                                    "width",
+                                    "height",
+                                    "thumbnail",
+                                    "availability",
+                                    "reason"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "type": "array"
                           },
                           "producerInput": {
                             "additionalProperties": false,

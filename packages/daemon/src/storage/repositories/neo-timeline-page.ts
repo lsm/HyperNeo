@@ -3,6 +3,7 @@ import type { NeoConversationTimelinePage } from '@hyperneo/shared/types/neo-con
 import { z } from 'zod';
 import { NEO_ANSWERED_CARDS_LIMIT, previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { snapshotNeoCardQuote } from '../../lib/neo/card-quote.ts';
+import { presentAskMedia, presentPublicationMedia } from '../../lib/neo/conversation-media.ts';
 import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { frontSessionId } from '../../lib/neo/front-mode.ts';
@@ -276,7 +277,7 @@ function presentRow(conversationId: string, fact: ProjectedFacts): TimelineRow {
       timeMs,
       stableId,
       key: key('publication', publication.publicationId),
-      publication,
+      publication: presentPublicationMedia(publication),
       sourceKey: sourceId ? key('ask', sourceId) : null,
       replyPreview: sourceId
         ? { kind: 'message', id: sourceId, author: 'user', excerpt: excerpt || undefined }
@@ -306,6 +307,7 @@ function presentRow(conversationId: string, fact: ProjectedFacts): TimelineRow {
   const withMedia = fact.videosJson
     ? presentStagedVideos(withImages, JSON.parse(fact.videosJson) as StagedVideoFact[])
     : withImages;
+  const projected = presentAskMedia(withMedia);
   return {
     kind: 'human',
     timeMs,
@@ -313,8 +315,8 @@ function presentRow(conversationId: string, fact: ProjectedFacts): TimelineRow {
     key: key('ask', ask.requestId),
     ask:
       ref && fact.quoteText && !(ref.author && ref.excerpt)
-        ? { ...withMedia, replyTo: snapshotNeoCardQuote(ref, fact.quoteText) }
-        : withMedia,
+        ? { ...projected, replyTo: snapshotNeoCardQuote(ref, fact.quoteText) }
+        : projected,
   };
 }
 

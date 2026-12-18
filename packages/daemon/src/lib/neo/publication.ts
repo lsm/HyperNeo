@@ -203,15 +203,18 @@ export function foldPublicationDetails(value: { text: string; details?: string }
 
 export const NeoPublicationSchema = NeoPublicationObject.superRefine(publicationTextRule);
 
+import { MediaDisplayShape } from './conversation-media.ts';
+
 export const NeoPublicationOutputObject = NeoPublicationObject.extend({
   sessionSource: WorkerOpenSourceSchema.nullable().optional(),
   revisions: NeoPublicationObject.shape.revisions
     .unwrap()
     .element.omit({ card: true })
     .strip()
-    .extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional() })
+    .extend({ sessionSource: WorkerOpenSourceSchema.nullable().optional(), ...MediaDisplayShape })
     .array()
     .optional(),
+  ...MediaDisplayShape,
 });
 
 export const NeoPublicationResultSchema = z.union([

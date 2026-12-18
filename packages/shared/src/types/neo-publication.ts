@@ -1,4 +1,5 @@
 import type { ArtifactRef, PublicHandoffReference } from './artifact-file.ts';
+import type { MediaDisplay } from './media-present.ts';
 
 import type { NeoMessageOrigin } from './neo-message.ts';
 import type { NeoQuestionSource, NeoStatusCode } from './neo-ask.ts';
@@ -31,7 +32,7 @@ export interface NeoPublicationLink {
   readonly id: string;
 }
 
-export interface NeoPublicationRevision {
+export interface NeoPublicationRevision extends Partial<MediaDisplay> {
   readonly revisionId: string;
   readonly card?: NeoPublicationCard;
   readonly shortText?: string;
@@ -75,7 +76,7 @@ export interface NeoPublicationInput {
   readonly workOn?: boolean;
 }
 
-export interface NeoPublication extends NeoPublicationInput {
+export interface NeoPublication extends NeoPublicationInput, Partial<MediaDisplay> {
   readonly sessionSource?: NeoQuestionSource | null;
   readonly sequence: number;
   readonly createdAt: string;
