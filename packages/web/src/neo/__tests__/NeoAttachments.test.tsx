@@ -140,6 +140,58 @@ describe('Neo attachments', () => {
     ).toBe(false);
     vi.unstubAllGlobals();
   });
+  it('keeps an attachment failure visible while another read is still running', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        throw new Error('decode');
+      })
+    );
+    const id = crypto.randomUUID();
+    useNeoMock.mockReturnValue({
+      sessionId: id,
+      snapshot: { projects: [], work: [] },
+      error: null,
+      setError: vi.fn(),
+      open: vi.fn(),
+      send: sendMessage,
+      store: {
+        sessionInfo: signal({ metadata: {} }),
+        sdkMessages: signal([]),
+        messagesLoaded: signal(true),
+        activeSessionId: signal(id),
+        loadErrorKind: signal(null),
+        agentState: signal({ status: 'idle' }),
+        error: signal(null),
+        hasMoreMessages: signal(false),
+        isWorking: signal(false),
+      },
+    });
+    render(<NeoLive />);
+    const header = screen.getByRole('banner');
+    const drop = (file: File) => {
+      const event = new Event('drop', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], files: [file] } });
+      fireEvent(header, event);
+    };
+    const slow = new File(['slow'], 'slow.txt', { type: 'text/plain' });
+    let finish!: (text: string) => void;
+    slow.text = () => new Promise<string>((resolve) => (finish = resolve));
+    drop(slow);
+    drop(new File([new Uint8Array(4 * 1024 * 1024)], 'big.png', { type: 'image/png' }));
+    await screen.findByText(/big\.png/);
+    finish('slow');
+    await screen.findByRole('button', { name: 'Remove slow.txt' });
+    expect(screen.getByText(/big\.png/)).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
   it('reads supported photos and text while rejecting unsupported, oversized and binary files', async () => {
     expect(
       await readNeoAttachment(new File(['hello'], 'note.txt', { type: 'text/plain' }))

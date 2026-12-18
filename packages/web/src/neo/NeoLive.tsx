@@ -160,8 +160,10 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   useEffect(() => setSendFlight(null), [neo.sessionId]);
   const attachments = useNeoAttachments(neo.sessionId);
   const [attachNotice, setAttachNotice] = useState('');
+  const priorReading = useRef(0);
   useEffect(() => {
-    if (attachments.reading) setAttachNotice('');
+    if (attachments.reading > priorReading.current) setAttachNotice('');
+    priorReading.current = attachments.reading;
   }, [attachments.reading]);
   useEffect(() => setAttachNotice(''), [neo.sessionId]);
   const [dragging, setDragging] = useState(false);
