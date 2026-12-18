@@ -674,6 +674,8 @@ For host and origin checks, see [requests that would be refused](journeys/would-
 
 For local connection history, check [unpaired connections](journeys/unpaired-connections.md).
 
+For Neo returning to preferred models, check [preferred model return](journeys/preferred-model-return-reads.md).
+
 For the paired device list, check [device history](journeys/paired-device-list.md).
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
