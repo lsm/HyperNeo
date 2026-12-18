@@ -5,6 +5,9 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
+import type { WorkAdapter } from '../../../drivers/types.ts';
+import { fitThinking, THINKING } from '@hyperneo/shared/thinking';
+import { usableModels } from '../../../usable-models.ts';
 import { findInModels } from '../../../model-service.ts';
 import { defineOperation } from '../../../operations/registry.ts';
 import { readProviderUsage } from '../../../rpc-handlers/family-operations/settings.ts';
@@ -41,6 +44,9 @@ import {
   type LineHold,
   type LineRule,
   loginOf,
+  sizeEffort,
+  taskSize,
+  type Task,
   type RankInput,
   type Route,
   names,
@@ -98,6 +104,9 @@ export interface ModelRoutingDeps {
   database: () => Database;
   provider: (providerId: string) => Provider | undefined;
   models?: () => readonly ModelInfo[];
+  startModels?: (
+    adapter: string
+  ) => ReturnType<NonNullable<WorkAdapter['startModels']>> | undefined;
   check?: (line: NeoLine) => Promise<boolean>;
   workAdapters?: (daemon?: string) => Promise<unknown>;
   now?: () => number;
@@ -322,7 +331,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
 
   const sizeRanking = async (
     input: RankInput,
-    task: Pick<Choice, 'estimate' | 'plan' | 'producesFollowUp'> | undefined
+    task: (Task & { catalog?: Choice['models']; pinned?: boolean }) | undefined
   ) => {
     if (!task) return rankLines(input);
     const models = deps.models?.() ?? [];
@@ -333,18 +342,21 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         model
       )?.id;
     const canonical = <T extends NeoLine>(line: T) => ({ ...line, model: id(line) ?? line.model });
+    const catalogPrefs = {
+      routes: input.prefs.routes.map((route) => ({
+        ...route,
+        lines: route.lines.map(canonical),
+      })),
+      rules: input.prefs.rules.map((rule) => ({ ...rule, line: canonical(rule.line) })),
+    };
+    if (task.pinned) return rankLines({ ...input, prefs: catalogPrefs });
     const choice: Choice = {
       ...input,
       ...task,
-      models,
+      models: task.catalog ?? models,
       tiers: tiers.map((entry) => ({ ...entry, id: id(entry) })),
-      catalogPrefs: {
-        routes: input.prefs.routes.map((route) => ({
-          ...route,
-          lines: route.lines.map(canonical),
-        })),
-        rules: input.prefs.rules.map((rule) => ({ ...rule, line: canonical(rule.line) })),
-      },
+      catalogPrefs,
+      prefs: task.catalog ? catalogPrefs : input.prefs,
     };
     const pending = new Map<string, NeoLine>();
     for (const { line, check } of proposalsFor(choice).flat()) if (check) pending.set(check, line);
@@ -500,6 +512,96 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       return routes.length || rules.length || scope.checked
         ? rank(kind, candidates, scope, true)
         : { ranked: candidates.map((line) => ({ line })), skipped: [], exhausted: false };
+    },
+    rankStart: async ({ draft, target, scope: placement }) => {
+      const repo =
+        placement.repo ??
+        (typeof draft.named?.repository === 'string' ? draft.named.repository : undefined);
+      const scope = { ...placement, repo: repo?.replace(/^github\.com\//i, '') };
+      const { estimate, plan, producesFollowUp, named } = draft;
+      const kind = typeof named?.workKind === 'string' ? named.workKind : 'general';
+      const task = { estimate, plan, producesFollowUp };
+      const effort = sizeEffort(taskSize(kind, estimate, task).size);
+      const { adapter: harness, provider, model, place } = target;
+      const daemon = place?.daemon;
+      const native = !daemon && provider ? await deps.startModels?.(harness) : undefined;
+      const models =
+        daemon || native || (!provider && harness !== 'hyperneo')
+          ? []
+          : usableModels(deps.models?.() ?? [], provider);
+      const catalog: Choice['models'] = native
+        ? [...native]
+            .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
+            .map((row) => ({
+              provider: provider!,
+              id: row.id,
+              codexReasoning: { levels: [...row.efforts], defaultLevel: '' },
+            }))
+        : models;
+      const routes = routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [];
+      const candidates: NeoLine[] = [];
+      for (const row of catalog) {
+        const line = { harness, daemon, provider: row.provider, model: row.id };
+        const resolve = (name: string) =>
+          findInModels(
+            models.filter((m) => m.provider === row.provider),
+            name
+          )?.id ?? name;
+        if (model && resolve(model) !== row.id) continue;
+        const saved = routes.find((entry) =>
+          names({ ...entry, model: resolve(entry.model), effort: undefined }, line)
+        );
+        const levels = row.effortLevels ?? row.codexReasoning?.levels;
+        const requested =
+          target.effort ??
+          (saved?.effort && (!levels?.length || levels.includes(saved.effort))
+            ? saved.effort
+            : undefined);
+        const fitted = levels?.length
+          ? fitThinking(
+              effort,
+              THINKING.filter((value) => levels.includes(value)),
+              'up'
+            )
+          : effort;
+        const selected = requested ?? fitted;
+        if (!selected || (levels?.length && !levels.includes(selected))) continue;
+        candidates.push({ ...line, effort: selected });
+      }
+      if (daemon || (!catalog.length && harness !== 'hyperneo' && !native)) {
+        for (const entry of routes) {
+          const line = {
+            harness,
+            daemon,
+            provider: entry.provider,
+            model: entry.model,
+            effort: target.effort ?? entry.effort ?? effort,
+          };
+          if (
+            (provider && provider !== line.provider) ||
+            (model && model !== line.model) ||
+            !names(entry, line)
+          )
+            continue;
+          candidates.push(line);
+        }
+      }
+      const ranking = await rank(kind, candidates, scope, true, {
+        ...task,
+        catalog,
+        pinned: !!(model || target.effort),
+      });
+      const first = ranking.ranked[0]?.line;
+      if (!first?.effort)
+        return {
+          reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? 'no matching models'}).`,
+        };
+      return {
+        provider: first.provider,
+        model: model ?? first.model,
+        effort: first.effort,
+        rankingId: remember(ranking).rankingId,
+      };
     },
     routingFor: ({ rankingId, draft, target }) => {
       const kept = rankingId ? rankings.get(rankingId) : undefined;

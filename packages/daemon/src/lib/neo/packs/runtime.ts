@@ -189,6 +189,11 @@ export function createNeoService(...args: NeoServiceArgs) {
         createVoicePack(),
         createModelRoutingPack({
           models: lines.models,
+          startModels: (id) =>
+            configured
+              .workAdapters?.()
+              .find((entry) => entry.id === id)
+              ?.startModels?.(),
           check: async ({ harness, model, effort }) =>
             (await lines.resolve({ adapter: harness ?? 'hyperneo', model, effort }))?.ok === true,
           database: () => db.getDatabase(),

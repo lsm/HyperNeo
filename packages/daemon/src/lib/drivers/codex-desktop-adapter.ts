@@ -49,7 +49,7 @@ import {
 } from './codex-desktop-handoff.ts';
 import { codexInterruptFailure } from './codex-interrupt-failure.ts';
 import type { CodexLiveRequests, CodexThreadFacts } from './codex-live-requests.ts';
-import { selectCodexConfiguration } from './codex-start-configuration.ts';
+import { readCodexModels, selectCodexConfiguration } from './codex-start-configuration.ts';
 import {
   admitCodexStatus,
   type CodexRolloutTurn,
@@ -2329,6 +2329,16 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
           ...(thread.archived ? { archived: true } : {}),
         })
       ),
+    startModels: async () => {
+      const models = await withCodexAppServer(
+        { appServer: deps.bootstrapServer },
+        async (server) => {
+          const catalog = await readCodexModels(server);
+          return 'reason' in catalog ? catalog.reason : { ok: true, value: catalog.value };
+        }
+      );
+      return models.ok ? models.value : [];
+    },
     resolveStartConfiguration: (request) =>
       withCodexAppServer({ appServer: deps.bootstrapServer }, (server) =>
         selectCodexConfiguration({ model: request.model, effort: request.effort }, server)

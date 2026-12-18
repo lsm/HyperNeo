@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { saveNeoPackPreference } from '../../../../src/lib/neo/preferences.ts';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -57,7 +58,17 @@ function setup(routingEnabled = true) {
     database: () => db,
     provider: (id) => providers[id],
     models: () =>
-      [tight, roomy].map(({ model, provider }) => ({ id: model, provider }) as ModelInfo),
+      [tight, roomy].map(
+        ({ model, provider }) => ({ id: model, alias: model, provider }) as ModelInfo
+      ),
+    startModels: (id) =>
+      id === 'codex-desktop'
+        ? Promise.resolve([{ id: 'native', efforts: ['medium'], isDefault: true }])
+        : undefined,
+    workAdapters: async () => ({
+      ok: true,
+      value: [{ id: 'codex-desktop', capabilities: ['start'] }],
+    }),
     now: () => NOW,
   });
   const packs = [...createTodoCheckPacks(db), routing];
@@ -77,7 +88,10 @@ function setup(routingEnabled = true) {
     ...runner,
     resolveTarget: existingTodoTarget,
     enabledPacks,
-    identity: async () => ({ configurable: true }),
+    identity: async (adapter: string) => ({
+      configurable: true,
+      fixedProvider: adapter === 'codex-desktop' ? 'openai' : undefined,
+    }),
   };
   const gateway = gatewayFor(db);
   const operations = wireNeoTodoMutations(
@@ -146,6 +160,72 @@ describe('named.routing on neo.todo.add', () => {
         rankedFirst: { login: 'kimi', reason: expect.stringContaining('10% used') },
         admitted: true,
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('honors partial selections and the fixed driver catalog', async () => {
+    const { db, add, sessions, routingOf } = setup();
+    try {
+      const chosen = await add('Partial', {
+        target: { verb: 'start', adapter: 'hyperneo', model: 'opus', effort: 'high', place },
+      });
+      expect(sessions.get(chosen.id)).toMatchObject({
+        provider: 'anthropic',
+        model: 'opus',
+        effort: 'high',
+      });
+      const native = await add('Native', {
+        target: { verb: 'start', adapter: 'codex-desktop', place },
+      });
+      expect(sessions.get(native.id)).toMatchObject({
+        provider: 'openai',
+        model: 'native',
+        effort: 'medium',
+      });
+      expect(routingOf(native.id)).toMatchObject({
+        admitted: true,
+        rankedFirst: { reason: 'usage unknown' },
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a repository rule excludes the roomier provider and an exhausted ranking writes nothing', async () => {
+    const { db, add, ask, sessions, store, invoke } = setup();
+    try {
+      const never = { repos: ['sample/project'] };
+      const scope = { kind: 'global' as const, key: '' };
+      const input = {
+        ...work,
+        named: { ...work.named, repository: 'sample/project' },
+        target: { verb: 'start', adapter: 'hyperneo', place },
+      };
+      saveNeoPackPreference(db, 'model-routing', scope, 'rules', [{ line: roomy, never }], NOW);
+      const allowed = await add('Allowed', input);
+      expect(sessions.get(allowed.id)).toMatchObject({ provider: 'anthropic' });
+      saveNeoPackPreference(
+        db,
+        'model-routing',
+        scope,
+        'rules',
+        [tight, roomy].map((line) => ({ line, never })),
+        NOW
+      );
+      expect(
+        await invoke('neo.todo.add', {
+          ...input,
+          askId: ask.id,
+          title: 'Refused',
+          instruction: 'Do it.',
+          check: pendingTodoCheck,
+          plan: false,
+          after: [],
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('excluded by a rule') });
+      expect(store.listTodos(ask.id)).toHaveLength(1);
     } finally {
       db.close();
     }

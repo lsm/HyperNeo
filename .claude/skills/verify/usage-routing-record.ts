@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { AnthropicProvider } from '../../../packages/daemon/src/lib/providers/anthropic-provider.ts';
-import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
+import { getAvailableModels, setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
+import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/preferences.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -143,7 +144,30 @@ try {
   const saved = stored(automatic.todo.id);
   assert.deepEqual(saved, observed.routed);
   assert.match((saved?.rankedFirst as { reason: string }).reason, /usage unknown/);
-  console.log('Automatic start matches the ranked start with unknown usage');
+  const read = await call('neo.todo.read', { todoId: automatic.todo.id });
+  assert.equal(read.startConfiguration.requestedModel, sized.model);
+  assert.equal(read.startConfiguration.requestedEffort, sized.effort);
+  const models = getAvailableModels('global');
+  getProviderRegistry().register({
+    id: 'kimi',
+    isAvailable: async () => true,
+    getUsage: async () => ({
+      supported: true,
+      provider: 'kimi',
+      windows: [{ label: 'week', used: 60, limit: 100, resetAt: null }],
+    }),
+  } as Provider);
+  setModelsCache(new Map([['global', [...models, { ...models[0], id: 'k2', alias: 'k2', provider: 'kimi' }]]]));
+  const known = await add('Synthetic known', undefined, true);
+  assert.equal(known.todo.named.routing.rankedFirst.login, 'kimi');
+  assert.match(known.todo.named.routing.rankedFirst.reason, /60% used/);
+  const scope = { kind: 'global' as const, key: '' };
+  saveNeoPackPreference(db, 'model-routing', scope, 'routes', [{ kind: 'operate', lines: [line] }], Date.now());
+  const preferred = await add('Synthetic preferred', undefined, true);
+  assert.equal(preferred.todo.named.routing.rankedFirst.login, 'anthropic');
+  assert.equal(preferred.todo.named.routing.line.model, 'claude-opus-5-5');
+  assert.equal(preferred.todo.named.routing.line.effort, 'medium');
+  console.log('Three automatic starts verified by MCP: unknown usage, known peer, saved route');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/usage-routing-record.json'), JSON.stringify(evidence, null, 2));

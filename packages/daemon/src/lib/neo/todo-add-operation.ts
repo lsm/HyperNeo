@@ -17,7 +17,7 @@ import {
   NEO_INPUT_REQUIRED,
   resolveNeoInputMatter,
 } from './input-matter.ts';
-import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
+import { neoTodoRepository, type NeoPack, type NeoTodoCheckResult } from './pack-contract.ts';
 import { neoTodoRouting } from './pack-selection.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
 import { neoFollowUpMatter } from './todo-placement.ts';
@@ -289,6 +289,37 @@ export function wireNeoTodoAdd(
     )
     .pipe(planTodoWorker, ['input', 'desktopModels'], 'result:outcome')
     .pipe(
+      async (input: AddInput, ask: NeoAsk) => {
+        const { target } = input;
+        if (
+          input.desktopApps ||
+          target?.verb !== 'start' ||
+          (target.provider && target.model && target.effort)
+        )
+          return { value: input };
+        const enabled = controls.enabledPacks?.() ?? [];
+        const rankStart = enabled.find((pack) => pack.rankStart)?.rankStart;
+        if (!rankStart) return { value: input };
+        const fixed = (await controls.identity?.(target.adapter, target.place?.daemon))
+          ?.fixedProvider;
+        if (fixed && target.model && target.effort) return { value: input };
+        const selected = await rankStart({
+          draft: input,
+          target: { ...target, provider: target.provider ?? fixed },
+          scope: {
+            repo: neoTodoRepository(input, enabled, { ask: null }) ?? undefined,
+            projectId: ask.projectId ?? undefined,
+          },
+        });
+        if ('reason' in selected) return { reason: { ok: false, reason: selected.reason } };
+        const { rankingId, ...identity } = selected;
+        return { value: { ...input, rankingId, target: { ...target, ...identity } } };
+      },
+      ['outcome', 'ask'],
+      'result:outcome'
+    )
+    .pipe((input: AddInput) => input, 'outcome', 'selected')
+    .pipe(
       async (input: AddInput) => {
         const { resolveNeoTodoDraft } = await import('./todo-operations.ts');
         return resolveNeoTodoDraft(
@@ -339,7 +370,7 @@ export function wireNeoTodoAdd(
           packs(),
           input.rankingId
         ),
-      ['outcome', 'ask', 'placement', 'input'],
+      ['outcome', 'ask', 'placement', 'selected'],
       'outcome'
     )
     .pipe(

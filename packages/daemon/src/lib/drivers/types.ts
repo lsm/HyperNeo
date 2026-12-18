@@ -465,6 +465,13 @@ export interface WorkAdapter {
   ) => Promise<Result<
     z.infer<typeof workStartConfiguration.schema> & { provider?: string }
   > | null>;
+  readonly startModels?: () => Promise<
+    readonly {
+      id: string;
+      efforts: readonly string[];
+      isDefault?: boolean;
+    }[]
+  >;
   readonly identity?: AdapterIdentity;
   readonly usageSource?: WorkUsageSource;
   readonly supportsStartPreparation?: boolean;
