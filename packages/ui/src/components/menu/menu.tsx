@@ -31,6 +31,7 @@ import {
   useResolvedAnchor,
   type AnchorPropsWithSelection,
 } from '../../internal/use-anchor-props.ts';
+import { useIsTopLayer } from '../../internal/use-is-top-layer.ts';
 import { useResolveButtonType } from '../../internal/use-resolve-button-type.ts';
 import { useScrollLock } from '../../internal/use-scroll-lock.ts';
 import { useSyncRefs } from '../../internal/use-sync-refs.ts';
@@ -94,11 +95,6 @@ function MenuFn({ as: Tag = Fragment, children, ...rest }: MenuProps) {
   const itemsRef = useRef<HTMLElement | null>(null);
 
   const stackMachine = stackMachines.get(null);
-
-  const isTopLayerRef = useRef(true);
-  useIsoMorphicEffect(() => {
-    isTopLayerRef.current = stackMachine.selectors.isTop(stackMachine.state, id);
-  });
 
   useIsoMorphicEffect(() => {
     if (open) {
@@ -376,14 +372,7 @@ function MenuItemsFn({
     rest.ref as RefObject<HTMLElement | null> | ((instance: HTMLElement) => void) | null
   );
 
-  const stackMachine = stackMachines.get(null);
-  const isTopLayerRef = useRef(true);
-  useIsoMorphicEffect(() => {
-    isTopLayerRef.current = stackMachine.selectors.isTop(stackMachine.state, menuId);
-  });
-
-  const shouldHandleEvents =
-    open && (isTopLayerRef.current || !stackMachine.selectors.inStack(stackMachine.state, menuId));
+  const shouldHandleEvents = useIsTopLayer(open, menuId);
 
   const searchBufferRef = useRef('');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

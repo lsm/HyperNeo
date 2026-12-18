@@ -26,6 +26,7 @@ import {
   useResolvedAnchor,
   type AnchorPropsWithSelection,
 } from '../../internal/use-anchor-props.ts';
+import { useIsTopLayer } from '../../internal/use-is-top-layer.ts';
 import { useResolveButtonType } from '../../internal/use-resolve-button-type.ts';
 import { useScrollLock } from '../../internal/use-scroll-lock.ts';
 import { optionalRef, useSyncRefs } from '../../internal/use-sync-refs.ts';
@@ -437,20 +438,16 @@ function PopoverPanelFn({
 
   const stackMachine = stackMachines.get(null);
 
-  const isTopLayerRef = useRef(true);
-
   useIsoMorphicEffect(() => {
     if (open) {
       stackMachine.actions.push(id);
-      isTopLayerRef.current = stackMachine.selectors.isTop(stackMachine.state, id);
       return () => {
         stackMachine.actions.pop(id);
       };
     }
   }, [open, id, stackMachine]);
 
-  const shouldHandleEvents =
-    open && (isTopLayerRef.current || !stackMachine.selectors.inStack(stackMachine.state, id));
+  const shouldHandleEvents = useIsTopLayer(open, id);
 
   const trapFocus = modal || focusContainment;
 
