@@ -140,6 +140,7 @@ describe('Neo as one session', () => {
     });
     expect(service.todos.getTodo(id)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
     expect(told).toEqual([]);
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
     await service.sweepPacks();
     expect(
       db

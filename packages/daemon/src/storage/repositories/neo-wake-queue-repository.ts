@@ -78,6 +78,7 @@ export type HeldAttention = Pick<
   | 'handed'
 > & {
   latestOnly: boolean;
+  heldAt?: number;
 };
 
 export const heldNeoVersion = (payload: unknown) =>
@@ -119,7 +120,7 @@ export function readHeldNeoNotes(db: Database, sessionId: string, legacyOnly = f
         ...(!neoAttention && { preserveText: true }),
         ...(neoProducerReceipt?.workerReport && { workerReport: true }),
         version: { jobId: job.id, payloadHash: heldNeoVersion(job.payload) },
-        heldAt: job.createdAt,
+        heldAt: neoAttention?.heldAt ?? job.createdAt,
       };
     });
 }
@@ -223,7 +224,7 @@ export class NeoWakeQueueRepository {
           }).length)
       )
         return true;
-      let superseded: string[] = [];
+      const superseded: string[] = [];
       if (attention?.latestOnly) {
         const match = {
           'to.sessionId': sessionId,
@@ -236,11 +237,14 @@ export class NeoWakeQueueRepository {
           | HeldAttention
           | undefined;
         if (latest && latest.since > attention.since) return true;
-        superseded = jobs
-          .listActiveByPayload(LANE, match, ['pending'])
-          .flatMap(({ id, payload }) =>
-            (payload.neoAttention as HeldAttention).handed ? [] : [id]
-          );
+        let heldAt = decodeUlidTimestamp(entry.id);
+        for (const job of jobs.listActiveByPayload(LANE, match, ['pending'])) {
+          const prior = job.payload.neoAttention as HeldAttention;
+          if (prior.handed) continue;
+          superseded.push(job.id);
+          heldAt = Math.min(heldAt, prior.heldAt ?? job.createdAt);
+        }
+        if (superseded.length) attention = { ...attention, heldAt };
       }
       inserted = this.hold(entry, receipt, attention, producer);
       if (inserted) {

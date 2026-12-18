@@ -104,7 +104,7 @@ describe('neo.helper.report', () => {
       [],
       [],
       { busy: false, settled: true },
-      Date.now()
+      Date.now() + 10 * 60_000
     ).message;
 
   test('a handled item closes and leaves Neo one sentence that does not wake it', async () => {

@@ -957,19 +957,21 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       return (page.standaloneQuestions ?? []).filter((card) => card.replyTo?.includes(nextId));
     };
     await sweep();
+    expect(reminders()).toEqual([]);
+    database
+      .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?')
+      .run(new Date(Date.now() - 25 * 3_600_000).toISOString(), nextId);
+    await sweep();
     const listDeadline = Date.now() + 15_000;
     while (!reminders().length && Date.now() < listDeadline)
       await new Promise((resolve) => setTimeout(resolve, 50));
     expect(reminders()[0]).toContain('# Neo attention round');
     expect(await cards()).toEqual([]);
-    database
-      .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?')
-      .run(new Date(Date.now() - 25 * 3_600_000).toISOString(), nextId);
     await sweep();
     expect(await cards()).toEqual([]);
     database
       .prepare("UPDATE neo_turn_told SET told_at = ? WHERE kind = 'neo.turn_list' AND id = ?")
-      .run(Date.now() - 31 * 60_000, nextId);
+      .run(Date.now() - 40 * 60_000, nextId);
     await sweep();
     const toldTimes = () =>
       (

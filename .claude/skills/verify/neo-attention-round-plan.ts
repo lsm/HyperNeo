@@ -60,7 +60,7 @@ assert.deepEqual(plan.consume.map(({ id }) => id).sort(), [
 assert.equal(plan.told.length, 1);
 assert.equal(plan.told[0].times, 2);
 const pending = rows.filter(({ id }) => !plan.consume.some((row) => row.id === id));
-const next = planNeoRound(pending, [waiting], plan.told, { ...trigger, settled: true }, now);
+const next = planNeoRound(pending, [waiting], plan.told, { ...trigger, settled: true }, now + 10 * 60_000);
 assert(next.message?.text.includes('The worker is idle.'));
 assert.notEqual(next.message?.uuid, plan.message.uuid);
 assert.deepEqual(next.told, []);

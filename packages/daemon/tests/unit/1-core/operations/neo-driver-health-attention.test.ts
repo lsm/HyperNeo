@@ -61,6 +61,9 @@ test('a driver health incident reaches Neo once across sweeps, and a new inciden
   expect(told()).toHaveLength(1);
   record(health('unavailable', clock));
   await service.sweepPacks();
+  expect(told()).toHaveLength(1);
+  clock += 10 * 60_000;
+  await service.sweepPacks();
   expect(told()).toHaveLength(2);
 });
 
@@ -70,6 +73,8 @@ test('a driver health incident waits for Neo and is told once Neo exists', async
   expect(told()).toEqual([]);
   service.repo.reserveBinding({ sessionId: 'neo-root', projectId: null, kind: 'neo' });
   await service.sweepPacks();
+  expect(told()).toEqual([]);
+  clock += 10 * 60_000;
   await service.sweepPacks();
   expect(told()).toHaveLength(1);
 });

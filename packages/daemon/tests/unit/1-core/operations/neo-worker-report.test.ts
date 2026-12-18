@@ -888,7 +888,7 @@ test('a question from a session with no open todo appears on Neo’s recurring t
     expect(wakes()).toHaveLength(before + 1);
     expect(wakes().at(-1)).toContain('# Neo attention round');
     expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
-    await sweep(now + 60 * 60_000);
+    await sweep(now + 70 * 60_000);
     expect(wakes()).toHaveLength(before + 1);
     expect(sweep.helped).toEqual([
       expect.stringContaining(`(${request.id}): it is ready and the daemon cannot start it`),

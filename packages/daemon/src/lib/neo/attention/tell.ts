@@ -22,11 +22,8 @@ type Message = {
   text: string;
   latestOnly: boolean;
   repeats: boolean;
-  chore: boolean;
 };
-export type NeoAttentionOutcome =
-  | Omit<Message, 'latestOnly' | 'repeats' | 'chore'>
-  | { dropped: string };
+export type NeoAttentionOutcome = Omit<Message, 'latestOnly' | 'repeats'> | { dropped: string };
 
 export type AttendSessionAttention = (
   sessionId: string,
@@ -39,7 +36,7 @@ export const neoAttentionDelivery = (
   requestRound?: (kind: 'p1' | 'chore') => Promise<void> | undefined
 ) => ({
   hold: async (
-    { uuid, text, told, latestOnly, repeats, chore }: Message,
+    { uuid, text, told, latestOnly, repeats }: Message,
     event: NeoAttentionEvent
   ): Promise<boolean | 'target_gone'> => {
     const sessionId = await session();
@@ -83,7 +80,7 @@ export const neoAttentionDelivery = (
       event.legacyDelivery?.sessionId
     );
     if (told === 1 && inserted) await requestRound?.('p1');
-    else if (chore && inserted) void requestRound?.('chore');
+    else if (inserted && (told === 2 || told === 3)) void requestRound?.('chore');
     return true;
   },
 });
@@ -115,8 +112,7 @@ export function createNeoAttention(deps: {
         const kind = kinds.find(({ id }) => id === event.kind);
         const latestOnly = kind?.latestOnly?.(event) ?? false;
         const repeats = decided.level === 3 && !!kind?.ladder?.length;
-        const chore = !!kind?.chore;
-        return { told: decided.level, step: decided.step, uuid, text, latestOnly, repeats, chore };
+        return { told: decided.level, step: decided.step, uuid, text, latestOnly, repeats };
       },
       ['event', 'outcome'],
       'message'

@@ -98,17 +98,17 @@ describe('the Neo attention round and one-day card', () => {
   afterEach(() => db.close());
 
   const woken = async (at: number) => {
-    await sweep(at);
-    await sweep(at + 30 * MINUTE);
+    await sweep(at + 10 * MINUTE);
+    await sweep(at + 50 * MINUTE);
   };
   const fail = (id: string, at: number) =>
     store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
 
-  test('a chore that turns five minutes old goes to the helper by itself, without a sweep', async () => {
-    add('todo-1');
+  test('a chore that turns ten minutes old goes to the helper by itself, without a sweep', async () => {
+    add('todo-1', 'Ship it', Date.now());
     const started = Promise.withResolvers<string>();
     const run = gatewayFor(db).run.bind(gatewayFor(db));
-    const heldAt = Date.now() - 5 * MINUTE + 200;
+    const heldAt = Date.now() - 10 * MINUTE + 200;
     const entry = createMailboxEntry({
       to: { kind: 'session', sessionId: ROOT },
       origin: 'neo.attention',
@@ -222,7 +222,7 @@ describe('the Neo attention round and one-day card', () => {
       session: () => ROOT,
       busy: () => true,
       held: async () => [],
-      now: () => T0,
+      now: () => T0 + 10 * MINUTE,
       named: () => {},
       clone: {
         state: () => ({ running: false, held: new Set(), free: () => true }),
@@ -248,12 +248,12 @@ describe('the Neo attention round and one-day card', () => {
     expect(queued).toEqual([{ text: expect.stringContaining('(todo-1): it has no instruction') }]);
   });
 
-  test('a step that fails wakes Neo on the next sweep, and its second reminder goes to the helper', async () => {
+  test('a step that fails wakes Neo at ten minutes, and its second reminder goes to the helper', async () => {
     add('todo-1');
     fail('todo-1', T0);
-    await sweep(T0 + 2 * MINUTE);
+    await sweep(T0 + 10 * MINUTE);
     expect(lists()).toHaveLength(1);
-    for (let at = T0 + 10 * MINUTE; at <= T0 + 2 * 60 * MINUTE; at += 10 * MINUTE) {
+    for (let at = T0 + 50 * MINUTE; at <= T0 + 130 * MINUTE; at += 40 * MINUTE) {
       await sweep(at + MINUTE);
     }
     expect(lists()).toHaveLength(3);
@@ -262,12 +262,12 @@ describe('the Neo attention round and one-day card', () => {
 
   test('a step joining the list wakes Neo even when the list was told minutes ago', async () => {
     add('todo-1', 'First');
-    await sweep(T0);
-    add('todo-2', 'Second', T0 + 5 * MINUTE);
-    await sweep(T0 + 6 * MINUTE);
+    await sweep(T0 + 10 * MINUTE);
+    add('todo-2', 'Second', T0 + 15 * MINUTE);
+    await sweep(T0 + 25 * MINUTE);
     expect(lists()).toHaveLength(2);
     expect(lists()[1]).toContain('(todo-2)');
-    await sweep(T0 + 7 * MINUTE);
+    await sweep(T0 + 26 * MINUTE);
     expect(lists()).toHaveLength(2);
   });
 
@@ -276,15 +276,14 @@ describe('the Neo attention round and one-day card', () => {
     await sweep(T0 + DAY);
     await sweep(T0 + DAY + MINUTE);
     expect(cards()).toEqual([]);
-    await sweep(T0 + DAY + 30 * MINUTE);
+    await sweep(T0 + DAY + 40 * MINUTE);
     expect(cards()).toEqual([]);
-    await sweep(T0 + DAY + 31 * MINUTE);
+    await sweep(T0 + DAY + 41 * MINUTE);
     expect(cards()).toHaveLength(1);
   });
 
   test('five steps waiting on Neo are one list message, and their second reminder goes to the helper', async () => {
     for (let index = 0; index < 5; index++) add(`todo-${index}`, `Step ${index}`);
-    await sweep(T0);
     await sweep(T0 + 10 * MINUTE);
     expect(lists()).toHaveLength(1);
     expect(
@@ -293,7 +292,7 @@ describe('the Neo attention round and one-day card', () => {
         .filter((line) => line.startsWith('- Todo '))
     ).toHaveLength(5);
     expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): it has no instruction');
-    await sweep(T0 + 30 * MINUTE);
+    await sweep(T0 + 50 * MINUTE);
     expect(lists()).toHaveLength(1);
     expect(sweep.helped).toHaveLength(1);
     expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(5);
@@ -306,20 +305,22 @@ describe('the Neo attention round and one-day card', () => {
     expect(sweep.helped).toEqual([]);
   });
 
-  test('a step goes to the helper once it has waited five minutes for a busy Neo', async () => {
+  test('a step goes to the helper once it has waited ten minutes for a busy Neo', async () => {
     add('todo-1');
     sweep.neo.busy = true;
-    await sweep(T0 + 10 * MINUTE);
-    await sweep(T0 + 14 * MINUTE);
+    await sweep(T0);
+    await sweep(T0 + 5 * MINUTE);
     expect(sweep.helped).toEqual([]);
-    await sweep(T0 + 15 * MINUTE);
+    await sweep(T0 + 10 * MINUTE);
     expect(sweep.helped).toHaveLength(1);
     expect(lists()).toEqual([]);
   });
 
-  test('six steps at once go to the helper, and Neo is not woken', async () => {
+  test('six steps wait ten minutes for the helper, and Neo is not woken', async () => {
     for (let index = 0; index < 6; index++) add(`todo-${index}`, `Step ${index}`);
     await sweep(T0);
+    expect(sweep.helped).toEqual([]);
+    await sweep(T0 + 10 * MINUTE);
     expect(lists()).toEqual([]);
     expect(sweep.helped).toHaveLength(1);
     expect(sweep.helped[0].match(/^- Todo /gm)).toHaveLength(6);

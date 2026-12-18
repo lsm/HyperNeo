@@ -15,7 +15,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const sessionId = 'neo';
-const now = 60_000;
+const now = 11 * 60_000;
 const subject = { type: 'todo', id: 'release' };
 const stalled = {
   kind: 'todo.stalled',
@@ -71,7 +71,7 @@ describe('neo.attention.commitRound', () => {
       id,
       level: 2 as const,
       text: id,
-      heldAt: now,
+      heldAt: now - 10 * 60_000,
       version: {
         jobId: held.id,
         payloadHash: createHash('sha256').update(canonicalJson(saved.payload)).digest('hex'),
@@ -111,7 +111,7 @@ describe('neo.attention.commitRound', () => {
       [],
       [],
       { busy: true, settled: true },
-      now
+      Date.now() + 10 * 60_000
     );
     expect(plan.message?.text).toContain('## P2 · Progress');
     expect(plan.message?.text).toContain('original-progress');

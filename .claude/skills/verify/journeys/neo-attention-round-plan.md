@@ -13,7 +13,7 @@ the single rendered message in P1 through P4 order. Two questions about the
 release have separate bullets. The covered question is consumed without being
 shown. The release escalation stays pending, and the documentation repeat
 reports its prior tell count and absolute start time. A reversed read produces
-the same text and UUID. After a simulated commit, the next settled round shows
+the same text and UUID. After a simulated commit, the round ten minutes later shows
 the pending release escalation and consumes it once.
 
 This slice has no round delivery caller. The helper observes the exact message

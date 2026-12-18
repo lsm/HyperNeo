@@ -50,10 +50,9 @@ type RoundLine = Condition & {
   text: string;
   matterId?: string;
   chore?: boolean;
-  timesBefore?: number;
+  timesBefore: number;
+  readyAt: number;
   details?: MessageContent[];
-  workerReport?: boolean;
-  preserveText?: boolean;
   handed?: number;
 };
 type RoundPlan = {
@@ -68,14 +67,15 @@ type RoundPlan = {
     legacyNotes?: true;
   } | null;
   clone?: NeoCloneBatch & { uuid: string; store: HandedScan[] };
-  nextBacklogAt?: number;
+  nextWakeAt?: number;
+  rerun?: boolean;
   waiting: [string, number][];
 };
 
-const BUSY_GRACE = 30 * 60_000;
+const BATCH_WAIT = 10 * 60_000;
 const BACKLOG_SIZE = 5;
 const BACKLOG_WAIT = 5 * 60_000;
-const LEVELS = [1, 2, 3, 4] as const;
+
 const LEVEL_NAMES = {
   1: 'Decide now',
   2: 'Progress',
@@ -92,7 +92,12 @@ export const episodeKey = (item: Condition) => JSON.stringify([conditionKey(item
 const covered = (item: AttentionLine & { handed?: number }) =>
   !item.handed && coveredNeoAttention(item.kind, item.covered, item.cardWaitProgress);
 
+const isStuck = (item: Condition) => item.kind === 'todo.blocked' || item.kind === 'todo.stalled';
+const isUrgent = (line: RoundLine) => line.level === 1 || (isStuck(line) && !line.timesBefore);
+const deadline = (line: RoundLine) => (line.level === 4 ? Infinity : line.readyAt + BATCH_WAIT);
+
 const isChore = (line: RoundLine) =>
+  !isUrgent(line) &&
   (line.chore || !!line.handed) &&
   (line.handed ?? 0) < 2 &&
   (line.level === 2 || line.level === 3) &&
@@ -130,12 +135,13 @@ const absolute = (time: number) => new Date(time).toISOString();
 
 const ROUND_HEADING = '# Neo attention round';
 const HANDOFF_PREVIEW_BYTES = 512;
+const OVERDUE_PREVIEW_BYTES = 512;
 const levelHeading = (level: Level) => `## P${level} · ${LEVEL_NAMES[level]}`;
 const bytes = (value: string) => Buffer.byteLength(value);
 const overflow = (remaining: number) => `\n\n${remaining} more not shown.`;
 
 function renderRoundLine(item: RoundLine): string {
-  const times = item.timesBefore ?? 0;
+  const times = item.timesBefore;
   const told =
     item.level === 3 ? `told ${times} ${times === 1 ? 'time' : 'times'} before this round; ` : '';
   const returned =
@@ -158,8 +164,11 @@ function clipRoundLine(text: string, limit: number): string {
   return prefix + suffix;
 }
 
-function renderNeoRound(lines: readonly RoundLine[]) {
-  const ordered = LEVELS.flatMap((level) => lines.filter((line) => line.level === level));
+function renderNeoRound(lines: readonly RoundLine[], now: number) {
+  const rank = (line: RoundLine) => (isUrgent(line) ? 0 : deadline(line) <= now ? 1 : line.level);
+  const ordered = lines.toSorted((a, b) => rank(a) - rank(b) || a.readyAt - b.readyAt);
+  const reserved = ordered.find((line) => rank(line) === 1);
+  let urgentFull = false;
   const shown = new Set<RoundLine>();
   let text = ROUND_HEADING;
   let used = bytes(text);
@@ -167,26 +176,36 @@ function renderNeoRound(lines: readonly RoundLine[]) {
   let offset = 0;
   let previousLevel: Level | undefined;
   let previousSubject: string | undefined;
-  for (const [index, line] of ordered.entries()) {
+  for (const line of ordered) {
+    if (urgentFull && isUrgent(line)) continue;
     const key = subjectKey(line);
     const newLevel = line.level !== previousLevel;
     const heading = newLevel ? `\n\n${levelHeading(line.level)}` : '';
+    const label = `${line.subject.type} ${line.subject.id}`;
     const group =
-      newLevel || key !== previousSubject ? `\n\n### ${line.subject.type} ${line.subject.id}` : '';
+      newLevel || key !== previousSubject
+        ? `\n\n### ${bytes(label) > 256 ? clipRoundLine(label, 256) : label}`
+        : '';
     const handoffDetails =
       line.kind === WORK_HANDOFF_ATTENTION && bytes(line.text) > HANDOFF_PREVIEW_BYTES;
     const preview = handoffDetails
       ? { ...line, text: clipRoundLine(line.text, HANDOFF_PREVIEW_BYTES) }
       : line;
     const block = `${heading}${group}\n${renderRoundLine(preview)}`;
-    const remaining = ordered.length - index - 1;
-    const limit = NEO_TURN_LIST_BUDGET - used - (remaining ? bytes(overflow(remaining)) : 0);
-    if (bytes(block) > limit && shown.size) break;
+    const remaining = ordered.length - shown.size - 1;
+    const reserve = reserved && isUrgent(line) ? OVERDUE_PREVIEW_BYTES : 0;
+    const limit =
+      NEO_TURN_LIST_BUDGET - used - reserve - (remaining ? bytes(overflow(remaining)) : 0);
+    if (bytes(block) > limit && shown.size && line !== reserved) {
+      if (!reserve) break;
+      urgentFull = true;
+      continue;
+    }
     const clipped = bytes(block) > limit;
     const visible = clipped ? clipRoundLine(block, limit) : block;
     text += visible;
     used += bytes(visible);
-    const fullText = handoffDetails || (clipped && (line.workerReport || line.preserveText));
+    const fullText = handoffDetails || clipped;
     if (fullText || line.details?.length) {
       content.push({ type: 'text', text: text.slice(offset) });
       if (fullText) content.push({ type: 'text', text: line.text });
@@ -206,12 +225,23 @@ function planRound(
   rows: readonly HeldNeoAttention[],
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
-  trigger: Trigger,
   now: number,
   stepOnly = false,
   clone?: CloneState
 ): RoundPlan {
-  const taken = new Set(mattersOf(rows.filter((row) => row.level === 1 && !covered(row))));
+  const history = new Map(told.map((item) => [conditionKey(item), item]));
+  const timesBefore = (item: Condition) => {
+    const previous = history.get(conditionKey(item));
+    return previous?.since === item.since ? previous.times : 0;
+  };
+  const taken = new Set(
+    mattersOf([
+      ...rows.filter((row) => row.level === 1 && !covered(row)),
+      ...[...rows, ...scanned].filter(
+        (item) => isStuck(item) && !covered(item) && !timesBefore(item) && item.since <= now
+      ),
+    ])
+  );
   const free = ({ matterId }: Pick<AttentionLine, 'matterId'>) =>
     !matterId || taken.has(matterId) || !clone?.held.has(matterId);
   const ordered = sortBy(rows.filter(free), (row) => JSON.stringify(heldIdentity(row)));
@@ -219,36 +249,35 @@ function planRound(
   const pending = ordered.filter((row) => !dropped.has(row));
   const urgent = new Set(pending.filter((row) => row.level === 1).map(attentionSubject));
   const included = pending.filter((row) => row.level !== 3 || !urgent.has(attentionSubject(row)));
-  const history = new Map(told.map((item) => [conditionKey(item), item]));
+  let deferred = pending.length !== included.length;
   const stored = new Set(rows.map(episodeKey));
   const due = sortBy(scanned.filter(free), conditionKey).flatMap((item) => {
-    if (stored.has(episodeKey(item)) || covered(item) || urgent.has(attentionSubject(item)))
-      return [];
+    if (stored.has(episodeKey(item)) || covered(item)) return [];
     const previous = history.get(conditionKey(item));
     const dueSince = dueAt(item, previous);
     if (dueSince > now) return [];
-    const times = previous?.since === item.since ? previous.times : 0;
-    const line: RoundLine = { ...item, level: 3, timesBefore: times };
+    if (urgent.has(attentionSubject(item))) {
+      deferred = true;
+      return [];
+    }
+    const line: RoundLine = {
+      ...item,
+      level: 3,
+      timesBefore: timesBefore(item),
+      readyAt: dueSince,
+    };
     return [{ dueSince, waitingSince: item.waitingSince ?? now, line }];
   });
 
-  const mayStart = (readySince: number) =>
-    trigger.settled || !trigger.busy || now - readySince > BUSY_GRACE;
-  const sends =
-    urgent.size > 0 ||
-    (!trigger.helperOnly &&
-      (included.some((row) => (row.level === 2 || row.level === 3) && mayStart(row.heldAt)) ||
-        due.some(({ dueSince }) => mayStart(dueSince))));
-
-  const heldLines = included.map((row) => {
-    const previous = history.get(conditionKey(row));
-    const timesBefore = previous?.since === row.since ? previous.times : 0;
-    return { row, line: { ...row, timesBefore } };
-  });
+  const heldLines = included.map((row) => ({
+    row,
+    line: { ...row, timesBefore: timesBefore(row), readyAt: row.heldAt },
+  }));
 
   const lines = stepOnly
     ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
     : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
+  const sends = lines.some(isUrgent) || lines.some((line) => deadline(line) <= now);
   const chores = [
     ...heldLines.map(({ row, line }) => ({ line, since: row.heldAt })),
     ...due.map(({ line, waitingSince }) => ({ line, since: waitingSince })),
@@ -257,17 +286,20 @@ function planRound(
     !clone?.running &&
     (chores.length > BACKLOG_SIZE || chores.some(({ since }) => now - since >= BACKLOG_WAIT));
   const forClone = (line: RoundLine) =>
+    sends &&
     isChore(line) &&
-    (behind || (sends && line.level === 3 && line.timesBefore === 1)) &&
+    (behind || (line.level === 3 && line.timesBefore === 1)) &&
     !!clone?.free(line.matterId!);
   const toNeo = new Set(mattersOf(lines.filter((line) => line.level !== 4 && !forClone(line))));
   const takes = (line: RoundLine) => forClone(line) && !toNeo.has(line.matterId!);
-  const helperRound = renderNeoRound(clone?.running ? [] : lines.filter(takes));
+  const helperLines = clone?.running ? [] : lines.filter(takes);
+  const helperRound = renderNeoRound(helperLines, now);
   const handed = [...helperRound.shown];
   const given = new Set(mattersOf(handed));
-  const { text, content, shown } = renderNeoRound(
-    sends ? lines.filter((line) => !takes(line) && !given.has(line.matterId ?? '')) : []
-  );
+  const rootLines = sends
+    ? lines.filter((line) => !takes(line) && !given.has(line.matterId ?? ''))
+    : [];
+  const { text, content, shown } = renderNeoRound(rootLines, now);
   const delivered = heldLines.filter(({ line }) => shown.has(line) || handed.includes(line));
   const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
   const toClone = new Set(
@@ -285,7 +317,7 @@ function planRound(
       const key = conditionKey(line);
       const previous = updates.get(key) ?? history.get(key);
       if ('row' in item && previous && previous.since > since) continue;
-      updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
+      updates.set(key, { kind, subject, since, times: timesBefore + 1, toldAt: now });
     }
     return sortBy([...updates.values()], conditionKey);
   };
@@ -296,17 +328,16 @@ function planRound(
   ];
   const bumps = tell(counted.filter(withNeo));
   const cloneTold = tell(counted.filter((item) => !withNeo(item)));
-  const nextBacklogAt = chores
-    .filter(
-      ({ line, since }) => !shown.has(line) && !handed.includes(line) && since + BACKLOG_WAIT > now
-    )
-    .map(({ since }) => since + BACKLOG_WAIT)
+  const nextWakeAt = lines
+    .filter((line) => !shown.has(line) && !handed.includes(line) && line.level !== 4)
+    .map(deadline)
+    .filter((at) => at > now)
     .sort((a, b) => a - b)[0];
   const waiting = due
     .filter(({ line }) => !shown.has(line) && !handed.includes(line))
     .map(({ line, waitingSince }): [string, number] => [episodeKey(line), waitingSince]);
   if (!shown.size && !handed.length)
-    return { consume, told: [], message: null, nextBacklogAt, waiting };
+    return { consume, told: [], message: null, nextWakeAt, waiting };
   const uuid = neoDerivedId(
     JSON.stringify([
       'neo-attention-round',
@@ -318,7 +349,8 @@ function planRound(
   return {
     consume,
     told: bumps,
-    nextBacklogAt,
+    nextWakeAt,
+    rerun: deferred || shown.size < rootLines.length || handed.length < helperLines.length,
     waiting,
     matters: mattersOf([...shown].filter((line) => !handed.includes(line))),
     ...(handed.length && {
@@ -356,15 +388,15 @@ export const planNeoRound = (
   rows: readonly HeldNeoAttention[],
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
-  trigger: Trigger,
+  _trigger: Trigger,
   now: number,
   clone?: CloneState
-) => planRound(rows, scanned, told, trigger, now, false, clone);
+) => planRound(rows, scanned, told, now, false, clone);
 
 export const planNeoStepRound = (
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
-  trigger: Trigger,
+  _trigger: Trigger,
   now: number,
   clone?: CloneState
-) => planRound([], scanned, told, trigger, now, true, clone);
+) => planRound([], scanned, told, now, true, clone);

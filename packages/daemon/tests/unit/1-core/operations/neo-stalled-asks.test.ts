@@ -108,6 +108,7 @@ const failTell = (times: number) => {
 };
 
 const deliverRound = async () => {
+  clock += 10 * 60_000;
   await service.events.publish('session.updated', {
     sessionId: root,
     processingState: { status: 'idle' },
@@ -186,12 +187,16 @@ test.each(['active', 'paused'] as const)(
     expect(digests()).toEqual([]);
     goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
     await service.refreshDriverWork();
-    clock += 30 * 60_000;
     await service.sweepPacks();
     expect(mailed()).toHaveLength(2);
     expect(mailed()[1]).toContain('Ask "goal-finished"');
-    expect(mailed()[1]).toContain('- Ask "plain-finished"');
+    expect(mailed()[1]).not.toContain('- Ask "plain-finished"');
     expect(digests()).toEqual([idle('goal-empty')]);
+    clock += 40 * 60_000;
+    await service.sweepPacks();
+    expect(mailed()).toHaveLength(3);
+    expect(mailed()[2]).toContain('- Ask "plain-finished"');
+    expect(mailed()[2]).toContain('- Ask "goal-finished"');
   }
 );
 

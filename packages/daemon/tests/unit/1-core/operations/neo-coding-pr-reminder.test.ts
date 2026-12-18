@@ -180,7 +180,7 @@ describe('coding pull request reminders through the Neo queue', () => {
   }
   async function round(now: number, busy = false) {
     const held = readHeldNeoNotes(db, neo).map((row) => ({ ...row, covered: false }));
-    const plan = planNeoRound(held, [], [], { busy, settled: true }, now);
+    const plan = planNeoRound(held, [], [], { busy, settled: true }, now + 10 * 60_000);
     await gateway.run(neoAttentionCommitRound, {
       sessionId: neo,
       now,

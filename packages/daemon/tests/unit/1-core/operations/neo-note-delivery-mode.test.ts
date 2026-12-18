@@ -72,12 +72,18 @@ describe('Neo daemon notes', () => {
     service.repo.reserveBinding({ sessionId: rootId, projectId: null, kind: 'neo' });
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     service.dispose();
     db.close();
   });
 
-  const settle = () =>
-    events.publish('session.updated', { sessionId: rootId, processingState: { status: 'idle' } });
+  const settleAtDeadline = () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10 * 60_000);
+    return events.publish('session.updated', {
+      sessionId: rootId,
+      processingState: { status: 'idle' },
+    });
+  };
   const turnReports = (queue: 'mailbox' | 'neo_notes') =>
     db
       .getJobQueueRepo()
@@ -408,7 +414,7 @@ describe('Neo daemon notes', () => {
         );
       }
       if (kind === 'heartbeat') {
-        await settle();
+        await settleAtDeadline();
         for (const [id, message, status, count] of [
           ['different-id', 'Prepared the discussion.', 'running', 1],
           ['discussion-turn', 'Prepared the discussion. New reason.', 'running', 2],
@@ -422,7 +428,7 @@ describe('Neo daemon notes', () => {
           await service.todoRunner.refresh((message, error) => {
             throw new Error(message, { cause: error });
           });
-          await settle();
+          await settleAtDeadline();
           expect(reportJobs()).toHaveLength(count);
         }
         await service.dispose();
@@ -517,7 +523,7 @@ describe('Neo daemon notes', () => {
     expect(turnReports('mailbox')).toHaveLength(0);
     expect(told()).toHaveLength(1);
     expect(told()[0]).toContain('Previously handled 19');
-    await settle();
+    await settleAtDeadline();
     workerStatus = 'done';
     service.todos.focusMatter(
       ask.id,

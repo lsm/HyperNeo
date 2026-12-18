@@ -221,7 +221,7 @@ try {
     return told;
   };
   const entry = (id: string) => `- Todo "${id}" (${id}): `;
-  const first = await sweep('two sweeps at the start', 0);
+  const first = await sweep('two sweeps at ten minutes', 1 / 6);
   assert.equal(first.lists.length, 1, 'one list for the pass, not one wake per step');
   assert.equal(first.wakes.length, 0, 'no per-step wake');
   assert(first.lists[0]!.includes(`${entry('failed-step')}it failed (`));
@@ -319,8 +319,12 @@ try {
   await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
   await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
   assert.equal(stepReads - previousReads, 2, 'a settled round reads current step facts');
+  assert.equal(mailbox().length, beforeSettle, 'settle leaves progress pending');
+  service.matterHolds.read('ask');
+  clock += 10 * 60_000;
+  await service.sweepPacks();
   const afterSettle = mailbox().slice(beforeSettle);
-  assert.equal(afterSettle.length, 1, 'a settled Neo gets one round even if already busy again');
+  assert.equal(afterSettle.length, 1, 'a busy Neo gets one round at the deadline');
   assert(afterSettle[0]?.includes(`${entry('settled-step')}it has no instruction`));
   assert(!afterSettle[0]?.includes('(design-only)'), 'a recently told step does not repeat');
   const { uuid } = db.prepare(`
@@ -360,17 +364,20 @@ try {
   for (const id of crowded)
     todos.addTodo(id, 'ask', {
       title: `${id} ${'界'.repeat(145)}`, doneWhen: 'Observed', check: null, named: null,
-      instruction: null, approvedAt: clock, dependsOn: [],
-    }, clock);
+      instruction: null, approvedAt: clock + 1, dependsOn: [],
+    }, clock + 1);
   await service.attend({
     kind: 'todo.wait_ended',
     subject: { type: 'todo', id: 'synthetic-progress' },
     since: clock,
     facts: { text: 'The separate build wait ended.' },
   });
+  await service['attentionRound'].trigger('chore');
   const beforeCrowded = mailbox().length;
+  clock += 10 * 60_000 + 1;
   await service.sweepPacks();
   const firstPage = mailbox()[beforeCrowded]!;
+  evidence.pages = mailbox().slice(beforeCrowded);
   assert(Buffer.byteLength(firstPage) <= 4096, 'round keeps the 4 KiB budget');
   const firstIds = crowded.filter((id) => firstPage.includes(`(${id}):`));
   assert.equal(firstPage.split('\n').at(-1), `${crowded.length - firstIds.length} more not shown.`);
@@ -386,8 +393,7 @@ try {
   const afterPage = db.prepare(
     "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
   ).all() as { id: string }[];
-  assert.deepEqual(afterPage.map(({ id }) => id), firstIds.toSorted(), 'only visible steps count as told');
-  await service.sweepPacks();
+  assert.deepEqual(afterPage.map(({ id }) => id), crowded.toSorted(), 'overflow drains in the same pass');
   const secondPage = mailbox()[beforeCrowded + 1]!;
   assert(secondPage && Buffer.byteLength(secondPage) <= 4096);
   assert(firstIds.every((id) => !secondPage.includes(`(${id}):`)), 'overflow stays due');
@@ -470,7 +476,7 @@ try {
   const beforeRefresh = mailbox().length;
   await service.refreshDriverWork();
   assert(mailbox().slice(beforeRefresh).every((text) => !text.includes('of 3; the todo stays visible')));
-  const lastStall = await stallLines(stallSince + 4 * HOUR);
+  const lastStall = await stallLines(stallSince + 4 * HOUR + 10 * 60_000);
   assert.deepEqual(lastStall, [], 'the repeat goes to a helper without waking Neo');
   await handedToClone(stalled);
   assert.deepEqual(await stallLines(stallSince + 8 * HOUR), []);
@@ -489,7 +495,7 @@ try {
   for (const todo of todos.listTodos('ask').filter(({ id }) => id !== stalled))
     todos.updateTodo(todo, { state: 'removed', reason: 'Synthetic' }, clock);
   const helpersBefore = clones().length;
-  await stallLines(restartedAt + 4 * HOUR);
+  await stallLines(restartedAt + 4 * HOUR + 10 * 60_000);
   assert.equal(clones().length, helpersBefore + 1, 'the new stall gets its own helper');
   await handedToClone(stalled);
   const stallCards = () => todos.listQuestions('ask')
@@ -586,13 +592,14 @@ try {
   await app.jobProcessor.stop();
   assert.equal(sdk.getDeliveryContent(root, 'direct-wake')?.content, 'A wake already enqueued before the upgrade.');
   assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'a standalone wake leaves the note pending');
-  clock += 16 * 60_000;
+  clock += 9 * 60_000;
   db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
     JSON.stringify({ status: 'processing', messageId: 'upgrade-turn', phase: 'thinking' }), root
   );
   await service.refreshDriverWork();
   await service.sweepPacks();
-  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'the old timer does not release the note');
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'the note waits until its deadline');
+  clock += 60_000;
   await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
   const adopted = mailbox().filter((text) => text.includes(legacyText));
   assert.equal(adopted.length, 1, 'the round adopts pending level-less progress');
@@ -687,6 +694,7 @@ try {
     message: { type: 'user', parent_tool_use_id: null, message: { content: oversizedText } },
   });
   assert.equal(legacy.holdOnce(oversizedEntry, legacySubject), true);
+  clock += 10 * 60_000;
   const oversizedKey = `neo-note:${legacySubject}:oversized-progress:${root}`;
   await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
   const oversizedReceipt = jobs.submissionReceipt(oversizedKey, 'v1');
@@ -752,6 +760,8 @@ try {
     since: clock, facts: { text: activeText },
   });
   db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({ status: 'idle' }), root);
+  await service['attentionRound'].trigger('chore');
+  clock += 10 * 60_000;
   failLegacyRead = true;
   try {
     await service.sweepPacks();
@@ -772,6 +782,7 @@ try {
     return `neo-note:${legacySubject}:${id}:${formerNeo}`;
   };
   const coalescedKey = holdFormerProgress('coalesced-sweep', 'Former recipient progress during a turn settlement.');
+  clock += 10 * 60_000;
   await Promise.all([round.trigger('sweep'), round.trigger('p1'), round.trigger('settled')]);
   const coalescedRound = jobs.submissionReceipt(coalescedKey, 'v1');
   assert(typeof coalescedRound === 'string', 'an overlapping sweep still reaches the former recipient');
@@ -781,6 +792,7 @@ try {
   const staleText = 'Former recipient progress before replacement.';
   const freshText = 'Former recipient progress after replacement.';
   const staleKey = holdFormerProgress(staleId, staleText);
+  clock += 10 * 60_000;
   const staleJob = jobs.getLatestByPayload('neo_notes', { messageUuid: staleId });
   assert(staleJob);
   beforeRoundCommit = (sessionId) => {
