@@ -284,6 +284,7 @@ export class NeoService {
   private disposed = false;
   private diskHold: string | null = null;
   private catchingUpTurns = false;
+  private readonly liveSince = Date.now();
   private readonly turnsSeen = new Map<string, number>();
   filePacks: readonly NeoPack[] = [];
   readonly builtinPacks: NeoPack[];
@@ -479,6 +480,10 @@ export class NeoService {
           ? this.sessions.getSessionFromDB(ref.id)?.metadata.workerTemplate
           : undefined,
       workerNames: () => this.workerNames ?? fallbackWorkerNames,
+      recordTurns: (ref) =>
+        recordWorkerTurns(ref, this.turnRecording()).catch((error) =>
+          this.log.warn('Worker turns pending', error)
+        ),
       workerCompact: (id) => this.workAdapters?.().find((adapter) => adapter.id === id),
       invoke: createOperationInvoker(() => this.sessions.getOperationRegistry()),
       packs: () => this.installedPacks(),
@@ -1984,6 +1989,12 @@ export class NeoService {
 
   private turnRecording() {
     return {
+      liveSince: this.liveSince,
+      warn: (error: unknown) => this.log.warn('Worker compaction failed', error),
+      worker: async (ref: WorkRef) =>
+        (await this.todoSessions.read('doingTodoOn', ref, null, ['doing', 'blocked']))
+          ? this.workAdapters?.().find((adapter) => adapter.id === ref.adapter)
+          : undefined,
       turns: {
         cursor: (ref: WorkRef) => this.db.gateway.run(readWorkTurnCursor, ref),
         record: (ref: WorkRef, found: WorkTurnFact[]) =>
