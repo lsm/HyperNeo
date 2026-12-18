@@ -23633,6 +23633,11 @@
             "minLength": 1,
             "type": "string"
           },
+          "harder": {
+            "description": "Todo ID for a harder-than-sized progress report. Use kind done.",
+            "minLength": 1,
+            "type": "string"
+          },
           "idempotencyKey": {
             "maxLength": 200,
             "minLength": 1,
@@ -24630,6 +24635,41 @@
                             "type": "object"
                           }
                         ]
+                      },
+                      "confirm": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "buttons": {
+                            "items": {
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "item": {
+                            "maxLength": 200,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          },
+                          "press": {
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          },
+                          "texts": {
+                            "items": {
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "item",
+                          "texts",
+                          "buttons",
+                          "press"
+                        ],
+                        "type": "object"
                       },
                       "kind": {
                         "enum": [
@@ -29641,6 +29681,44 @@
                                 ],
                                 "type": "object"
                               },
+                              "confirm": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "buttons": {
+                                    "items": {
+                                      "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "item": {
+                                    "maxLength": 200,
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "press": {
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "texts": {
+                                    "items": {
+                                      "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "item",
+                                  "texts",
+                                  "buttons",
+                                  "press"
+                                ],
+                                "type": "object"
+                              },
+                              "confirmText": {
+                                "type": "string"
+                              },
                               "kind": {
                                 "enum": [
                                   "payment",
@@ -29674,6 +29752,21 @@
                                     "properties": {
                                       "done": {
                                         "type": "string"
+                                      },
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -29684,6 +29777,21 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
                                       "not_done": {
                                         "type": "string"
                                       }
@@ -29696,6 +29804,21 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
                                       "unknown": {
                                         "type": "string"
                                       }
@@ -29712,6 +29835,31 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "deleteItem": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "dialogs": {
+                                            "items": false,
+                                            "maxItems": 0,
+                                            "prefixItems": [],
+                                            "type": "array"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "role": {
+                                            "type": "string"
+                                          },
+                                          "value": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "role",
+                                          "dialogs"
+                                        ],
+                                        "type": "object"
+                                      },
                                       "rows": {
                                         "items": {
                                           "additionalProperties": false,
@@ -33051,6 +33199,44 @@
                               ],
                               "type": "object"
                             },
+                            "confirm": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "buttons": {
+                                  "items": {
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "item": {
+                                  "maxLength": 200,
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "press": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "texts": {
+                                  "items": {
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "item",
+                                "texts",
+                                "buttons",
+                                "press"
+                              ],
+                              "type": "object"
+                            },
+                            "confirmText": {
+                              "type": "string"
+                            },
                             "kind": {
                               "enum": [
                                 "payment",
@@ -33084,6 +33270,21 @@
                                   "properties": {
                                     "done": {
                                       "type": "string"
+                                    },
+                                    "followup": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "done",
+                                            "uncertain"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "pattern": "^refused:[\\s\\S]{0,}$",
+                                          "type": "string"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -33094,6 +33295,21 @@
                                 {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "followup": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "done",
+                                            "uncertain"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "pattern": "^refused:[\\s\\S]{0,}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
                                     "not_done": {
                                       "type": "string"
                                     }
@@ -33106,6 +33322,21 @@
                                 {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "followup": {
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "done",
+                                            "uncertain"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "pattern": "^refused:[\\s\\S]{0,}$",
+                                          "type": "string"
+                                        }
+                                      ]
+                                    },
                                     "unknown": {
                                       "type": "string"
                                     }
@@ -33122,6 +33353,31 @@
                                 {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "deleteItem": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "dialogs": {
+                                          "items": false,
+                                          "maxItems": 0,
+                                          "prefixItems": [],
+                                          "type": "array"
+                                        },
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "role": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "role",
+                                        "dialogs"
+                                      ],
+                                      "type": "object"
+                                    },
                                     "rows": {
                                       "items": {
                                         "additionalProperties": false,
@@ -36810,7 +37066,6 @@
                   },
                   "required": [
                     "questionId",
-                    "askId",
                     "answeredAt",
                     "answeredBy",
                     "kind",
@@ -37771,6 +38026,44 @@
                           ],
                           "type": "object"
                         },
+                        "confirm": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "buttons": {
+                              "items": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "item": {
+                              "maxLength": 200,
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "press": {
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "texts": {
+                              "items": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "item",
+                            "texts",
+                            "buttons",
+                            "press"
+                          ],
+                          "type": "object"
+                        },
+                        "confirmText": {
+                          "type": "string"
+                        },
                         "kind": {
                           "enum": [
                             "payment",
@@ -37804,6 +38097,21 @@
                               "properties": {
                                 "done": {
                                   "type": "string"
+                                },
+                                "followup": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "done",
+                                        "uncertain"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^refused:[\\s\\S]{0,}$",
+                                      "type": "string"
+                                    }
+                                  ]
                                 }
                               },
                               "required": [
@@ -37814,6 +38122,21 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "followup": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "done",
+                                        "uncertain"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^refused:[\\s\\S]{0,}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
                                 "not_done": {
                                   "type": "string"
                                 }
@@ -37826,6 +38149,21 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "followup": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "done",
+                                        "uncertain"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^refused:[\\s\\S]{0,}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
                                 "unknown": {
                                   "type": "string"
                                 }
@@ -37842,6 +38180,31 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "deleteItem": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "dialogs": {
+                                      "items": false,
+                                      "maxItems": 0,
+                                      "prefixItems": [],
+                                      "type": "array"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role",
+                                    "dialogs"
+                                  ],
+                                  "type": "object"
+                                },
                                 "rows": {
                                   "items": {
                                     "additionalProperties": false,
@@ -38767,6 +39130,44 @@
                                 ],
                                 "type": "object"
                               },
+                              "confirm": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "buttons": {
+                                    "items": {
+                                      "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "item": {
+                                    "maxLength": 200,
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "press": {
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "texts": {
+                                    "items": {
+                                      "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "item",
+                                  "texts",
+                                  "buttons",
+                                  "press"
+                                ],
+                                "type": "object"
+                              },
+                              "confirmText": {
+                                "type": "string"
+                              },
                               "kind": {
                                 "enum": [
                                   "payment",
@@ -38800,6 +39201,21 @@
                                     "properties": {
                                       "done": {
                                         "type": "string"
+                                      },
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -38810,6 +39226,21 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
                                       "not_done": {
                                         "type": "string"
                                       }
@@ -38822,6 +39253,21 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
                                       "unknown": {
                                         "type": "string"
                                       }
@@ -38838,6 +39284,31 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "deleteItem": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "dialogs": {
+                                            "items": false,
+                                            "maxItems": 0,
+                                            "prefixItems": [],
+                                            "type": "array"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "role": {
+                                            "type": "string"
+                                          },
+                                          "value": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "role",
+                                          "dialogs"
+                                        ],
+                                        "type": "object"
+                                      },
                                       "rows": {
                                         "items": {
                                           "additionalProperties": false,
@@ -42974,6 +43445,9 @@
               }
             ]
           },
+          "confirmedCombined": {
+            "type": "boolean"
+          },
           "questionId": {
             "minLength": 1,
             "type": "string"
@@ -43045,6 +43519,44 @@
                             ],
                             "type": "object"
                           },
+                          "confirm": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "buttons": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "item": {
+                                "maxLength": 200,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "press": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "texts": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "item",
+                              "texts",
+                              "buttons",
+                              "press"
+                            ],
+                            "type": "object"
+                          },
+                          "confirmText": {
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "payment",
@@ -43078,6 +43590,21 @@
                                 "properties": {
                                   "done": {
                                     "type": "string"
+                                  },
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -43088,6 +43615,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "not_done": {
                                     "type": "string"
                                   }
@@ -43100,6 +43642,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "unknown": {
                                     "type": "string"
                                   }
@@ -43116,6 +43673,31 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "deleteItem": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "dialogs": {
+                                        "items": false,
+                                        "maxItems": 0,
+                                        "prefixItems": [],
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "rows": {
                                     "items": {
                                       "additionalProperties": false,
@@ -43756,6 +44338,44 @@
                             ],
                             "type": "object"
                           },
+                          "confirm": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "buttons": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "item": {
+                                "maxLength": 200,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "press": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "texts": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "item",
+                              "texts",
+                              "buttons",
+                              "press"
+                            ],
+                            "type": "object"
+                          },
+                          "confirmText": {
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "payment",
@@ -43789,6 +44409,21 @@
                                 "properties": {
                                   "done": {
                                     "type": "string"
+                                  },
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -43799,6 +44434,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "not_done": {
                                     "type": "string"
                                   }
@@ -43811,6 +44461,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "unknown": {
                                     "type": "string"
                                   }
@@ -43827,6 +44492,31 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "deleteItem": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "dialogs": {
+                                        "items": false,
+                                        "maxItems": 0,
+                                        "prefixItems": [],
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "rows": {
                                     "items": {
                                       "additionalProperties": false,
@@ -45252,6 +45942,44 @@
                         ],
                         "type": "object"
                       },
+                      "confirm": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "buttons": {
+                            "items": {
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "item": {
+                            "maxLength": 200,
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          },
+                          "press": {
+                            "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                            "type": "string"
+                          },
+                          "texts": {
+                            "items": {
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "item",
+                          "texts",
+                          "buttons",
+                          "press"
+                        ],
+                        "type": "object"
+                      },
+                      "confirmText": {
+                        "type": "string"
+                      },
                       "kind": {
                         "enum": [
                           "payment",
@@ -45285,6 +46013,21 @@
                             "properties": {
                               "done": {
                                 "type": "string"
+                              },
+                              "followup": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "done",
+                                      "uncertain"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^refused:[\\s\\S]{0,}$",
+                                    "type": "string"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -45295,6 +46038,21 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "followup": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "done",
+                                      "uncertain"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^refused:[\\s\\S]{0,}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
                               "not_done": {
                                 "type": "string"
                               }
@@ -45307,6 +46065,21 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "followup": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "done",
+                                      "uncertain"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "pattern": "^refused:[\\s\\S]{0,}$",
+                                    "type": "string"
+                                  }
+                                ]
+                              },
                               "unknown": {
                                 "type": "string"
                               }
@@ -45323,6 +46096,31 @@
                           {
                             "additionalProperties": false,
                             "properties": {
+                              "deleteItem": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "dialogs": {
+                                    "items": false,
+                                    "maxItems": 0,
+                                    "prefixItems": [],
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "dialogs"
+                                ],
+                                "type": "object"
+                              },
                               "rows": {
                                 "items": {
                                   "additionalProperties": false,
@@ -46765,6 +47563,44 @@
                             ],
                             "type": "object"
                           },
+                          "confirm": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "buttons": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "item": {
+                                "maxLength": 200,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "press": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "texts": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "item",
+                              "texts",
+                              "buttons",
+                              "press"
+                            ],
+                            "type": "object"
+                          },
+                          "confirmText": {
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "payment",
@@ -46798,6 +47634,21 @@
                                 "properties": {
                                   "done": {
                                     "type": "string"
+                                  },
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -46808,6 +47659,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "not_done": {
                                     "type": "string"
                                   }
@@ -46820,6 +47686,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "unknown": {
                                     "type": "string"
                                   }
@@ -46836,6 +47717,31 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "deleteItem": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "dialogs": {
+                                        "items": false,
+                                        "maxItems": 0,
+                                        "prefixItems": [],
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "rows": {
                                     "items": {
                                       "additionalProperties": false,
@@ -47476,6 +48382,44 @@
                             ],
                             "type": "object"
                           },
+                          "confirm": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "buttons": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "item": {
+                                "maxLength": 200,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "press": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "texts": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "item",
+                              "texts",
+                              "buttons",
+                              "press"
+                            ],
+                            "type": "object"
+                          },
+                          "confirmText": {
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "payment",
@@ -47509,6 +48453,21 @@
                                 "properties": {
                                   "done": {
                                     "type": "string"
+                                  },
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -47519,6 +48478,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "not_done": {
                                     "type": "string"
                                   }
@@ -47531,6 +48505,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "unknown": {
                                     "type": "string"
                                   }
@@ -47547,6 +48536,31 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "deleteItem": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "dialogs": {
+                                        "items": false,
+                                        "maxItems": 0,
+                                        "prefixItems": [],
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "rows": {
                                     "items": {
                                       "additionalProperties": false,
@@ -48393,6 +49407,44 @@
                             ],
                             "type": "object"
                           },
+                          "confirm": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "buttons": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "item": {
+                                "maxLength": 200,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "press": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "texts": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "item",
+                              "texts",
+                              "buttons",
+                              "press"
+                            ],
+                            "type": "object"
+                          },
+                          "confirmText": {
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "payment",
@@ -48426,6 +49478,21 @@
                                 "properties": {
                                   "done": {
                                     "type": "string"
+                                  },
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -48436,6 +49503,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "not_done": {
                                     "type": "string"
                                   }
@@ -48448,6 +49530,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "unknown": {
                                     "type": "string"
                                   }
@@ -48464,6 +49561,31 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "deleteItem": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "dialogs": {
+                                        "items": false,
+                                        "maxItems": 0,
+                                        "prefixItems": [],
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "rows": {
                                     "items": {
                                       "additionalProperties": false,
@@ -49104,6 +50226,44 @@
                             ],
                             "type": "object"
                           },
+                          "confirm": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "buttons": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "item": {
+                                "maxLength": 200,
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "press": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "texts": {
+                                "items": {
+                                  "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "item",
+                              "texts",
+                              "buttons",
+                              "press"
+                            ],
+                            "type": "object"
+                          },
+                          "confirmText": {
+                            "type": "string"
+                          },
                           "kind": {
                             "enum": [
                               "payment",
@@ -49137,6 +50297,21 @@
                                 "properties": {
                                   "done": {
                                     "type": "string"
+                                  },
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -49147,6 +50322,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "not_done": {
                                     "type": "string"
                                   }
@@ -49159,6 +50349,21 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "followup": {
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "done",
+                                          "uncertain"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "pattern": "^refused:[\\s\\S]{0,}$",
+                                        "type": "string"
+                                      }
+                                    ]
+                                  },
                                   "unknown": {
                                     "type": "string"
                                   }
@@ -49175,6 +50380,31 @@
                               {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "deleteItem": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "dialogs": {
+                                        "items": false,
+                                        "maxItems": 0,
+                                        "prefixItems": [],
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "rows": {
                                     "items": {
                                       "additionalProperties": false,
@@ -50969,7 +52199,6 @@
                   },
                   "required": [
                     "questionId",
-                    "askId",
                     "answeredAt",
                     "answeredBy",
                     "kind",
@@ -51930,6 +53159,44 @@
                           ],
                           "type": "object"
                         },
+                        "confirm": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "buttons": {
+                              "items": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "item": {
+                              "maxLength": 200,
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "press": {
+                              "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                              "type": "string"
+                            },
+                            "texts": {
+                              "items": {
+                                "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "item",
+                            "texts",
+                            "buttons",
+                            "press"
+                          ],
+                          "type": "object"
+                        },
+                        "confirmText": {
+                          "type": "string"
+                        },
                         "kind": {
                           "enum": [
                             "payment",
@@ -51963,6 +53230,21 @@
                               "properties": {
                                 "done": {
                                   "type": "string"
+                                },
+                                "followup": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "done",
+                                        "uncertain"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^refused:[\\s\\S]{0,}$",
+                                      "type": "string"
+                                    }
+                                  ]
                                 }
                               },
                               "required": [
@@ -51973,6 +53255,21 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "followup": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "done",
+                                        "uncertain"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^refused:[\\s\\S]{0,}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
                                 "not_done": {
                                   "type": "string"
                                 }
@@ -51985,6 +53282,21 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "followup": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "done",
+                                        "uncertain"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "pattern": "^refused:[\\s\\S]{0,}$",
+                                      "type": "string"
+                                    }
+                                  ]
+                                },
                                 "unknown": {
                                   "type": "string"
                                 }
@@ -52001,6 +53313,31 @@
                             {
                               "additionalProperties": false,
                               "properties": {
+                                "deleteItem": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "dialogs": {
+                                      "items": false,
+                                      "maxItems": 0,
+                                      "prefixItems": [],
+                                      "type": "array"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role",
+                                    "dialogs"
+                                  ],
+                                  "type": "object"
+                                },
                                 "rows": {
                                   "items": {
                                     "additionalProperties": false,
@@ -52926,6 +54263,44 @@
                                 ],
                                 "type": "object"
                               },
+                              "confirm": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "buttons": {
+                                    "items": {
+                                      "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "item": {
+                                    "maxLength": 200,
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "press": {
+                                    "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                    "type": "string"
+                                  },
+                                  "texts": {
+                                    "items": {
+                                      "pattern": "^[^\\r\\n\\u2028\\u2029]+$",
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "item",
+                                  "texts",
+                                  "buttons",
+                                  "press"
+                                ],
+                                "type": "object"
+                              },
+                              "confirmText": {
+                                "type": "string"
+                              },
                               "kind": {
                                 "enum": [
                                   "payment",
@@ -52959,6 +54334,21 @@
                                     "properties": {
                                       "done": {
                                         "type": "string"
+                                      },
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -52969,6 +54359,21 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
                                       "not_done": {
                                         "type": "string"
                                       }
@@ -52981,6 +54386,21 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "followup": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "done",
+                                              "uncertain"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "pattern": "^refused:[\\s\\S]{0,}$",
+                                            "type": "string"
+                                          }
+                                        ]
+                                      },
                                       "unknown": {
                                         "type": "string"
                                       }
@@ -52997,6 +54417,31 @@
                                   {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "deleteItem": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "dialogs": {
+                                            "items": false,
+                                            "maxItems": 0,
+                                            "prefixItems": [],
+                                            "type": "array"
+                                          },
+                                          "label": {
+                                            "type": "string"
+                                          },
+                                          "role": {
+                                            "type": "string"
+                                          },
+                                          "value": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "role",
+                                          "dialogs"
+                                        ],
+                                        "type": "object"
+                                      },
                                       "rows": {
                                         "items": {
                                           "additionalProperties": false,
@@ -72311,6 +73756,10 @@
             "minLength": 1,
             "type": "string"
           },
+          "startFor": {
+            "minLength": 1,
+            "type": "string"
+          },
           "usage": {
             "type": "boolean"
           }
@@ -72446,9 +73895,104 @@
                       ],
                       "type": "object"
                     },
+                    "providers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "availability": {
+                            "enum": [
+                              "ready",
+                              "not signed in",
+                              "not configured",
+                              "availability unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "windows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "limit": {
+                                  "type": "number"
+                                },
+                                "resetAt": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "used": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "used",
+                                "limit",
+                                "resetAt"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "provider",
+                          "availability"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "startModels": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "efforts": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "isDefault": {
+                            "type": "boolean"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "tier": {
+                            "enum": [
+                              "cheap",
+                              "standard",
+                              "strong"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "provider",
+                          "efforts"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "steerBehavior": {
                       "const": "best_effort",
                       "type": "string"
+                    },
+                    "supportsStartPreparation": {
+                      "type": "boolean"
                     },
                     "unsupportedCapabilities": {
                       "additionalProperties": {
@@ -73698,6 +75242,150 @@
             "required": [
               "ok",
               "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "otherTodo": {
+            "type": "boolean"
+          },
+          "ref": {
+            "additionalProperties": false,
+            "properties": {
+              "adapter": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "id": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "adapter",
+              "id"
+            ],
+            "type": "object"
+          },
+          "sameMatter": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "sameMatter",
+          "otherTodo"
+        ],
+        "type": "object"
+      },
+      "name": "work.prepareSend",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "send",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "compacted",
+                "type": "string"
+              },
+              "turnId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "fresh",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "other_ask",
+                  "released",
+                  "other_todo",
+                  "cannot_compact",
+                  "not_confirmed"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "additionalProperties": false,
+                "properties": {
+                  "effort": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "folder": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "machine": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "model": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "preparation": {
+                    "type": "boolean"
+                  },
+                  "provider": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "machine",
+                  "folder",
+                  "provider",
+                  "model",
+                  "effort",
+                  "preparation"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "action",
+              "reason",
+              "record"
             ],
             "type": "object"
           }
@@ -75649,6 +77337,30 @@
             "minLength": 1,
             "type": "string"
           },
+          "matterReuse": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "long_lived",
+                  "per_ask"
+                ],
+                "type": "string"
+              },
+              "sameMatter": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode",
+              "sameMatter"
+            ],
+            "type": "object"
+          },
           "message": {
             "maxLength": 100000,
             "minLength": 1,
@@ -75800,6 +77512,15 @@
               "ok": {
                 "const": true,
                 "type": "boolean"
+              },
+              "pendingReuse": {
+                "additionalProperties": false,
+                "properties": {
+                  "turnId": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
               },
               "records": {
                 "items": {
@@ -76310,6 +78031,9 @@
               "uncertainDesktopInputId": {
                 "description": "Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.",
                 "minLength": 1,
+                "type": "string"
+              },
+              "waitingFor": {
                 "type": "string"
               }
             },

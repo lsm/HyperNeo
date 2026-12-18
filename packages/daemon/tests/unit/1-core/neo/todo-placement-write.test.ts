@@ -38,7 +38,7 @@ function setup(route: string) {
   const installed: NeoPack[] = createTodoCheckPacks(db);
   const packs = installed.map((pack) => ({
     ...pack,
-    ...(pack.id === 'coding' ? { matterKey: codingMatterKey } : {}),
+    ...(pack.id === 'coding' ? { matterKey: () => codingMatterKey } : {}),
     ...(pack.todos && route === 'fallback'
       ? { todos: { ...pack.todos, writerAdd: undefined } }
       : {}),

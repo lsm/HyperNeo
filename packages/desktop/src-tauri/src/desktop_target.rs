@@ -194,6 +194,59 @@ pub(super) fn matches_app(path: &str, bundle_id: &str, requirement: &str) -> boo
         })
 }
 
+fn system_panel(path: &[u8], layer: i64, alpha: f64, width: f64, height: f64) -> bool {
+    const SECURITY: &[u8] = b"/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent";
+    const NOTIFICATIONS: &[u8] = b"/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter";
+
+    alpha > 0.
+        && width >= 40.
+        && height >= 40.
+        && matches!((path, layer), (SECURITY, 1000 | 8) | (NOTIFICATIONS, 8))
+}
+
+// The driver's app listing skips SecurityAgent's elevated panels. Return only
+// presence, never a window identity, title or input target outside the todo.
+pub(super) fn system_dialog_visible() -> bool {
+    use core_graphics::{
+        geometry::CGRect,
+        window::{
+            kCGWindowAlpha, kCGWindowBounds, kCGWindowLayer, kCGWindowListOptionOnScreenOnly,
+        },
+    };
+
+    let Some(owned) = copy_window_info(kCGWindowListOptionOnScreenOnly, kCGNullWindowID) else {
+        return false;
+    };
+    let windows: CFArray<CFDictionary<CFString, CFType>> =
+        unsafe { CFArray::wrap_under_get_rule(owned.as_concrete_TypeRef()) };
+    let panel = |entry: &CFDictionary<CFString, CFType>| -> Option<bool> {
+        let field = |key| {
+            entry
+                .find(unsafe { CFString::wrap_under_get_rule(key) })
+                .map(|v| v.clone())
+        };
+        let number = |key| field(key)?.downcast::<CFNumber>();
+        let layer = number(unsafe { kCGWindowLayer })?.to_i64()?;
+        if !matches!(layer, 8 | 1000) {
+            return None;
+        }
+        let pid = i32::try_from(number(unsafe { kCGWindowOwnerPID })?.to_i64()?).ok()?;
+        let alpha = number(unsafe { kCGWindowAlpha })?.to_f64()?;
+        let bounds = field(unsafe { kCGWindowBounds })?.downcast::<CFDictionary>()?;
+        let size = CGRect::from_dict_representation(&bounds)?.size;
+        let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let len = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32) };
+        Some(system_panel(
+            path.get(..usize::try_from(len).ok()?)?,
+            layer,
+            alpha,
+            size.width,
+            size.height,
+        ))
+    };
+    windows.iter().any(|entry| panel(&entry) == Some(true))
+}
+
 fn owner(window: u32) -> Option<i32> {
     let owned = copy_window_info(kCGWindowListOptionAll, kCGNullWindowID)?;
     let windows: CFArray<CFDictionary<CFString, CFType>> =
@@ -228,6 +281,21 @@ pub(super) fn alive(instance: &Value, window: u32) -> bool {
 }
 
 pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -> Value {
+    resolve_target(tool, arguments, instance, true)
+}
+
+// Cleanup must still find managed tabs opened in other profiles before an upgrade.
+// Only a host record supplies this target, never worker arguments.
+pub(super) fn recorded_window(record: &super::tabs::Opened, id: u32) -> Value {
+    resolve_target(
+        "get_window_state",
+        &json!({"pid": record.pid, "window_id": id}),
+        record.instance.as_ref(),
+        false,
+    )
+}
+
+fn resolve_target(tool: &str, arguments: &Value, instance: Option<&Value>, worker: bool) -> Value {
     let Some(class) = class(tool) else {
         return json!({"reason": "tool_not_allowed"});
     };
@@ -301,6 +369,14 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
     };
     let refuse =
         |reason: &str| json!({"reason": reason, "class": class, "bundle_id": signer.bundle_id});
+    if worker
+        && signer
+            .bundle_id
+            .eq_ignore_ascii_case(super::tabs::profile::BUNDLE)
+        && !super::tabs::profile::owns(pid)
+    {
+        return refuse("target_mismatch");
+    }
     let window = if matches!(
         tool,
         "list_windows" | "clipboard_status" | "clipboard_clear" | "clipboard_save" | "open_tab"
@@ -329,6 +405,20 @@ pub(super) fn resolve(tool: &str, arguments: &Value, instance: Option<&Value>) -
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_visible_system_panels_count_as_dialogs() {
+        use super::system_panel;
+
+        let security = b"/System/Library/Frameworks/Security.framework/Versions/A/MachServices/SecurityAgent.bundle/Contents/MacOS/SecurityAgent";
+        let notifications = b"/System/Library/CoreServices/UserNotificationCenter.app/Contents/MacOS/UserNotificationCenter";
+        assert!(system_panel(security, 1000, 1., 320., 200.));
+        assert!(system_panel(notifications, 8, 1., 260., 256.));
+        assert!(!system_panel(b"/Other/SecurityAgent", 1000, 1., 320., 200.));
+        assert!(!system_panel(notifications, 8, 0., 260., 256.));
+        assert!(!system_panel(notifications, 8, 1., 4., 4.));
+        assert!(!system_panel(notifications, 0, 1., 260., 256.));
+    }
+
     #[test]
     fn launch_resolves_mixed_case_bundle_id_to_signed_identity() {
         use super::{json, resolve};

@@ -12,10 +12,10 @@ export const NEO_REORGANIZE_EVERY_MS = 20 * 60 * 60 * 1000;
 
 export interface NeoNightlyReorganizeDeps {
   now(): number;
-  lastHumanAt(): number | null;
+  lastHumanAt(): Promise<number | null>;
   reorganize(): Promise<NeoReorganized>;
   log(line: string): void;
-  topics(): NeoTopicCount[];
+  topics(): Promise<NeoTopicCount[]>;
   wake(key: string, text: string): Promise<boolean>;
 }
 
@@ -65,8 +65,8 @@ export const runNeoNightlyReorganize = (
 )
   .input(['job', 'queue', 'deps'])
   .pipe(
-    (job: Job, deps: NeoNightlyReorganizeDeps) =>
-      planNeoNightlyReorganize(deps.now(), deps.lastHumanAt(), readLastRunAt(job)),
+    async (job: Job, deps: NeoNightlyReorganizeDeps) =>
+      planNeoNightlyReorganize(deps.now(), await deps.lastHumanAt(), readLastRunAt(job)),
     ['job', 'deps'],
     'plan'
   )
@@ -91,7 +91,7 @@ export const runNeoNightlyReorganize = (
   )
   .pipe(
     async (deps: NeoNightlyReorganizeDeps, plan: NightlyPlan, result: NightlyResult) => {
-      const list = neoTopicList(deps.topics());
+      const list = neoTopicList(await deps.topics());
       if (list.length > 1)
         await deps.wake(
           `neo-topic-tidy:${plan.lastRunAt}`,

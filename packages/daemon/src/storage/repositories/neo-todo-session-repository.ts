@@ -22,6 +22,7 @@ import {
   readReleaseState,
   readStartedWork,
   readCleanWorkerRecord,
+  readSendRecord,
   readSameMatterWorkers,
   recordWorkRelease,
   recordStartedWork,
@@ -902,7 +903,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     if (
       !todo?.instruction ||
       !todo.check ||
-      !packs.includes(todo.check.pack) ||
+      (!packs.includes(todo.check.pack) &&
+        !(todo.named?.routing as { harder?: boolean })?.harder) ||
       todo.state !== 'todo' ||
       todo.startedAt !== null ||
       (target?.verb !== 'start' && target?.verb !== 'send')
@@ -1147,6 +1149,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return readStartedIdentity(this.db, ref);
   }
 
+  workerSendState(ref: WorkRef) {
+    return {
+      record: readSendRecord(this.db, ref),
+      otherTodo: !!this.doingTodoOn(ref, null, ['doing', 'blocked']),
+    };
+  }
+
   cleanWorkerFacts(todoId: string) {
     const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
     const target = this.get(todoId);
@@ -1178,9 +1187,8 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       return false;
     const { ref } = target;
     return (
-      !ref.daemon &&
       !this.doingTodoOn(ref, null, ['doing', 'blocked'], todoId) &&
-      readSameMatterWorkers(this.db, todo.askId, todoId, ref.adapter).some(
+      readSameMatterWorkers(this.db, todo.askId, todoId, ref.adapter, ref.daemon).some(
         ({ id }) => id === ref.id
       )
     );
@@ -1324,6 +1332,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'otherReleases',
     'reuseFacts',
     'reusesMatterWorker',
+    'workerSendState',
     'cleanWorkerFacts',
     'startedIdentity',
     'workerMatter',

@@ -168,26 +168,99 @@ try {
     raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
       INSERT INTO session_schedules(id,target,source_kind,source_id,cadence_kind,every_ms,created_at,updated_at)
       SELECT 'idle-'||i,'{"adapter":"hyperneo","id":"schedule-recipient"}','reminder','idle-'||i,'every',3600000,i,i FROM n`);
+    raw.exec("UPDATE session_schedules SET due_count=1 WHERE created_at <= 1000 AND pending_job_id IS NULL");
+    raw.exec(`UPDATE session_schedules SET target='{"adapter":"hyperneo","id":"list-target"}',note=id WHERE created_at>19000 AND created_at<=19500`);
+    const { recordStartedWork } = await import('../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts');
+    const { createOperationMcpHandler } = await import('../../../packages/daemon/src/lib/operations/mcp-adapter.ts');
+    recordStartedWork(raw, { adapter: 'hyperneo', id: session.id }, Date.now(), false, false, undefined, 'worker');
+    const worker = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: session.id, role: 'universal_read' }));
     const id = first.schedule.id;
     raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
+    raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
+    raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='idle-19500' WHERE id='idle-19500'");
+    raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+      INSERT INTO session_schedule_runs(schedule_id,due_at,fired_at,outcome)
+      SELECT ?,i,i,'fired' FROM n`).run(id);
+    let directRuns = 0;
     let directLists = 0;
+    let directFacts = 0;
     const original = raw.prepare;
     raw.prepare = function(sql, options) {
+      if (/FROM session_schedule_runs|FROM session_schedules WHERE id/i.test(sql)) directRuns++;
       if (/FROM session_schedules[\s\S]*ORDER BY created_at/i.test(sql)) directLists++;
+      if (/FROM session_schedules WHERE source_kind/i.test(sql)) directFacts++;
       return original.call(this, sql, options);
     };
     const started = performance.now();
     try {
+      const selfAt = performance.now();
+      const own = JSON.parse((await worker({ name: 'schedule.self.list', input: {} })).content[0].text);
+      console.log(JSON.stringify({ selfMs: performance.now() - selfAt, directLists }));
+      assert.deepEqual(own.schedules.map((row: { sourceLabel: string }) => row.sourceLabel), ['Wake up']);
+      assert.equal(directLists, 0);
+      const runsAt = performance.now();
+      const history = (scheduleId: string) => hub.request<{ ok: boolean; runs: { firedAt: number }[]; reason?: string }>('operation.invoke', { name: 'schedule.session.runs', input: { scheduleId, limit: 2 } });
+      assert.deepEqual((await history(id)).runs.map(row => row.firedAt), [20000, 19999]);
+      assert.deepEqual((await history('idle-1')).runs, []);
+      assert.deepEqual(await history('missing'), { ok: false, reason: 'not_found: no such schedule.' });
+      console.log(JSON.stringify({ runsMs: performance.now() - runsAt, directRuns }));
+      assert.equal(directRuns, 0);
+      assert.deepEqual(await scheduler.source('reminder')!.facts(first.schedule.sourceId), { digest: 'reminder', summary: 'cold reminder' });
+      assert.deepEqual(await scheduler.source('self_wake')!.facts('idle-20000'), { digest: 'self_wake', summary: 'Wake up' });
+      assert.equal(await scheduler.source('self_wake')!.facts(first.schedule.sourceId), null);
+      const listAt = performance.now();
+      const listed = await hub.request<{ schedules: { sourceLabel: string }[] }>('operation.invoke', { name: 'schedule.session.list', input: { target: { adapter: 'hyperneo', id: 'list-target' } } });
+      console.log(JSON.stringify({ listMs: performance.now() - listAt, directLists, directFacts }));
+      assert.deepEqual(listed.schedules.map(row => row.sourceLabel), Array.from({ length: 500 }, (_, i) => 'idle-' + (19001 + i)));
       await scheduler.refreshProgress('another-session');
       assert.equal(scheduler.repo.get(id)?.dueCount, 2);
       await scheduler.refreshProgress(session.id);
       assert.equal(scheduler.repo.get(id)?.lastOutcome, 'progress');
       assert.equal(scheduler.repo.get(id)?.dueCount, 0);
       await scheduler.refreshProgress();
+      const owner = 'concurrent-wake';
+      recordStartedWork(raw, { adapter: 'hyperneo', id: owner }, Date.now(), false, false, undefined, 'worker');
+      const invoke = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'universal_read' }));
+      const wake = async (note: string) => JSON.parse((await invoke({ name: 'schedule.self.create', input: { note, cadence: { kind: 'every', everyMs: 60000 } } })).content[0].text);
+      const prior = counts();
+      lock = new SQLite(app.db.getDbPath());
+      lock.exec('BEGIN IMMEDIATE');
+      const pending = Promise.all([wake('First'), wake('Second')]);
+      await new Promise(done => setTimeout(done, 30));
+      const release = performance.now();
+      lock.exec('ROLLBACK'); lock.close(); lock = undefined;
+      const replies = await pending;
+      console.log(JSON.stringify({ createMs: performance.now() - release, directFacts, accepted: replies.filter(reply => reply.ok).length }));
+      assert.equal(replies.filter(reply => reply.ok).length, 1);
+      assert.match(replies.find(reply => !reply.ok)?.reason, /^exists:/);
+      assert.deepEqual(counts(), { schedules: prior.schedules + 1, jobs: prior.jobs + 1 });
+      const saved = replies.find(reply => reply.ok).schedule;
+      pair(saved);
+      assert.equal(saved.note, replies[0].ok ? 'First' : 'Second');
+      const remove = { name: 'schedule.self.delete', input: { scheduleId: saved.id } };
+      assert.match((await worker(remove)).content[0].text, /not_found/);
+      const committed = counts();
+      raw.exec("CREATE TRIGGER refuse_removal BEFORE DELETE ON session_schedules BEGIN SELECT RAISE(ABORT,'synthetic removal failure'); END");
+      const deletionAt = performance.now();
+      const failure = await invoke(remove).then(reply => reply.content[0].text, String);
+      console.log(JSON.stringify({ deleteMs: performance.now() - deletionAt, lostJobs: committed.jobs - counts().jobs }));
+      raw.exec('DROP TRIGGER refuse_removal');
+      assert.match(failure, /synthetic removal failure/);
+      assert.deepEqual(counts(), committed);
+      pair(saved);
+      raw.exec("CREATE TRIGGER refuse_job BEFORE DELETE ON job_queue BEGIN SELECT RAISE(ABORT,'synthetic job failure'); END");
+      assert.match(await invoke(remove).then(reply => reply.content[0].text, String), /synthetic job failure/);
+      raw.exec('DROP TRIGGER refuse_job');
+      pair(saved);
+      assert.equal(JSON.parse((await invoke(remove)).content[0].text).ok, true);
+      assert.deepEqual(counts(), prior);
     } finally { raw.prepare = original; }
     const progressMs = performance.now() - started;
-    console.log(JSON.stringify({ progressMs, directLists }));
+    console.log(JSON.stringify({ progressMs, directLists, directFacts }));
     assert.equal(directLists, 0);
+    assert.equal(directFacts, 0);
+    assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, 'progress').length, 0);
+    assert.equal(scheduler.repo.listActiveWithoutJob().filter((row) => row.dueCount > 0).length, 1000);
   }
   evidence.rssBytes = process.memoryUsage().rss; evidence.walBytes = statSync(`${app.db.getDbPath()}-wal`).size;
 } finally {

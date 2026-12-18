@@ -153,6 +153,7 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
     'work.adapters',
     'work.find',
     'work.folder.status',
+    'work.prepareSend',
     'work.queue',
     'work.read',
     'work.remoteControl',

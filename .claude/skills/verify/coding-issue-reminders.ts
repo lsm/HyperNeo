@@ -164,10 +164,27 @@ try {
       .map(({ text }) => text)
       .filter((text) => text.includes("Issue unclaimed:"));
 
-  await coding.sweep(now);
+  db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+    INSERT INTO pack_coding_repo_aliases(alias, canonical)
+    SELECT 'synthetic/alias-'||i, 'synthetic/project-'||i FROM n`);
+  const canonical = "synthetic/renamed";
+  db.prepare("INSERT INTO pack_coding_repo_aliases(alias, canonical) VALUES (?, ?)").run(repo, canonical);
+  let directAliases = 0;
+  const original = db.prepare;
+  db.prepare = function(sql, options) {
+    if (sql.includes("SELECT canonical FROM pack_coding_repo_aliases WHERE alias")) directAliases++;
+    return original.call(this, sql, options);
+  };
+  const started = performance.now();
+  try {
+    await coding.sweep(now);
+  } finally {
+    db.prepare = original;
+  }
+  console.log(JSON.stringify({ sweepMs: performance.now() - started, directAliases }));
   const first = notes();
   assert.equal(first.length, 1, JSON.stringify(first));
-  assert(first[0].includes(`github.com/${repo}/issues/41`));
+  assert(first[0].includes(`github.com/${canonical}/issues/41`));
   assert(first[0].includes("reminder 1"));
   const watch = db
     .prepare(
@@ -180,6 +197,7 @@ try {
 
   await coding.sweep(now + HOUR);
   assert.equal(notes().length, 1);
+  assert.equal(directAliases, 0);
   evidence.waitingAddsNothing = true;
   evidence.passed = true;
   console.log(

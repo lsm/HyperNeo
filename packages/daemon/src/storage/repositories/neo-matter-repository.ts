@@ -3,7 +3,11 @@ import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy
 import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
 import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
-import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
+import {
+  decodeRecentAnswerRow,
+  readNeoConversationMatterIds,
+  readNeoRecentAnswerRows,
+} from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import { neoPlanStepLoss, neoTodosAfterWrites } from '../../lib/neo/todo-removal.ts';
 import {
@@ -106,6 +110,7 @@ import { neoLeftoversMessage, type NeoWorkerFolder } from '../../lib/neo/todo-co
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
+import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { SessionGoalRepository } from './session-goal-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
@@ -439,6 +444,8 @@ export interface NeoCardReplyContext {
 
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
 
+type FocusedMatter = Pick<NeoAsk, 'id' | 'sessionId' | 'focusedSession'>;
+
 type CommittedTodo = { todo: NeoTodo | null; startNext: string | null; leftovers?: string };
 
 export class NeoMatterRepository {
@@ -562,14 +569,7 @@ export class NeoMatterRepository {
 
   private recentAnswers(root: string | null) {
     const rows = readNeoRecentAnswerRows(this.db, root);
-    const questions = rows.reverse().map(({ todoId, subject, ...row }) => ({
-      ...row,
-      ...(subject ? { subject: JSON.parse(subject) as NeoQuestion['subject'] } : {}),
-      ...(todoId ? { todoId } : {}),
-      options: parsed<string[]>(row.options),
-      answer: parsed<NeoQuestionAnswer>(row.answer),
-      todos: JSON.parse(row.todos) as string[],
-    }));
+    const questions = rows.reverse().map(decodeRecentAnswerRow);
     const todoIds = [
       ...new Set(
         questions.flatMap((question) => [
@@ -882,35 +882,102 @@ export class NeoMatterRepository {
     return this.getMatter(id);
   }
 
-  setMatterTopic(id: string, topic: string, now: number): NeoAsk | null {
-    const row = this.db
-      .prepare(
-        `UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
-      )
-      .get(topic, now, id) as AskRow | null;
-    if (row) this.changed();
-    return foundAsk(row);
+  async setMatterTopic(matter: Pick<NeoAsk, 'id' | 'sessionId'>, topic: string, now: number) {
+    const receipt = await this.write('commitMatterTopic', matter.id, matter.sessionId, topic, now);
+    if (receipt) this.changed();
+    return receipt;
   }
 
-  mergeTopic(from: string, to: string): number {
-    const merged = rewriteNeoTopicPick(this.db, from, to);
+  readonly commitMatterTopic = (superpipe({})('neo.db.edit-matter-topic') as PipelineAPI)
+    .input(['id', 'owner', 'topic', 'now'])
+    .pipe(
+      (id: string, owner: string, topic: string, now: number) => {
+        const row = this.db
+          .prepare(
+            `UPDATE neo_matters SET topic = ?, updated_at = ?
+             WHERE id = ? AND session_id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
+          )
+          .get(topic, now, id, owner) as AskRow | null;
+        return foundAsk(row);
+      },
+      ['id', 'owner', 'topic', 'now'],
+      'ask'
+    )
+    .pipe(
+      (ask: NeoAsk | null) => (ask ? { ask, todos: this.listTodos(ask.id) } : null),
+      'ask',
+      'receipt'
+    )
+    .end('receipt') as (
+    id: string,
+    owner: string,
+    topic: string,
+    now: number
+  ) => { ask: NeoAsk; todos: NeoTodo[] } | null;
+
+  commitTopicMerge(from: string, to: string): number {
+    return rewriteNeoTopicPick(this.db, from, to);
+  }
+
+  async mergeTopic(from: string, to: string) {
+    const merged = await this.write('commitTopicMerge', from, to);
     this.changed();
     return merged;
+  }
+
+  lastNeoHumanPromptAt(): number | null {
+    const root = new NeoRepository(this.db).defaultBinding()?.sessionId;
+    return root ? new SDKMessageRepository(this.db).lastHumanPromptAt(root) : null;
   }
 
   pickedTopics() {
     return readNeoTopicCounts(this.db, 0);
   }
 
-  recordMatterOutcome(id: string, outcome: string, now: number): NeoAsk {
-    this.db
-      .prepare(
-        "UPDATE neo_matters SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open'"
-      )
-      .run(outcome, now, id);
-    this.changed();
-    return this.getMatter(id)!;
+  async saveFocusedOutcome(matter: NeoAsk, outcome: string, now: number) {
+    const { id, sessionId, focusedSession } = matter;
+    const receipt = await this.write(
+      'commitFocusedOutcome',
+      { id, sessionId, focusedSession },
+      outcome,
+      now
+    );
+    if (receipt) this.changed();
+    return receipt;
   }
+
+  readonly commitFocusedOutcome = (superpipe({})('neo.db.record-focused-outcome') as PipelineAPI)
+    .input(['expected', 'outcome', 'now'])
+    .pipe((expected: FocusedMatter) => this.getMatter(expected.id), 'expected', 'current')
+    .pipe(
+      (expected: FocusedMatter, current: NeoAsk | null) =>
+        current?.status === 'open' &&
+        current.sessionId === expected.sessionId &&
+        current.focusedSession &&
+        current.focusedSession.id === expected.focusedSession?.id &&
+        current.focusedSession.adapter === expected.focusedSession.adapter
+          ? { value: current.id }
+          : { reason: null },
+      ['expected', 'current'],
+      'result:receipt'
+    )
+    .pipe(
+      (id: string, outcome: string, now: number) => {
+        const row = this.db
+          .prepare(
+            `UPDATE neo_matters SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
+          )
+          .get(outcome, now, id) as AskRow | null;
+        return row ? { ask: toAsk(row), todos: this.listTodos(id) } : null;
+      },
+      ['receipt', 'outcome', 'now'],
+      'receipt'
+    )
+    .end('receipt') as (
+    expected: FocusedMatter,
+    outcome: string,
+    now: number
+  ) => { ask: NeoAsk; todos: NeoTodo[] } | null;
 
   settleMatter(matter: NeoAsk, status: 'done' | 'dropped', outcome: string, now: number): NeoAsk {
     this.db
@@ -2301,6 +2368,8 @@ export const neoTodoReads = defineRepositoryOp(
     'getTodos',
     'getCheckable',
     'contextOwnerSession',
+    'lastNeoHumanPromptAt',
+    'pickedTopics',
     'getMatter',
     'findMatter',
     'proposalTodoMatter',
@@ -2339,6 +2408,9 @@ export const neoTodoWrites = defineRepositoryOp(
   },
   [
     'commitState',
+    'commitFocusedOutcome',
+    'commitMatterTopic',
+    'commitTopicMerge',
     'retireCheckedQuestion',
     'queueBreakdown',
     'restartBreakdown',

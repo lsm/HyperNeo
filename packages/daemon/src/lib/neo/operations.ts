@@ -23,6 +23,9 @@ import { createPackPreferenceQuestions } from './preference-questions.ts';
 import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conversation-wake-repository.ts';
 import {
   neoProjectAliasReads,
+  neoProjectBindingRead,
+  neoProjectCleanupReads,
+  neoProjectIdentityFolders,
   neoWakeReads,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
@@ -320,22 +323,21 @@ export function neoReorganizeRuntime(
   identity: NeoProjectIdentityPolicy
 ): NeoReorganizeRuntime {
   return {
-    getBinding: (sessionId) => service.repo.getBindingBySession(sessionId),
-    rootSessionId: () => service.repo.defaultBinding()?.sessionId ?? null,
+    getBinding: (sessionId) => service.runDbOp(neoProjectBindingRead, sessionId),
     recordIdentities: async () => {
-      if (identity.backfill(service.db.getDatabase())) service.notifyChanged();
-      const merges = service.repo.projectMerges;
-      merges.recordIdentities(
-        await readNeoProjectIdentities(merges.localFolders(hostname()), readWorkspaceIdentity)
+      if (await service.runDbOp(identity.backfill, null)) service.notifyChanged();
+      const folders = await service.runDbOp(neoProjectIdentityFolders, hostname());
+      await service.repo.recordIdentities(
+        await readNeoProjectIdentities(folders, readWorkspaceIdentity)
       );
     },
-    projectFacts: () => identity.facts(service.repo.projectCleanupFacts()),
+    projectFacts: async () => identity.facts(await service.runDbOp(neoProjectCleanupReads, null)),
     machine: () => hostname(),
     cleanup: createNeoProjectCleanupApply(service),
     mirroredAliases: async (folders) => {
       const caller = {
         source: 'internal' as const,
-        sessionId: service.repo.defaultBinding()?.sessionId,
+        sessionId: (await service.runDbOp(neoProjectBindingRead, null))?.sessionId,
         role: 'neo' as const,
       };
       const places: PlaceGroup[] = [];

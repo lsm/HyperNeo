@@ -53,10 +53,10 @@ type Compaction = { todoId: string; turnId: string };
 export function readWorkerCompactions(db: Database): ReadonlyMap<string, Compaction[]> {
   const rows = db
     .prepare(`SELECT f.todo_id AS todoId, json_extract(c.value, '$.turnId') AS turnId,
-        json_array(json_extract(c.value, '$.worker.adapter'), json_extract(c.value, '$.worker.id')) AS worker
+        json_array(json_extract(c.value, '$.worker.adapter'), json_extract(c.value, '$.worker.id'),
+          json_extract(c.value, '$.worker.daemon')) AS worker
       FROM pack_facts f, json_each(f.value_json, '$.compactions') c
-      WHERE f.pack = 'core' AND f.key = 'worker_reuse'
-        AND json_extract(c.value, '$.worker.daemon') IS NULL`)
+      WHERE f.pack = 'core' AND f.key = 'worker_reuse'`)
     .all() as (Compaction & { worker: string })[];
   return Map.groupBy(rows, ({ worker }) => worker);
 }
@@ -74,9 +74,8 @@ export function readTurnTodoFacts(
       for (const key of deliveryKeys(row))
         if (!keys[key]?.includes(todoId)) (keys[key] ??= []).push(todoId);
   }
-  const compactions = ref.daemon
-    ? []
-    : (workerCompactions.get(JSON.stringify([ref.adapter, ref.id])) ?? []);
+  const compactions =
+    workerCompactions.get(JSON.stringify([ref.adapter, ref.id, ref.daemon])) ?? [];
   for (const { todoId, turnId } of compactions)
     if (!keys[turnId]?.includes(todoId)) (keys[turnId] ??= []).push(todoId);
   const roles = ref.daemon

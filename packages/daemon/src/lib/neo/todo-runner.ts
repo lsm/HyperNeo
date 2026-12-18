@@ -12,7 +12,6 @@ import { neoTrackerReads } from '../../storage/repositories/neo-tracker-mirror.t
 import { neoTrackerMarker } from './tracker-mirror-plan.ts';
 import { planNeoTrackerStarts } from './tracker-start-gate.ts';
 import { workerSandboxOn } from '../drivers/worker-sandbox.ts';
-import { gitWorktreeProject } from '../drivers/worktree-project.ts';
 import { withWorkerDeliveryId } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
 import {
@@ -31,7 +30,10 @@ import { neoTodoPrerequisiteRefusal } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
-import { neoTodoRunnerWrites } from '../../storage/repositories/neo-todo-runner-state.ts';
+import {
+  neoTodoRunnerWrites,
+  type StartPromotion,
+} from '../../storage/repositories/neo-todo-runner-state.ts';
 import { parseNeoWorkerBlocker } from './worker-blocker.ts';
 import { readNeoTodoWait } from './todo-operations.ts';
 import { neoPlanCheckWrites } from '../../storage/repositories/neo-plan-check-worker.ts';
@@ -83,7 +85,12 @@ import {
   readDriverTurnEnds,
 } from './driver-work.ts';
 import { neoHumanInSession, neoTurnQuestionLine } from './session-watch.ts';
-import type { NeoPack, NeoTodoCheckResult, NeoTodoJudgement } from './pack-contract.ts';
+import {
+  neoTodoRepository,
+  type NeoPack,
+  type NeoTodoCheckResult,
+  type NeoTodoJudgement,
+} from './pack-contract.ts';
 import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-work.ts';
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
@@ -109,7 +116,7 @@ import {
   decidePlanBreakdown,
   type PlanBreakdownDecision,
 } from './plan-breakdown.ts';
-import { compactBeforeReuse, planCleanWorker } from '../drivers/worker-compaction.ts';
+import { prepareWorkerSend } from './todo-prepare-send.ts';
 import { releaseNeoTodoWorkers, type WorkerCompact } from './todo-release.ts';
 import { neoTurnOrigin } from './turn-origin.ts';
 import { deliverNeoTurnReport } from './turn-report.ts';
@@ -645,36 +652,34 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           'Start a new worker for this todo. The session uses a different worker template.'
         );
       const facts = await sessions.read('cleanWorkerFacts', todo.id);
-      const compact = deps.workerCompact?.(target.ref.adapter)?.compact;
-      let decision = planCleanWorker({
-        sameTodo: facts?.sameTodo ?? false,
-        named: facts?.named ?? false,
-        started: !!facts?.record,
-        remote: !!target.ref.daemon,
-        sameMatter: facts?.sameMatter ?? false,
-        released: !!facts?.record?.releasedAt,
-        otherTodo: facts?.otherTodo ?? false,
-        canCompact: !!compact,
+      const decision = await prepareWorkerSend(
+        target.ref,
+        facts,
+        caller(ask),
+        deps.workerCompact,
+        compacting.get(todo.id)
+      ).catch((error: unknown) => {
+        log.warn('Worker preparation failed', { todoId: todo.id }, error);
+        return null;
       });
-      if (decision.action === 'compact') {
-        compacting.get(todo.id)?.();
-        const confirmed = await compactBeforeReuse(
-          { ref: target.ref, sameMatter: true, compact },
-          caller(ask),
-          (text, error) => log.warn(text, { todoId: todo.id }, error)
-        );
-        if (!confirmed) decision = { action: 'fresh', reason: 'not_confirmed' };
-        else
-          await sessions.write('recordWorkerReuse', todo.id, {
-            worker: target.ref,
-            result: 'compacted',
-            ...confirmed,
-          });
-      }
+      if (decision?.action === 'compacted')
+        await sessions.write('recordWorkerReuse', todo.id, {
+          worker: target.ref,
+          result: 'compacted',
+          turnId: decision.turnId,
+        });
       const current = store.getTodo(todo.id);
       if (current && current.state !== 'doing') return { ok: true as const, todo: current };
-      if (decision.action === 'fresh' && facts?.record) {
-        const record = facts.record;
+      if (!decision) {
+        const failure =
+          'Could not confirm worker preparation on its host. Check the worker before retrying.';
+        return {
+          ok: true as const,
+          todo: await finish(todo, ask, planNeoTodoFailure(todo, failure), Date.now()),
+        };
+      }
+      if (decision.action === 'fresh') {
+        const { record } = decision;
         const old = target.ref;
         await sessions.write('recordWorkerReuse', todo.id, {
           worker: old,
@@ -699,14 +704,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         }
         if (!record.folder || !record.machine)
           return startFailed(todo, ask, 'The worker start record has no folder or machine.');
-        const folder = await gitWorktreeProject(record.folder);
+        const folder = record.folder;
         excluded = old;
         replaced = old;
         moved = `The previous worker could not be reused cleanly; the daemon moved this todo to a fresh worker.`;
         target = {
           verb: 'start',
           adapter: old.adapter,
-          place: { machine: record.machine, folder, name: folder },
+          place: { machine: record.machine, folder, name: folder, daemon: old.daemon },
           ...(record.provider ? { provider: record.provider } : {}),
           ...(record.model ? { model: record.model } : {}),
           ...(record.effort ? { effort: record.effort } : {}),
@@ -747,6 +752,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
+      if (target.verb === 'start' && (todo.named?.routing as { automatic?: boolean })?.automatic)
+        call.input.message += `\nIf the task is harder than sized, use report with kind done and harder true, or replace --kind done with --harder ${todo.id} in your milestone command. The next start moves up one size, capped at large.`;
       const message = String(call.input.message);
       const oversized = oversizedWorkMessage(message);
       call.input.message = message;
@@ -971,7 +978,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (todo?.state !== 'todo' || todo.startedAt !== null || target?.verb !== 'send')
       return { value: null };
     const clean = await sessions.read('cleanWorkerFacts', todoId);
-    if (clean?.record && !clean.sameTodo && !clean.named && !target.ref.daemon) {
+    if (clean?.record && !clean.sameTodo && !clean.named) {
       await recordWaits({ waits: [{ id: todoId, reason: null }] }, Date.now());
       return { value: null };
     }
@@ -990,9 +997,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const chooseTarget = async (
     todoId: string,
     hold: string | null
-  ): Promise<Gate<NeoTodoTarget | null> & { note?: string }> => {
+  ): Promise<Gate<NeoTodoTarget | null> & { note?: string; promotion?: StartPromotion }> => {
     const packs = deps.packs().filter((pack) => pack.workerTarget);
-    if (!packs.length) return { value: null };
+    const ranker = enabledPacks().find((entry) => entry.rankStart);
+    if (!packs.length && !ranker) return { value: null };
     const context = await sessions.read(
       'workerTargetContext',
       todoId,
@@ -1000,9 +1008,39 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       packs.map((pack) => pack.id)
     );
     if (!context) return { value: null };
-    const { todo, ask, target } = context;
+    const { todo, ask } = context;
+    let { target } = context;
+    const routing = todo.named?.routing as
+      | { harder?: boolean; providerPinned?: boolean; size: 'small' | 'medium' | 'large' }
+      | undefined;
+    let promotion;
+    if (routing?.harder && target.verb === 'start' && ranker?.rankStart) {
+      const draft = { ...todo, harderFrom: routing.size };
+      const selected = await ranker.rankStart({
+        draft,
+        target: {
+          ...target,
+          provider: routing.providerPinned ? target.provider : undefined,
+          model: undefined,
+          effort: undefined,
+        },
+        scope: {
+          repo:
+            neoTodoRepository({ ...todo, target }, enabledPacks(), { ask, todo, start: true }) ??
+            undefined,
+          projectId: ask.projectId ?? undefined,
+        },
+      });
+      if ('reason' in selected) return fail(selected.reason);
+      const { rankingId, ...identity } = selected;
+      target = { ...target, ...identity };
+      promotion = {
+        target,
+        routing: { ...ranker.routingFor?.({ rankingId, draft, target }), automatic: true },
+      };
+    }
     const pack = packs.find((candidate) => candidate.id === todo.check?.pack);
-    if (!pack?.workerTarget) return { value: null };
+    if (!pack?.workerTarget) return { value: null, promotion };
     const decision = await pack.workerTarget(todo, target, (ref) =>
       deps.invoke(caller(ask), 'work.status', { ref })
     );
@@ -1014,7 +1052,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       await note('todo.unworked', waiting, waiting.updatedAt, reason, { reason: 'queue' });
       return record(waiting, reason);
     }
-    if (!decision.value) return { value: null };
+    if (!decision.value) return { value: null, promotion };
     if (todo.reason?.startsWith(TARGET_WAIT)) {
       store.updateTodo(todo, { reason: null }, Date.now());
       deps.changed();
@@ -1026,7 +1064,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     )
       await sessions.write('queueOn', todoId, chosen.ref, '');
     return chosen.verb === 'start'
-      ? { value: chosen, ...(decision.note ? { note: decision.note } : {}) }
+      ? { value: chosen, promotion, ...(decision.note ? { note: decision.note } : {}) }
       : { value: null };
   };
 
@@ -1062,9 +1100,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'result:outcome'
     )
     .pipe(
-      (todoId: string, hold: string | null) =>
-        deps.write(neoTodoRunnerWrites, { method: 'claim', args: [todoId, Date.now(), hold] }),
-      ['todoId', 'hold'],
+      (todoId: string, hold: string | null, chosen: Awaited<ReturnType<typeof chooseTarget>>) =>
+        deps.write(neoTodoRunnerWrites, {
+          method: 'claim',
+          args: [todoId, Date.now(), hold, chosen.promotion],
+        }),
+      ['todoId', 'hold', 'chosen'],
       'receipt'
     )
     .pipe(
@@ -2195,11 +2236,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (
       queueFollowUp &&
       targetAdapter !== 'space' &&
-      pending.todo?.state === 'todo' &&
+      (pending.todo?.state === 'todo' ||
+        (pending.todo?.state === 'doing' &&
+          pending.todo.startedAt !== null &&
+          (pending.target?.verb === 'start' || pending.target?.verb === 'send'))) &&
       pending.ask?.status === 'open' &&
-      !pending.ref &&
-      !(pending.target?.verb === 'start' && pending.target.place?.daemon) &&
-      !(pending.target?.verb === 'send' && pending.target.ref.daemon)
+      !pending.ref
     ) {
       const { todo, ask } = pending;
       return withGoalStepReopened(todo, async () => {
@@ -2224,7 +2266,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return fail(
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
-    if (queueFollowUp && !ref.daemon && ref.adapter !== 'space')
+    if (queueFollowUp && ref.adapter !== 'space')
       return withGoalStepReopened(todo, async () => {
         const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref, continuation);
         return {

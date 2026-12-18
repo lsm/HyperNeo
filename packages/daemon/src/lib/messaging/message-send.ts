@@ -99,6 +99,11 @@ export const SendMessageInputSchema = z
     copySteps: CopySteps.optional(),
     check: PlanCheckReportSchema.optional(),
     steps: PlanBreakdownSteps.optional(),
+    harder: z
+      .string()
+      .min(1)
+      .optional()
+      .describe('Todo ID for a harder-than-sized progress report. Use kind done.'),
     remaining: z.strictObject({ todoId: z.string().min(1), items: z.array(z.string()) }).optional(),
     question: z
       .strictObject({
@@ -123,6 +128,14 @@ export const SendMessageInputSchema = z
   .superRefine((input, ctx) => {
     if (input.question && !['question', 'blocked'].includes(input.kind ?? ''))
       ctx.addIssue({ code: 'custom', message: 'question requires kind question or blocked' });
+    if (
+      input.harder &&
+      (input.kind !== 'done' || input.check || input.steps || input.remaining || input.copySteps)
+    )
+      ctx.addIssue({
+        code: 'custom',
+        message: 'harder needs a standalone progress report with kind done',
+      });
     if (input.remaining && input.kind !== 'done')
       ctx.addIssue({ code: 'custom', message: 'remaining requires kind done' });
     if (input.steps && (input.kind !== 'done' || input.check || input.remaining))

@@ -41,6 +41,7 @@ use std::{
     sync::{Arc, Mutex as StdMutex},
     time::Duration,
 };
+use tabs::profile;
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -78,7 +79,7 @@ const CONTROL_READ: Duration = Duration::from_secs(3);
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
-fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
+fn scoped_windows(mut body: Value, apps: &[String], system_dialog: bool) -> Value {
     let mut owners = BTreeMap::new();
     let mut allowed = |pid: i64| {
         *owners.entry(pid).or_insert_with(|| {
@@ -96,6 +97,10 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
                 .collect()
         })
         .unwrap_or_default();
+    let notice = system_dialog.then(|| {
+        "A macOS dialog is visible. If it blocks this task, report it to Neo for human help."
+            .to_owned()
+    });
     let text = windows
         .iter()
         .map(|window| {
@@ -107,6 +112,7 @@ fn scoped_windows(mut body: Value, apps: &[String]) -> Value {
                 window["window_id"]
             )
         })
+        .chain(notice)
         .collect::<Vec<_>>()
         .join("\n");
     body["structuredContent"] = json!({ "windows": windows });
@@ -199,6 +205,7 @@ struct Request {
     instance: Option<Value>,
     call_id: Option<String>,
     approved_card: Option<String>,
+    dispatch_by_ms: Option<u64>,
     /// What the approved clipboard card showed; sent by the daemon, never by the worker.
     expected_change_count: Option<isize>,
     destination: Option<PathBuf>,
@@ -600,6 +607,15 @@ impl Drivers {
         #[cfg(not(test))]
         let deadline = Instant::now() + Duration::from_secs(20);
         let call_budget = deadline - Instant::now();
+        let dispatch_by = request.dispatch_by_ms.map(|ms| {
+            let now = Instant::now();
+            let elapsed = std::time::SystemTime::UNIX_EPOCH
+                .elapsed()
+                .unwrap_or(Duration::MAX);
+            now + Duration::from_millis(ms)
+                .saturating_sub(elapsed)
+                .min(call_budget)
+        });
         if matches!(request.action.as_str(), "start" | "dispatch")
             && self.closing.load(std::sync::atomic::Ordering::SeqCst)
         {
@@ -851,6 +867,7 @@ impl Drivers {
             }
             let mut snapshot = Some(todos);
             let line_by = deadline + call_budget * QUEUE_WAITS;
+            let line_by = dispatch_by.map_or(line_by, |by| by.min(line_by));
             loop {
                 let stopped_worker =
                     record::ensure_enabled(&self.records.join("workers").join(&request.worker))
@@ -905,7 +922,8 @@ impl Drivers {
         } else if request.action == "stop" {
             _seat = self.desk.lock().unwrap().pin(&request.worker);
         }
-        let deadline = deadline.max(Instant::now() + call_budget);
+        let reply_by = deadline.max(Instant::now() + call_budget);
+        let deadline = dispatch_by.map_or(reply_by, |by| by.min(reply_by));
         let mut ticket = None;
         if request.action == "dispatch" {
             match self
@@ -1385,7 +1403,7 @@ impl Drivers {
                     if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
                         let frame = active.frame(args);
                         match action_guard::preflight(
-                            &mut active.channel, tool, args, frame, deadline.min(Instant::now() + limit), true,
+                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true,
                         ).await {
                             Ok(bring_forward) => raises = bring_forward,
                             Err(reason) => {
@@ -1450,13 +1468,32 @@ impl Drivers {
                     }
                     let track_clipboard = clipboard::tracks(tool) && !raises;
                     let before_copy = track_clipboard.then(clipboard::baseline).flatten();
+                    let launch_chrome = tool == "launch_app"
+                        && bundle.as_str().is_some_and(|id| id.eq_ignore_ascii_case(profile::BUNDLE));
+                    if launch_chrome {
+                        match profile::plan(&observed["requirement"]) {
+                            Ok(profile::Launch::Start(args)) => arguments = Some(args),
+                            Ok(profile::Launch::Running(pid, instance)) => {
+                                chrome = Some(pid);
+                                observed["instance"] = instance;
+                            }
+                            Err(reason) => {
+                                acting.settled = true;
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                            }
+                        }
+                    }
+                    if dispatch_by.is_some_and(|by| Instant::now() >= by) {
+                        acting.settled = true;
+                        return Ok(Some(finish(bundle, class, "refused", json!("desktop_timeout"), false)));
+                    }
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
-                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"]).await))
+                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"])))
                     } else {
                         timeout_at(
-                            deadline.min(Instant::now() + limit),
+                            reply_by.min(Instant::now() + limit),
                             active.channel.call(tool, arguments.clone()),
                         )
                         .await
@@ -1507,7 +1544,7 @@ impl Drivers {
                         {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
-                            match action_guard::preflight(&mut active.channel, tool, arguments, frame, by, false).await {
+                            match action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await {
                                 Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
                                     acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                         || self.retire(&worker_id, &mut worker).await.is_ok();
@@ -1585,15 +1622,22 @@ impl Drivers {
                     } else if body["isError"] == true && reason.is_null() {
                         reason = json!("driver_error");
                     }
+                    if launch_chrome && chrome.is_none() && reason.is_null()
+                        && profile::verified(&body["structuredContent"]["pid"], &observed["requirement"]).is_none()
+                    {
+                        body = Value::Null;
+                        reason = json!("target_mismatch");
+                    }
                     if unscoped_windows {
-                        body = scoped_windows(body, request.apps.as_deref().unwrap_or_default());
+                        let dialog = reason.is_null() && target::system_dialog_visible();
+                        body = scoped_windows(body, request.apps.as_deref().unwrap_or_default(), dialog);
                     }
                     reads::trim(&bundle, tool, &mut body);
                     delivery::reword(tool, &mut body);
                     delivery::drop_hidden_tools(tool, &mut body);
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
-                        delivery::input_receipt(&mut body, &observed, requested, deadline).await;
+                        delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
@@ -1676,16 +1720,10 @@ impl Drivers {
     }
 
     /// Opens a named Chrome window by Apple Event and records its tab for closeEnded.
-    async fn open_tab(
-        &self,
-        directory: &Path,
-        request: &Request,
-        pid: i32,
-        instance: &Value,
-    ) -> Value {
+    fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value) -> Value {
         let todo = request.todo.as_deref().unwrap_or_default();
         let token = tabs::token();
-        let event = tabs::send(tabs::open_script(pid, &token)).await;
+        let event = tabs::open(pid, &token);
         let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
             let code = if event == tabs::Event::Denied {
                 "automation_not_allowed"
@@ -1735,6 +1773,9 @@ impl Drivers {
         let mark = self.dispatched.lock().unwrap().mark();
         let mut closed = 0;
         for (worker_id, directory) in tabs::holders(&self.records) {
+            if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
             let slot = self
                 .workers
                 .lock()
@@ -1759,7 +1800,7 @@ impl Drivers {
                     continue;
                 };
                 let skip = self.dispatched.lock().unwrap().active(&record.todo, live);
-                if skip {
+                if skip || self.closing.load(std::sync::atomic::Ordering::SeqCst) {
                     kept.push(record);
                     continue;
                 }
@@ -1783,7 +1824,7 @@ impl Drivers {
                     kept.push(record);
                     continue;
                 }
-                let event = tabs::send(tabs::close_script(&record)).await;
+                let event = tabs::close(&record);
                 self.leases.lock().unwrap().finish_close();
                 if matches!(event, tabs::Event::Done(_)) {
                     closed += 1;
@@ -1970,6 +2011,24 @@ impl Drivers {
 #[cfg(test)]
 mod peer_tests {
     use super::*;
+    #[test]
+    fn system_panel_notice_does_not_disclose_or_target_the_panel() {
+        let listing = json!({
+            "structuredContent": {"windows": [{"pid": -1, "title": "Private", "window_id": 123}]},
+            "content": [{"type":"text", "text":"Private"}]
+        });
+        let quiet = scoped_windows(listing.clone(), &[], false);
+        assert_eq!(quiet["content"][0]["text"], "");
+        let visible = scoped_windows(listing, &[], true);
+        assert_eq!(visible["structuredContent"], json!({"windows":[]}));
+        assert_eq!(
+            visible["content"],
+            json!([{"type":"text", "text":
+                "A macOS dialog is visible. If it blocks this task, report it to Neo for human help."
+            }])
+        );
+    }
+
     #[test]
     fn the_guardian_is_the_bundled_helper_app() {
         assert_eq!(

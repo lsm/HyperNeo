@@ -1658,27 +1658,55 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertTrue(reply['dispatched'], reply)
         print('unconfirmed_stop=live_child_kept window_and_foreground=blocked_until_exit')
 
-    OSASCRIPT = '''#!/bin/sh
-printf '%s %s %s\\n' "$1" "$2" "$4" >> "$(dirname "$0")/../osascript.log"
-case "$4" in
- *hn-denied*) echo 'execution error: Not authorized to send Apple events to Google Chrome. (-1743)' >&2; exit 1 ;;
- *hn-failed*) echo 'execution error: Error: Invalid index. (-1719)' >&2; exit 1 ;;
-esac
-'''
+    def chrome_events(self):
+        path = self.root / 'chrome-events.jsonl'
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def shutdown_during_chrome_event(self, request):
+        with socket.socket(socket.AF_UNIX) as gate, ThreadPoolExecutor(max_workers=1) as pool:
+            gate.bind(str(self.root / 'chrome-gate'))
+            gate.listen()
+            gate.settimeout(10)
+            pending = pool.submit(request)
+            with gate.accept()[0] as event, socket.socket(socket.AF_UNIX) as idle:
+                # An idle request loses its socket when shutdown cancels the request set.
+                idle.settimeout(5)
+                idle.connect(str(self.root / 'desktop/control.sock'))
+                self.assertTrue(self.call('build')['ok'])
+                self.process.send_signal(signal.SIGINT)
+                self.assertEqual(idle.recv(1), b'')
+                event.sendall(b'1')
+            self.assertEqual(self.process.wait(timeout=15), 0)
+            pending.exception(timeout=5)
+
+    def test_shutdown_records_an_in_flight_open(self):
+        pid = finder()
+        self.call('fixture-admit', tool='open_tab', arguments={'pid': pid})
+        (self.root / 'windows.json').write_text(json.dumps({'new': [owned_window(pid)]}))
+        self.shutdown_during_chrome_event(lambda: self.dispatch('open_tab', {}, workDir=str(self.work)))
+        record, = json.loads((self.lifecycle() / 'opened.json').read_text())
+        self.assertEqual(record['token'], self.chrome_events()[0][3])
+        self.assertEqual(record['tab'], '123')
+
+    def test_shutdown_finishes_only_the_in_flight_close(self):
+        pid = finder()
+        records = self.lifecycle() / 'opened.json'
+        records.parent.mkdir(mode=0o700, parents=True)
+        records.parent.parent.chmod(0o700)
+        opened = [dict(todo='ended', pid=pid, token=f'hn-{n}', tab=n) for n in (1, 2)]
+        records.write_text(json.dumps(opened))
+        (self.root / 'windows.json').write_text(json.dumps({r['token']: [owned_window(pid)] for r in opened}))
+        self.shutdown_during_chrome_event(lambda: self.call('closeEnded', worker=None, todos=[]))
+        self.assertEqual(self.chrome_events(), [[self.process.pid, pid, 'clos', 'hn-1', '1']])
+        self.assertEqual([r['token'] for r in json.loads(records.read_text())], ['hn-2'])
 
     def test_open_tab_leases_the_created_window_until_todo_end(self):
         pid = finder()
         window = owned_window(pid)
         self.call('fixture-admit', tool='open_tab', arguments={'pid': pid})
+        (self.root / 'windows.json').write_text(json.dumps({'new': [window]}))
         script = self.bin / 'osascript'
-        script.write_text(self.OSASCRIPT + """
-case "$4" in
- *windows.push*)
-   token=$(echo "$4" | cut -d '"' -f 2)
-   printf '{"%s":[%s]}' "$token" """ + str(window) + """ > "$(dirname "$0")/../windows.json"
-   echo 123 ;;
-esac
-""")
+        script.write_text('#!/bin/sh\ntouch "$(dirname "$0")/../unexpected-child"\nexit 1\n')
         script.chmod(0o700)
         reply = self.dispatch('open_tab', {}, workDir=str(self.work))['result']
         self.assertIsNone(reply['reason'], reply)
@@ -1687,20 +1715,23 @@ esac
         record, = json.loads(records.read_text())
         self.assertGreater(record['createdAt'], 0)
         self.assertEqual(record['instance']['pid'], pid)
-        self.assertEqual(record['tab'], 123)
+        self.assertEqual(record['tab'], '123')
+        self.assertEqual(json.loads((self.root / 'windows.json').read_text()), {record['token']: [window]})
         sweep = lambda: self.call('closeEnded', worker=None, todos=[])['result']['closed']
         self.assertFalse(self.call('closeEnded', worker=None)['ok'])
         self.assertEqual(sweep(), 0)
         self.assertTrue(records.exists())
         self.assertEqual(sweep(), 1)
         self.assertFalse(records.exists())
-        self.assertEqual((self.root / 'osascript.log').read_text().count('.close()'), 1)
+        self.assertFalse((self.root / 'unexpected-child').exists())
+        self.assertEqual(self.chrome_events(), [
+            [self.process.pid, pid, 'crel', record['token']],
+            [self.process.pid, pid, 'getd', 'ID  '],
+            [self.process.pid, pid, 'clos', record['token'], '123'],
+        ])
         print('created=1 recent_dispatch=kept ended_closed=1')
 
     def test_cleanup_defers_during_background_input(self):
-        osascript = self.bin / 'osascript'
-        osascript.write_text(self.OSASCRIPT)
-        osascript.chmod(0o700)
         records = self.lifecycle('worker-0') / 'opened.json'
         records.parent.mkdir(mode=0o700, parents=True)
         records.parent.parent.chmod(0o700)
@@ -1717,19 +1748,15 @@ esac
         self.assertTrue(replies[0]['result']['dispatched'])
         self.assertEqual(replies[1]['result']['closed'], 0)
         self.assertEqual(sweep()['result']['closed'], 0)
-        self.assertFalse((self.root / 'osascript.log').exists())
+        self.assertEqual(self.chrome_events(), [])
         self.assertTrue(self.call('stop')['ok'])
         self.assertEqual(sweep()['result']['closed'], 1)
         print('busy=deferred leased=deferred after_stop=1')
 
     def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
-        osascript = self.bin / 'osascript'
-        osascript.write_text(self.OSASCRIPT)
-        osascript.chmod(0o700)
-        events = self.root / 'osascript.log'
         sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-live'])
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 0}})
-        self.assertFalse(events.exists())
+        self.assertEqual(self.chrome_events(), [])
         quit_chrome = subprocess.Popen(['/usr/bin/true'])
         quit_chrome.wait()
         chrome = finder()
@@ -1750,14 +1777,15 @@ esac
         refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
         self.assertEqual(refused['result']['dispatched'], False, refused)
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
-        lines = events.read_text().splitlines()
-        self.assertEqual(lines[0], f'-l JavaScript Application({chrome}).windows.whose({{givenName: "hn-done"}})'
-                                   ".tabs.whose({id: 2}).close(); ''")
-        self.assertEqual([line.split('"')[1] for line in lines], ['hn-done', 'hn-denied', 'hn-failed'])
+        self.assertEqual(self.chrome_events(), [
+            [self.process.pid, chrome, 'clos', 'hn-done', '2'],
+            [self.process.pid, chrome, 'clos', 'hn-denied', '4'],
+            [self.process.pid, chrome, 'clos', 'hn-failed', '5'],
+        ])
         kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
         self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
-        self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[3])
+        self.assertEqual(self.chrome_events()[3], [self.process.pid, chrome, 'clos', 'hn-again', '3'])
         self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved', 'ended'])
         self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
         print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
@@ -2893,6 +2921,26 @@ if CommandLine.arguments.count == 2 {
                     marker.with_suffix('.release').touch()
                 first.result(timeout=15)
         print('busy_worker=desktop_busy no_second_input=1')
+
+    def test_approved_click_expires_behind_busy_worker(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        slow = self.work / 'slow'
+        slow.mkdir()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.dispatch, 'click', {'pid': pid}, workDir=str(slow))
+            wait_until(lambda: bool(list(slow.glob('d-*/d.starting'))))
+            try:
+                queued = pool.submit(self.dispatch, 'click', {'pid': pid}, workDir=str(slow),
+                                     approvedCard='fixture', callId='confirmation',
+                                     dispatchByMs=time.time_ns() // 1_000_000 + 300)
+                reply = queued.result(timeout=5)['result']
+                self.assertEqual((reply['decision'], reply['dispatched']), ('refused', False))
+                self.assertFalse(first.done())
+            finally:
+                next(slow.glob('d-*/d.starting')).with_suffix('.release').touch()
+            self.assertTrue(first.result(timeout=15)['result']['dispatched'])
+        self.assertEqual(sum(p.read_text().count('call click ') for p in slow.glob('log-*')), 1)
 
     def test_slow_start_reports_expired_request_without_input(self):
         pid = finder()

@@ -49,14 +49,6 @@ export class NeoProjectMergeRepository {
     );
   }
 
-  recordIdentities(fresh: Readonly<Record<string, readonly string[]>>): void {
-    const insert = this.db.prepare(
-      'INSERT OR IGNORE INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)'
-    );
-    for (const [projectId, identities] of Object.entries(fresh))
-      for (const identity of identities) insert.run(identity, projectId);
-  }
-
   private state(): NeoProjectMergeState {
     const projects = this.db
       .prepare(`SELECT id, title, summary, context, revision,

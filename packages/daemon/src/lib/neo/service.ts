@@ -33,6 +33,7 @@ import {
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
 import {
   neoAnswerDeliveryReads,
+  neoProjectBindingRead,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
 import { applyWorkerCardAction } from './worker-card-action.ts';
@@ -1638,7 +1639,11 @@ export class NeoService {
               media,
               files.map((file) => file.sha256),
               ...(!requestKind
-                ? [input.kind, input.remaining ?? null, input.idempotencyKey ?? null]
+                ? [
+                    input.kind,
+                    input.remaining ?? input.harder ?? null,
+                    input.idempotencyKey ?? null,
+                  ]
                 : []),
             ])
           );
@@ -1657,8 +1662,11 @@ export class NeoService {
             files,
             kind: input.kind!,
             text,
-            note: prepared,
-            todoId: assigned?.id ?? null,
+            note: input.harder
+              ? `Harder than sized. Next automatic start moves up one size.\n${prepared}`
+              : prepared,
+            todoId: input.harder ?? assigned?.id ?? null,
+            ...(input.harder ? { harder: this.senderRef(sender) } : {}),
             request: requestKind && !assigned,
             retry,
             now,
@@ -2377,7 +2385,7 @@ export class NeoService {
   }
 
   async wakeNeo(key: string, text: string): Promise<boolean> {
-    const root = this.defaultSessionId();
+    const root = (await this.runDbOp(neoProjectBindingRead, null))?.sessionId;
     if (!root) return false;
     await this.deliver(root, key, text, root);
     return true;

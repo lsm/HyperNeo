@@ -4,12 +4,8 @@ import type { MessageHub, RequestHandler } from '@hyperneo/shared';
 import type {
   AppMcpServer,
   CreateAppMcpServerRequest,
-  McpEffectiveEnablementSource,
-  McpEnablementOverride,
   McpEnablementScopeType,
   SessionMcpListRequest,
-  SessionMcpListResponse,
-  SessionMcpServerEntry,
   UpdateAppMcpServerRequest,
 } from '@hyperneo/shared';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -21,9 +17,12 @@ import type {
   McpEnablementSetOverrideResponse,
 } from '@hyperneo/shared';
 import { isBuiltInMcpServerName } from '../mcp/built-in-servers.ts';
-import { scopeChainForSession } from '../mcp/resolve-mcp-servers.ts';
+import { sessionMcpListRead } from '../../storage/repositories/session-mcp-list.ts';
 import { Logger } from '../logger.ts';
-import { retargetsOAuth } from '../../storage/repositories/app-mcp-server-repository.ts';
+import {
+  appMcpRegistryRead,
+  retargetsOAuth,
+} from '../../storage/repositories/app-mcp-server-repository.ts';
 
 const log = new Logger('app-mcp-handlers');
 
@@ -51,7 +50,7 @@ export function registerAppMcpHandlers(messageHub: MessageHub, ctx: AppMcpHandle
   const { db, internalEventBus, invoke } = ctx;
 
   messageHub.onRequest('mcp.registry.list', async () => {
-    const servers = db.appMcpServers.list();
+    const servers = await db.gateway.run(appMcpRegistryRead, undefined);
     return { servers } satisfies { servers: AppMcpServer[] };
   });
 
@@ -231,55 +230,6 @@ export function setupAppMcpHandlers(
     const { sessionId } = data as SessionMcpListRequest;
     if (!sessionId) throw new Error('sessionId is required');
 
-    const session = db.getSession(sessionId);
-    if (!session) {
-      throw new Error(`Session not found: ${sessionId}`);
-    }
-
-    const registry = db.appMcpServers.list();
-    const chain = scopeChainForSession(session);
-    const overrides = db.mcpEnablement.listForScopes(chain);
-
-    const sessionOverrides = new Map<string, McpEnablementOverride>();
-    const spaceOverrides = new Map<string, McpEnablementOverride>();
-    for (const ov of overrides) {
-      if (ov.scopeType === 'session' && ov.scopeId === sessionId) {
-        sessionOverrides.set(ov.serverId, ov);
-      } else if (
-        ov.scopeType === 'space' &&
-        session.context?.spaceId &&
-        ov.scopeId === session.context.spaceId
-      ) {
-        spaceOverrides.set(ov.serverId, ov);
-      }
-    }
-
-    const entries: SessionMcpServerEntry[] = registry.map((server) => {
-      const sessionOv = sessionOverrides.get(server.id);
-      if (sessionOv) {
-        return {
-          server,
-          enabled: sessionOv.enabled,
-          source: 'session' as McpEffectiveEnablementSource,
-          override: sessionOv,
-        };
-      }
-      const spaceOv = spaceOverrides.get(server.id);
-      if (spaceOv) {
-        return {
-          server,
-          enabled: spaceOv.enabled,
-          source: 'space' as McpEffectiveEnablementSource,
-          override: spaceOv,
-        };
-      }
-      return {
-        server,
-        enabled: server.enabled,
-        source: 'registry' as McpEffectiveEnablementSource,
-      };
-    });
-
-    return { entries } satisfies SessionMcpListResponse;
+    return db.gateway.run(sessionMcpListRead, sessionId);
   });
 }

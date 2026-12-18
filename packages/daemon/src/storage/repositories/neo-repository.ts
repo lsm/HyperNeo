@@ -38,11 +38,11 @@ export class NeoRepository {
       .all() as NeoProject[];
   }
 
-  async projectWorkFactsAsync(
-    machine: string
-  ): Promise<{ paths: Set<string>; unknown: Set<string> }> {
+  async projectWorkFactsAsync(machine: string) {
     const result = await gatewayFor(this.db).call(projectSessionPathsReads, 'list', machine);
     return {
+      projects: result.projects,
+      folders: result.folders,
       paths: new Set(
         result.rows.flatMap((row) =>
           [row.workspace, row.main, row.execution].filter(
@@ -469,5 +469,10 @@ export class NeoRepository {
   readConversationId(): string | null {
     const row = this.db.prepare('SELECT id FROM neo_conversation').get() as { id: string } | null;
     return row?.id ?? null;
+  }
+
+  async recordIdentities(fresh: Readonly<Record<string, readonly string[]>>): Promise<void> {
+    if (Object.keys(fresh).length === 0) return;
+    await gatewayFor(this.db).call(neoProjectCleanupWrites, 'recordIdentities', fresh);
   }
 }

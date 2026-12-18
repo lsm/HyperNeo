@@ -1,8 +1,4 @@
-import type {
-  NeoAskEntry,
-  NeoQuestionAnswer,
-  NeoQuestionEntry,
-} from '@hyperneo/shared/types/neo-ask';
+import type { NeoAskEntry, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import { NEO_OTHER_TOPIC, NEO_OTHER_TOPIC_KEY } from '@hyperneo/shared/types/neo-ask';
 import {
   type NeoHumanQueue as Queue,
@@ -14,7 +10,7 @@ import {
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../lib/i18n/index.ts';
-import { QuestionBox } from './NeoAskTodos.tsx';
+import { type CardAnswer, QuestionBox } from './NeoAskTodos.tsx';
 import { FORM_CHECKBOX_CLASS } from '../components/ui/FormField.tsx';
 import { NeoMoreIcon, neoPlainClass } from './NeoCardParts.tsx';
 import type { NeoWorkFocus } from './neo-work-reference.ts';
@@ -65,7 +61,7 @@ export function NeoHumanQueue({
   onState?: (state: NeoInboxTab) => void;
   entries: readonly NeoAskEntry[];
   disabled?: boolean;
-  onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onAnswer: (questionId: string, answer: CardAnswer) => Promise<void> | void;
   onHold: (questionId: string, held: boolean) => void;
   onDiscard?: (questionId: string) => void;
   onLoadDetails?: (askId: string) => Promise<NeoAskEntry>;
@@ -406,6 +402,11 @@ export function NeoHumanQueue({
             class={showFull ? undefined : 'rounded-2xl border border-line p-4'}
           >
             {!showFull && <h3 class="text-sm font-medium">{title(id)}</h3>}
+            {showFull && !validated && !failed(id) && (
+              <p role="status" class="mt-2 text-sm text-fg-muted">
+                {t('queue.refreshing')}
+              </p>
+            )}
             {showFull && failed(id) && (
               <p role="alert" class="mt-2 text-sm text-danger">
                 {t('queue.loadFailed')}{' '}
@@ -471,7 +472,7 @@ function QueueItem({
   onRetry: () => void;
   anchor: (todoId: string, askId?: string) => string | undefined;
   disabled?: boolean;
-  onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onAnswer: (questionId: string, answer: CardAnswer) => Promise<void> | void;
   onHold: (questionId: string, held: boolean) => void;
   onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;

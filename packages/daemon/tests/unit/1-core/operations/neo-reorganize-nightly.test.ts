@@ -50,7 +50,7 @@ describe('runNeoNightlyReorganize', () => {
     expect(mailbox.rowCount()).toBe(1);
     return mailbox.jobQueue.dequeue(NEO_TOPICS_REORGANIZE_NIGHTLY)[0];
   }
-  const idleTopics = { topics: () => [], wake: async () => true };
+  const idleTopics = { topics: async () => [], wake: async () => true };
   const pending = () =>
     mailbox.jobQueue.listJobs({ queue: NEO_TOPICS_REORGANIZE_NIGHTLY, status: 'pending' });
 
@@ -61,7 +61,7 @@ describe('runNeoNightlyReorganize', () => {
       mailbox.jobQueue,
       {
         now: () => now,
-        lastHumanAt: () => now - 60_000,
+        lastHumanAt: async () => now - 60_000,
         reorganize: async () => {
           runs++;
           return {
@@ -87,10 +87,10 @@ describe('runNeoNightlyReorganize', () => {
     const woken: { key: string; text: string }[] = [];
     const deps = {
       now: () => now,
-      lastHumanAt: () => null,
+      lastHumanAt: async () => null,
       reorganize: async () => ({ cleanupPlanned: [], cleanupApplied: false, cleanupFailed: [] }),
       log: () => {},
-      topics: () => topics,
+      topics: async () => topics,
       wake: async (key: string, text: string) => {
         woken.push({ key, text });
         return true;

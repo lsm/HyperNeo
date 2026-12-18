@@ -4,6 +4,9 @@ import { runMigration587 } from './m587-job-queue-note-subject-index.ts';
 import { runMigration589 } from './m589-neo-todo-release-indexes.ts';
 import { runMigration588 } from './m588-neo-todo-live-since.ts';
 import { runMigration590 } from './m590-release-kept-index.ts';
+import { runMigration592 } from './m592-neo-ask-retry-index.ts';
+import { runMigration593 } from './m593-neo-answer-scope.ts';
+import { runMigration594 } from './m594-neo-ask-reply-state.ts';
 import { runMigration591 } from './m591-ledger-owner-indexes.ts';
 import { runMigration585 } from './m585-worker-catch-up-indexes.ts';
 import { runMigration586 } from './m586-neo-publication-answer-indexes.ts';
@@ -1218,6 +1221,9 @@ export function runMigrations(
   run(migrationMarkerKey(589), () => runMigration589(db));
   run(migrationMarkerKey(590), () => runMigration590(db));
   run(migrationMarkerKey(591), () => runMigration591(db));
+  run(migrationMarkerKey(592), () => runMigration592(db));
+  run(migrationMarkerKey(593), () => runMigration593(db));
+  run(migrationMarkerKey(594), () => runMigration594(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);

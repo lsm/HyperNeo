@@ -697,13 +697,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
   deps.jobProcessor.register(NEO_TOPICS_REORGANIZE_NIGHTLY, (job) =>
     runNeoNightlyReorganize(job, deps.jobQueue, {
       now: () => Date.now(),
-      lastHumanAt: () => {
-        const root = neoService.repo.defaultBinding()?.sessionId;
-        return root ? deps.db.getSDKMessageRepo().lastHumanPromptAt(root) : null;
-      },
+      lastHumanAt: () => neoService.todos.read('lastNeoHumanPromptAt'),
       reorganize: () => reorganizeTopics({ apply: 'unattended' }),
       log: (line) => neoService.logReorganize(line),
-      topics: () => neoService.todos.pickedTopics(),
+      topics: () => neoService.todos.read('pickedTopics'),
       wake: (key, text) => neoService.wakeNeo(key, text),
     })
   );

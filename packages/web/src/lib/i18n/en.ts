@@ -253,6 +253,8 @@ export const en = {
   'question.reply': 'Reply in chat',
   'question.actionReviewOnly':
     'These buttons record your decision. To carry out the action, use the app directly.',
+  'question.updateDesktop':
+    'Update HyperNeo Desktop or open this card in a browser to approve both clicks.',
   'question.confirm': 'Confirm',
   'question.cancel': 'Cancel',
   'question.none': 'None',
@@ -302,6 +304,7 @@ export const en = {
   'queue.more': 'More',
   'queue.wholeAsk': 'The whole matter',
   'queue.hold': 'Hold',
+  'queue.refreshing': 'Refreshing this card…',
   'queue.loadFailed': 'Couldn’t load the full card.',
   'queue.stepFailed': 'Couldn’t load this step.',
   'queue.refreshFailed': 'Couldn’t refresh the queue.',

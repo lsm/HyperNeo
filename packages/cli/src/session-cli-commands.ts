@@ -13,6 +13,7 @@ const commands = {
   send: `  hyperneo send <session-id> [--from <your-session-id>] [--kind done|blocked|question|failed] <text>
   hyperneo send <session-id> [--from <your-session-id>] --check pass|fail --steps <id,id,…> [--attempt <id>] <text>
   hyperneo send <session-id> [--from <your-session-id>] --breakdown '<steps JSON>' <text>
+  hyperneo send <session-id> [--from <your-session-id>] --harder <todo-id> <reason>
   hyperneo send <session-id> [--from <your-session-id>] --remaining '{"todoId":"<id>","items":[…]}' <text>
   hyperneo send <session-id> [--from <your-session-id>] [--kind question|blocked] --question '{"todoId":"<id>","title":"…","options":["…","…"],"language":"en|zh-Hans"}' <text>
                                       Message another session; --from names the sender, --kind marks a milestone report`,

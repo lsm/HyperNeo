@@ -1,5 +1,6 @@
 import { ChatErrorMessage } from '../components/ChatErrorMessage.tsx';
 import { Fragment } from 'preact';
+import { Logger } from '@hyperneo/shared/logger';
 import { NeoSendFlight, type NeoSendFlightRequest } from './NeoSendFlight.tsx';
 import { type NeoPublicEntry, resolveNeoCardReply } from './public-conversation.ts';
 import {
@@ -38,7 +39,7 @@ import { NeoAskTodos, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoHumanQueue, type NeoInboxTab, neoHumanQueueHolds } from './NeoHumanQueue.tsx';
 import { NeoWorkSearch, NeoWorkSearchButton, WORK_SEARCH_TRIGGER } from './NeoWorkSearch.tsx';
 import { type MatterSearchHit, useNeoWorkSearch } from './useNeoWorkSearch.ts';
-import { NeoStandaloneSearchHits } from './NeoStandaloneSearchHits.tsx';
+import { NeoClosedQuestion, NeoStandaloneSearchHits } from './NeoStandaloneSearchHits.tsx';
 import {
   fromMatterEntry,
   fromMatterOwner,
@@ -101,7 +102,8 @@ import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
 import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
 
-import { readSearchQuestion } from './standalone-search-question.ts';
+import { readSearchQuestion, type SearchQuestion } from './standalone-search-question.ts';
+const inboxLogger = new Logger('hyperneo:web:inbox');
 const NO_ASKS: NeoAskEntry[] = [];
 const NO_QUESTIONS: NeoQuestionEntry[] = [];
 const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
@@ -117,6 +119,9 @@ async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAs
   if (!result.ok) throw new Error(result.reason);
   return fromMatterEntry(result.entry);
 }
+
+const loadStandaloneQuestion = async (id: string) =>
+  readSearchQuestion(id, await connectionManager.getHub());
 
 async function findNeoWork(
   query: string,
@@ -176,6 +181,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const [cardDetails, setCardDetails] = useState<Record<string, NeoAskEntry>>({});
   const [cardUnavailable, setCardUnavailable] = useState(false);
   const [cardOpening, setCardOpening] = useState(false);
+  const [closedQuestion, setClosedQuestion] = useState<SearchQuestion | null>(null);
   const referenceRequest = useRef<object | null>(null);
   const [referenced, setReferenced] = useState<{ scope: string | null; entry: NeoAskEntry } | null>(
     null
@@ -194,6 +200,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     referenceRequest.current = null;
     setCardOpening(false);
     setCardTarget(null);
+    setClosedQuestion(null);
     setCardUnavailable(false);
   }, [scenesOpen]);
   const [chat, setChat] = useState<{ sessionId: string; label?: string } | null>(null);
@@ -304,6 +311,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setLoadingHistory(false);
     setChat(null);
     setCardTarget(null);
+    setClosedQuestion(null);
     setCardUnavailable(false);
     returnToChat.current = null;
   }, [sceneScope]);
@@ -337,7 +345,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     view?.todoAsks ?? NO_ASKS,
     loadNeoAskDetails,
     view?.standaloneQuestions ?? NO_QUESTIONS,
-    async (id) => readSearchQuestion(id, await connectionManager.getHub())
+    loadStandaloneQuestion
   );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
@@ -396,8 +404,14 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       workerActivity={workerActivity}
       focusedItem={cardTarget?.askId === entry.ask.id ? cardTarget : undefined}
       disabled={!connected || !!neo.busyWork || refreshing}
-      onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
-      onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+      onAnswer={(questionId, answer) => {
+        if (!listed) inboxLogger.info('Answer click reached handler', questionId);
+        return neo.answerQuestion(questionId, answer);
+      }}
+      onHold={(questionId, held) => {
+        if (!listed) inboxLogger.info('Hold toggle click reached handler', questionId);
+        void neo.holdQuestion(questionId, held);
+      }}
       onDiscard={(questionId) => void neo.discardQuestion(questionId)}
       onControl={(todo, control) => neo.controlTodo(todo, control)}
       onReply={replyToQuestion}
@@ -908,15 +922,25 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setSearchOpen(false);
     setWorkTab('inbox');
     setCardTarget(null);
+    setClosedQuestion(null);
     setCardUnavailable(false);
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    void resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails).then(
+    const standalone = view?.answeredCards?.find(
+      ({ askId, questionId }) => askId === undefined && anchor === `neo-ref-question-${questionId}`
+    );
+    const reference = standalone
+      ? loadStandaloneQuestion(standalone.questionId).then((question) =>
+          question?.state === 'answered' ? { question } : ('unavailable' as const)
+        )
+      : resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails);
+    void reference.then(
       (result) => {
         if (referenceRequest.current !== ticket) return;
         setCardOpening(false);
         if (result === 'unavailable') return setCardUnavailable(true);
+        if ('question' in result) return setClosedQuestion(result.question);
         if (topic && result.entry.ask.topicKey !== topic) chooseTopic(null);
         if (!loadedEntries.some((entry) => entry.ask.id === result.entry.ask.id))
           setReferenced({
@@ -1079,7 +1103,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               cardReplyLines={cardReplyLines}
               questions={{
                 disabled: !connected || !!neo.busyWork,
-                onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),
+                onAnswer: neo.answerQuestion,
                 onHold: (questionId, held) => void neo.holdQuestion(questionId, held),
                 onDiscard: (questionId) => void neo.discardQuestion(questionId),
                 onReply: replyToQuestion,
@@ -1357,6 +1381,16 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 {t('chat.cardUnavailable')}
               </p>
             )}
+            {closedQuestion && (
+              <NeoClosedQuestion
+                question={closedQuestion}
+                onClose={() => {
+                  setClosedQuestion(null);
+                  if (sheet) setScenesOpen(false);
+                  else returnToChat.current?.focus?.focus({ preventScroll: true });
+                }}
+              />
+            )}
             {showTab('scheduled') && (
               <>
                 <SessionSchedules sessionId={neo.sessionId} inline />
@@ -1382,7 +1416,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               <NeoGoals
                 sessionId={neo.sessionId}
                 disabled={!connected || !!neo.busyWork}
-                onAnswer={(questionId, answer) => neo.answerQuestion(questionId, answer)}
+                onAnswer={neo.answerQuestion}
                 onReply={replyToQuestion}
                 onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
               />
@@ -1422,7 +1456,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                     onState={setQueueState}
                     entries={workEntries}
                     disabled={!connected || !!neo.busyWork}
-                    onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
+                    onAnswer={neo.answerQuestion}
                     onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
                     onDiscard={(questionId) => void neo.discardQuestion(questionId)}
                     onLoadDetails={loadNeoAskDetails}
@@ -1461,7 +1495,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                           question={question}
                           onOpen={openSession}
                           disabled={!connected || !!neo.busyWork}
-                          onAnswer={(answer) => void neo.answerQuestion(question.id, answer)}
+                          onAnswer={(answer) => neo.answerQuestion(question.id, answer)}
                           onReply={replyToQuestion && (() => replyToQuestion(question))}
                         />
                       </div>

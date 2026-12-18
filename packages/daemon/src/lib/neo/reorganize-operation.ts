@@ -46,10 +46,9 @@ type Outcome = z.infer<typeof Result>;
 type Project = { projectId: string; sessionId: string };
 
 export interface NeoReorganizeRuntime {
-  getBinding(sessionId: string): NeoBinding | null;
-  rootSessionId(): string | null;
+  getBinding(sessionId: string): Promise<NeoBinding | null>;
   recordIdentities(): Promise<void>;
-  projectFacts(): NeoProjectFacts[];
+  projectFacts(): Promise<NeoProjectFacts[]>;
   machine(): string;
   cleanup(step: NeoProjectCleanup): Promise<void>;
   mirroredAliases(folders: readonly string[]): Promise<ReadonlySet<string> | null>;
@@ -90,19 +89,21 @@ export type NeoReorganized = {
 export function createNeoProjectsReorganizer(
   runtime: NeoReorganizeRuntime
 ): (cleanup?: { apply?: boolean | 'unattended' }) => Promise<NeoReorganized> {
-  const planNeoProjectCleanupNow = (mirrored: ReadonlySet<string>): NeoProjectCleanup[] =>
-    planNeoProjectCleanup(runtime.projectFacts(), {
+  const planNeoProjectCleanupNow = async (
+    mirrored: ReadonlySet<string>
+  ): Promise<NeoProjectCleanup[]> =>
+    planNeoProjectCleanup(await runtime.projectFacts(), {
       pinned: new Set([NEO_INBOX_ID]),
       machine: runtime.machine(),
       mirrored,
     });
   return async ({ apply = false } = {}) => {
     const mirrored = await runtime.mirroredAliases(
-      neoCleanupFolders(runtime.projectFacts(), runtime.machine())
+      neoCleanupFolders(await runtime.projectFacts(), runtime.machine())
     );
     await runtime.recordIdentities();
     if (!mirrored) runtime.log('neo reorganize: no project cleanup, the places could not be read');
-    const cleanupPlanned = mirrored ? planNeoProjectCleanupNow(mirrored) : [];
+    const cleanupPlanned = mirrored ? await planNeoProjectCleanupNow(mirrored) : [];
     const cleanupFailed: { projectId: string; reason: string }[] = [];
     let cleanupRan = false;
     for (const step of cleanupPlanned) {
@@ -141,7 +142,7 @@ export function createNeoReorganizeOperation(runtime: NeoReorganizeRuntime) {
   ): Promise<Outcome> => {
     const admitted = admitNeoReorganizer(
       caller,
-      caller.sessionId ? runtime.getBinding(caller.sessionId) : null
+      caller.sessionId ? await runtime.getBinding(caller.sessionId) : null
     );
     if ('reason' in admitted) return admitted.reason;
     return { ok: true, ...(await reorganizeProjects(cleanup)) };

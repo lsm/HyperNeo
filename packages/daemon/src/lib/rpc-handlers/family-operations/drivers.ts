@@ -1,3 +1,4 @@
+import { getProviderRegistry } from '../../providers/registry.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
 import {
@@ -92,6 +93,7 @@ import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { messageSearchVectorReads } from '../../../storage/repositories/sdk-message-repository.ts';
 import type { WorkChatKind, WorkChatMatch } from '../../../storage/work-chat-search.ts';
 import {
   workStartedSessionReads,
@@ -176,6 +178,7 @@ import { uncertainHandoffMessage } from '../../drivers/uncertain-handoff.ts';
 import { renderAddress } from '../../mailbox/address.ts';
 import { createWorkerOwnershipBackfillOperations } from '../../neo/worker-ownership-backfill.ts';
 import { createWorkReconfigureOperation } from '../../drivers/work-reconfigure.ts';
+import { createPrepareSendOperation } from '../../neo/todo-prepare-send.ts';
 import { createWorkerReleaseOperation } from '../../neo/todo-release.ts';
 import { createNeoSessionArchiveOperation } from '../../neo/session-archive-operation.ts';
 import { createNeoSessionUnarchiveOperation } from '../../neo/session-unarchive-operation.ts';
@@ -762,7 +765,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   >();
   const embedQuery = async (text: string) => {
     const embedder = context.deps.db.getEmbedder();
-    if (!context.deps.db.getSDKMessageRepo().hasTurnVectors(embedder.model)) return undefined;
+    const indexed = await context.deps.db.gateway.call(
+      messageSearchVectorReads,
+      'hasTurnVectors',
+      embedder.model
+    );
+    if (!indexed) return undefined;
     const vector = await embedQueryOrNull(embedder, text);
     return vector ? { vector, model: embedder.model } : undefined;
   };
@@ -785,9 +793,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   ): Promise<readonly WorkChatMatch[]> => {
     const key = `${kinds.join(',')}:${text}`;
     return recent<{ chats: Promise<readonly WorkChatMatch[]> }>(recentSearches, key, () => {
-      const chats = recent(recentVectors, text, () => ({
-        semantic: embedQuery(text),
-      })).semantic.then((vectors) =>
+      const chats = recent(recentVectors, text, () => {
+        const semantic = embedQuery(text);
+        void semantic.catch(() => {
+          if (recentVectors.get(text)?.semantic === semantic) recentVectors.delete(text);
+        });
+        return { semantic };
+      }).semantic.then((vectors) =>
         context.deps.db.searchWorkChatsAsync(text, WORK_CHAT_LIMIT, vectors, kinds)
       );
       void chats.catch(() => {
@@ -1062,6 +1074,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const codexUsage = createCodexLoginUsage(codexLoginUsageSource);
   const deps = {
     adapters: currentAdapters,
+    availableModels: readAvailableModels,
+    provider: (id: string) => getProviderRegistry().get(id),
     health: health.read,
     usage: async () => {
       const [claude, codex] = await Promise.all([claudeUsage(), codexUsage()]);
@@ -1110,6 +1124,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           message: neoPlanCheckBrief(
             todo,
             facts.steps,
+            facts.subject.scope,
             input.message,
             packFacts,
             attempt && caller.sessionId ? { id: attempt.id, to: caller.sessionId } : undefined
@@ -1120,6 +1135,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       };
     }) satisfies NonNullable<WorkVerbDeps['preparePlanCheck']>,
     startPlace: neoStartPlace({
+      remote: remoteDaemons,
       db: db(),
       machine,
       workspaceRoot: context.deps.config.workspaceRoot,
@@ -1227,7 +1243,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       ref.adapter === 'hyperneo' && !ref.daemon
         ? context.deps.sessionManager.getSessionFromDB(ref.id)?.metadata.workerTemplate
         : undefined,
-    reusePolicy: async (adapter: string, todoId: string | undefined, caller: OperationCaller) => {
+    reusePolicy: async (
+      adapter: string,
+      todoId: string | undefined,
+      caller: OperationCaller,
+      daemon?: string
+    ) => {
       const facts =
         todoId && caller.sessionId
           ? await gatewayFor(db()).call(
@@ -1235,7 +1256,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
               'sessionReuseFacts',
               adapter,
               todoId,
-              caller.sessionId
+              caller.sessionId,
+              daemon
             )
           : null;
       const plan = planSessionReuse(facts);
@@ -1287,10 +1309,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     warn: (message: string, error: unknown) => log.warn(message, error),
     markUnusable: (ref: StartedWork, reason: string) =>
       gatewayFor(db()).call(workStartedSessionWrites, 'markUnusable', ref, reason),
-    roleContext: async (todoId: string, adapter: string, preparationPack?: string) => {
+    roleContext: async (todoId: string | undefined, adapter: string, preparationPack?: string) => {
       const [todo, roles, preparations] = await Promise.all([
-        new NeoAskTodoRepository(db()).read('getTodo', todoId),
-        gatewayFor(db()).call(workStartedSessionReads, 'todoRoles', todoId),
+        todoId ? new NeoAskTodoRepository(db()).read('getTodo', todoId) : null,
+        todoId ? gatewayFor(db()).call(workStartedSessionReads, 'todoRoles', todoId) : [],
         gatewayFor(db()).call(workStartedSessionReads, 'workerPreparations', adapter),
       ]);
       const pack = context.neoPacks().find((item) => item.id === todo?.check?.pack);
@@ -1429,6 +1451,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       sessions: context.deps.sessionManager,
       readBinding,
     }),
+    createPrepareSendOperation(
+      () => new NeoTodoSessionRepository(db()),
+      (id) => currentAdapters().find((adapter) => adapter.id === id)
+    ),
     createWorkerReleaseOperation(
       () => new NeoTodoSessionRepository(db()),
       createOperationInvoker(() => context.deps.sessionManager.getOperationRegistry()),

@@ -395,12 +395,12 @@ describe('measurePlanCheckSample', () => {
     const sample = measurePlanCheckSample();
     const measured = measureWorkerMessage(sample.message, { plan: sample.plan });
     expect(sumSections(measured)).toBe(Buffer.byteLength(sample.message));
-    expect(measured.totalUtf8).toBe(1321);
+    expect(measured.totalUtf8).toBe(1835);
     expect(measured.totalUtf8 - Buffer.byteLength(sample.plan)).toBeLessThanOrEqual(
       WORKER_ADDED_BUDGETS.planCheck
     );
     expect(
-      Math.abs(sectionBytes(measured, 'Plan-check rubric and reporting') - 746)
+      Math.abs(sectionBytes(measured, 'Plan-check rubric and reporting') - 963)
     ).toBeLessThanOrEqual(50);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Plan and step facts')).toBe(Buffer.byteLength(sample.plan));

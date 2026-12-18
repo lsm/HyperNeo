@@ -896,7 +896,10 @@ describe('NeoHumanQueue', () => {
         ),
       };
       const view = render(<NeoHumanQueue {...props} entries={[at(1, true)]} />);
+      const trip = within(view.getByRole('region', { name: 'Plan the trip' }));
+      const refreshing = () => trip.queryByText('Refreshing this card…');
       await waitFor(() => expect(reads).toHaveLength(1));
+      expect(refreshing()).toBeNull();
       reads[0].resolve(at(1, false));
       await view.findByRole('checkbox', { name: 'iPad' });
       const pick = () => view.getByRole('checkbox', { name: 'iPad' }) as HTMLInputElement;
@@ -915,19 +918,22 @@ describe('NeoHumanQueue', () => {
       expect(pick().checked).toBe(true);
       expect(confirm().disabled).toBe(true);
       expect(desktop().disabled).toBe(true);
+      expect(refreshing()?.getAttribute('role')).toBe('status');
       if (failing) {
         reads[1].reject(new Error('offline'));
-        const trip = within(view.getByRole('region', { name: 'Plan the trip' }));
         expect((await trip.findByRole('alert')).textContent).toContain(
           'Couldn’t load the full card.'
         );
+        expect(refreshing()).toBeNull();
         expect(pick().checked).toBe(true);
         expect(confirm().disabled).toBe(true);
         fireEvent.click(trip.getByRole('button', { name: 'Retry' }));
         await waitFor(() => expect(reads).toHaveLength(3));
+        expect(refreshing()).toBeTruthy();
       }
       reads.at(-1)!.resolve(at(2, false));
       await waitFor(() => expect(confirm().disabled).toBe(false));
+      expect(refreshing()).toBeNull();
       expect(desktop().disabled).toBe(false);
       expect(pick().checked).toBe(true);
       expect(view.queryByRole('alert')).toBeNull();

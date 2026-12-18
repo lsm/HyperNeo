@@ -2,7 +2,7 @@ import type { NeoQuestionKind, NeoStatusCode } from './neo-ask.ts';
 
 export interface NeoAnsweredCard {
   questionId: string;
-  askId: string;
+  askId?: string;
   answeredAt: number;
   answeredBy: 'button' | 'chat';
   kind: NeoQuestionKind | 'start';

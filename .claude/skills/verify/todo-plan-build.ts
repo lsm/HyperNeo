@@ -8,6 +8,7 @@ import type { Result, WorkRef, WorkStarted } from '../../../packages/daemon/src/
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
+import { CodingTodoPrRepository, createCodingTodoPack } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { neoPlanRefusal, neoPlanSubject } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
@@ -99,15 +100,34 @@ try {
   const stage = new CodingStageFactsRepository(db);
   stage.observeHead(design, revision, 1);
   if (process.argv.includes('daemon-check')) {
+    const implementationPr = 'https://github.com/example/designs/pull/9';
+    const issueCheck = { pack: 'coding', kind: 'issue_closed', params: { issue: 'example/designs#10' } };
+    const verify = store.addTodo('verify', 'ask', {
+      title: 'Verify expiry', doneWhen: 'example/designs#10 completed', check: issueCheck,
+      instruction: `Check expired keys and merge ${implementationPr}`, named: null, dependsOn: ['step'],
+    }, 2);
+    db.prepare("UPDATE neo_todos SET position = CASE id WHEN 'verify' THEN 1 ELSE 2 END WHERE id IN ('step', 'verify')").run();
+    const stepIds = ['verify', 'step'];
+    const designCheck = { pack: 'coding', kind: 'pr_merged', params: { urls: [design] } };
     db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 'plan'")
-      .run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [design] } }));
+      .run(JSON.stringify(designCheck));
+    const pack = createCodingTodoPack(new CodingTodoPrRepository(db), async () => []);
+    const premature = pack.judge(verify, {
+      observedAt: 3,
+      prs: [{ url: implementationPr, state: 'OPEN', checks: 'pending', review: 'none' }],
+      issue: {
+        url: 'https://github.com/example/designs/issues/10', kind: 'issue', state: 'CLOSED',
+        at: 2, done: true, closedBy: null, stateReason: 'COMPLETED',
+      },
+    });
+    assert.equal(premature.state, 'done', 'the issue check can pass with its implementation PR open');
     const ledger = new CodingPrLedgerRepository(db);
     const at = Date.now();
     const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url: design, head: revision, actor: 'daemon:fixture', at });
     assert(receipt);
     await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at });
     neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
-    const subject = neoPlanSubject(store.getTodo('plan')!, [store.getTodo('step')!], revision);
+    const subject = neoPlanSubject(store.getTodo('plan')!, store.planFacts(store.getTodo('plan')!).steps, revision);
     const id = crypto.randomUUID();
     db.prepare("UPDATE neo_todos SET plan_check_json = ? WHERE id = 'plan'").run(JSON.stringify({
       attempt: { id, n: 1, key: subject, startedAt: at, outcome: null, notes: null, at: null },
@@ -121,13 +141,27 @@ try {
     const attempt = store.getTodo('plan')?.planCheck;
     assert(attempt && 'attempt' in attempt && attempt.attempt.outcome === null);
     assert(delivery.message.includes(attempt.attempt.id));
+    assert.deepEqual(delivery.target.planStepIds, stepIds);
     assert(delivery.message.includes('Preserve cache keys'));
+    assert(delivery.message.includes('Check expired keys'));
     assert(delivery.message.includes(revision));
+    const planJson = delivery.message.split('\n\n').find((section) => section.startsWith('{\n'));
+    assert(planJson, 'the checker receives the recorded plan');
+    const brief = JSON.parse(planJson);
+    assert.equal(brief.scope, subject?.scope, 'the checker receives the recorded scope');
+    assert.equal(brief.id, 'plan');
+    assert.deepEqual(brief.check, designCheck);
+    assert.deepEqual(brief.steps.map(({ id, dependsOn }: { id: string; dependsOn: string[] }) => ({ id, dependsOn })), [
+      { id: 'verify', dependsOn: ['step'] },
+      { id: 'step', dependsOn: ['plan'] },
+    ]);
+    assert(delivery.message.includes('Verify expiry (verify): coding.issue_closed'));
+    observed.designPrerequisites = { scope: brief.scope, check: brief.check, steps: brief.steps, premature };
     const worker = delivery.outcome.ref.id;
     assert(db.prepare("SELECT 1 FROM neo_todo_roles WHERE todo_id = 'plan' AND role = 'check' AND id = ?").get(worker));
     const cli = Bun.spawn([
       process.execPath, 'packages/cli/main.ts', 'send', owner, '--from', worker,
-      '--check', 'pass', '--steps', 'step', '--attempt', attempt.attempt.id, 'Plan covers cache expiry.',
+      '--check', 'pass', '--steps', stepIds.join(','), '--attempt', attempt.attempt.id, 'Plan covers cache expiry.',
     ], { stdout: 'pipe', stderr: 'pipe' });
     const [exit, stdout, stderr] = await Promise.all([
       cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text(),
@@ -137,11 +171,11 @@ try {
     assert.equal(neoPlanRefusal(store.planFacts(store.getTodo('plan')!), 'check'), null);
     observed.daemonChecker = { cliExit: exit, starts: deliveries.length, brief: delivery.message, receipt: JSON.parse(stdout) };
     const missingAttempt = await invokeOperation(registry, 'message.send', {
-      to: owner, text: 'Checked without the attempt ID.', check: { verdict: 'pass', stepIds: ['step'] },
+      to: owner, text: 'Checked without the attempt ID.', check: { verdict: 'pass', stepIds },
     }, { source: 'internal', role: 'direct_task_worker', sessionId: worker });
     assert(missingAttempt.kind === 'completed', JSON.stringify(missingAttempt));
     const edit = await invokeOperation(registry, 'neo.todo.edit', {
-      todoId: 'step', instruction: 'Preserve cache keys and expiry semantics',
+      todoId: 'verify', instruction: 'Check expired and fresh keys',
     }, caller);
     assert(edit.kind === 'completed' && (edit.value as { ok?: boolean }).ok, JSON.stringify(edit));
     const manual = await invokeOperation(registry, 'work.start', startInput, caller);
@@ -150,7 +184,7 @@ try {
       ok: false, reason: 'todo_required', detail: 'The daemon owns the current plan check.', notSent: true,
     });
     const signoff = await invokeOperation(registry, 'neo.question.ask', {
-      askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'], signoff: true,
+      askId: 'ask', kind: 'choice', todoId: 'plan', todos: stepIds, signoff: true,
       text: 'Approve the cache expiry step?', options: ['Approve'],
     }, caller);
     assert(signoff.kind === 'completed', JSON.stringify(signoff));
@@ -166,7 +200,7 @@ try {
       receipt: { kind: 'rejected', reason: 'plan_check_attempt_closed' }, ownerAfterEdit: 'daemon',
     });
     observed.manualAfterEdit = { refusal: manual.value, gap: gap.reason, receipt: missingAttempt.value, ownerAfterEdit };
-    console.log(`PASS: ${deliveries.length} checker start, accepted CLI verdict (exit ${exit}), and refused stale manual start`);
+    console.log(`PASS: ${deliveries.length} checker start, ${stepIds.length} linked steps, accepted CLI verdict (exit ${exit}), and refused stale manual start`);
   } else {
   const companion = 'https://github.com/example/designs/pull/8';
   const companionHead = 'c'.repeat(40);

@@ -115,7 +115,7 @@ function setup(
           }
         : {}),
       roleContext: async (todoId, adapter) => ({
-        roles: readTodoRoles(db, todoId),
+        roles: todoId ? readTodoRoles(db, todoId) : [],
         preparations: readWorkerPreparations(db, adapter),
         shares,
         perRoundFields: ['head'],

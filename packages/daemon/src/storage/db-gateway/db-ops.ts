@@ -3,6 +3,7 @@ import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts'
 import { hyperneoWorkDetailRead } from '../repositories/hyperneo-work-detail-read.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
+import { agentMemoryPageRead } from '../repositories/agent-memory-page-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { goalRoundReads, goalRoundWrites } from '../repositories/goal-round-worker.ts';
 import { goalStepReads, goalStepWrites } from '../repositories/goal-step-worker.ts';
@@ -27,7 +28,10 @@ import {
 import { neoTrackerReads, neoTrackerWrites } from '../repositories/neo-tracker-mirror.ts';
 import { gitHubWatchPollingWrite } from '../repositories/github-watch-polling-write.ts';
 import { gitHubWatchedConfigWrite } from '../repositories/github-watched-config-write.ts';
-import { gitHubWatchedRepoRead } from '../repositories/github-watched-repo-read.ts';
+import {
+  gitHubHookCountRead,
+  gitHubWatchedRepoRead,
+} from '../repositories/github-watched-repo-read.ts';
 import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   pairingRequestReads,
@@ -83,12 +87,14 @@ import {
   desktopContextHandoffWrites,
 } from '../repositories/desktop-context-handoff-worker.ts';
 import { desktopTodosRead } from '../../lib/desktop/opt-in.ts';
+import { auditPageRead } from '../../lib/audit/list-audit-entries.ts';
 import { desktopCallAuditWrite } from '../../lib/desktop/call-audit.ts';
 import {
   desktopClipboardReads,
   desktopClipboardWrites,
 } from '../repositories/desktop-clipboard-worker.ts';
 import { readWorkInput } from '../work-input.ts';
+import { codingProjectBackfill } from '../../lib/neo/packs/coding/project-cleanup.ts';
 import { codingMergeReads, codingMergeWrites } from '../../lib/neo/packs/coding/merge-facts-db.ts';
 import {
   codingAncestryReads,
@@ -107,6 +113,8 @@ import {
 } from '../repositories/neo-project-forget-writes.ts';
 import { jobEnqueueWrites } from '../repositories/job-enqueue-writes.ts';
 import { neoProjectCleanupWrites } from '../repositories/neo-project-cleanup-writes.ts';
+import { sessionMcpListRead } from '../repositories/session-mcp-list.ts';
+import { appMcpRegistryRead } from '../repositories/app-mcp-server-repository.ts';
 import { toolDefaultTransitions } from '../repositories/tool-default-transition.ts';
 import { reserveNeoHomeProjects } from '../repositories/neo-home-reservation.ts';
 import {
@@ -133,6 +141,9 @@ import { neoTodoReads, neoTodoWrites } from '../repositories/neo-ask-todo-reposi
 import {
   neoAnswerDeliveryReads,
   neoProjectAliasReads,
+  neoProjectBindingRead,
+  neoProjectCleanupReads,
+  neoProjectIdentityFolders,
   neoWakeReads,
   neoWorkingReads,
 } from '../repositories/neo-refresh-reads.ts';
@@ -158,6 +169,10 @@ import {
 import { heldNeoNotes } from '../repositories/neo-attention-round-read.ts';
 import { neoWakeQueueWrite } from '../repositories/neo-wake-queue-repository.ts';
 import { externalEventSweeps } from '../repositories/space-external-event-sweep-repository.ts';
+import {
+  sessionDeliveryList,
+  sessionEventDetail,
+} from '../../lib/external-events/session-event-reads.ts';
 import {
   ingestSessionEvent,
   readLatestSessionPrState,
@@ -238,13 +253,16 @@ import {
   readQueuedDeliveries,
   retargetWorkDeliveryInput,
 } from '../repositories/work-turn-todo-worker.ts';
+import { messageStatusRead } from '../repositories/message-status-read.ts';
 import { recordOperationRefusal } from '../repositories/operation-refusal-repository.ts';
 import {
   messageSearchIndexWrites,
+  messageSearchVectorReads,
   restartRecoveryReads,
 } from '../repositories/sdk-message-repository.ts';
 import { sessionWrites } from '../repositories/session-repository.ts';
 import { sessionToolPreferenceReads } from '../repositories/session-tool-preference-read.ts';
+import { spaceTaskViews } from '../repositories/space-task-view.ts';
 import { spaceTaskWrites } from '../repositories/space-task-repository.ts';
 import { createStandaloneTask } from '../tasks/create-task.ts';
 import { editStandaloneTaskWithDependencies } from '../tasks/set-task-dependencies.ts';
@@ -312,6 +330,7 @@ import { publicFileSourceRead } from '../repositories/public-file-source.ts';
 import { neoConversationAskReads } from '../repositories/neo-conversation-ask-repository.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
+import { neoTimelinePageReads } from '../repositories/neo-timeline-page.ts';
 import { githubWatchReads } from '../../lib/neo/packs/coding/github-watch-db.ts';
 import { homeGithubProposalRead } from '../../lib/neo/packs/coding/home/github-proposal.ts';
 import { codingPrRowReads } from '../../lib/neo/packs/coding/pr-rows-worker.ts';
@@ -374,6 +393,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     desktopTodosRead,
     desktopContextHandoffReads,
     desktopContextHandoffWrites,
+    auditPageRead,
     desktopCallAuditWrite,
     desktopClipboardReads,
     desktopClipboardWrites,
@@ -390,6 +410,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingPollPageWrites,
     codingConnectorIdentityReads,
     readWorkInput,
+    codingProjectBackfill,
     codingMergeReads,
     codingMergeWrites,
     codingAncestryReads,
@@ -463,8 +484,11 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     externalEventSweeps,
     workSessionWrites,
     messageSearchIndexWrites,
+    messageSearchVectorReads,
     restartRecoveryReads,
     cleanupJobs,
+    sessionDeliveryList,
+    sessionEventDetail,
     ingestSessionEvent,
     readLatestSessionPrState,
     recordNeoWorkerReport,
@@ -473,7 +497,10 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     deleteWorkFeedBatch,
     sessionWrites,
     sessionToolPreferenceReads,
+    sessionMcpListRead,
+    appMcpRegistryRead,
     toolDefaultTransitions,
+    spaceTaskViews,
     spaceTaskWrites,
     createStandaloneTask,
     transitionStandaloneTask,
@@ -498,6 +525,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingReviewAfterReads,
     codingReviewAfterWrites,
     claudeDesktopOutboxWrites,
+    messageStatusRead,
     recordOperationRefusal,
     recordClaudeInboxRoute,
     updateNeoSessionSeen,
@@ -518,6 +546,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     readWorkActivityRows,
     markDesktopWorkers,
     neoPlanCheckReads,
+    agentMemoryPageRead,
     neoMemoryReads,
     neoMemoryWrites,
     goalRoundReads,
@@ -535,6 +564,9 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     hyperneoWorkDetailRead,
     neoAnswerDeliveryReads,
     neoProjectAliasReads,
+    neoProjectBindingRead,
+    neoProjectCleanupReads,
+    neoProjectIdentityFolders,
     neoWakeReads,
     neoWorkingReads,
     todoAccountReads,
@@ -596,6 +628,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     artifactCaptureReceiptRead,
     sessionNativeIdReads,
     neoConversationPageReads,
+    neoTimelinePageReads,
     githubWatchReads,
     homeGithubProposalRead,
     codingPrRowReads,
@@ -626,6 +659,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     gitHubPollingWrites,
     gitHubPollingCapabilityReads,
     gitHubPollingTimerReads,
+    gitHubHookCountRead,
     gitHubWatchedRepoRead,
     gitHubWatchedConfigWrite,
     gitHubWatchPollingWrite,

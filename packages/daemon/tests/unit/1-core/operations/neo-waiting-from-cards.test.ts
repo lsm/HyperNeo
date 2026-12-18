@@ -1,7 +1,8 @@
 import type { MessageHub } from '@hyperneo/shared';
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { z } from 'zod';
 import { type WorkRef, WorkRefSchema } from '../../../../src/lib/drivers/types.ts';
+import { createWorkerInputDelivery } from '../../../../src/lib/drivers/worker-input-delivery.ts';
 import {
   type DaemonInternalEventMap,
   InternalEventBus,
@@ -12,6 +13,7 @@ import {
   createOperationRegistry,
   defineOperation,
 } from '../../../../src/lib/operations/registry.ts';
+import { remoteDaemons } from '../../../../src/lib/remote-daemons/registry.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 import { createNeoOperations, createNeoService } from '../../helpers/neo-service.ts';
@@ -461,10 +463,36 @@ test('neo.todo.continue sends the worker on and retires its unanswered card', as
   expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
   expect(received).toEqual([]);
   expect(await invoke('neo.todo.continue', { todoId, message })).toMatchObject({
-    value: { ok: true },
+    value: { ok: true, records: [expect.stringContaining('queued:')] },
   });
+  expect(received).toEqual([]);
+  expect(await readCard(questionId)).toMatchObject({ value: { question: { state: 'open' } } });
+  expect(service.todos.getTodo(todoId)).toMatchObject(cardWait);
 
-  expect(received).toEqual([{ ref: worker, message: expect.stringContaining(message) }]);
+  const delivery = createWorkerInputDelivery(
+    db.getDatabase(),
+    {
+      adapters: () => [],
+      daemonName: 'origin',
+      remote: {
+        list: () => [{ daemonId: worker.daemon }],
+        invoke: async (host, name, input) => {
+          expect(host).toBe(worker.daemon);
+          const result = await invokeOperation(registry, name, input, { source: 'rpc' });
+          if (result.kind !== 'completed') throw new Error(result.message);
+          return result.value;
+        },
+      },
+    },
+    async (_id, detail) => {
+      throw new Error(detail);
+    }
+  );
+  const [job] = db.getJobQueueRepo().dequeue('worker_input', 1);
+  expect(await delivery.run(job)).toMatchObject({ inputId: job.payload.inputId });
+  expect(received).toEqual([
+    { ref: { adapter: worker.adapter, id: worker.id }, message: expect.stringContaining(message) },
+  ]);
   expect(await readCard(questionId)).toMatchObject({
     value: { question: { state: 'retired', answer: null } },
   });
@@ -491,9 +519,20 @@ test('an unstarted step waits for its covering card and starts after the answer'
   expect(await readTodo()).toMatchObject({ value: { todo: { startedAt: null } } });
   expect(received).toEqual([]);
 
-  expect(await answerCard(card.id, 'The next release')).toMatchObject({
-    value: { ok: true, question: { state: 'answered' } },
-  });
+  const peer = spyOn(remoteDaemons, 'invoke').mockResolvedValue({ action: 'send' });
+  try {
+    expect(await answerCard(card.id, 'The next release')).toMatchObject({
+      value: { ok: true, question: { state: 'answered' } },
+    });
+    expect(peer).toHaveBeenCalledWith(
+      worker.daemon,
+      'work.prepareSend',
+      expect.objectContaining({ sameMatter: false }),
+      expect.anything()
+    );
+  } finally {
+    peer.mockRestore();
+  }
 
   expect(received).toEqual([
     { ref: worker, message: expect.stringContaining('Deploy the release.') },

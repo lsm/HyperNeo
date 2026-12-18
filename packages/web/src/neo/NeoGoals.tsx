@@ -1,4 +1,4 @@
-import type { NeoQuestionAnswer, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type MatterEntry, fromMatterOwner } from './matter-client.ts';
@@ -10,7 +10,7 @@ import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation, requireAccepted, type OperationRejection } from '../lib/operations.ts';
 import { locale, t } from '../lib/i18n/index.ts';
 import { NeoClampedText } from './NeoClampedText.tsx';
-import { QuestionBox } from './NeoAskTodos.tsx';
+import { type CardAnswer, QuestionBox } from './NeoAskTodos.tsx';
 import { neoCardClass, NeoMoreIcon, neoPlainClass } from './NeoCardParts.tsx';
 import { neoNow, neoRelativeTime } from './neo-time.ts';
 import { NeoWorkEmpty } from './NeoWorkEmpty.tsx';
@@ -53,7 +53,7 @@ type Group = 'needs' | 'progress' | 'paused' | 'finished';
 type Open = (id: string) => void;
 type Answer = {
   disabled?: boolean;
-  onAnswer?: (questionId: string, answer: NeoQuestionAnswer) => Promise<void> | void;
+  onAnswer?: (questionId: string, answer: CardAnswer) => Promise<void> | void;
   onReply?: (question: NeoQuestionEntry) => void;
 };
 type Dot = 'deciding' | 'working' | 'idle';
@@ -205,7 +205,7 @@ function GoalCards({ cards, answer }: { cards: NeoQuestionEntry[]; answer: Answe
           question={question}
           anchored={false}
           disabled={answer.disabled || !answer.onAnswer}
-          onAnswer={(value) => void answer.onAnswer?.(question.id, value)}
+          onAnswer={(value) => answer.onAnswer?.(question.id, value)}
           onReply={answer.onReply && (() => answer.onReply!(question))}
         />
       ))}

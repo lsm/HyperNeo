@@ -3,7 +3,13 @@ import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-s
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
+import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
+import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
+import type {
+  SessionSchedule,
+  SessionScheduleRun,
+} from '../../storage/repositories/session-schedule-repository.ts';
+import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
@@ -168,17 +174,24 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      (_caller: OperationCaller, input: z.infer<typeof List>): SessionScheduleListResult => ({
+      async (
+        _caller: OperationCaller,
+        input: z.infer<typeof List>
+      ): Promise<SessionScheduleListResult> => ({
         ok: true as const,
-        schedules: scheduler.repo.list(input.target).map((schedule) => ({
+        schedules: (
+          await gatewayFor(scheduler.db).call(sessionScheduleProgressReads, 'list', input.target)
+        ).map((schedule) => ({
           ...schedule,
-          sourceLabel: scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId) ?? null,
+          sourceLabel:
+            scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
+            null,
         })),
       }),
       ['outcome', 'input'],
       'outcome'
     )
-    .end('outcome');
+    .endAsync('outcome');
 
   const changed = (
     pipeline: ReturnType<SuperPipeFactory>,
@@ -202,25 +215,70 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const resume = changed(superpipe({})('schedule.session.resume'), 'paused', (s) =>
     scheduler.resume(s)
   );
-  const remove = byId(superpipe({})('schedule.session.delete'), null)
-    .pipe(
-      (schedule: SessionSchedule) =>
-        scheduler.delete(schedule) ? { ok: true as const, schedule } : BUSY,
-      'outcome',
-      'outcome'
-    )
-    .end('outcome');
+  const deleteSchedule = (
+    pipeline: PipelineAPI,
+    admit: (schedule: SessionSchedule | null, caller: OperationCaller) => Gate<SessionSchedule>
+  ) =>
+    pipeline
+      .pipe(
+        async (input: z.infer<typeof ById>, caller: OperationCaller) =>
+          admit(
+            await gatewayFor(scheduler.db).call(
+              sessionScheduleProgressReads,
+              'get',
+              input.scheduleId
+            ),
+            caller
+          ),
+        ['input', 'caller'],
+        'result:outcome'
+      )
+      .pipe(
+        async (schedule: SessionSchedule) =>
+          (await gatewayFor(scheduler.db).call(
+            sessionScheduleRunWrites,
+            'remove',
+            schedule.id,
+            schedule.pendingJobId
+          ))
+            ? { ok: true as const, schedule }
+            : BUSY,
+        'outcome',
+        'outcome'
+      )
+      .endAsync('outcome');
 
-  const runs = byId(superpipe({})('schedule.session.runs'), null)
+  const remove = deleteSchedule(
+    (superpipe({})('schedule.session.delete') as PipelineAPI)
+      .input(['input', 'caller'])
+      .pipe(admitScheduleCaller, 'caller', 'result:outcome'),
+    (schedule) => requireScheduleStatus(schedule, null)
+  );
+
+  const runs = (superpipe({})('schedule.session.runs') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      (schedule: SessionSchedule, input: z.infer<typeof Runs>) => ({
-        ok: true as const,
-        runs: scheduler.repo.listRuns(schedule.id, input.limit),
+      async (_caller: OperationCaller, input: z.infer<typeof Runs>) => ({
+        history: await gatewayFor(scheduler.db).call(
+          sessionScheduleProgressReads,
+          'runs',
+          input.scheduleId,
+          input.limit
+        ),
       }),
       ['outcome', 'input'],
+      'history'
+    )
+    .pipe(
+      ({ history }: { history: SessionScheduleRun[] | null }) =>
+        history === null
+          ? fail('not_found: no such schedule.').reason
+          : { ok: true as const, runs: history },
+      'history',
       'outcome'
     )
-    .end('outcome');
+    .endAsync('outcome');
 
   const admitSelfWakeCaller = async (caller: OperationCaller): Promise<Gate<OperationCaller>> =>
     caller.sessionId &&
@@ -235,11 +293,6 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
       .pipe(admitSelfWakeCaller, 'caller', 'result:outcome');
-  const ownSchedules = (caller: OperationCaller) =>
-    scheduler.repo
-      .list(selfWakeTarget(caller.sessionId as string))
-      .filter((schedule) => schedule.sourceKind === 'self_wake');
-
   const selfCreate = self(superpipe({})('schedule.self.create'))
     .pipe(
       (input: z.infer<typeof SelfCreate>) => requireSelfWakeCadence(input.cadence),
@@ -247,36 +300,45 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       'result:outcome'
     )
     .pipe(
-      (caller: OperationCaller): Gate<OperationCaller> =>
-        scheduler.repo.getBySource('self_wake', caller.sessionId as string)
-          ? fail('exists: this session already has a self-wake schedule; delete it first.')
-          : { value: caller },
-      'caller',
-      'result:outcome'
+      (input: z.infer<typeof SelfCreate>, caller: OperationCaller) =>
+        gatewayFor(scheduler.db).call(
+          sessionScheduleCreateWrites,
+          'createWithStatus',
+          {
+            target: selfWakeTarget(caller.sessionId as string),
+            sourceKind: 'self_wake',
+            sourceId: caller.sessionId as string,
+            note: input.note,
+            cadence: input.cadence,
+            nudgeEvery: 1,
+            createdBySession: caller.sessionId as string,
+          },
+          Date.now()
+        ),
+      ['input', 'caller'],
+      'receipt'
     )
     .pipe(
-      async (input: z.infer<typeof SelfCreate>, caller: OperationCaller) => ({
-        ok: true as const,
-        schedule: await scheduler.createAsync({
-          target: selfWakeTarget(caller.sessionId as string),
-          sourceKind: 'self_wake',
-          sourceId: caller.sessionId as string,
-          note: input.note,
-          cadence: input.cadence,
-          nudgeEvery: 1,
-          createdBySession: caller.sessionId as string,
-        }),
-      }),
-      ['input', 'caller'],
+      ({ created, schedule }: { created: boolean; schedule: SessionSchedule }) =>
+        created
+          ? { ok: true as const, schedule }
+          : fail('exists: this session already has a self-wake schedule; delete it first.').reason,
+      'receipt',
       'outcome'
     )
     .endAsync('outcome');
 
   const selfList = self(superpipe({})('schedule.self.list'))
     .pipe(
-      (caller: OperationCaller): SessionScheduleListResult => ({
+      async (caller: OperationCaller): Promise<SessionScheduleListResult> => ({
         ok: true as const,
-        schedules: ownSchedules(caller).map((schedule) => ({
+        schedules: (
+          await gatewayFor(scheduler.db).call(
+            sessionScheduleProgressReads,
+            'selfWakes',
+            selfWakeTarget(caller.sessionId as string)
+          )
+        ).map((schedule) => ({
           ...schedule,
           sourceLabel: schedule.note,
         })),
@@ -286,20 +348,10 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     )
     .endAsync('outcome');
 
-  const selfDelete = self(superpipe({})('schedule.self.delete'))
-    .pipe(
-      (input: z.infer<typeof ById>, caller: OperationCaller) =>
-        requireOwnSelfWake(scheduler.repo.get(input.scheduleId), caller),
-      ['input', 'caller'],
-      'result:outcome'
-    )
-    .pipe(
-      (schedule: SessionSchedule) =>
-        scheduler.delete(schedule) ? { ok: true as const, schedule } : BUSY,
-      'outcome',
-      'outcome'
-    )
-    .endAsync('outcome');
+  const selfDelete = deleteSchedule(
+    self(superpipe({})('schedule.self.delete')),
+    requireOwnSelfWake
+  );
 
   type Run = (input: unknown, caller: OperationCaller) => unknown;
   const policy = (safetyClass: 'read' | 'mutate' | 'destructive') => ({

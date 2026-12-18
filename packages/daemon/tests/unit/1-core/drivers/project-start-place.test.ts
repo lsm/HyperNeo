@@ -378,6 +378,23 @@ describe('read checkout placement', () => {
       detail: expect.stringContaining('read mirror'),
     });
   });
+  test('the owner checks forwarded starts against its own read mirror', async () => {
+    const resolve = neoStartPlace({
+      db,
+      machine: 'local',
+      policy: createCodingStartPlacePolicy(db),
+    });
+    const paired = { source: 'rpc', device: { kind: 'daemon', deviceId: 'peer' } } as const;
+    const input = { adapter: 'synthetic', title: 'Task', message: 'Inspect' };
+    const place = { machine: 'local', name: 'Project', folder: view() };
+    expect(await resolve({ ...input, place }, paired)).toMatchObject({
+      reason: { reason: 'invalid_place', detail: expect.stringContaining('read mirror') },
+    });
+    const project = { ...place, folder: join(root, 'project') };
+    expect(await resolve({ ...input, place: project }, paired)).toEqual({
+      value: { ...input, place: project },
+    });
+  });
   test('a ready local read checkout does not admit a remote or other-machine place', async () => {
     execFileSync('git', ['init', '-q', view()]);
     execFileSync('git', ['-C', view(), 'read-tree', '--empty']);
@@ -416,6 +433,73 @@ describe('read checkout placement', () => {
 
 describe('pack-selected start placement', () => {
   const input = { todoId: 'todo', adapter: 'synthetic', title: 'Task', message: 'Synthetic work' };
+
+  test('only an attached daemon can confirm an unnamed Git place for its folder', async () => {
+    const folder = join(root, 'project');
+    const project = {
+      machine: 'peer',
+      folder,
+      name: 'Project',
+      codeIdentity: `git:${'a'.repeat(40)}`,
+    };
+    const place = { ...project, daemon: 'attached' };
+    const remote = {
+      list: () => [{ daemonId: 'attached' }],
+      invoke: vi.fn(
+        async (): Promise<unknown> => ({
+          places: [
+            {
+              place: project,
+              lastActivityAt: 0,
+              openCount: 0,
+              archivedCount: 0,
+              adapters: [],
+              work: [],
+            },
+          ],
+          unreachable: [],
+        })
+      ),
+    };
+    const deps = { db, machine: 'local', policy: createCodingStartPlacePolicy(db), remote };
+    const resolve = neoStartPlace(deps);
+    expect(await resolve({ ...input, place }, caller)).toMatchObject({ value: { place } });
+    expect(remote.invoke).toHaveBeenCalledWith(
+      place.daemon,
+      'work.find',
+      expect.objectContaining({ folder, localOnly: true })
+    );
+    for (const override of [
+      { folder: join(root, 'invented') },
+      { machine: 'other' },
+      { daemon: 'unattached' },
+      { codeIdentity: undefined, repoName: 'Project' },
+    ]) {
+      expect(await resolve({ ...input, place: { ...place, ...override } }, caller)).toMatchObject({
+        reason: { reason: 'invalid_place' },
+      });
+    }
+    expect(await resolve({ ...input, place, createFolder: true }, caller)).toMatchObject({
+      reason: { reason: 'invalid_place' },
+    });
+    const changed = { ...place, codeIdentity: `git:${'b'.repeat(40)}` };
+    const mismatch = await resolve({ ...input, place: changed }, caller);
+    expect(mismatch).toMatchObject({
+      reason: { reason: 'invalid_place', detail: expect.stringContaining('work.find') },
+    });
+    remote.invoke.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    const offline = await resolve({ ...input, place }, caller);
+    const unusable = await resolve({ ...input, place }, caller);
+    for (const result of [offline, unusable]) {
+      expect(result).toMatchObject({ reason: { reason: 'unreachable', notSent: true } });
+    }
+    for (const result of [mismatch, offline, unusable]) {
+      if (!('reason' in result)) throw new Error('Expected a refused start');
+      expect(result.reason.detail).toContain(folder);
+      expect(result.reason.detail).toContain(place.daemon);
+      expect(result.reason.detail).not.toContain('shared home');
+    }
+  });
 
   test('an explicit-place policy accepts a supplied place without human path intake', async () => {
     const place = { machine: 'local', folder: join(root, 'repository'), name: 'Repository' };

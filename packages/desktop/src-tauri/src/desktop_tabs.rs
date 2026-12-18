@@ -1,3 +1,4 @@
+use objc2_app_kit::{NSApplicationActivationPolicy, NSRunningApplication};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -5,7 +6,6 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -62,25 +62,26 @@ pub(super) fn window(record: &Opened) -> Option<super::leases::Target> {
     {
         return None;
     }
+    let live = || {
+        platform_macos::windows::all_windows()
+            .into_iter()
+            .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
+            .map(|w| w.window_id)
+            .collect::<Vec<_>>()
+    };
     #[cfg(not(test))]
-    let ids: Vec<_> = platform_macos::windows::all_windows()
-        .into_iter()
-        .filter(|w| w.pid == record.pid && w.title.contains(&record.token))
-        .map(|w| w.window_id)
-        .collect();
+    let ids = live();
     #[cfg(test)]
-    let ids = {
+    let ids = if super::delivery::live_proof() {
+        live()
+    } else {
         let path = std::env::var_os("FIXTURE_CHROME_WINDOWS")?;
         let listing: BTreeMap<String, Vec<u32>> =
             serde_json::from_slice(&fs::read(path).ok()?).ok()?;
         listing.get(&record.token)?.clone()
     };
     let [id] = ids.as_slice() else { return None };
-    let resolved = super::target::resolve(
-        "get_window_state",
-        &serde_json::json!({"pid":record.pid, "window_id": id}),
-        record.instance.as_ref(),
-    );
+    let resolved = super::target::recorded_window(record, *id);
     #[cfg(not(test))]
     if resolved["value"]["bundle_id"] != "com.google.Chrome" {
         return None;
@@ -92,12 +93,11 @@ pub(super) fn opened(todo: &str, pid: i32, token: &str, event: &Event) -> Option
     let Event::Done(reply) = event else {
         return None;
     };
-    let tab: Value = serde_json::from_str(reply.trim()).ok()?;
-    (tab.is_string() || tab.is_number()).then(|| Opened {
+    (!reply.is_empty()).then(|| Opened {
         todo: todo.to_owned(),
         pid,
         token: token.to_owned(),
-        tab,
+        tab: Value::String(reply.clone()),
         created_at: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -115,49 +115,15 @@ pub(super) fn token() -> String {
     )
 }
 
-pub(super) fn open_script(pid: i32, token: &str) -> String {
-    let name = Value::from(token);
-    format!(
-        "const app = Application({pid}); app.windows.push(app.Window({{givenName: {name}}})); \
-         JSON.stringify(app.windows.whose({{givenName: {name}}})[0].tabs[0].id())"
-    )
+#[path = "desktop_chrome.rs"]
+mod chrome;
+
+pub(super) fn open(pid: i32, name: &str) -> Event {
+    chrome::send(pid, name, None)
 }
 
-pub(super) fn close_script(record: &Opened) -> String {
-    let (pid, name, tab) = (record.pid, Value::from(record.token.as_str()), &record.tab);
-    format!(
-        "Application({pid}).windows.whose({{givenName: {name}}}).tabs.whose({{id: {tab}}}).close(); ''"
-    )
-}
-
-pub(super) async fn send(script: String) -> Event {
-    #[cfg(not(test))]
-    let program = "/usr/bin/osascript";
-    #[cfg(test)]
-    let program = "osascript";
-    let child = {
-        // Spawned under the driver spawn lock so it cannot inherit a driver channel.
-        let _launch = super::channel::spawn_lock();
-        tokio::process::Command::new(program)
-            .args(["-l", "JavaScript", "-e", &script])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-    };
-    let Ok(child) = child else {
-        return Event::Failed;
-    };
-    match tokio::time::timeout(Duration::from_secs(15), child.wait_with_output()).await {
-        Ok(Ok(output)) if output.status.success() => {
-            Event::Done(String::from_utf8_lossy(&output.stdout).into_owned())
-        }
-        Ok(Ok(output)) if String::from_utf8_lossy(&output.stderr).contains("(-1743)") => {
-            Event::Denied
-        }
-        _ => Event::Failed,
-    }
+pub(super) fn close(record: &Opened) -> Event {
+    chrome::send(record.pid, &record.token, Some(record.tab.clone()))
 }
 
 pub(super) fn process_exists(pid: i32) -> bool {
@@ -165,7 +131,21 @@ pub(super) fn process_exists(pid: i32) -> bool {
     signalled || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
 }
 
-/// Every running Google Chrome browser process of this user.
+#[path = "desktop_chrome_profile.rs"]
+pub(super) mod profile;
+
+fn chrome_candidate(
+    path: &[u8],
+    policy: impl FnOnce() -> Option<NSApplicationActivationPolicy>,
+) -> bool {
+    // A running browser can move to a code-signing clone during an update.
+    // Headless Chrome uses the same executable but cannot activate a window.
+    (path.ends_with(CHROME_EXECUTABLE.as_bytes())
+        || path.ends_with(b"/Google Chrome.app.bundle/Contents/MacOS/Google Chrome"))
+        && policy() == Some(NSApplicationActivationPolicy::Regular)
+}
+
+/// Interactive Chrome using this account's normal data directory, even on another Space.
 pub(super) fn chrome_pids() -> Vec<i32> {
     #[cfg(test)]
     if let Ok(pid) = std::env::var("FIXTURE_CHROME_PID") {
@@ -194,7 +174,12 @@ pub(super) fn chrome_pids() -> Vec<i32> {
             let mut path = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
             let length =
                 unsafe { libc::proc_pidpath(*pid, path.as_mut_ptr().cast(), path.len() as u32) };
-            length > 0 && path[..length as usize].ends_with(CHROME_EXECUTABLE.as_bytes())
+            length > 0
+                && chrome_candidate(&path[..length as usize], || {
+                    NSRunningApplication::runningApplicationWithProcessIdentifier(*pid)
+                        .map(|app| app.activationPolicy())
+                })
+                && profile::owns(*pid)
         })
         .collect()
 }
@@ -250,46 +235,95 @@ mod tests {
             todo: todo.into(),
             pid: 4242,
             token: "hn-00ff".into(),
-            tab: json!(1234),
+            tab: json!("1234"),
             created_at: 0,
             instance: None,
         }
     }
 
     #[test]
+    fn chrome_launch_uses_the_account_data_root_without_forcing_a_new_instance() {
+        let account = tempfile::tempdir().unwrap();
+        let data = account
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        fs::create_dir_all(data.join("Default")).unwrap();
+        let launch = profile::launch(account.path()).unwrap();
+        assert_eq!(
+            launch,
+            json!({
+                "bundle_id": "com.google.Chrome",
+                "additional_arguments": [format!("--user-data-dir={}", data.display())]
+            })
+        );
+        assert!(!account
+            .path()
+            .join("Library/Application Support/HyperNeo")
+            .exists());
+    }
+
+    #[test]
+    fn chrome_launch_never_starts_over_an_existing_profile_lock() {
+        use std::os::unix::fs::symlink;
+        let account = tempfile::tempdir().unwrap();
+        let data = account
+            .path()
+            .join("Library/Application Support/Google/Chrome");
+        fs::create_dir_all(&data).unwrap();
+        let lock = data.join("SingletonLock");
+        symlink("host-name-4242", &lock).unwrap();
+        assert_eq!(profile::owner(&data, "host-name"), Ok(Some(4242)));
+        assert!(profile::launch(account.path()).is_none());
+        assert!(profile::owner(&data, "different-host").is_err());
+        fs::remove_file(&lock).unwrap();
+        symlink("host-name-invalid", &lock).unwrap();
+        assert!(profile::launch(account.path()).is_none());
+        fs::remove_file(&lock).unwrap();
+        fs::write(&lock, b"").unwrap();
+        assert!(profile::launch(account.path()).is_none());
+    }
+
+    #[test]
+    fn chrome_launch_refuses_a_redirected_data_directory() {
+        let account = tempfile::tempdir().unwrap();
+        let root = account.path().join("Library/Application Support");
+        fs::create_dir_all(root.join("Other/Chrome")).unwrap();
+        std::os::unix::fs::symlink(root.join("Other"), root.join("Google")).unwrap();
+        assert!(profile::launch(account.path()).is_none());
+    }
+
+    #[test]
+    fn open_tab_counts_only_interactive_chrome_processes() {
+        use NSApplicationActivationPolicy as Policy;
+        let installed = b"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+        let clone = b"/clone/Google Chrome.app.bundle/Contents/MacOS/Google Chrome";
+        assert!(chrome_candidate(installed, || Some(Policy::Regular)));
+        assert!(!chrome_candidate(installed, || Some(Policy::Prohibited)));
+        assert!(chrome_candidate(clone, || Some(Policy::Regular)));
+        assert!(!chrome_candidate(clone, || Some(Policy::Prohibited)));
+        assert!(!chrome_candidate(installed, || Some(Policy::Accessory)));
+        assert!(!chrome_candidate(installed, || None));
+        assert!(!chrome_candidate(
+            b"/Other.app/Contents/MacOS/Google Chrome",
+            || Some(Policy::Regular)
+        ));
+    }
+
+    #[test]
     fn open_tab_records_exactly_the_tab_chrome_returned() {
-        let made = opened("todo-a", 4242, "hn-00ff", &Event::Done("1234\n".into()));
+        let made = opened("todo-a", 4242, "hn-00ff", &Event::Done("1234".into()));
         let mut made = made.unwrap();
         assert!(made.created_at > 0);
         made.created_at = 0;
         assert_eq!(made, record("todo-a"));
-        let text = opened("todo-a", 4242, "hn-00ff", &Event::Done("\"77\"\n".into())).unwrap();
+        let text = opened("todo-a", 4242, "hn-00ff", &Event::Done("77".into())).unwrap();
         assert_eq!(text.tab, json!("77"));
         assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Denied), None);
         assert_eq!(opened("todo-a", 4242, "hn-00ff", &Event::Failed), None);
         assert_eq!(
-            opened("todo-a", 4242, "hn-00ff", &Event::Done("\n".into())),
+            opened("todo-a", 4242, "hn-00ff", &Event::Done(String::new())),
             None
         );
-    }
-
-    #[test]
-    fn open_names_the_window_in_the_process_it_targets() {
-        let script = open_script(4242, "hn-00ff");
-        assert!(script.starts_with("const app = Application(4242);"));
-        assert!(script.contains("app.windows.push(app.Window({givenName: \"hn-00ff\"}))"));
-        assert!(script.contains("whose({givenName: \"hn-00ff\"})[0].tabs[0].id()"));
-    }
-
-    #[test]
-    fn close_needs_the_process_the_window_name_and_the_tab_in_one_event() {
-        assert_eq!(
-            close_script(&record("todo-a")),
-            "Application(4242).windows.whose({givenName: \"hn-00ff\"}).tabs.whose({id: 1234}).close(); ''"
-        );
-        let mut text = record("todo-a");
-        text.tab = json!("77");
-        assert!(close_script(&text).contains("tabs.whose({id: \"77\"})"));
     }
 
     #[test]

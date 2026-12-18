@@ -18,9 +18,49 @@ Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses. Builtin-module spies and matcher semantics
 require this Vitest entry point when running the home operation contracts.
 
+For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
+and the [exact dialog journey](journeys/worker-delete-dialog.md).
+
+For a revision refusal after approving a desktop click, use the [approved
+click journey](journeys/worker-approved-click-revision.md).
+
+For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
+
 For conversation rewind, follow [the responsiveness and resume point check](journeys/rewind-resume-read.md).
 
 For question removal, follow [Remove an open question](journeys/remove-open-question.md).
+
+For disabled inbox choices, check [card refresh feedback](journeys/inbox-card-refresh.md).
+For a refused card action, check [question refusal feedback](journeys/question-refusal-feedback.md).
+
+For the project list, check [workspace folders and sessions](journeys/project-list-worker.md).
+For workspace identity writes, check [identity persistence](journeys/nightly-identity-writes.md).
+
+For legacy repository ownership, check [nightly backfill](journeys/nightly-repository-backfill.md).
+
+For project cleanup access, check [cleanup session bindings](journeys/cleanup-session-bindings.md).
+
+For nightly wake delivery, check [the mailbox recipient](journeys/nightly-wake-recipient.md).
+For nightly workspace discovery, check [local project identities](journeys/nightly-identity-folders.md).
+For project cleanup, check [project history](journeys/cleanup-project-history.md).
+For nightly cleanup deferral, check [recent human activity](journeys/nightly-idle.md).
+For nightly topic counts, check [all-time topic counts](journeys/nightly-topic-counts.md).
+For bulk topic changes, check [topic merges](journeys/topic-merge-worker.md).
+For matter topic edits, check [worker writes](journeys/topic-worker-write.md).
+
+For recording a focused discussion, check [outcome persistence](journeys/discussion-outcome.md).
+
+For shorthand references across open matters, check [project lookup reuse](journeys/shorthand-project-reads.md).
+
+For duplicate pull request proposals, check [project repository reads](journeys/matter-project-reads.md).
+
+For human merge notices, check [candidate handoffs](journeys/candidate-handoffs.md).
+
+For merge sweep inventory, check [open pull requests](journeys/merge-open-rows.md).
+
+For review comment candidates, check [current review heads](journeys/review-heads.md).
+
+For pull request visibility, check [watch list filtering](journeys/ledger-watch-list.md).
 
 ## Rules
 
@@ -47,7 +87,17 @@ For question removal, follow [Remove an open question](journeys/remove-open-ques
   daemon homes and no credentials passed to the daemon. Other journeys retain
   the refusing stub and network isolation.
 
+For automatic worker starts, check [Codex catalog fallback](journeys/codex-catalog-fallback.md), [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
+
 For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
+
+For Neo timeline media, check [media references and preview authorization](journeys/neo-timeline-media.md).
+
+For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
+
+For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
+
+For the staged Neo timeline, check [answer and delivery parity](journeys/neo-timeline-staged-payload.md).
 
 For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).
 
@@ -60,6 +110,8 @@ For desktop queue notices, follow [Check a waiting worker’s reply](journeys/de
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
 
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
+
+For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
 
 ## Launch
 
@@ -235,6 +287,12 @@ directories; the helper must close its resources in finally.
 Let the owning parent remove data after the helper process exits; deleting home
 or data inside the helper can race native-worker filesystem teardown.
 
+Git checkout proofs use a synthetic origin and isolated Git configuration.
+Use an injected disk-usage reading to exercise a multi-GiB warning without
+allocating multi-GiB fixture data. Follow the [read checkout disk warning
+journey](journeys/neo-read-checkout-disk-warning.md) for healthy and oversized
+mirrors.
+
 Shell wrappers that own daemon processes must translate INT/TERM to exit 130/143
 as well as registering EXIT cleanup. Preserve cancellation status and evidence
 before `with-run.sh` removes the run; an EXIT trap alone is insufficient. Wait
@@ -301,6 +359,10 @@ mkdir -p "$RUN/home" "$RUN/tmp"
 env -i HOME="$RUN/home" PATH="$PATH" TMPDIR="$RUN/tmp" NODE_ENV=test HYPERNEO_USE_DEV_PROXY=1 \
   HYPERNEO_DATA_DIR="$RUN/data" LOG_LEVEL=warn bun "$PROOF" "$RUN"
 ```
+
+For session tool settings, check [MCP override precedence](journeys/session-mcp-list.md).
+
+For registry list requests, check [MCP server ordering](journeys/mcp-registry-list.md).
 
 SDK proof helpers disable external registry MCP servers through `mcp.registry.list`
 and `mcp.registry.setEnabled` before opening sessions. Inline operation tools remain
@@ -499,19 +561,33 @@ For notices without a todo, follow [starter credit after a notice](journeys/unbo
 
 For plan breakdowns, verify [eligibility reads during concurrent worker startup](journeys/plan-breakdown-reads.md)
 and [dispatch reads](journeys/plan-dispatch-reads.md).
+Check [parked todos](journeys/parked-todos.md) when changing open pull request detection.
+Check [daily merge counts](journeys/daily-merge-count.md) after changing coding statistics.
+Check [issue sweep aliases](journeys/issue-sweep-alias.md) after changing repository resolution.
+Check [closed pull request history](journeys/closed-pr-ledger.md) when changing todo ledger reads.
 Check [coding follow-up reads](journeys/plan-follow-reads.md) and
 [folder rechecks](journeys/plan-folder-recheck.md) after sign-off.
 Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the queue.
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
+Check [schedule deletion rollback](journeys/schedule-delete-rollback.md) when changing removal.
+Check [concurrent self-wakes](journeys/concurrent-self-wake.md) when changing schedule creation.
+Check [worker wake lists](journeys/self-wake-list.md) when changing schedule filters.
+Check [schedule run history](journeys/schedule-run-history.md) when changing history reads.
+Check [schedule list reads](journeys/schedule-list-reads.md) when changing reminder labels.
+Check [schedule source facts](journeys/schedule-source-facts.md) when changing note lookups.
 Check [schedule progress](journeys/schedule-progress.md) after reminder activity.
+Check [reminders awaiting repair](journeys/schedule-progress-repair.md) when changing refresh eligibility.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.
 Check [pending note reads](journeys/worker-held-notes.md) when a turn triggers attention.
 Check [open questions before notification](journeys/worker-notification-questions.md) after a report.
 Check [unmatched pull requests](journeys/unmatched-turns.md) before assigning owners.
+
+For steps linked through other steps, check the [delivered plan brief](journeys/plan-linked-steps.md).
+For scope and ordering in the checker handoff, verify [design merge prerequisites](journeys/plan-prerequisite-brief.md).
 
 For plan rechecks, verify [active attempts](journeys/plan-recheck-reads.md).
 
@@ -539,6 +615,7 @@ For approval policy lookups, follow [approval checks](journeys/approval-policy-r
 
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).
 
+For delivery receipts, check [message status](journeys/message-status-worker.md).
 For manual merge notifications, follow [merge notice delivery](journeys/merge-notice-conversation.md).
 
 For stalled pull requests, follow [sweep card reads](journeys/adrift-question-reads.md).
@@ -549,6 +626,8 @@ For queueing between adapters, follow [independent chat searches](journeys/searc
 
 For first and repeat searches, compare [cold vector reads](journeys/search-first-vectors.md).
 
+For small groups spanning a large history, check [scattered messages](journeys/search-scattered.md).
+For vector availability, check [semantic and keyword search](journeys/search-vector-availability.md).
 For concurrent work searches, follow [sparse search families](journeys/work-search-sparse-families.md).
 
 For final merge admission, follow [the repository policy recheck](journeys/coding-final-policy.md).
@@ -557,9 +636,17 @@ For slow snapshot counts, follow [removed prerequisites](journeys/snapshot-remov
 
 For snapshot project links, follow [merged project redirects](journeys/snapshot-project-reads.md).
 
+For unfiltered memory lists, check [agent memory pages](journeys/agent-memory-page.md).
+
+For Space audit log filters and pagination, check [audit pages](journeys/audit-list.md).
+
+For Space overview and list requests, check [task visibility](journeys/space-task-reads.md).
+
 For session watcher reads, follow [model hold refreshes](journeys/watch-working.md).
 
 For live working-list changes, follow [session events](journeys/working-events.md).
+
+For external event history, check [delivery lookups](journeys/session-delivery-lookups.md).
 
 For the snapshot working list, follow [active sessions](journeys/snapshot-working.md).
 
@@ -575,4 +662,18 @@ For proposals without todos, check [matter title reads](journeys/matter-title-re
 
 For proposal buttons before a matter exists, follow [standalone cards in chat](journeys/standalone-chat.md).
 
+For proposal answers and their read-only cards, follow [proposal answers in chat](journeys/standalone-proposal-answer-records.md).
+
+For the paired device list, check [device history](journeys/paired-device-list.md).
+
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
+
+For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).
+
+For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).
+
+For a todo using a Git place from work.find, check [paired repository dispatch](journeys/paired-repository-place.md).
+
+For starts in the same matter, check [paired worker selection](journeys/paired-matter-reuse.md).
+
+For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).

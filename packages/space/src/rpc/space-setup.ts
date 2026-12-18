@@ -30,7 +30,7 @@ import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/mes
 import type { createNeoCodingReaders } from '../../../daemon/src/lib/neo/packs/runtime.ts';
 
 type CodingPrStateReader = ReturnType<typeof createNeoCodingReaders>['readPrState'];
-import { stampActiveAttemptList } from '../../../daemon/src/lib/tasks/direct-attempt-flag.ts';
+import { spaceTaskViews } from '../../../daemon/src/storage/repositories/space-task-view.ts';
 import { registerDirectStartJobs } from '../../../daemon/src/lib/tasks/direct-start-jobs.ts';
 import {
   createDirectOutcomeRequester,
@@ -994,14 +994,12 @@ async function setupSpaceServices(
   setupSpaceHandlers(
     deps.messageHub,
     deps.spaceManager,
-    spaceTaskRepo,
-    spaceWorkflowRunRepo,
+    (request) => deps.db.runSpaceTaskOp(spaceTaskViews, request),
     deps.internalEventBus,
     spaceWorkflowManager,
     deps.sessionManager,
     spaceRuntimeService,
     seedSpaceAgents,
-    (tasks) => stampActiveAttemptList(deps.db.getDatabase(), tasks),
     (path) => nodeWorkspaceValidationIo.canHostTaskWorktree(path)
   );
 

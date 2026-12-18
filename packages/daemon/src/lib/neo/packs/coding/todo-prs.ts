@@ -254,7 +254,11 @@ export class CodingTodoPrRepository {
   }
 
   parked(todoIds: readonly string[]): Set<string> {
-    return new Set(this.trackedPrs(todoIds).map((pr) => pr.todoId));
+    return new Set(
+      this.prsByTodo(todoIds).flatMap(({ todoId, prs }) =>
+        prs.some((pr) => pr.state === 'OPEN') ? [todoId] : []
+      )
+    );
   }
 
   readParked(todoIds: readonly string[]): Promise<Set<string>> {
@@ -341,6 +345,7 @@ export class CodingTodoPrRepository {
     );
     return this.prsByTodo(todoIds).flatMap(({ todoId, prs }) =>
       prs.flatMap((pr) => {
+        if (pr.state !== 'OPEN') return [];
         const parsed = parsePrUrl(pr.url);
         const row =
           parsed?.host.toLowerCase() === (process.env.GH_HOST ?? 'github.com').toLowerCase()
@@ -358,20 +363,18 @@ export class CodingTodoPrRepository {
                   }
                 | undefined)
             : undefined;
-        return pr.state === 'OPEN'
-          ? [
-              {
-                todoId,
-                url: pr.url,
-                state: row?.state ?? null,
-                since: row?.since ?? null,
-                nudges: row?.nudges ?? 0,
-                closedAt: row?.closedAt ?? null,
-                head: row?.head ?? null,
-                readAt: row?.readAt ?? null,
-              },
-            ]
-          : [];
+        return [
+          {
+            todoId,
+            url: pr.url,
+            state: row?.state ?? null,
+            since: row?.since ?? null,
+            nudges: row?.nudges ?? 0,
+            closedAt: row?.closedAt ?? null,
+            head: row?.head ?? null,
+            readAt: row?.readAt ?? null,
+          },
+        ];
       })
     );
   }

@@ -1,3 +1,4 @@
+import type { NeoMatterKey } from '../../proposal.ts';
 import { homedir } from 'node:os';
 import { z } from 'zod';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
@@ -78,11 +79,35 @@ const NEO_REF_MISSING_MS = 60 * 60_000;
 
 const refKey = (ref: NeoRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
 
+export function createCodingMatterKey(
+  read: (projectId: string) => readonly string[]
+): NeoMatterKey {
+  const projects = new Map<string, readonly string[]>();
+  return (matter) =>
+    codingMatterKey(matter, () => {
+      const id = matter.projectId;
+      if (!id) return [];
+      const cached = projects.get(id);
+      if (cached) return cached;
+      const repos = read(id);
+      projects.set(id, repos);
+      return repos;
+    });
+}
+
 export function codingMatterKey(
   matter: { title: string; request: string },
-  repos: readonly string[] = []
+  projectRepos: readonly string[] | (() => readonly string[]) = []
 ): string | null {
   const text = `${matter.title}\n${matter.request}`;
+  const short = [...text.matchAll(REF_SHORT)];
+  const bare = [...text.matchAll(REF_BARE)];
+  const repos =
+    typeof projectRepos === 'function'
+      ? short.length || bare.length
+        ? projectRepos()
+        : []
+      : projectRepos;
   const only = (matches: readonly string[]) => (matches.length === 1 ? matches : []);
   const key = (repo: string, number: string) => {
     const [owner, name] = repo.split('/');
@@ -92,14 +117,12 @@ export function codingMatterKey(
     ...[...text.matchAll(REF_URL), ...text.matchAll(REF_NAME)].map(([, owner, repo, number]) =>
       refKey({ owner, repo, number: Number(number) })
     ),
-    ...[...text.matchAll(REF_SHORT)].flatMap(([, name, number]) =>
+    ...short.flatMap(([, name, number]) =>
       only(repos.filter((repo) => repo.split('/')[1]?.toLowerCase() === name.toLowerCase())).map(
         (repo) => key(repo, number)
       )
     ),
-    ...[...text.matchAll(REF_BARE)].flatMap(([, number]) =>
-      only(repos).map((repo) => key(repo, number))
-    ),
+    ...bare.flatMap(([, number]) => only(repos).map((repo) => key(repo, number))),
   ]);
   return named.size === 1 ? [...named][0] : null;
 }

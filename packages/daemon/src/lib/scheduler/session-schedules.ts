@@ -25,7 +25,7 @@ export interface ScheduleSource {
   kind: string;
   alwaysFire?: boolean;
   deliver?: ScheduleFireDeps['deliver'];
-  label?(id: string): string | null;
+  label?(id: string, note: string | null): string | null;
   dailyRunLimit?(id: string): number | null;
   facts(id: string): Promise<
     | {
@@ -72,21 +72,17 @@ export class SessionScheduler {
     this.repo = new SessionScheduleRepository(db, changes);
     this.registerSource({
       kind: 'reminder',
-      label: (id) => this.repo.getBySource('reminder', id)?.note ?? null,
-      facts: async (id) => {
-        const row = this.repo.getBySource('reminder', id);
-        return row ? { digest: 'reminder', summary: row.note ?? '' } : null;
-      },
+      label: (_id, note) => note,
+      facts: (id) =>
+        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'reminder', id),
       message: (_id, change) => change.summary,
     });
     this.registerSource({
       kind: 'self_wake',
-      label: (id) => this.repo.getBySource('self_wake', id)?.note ?? null,
+      label: (_id, note) => note,
       dailyRunLimit: () => 1500,
-      facts: async (id) => {
-        const row = this.repo.getBySource('self_wake', id);
-        return row ? { digest: 'self_wake', summary: row.note ?? '' } : null;
-      },
+      facts: (id) =>
+        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'self_wake', id),
       message: (_id, change) => change.summary,
     });
     this.registerSource({

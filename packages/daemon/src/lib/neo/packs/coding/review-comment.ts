@@ -8,7 +8,8 @@ import { Logger } from '../../../logger.ts';
 import { RATE_LIMIT_MIN_BACKOFF_MS } from '../../../session/rate-limit-detector.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
-import { codingLedgerReads, type CodingPrLedgerRepository } from './pr-ledger.ts';
+import { codingLedgerReads } from './pr-ledger.ts';
+import { codingPrRowReads } from './pr-rows-worker.ts';
 import type { CodingStageFact } from './stage-facts.ts';
 
 const log = new Logger('NeoCodingReviewComment');
@@ -137,18 +138,12 @@ export function createCodingReviewComments(api: CodingGithubApi) {
       .catch((error: unknown) => log.warn('review comments not read', { error: String(error) })));
 }
 
-export async function readCodingPostableReviews(
-  db: Database,
-  ledger: CodingPrLedgerRepository,
-  readAt: number
-) {
+export async function readCodingPostableReviews(db: Database, readAt: number) {
   const host = process.env.GH_HOST ?? 'github.com';
   const gateway = gatewayFor(db);
   const heldUntil = await gateway.call(codingLedgerReads, 'readReviewCommentHold', host);
   if (heldUntil !== null && Date.now() < heldUntil) return [];
-  const open = (await ledger.read('list')).filter(
-    (row) => row.readAt === readAt && row.state !== 'closed' && row.state !== 'merged'
-  );
+  const open = await gateway.call(codingPrRowReads, 'reviewHeads', readAt);
   const facts = await Promise.all(
     open.map(async (row) => {
       const url = `https://${host}/${row.repo}/pull/${row.number}`;

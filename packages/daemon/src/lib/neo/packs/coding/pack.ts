@@ -31,7 +31,7 @@ import { captureSignoffFiles, createCodingPrFileOperation } from './pr-file-oper
 import { runCodingReview } from './review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
-import { codingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
+import { createCodingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
 import { createCodingRefReader } from './ref-reader.ts';
 import { NEO_PACK_CODING_INSTRUCTIONS, NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
 import { type CodingTodoPrRepository, createCodingTodoPack } from './todo-prs.ts';
@@ -502,8 +502,7 @@ export function createCodingPack(deps: {
     prepareExecution: prepareCodingExecution,
     workerTarget: (todo, target) =>
       decideCodingSessionTarget(deps.database(), todo, target, deps.lines),
-    matterKey: (matter) =>
-      codingMatterKey(matter, matter.projectId ? deps.projectRepos(matter.projectId) : []),
+    matterKey: () => createCodingMatterKey((id) => deps.projectRepos(id)),
     review: runCodingReview,
     todos: {
       ...todos,
@@ -541,7 +540,7 @@ export function createCodingPack(deps: {
       );
       if (deps.postReviewComments)
         await deps.postReviewComments(
-          () => readCodingPostableReviews(deps.database(), deps.prLedger, now),
+          () => readCodingPostableReviews(deps.database(), now),
           (fact, marker) => deps.prLedger.write('recordPostedReview', fact.url, marker),
           (host, until) => deps.prLedger.write('recordReviewCommentHold', host, until)
         );
@@ -573,12 +572,11 @@ export function createCodingPack(deps: {
       await workAccounts.captureMerged();
     },
     stats: async (now) => ({
-      'ready to merge >1h': (await deps.prLedger.read('list')).filter(
-        (row) =>
-          row.state === 'approved_green' &&
-          row.closedAt === null &&
-          row.stateSince < now - 60 * 60 * 1000
-      ).length,
+      'ready to merge >1h': await gatewayFor(deps.database()).call(
+        codingPrRowReads,
+        'readyCountBefore',
+        now - 60 * 60 * 1000
+      ),
     }),
     snapshotRows: (repos, now, openTodoIds) =>
       gatewayFor(deps.database()).call(codingPrRowReads, 'snapshot', repos, now, openTodoIds),

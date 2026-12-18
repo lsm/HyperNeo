@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import type { ModelInfo } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { saveNeoPackPreference } from '../../../../src/lib/neo/preferences.ts';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -44,7 +46,7 @@ const weekly = (used: number): Provider =>
     }),
   }) as unknown as Provider;
 
-function setup(routingEnabled = true) {
+function setup(routingEnabled = true, peers: string[] = [], catalog?: () => Promise<never[]>) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -52,11 +54,55 @@ function setup(routingEnabled = true) {
   const ask = historicalAsk(store, caller.sessionId!, 'Plan');
   const sessions = new NeoTodoSessionRepository(db);
   const providers: Record<string, Provider> = { anthropic: weekly(80), kimi: weekly(10) };
-  const routing = createModelRoutingPack({
+  const deps = {
     database: () => db,
-    provider: (id) => providers[id],
+    provider: (id: string) => providers[id],
+    models: () =>
+      [tight, roomy].map(
+        ({ model, provider }) => ({ id: model, alias: model, provider }) as ModelInfo
+      ),
+    readDeadlineMs: catalog ? 10 : undefined,
+    startModels: (id: string) =>
+      id === 'codex-desktop'
+        ? (catalog?.() ??
+          Promise.resolve([
+            {
+              id: 'native',
+              aliases: ['Native Model'],
+              efforts: ['low', 'medium', 'high'],
+              isDefault: true,
+            },
+          ]))
+        : undefined,
+    daemons: () => peers,
+    workAdapters: async (daemon?: string) => ({
+      ok: true,
+      value: [
+        {
+          id: 'codex-desktop',
+          capabilities: ['start'],
+          identity: { fixedProvider: 'openai', configurable: true },
+          ...(daemon
+            ? { startModels: [{ id: 'native-' + daemon, provider: 'openai', efforts: ['medium'] }] }
+            : {}),
+          ...(peers.length
+            ? {
+                usage: {
+                  fiveHour: { usedPercent: 21, resetAt: new Date(NOW + 3600000).toISOString() },
+                  weekly: {
+                    usedPercent: daemon ? 37 : 15,
+                    resetAt: new Date(NOW + (daemon === 'near' ? 1.3 : 7) * 86400000).toISOString(),
+                  },
+                  checkedAt: NOW,
+                },
+              }
+            : {}),
+        },
+      ],
+    }),
     now: () => NOW,
-  });
+  };
+  const routing = createModelRoutingPack(deps);
   const packs = [...createTodoCheckPacks(db), routing];
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 0, perGroup: 0 }),
@@ -70,7 +116,15 @@ function setup(routingEnabled = true) {
     invoke: async () => ({ kind: 'completed', value: { ok: true, value: {} } }),
   });
   const enabledPacks = () => (routingEnabled ? packs : packs.filter((pack) => pack !== routing));
-  const controls = { ...runner, resolveTarget: existingTodoTarget, enabledPacks };
+  const controls = {
+    ...runner,
+    resolveTarget: existingTodoTarget,
+    enabledPacks,
+    identity: async (adapter: string) => ({
+      configurable: true,
+      fixedProvider: adapter === 'codex-desktop' ? 'openai' : undefined,
+    }),
+  };
   const gateway = gatewayFor(db);
   const operations = wireNeoTodoMutations(
     (writeHold) =>
@@ -127,6 +181,172 @@ function setup(routingEnabled = true) {
 }
 
 describe('named.routing on neo.todo.add', () => {
+  test('an unpinned start stores the line with more room and its ranking', async () => {
+    const { db, add, sessions, routingOf } = setup();
+    try {
+      const todo = await add('Automatic', {
+        target: { verb: 'start', adapter: 'hyperneo', place },
+      });
+      expect(sessions.get(todo.id)).toMatchObject({
+        provider: 'kimi',
+        model: 'k2',
+        effort: 'medium',
+      });
+      expect(routingOf(todo.id)).toMatchObject({
+        rankedFirst: { login: 'kimi', reason: expect.stringContaining('10% used') },
+        admitted: true,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('adapter-only starts compare two attached daemons by reset time and keep explicit places', async () => {
+    const { db, add, sessions, routingOf } = setup(true, ['far', 'near']);
+    try {
+      const target = { verb: 'start', adapter: 'codex-desktop' };
+      const todo = await add('Most room before reset', { target });
+      expect(sessions.get(todo.id)).toMatchObject({
+        place: { daemon: 'near' },
+        model: 'native-near',
+        effort: 'medium',
+      });
+      expect(routingOf(todo.id)).toMatchObject({
+        rankedFirst: { login: 'codex-desktop@near', reason: expect.stringContaining('1.3 days') },
+        admitted: true,
+      });
+      const fixed = await add('Stay here', { target: { ...target, place } });
+      expect(sessions.get(fixed.id)).toMatchObject({ place });
+      expect(routingOf(fixed.id)).toMatchObject({ line: { daemon: null } });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a timed out Codex catalog allows a saved route but a successful empty catalog does not', async () => {
+    for (const timeout of [true, false]) {
+      const { db, invoke, ask, sessions } = setup(true, [], () =>
+        timeout ? new Promise<never[]>(() => {}) : Promise.resolve([])
+      );
+      try {
+        const line = {
+          harness: 'codex-desktop',
+          provider: 'openai',
+          model: 'saved',
+          effort: 'high',
+        };
+        saveNeoPackPreference(
+          db,
+          'model-routing',
+          { kind: 'global', key: '' },
+          'routes',
+          [{ kind: 'operate', lines: [line] }],
+          NOW
+        );
+        const result = await invoke('neo.todo.add', {
+          askId: ask.id,
+          title: 'Saved route',
+          instruction: 'Use the saved route.',
+          check: pendingTodoCheck,
+          plan: false,
+          after: [],
+          ...work,
+          target: { verb: 'start', adapter: line.harness },
+        });
+        if (timeout) {
+          expect(result.ok).toBe(true);
+          expect(sessions.get(result.todo.id)).toMatchObject({ model: 'saved', effort: 'high' });
+        } else expect(result.reason).toContain('no matching models');
+      } finally {
+        db.close();
+      }
+    }
+  });
+
+  test('honors partial selections and the fixed driver catalog', async () => {
+    const { db, add, sessions, routingOf } = setup();
+    try {
+      const chosen = await add('Partial', {
+        target: { verb: 'start', adapter: 'hyperneo', model: 'opus', effort: 'high', place },
+      });
+      expect(sessions.get(chosen.id)).toMatchObject({
+        provider: 'anthropic',
+        model: 'opus',
+        effort: 'high',
+      });
+      const alias = await add('Native alias', {
+        target: { verb: 'start', adapter: 'codex-desktop', model: 'native model', place },
+        estimate: undefined,
+      });
+      expect(sessions.get(alias.id)).toMatchObject({ model: 'native', effort: 'medium' });
+      const pinned = await add('Provider only', {
+        target: { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', place },
+      });
+      expect(routingOf(pinned.id)).toMatchObject({ automatic: true, providerPinned: true });
+      const native = await add('Native', {
+        target: { verb: 'start', adapter: 'codex-desktop', place },
+      });
+      expect(sessions.get(native.id)).toMatchObject({
+        provider: 'openai',
+        model: 'native',
+        effort: 'medium',
+      });
+      expect(routingOf(native.id)).toMatchObject({
+        admitted: true,
+        rankedFirst: { reason: 'usage unknown' },
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a repository rule excludes the roomier provider and an exhausted ranking writes nothing', async () => {
+    const { db, add, ask, sessions, store, invoke } = setup();
+    try {
+      const never = { repos: ['sample/project'] };
+      const scope = { kind: 'global' as const, key: '' };
+      const input = {
+        ...work,
+        check: {
+          ...pendingTodoCheck,
+          params: { url: 'https://github.com/sample/project/pull/1#pullrequestreview-1' },
+        },
+        named: { ...work.named, repository: 'sample/project' },
+        target: { verb: 'start', adapter: 'hyperneo', place },
+      };
+      saveNeoPackPreference(db, 'model-routing', scope, 'rules', [{ line: roomy, never }], NOW);
+      const allowed = await add('Allowed', input);
+      expect(sessions.get(allowed.id)).toMatchObject({ provider: 'anthropic' });
+      db.prepare('INSERT OR REPLACE INTO pack_coding_todos (todo_id, repo) VALUES (?, ?)').run(
+        allowed.id,
+        'github.com/sample/project'
+      );
+      saveNeoPackPreference(
+        db,
+        'model-routing',
+        scope,
+        'rules',
+        [tight, roomy].map((line) => ({ line, never })),
+        NOW
+      );
+      expect(
+        await invoke('neo.todo.add', {
+          ...work,
+          target: { verb: 'start', adapter: 'hyperneo' },
+          askId: ask.id,
+          title: 'Refused',
+          instruction: 'Do it.',
+          check: pendingTodoCheck,
+          plan: false,
+          after: [],
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('excluded by a rule') });
+      expect(store.listTodos(ask.id)).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test('two rankings before one add record the one whose id was passed', async () => {
     const { db, rank, add, routingOf } = setup();
     try {
@@ -187,7 +407,7 @@ describe('named.routing on neo.todo.add', () => {
     const { db, add, routingOf, invoke, ask } = setup();
     try {
       const send = await add('Send', {
-        target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
+        target: { ...startOn(roomy), verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
       });
       const none = await add('None', {});
       expect(routingOf(send.id)).toBeUndefined();

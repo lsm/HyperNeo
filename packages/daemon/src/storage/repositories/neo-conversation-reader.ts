@@ -1,11 +1,15 @@
 import { z } from 'zod';
 import type { NeoMessageStatusPresenter } from '../../lib/neo/message-status.ts';
+import { presentNeoPreviewAsk } from '../../lib/neo/preview-context.ts';
+import { isLocalUser } from '../../lib/operations/caller.ts';
+import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import type { Database } from '../sqlite-compat.ts';
 import {
   type NeoConversationEntry,
   neoConversationPageReads,
 } from './neo-conversation-page-worker.ts';
+import { neoTimelinePageReads } from './neo-timeline-page.ts';
 
 export const NeoConversationCursorSchema = z
   .object({
@@ -58,5 +62,25 @@ export class NeoConversationReader {
       ),
       page
     );
+  }
+
+  async readTimeline(
+    input: Parameters<InstanceType<typeof neoTimelinePageReads.Repository>['page']>[0],
+    caller: OperationCaller
+  ) {
+    const page = await gatewayFor(this.db).call(
+      neoTimelinePageReads,
+      'page',
+      input,
+      isLocalUser(caller)
+    );
+    const rows = await Promise.all(
+      page.rows.map(async (row) =>
+        row.kind === 'human'
+          ? { ...row, ask: await presentNeoPreviewAsk(row.ask, this.db, caller) }
+          : row
+      )
+    );
+    return { ...page, rows };
   }
 }

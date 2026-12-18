@@ -26,7 +26,13 @@ export type NeoMatterInputClaim = {
   request: string;
 };
 
-function sessionReuseFacts(db: Database, adapter: string, todoId: string, sessionId: string) {
+function sessionReuseFacts(
+  db: Database,
+  adapter: string,
+  todoId: string,
+  sessionId: string,
+  daemon?: string
+) {
   const row = db
     .prepare(`SELECT a.id AS matterId, a.project_id AS projectId
     FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
@@ -38,7 +44,7 @@ function sessionReuseFacts(db: Database, adapter: string, todoId: string, sessio
     : { kind: 'global' as const, key: '' };
   const saved = getNeoPackPreference(db, 'core', scope, 'sessionReuse');
   const mode = SESSION_REUSE_VALUES.find((value) => value === saved?.value) ?? 'long_lived';
-  const workers = readSameMatterWorkers(db, row.matterId, todoId, adapter);
+  const workers = readSameMatterWorkers(db, row.matterId, todoId, adapter, daemon);
   return { ...row, scope, saved: !!saved, mode, sameMatter: workers.map(({ id }) => id) };
 }
 
@@ -85,8 +91,8 @@ export type SessionReuseFacts = NonNullable<ReturnType<typeof sessionReuseFacts>
 class NeoMatterInputs {
   constructor(private readonly db: Database) {}
 
-  sessionReuseFacts(adapter: string, todoId: string, sessionId: string) {
-    return sessionReuseFacts(this.db, adapter, todoId, sessionId);
+  sessionReuseFacts(adapter: string, todoId: string, sessionId: string, daemon?: string) {
+    return sessionReuseFacts(this.db, adapter, todoId, sessionId, daemon);
   }
 
   sessionReuseQuestionState(prefix: string) {

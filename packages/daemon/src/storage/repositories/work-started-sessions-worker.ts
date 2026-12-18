@@ -296,6 +296,13 @@ export function recordWorkRelease(
 
 const UNUSABLE_FOR_MS = 60 * 60_000;
 
+const liveWorkers = `SELECT json_array(json_extract(worker, '$.adapter'),
+  json_extract(worker, '$.id'), json_extract(worker, '$.daemon'))
+  FROM (SELECT COALESCE(bound.ref, json_extract(bound.target, '$.ref')) AS worker
+    FROM neo_matters matter JOIN neo_todos todo ON todo.matter_id = matter.id
+    JOIN neo_todo_sessions bound ON bound.todo_id = todo.id
+    WHERE matter.status = 'open' AND todo.state NOT IN ('done', 'removed'))`;
+
 export function readStartedWork(
   db: BunDatabase,
   freeOn: string | null = null,
@@ -342,12 +349,10 @@ export function readStartedWork(
        WHERE ?1 IS NULL OR (worker.adapter = ?1
          AND NOT EXISTS (SELECT 1 FROM work_started_sessions marked
            WHERE marked.adapter = worker.adapter AND marked.id = worker.id
-             AND (marked.unusable_at > ?2 OR marked.released_at IS NOT NULL))
-         AND json_array(worker.adapter, worker.id) NOT IN (
-           SELECT json_array(json_extract(bound.ref, '$.adapter'), json_extract(bound.ref, '$.id'))
-           FROM neo_matters matter JOIN neo_todos todo ON todo.matter_id = matter.id
-           JOIN neo_todo_sessions bound ON bound.todo_id = todo.id
-           WHERE matter.status = 'open' AND todo.state NOT IN ('done', 'removed')))`;
+             AND (marked.unusable_at > ?2 OR marked.released_at IS NOT NULL
+               OR EXISTS (SELECT 1 FROM neo_todos claim WHERE claim.id = marked.claimed_by
+                 AND claim.id IS NOT ?3 AND claim.state IN ('todo', 'doing', 'blocked'))))
+         AND json_array(worker.adapter, worker.id, NULL) NOT IN (${liveWorkers}))`;
   return db
     .prepare(sql)
     .all(
@@ -668,13 +673,8 @@ export function markReviewedWorkers(db: BunDatabase, refs: StartedWork[]): void 
   for (const ref of refs) update.run(ref.adapter, ref.id);
 }
 
-export function readCleanWorkerRecord(
-  db: BunDatabase,
-  todoId: string,
-  matterId: string,
-  ref: StartedWork
-) {
-  const record = db
+export function readSendRecord(db: BunDatabase, ref: StartedWork) {
+  return db
     .prepare(`SELECT machine, folder, provider, model, effort, preparation,
       released_at AS releasedAt FROM work_started_sessions
       WHERE adapter = ? AND id = ? AND kind = 'worker'`)
@@ -687,14 +687,25 @@ export function readCleanWorkerRecord(
     preparation: string | null;
     releasedAt: number | null;
   } | null;
-  const role = db
-    .prepare('SELECT 1 FROM neo_todo_roles WHERE todo_id = ? AND adapter = ? AND id = ? LIMIT 1')
-    .get(todoId, ref.adapter, ref.id);
+}
+
+export function readCleanWorkerRecord(
+  db: BunDatabase,
+  todoId: string,
+  matterId: string,
+  ref: StartedWork & { daemon?: string }
+) {
+  const record = ref.daemon ? null : readSendRecord(db, ref);
+  const role =
+    !ref.daemon &&
+    db
+      .prepare('SELECT 1 FROM neo_todo_roles WHERE todo_id = ? AND adapter = ? AND id = ? LIMIT 1')
+      .get(todoId, ref.adapter, ref.id);
   const sameMatter = db
     .prepare(`SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
       WHERE t.matter_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
-      AND json_extract(s.ref, '$.id') = ? AND json_extract(s.ref, '$.daemon') IS NULL LIMIT 1`)
-    .get(matterId, todoId, ref.adapter, ref.id);
+      AND json_extract(s.ref, '$.id') = ? AND json_extract(s.ref, '$.daemon') IS ? LIMIT 1`)
+    .get(matterId, todoId, ref.adapter, ref.id, ref.daemon ?? null);
   return { record, role, sameMatter };
 }
 
@@ -702,17 +713,22 @@ export function readSameMatterWorkers(
   db: BunDatabase,
   matterId: string,
   todoId: string,
-  adapter: string
+  adapter: string,
+  daemon?: string
 ): { id: string }[] {
   return db
     .prepare(`SELECT json_extract(s.ref, '$.id') AS id,
-      MAX(COALESCE(t.started_at, t.created_at)) AS usedAt
+      MAX(MAX(t.created_at, COALESCE(t.started_at, s.started_at, t.created_at))) AS usedAt
     FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
-    JOIN work_started_sessions w ON w.adapter = json_extract(s.ref, '$.adapter')
+    LEFT JOIN work_started_sessions w ON ?4 IS NULL AND w.adapter = json_extract(s.ref, '$.adapter')
       AND w.id = json_extract(s.ref, '$.id') AND w.kind = 'worker'
-    WHERE t.matter_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
-      AND json_extract(s.ref, '$.daemon') IS NULL AND w.released_at IS NULL
-      AND (w.unusable_at IS NULL OR w.unusable_at <= ?)
-    GROUP BY w.adapter, w.id ORDER BY usedAt DESC`)
-    .all(matterId, todoId, adapter, Date.now() - 3_600_000) as { id: string }[];
+    WHERE t.matter_id = ?1 AND t.id <> ?2 AND json_extract(s.ref, '$.adapter') = ?3
+      AND json_extract(s.ref, '$.daemon') IS ?4
+      AND (?4 IS NOT NULL OR (w.id IS NOT NULL AND w.released_at IS NULL
+        AND (w.unusable_at IS NULL OR w.unusable_at <= ?5)))
+      AND (?4 IS NULL OR json_array(?3, json_extract(s.ref, '$.id'), ?4) NOT IN (${liveWorkers}))
+    GROUP BY json_extract(s.ref, '$.id') ORDER BY usedAt DESC`)
+    .all(matterId, todoId, adapter, daemon ?? null, Date.now() - UNUSABLE_FOR_MS) as {
+    id: string;
+  }[];
 }

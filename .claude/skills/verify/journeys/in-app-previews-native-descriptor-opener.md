@@ -3,7 +3,9 @@
 Run `preview-safe-open.test.ts` with the daemon Vitest runner. It launches a fresh
 Bun process to exercise actual libc `openat`, not a mocked filesystem. It requires
 exact binary bytes, no-follow root/parent/final opens, single-link regular files,
-nonblocking FIFO refusal, callback cleanup, and repeated descriptor-count checks.
+nonblocking FIFO refusal and callback cleanup. Each repeated read and the throwing
+callback must leave its descriptor closed (EBADF). The process descriptor count
+may fall when unrelated handles close, but it must not grow across the batch.
 A separate process swaps a parent directory with an outside symlink during 1,000
 opens: every success must read the original bytes, never its synthetic sentinel.
 The CI Node runner also asserts `safe_open_unavailable` without calling a consumer.

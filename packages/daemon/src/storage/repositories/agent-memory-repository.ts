@@ -1,3 +1,5 @@
+import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { agentMemoryPageRead } from './agent-memory-page-worker.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { AgentMemoryEntry, AgentMemorySearchResult } from '@hyperneo/shared';
 import type { ReactiveDatabase } from '../reactive-database.ts';
@@ -32,7 +34,7 @@ export interface AgentMemoryEmbedder {
   embedPassage(text: string): Float32Array | number[] | Promise<Float32Array | number[]>;
 }
 
-interface AgentMemoryRow {
+export interface AgentMemoryRow {
   id: number;
   key: string;
   space_id: string;
@@ -226,14 +228,7 @@ export class AgentMemoryRepository {
       ).map(rowToEntry);
     }
 
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM space_agent_memory
-				 WHERE space_id = ?
-				 ORDER BY updated_at DESC, key ASC
-				 LIMIT ? OFFSET ?`
-      )
-      .all(spaceId, limit, offset) as AgentMemoryRow[];
+    const rows = await gatewayFor(this.db).run(agentMemoryPageRead, { spaceId, limit, offset });
     return rows.map(rowToEntry);
   }
 

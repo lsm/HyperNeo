@@ -98,13 +98,12 @@ describe('neo.projects.reorganize', () => {
     const logged: string[] = [];
     const cleaned: string[] = [];
     const deps: NeoReorganizeRuntime = {
-      getBinding: (sessionId) =>
+      getBinding: async (sessionId) =>
         sessionId === root
           ? ({ sessionId: root, kind: 'neo', projectId: null } as NeoBinding)
           : null,
-      rootSessionId: () => root,
       recordIdentities: async () => {},
-      projectFacts: () => [],
+      projectFacts: async () => [],
       machine: () => 'here',
       cleanup: async (step) => {
         cleaned.push(step.projectId);
@@ -129,9 +128,18 @@ describe('neo.projects.reorganize', () => {
       caller
     ).then((outcome) => (outcome as { value?: unknown }).value);
 
-  test('without a main session it still plans the cleanup', async () => {
-    const { deps } = runtime([ask('a')], { a: 'drivers' });
-    deps.rootSessionId = () => null;
+  test('refuses an MCP caller whose session has no binding', async () => {
+    const { deps } = runtime([], {});
+    const getBinding = vi.spyOn(deps, 'getBinding');
+    expect(await invoke(deps, { ...neoCaller, sessionId: 'unbound' })).toEqual({
+      ok: false,
+      reason: 'main_neo_only',
+    });
+    expect(getBinding).toHaveBeenCalledWith('unbound');
+  });
+
+  test('a local RPC caller can preview cleanup without a session ID', async () => {
+    const { deps } = runtime([], {});
     expect(await invoke(deps, { source: 'rpc', principal: 'local' })).toEqual({
       ok: true,
       cleanupPlanned: [],
@@ -142,7 +150,7 @@ describe('neo.projects.reorganize', () => {
 
   test('plans the project cleanup as a dry run: it logs and reports, and applies nothing', async () => {
     const { deps, logged } = runtime([], {});
-    deps.projectFacts = () => [
+    deps.projectFacts = async () => [
       {
         id: 'empty',
         title: 'Empty',
@@ -180,7 +188,7 @@ describe('neo.projects.reorganize', () => {
       liveWork: 0,
       aliases: [],
     });
-    deps.projectFacts = () => [empty('empty'), empty('stuck')];
+    deps.projectFacts = async () => [empty('empty'), empty('stuck')];
     expect(await invoke(deps, neoCaller, { apply: true })).toMatchObject({
       ok: true,
       cleanupApplied: true,

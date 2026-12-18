@@ -192,7 +192,7 @@ describe('watchRepo validation reader', () => {
       });
       const report = JSON.parse(readFileSync(output, 'utf8'));
       expect(report.excludedLines).toBe(0);
-      expect(report.productionGraphLines).toBe(174);
+      expect(report.productionGraphLines).toBe(188);
       expect(report.caller.lines).toBe(86);
       expect(report.modules).toHaveLength(3);
       for (const module of report.modules) {

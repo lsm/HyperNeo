@@ -96,11 +96,49 @@ try {
     const store = new NeoAskTodoRepository(db);
     const matter = await approveStandaloneProposal(store, first);
     assert.deepEqual(open(), [matter.id]);
+    if (process.argv.includes('outcome')) {
+      db.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at)
+        VALUES ('discussion',?,'Decision','Discuss','open',1,1),('history',?,'History','Archive','done',1,1)`).run(sender,sender);
+      store.focusMatter('discussion', {adapter:'hyperneo', id:'discussion', name:'Discussion', label:'Discussion', provider:'Anthropic', link:'/session/discussion'}, 2);
+      db.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at)
+        SELECT 'task-'||i, CASE WHEN i<=2 THEN 'discussion' ELSE 'history' END,20001-i,'Task','Done','done',1,1 FROM n`);
+      let mainSql = 0;
+      db.prepare = function (sql, options) {
+        if (sql.includes('focused_session_json AS focusedSessionJson') ||
+          sql.includes('matter_id AS askId, position') || sql.includes('UPDATE neo_matters SET outcome')) mainSql++;
+        return prepare.call(this, sql, options);
+      };
+      const start = performance.now();
+      const result = await invoke('record focused decision', 'neo.matter.outcome', { matterId: 'discussion', outcome: 'Keep both tasks' });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ mainSql, outcomeMs: performance.now() - start }));
+      assert.equal(result.matter.outcome, 'Keep both tasks');
+      assert.equal(store.getMatter('discussion')?.outcome, 'Keep both tasks');
+      assert.deepEqual(result.todos.map((todo: {id: string}) => todo.id), ['task-2','task-1']);
+      assert.equal(mainSql, 0);
+      const gateway = app.db.gateway, send = gateway.call.bind(gateway);
+      gateway.call = (async (...args) => {
+        if (args[1] === 'commitFocusedOutcome') {
+          db.exec("UPDATE neo_matters SET status='done', outcome='Settled' WHERE id='discussion'");
+        }
+        return send(...args);
+      }) as typeof gateway.call;
+      const raced = await invoke('settle before writing the outcome', 'neo.matter.outcome', {
+        matterId: 'discussion', outcome: 'Late change',
+      });
+      gateway.call = send;
+      assert.equal(raced.ok, false);
+      assert.match(raced.reason, /^ask_settled:/);
+      assert.equal(store.getMatter('discussion')?.outcome, 'Settled');
+    }
     if (large) {
       db.prepare(`INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
         VALUES ('existing', ?, 1, 'Existing work', 'Done', 'done', 1, 1)`).run(matter.id);
-      let mainTodoReads = 0;
+      let mainTodoReads = 0, mainTopicWrites = 0, mainMergeReads = 0;
       db.prepare = function (sql, options) {
+        if (sql.includes('SELECT DISTINCT topic FROM neo_matters')) mainMergeReads++;
+        if (sql.includes('UPDATE neo_matters SET topic')) mainTopicWrites++;
         if (sql.includes('matter_id AS askId, position') && sql.includes('WHERE matter_id')) mainTodoReads++;
         return prepare.call(this, sql, options);
       };
@@ -138,29 +176,59 @@ try {
       assert.equal(repeated.ok, true, JSON.stringify(repeated));
       assert.deepEqual(repeated.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Recheck recorded work in the worker');
+      db.exec(`UPDATE neo_matters SET topic = CASE created_at % 4
+        WHEN 0 THEN 'Books' WHEN 1 THEN 'B OOKS' WHEN 2 THEN 'Trips' END WHERE id LIKE 'closed-%'`);
+      const mergeStart = performance.now();
+      const merged = await invoke('merge topic variants', 'neo.topic.merge', { from: 'Books', to: 'Reading' });
+      console.log(JSON.stringify({ mergeMs: performance.now() - mergeStart, mainMergeReads, mainTopicWrites, merged }));
+      assert.equal(merged.merged, 10000);
+      assert.deepEqual(db.prepare(`SELECT topic, count(*) AS n FROM neo_matters
+        WHERE id LIKE 'closed-%' GROUP BY topic ORDER BY topic`).all(), [
+        { topic: null, n: 5000 }, { topic: 'Reading', n: 10000 }, { topic: 'Trips', n: 5000 },
+      ]);
+      const repeat = await invoke('repeat merge', 'neo.topic.merge', { from: 'Books', to: 'Reading' });
+      assert.equal(repeat.merged, 0);
+      assert.equal(mainMergeReads + mainTopicWrites, 0, 'Merge topics in the worker');
       const topicStart = performance.now();
       const edited = await invoke('change topic', 'neo.matter.topic', { matterId: matter.id, topic: 'Review' });
       db.prepare = prepare;
-      console.log(JSON.stringify({ topicMs: performance.now() - topicStart, mainTodoReads }));
+      console.log(JSON.stringify({ topicMs: performance.now() - topicStart, mainTodoReads, mainTopicWrites }));
       assert.equal(edited.matter.topic, 'Review');
       assert.deepEqual(edited.todos.map((todo: { id: string }) => todo.id), ['existing']);
       assert.deepEqual(store.listTodos(matter.id).map(todo => todo.id), ['existing']);
       assert.equal(mainTodoReads, 0, 'Load the topic receipt in the worker');
       db.prepare("INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES ('race', ?, 'Race', 'Change topic', 'open', 1, 1)").run(sender);
-      db.prepare = function (sql, options) {
-        if (sql.includes('UPDATE neo_matters SET topic')) {
-          prepare.call(this, "UPDATE neo_matters SET status = 'done' WHERE id = 'race'").run();
+      const gateway = app.db.gateway, send = gateway.call.bind(gateway);
+      let settled = false;
+      gateway.call = (async (...args) => {
+        const result = await send(...args);
+        if (!settled && args[1] === 'getMatter' && args[2] === 'race') {
+          settled = true;
+          db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'race'").run();
         }
-        return prepare.call(this, sql, options);
-      };
+        return result;
+      }) as typeof gateway.call;
       const raceStart = performance.now();
       const raced = await invoke('edit during settlement', 'neo.matter.topic', { matterId: 'race', topic: 'Review' });
-      db.prepare = prepare;
+      gateway.call = send;
       console.log(JSON.stringify({ raceMs: performance.now() - raceStart, ok: raced.ok }));
       assert.equal(store.getMatter('race')?.status, 'done');
       assert.equal(store.getMatter('race')?.topic, null);
       assert.equal(raced.ok, false);
       assert.equal(raced.reason, 'ask_settled: this ask is done.');
+      assert.equal(mainTopicWrites, 0, 'Edit the topic in the worker');
+      gateway.call = (async (...args) => {
+        if (args[1] === 'commitMatterTopic') {
+          db.prepare("UPDATE neo_matters SET session_id = 'other' WHERE id = ?").run(matter.id);
+        }
+        return send(...args);
+      }) as typeof gateway.call;
+      const moved = await invoke('change owner before the topic write', 'neo.matter.topic', { matterId: matter.id, topic: 'Late' });
+      gateway.call = send;
+      assert.equal(moved.ok, false);
+      assert.match(moved.reason, /^ask_changed:/);
+      assert.equal(store.getMatter(matter.id)?.topic, 'Review');
+      db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run(sender, matter.id);
     }
     const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
@@ -171,7 +239,22 @@ try {
     const project = new NeoRepository(db).saveProject({ id: 'synthetic-proof', title: 'Synthetic proof', summary: '', context: '' }, 0);
     assert(project);
     db.prepare('INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)').run('repo:synthetic/proof', project.id);
+    let projectReads = 0;
+    if (process.argv.includes('project-reads')) {
+      db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_matters (id, session_id, project_id, title, request, status, outcome, created_at, updated_at)
+        SELECT 'prior-'||i, ?, ?, 'Prior '||i, 'Review synthetic/proof#'||(i+100),
+          CASE WHEN i<=300 THEN 'open' ELSE 'done' END, CASE WHEN i>300 THEN 'Finished' END, i, i FROM n`).run(sender, project.id);
+      db.prepare = function (sql, options) {
+        if (sql.includes('SELECT DISTINCT lower(CASE WHEN alias')) projectReads++;
+        return prepare.call(this, sql, options);
+      };
+    }
+    const fullStart = performance.now();
     const full = await invoke('project ask for the full form', 'neo.matter.propose', { projectId: project.id, title: 'Review nine', sourcePlan: null, request: 'Review https://github.com/synthetic/proof/pull/9' });
+    db.prepare = prepare;
+    console.log(JSON.stringify({ projectReads, fullMs: performance.now() - fullStart }));
+    assert.equal(projectReads, 0, 'Fully qualified references do not need project repositories');
     assert.equal(full.ok, true, JSON.stringify(full));
     for (const request of ['Merge PR #9 once green', 'Deploy proof#9', 'Deploy Proof#9', 'Merge #009', 'Deploy proof#009'])
       assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, request })).reason, new RegExp(`^ask_open: .*\\(${full.proposal.questionId}\\) is already open for synthetic/proof#9`));
@@ -179,6 +262,31 @@ try {
     assert.equal(unbound.ok, true, JSON.stringify(unbound));
     const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, request: 'Merge #10' });
     assert.equal(next.ok, true, JSON.stringify(next));
+    if (process.argv.includes('project-reads')) {
+      db.exec("UPDATE neo_matters SET request = replace(request, 'synthetic/proof#', '#') WHERE status = 'open' AND id LIKE 'prior-%'");
+      const other = new NeoRepository(db).saveProject({ id: 'outside', title: 'Other project', summary: '', context: '' }, 0);
+      assert(other);
+      db.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO neo_project_workspaces (alias, project_id) SELECT 'repo:outside/repo'||i, ? FROM n`).run(other.id);
+      projectReads = 0;
+      db.prepare = function (sql, options) {
+        if (sql.includes('SELECT DISTINCT lower(CASE WHEN alias')) projectReads++;
+        return prepare.call(this, sql, options);
+      };
+      const shortStart = performance.now();
+      const duplicate = await invoke('match shorthand across open matters', 'neo.matter.propose', {
+        projectId: project.id, title: 'Look at the first change', sourcePlan: null, request: 'Review #101',
+      });
+      db.prepare = prepare;
+      console.log(JSON.stringify({ projectReads, shortMs: performance.now() - shortStart }));
+      assert.match(duplicate.reason, /ask_open: .*prior-1.*synthetic\/proof#101/);
+      assert.equal(projectReads, 1);
+      db.prepare('INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)').run('repo:synthetic/other', project.id);
+      const ambiguous = await invoke('retry after binding another repository', 'neo.matter.propose', {
+        projectId: project.id, title: 'Look at the first change', sourcePlan: null, request: 'Review #101',
+      });
+      assert.equal(ambiguous.ok, true, JSON.stringify(ambiguous));
+    }
   } finally {
     await app.cleanup();
     await assert.rejects(network(`http://127.0.0.1:${port}`));

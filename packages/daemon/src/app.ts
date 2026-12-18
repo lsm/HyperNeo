@@ -1182,7 +1182,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             event.topic.slice(0, event.topic.lastIndexOf('.') + 1).toLowerCase()
           );
         },
-        syncReadCheckout: createNeoReadCheckoutSync(),
+        syncReadCheckout: createNeoReadCheckoutSync((event) => attendPollingConcern(event)),
         getPollIntervalMs: () => getGitHubPollingIntervalSeconds() * 1000,
         credentialStore: credentialManager.getCredentialStore(),
         autoReconcileWebhooks: true,

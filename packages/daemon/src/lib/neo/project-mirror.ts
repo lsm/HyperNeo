@@ -1,3 +1,4 @@
+import type { DbOp } from '../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { sep } from 'node:path';
@@ -12,7 +13,7 @@ export interface NeoWorkspaceProject {
 }
 
 export interface NeoProjectIdentityPolicy {
-  backfill(db: Database): boolean;
+  readonly backfill: DbOp<null, boolean>;
   facts(projects: readonly NeoProjectFacts[]): NeoProjectFacts[];
   mirroredAliases(places: readonly PlaceGroup[], plumbing: (place: Place) => boolean): Set<string>;
 }

@@ -158,6 +158,17 @@ describe('neoPlanFrozen', () => {
     expect(neoPlanFrozen([plan, step], [plan, edit], [{ ...card, state: 'open' }])).toBeNull();
   });
 
+  test('freezes signed indirect steps without claiming later follow-ups after completion', () => {
+    const verify = { ...step, id: 'verify', dependsOn: [step.id] };
+    const signed = { ...card, todos: [step.id, verify.id] };
+    const changed = { ...verify, title: 'Different work' };
+    expect(neoPlanFrozen([plan, step], [plan, step, verify], [card])).toContain(ref);
+    expect(neoPlanFrozen([done, step], [done, step, verify], [card])).toBeNull();
+    expect(neoPlanFrozen([done, step, verify], [done, step, changed], [signed])).toContain(ref);
+    expect(neoPlanFrozen([done, step, verify], [done, remove, verify], [signed])).toBeNull();
+    expect(neoPlanFrozen([done, remove, verify], [done, remove, changed], [signed])).toContain(ref);
+  });
+
   test('allows removing or restoring unchanged steps after completion and releases the freeze when the plan fails', () => {
     expect(neoPlanFrozen([done, step], [done, remove], [card])).toBeNull();
     expect(neoPlanFrozen([done, step], [done, edit], [card])).toContain(ref);

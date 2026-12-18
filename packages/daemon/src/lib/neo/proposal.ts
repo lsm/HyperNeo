@@ -70,10 +70,10 @@ export type NeoMatterKey = (
   draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>
 ) => string | null;
 
-export const neoMatterKey =
-  (packs: readonly Pick<NeoPack, 'matterKey'>[]): NeoMatterKey =>
-  (draft) =>
-    packs.map((pack) => pack.matterKey?.(draft)).find(Boolean) ?? null;
+export function neoMatterKey(packs: readonly Pick<NeoPack, 'matterKey'>[]): NeoMatterKey {
+  const keys = packs.flatMap((pack) => (pack.matterKey ? [pack.matterKey()] : []));
+  return (draft) => keys.map((key) => key(draft)).find(Boolean) ?? null;
+}
 
 export function findNeoMatterByKey<
   T extends Pick<NeoAsk, 'title' | 'request' | 'projectId' | 'createdAt'>,

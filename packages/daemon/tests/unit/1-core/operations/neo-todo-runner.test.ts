@@ -51,6 +51,7 @@ import {
   requireNeoTodoStartable,
 } from '../../../../src/lib/neo/todo-runner.ts';
 import { neoAttentionNotes } from '../../helpers/neo-attention-notes.ts';
+import { workerInputWrites } from '../../../../src/storage/repositories/worker-input-worker.ts';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { NeoMemory } from '../../../../src/storage/repositories/neo-memory-repository.ts';
@@ -3179,6 +3180,64 @@ describe('neo plan breakdown', () => {
 });
 
 describe('neo todo runner follow-ups', () => {
+  test.each(['local', 'paired'])(
+    'keeps a note while work.start is in flight on a %s daemon',
+    async (host) => {
+      const daemon = host === 'paired' ? 'peer' : undefined;
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const h = setup(
+        null,
+        ':memory:',
+        async (name) => {
+          if (name !== 'work.start') return;
+          entered.resolve();
+          await release.promise;
+        },
+        undefined,
+        async (todoId, message, origin): Promise<string> =>
+          gatewayFor(h.db).call(
+            workerInputWrites,
+            'accept',
+            { todoId, message, continuation: true },
+            origin,
+            { source: 'internal', role: 'neo', sessionId: origin }
+          )
+      );
+      const worker = daemon ? { ...ref, daemon } : ref;
+      h.setStart(() => ({ ok: true, value: { ref: worker, receipt, lastActivityAt: 1000 } }));
+      const todo = h.add(null, 'Initial request', worker.adapter, {
+        machine: 'host',
+        name: 'Project',
+        daemon,
+      });
+      const pending = h.runner.start(todo.id);
+      try {
+        await entered.promise;
+        expect(h.store.getTodo(todo.id)?.state).toBe('doing');
+        expect(h.sessions.readRef(todo.id)).toBeNull();
+        expect(await h.runner.proceed(todo.id, 'Include the notes')).toMatchObject({
+          ok: true,
+          records: [expect.stringContaining('queued:')],
+        });
+        expect(h.sessions.inputs.list(todo.id)).toContainEqual(
+          expect.objectContaining({
+            target: { verb: 'todo', todoId: todo.id },
+            message: 'Include the notes',
+            outcome: null,
+          })
+        );
+        release.resolve();
+        await pending;
+        expect(h.sessions.readRef(todo.id)).toEqual(worker);
+      } finally {
+        release.resolve();
+        await pending;
+        h.db.close();
+      }
+    }
+  );
+
   test('continue sends the next step and reopens the todo; retry goes again only before a session', async () => {
     const { store, runner, calls, add, setStatus } = setup();
     const todo = add();

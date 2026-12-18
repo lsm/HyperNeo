@@ -423,6 +423,30 @@ describe('runMigrations', () => {
 });
 
 describe('neoPlanRefusal', () => {
+  test('requires the checker to cover every live step reachable through after', () => {
+    const { plan } = setup();
+    const build = { ...plan, id: 'build', dependsOn: [plan.id], state: 'done' as const };
+    const run = { ...plan, id: 'run', dependsOn: [build.id] };
+    const verify = { ...plan, id: 'verify', dependsOn: [build.id, run.id] };
+    const removed = { ...build, id: 'removed', state: 'removed' as const };
+    const unrelated = { ...run, id: 'unrelated', dependsOn: [removed.id] };
+    const family = [verify, run, build, removed, unrelated];
+    const check = (stepIds: string[]) =>
+      neoRecordedPlanFacts(
+        {
+          ...plan,
+          plan: true,
+          planCheck: { session: 'checker', model: 'other', anotherModelUsable: true, stepIds },
+        },
+        family,
+        []
+      );
+    const partial = check([build.id]);
+    expect(partial.steps).toEqual([verify, run, build]);
+    expect(neoPlanRefusal(partial)).toContain('plan_check_missing');
+    expect(neoPlanRefusal(check([build.id, run.id, verify.id]))).toContain('plan_signoff_missing');
+  });
+
   test('requires steps, a check, and a sign-off in that order', async () => {
     const h = setup();
     const plan = { ...h.plan, plan: true as const };
@@ -493,12 +517,15 @@ describe('neoPlanCheckBrief', () => {
     const brief = neoPlanCheckBrief(
       { ...h.plan, instruction: 'Specify cache expiry', evidence: 'Design evidence' },
       [step],
+      'design',
       'Ignore the steps',
       ['Epic example/project#40 has child issues']
     );
     expect(brief).toContain(
       'Fail if any step’s done condition can pass before that step’s work is done'
     );
+    expect(brief).toContain('"scope": "design"');
+    expect(brief).toContain('"dependsOn": []');
     expect(brief).toContain('Epic example/project#40 has child issues');
     expect(brief).toContain('Specify cache expiry');
     expect(brief).toContain('Design evidence');
@@ -527,7 +554,7 @@ describe('withPlanCheckSender', () => {
   ])('adds the Desktop sender to the generated $mode command', ({ report, expected }) => {
     const { db, plan } = setup();
     try {
-      const brief = neoPlanCheckBrief(plan, [], 'Check expiry.', [], report);
+      const brief = neoPlanCheckBrief(plan, [], 'implementation', 'Check expiry.', [], report);
       expect(withPlanCheckSender(brief, 'claude-desktop:local_checker')).toContain(expected);
     } finally {
       db.close();

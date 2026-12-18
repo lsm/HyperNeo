@@ -15,15 +15,16 @@ run on a Mac:
 cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml -- tabs::
 python3 packages/desktop/tests/worker-drivers.py \
   packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture \
+  WorkerDrivers.test_open_tab_leases_the_created_window_until_todo_end \
   WorkerDrivers.test_close_ended_closes_only_recorded_tabs_of_ended_todos
 ```
 
-Pass prints 7 passed tests, then
+The host tests must pass. Check for
 `closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped`
-and `OK`. The fixture puts a fake `osascript` first on PATH and sends no Apple
-Event. It checks that a sweep with no records sends nothing, that each close
-names the process, the window name and the tab id in one script, and that
-denied automation keeps the record while a quit Chrome drops it, and an unreadable `opened.json` in another worker directory is left alone without stopping the sweep.
+and `OK`. The fixture intercepts native Apple Events before delivery. It checks
+the sender and target processes, the created window, the first tab ID and
+both predicates in the close request. A denied close keeps its record.
+Quitting Chrome drops it. An unreadable record leaves other workers unaffected.
 
 The daemon side runs in Vitest:
 `cd packages/daemon && bunx vitest run tests/unit/1-core/operations/desktop-call.test.ts -t "tab sweep"`.

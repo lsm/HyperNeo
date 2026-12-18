@@ -17,7 +17,7 @@ describe('Neo read checkout paths', () => {
   test('the daemon composes the coding-owned read checkout through the poller callback', () => {
     const app = readFileSync(new URL('../../../../src/app.ts', import.meta.url), 'utf8');
     expect(app.includes("from './lib/neo/packs/coding/read-checkout-sync.ts'")).toBe(true);
-    expect(app).toContain('syncReadCheckout: createNeoReadCheckoutSync()');
+    expect(app).toContain('syncReadCheckout: createNeoReadCheckoutSync(');
     for (const name of ['read-checkout-sync.ts', 'read-checkout-path.ts'])
       expect(existsSync(new URL(`../../../../src/lib/neo/${name}`, import.meta.url))).toBe(false);
   });

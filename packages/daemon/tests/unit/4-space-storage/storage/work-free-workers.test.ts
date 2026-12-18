@@ -7,6 +7,7 @@ import {
   markWorkUnusable,
   readFreeWorkers,
   readReusableWorkers,
+  readSameMatterWorkers,
   readStartedWork,
   recordStartedWork,
   recordWorkerStarted,
@@ -457,6 +458,38 @@ describe('readFreeWorkers', () => {
         sessions.finishedWorkers(Date.now() - 7 * 24 * 60 * 60_000).map((row) => row.todoId)
       ).toEqual(['old']);
     });
+  });
+
+  test('ranks the selected host’s bindings without borrowing local ownership or live workers', () => {
+    const adapter = 'claude-desktop';
+    const paired = (todo: string, id: string, at: number, state: 'done' | 'doing' = 'done') => {
+      const step = store.addTodo(
+        todo,
+        'ask',
+        {
+          title: todo,
+          doneWhen: 'Observed',
+          check: null,
+          instruction: 'Go',
+          named: null,
+        },
+        at
+      );
+      sessions.create(todo, { verb: 'start', adapter });
+      sessions.recordRef(todo, { adapter, id, daemon: 'peer' }, at);
+      store.updateTodo(step, { state, startedAt: at }, at);
+    };
+    bind('here', 'shared', 'done');
+    bind('here-busy', 'recent', 'doing');
+    paired('earlier', 'earlier', 10);
+    paired('recent', 'recent', 20);
+    paired('previous', 'shared', 30);
+    paired('busy', 'shared', 40, 'doing');
+    const history = (daemon?: string) =>
+      readSameMatterWorkers(db, 'ask', 'next', adapter, daemon).map(({ id }) => id);
+    expect(history('peer')).toEqual(['recent', 'earlier']);
+    expect(history('elsewhere')).toEqual([]);
+    expect([...readFreeWorkers(db, adapter)]).toEqual(['shared']);
   });
 
   describe('readReusableWorkers', () => {
