@@ -32,10 +32,16 @@ try {
   raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500)
     INSERT INTO unpaired_connections (client, host, credential_rejected, count, first_seen_at, last_seen_at)
     SELECT 'native', 'fixture-'||i, i%2, i, 1, (i+1)/2 FROM n`).run();
+  raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500)
+    INSERT INTO would_refuse_requests (reason, kind, host, count, first_seen_at, last_seen_at)
+    SELECT CASE WHEN i%2 THEN 'origin_not_allowed' ELSE 'host_not_allowed' END,
+      'http', 'fixture-'||i, i, 1, (i+1)/2 FROM n`).run();
+  let requestReads = 0;
   const prepare = raw.prepare;
   let mainReads = 0;
   raw.prepare = function (sql, options) {
     if (/FROM unpaired_connections ORDER BY/i.test(sql)) mainReads++;
+    if (/FROM would_refuse_requests ORDER BY/i.test(sql)) requestReads++;
     return prepare.call(this, sql, options);
   };
   try {
@@ -55,6 +61,21 @@ try {
     });
     console.log(JSON.stringify({ count: connections.length, listMs, mainReads }));
     assert.equal(mainReads, 0);
+    type RequestEntry = { host: string; count: number; reason: string };
+    const requestStart = performance.now();
+    const history = await hub.request<{ ok: boolean; requests: RequestEntry[] }>('operation.invoke', {
+      name: 'device.would_refuse.list', input: {},
+    });
+    const requestMs = performance.now() - requestStart;
+    assert.equal(history.ok, true);
+    assert.equal(history.requests.length, 500);
+    history.requests.forEach((row, index) => {
+      assert.equal(row.host, 'fixture-' + (500 - index));
+      assert.equal(row.count, 500 - index);
+      assert.equal(row.reason, index % 2 ? 'origin_not_allowed' : 'host_not_allowed');
+    });
+    console.log(JSON.stringify({ count: history.requests.length, requestMs, requestReads }));
+    assert.equal(requestReads, 0);
   } finally {
     raw.prepare = prepare;
   }
