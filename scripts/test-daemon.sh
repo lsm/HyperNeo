@@ -539,7 +539,7 @@ fi
 # Build coverage flags (Vitest v8 coverage)
 COV_FLAGS=""
 if [ "$COVERAGE" = true ]; then
-	COV_FLAGS="--coverage --coverage.reporter=text --coverage.reporter=lcov --coverage.reportsDirectory=coverage"
+	COV_FLAGS="--coverage --coverage.reporter=text --coverage.reporter=lcov"
 fi
 
 # --- Run shards in parallel ---
@@ -574,6 +574,9 @@ run_shard() {
 	local timeout_flags
 	timeout_flags=$(shard_timeout_flags "$shard")
 
+	# Vitest refuses to share a coverage directory between processes.
+	local cov_flags="${COV_FLAGS:+$COV_FLAGS --coverage.reportsDirectory=coverage/$shard}"
+
 	# shellcheck disable=SC2086
 	(
 		cd "$pkg_dir" || exit 1
@@ -581,7 +584,7 @@ run_shard() {
 			--reporter=dot \
 			--reporter=junit \
 			--outputFile.junit="$junit_file" \
-			$COV_FLAGS \
+			$cov_flags \
 			$timeout_flags \
 			"$@"
 	) >"$log_file" 2>&1
