@@ -333,6 +333,7 @@ function planRound(
   const nextWakeAt = lines
     .filter((line) => !shown.has(line) && !handed.includes(line) && line.level !== 4)
     .map(deadline)
+    .filter((at) => at > now)
     .sort((a, b) => a - b)[0];
   const waiting = due
     .filter(({ line }) => !shown.has(line) && !handed.includes(line))

@@ -114,6 +114,9 @@ test('the round owns stalls in a busy ask and hands the four-hour repeat to a he
   expect(notes()).toHaveLength(1);
   clock++;
   await service.sweepPacks();
+  expect(notes()).toHaveLength(1);
+  clock += 10 * 60_000;
+  await service.sweepPacks();
   expect(notes()).toHaveLength(2);
   expect(String(notes()[1].message.message.content)).toMatch(
     /## P3[\s\S]*Todo "stuck" \(stuck\) is still stalled \(told 1 time[\s\S]*a helper had this/
