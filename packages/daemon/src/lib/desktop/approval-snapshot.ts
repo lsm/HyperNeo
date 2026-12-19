@@ -129,26 +129,40 @@ function dialogTree(window: Window) {
   };
 }
 
+const ROWS = new Set(['AXRow', 'AXGroup']);
+
 function deleteItem(window: Window, target: Element, confirm: Confirm) {
   const tree = dialogTree(window);
   if (!tree || tree.containers.length) return;
   for (const list of [confirm.texts, confirm.buttons])
     if (list.length > 6 || list.some((text) => text.length > 200)) return;
-  const rows = tree.rows.filter((row) => row.role === 'AXRow');
   const matches = tree.rows.filter(
     (row) => row.label === confirm.item || row.value === confirm.item
   );
-  const item = window.elements.find((row) => row === matches[0]);
-  if (matches.length !== 1 || !item?.element_token || !item.frame) return;
-  const area = item.frame.w * item.frame.h;
-  const t = target.frame;
-  const owners = rows.filter(
-    ({ frame: f }) =>
-      f && f.x <= t.x && f.y <= t.y && f.x + f.w >= t.x + t.w && f.y + f.h >= t.y + t.h
-  );
-  if (!owners.includes(item) || rows.some((row) => !row.frame)) return;
-  if (owners.some((row) => row !== item && row.frame && row.frame.w * row.frame.h <= area)) return;
-  return item;
+  if (matches.length !== 1) return;
+  const inside = (owner: Window['observations'][number]) => {
+    const after = tree.rows.slice(owner.walk_order + 1);
+    const end = after.findIndex((row) => row.depth <= owner.depth);
+    return end < 0 ? after : after.slice(0, end);
+  };
+  let depth = target.depth;
+  for (const owner of tree.rows.slice(0, target.walk_order).reverse()) {
+    if (owner.depth >= depth) continue;
+    depth = owner.depth;
+    const rows = inside(owner);
+    if (owner === matches[0] || rows.includes(matches[0])) {
+      const item = window.elements.find((row) => row === owner);
+      const twins = rows.filter((row) => row.role === target.role && row.label === target.label);
+      const f = item?.frame;
+      const t = target.frame;
+      const holds =
+        f && f.x <= t.x && f.y <= t.y && f.x + f.w >= t.x + t.w && f.y + f.h >= t.y + t.h;
+      return ROWS.has(owner.role) && item?.element_token && holds && twins.length === 1
+        ? item
+        : undefined;
+    }
+    if (owner.role === 'AXRow') return;
+  }
 }
 
 export function dialogButton(

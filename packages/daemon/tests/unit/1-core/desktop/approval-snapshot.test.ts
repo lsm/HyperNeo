@@ -135,8 +135,15 @@ describe('approvalSnapshot', () => {
       element_token: `s00000006:${walk_order}`,
       frame: { x: 300, y, w: 80, h: 20 },
     });
-    const rowA = { ...group, depth: 2, walk_order: 2, element_token: 's00000006:2' };
-    const rowB = { ...group, depth: 2, walk_order: 6, element_token: 's00000006:6' };
+    const row = (walk_order: number, y: number) => ({
+      ...group,
+      depth: 2,
+      walk_order,
+      element_token: `s00000006:${walk_order}`,
+      frame: { x: 100, y, w: 400, h: 40 },
+    });
+    const rowA = row(2, 390);
+    const rowB = row(6, 430);
     const table = {
       ...dialogWindow,
       nodes_visited: 9,

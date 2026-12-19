@@ -208,8 +208,12 @@ export async function stageNeoWorkerQuestion(
     const observed = await readAction(todoId, question.action);
     if (typeof observed === 'string') return { ok: false, reason: observed };
     snapshot = observed.snapshot;
-    if (question.action.kind === 'delete' && !('deleteItem' in snapshot))
-      delete question.action.confirm;
+    if ('confirm' in question.action && question.action.confirm && !('deleteItem' in snapshot))
+      return {
+        ok: false,
+        reason:
+          'delete_row_unverified: the list row that owns this button and shows confirm.item could not be proved. Resubmit without confirm; the dialog button then needs its own card.',
+      };
   }
   const stagedQuestion = snapshot ? { ...question, snapshot } : question;
   const now = Date.now();
