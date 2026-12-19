@@ -921,6 +921,8 @@ mod tests {
         let in_button = [("AXStaticText", "Total"), ("AXStaticText", "$9"), ("AXButton", "Pay $42")];
         assert_eq!(amount(&in_button), json!(["42", "$"]));
         assert_eq!(amount(&[("AXStaticText", "应付 ¥88"), pay]), json!(["88", "¥"]));
+        assert_eq!(amount(&[("AXStaticText", "应付88元"), pay]), json!(["88", "元"]));
+        assert_eq!(amount(&[("AXButton", "支付88.50元")]), json!(["88.50", "元"]));
         let two_totals = [("AXStaticText", "Total $40"), ("AXStaticText", "Total $42"), pay];
         assert_eq!(amount(&two_totals), Value::Null);
         let two_due = [("AXStaticText", "Due now $40"), ("AXStaticText", "Due today $42"), pay];
