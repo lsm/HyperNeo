@@ -4,11 +4,9 @@
 
 One line comes in from the left, meets Neo, and fans out to the agents on your machine; one decision comes back to you, and the paths close on a single check. Each caption is one short sentence that appears only while the motion it names is on screen, so the page tells the whole product in five lines and one drawing.
 
-The new mark draws the same thing: a bar for the one place you speak, and three strokes fanning out from it.
-
 ## What changed from the first version
 
-- **Mark:** new. A bar with three fanned strokes, white on a black rounded square (`mark.svg`). It is a proposal for the brand owner, who asked for a new mark for this version. The brand guide in `docs/branding/hyperneo-visual-identity/` still makes mark 06 the approved master and is not changed here. If the new mark is adopted, a follow-up records it in the guide and stores its variants beside the masters.
+- **Mark:** HyperNeo's own mark 06, in its small-size form 06S, recoloured to black and white at the brand owner's request. `mark.svg` is `favicon-06s.svg` from the brand guide, with exactly two changes: the tile goes from `#07110C` to `#0A0A0A` and the bars from `#53E59A` to white. The geometry is unchanged, and the canvas draws the same three rectangles. (A newly drawn mark tried earlier in this version was dropped at the brand owner's request.)
 - **Palette:** black, white and greys only. The one exception is the GitHub logo, which is itself black.
 - **Text:** the first screen has one sentence at a time, and the rest of the page has two headings, two commands, four facts and a footer. Captions are tied to the drawing's steps, so a line never stands without its motion.
 - **Harness logos:** only GitHub's is shown; see Licences.
@@ -100,7 +98,7 @@ Only what v0.69.0, the latest published release, ships is claimed. The page has 
 ## Licences
 
 - **Inter** (`fonts/InterVariable.woff2`): SIL Open Font License 1.1; the licence text ships beside it as `fonts/Inter-OFL.txt`.
-- **HyperNeo mark** (`mark.svg`): drawn for this site; the HyperNeo name and mark are not covered by the Apache licence.
+- **HyperNeo mark** (`mark.svg`): the brand's small-size mark 06S (`docs/branding/hyperneo-visual-identity/assets/favicon-06s.svg`), recoloured only; all rights reserved under that directory's `ASSET-LICENSE.md`, and not covered by the Apache licence.
 - **Code**: written for this site; it falls under the repository's Apache License 2.0.
 - **No outside requests:** no third-party scripts, images, fonts, cookies or trackers.
 

@@ -1,8 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="t">
-  <title id="t">HyperNeo</title>
-  <rect width="32" height="32" rx="8" fill="#0a0a0a"/>
-  <g fill="none" stroke="#fafafa" stroke-linecap="round">
-    <path d="M9 7v18" stroke-width="4"/>
-    <path d="M11 16C16 16 18 9 24 9M11 16h13M11 16c5 0 7 7 13 7" stroke-width="2.2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-labelledby="title">
+  <title id="title">HyperNeo</title>
+  <rect width="32" height="32" rx="8" fill="#0A0A0A" />
+  <g fill="#FFFFFF" transform="translate(9.625 5) scale(.125)">
+    <rect x="0" y="0" width="42" height="176" rx="6" />
+    <rect x="60" y="0" width="42" height="79" rx="6" />
+    <rect x="60" y="97" width="42" height="79" rx="6" />
   </g>
 </svg>
