@@ -54,8 +54,8 @@ try {
   const sdkOptions = await live.optionsBuilder.build();
   evidence.builtSdkWindow = sdkOptions.settings?.autoCompactWindow;
   evidence.builtSdkEnvWindow = sdkOptions.env?.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
-  assert.equal(evidence.builtSdkWindow, 733_000);
-  assert.equal(evidence.builtSdkEnvWindow, '733000');
+  assert.equal(evidence.builtSdkWindow, 333_000);
+  assert.equal(evidence.builtSdkEnvWindow, undefined);
   const sdkUsage = { model: model.id, totalTokens: 710_000, maxTokens: 1_000_000, rawMaxTokens: 1_000_000, percentage: 71, categories: [{ name: 'Autocompact buffer', tokens: 33_000 }], memoryFiles: [], mcpTools: [], agents: [], gridRows: [], apiUsage: null, isAutoCompactEnabled: true, autoCompactThreshold: 900_000 } as SDKControlGetContextUsageResponse;
   evidence.context = await new ContextFetcher(sessionId).fetch({ getContextUsage: async () => sdkUsage } as unknown as Query, await info());
   assert.equal((evidence.context as { autoCompactThreshold: number }).autoCompactThreshold, 700_000);

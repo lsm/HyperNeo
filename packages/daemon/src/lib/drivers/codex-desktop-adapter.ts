@@ -114,6 +114,7 @@ import {
 } from './work-placement.ts';
 import { gitWorktreeProject } from './worktree-project.ts';
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
+import { resolveCompactionPolicy } from '../neo/session-policy.ts';
 
 const THREADS_PER_PLACE = 20;
 const RECENT_MS = 2 * 60_000;
@@ -1838,8 +1839,12 @@ export async function startCodexThread(
       const access = CODEX_PERMISSION_MODES[request.permissionMode ?? 'bypassPermissions'];
       const reviewer = 'approvalsReviewer' in access ? access.approvalsReviewer : undefined;
       const appliedSandbox = sandbox?.permissions ?? access.sandbox;
+      const compaction = resolveCompactionPolicy('todoWorker', undefined);
       const config = {
         shell_environment_policy: { set: workerWorkEnvironment(workFolder.cwd) },
+        ...(compaction.ok
+          ? { model_auto_compact_token_limit: compaction.value.hardLimitTokens }
+          : {}),
         ...sandbox?.config,
         ...(configuration.value.effort
           ? { model_reasoning_effort: configuration.value.effort }

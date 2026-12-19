@@ -43,6 +43,7 @@ const threadAccess = {
   projectId: 'project-1',
   developerInstructions: expect.stringContaining('HYPERNEO_WORKTREES'),
   config: {
+    model_auto_compact_token_limit: 300_000,
     shell_environment_policy: {
       set: {
         HYPERNEO_WORKTREES: expect.stringMatching(/worktrees$/),
@@ -238,6 +239,15 @@ describe('codex-desktop start', () => {
     });
     expect(opening.developerInstructions).toContain('HYPERNEO_WORKTREES');
     expect(opening.sandbox).toBe('danger-full-access');
+  });
+
+  test('starts a worker thread that compacts mid-turn only at the 300k hard limit', async () => {
+    const { instance, calls } = adapter({
+      call: async (method) => (method === 'thread/start' ? { thread: { id: 'th1' } } : {}),
+    });
+    expect(await instance.start!(request, user)).toMatchObject({ ok: true });
+    const opening = calls.find(([method]) => method === 'thread/start')![1];
+    expect(opening.config).toMatchObject({ model_auto_compact_token_limit: 300_000 });
   });
 
   test('tells a new Codex worker how to wait without short polls and book its own wake', async () => {

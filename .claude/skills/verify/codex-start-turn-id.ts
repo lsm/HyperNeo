@@ -1,7 +1,7 @@
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { strict as assert } from 'node:assert';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -59,6 +59,7 @@ state.close();
 const evidence: unknown[] = [];
 let sharedTurn: string | null = null;
 let sharedThreads = 0;
+const sharedLimits: unknown[] = [];
 const shared = Bun.serve({
   unix: join(run, 'home/.codex/app-server-control/app-server-control.sock'),
   fetch(request, server) {
@@ -69,6 +70,8 @@ const shared = Bun.serve({
       const message = JSON.parse(String(data));
       if (!('id' in message)) return;
       evidence.push({ shared: message.method });
+      if (message.method === 'thread/start')
+        sharedLimits.push(message.params?.config?.model_auto_compact_token_limit);
       const result =
         message.method === 'turn/start'
           ? sharedTurn
@@ -150,6 +153,12 @@ try {
   const desktop = await add('Desktop IPC start');
   assert.equal(desktop.ok, true, JSON.stringify(desktop));
   assert.equal(desktop.todo.state, 'doing', JSON.stringify(desktop.todo));
+  const desktopLimits = readFileSync(codexLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    .filter((message) => message.method === 'thread/start')
+    .map((message) => message.params?.config?.model_auto_compact_token_limit);
+  evidence.push({ desktopLimits });
+  assert.deepEqual(desktopLimits, [300_000]);
+  console.log('PASS: Desktop start configures the 300,000-token hard limit on the new thread');
   const desktopOutcome = outcome(desktop.todo.id);
   evidence.push({ desktopOutcome });
   assert.equal(desktopOutcome.receipt, undefined, 'no rollout, so no receipt');
@@ -165,6 +174,9 @@ try {
   sharedTurn = 'synthetic-shared';
   const appServer = await add('App-server start');
   assert.equal(appServer.ok, true, JSON.stringify(appServer));
+  evidence.push({ sharedLimits });
+  assert.deepEqual(sharedLimits, [300_000]);
+  console.log('PASS: app-server start configures the 300,000-token hard limit on the new thread');
   const sharedOutcome = outcome(appServer.todo.id);
   evidence.push({ sharedOutcome });
   assert.deepEqual(sharedOutcome.delivery, { delivered: true, startedTurnId: 'synthetic-shared' });

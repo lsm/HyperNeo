@@ -1,4 +1,4 @@
-import { NEO_NIGHTLY_PREFIX } from '../neo/session-policy.ts';
+import { NEO_NIGHTLY_PREFIX, neoCompactionView } from '../neo/session-policy.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import type {
   SessionToolApplication,
@@ -2671,11 +2671,12 @@ export class AgentSession
   }
 
   private async resolveSessionCatalogModelInfo(): Promise<ModelInfo | null> {
-    const { cacheKey, modelInfo: cached } = await resolveSessionContextModelInfo(this.session);
+    const session = neoCompactionView(this.db, this.session);
+    const { cacheKey, modelInfo: cached } = await resolveSessionContextModelInfo(session);
     if (cacheKey !== 'global') return cached;
     if (cached) return cached;
     await initializeModels().catch(() => {});
-    return getSessionContextModelInfo(this.session);
+    return getSessionContextModelInfo(session);
   }
 
   incrementQueryGeneration(): number {

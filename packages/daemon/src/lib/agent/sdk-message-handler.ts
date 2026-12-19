@@ -42,7 +42,7 @@ import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
 import { getProviderCatalogEpoch, resolveSessionContextModelInfo } from '../model-service.ts';
-import { neoCoordinatorBinding } from '../neo/session-policy.ts';
+import { neoCompactionView, neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { getProviderContextManager } from '../providers/factory.ts';
 import { MODEL_SERVER_FAILED, providerHoldReason } from '@hyperneo/shared/provider/error-taxonomy';
 import { isRetryableProviderError } from './transient-error-patterns.ts';
@@ -2065,7 +2065,9 @@ export class SDKMessageHandler {
           );
           clearedDeadCompaction = true;
         }
-        const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(session);
+        const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(
+          neoCompactionView(this.ctx.db, session)
+        );
         if (isRefreshStale()) return;
         const agentReportsWindow = isOxapHarness(session.config.harness);
         const contextInfo: ContextInfo | null = await this.contextFetcher.fetch(
