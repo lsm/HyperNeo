@@ -76,6 +76,18 @@ describe('settings.provider.usage', () => {
     expect(JSON.stringify(result)).not.toContain(credential);
   });
 
+  test('returns account balances beside the windows', async () => {
+    const value = {
+      supported: true as const,
+      provider: 'kimi',
+      windows: [],
+      balances: [{ label: 'Balance', amount: 12.5, currency: 'USD' }],
+    };
+    const provider = { id: 'kimi', getUsage: async () => value } as unknown as Provider;
+
+    expect(await invoke(provider)).toEqual({ kind: 'completed', value });
+  });
+
   test('returns not_supported for missing providers and providers without usage support', async () => {
     expect(await invoke(undefined)).toEqual({
       kind: 'completed',
