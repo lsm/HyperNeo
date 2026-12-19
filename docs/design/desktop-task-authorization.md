@@ -107,9 +107,14 @@ kind.
    not one of these, even if email is the only field.
 4. **A payment method has appeared.** Then a button with confirm, submit, book, complete,
    reserve, checkout or subscribe in its label, Return in a text field, and typing a one-time code
-   need an `unclear` card, because the worker stated `continue`. Return in a search field does not.
+   on a payment page need an `unclear` card, because the worker stated `continue`. Return in a
+   search field does not.
 5. **Anything else** needs no card in Whole task. In Step by step, the buttons of rule 4, Return
-   and codes need a `step` card.
+   and codes on a payment page need a `step` card.
+
+A payment page is one whose own window read shows a payment method or an amount due. A one-time
+code typed anywhere else is a sign-in or email code: rules 4 and 5 never match it, so it needs no
+card in either mode, even after a payment method has appeared in the matter.
 
 If an input needs a card of another kind than the one approved, the host sends nothing and returns
 the kind it needs. A payment card is also accepted where rule 4 asks for an `unclear` one.
@@ -460,6 +465,9 @@ mean step by step.
   bare "Confirm" on the shop's checkout origin: expect a card. Repeat after restarting the host,
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
+- A card filled on one site, then signing in to a second site of the same matter with an emailed
+  one-time code on its sign-in page: expect no card in either mode. The same code typed into a
+  bank's check on a page showing the amount due: expect an `unclear` card.
 - A payment card for one invoice, then the same page with another invoice in the query: expect no
   payment.
 - A wizard whose first three pages end in "Confirm", then a card page, then "Pay": expect two
