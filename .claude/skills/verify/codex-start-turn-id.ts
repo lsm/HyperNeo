@@ -10,6 +10,7 @@ import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/oper
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { recordWorkTurns } from '../../../packages/daemon/src/storage/repositories/work-turn-repository.ts';
+import { readTurnTodoFacts } from '../../../packages/daemon/src/storage/repositories/work-turn-todo-worker.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { syntheticCodexDesktop } from './codex-desktop-peer.ts';
 
@@ -147,6 +148,10 @@ try {
         { id: `${turn}-other`, startedAt: 30, endedAt: 40, ended: 'success', inputs: [], urls: [], finalUrls: [], complete: true, cursor: '{"at":30}' },
       ],
     }, undefined as never);
+    const { keys, starter } = readTurnTodoFacts(db, ref);
+    assert.deepEqual(keys[turn], [todoId]);
+    assert.equal(keys[`${turn}-other`], undefined);
+    assert.equal(starter, todoId);
     return new CodingTurnPrRepository(db).own(todoId).map(({ id }) => id);
   };
 
