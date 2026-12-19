@@ -386,8 +386,8 @@ describe('ProvidersSettings', () => {
       .mockResolvedValueOnce({ providers: [] });
 
     const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Add Provider'));
-    fireEvent.click(screen.getByText('Add Provider'));
+    await waitFor(() => expect(container.textContent).toContain('Add provider'));
+    fireEvent.click(screen.getByText('Add provider'));
     const input = screen.getByTestId('add-modal-input') as HTMLInputElement;
     fireEvent.input(input, { target: { value: 'draft key' } });
 
@@ -410,8 +410,8 @@ describe('ProvidersSettings', () => {
     });
 
     const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Add Provider'));
-    fireEvent.click(screen.getByText('Add Provider'));
+    await waitFor(() => expect(container.textContent).toContain('Add provider'));
+    fireEvent.click(screen.getByText('Add provider'));
     const input = screen.getByTestId('add-modal-input') as HTMLInputElement;
     fireEvent.input(input, { target: { value: 'oauth in progress' } });
 
@@ -439,7 +439,7 @@ describe('ProvidersSettings', () => {
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-    fireEvent.click(screen.getByText('Add Provider'));
+    fireEvent.click(screen.getByText('Add provider'));
     const input = screen.getByTestId('add-modal-input') as HTMLInputElement;
     fireEvent.input(input, { target: { value: 'draft key' } });
 
@@ -600,7 +600,7 @@ describe('ProvidersSettings', () => {
     });
   });
 
-  it('renders provider list with badges', async () => {
+  it('lists each provider with its name and state', async () => {
     const providers = [
       createMockProvider('1', 'anthropic', {
         displayName: 'Anthropic',
@@ -620,9 +620,8 @@ describe('ProvidersSettings', () => {
     await waitFor(() => {
       expect(container.textContent).toContain('Anthropic');
       expect(container.textContent).toContain('LM Studio');
-      expect(container.textContent).toContain('Built-in');
-      expect(container.textContent).toContain('Custom');
-      expect(container.textContent).toContain('API Key');
+      expect(container.textContent).toContain('Connected with an API key');
+      expect(container.textContent).toContain('Needs an API key');
     });
   });
 
@@ -781,8 +780,8 @@ describe('ProvidersSettings', () => {
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Anthropic'));
 
-    const starButton = screen.getByRole('button', { name: 'Set Anthropic as default provider' });
-    if (starButton) fireEvent.click(starButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Anthropic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
 
     await waitFor(() => {
       expect(mockSetDefaultProvider).toHaveBeenCalledWith('1');
@@ -1033,7 +1032,7 @@ describe('ProvidersSettings', () => {
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Kimi'));
     const rowHeaders = () =>
-      Array.from(container.querySelectorAll<HTMLDivElement>('div[class*="cursor-pointer"]'));
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button[class*="cursor-pointer"]'));
     fireEvent.click(rowHeaders()[0]);
     const regionSelect = () => container.querySelector('#kimi-region-k1') as HTMLSelectElement;
     await waitFor(() => expect(regionSelect().value).toBe('china'));
@@ -1147,7 +1146,6 @@ describe('ProvidersSettings', () => {
     render(<ProvidersSettings />);
 
     expect(await screen.findByText('Signed in as replacement@example.test')).toBeTruthy();
-    expect(screen.getByText('Credential source: HyperNeo')).toBeTruthy();
   });
 
   it('shows OAuth logout button for authenticated OAuth provider', async () => {
@@ -1224,10 +1222,10 @@ describe('ProvidersSettings', () => {
     mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
 
     const { container, getByTestId } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Add Provider'));
+    await waitFor(() => expect(container.textContent).toContain('Add provider'));
 
     const addButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Add Provider')
+      b.textContent?.includes('Add provider')
     );
     if (addButton) fireEvent.click(addButton);
 
@@ -1236,7 +1234,7 @@ describe('ProvidersSettings', () => {
     });
   });
 
-  it('shows refresh needed badge when auth status indicates it', async () => {
+  it('says the sign-in needs a refresh when auth status indicates it', async () => {
     const providers = [
       createMockProvider('1', 'openai', {
         displayName: 'OpenAI',
@@ -1259,7 +1257,7 @@ describe('ProvidersSettings', () => {
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => {
-      expect(container.textContent).toContain('Refresh Needed');
+      expect(container.textContent).toContain('Sign-in needs a refresh');
     });
   });
 
@@ -1545,7 +1543,7 @@ describe('ProvidersSettings', () => {
       .mockRejectedValueOnce(new Error('Auth timeout'));
 
     const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Refresh Needed'));
+    await waitFor(() => expect(container.textContent).toContain('Sign-in needs a refresh'));
 
     const eventHandler = mockOnEvent.mock.calls.find(
       (call) => call[0] === 'providers.changed'
@@ -1560,7 +1558,7 @@ describe('ProvidersSettings', () => {
         'Auth status unavailable — showing cached state'
       );
     });
-    expect(container.textContent).toContain('Refresh Needed');
+    expect(container.textContent).toContain('Sign-in needs a refresh');
   });
 
   it('opens EditorModal when custom endpoint edit is clicked', async () => {

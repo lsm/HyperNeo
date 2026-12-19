@@ -30,7 +30,7 @@ try {
   });
   const page = await context.newPage();
   await page.goto(`${base}/settings?tab=providers`);
-  await page.getByRole('button', { name: 'Add Provider' }).click();
+  await page.getByRole('button', { name: 'Add provider' }).click();
   const row = page.locator('div', { hasText: 'OpenAI Codex' }).filter({ has: page.getByRole('button', { name: 'Connect' }) }).last();
   await row.getByRole('button', { name: 'Connect' }).click();
   const open = page.getByRole('button', { name: 'Open Auth URL' });
