@@ -159,7 +159,7 @@ describe('card questions in the conversation', () => {
     ] as const;
     expect(
       keys(projectNeoPublicConversation(root, { ...asks(), hasEarlier: true }, ...args))
-    ).toEqual(['ask-1', 'publication-1', 'a', 'z', 'open']);
+    ).toEqual(['older', 'ask-1', 'publication-1', 'a', 'z', 'open']);
     expect(keys(projectNeoPublicConversation(root, asks(), ...args))).toEqual([
       'older',
       'ask-1',
@@ -168,6 +168,45 @@ describe('card questions in the conversation', () => {
       'z',
       'open',
     ]);
+  });
+});
+
+describe('answers at a page boundary', () => {
+  const answer = (questionId: string, answeredAt: number): NeoAnsweredCard => ({
+    questionId,
+    askId: 'ask-card',
+    answeredAt,
+    kind: 'yesno',
+    answeredBy: 'button',
+    text: 'Fictional question?',
+    picked: [{ value: 'yes' }],
+    more: 0,
+  });
+  it('keeps a loaded answer older than the oldest loaded message', () => {
+    const time = Date.parse(at);
+    const result = projectNeoPublicConversation(
+      root,
+      { ...asks(), hasEarlier: true },
+      publications(),
+      [],
+      [],
+      [],
+      [answer('boundary', time - 10)]
+    );
+    expect(result.entries.map((entry) => entry.kind)).toEqual(['answer', 'ask', 'publication']);
+  });
+
+  it('keeps every answer of a page that holds only answers', () => {
+    const result = projectNeoPublicConversation(
+      root,
+      { ...asks([]), hasEarlier: true },
+      publications([]),
+      [],
+      [],
+      [],
+      [answer('a', 5), answer('b', 6)]
+    );
+    expect(result.entries.map((entry) => entry.kind)).toEqual(['answer', 'answer']);
   });
 });
 

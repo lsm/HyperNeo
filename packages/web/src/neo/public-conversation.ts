@@ -167,7 +167,9 @@ export function presentNeoPublicConversation({
         ? entry.publication.sequence
         : 0;
   const from =
-    asks.hasEarlier || publications.hasEarlier ? Math.min(...entries.map(at)) : -Infinity;
+    asks.hasEarlier || publications.hasEarlier
+      ? Math.min(...entries.map(at), ...answeredCards.map((answer) => answer.answeredAt))
+      : -Infinity;
   const answered = new Set(answeredCards.map((answer) => answer.questionId));
   const questionRows = (questions: readonly NeoQuestionEntry[], entry?: NeoAskEntry) =>
     questions
@@ -202,15 +204,13 @@ export function presentNeoPublicConversation({
           group,
         })
       ),
-    ...answeredCards
-      .filter((answer) => answer.answeredAt >= from)
-      .map(
-        (answer): NeoPublicEntry => ({
-          kind: 'answer',
-          key: JSON.stringify([asks.conversationId, 'answer', answer.questionId]),
-          answer,
-        })
-      ),
+    ...answeredCards.map(
+      (answer): NeoPublicEntry => ({
+        kind: 'answer',
+        key: JSON.stringify([asks.conversationId, 'answer', answer.questionId]),
+        answer,
+      })
+    ),
     ...cards
       .filter((entry) => entry.inConversation)
       .flatMap((entry) => questionRows(entry.questions, entry)),
