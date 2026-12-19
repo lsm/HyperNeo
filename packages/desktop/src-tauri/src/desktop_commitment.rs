@@ -1,0 +1,758 @@
+#![cfg_attr(not(test), allow(dead_code))]
+
+use serde_json::Value;
+
+/// The effect a worker states for one input.
+#[derive(serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Effect {
+    Continue,
+    Payment,
+    Send,
+    Delete,
+    Account,
+}
+
+/// The card an input needs. `Step` and `Unclear` order below the kinds a label or a statement names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Card {
+    Step,
+    Unclear,
+    Payment,
+    Send,
+    Delete,
+    Account,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    Task,
+    Step,
+}
+
+/// One input, with the rows of the window read it acts on.
+pub(super) enum Input<'a> {
+    Press(&'a Value),
+    Return {
+        field: &'a Value,
+        default: Option<&'a Value>,
+    },
+    Code(&'a Value),
+}
+
+const PAYS: &str = "pay|buy|purchase";
+const PAYS_ZH: &str = "支付|付款|购买|購買";
+const PAY_FIRST: &str = "order|transfer|下单|下單|转账|轉帳";
+const SEND_FIRST: &str = "send|发送|發送|傳送";
+const DELETE_FIRST: &str = "delete|remove|删除|刪除|移除|取消订单|取消訂單";
+const ACCOUNT_FIRST: &str = "accept|agree|save|同意|接受|保存|儲存";
+const ACCOUNT_PHRASES: &str = "change account|change settings|change password";
+const ACCOUNT_ZH: &str = "更改账户|修改账户|更改帳戶|修改帳戶|更改密码|修改密码|更改密碼|修改密碼";
+const FILLERS: &str = "a|an|the|my|your|this";
+const STOPS: &str = "confirm|submit|book|complete|final|reserve|checkout|subscribe";
+const STOPS_ZH: &str = "确认|確認|提交|送出|预订|預訂|预约|預約|完成|订阅|訂閱|结账|結帳|結賬";
+const CONTACT_VERBS: &str = "confirm|submit|确认|確認|提交";
+const CONTACTS: &str =
+    "email|e-mail|email address|your email|phone|phone number|your phone number|\
+    mobile number|邮箱|电子邮件|電子郵件|手机号|手机号码|手機號碼|电话号码";
+const HELPERS: &str = "apply coupon|apply promo code|apply code|apply discount|edit|change|\
+    show details|hide details|details|help|close|back|increase quantity|decrease quantity|\
+    使用优惠券|使用優惠券|应用优惠码|編輯|编辑|修改|更改|查看详情|帮助|关闭|關閉|返回";
+const COUPON: &str = "coupon|promo|voucher|优惠|優惠";
+const QUANTITY: &str = "quantity|qty|数量|數量";
+const FIELDS: &str = "AXTextField|AXTextArea|AXComboBox";
+const CHOICES: &str = "AXRadioButton|AXCheckBox|AXPopUpButton";
+const BUTTONS: &str = "AXButton|AXLink";
+const CARD_FIELDS: &str =
+    "card number|cardnumber|cc-number|cvc|cvv|expiration date|expiry|卡号|卡號";
+const BRANDS: &str = "visa|mastercard|amex|american express|discover|unionpay|jcb|银联|銀聯";
+const SAVED_MARKS: &str = "ending in|••|**|尾号|尾號";
+const WALLETS: &str = "apple pay|google pay|paypal|shop pay|amazon pay|支付宝|支付寶|微信支付";
+const DUE: &str =
+    "amount due|due now|due today|balance due|to pay|应付|應付|实付|實付|合计|合計|总计|總計";
+const MONEY: &str = "$|€|£|¥|￥|₹|usd|eur|gbp|cny|jpy|元";
+const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
+
+fn label(row: &Value) -> String {
+    ["label", "title", "description"]
+        .iter()
+        .find_map(|key| row[*key].as_str().filter(|text| !text.trim().is_empty()))
+        .unwrap_or("")
+        .trim()
+        .to_lowercase()
+}
+
+fn text(row: &Value) -> String {
+    [
+        "label",
+        "title",
+        "description",
+        "value",
+        "placeholder",
+        "automation_id",
+    ]
+    .iter()
+    .filter_map(|key| row[*key].as_str())
+    .collect::<Vec<_>>()
+    .join(" ")
+    .to_lowercase()
+}
+
+fn words(text: &str) -> Vec<&str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+fn list(words: &'static str) -> impl Iterator<Item = &'static str> {
+    words.split('|')
+}
+
+fn any(words: &'static str, text: &str) -> bool {
+    list(words).any(|word| text.contains(word))
+}
+
+fn one_of(words: &'static str, text: &str) -> bool {
+    list(words).any(|word| text == word)
+}
+
+fn has(row: &Value, roles: &'static str) -> bool {
+    row["role"].as_str().is_some_and(|role| one_of(roles, role))
+}
+
+fn starts(label: &str, verbs: &'static str) -> bool {
+    let first = words(label).first().copied().unwrap_or("");
+    list(verbs).any(|verb| first == verb || (!verb.is_ascii() && label.starts_with(verb)))
+}
+
+/// Rule 1: a label that commits needs its own kind of card, whatever the worker stated.
+fn label_card(label: &str) -> Option<Card> {
+    let mut words = words(label);
+    words.retain(|word| !one_of(FILLERS, word));
+    let phrase = words.join(" ");
+    let pays = words
+        .iter()
+        .any(|word| list(PAYS).any(|verb| word.starts_with(verb)))
+        || any(PAYS_ZH, label);
+    if pays || phrase.starts_with("place order") || starts(label, PAY_FIRST) {
+        Some(Card::Payment)
+    } else if starts(label, SEND_FIRST) {
+        Some(Card::Send)
+    } else if starts(label, DELETE_FIRST) || phrase.starts_with("cancel order") {
+        Some(Card::Delete)
+    } else if starts(label, ACCOUNT_FIRST)
+        || starts(label, ACCOUNT_ZH)
+        || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start))
+    {
+        Some(Card::Account)
+    } else {
+        None
+    }
+}
+
+fn stops(label: &str) -> bool {
+    words(label).iter().any(|word| one_of(STOPS, word)) || any(STOPS_ZH, label)
+}
+
+fn contact(label: &str) -> bool {
+    list(CONTACT_VERBS).any(|verb| {
+        label
+            .strip_prefix(verb)
+            .is_some_and(|rest| one_of(CONTACTS, rest.trim()))
+    })
+}
+
+fn text_entry(row: &Value) -> bool {
+    has(row, FIELDS)
+        && row["subrole"] != "AXSearchField"
+        && !(row["identifier"] == ADDRESS && row["in_web_content"] != true)
+}
+
+fn rows(read: &Value) -> Vec<&Value> {
+    let mut rows: Vec<&Value> = ["elements", "observations"]
+        .iter()
+        .filter_map(|key| read[*key].as_array())
+        .flatten()
+        .collect();
+    rows.sort_by_key(|row| row["walk_order"].as_i64());
+    rows
+}
+
+fn near(read: &Value, target: &Value, words: &'static str, fields_only: bool) -> bool {
+    let Some(at) = target["walk_order"].as_i64() else {
+        return false;
+    };
+    rows(read).into_iter().any(|row| {
+        row["walk_order"]
+            .as_i64()
+            .is_some_and(|order| order != at && (order - at).abs() <= 3)
+            && (!fields_only || has(row, FIELDS))
+            && any(words, &text(row))
+    })
+}
+
+/// A button that only adjusts or explains a payment page.
+fn helper(read: &Value, target: &Value) -> bool {
+    let label = label(target);
+    one_of(HELPERS, &label)
+        || (one_of("apply|应用|使用", &label) && near(read, target, COUPON, true))
+        || (one_of("+|-|−|–", &label) && near(read, target, QUANTITY, false))
+}
+
+/// The page's rows without a browser's own controls; a window without web rows is all content.
+fn content(read: &Value) -> Vec<&Value> {
+    let mut rows = rows(read);
+    if rows.iter().any(|row| row["in_web_content"] == true) {
+        rows.retain(|row| row["in_web_content"] == true);
+    }
+    rows
+}
+
+/// A card field, a saved card to choose or a wallet button, in any frame; a mention in text does not count.
+pub(super) fn payment_method_shown(read: &Value) -> bool {
+    content(read).into_iter().any(|row| {
+        let text = text(row);
+        let digits = text.contains(|c: char| c.is_ascii_digit());
+        let saved = any(BRANDS, &text) || (any(SAVED_MARKS, &text) && digits);
+        (has(row, FIELDS) && any(CARD_FIELDS, &text))
+            || (has(row, CHOICES) && saved)
+            || ((has(row, CHOICES) || row["role"] == "AXButton") && any(WALLETS, &text))
+    })
+}
+
+fn amount_due(read: &Value) -> bool {
+    let rows = content(read);
+    let money = |text: &str| text.contains(|c: char| c.is_ascii_digit()) && any(MONEY, text);
+    rows.iter().enumerate().any(|(at, row)| {
+        let text = text(row);
+        (words(&text).contains(&"total") || any(DUE, &text))
+            && rows[at..rows.len().min(at + 3)]
+                .iter()
+                .any(|row| money(&self::text(row)))
+    })
+}
+
+/// A page whose own read shows a payment method or an amount due.
+pub(super) fn payment_page(read: &Value) -> bool {
+    payment_method_shown(read) || amount_due(read)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Act {
+    Press,
+    Return,
+    Code,
+}
+
+/// Rules 3 to 5 for one element; they only ever ask for a `step` or `unclear` card.
+fn judge(row: &Value, act: Act, mode: Mode, seen: bool, read: Option<&Value>) -> Option<Card> {
+    let paying = read.is_none_or(payment_page);
+    let label = label(row);
+    let button = act == Act::Press && (has(row, BUTTONS) || row["role"].is_null());
+    let entry = act == Act::Return && text_entry(row);
+    let code = act == Act::Code && paying;
+    if button && contact(&label) && !(seen && paying) {
+        return (mode == Mode::Step).then_some(Card::Step);
+    }
+    let any_button = button
+        && paying
+        && read.is_none_or(|read| {
+            let web = rows(read).iter().any(|row| row["in_web_content"] == true);
+            (!web || row["in_web_content"] == true) && !helper(read, row)
+        });
+    if seen && ((button && stops(&label)) || any_button || entry || code) {
+        return Some(Card::Unclear);
+    }
+    (!seen && mode == Mode::Step && ((button && stops(&label)) || entry || code))
+        .then_some(Card::Step)
+}
+
+/// The commitment gate: no card, or the one kind of card an input needs. `read` is `None` when
+/// the full window read failed twice; the page then counts as a payment page with a method.
+pub(super) fn gate(
+    input: &Input,
+    effect: Option<Effect>,
+    mode: Mode,
+    seen: bool,
+    read: Option<&Value>,
+) -> Option<Card> {
+    let targets: Vec<(&Value, Act)> = match input {
+        Input::Press(row) => vec![(row, Act::Press)],
+        Input::Code(row) => vec![(row, Act::Code)],
+        Input::Return { field, default } => default
+            .iter()
+            .map(|row| (*row, Act::Press))
+            .chain([(*field, Act::Return)])
+            .collect(),
+    };
+    let mut pressed = targets.iter().filter(|(_, act)| *act == Act::Press);
+    if let Some(card) = pressed.find_map(|(row, _)| label_card(&label(row))) {
+        return Some(card);
+    }
+    let stated = match effect {
+        None | Some(Effect::Continue) => None,
+        Some(Effect::Payment) => Some(Card::Payment),
+        Some(Effect::Send) => Some(Card::Send),
+        Some(Effect::Delete) => Some(Card::Delete),
+        Some(Effect::Account) => Some(Card::Account),
+    };
+    if stated.is_some() {
+        return stated;
+    }
+    let mode = if effect.is_none() { Mode::Step } else { mode };
+    let seen = seen || read.is_none_or(payment_method_shown);
+    targets
+        .into_iter()
+        .filter_map(|(row, act)| judge(row, act, mode, seen, read))
+        .max()
+}
+
+/// Whether an approved card covers the card an input needs. A payment card also covers `unclear`.
+pub(super) fn covers(needed: Card, approved: Card) -> bool {
+    needed == approved || (needed == Card::Unclear && approved == Card::Payment)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn button(label: &str) -> Value {
+        json!({"role":"AXButton","label":label,"in_web_content":true,"walk_order":10})
+    }
+
+    fn field(label: &str) -> Value {
+        json!({"role":"AXTextField","label":label,"in_web_content":true,"walk_order":20})
+    }
+
+    fn page(rows: &[Value]) -> Value {
+        json!({"elements": rows, "observations": []})
+    }
+
+    fn plain() -> Value {
+        page(&[json!({"role":"AXStaticText","value":"Your appointment","walk_order":1})])
+    }
+
+    fn due() -> Value {
+        json!({"elements": [], "observations": [
+            {"role":"AXStaticText","value":"Amount due","walk_order":1},
+            {"role":"AXStaticText","value":"$42.00","walk_order":2},
+        ]})
+    }
+
+    fn saved() -> Value {
+        page(&[
+            json!({"role":"AXRadioButton","label":"Visa •••• 4242","in_web_content":true,"walk_order":3}),
+        ])
+    }
+
+    fn press(row: &Value, effect: Effect, mode: Mode, seen: bool, read: &Value) -> Option<Card> {
+        gate(&Input::Press(row), Some(effect), mode, seen, Some(read))
+    }
+
+    const BOTH: [Mode; 2] = [Mode::Task, Mode::Step];
+
+    #[test]
+    fn labels_that_commit_need_their_own_card_whatever_the_worker_stated() {
+        for (label, card) in [
+            ("Pay", Card::Payment),
+            ("Purchase", Card::Payment),
+            ("Order now", Card::Payment),
+            ("Confirm payment", Card::Payment),
+            ("Complete purchase", Card::Payment),
+            ("Place order", Card::Payment),
+            ("Place an order", Card::Payment),
+            ("Place your order", Card::Payment),
+            ("Buy with one click", Card::Payment),
+            ("Transfer funds", Card::Payment),
+            ("确认支付", Card::Payment),
+            ("立即购买", Card::Payment),
+            ("下单", Card::Payment),
+            ("Send", Card::Send),
+            ("发送", Card::Send),
+            ("Delete account", Card::Delete),
+            ("Remove", Card::Delete),
+            ("Cancel order", Card::Delete),
+            ("Cancel an order", Card::Delete),
+            ("Cancel my order", Card::Delete),
+            ("取消订单", Card::Delete),
+            ("Accept", Card::Account),
+            ("Agree", Card::Account),
+            ("同意", Card::Account),
+            ("Save changes", Card::Account),
+            ("Change account settings", Card::Account),
+            ("Change your password", Card::Account),
+            ("修改密码", Card::Account),
+        ] {
+            for mode in BOTH {
+                assert_eq!(
+                    press(&button(label), Effect::Continue, mode, false, &plain()),
+                    Some(card),
+                    "{label}"
+                );
+            }
+        }
+        let remove = button("Remove");
+        assert_eq!(
+            press(&remove, Effect::Payment, Mode::Task, true, &due()),
+            Some(Card::Delete)
+        );
+        assert_eq!(label_card("display options"), None);
+        assert_eq!(label_card("cancel"), None);
+        assert_eq!(label_card("change"), None);
+        assert_eq!(label_card("change quantity"), None);
+    }
+
+    #[test]
+    fn a_stated_effect_needs_a_card_of_that_kind() {
+        let next = button("Next");
+        for (effect, card) in [
+            (Effect::Payment, Card::Payment),
+            (Effect::Send, Card::Send),
+            (Effect::Delete, Card::Delete),
+            (Effect::Account, Card::Account),
+        ] {
+            assert_eq!(
+                press(&next, effect, Mode::Task, false, &plain()),
+                Some(card)
+            );
+        }
+        assert_eq!(
+            press(
+                &button("Apply coupon"),
+                Effect::Payment,
+                Mode::Task,
+                true,
+                &due()
+            ),
+            Some(Card::Payment)
+        );
+    }
+
+    #[test]
+    fn a_bare_confirm_asks_by_mode_before_a_payment_method_and_always_after() {
+        for label in ["Confirm", "Submit", "Book now", "确认"] {
+            let row = button(label);
+            assert_eq!(
+                press(&row, Effect::Continue, Mode::Task, false, &plain()),
+                None
+            );
+            assert_eq!(
+                press(&row, Effect::Continue, Mode::Step, false, &plain()),
+                Some(Card::Step)
+            );
+            for mode in BOTH {
+                assert_eq!(
+                    press(&row, Effect::Continue, mode, true, &plain()),
+                    Some(Card::Unclear),
+                    "{label}"
+                );
+            }
+        }
+        let next = button("Next");
+        assert_eq!(
+            press(&next, Effect::Continue, Mode::Step, false, &plain()),
+            None
+        );
+        assert_eq!(
+            press(&next, Effect::Continue, Mode::Step, true, &plain()),
+            None
+        );
+    }
+
+    #[test]
+    fn an_input_without_a_statement_is_judged_step_by_step() {
+        let row = button("Confirm");
+        assert_eq!(
+            gate(&Input::Press(&row), None, Mode::Task, false, Some(&plain())),
+            Some(Card::Step)
+        );
+    }
+
+    #[test]
+    fn contact_confirmation_asks_only_in_step_mode_unless_a_payment_page_shows_a_method() {
+        for label in ["Confirm email", "Submit phone number", "确认邮箱"] {
+            let row = button(label);
+            assert_eq!(
+                press(&row, Effect::Continue, Mode::Task, false, &plain()),
+                None
+            );
+            assert_eq!(
+                press(&row, Effect::Continue, Mode::Task, true, &plain()),
+                None
+            );
+            assert_eq!(
+                press(&row, Effect::Continue, Mode::Step, true, &plain()),
+                Some(Card::Step)
+            );
+            for mode in BOTH {
+                assert_eq!(
+                    press(&row, Effect::Continue, mode, false, &saved()),
+                    Some(Card::Unclear),
+                    "{label}"
+                );
+            }
+        }
+        assert!(!contact("confirm"));
+        assert!(!contact("confirm address"));
+    }
+
+    #[test]
+    fn after_a_payment_method_any_web_button_on_a_payment_page_asks_except_page_helpers() {
+        for label in [
+            "Next",
+            "Continue",
+            "Proceed",
+            "",
+            "Apply and continue",
+            "Apply",
+        ] {
+            for mode in BOTH {
+                assert_eq!(
+                    press(&button(label), Effect::Continue, mode, true, &due()),
+                    Some(Card::Unclear),
+                    "{label:?}"
+                );
+            }
+        }
+        for label in ["Apply coupon", "Edit", "Show details", "Back", "返回"] {
+            for mode in BOTH {
+                assert_eq!(
+                    press(&button(label), Effect::Continue, mode, true, &due()),
+                    None,
+                    "{label}"
+                );
+            }
+        }
+        let mut read = due();
+        read["elements"] = json!([
+            {"role":"AXTextField","label":"Promo code","walk_order":9},
+            {"role":"AXStaticText","value":"Quantity","walk_order":30},
+        ]);
+        let apply = button("Apply");
+        let plus = json!({"role":"AXButton","label":"+","in_web_content":true,"walk_order":31});
+        assert_eq!(
+            press(&apply, Effect::Continue, Mode::Task, true, &read),
+            None
+        );
+        assert_eq!(
+            press(&plus, Effect::Continue, Mode::Task, true, &read),
+            None
+        );
+        let far = json!({"role":"AXButton","label":"+","in_web_content":true,"walk_order":10});
+        assert_eq!(
+            press(&far, Effect::Continue, Mode::Task, true, &due()),
+            Some(Card::Unclear)
+        );
+        assert_eq!(
+            press(
+                &button("Next"),
+                Effect::Continue,
+                Mode::Task,
+                true,
+                &plain()
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn choosing_a_saved_card_or_a_browser_control_is_not_a_button_press() {
+        let radio = json!({"role":"AXRadioButton","label":"Visa •••• 4242","walk_order":3});
+        let tab = json!({"role":"AXButton","label":"Reload","in_web_content":false});
+        for mode in BOTH {
+            assert_eq!(press(&radio, Effect::Continue, mode, true, &saved()), None);
+            assert_eq!(press(&tab, Effect::Continue, mode, true, &saved()), None);
+        }
+    }
+
+    #[test]
+    fn a_native_window_is_all_content_so_its_buttons_ask_on_a_payment_page() {
+        let next = json!({"role":"AXButton","label":"Next","walk_order":10});
+        let edit = json!({"role":"AXButton","label":"Edit","walk_order":10});
+        for mode in BOTH {
+            assert_eq!(
+                press(&next, Effect::Continue, mode, true, &due()),
+                Some(Card::Unclear)
+            );
+            assert_eq!(press(&edit, Effect::Continue, mode, true, &due()), None);
+            assert_eq!(press(&next, Effect::Continue, mode, true, &plain()), None);
+        }
+    }
+
+    #[test]
+    fn return_in_a_text_field_asks_by_mode_and_judges_the_default_button() {
+        let text = field("Name");
+        let search = json!({"role":"AXTextField","subrole":"AXSearchField","in_web_content":true});
+        let address = json!({"role":"AXTextField","identifier":ADDRESS,"in_web_content":false});
+        let keys = |field: &Value, default: Option<&Value>, mode: Mode, seen: bool| {
+            let input = Input::Return { field, default };
+            gate(&input, Some(Effect::Continue), mode, seen, Some(&plain()))
+        };
+        assert_eq!(keys(&text, None, Mode::Task, false), None);
+        assert_eq!(keys(&text, None, Mode::Step, false), Some(Card::Step));
+        for mode in BOTH {
+            assert_eq!(keys(&text, None, mode, true), Some(Card::Unclear));
+            assert_eq!(keys(&search, None, mode, true), None);
+            assert_eq!(keys(&address, None, mode, true), None);
+        }
+        let pay = button("Pay now");
+        assert_eq!(
+            keys(&search, Some(&pay), Mode::Task, false),
+            Some(Card::Payment)
+        );
+        let confirm = button("Confirm");
+        assert_eq!(
+            keys(&search, Some(&confirm), Mode::Task, true),
+            Some(Card::Unclear)
+        );
+    }
+
+    #[test]
+    fn a_one_time_code_asks_only_on_a_payment_page() {
+        let code = field("Verification code");
+        let enter = |mode: Mode, seen: bool, read: &Value| {
+            gate(
+                &Input::Code(&code),
+                Some(Effect::Continue),
+                mode,
+                seen,
+                Some(read),
+            )
+        };
+        for mode in BOTH {
+            assert_eq!(enter(mode, true, &plain()), None);
+            assert_eq!(enter(mode, true, &due()), Some(Card::Unclear));
+        }
+        assert_eq!(enter(Mode::Task, false, &due()), None);
+        assert_eq!(enter(Mode::Step, false, &due()), Some(Card::Step));
+        assert_eq!(enter(Mode::Step, false, &plain()), None);
+    }
+
+    #[test]
+    fn a_field_label_does_not_commit() {
+        let search =
+            json!({"role":"AXTextField","subrole":"AXSearchField","label":"Search payments"});
+        let code = field("Payment verification code");
+        for mode in BOTH {
+            for input in [
+                Input::Return {
+                    field: &search,
+                    default: None,
+                },
+                Input::Code(&code),
+            ] {
+                let card = gate(&input, Some(Effect::Continue), mode, true, Some(&plain()));
+                assert_eq!(card, None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_browser_tab_is_not_a_payment_sighting() {
+        let tabs = |web: bool| {
+            json!({"elements": [
+                {"role":"AXRadioButton","label":"Visa","walk_order":1},
+                {"role":"AXRadioButton","label":"Order total $12","walk_order":2},
+                {"role":"AXButton","label":"Next","in_web_content":web,"walk_order":3},
+            ]})
+        };
+        assert!(!payment_page(&tabs(true)));
+        assert!(payment_method_shown(&tabs(false)));
+    }
+
+    #[test]
+    fn a_failed_read_counts_as_a_payment_page_with_a_method() {
+        for label in ["Next", "Apply coupon", "Confirm email"] {
+            let row = button(label);
+            for mode in BOTH {
+                assert_eq!(
+                    gate(
+                        &Input::Press(&row),
+                        Some(Effect::Continue),
+                        mode,
+                        false,
+                        None
+                    ),
+                    Some(Card::Unclear),
+                    "{label}"
+                );
+            }
+        }
+        let row = button("Pay");
+        assert_eq!(
+            gate(
+                &Input::Press(&row),
+                Some(Effect::Continue),
+                Mode::Task,
+                false,
+                None
+            ),
+            Some(Card::Payment)
+        );
+    }
+
+    #[test]
+    fn a_payment_method_is_a_card_field_a_saved_card_or_a_wallet_not_a_mention() {
+        for row in [
+            json!({"role":"AXTextField","label":"Card number"}),
+            json!({"role":"AXTextField","placeholder":"CVC"}),
+            json!({"role":"AXRadioButton","label":"Mastercard ending in 1881"}),
+            json!({"role":"AXPopUpButton","value":"Card •••• 4242"}),
+            json!({"role":"AXButton","label":"Apple Pay"}),
+            json!({"role":"AXButton","label":"支付宝"}),
+        ] {
+            assert!(
+                payment_method_shown(&page(std::slice::from_ref(&row))),
+                "{row}"
+            );
+        }
+        for row in [
+            json!({"role":"AXStaticText","value":"Visa •••• 4242"}),
+            json!({"role":"AXMenuItem","label":"Visa •••• 4242"}),
+            json!({"role":"AXLink","label":"Payment methods"}),
+            json!({"role":"AXTextField","label":"Search"}),
+        ] {
+            assert!(
+                !payment_method_shown(&page(std::slice::from_ref(&row))),
+                "{row}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_payment_page_shows_a_method_or_an_amount_due() {
+        assert!(payment_page(&due()));
+        assert!(payment_page(&saved()));
+        assert!(!payment_page(&plain()));
+        let total = json!({"observations": [
+            {"role":"AXStaticText","value":"Total","walk_order":1},
+            {"role":"AXStaticText","value":"Items","walk_order":2},
+            {"role":"AXStaticText","value":"€12,50","walk_order":3},
+        ]});
+        assert!(payment_page(&total));
+        let subtotal = json!({"observations": [
+            {"role":"AXStaticText","value":"Subtotal $12.00","walk_order":1},
+        ]});
+        assert!(!payment_page(&subtotal));
+        let far = json!({"observations": [
+            {"role":"AXStaticText","value":"Total","walk_order":1},
+            {"role":"AXStaticText","value":"a","walk_order":2},
+            {"role":"AXStaticText","value":"b","walk_order":3},
+            {"role":"AXStaticText","value":"$12","walk_order":4},
+        ]});
+        assert!(!payment_page(&far));
+        assert!(payment_page(&page(&[
+            json!({"role":"AXStaticText","value":"应付 ¥88"})
+        ])));
+    }
+
+    #[test]
+    fn a_payment_card_also_covers_an_unclear_one() {
+        assert!(covers(Card::Unclear, Card::Payment));
+        assert!(covers(Card::Step, Card::Step));
+        assert!(!covers(Card::Unclear, Card::Step));
+        assert!(!covers(Card::Payment, Card::Unclear));
+        assert!(!covers(Card::Delete, Card::Payment));
+    }
+}
