@@ -103,4 +103,15 @@ describe('MarkdownRenderer artifact links', () => {
     expect(mermaidRun).not.toHaveBeenCalled();
     expect(container.querySelector('pre code')?.textContent?.trim()).toBe(source);
   });
+
+  it('loads math for a diagram only when it has a math label', async () => {
+    const fetchBundle = vi.fn(async (_url: string) => new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetchBundle);
+    await renderArtifact('```mermaid\ngraph TD\n  A["$$x^2$$"]\n```');
+    await waitFor(() => expect(fetchBundle).toHaveBeenCalledTimes(2));
+    expect(fetchBundle.mock.calls.map(([url]) => url)).toEqual([
+      expect.stringContaining('mermaid.min'),
+      expect.stringContaining('artifact-mermaid-math'),
+    ]);
+  });
 });

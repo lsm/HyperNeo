@@ -29,12 +29,15 @@
         if (event.source !== parent || event.data?.kind !== 'render-mermaid') return;
         window.removeEventListener('message', render);
         try {
-          const { bundle, source, theme, maxTextSize } = event.data;
-          const library = document.createElement('script');
-          library.nonce = nonce;
-          library.text = bundle;
-          document.head.append(library);
-          const mermaid = globalThis.mermaid;
+          const { bundles, source, theme, maxTextSize } = event.data;
+          for (const bundle of bundles) {
+            const library = document.createElement('script');
+            library.nonce = nonce;
+            library.text = bundle;
+            document.head.append(library);
+          }
+          const { mermaid, mermaidMath } = globalThis;
+          if (mermaidMath) await mermaid.registerPlugins([mermaidMath]);
           mermaid.initialize({
             startOnLoad: false,
             securityLevel: 'strict',

@@ -48,5 +48,5 @@ At desktop width, hide the preview before Markdown mounts and reveal it after
 the render deadline. The diagram must appear when the panel becomes visible.
 Image, video, and video poster labels use synthetic relative paths. Each still
 draws its diagram, with no media element, CSP refusal or intercepted request.
-Invalid and over-limit diagrams also stay as source. Inspect both screenshots
+A label between `$$` delimiters is drawn as math. Invalid and over-limit diagrams also stay as source. Inspect both screenshots
 and `mermaid-preview.json` before attaching evidence.
