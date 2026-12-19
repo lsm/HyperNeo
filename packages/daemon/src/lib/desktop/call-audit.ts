@@ -5,6 +5,8 @@ import {
   McpAuditLogRepository,
   type CreateMcpAuditLogParams,
 } from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { Logger } from '../logger.ts';
+import { readDesktopAppBuild } from './app-build.ts';
 import { type DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
 import {
   ClipboardStatus,
@@ -76,15 +78,42 @@ function redactDesktopResult(reply: Reply): Reply {
   };
 }
 
+const logger = new Logger('desktop-call-audit');
+
 export type DesktopQueued = (todoId: string, occupied: number) => Promise<void>;
+
+export type PaymentSeenWrite = { matter: string; bundles: string[] };
+export type DesktopPayment = {
+  matter: string;
+  seen: string[];
+  record: (write: PaymentSeenWrite) => Promise<unknown>;
+};
 
 export async function dispatchAuditedDesktopCall(
   dataDir: string,
-  { onQueued, ...input }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued },
+  {
+    onQueued,
+    payment,
+    ...input
+  }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued; payment?: DesktopPayment },
   recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
-  const request = { ...input, callId: randomUUID() };
+  const build = payment && (await readDesktopAppBuild(dataDir));
+  const looks = build?.features.includes('paymentSeen') ? payment : undefined;
+  const watched = looks ?? (build === null ? payment : undefined);
+  const request = {
+    ...input,
+    callId: randomUUID(),
+    ...(looks && { matter: looks.matter, paymentSeen: looks.seen }),
+  };
+  const observe = async (reported: (string | null)[]) => {
+    const bundles = reported.filter((bundle) => bundle !== null);
+    if (watched && bundles.length)
+      await watched
+        .record({ matter: watched.matter, bundles })
+        .catch((error) => logger.warn('Could not record a payment method sighting', error));
+  };
   const copyStep = CopyStep.safeParse(input.arguments.copy_step).data;
   const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>
     recordAudit(
@@ -102,8 +131,11 @@ export async function dispatchAuditedDesktopCall(
       error: (error as NodeJS.ErrnoException).code ?? error.message,
     } as const;
     await record(outcome);
+    if ((error as { reachedHost?: boolean }).reachedHost)
+      await observe(fallback.bundle_id ? [fallback.bundle_id] : input.apps);
     throw error;
   });
+  await observe(looks && !reply.payment_seen ? [] : [reply.bundle_id]);
   if (reply.reason === 'desktop_queued' && !reply.dispatched && reply.occupied)
     await onQueued?.(input.todo, reply.occupied);
   if (input.tool === 'bring_to_front' && reply.reason === 'tool_not_allowed') {

@@ -19,10 +19,14 @@ import {
   dialogButton,
   sameActionCard,
 } from './approval-snapshot.ts';
-import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
+import {
+  dispatchAuditedDesktopCall,
+  type DesktopQueued,
+  type PaymentSeenWrite,
+} from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
-import { desktopApps, desktopConsent, type DesktopTodoRow } from './opt-in.ts';
+import { desktopApps, desktopConsent, desktopPayment, type DesktopTodoRow } from './opt-in.ts';
 
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
@@ -139,11 +143,12 @@ export type WorkerActionScope = {
   dataDir: string;
   onQueued?: DesktopQueued;
   recordAudit: (entry: CreateMcpAuditLogParams) => Promise<void>;
+  recordPaymentSeen: (write: PaymentSeenWrite) => Promise<unknown>;
 };
 
 function planActionRead(
   action: NeoQuestionAction,
-  { todo, workDir, liveTodos }: WorkerActionScope,
+  { todo, workDir, liveTodos, recordPaymentSeen }: WorkerActionScope,
   session: string,
   stored?: NeoQuestionAction['snapshot']
 ) {
@@ -155,7 +160,14 @@ function planActionRead(
   if (!workDir || !liveTodos.includes(todo.id)) return { reason: 'desktop_not_enabled' };
   const { tool, args } = action.call;
   const { element_token, pid, window_id, ui_tree_revision } = args;
-  const scope = { worker: todo.worker, workDir, apps: [app], todo: todo.id, todos: liveTodos };
+  const scope = {
+    worker: todo.worker,
+    workDir,
+    apps: [app],
+    todo: todo.id,
+    todos: liveTodos,
+    payment: desktopPayment(todo, recordPaymentSeen),
+  };
   if (action.kind === 'clipboard')
     return typeof pid === 'number'
       ? { value: { ...scope, tool: 'clipboard_status', arguments: { pid } } }

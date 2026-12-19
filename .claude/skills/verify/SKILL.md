@@ -37,6 +37,8 @@ click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 For an approved step, delete or account card whose page changes elsewhere, [check the
 shared comparison](journeys/desktop-approved-card.md).
+For a payment method seen during a desktop matter, check [the matter's
+record](journeys/desktop-payment-seen.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 

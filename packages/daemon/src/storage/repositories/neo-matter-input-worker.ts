@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { readReleaseReuseRow, readSameMatterWorkers } from './work-started-sessions-worker.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoMatterRepository } from './neo-matter-repository.ts';
@@ -25,6 +26,43 @@ export type NeoMatterInputClaim = {
   sourcePlan: string | null;
   request: string;
 };
+
+export function paymentSeenApps(apps: readonly NeoDesktopApp[], bundles: readonly string[]) {
+  const wanted = new Set(bundles.map((bundle) => bundle.toLowerCase()));
+  const mark = (app: NeoDesktopApp) => wanted.has(app.bundleId.toLowerCase());
+  return apps.some((app) => mark(app) && !app.paymentSeen)
+    ? { value: apps.map((app) => (mark(app) ? { ...app, paymentSeen: true as const } : app)) }
+    : { reason: 'not_new' };
+}
+
+const recordPaymentSeen = (superpipe({})('desktop.recordPaymentSeen') as PipelineAPI)
+  .input(['db', 'matter', 'bundles'])
+  .pipe(
+    (db: Database, matter: string) =>
+      JSON.parse(
+        (
+          db.prepare('SELECT desktop_apps AS apps FROM neo_matters WHERE id = ?').get(matter) as
+            | { apps: string | null }
+            | undefined
+        )?.apps ?? '[]'
+      ) as NeoDesktopApp[],
+    ['db', 'matter'],
+    'apps'
+  )
+  .pipe(paymentSeenApps, ['apps', 'bundles'], 'result:marked')
+  .pipe(
+    (db: Database, matter: string, marked: NeoDesktopApp[]) =>
+      db
+        .prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?')
+        .run(JSON.stringify(marked), matter),
+    ['db', 'matter', 'marked'],
+    'written'
+  )
+  .end('marked') as (
+  db: Database,
+  matter: string,
+  bundles: readonly string[]
+) => NeoDesktopApp[] | string;
 
 function sessionReuseFacts(
   db: Database,
@@ -181,6 +219,10 @@ class NeoMatterInputs {
       .run(JSON.stringify(scope), now, id);
     return true;
   }
+
+  markMatterPaymentSeen(id: string, bundles: readonly string[]) {
+    return recordPaymentSeen(this.db, id, bundles);
+  }
 }
 
 export const neoMatterInputReads = defineRepositoryOp(
@@ -199,5 +241,5 @@ export const neoMatterInputWrites = defineRepositoryOp(
   'neo.matterInputs.write',
   'write',
   NeoMatterInputs,
-  ['claimNeoInputMatter', 'addMatterDesktopApps']
+  ['claimNeoInputMatter', 'addMatterDesktopApps', 'markMatterPaymentSeen']
 );

@@ -63,6 +63,7 @@ const scope = () => ({
   liveTodos: ['todo'],
   dataDir: workDir,
   recordAudit: async () => {},
+  recordPaymentSeen: async () => {},
 });
 
 beforeEach(() => {

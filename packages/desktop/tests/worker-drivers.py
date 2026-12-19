@@ -136,6 +136,8 @@ with channel.makefile('rb') as stream:
             if change == 'partial':
                 tree['truncated'] = True
             result = {'structuredContent': tree}
+        if name == 'get_window_state' and arguments.get('fixture_tree'):
+            result = {'structuredContent': arguments['fixture_tree']}
         if name == 'click' and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
@@ -173,6 +175,13 @@ with channel.makefile('rb') as stream:
                      'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
                     {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
                      'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
+        paid = os.path.join(os.path.dirname(home), 'payment-then-exit')
+        if name == 'get_window_state' and os.path.exists(paid):
+            result = {'structuredContent': {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'located': 1,
+                      'elements': [{'role': 'AXTextField', 'label': 'Card number', 'walk_order': 1,
+                                    'element_token': 's00000001:0'}]}}
+        if name == 'click' and os.path.exists(paid):
+            sys.exit(0)
         if name == 'get_window_state' and arguments.get('locate'):
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
@@ -1629,6 +1638,33 @@ open(sys.argv[2], 'w').write(reply.decode())
         act = self.dispatch('click', {'pid': pid}, workDir=str(self.work))['result']
         self.assertTrue(act['dispatched'], act)
         print('read_then_act=same_todo other_worker=desktop_queued')
+
+    @single_slot
+    def test_a_payment_method_seen_is_reported_for_its_matter(self):
+        pid = finder()
+        self.call('fixture-admit', tool='get_window_state', arguments={'pid': pid})
+        card = {'elements': [{'role': 'AXTextField', 'label': 'Card number', 'walk_order': 1}]}
+        plain = {'elements': [{'role': 'AXButton', 'label': 'Next', 'walk_order': 1}]}
+
+        def seen(tree, **params):
+            reply = self.dispatch('get_window_state', {'pid': pid, 'fixture_tree': tree},
+                                  workDir=str(self.work), **params)['result']
+            self.assertTrue(reply['dispatched'], reply)
+            return reply.get('payment_seen', False)
+
+        self.assertFalse(seen(plain, matter='m1'))
+        self.assertTrue(seen(card, matter='m1'))
+        self.assertTrue(seen(plain, matter='m1'))
+        self.assertFalse(seen(plain, matter='m2'))
+        self.assertTrue(seen(plain, matter='m2', paymentSeen=['COM.APPLE.FINDER']))
+        self.assertFalse(seen(card))
+        self.assertFalse(seen(plain, matter='m3'))
+        (self.work / 'payment-then-exit').touch()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        lost = self.dispatch('click', {'pid': pid, 'element_token': 's00000001:0'},
+                             workDir=str(self.work), matter='m4')['result']
+        self.assertTrue(lost.get('payment_seen'), lost)
+        print('payment_seen=by_matter_and_app retired_driver=reported')
 
     @single_slot
     def test_stop_keeps_the_window_until_the_running_input_ends(self):

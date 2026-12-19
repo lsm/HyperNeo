@@ -78,7 +78,7 @@ pub(crate) fn inject_accept_failure() {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen"];
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
@@ -172,6 +172,10 @@ struct Drivers {
     /// Todos that dispatched since the last closeEnded, and the lock that runs one at a time.
     dispatched: StdMutex<tabs::Dispatched>,
     sweep: Mutex<()>,
+    /// Matters and lowercased bundle ids whose window reads showed a payment method.
+    payments: StdMutex<std::collections::BTreeSet<(String, String)>>,
+    /// Workers whose driver showed a payment method and was retired before its dispatch ended.
+    sightings: StdMutex<std::collections::BTreeSet<String>>,
 }
 /// Settles a dispatch's leases and gives back its foreground lock when it ends, unless its
 /// worker is held.
@@ -221,6 +225,9 @@ struct Request {
     /// The todo this call works for, and every todo that may still use the desktop.
     todo: Option<String>,
     todos: Option<Vec<String>>,
+    /// The call's matter, and the apps the daemon recorded a payment method for in it.
+    matter: Option<String>,
+    payment_seen: Option<Vec<String>>,
 }
 
 pub(crate) struct Control {
@@ -414,6 +421,8 @@ impl Control {
             locked,
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
+            payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         });
         let state = drivers.clone();
         let task = tokio::spawn(async move {
@@ -1097,7 +1106,7 @@ impl Drivers {
         } else {
             slot.lock().await
         };
-        let result: Result<Option<Value>> = async {
+        let mut result: Result<Option<Value>> = async {
             match request.action.as_str() {
                 "start" => {
                     if self.unconfirmed.lock().unwrap().contains(&worker_id) {
@@ -1758,6 +1767,23 @@ impl Drivers {
             Ok(None)
         }
         .await;
+        let shown = worker
+            .as_mut()
+            .is_some_and(|worker| std::mem::take(&mut worker.channel.payment_shown))
+            | self.sightings.lock().unwrap().remove(&worker_id);
+        let bundle = observed["bundle_id"].as_str().map(str::to_lowercase);
+        if let (Some(matter), Some(bundle)) = (&request.matter, bundle) {
+            let key = (matter.clone(), bundle);
+            let mut payments = self.payments.lock().unwrap();
+            if shown {
+                payments.insert(key.clone());
+            }
+            let mut recorded = request.payment_seen.iter().flatten();
+            let seen = payments.contains(&key) || recorded.any(|app| app.eq_ignore_ascii_case(&key.1));
+            if let (true, Ok(Some(reply))) = (seen, result.as_mut()) {
+                reply["payment_seen"] = json!(true);
+            }
+        }
         // A driver whose exit is unconfirmed stays in its slot so Stop can confirm it.
         if !self.unconfirmed.lock().unwrap().contains(&worker_id)
             && worker
@@ -1994,6 +2020,12 @@ impl Drivers {
     }
 
     async fn retire(&self, worker_id: &str, worker: &mut Option<Worker>) -> Result<()> {
+        if worker
+            .as_mut()
+            .is_some_and(|active| std::mem::take(&mut active.channel.payment_shown))
+        {
+            self.sightings.lock().unwrap().insert(worker_id.to_owned());
+        }
         let confirmed: Result<()> = async {
             if let Some(active) = worker.as_mut() {
                 let pid = active.channel.pid;
@@ -2161,6 +2193,8 @@ mod peer_tests {
             locked: idle_gatekeeper(),
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
+            payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         };
         assert_eq!(wait_unreaped(pid).unwrap(), (Some(0), None));
         assert!(drivers.authorized(pid));
@@ -2213,6 +2247,8 @@ mod peer_tests {
             locked,
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
+            payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         }
     }
 
@@ -2237,7 +2273,7 @@ mod peer_tests {
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.77.0");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -2549,6 +2585,8 @@ mod peer_tests {
             locked: idle_gatekeeper(),
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
+            payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         });
         let request = |worker: &'static str| {
             let drivers = drivers.clone();
