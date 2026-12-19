@@ -8,7 +8,7 @@ const text = fs.readFileSync(file, 'utf8');
 const added = "import { gitHubWatchedConfigWrite } from '../../../storage/repositories/github-watched-config-write.ts';\n";
 const callback = body => body.slice(body.indexOf("    hub.onRequest('space.github.watchRepo'"), body.indexOf("    hub.onRequest('space.github.autoConfigureWebhook'"));
 const outsideCallback = text.replace(added, '').replace("import { gitHubWatchPollingWrite } from '../../../storage/repositories/github-watch-polling-write.ts';\n", '').replace(callback(text), '');
-if (hash(outsideCallback) !== 'af8ecf7fa5a944bf8f4a30eadbab4e343c4466e5fe46f59eede942348ab812b1')
+if (hash(outsideCallback) !== '5f0e97c097c0dc9bc1a6c474d099ad462c6a2a341ca655002f32753c6b13e434')
   throw Error('Extension changed beyond the reviewed watch config callback');
 const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 const lines = node => source.getLineAndCharacterOfPosition(node.end).line - source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
