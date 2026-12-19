@@ -164,7 +164,7 @@ import type { SessionManager } from '../session/session-manager.ts';
 import { driverWorkCaller, readDriverLive, readDriverOutcome } from './driver-work.ts';
 import { readCatchUpWorkers } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpTodoTurns, recordWorkerTurns } from './turn-recording.ts';
-import { neoFolderPath, neoUserFolder } from './folder.ts';
+import { neoFolder, neoUserFolder } from './folder.ts';
 import { isNeoButtonOnlyCard } from './button-only-card.ts';
 import { openNeoDefaultSession } from './inbox.ts';
 import {
@@ -1737,7 +1737,7 @@ export class NeoService {
       await this.sessions.createSession({
         sessionId: binding.sessionId,
         title: 'Neo',
-        workspacePath: neoFolderPath(),
+        workspacePath: neoFolder(),
         detectGit: false,
         config: {
           ...neoPromptTools(this.packBriefs(), this.standingRules(), this.packPreferences()),

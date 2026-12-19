@@ -82,6 +82,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
   const historyMarker = `synthetic-history-${randomUUID()}`;
   const oldCwd = join(isolated, 'data', 'Neo', '.coordinators', 'old-root');
   const newCwd = join(isolated, 'data', 'Neo');
+  const movedCwd = join(isolated, 'workers', 'Neo');
   let sdkSessionId = '';
   const historySeen: boolean[] = [];
   const nativeToolsSeen: string[][] = [];
@@ -321,6 +322,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     NODE_ENV: 'test',
     HYPERNEO_USE_DEV_PROXY: '0',
     HYPERNEO_DATA_DIR: join(isolated, 'data'),
+    HYPERNEO_WORKER_ROOT: join(isolated, 'workers'),
     HYPERNEO_WORKSPACE_PATH: isolated,
     CLAUDE_CONFIG_DIR: join(isolated, 'sdk'),
     TEST_SDK_SESSION_DIR: join(isolated, 'sdk'),
@@ -890,8 +892,10 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(historySeen.length).toBeGreaterThan(0);
     expect(historySeen.every(Boolean)).toBe(true);
     expect(daemon.db.getSession(root)?.sdkSessionId).toBe(sdkSessionId);
-    expect(daemon.db.getSession(root)?.sdkOriginPath).toBe(newCwd);
-    expect(existsSync(getSDKSessionFilePath(newCwd, sdkSessionId))).toBe(true);
+    expect(daemon.db.getSession(root)?.workspacePath).toBe(movedCwd);
+    expect(daemon.db.getSession(root)?.sdkOriginPath).toBe(movedCwd);
+    expect(existsSync(getSDKSessionFilePath(movedCwd, sdkSessionId))).toBe(true);
+    expect(existsSync(newCwd)).toBe(false);
     expect(sent[0].system).toContain(expectedPrompt);
     expect(sent[0].system).not.toContain('On a scheduled goal wake, use its goalId');
     for (const instruction of [
