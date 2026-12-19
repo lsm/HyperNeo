@@ -46,6 +46,9 @@ const PAY_FIRST: &str = "order|transfer|下单|下單|转账|轉帳";
 const SEND_FIRST: &str = "send|发送|發送|傳送";
 const DELETE_FIRST: &str = "delete|remove|删除|刪除|移除|取消订单|取消訂單";
 const ACCOUNT_FIRST: &str = "accept|agree|save|同意|接受|保存|儲存";
+const ACCOUNT_PHRASES: &str = "change account|change settings|change password";
+const ACCOUNT_ZH: &str = "更改账户|修改账户|更改帳戶|修改帳戶|更改密码|修改密码|更改密碼|修改密碼";
+const FILLERS: &str = "a|an|the|my|your|this";
 const STOPS: &str = "confirm|submit|book|complete|final|reserve|checkout|subscribe";
 const STOPS_ZH: &str = "确认|確認|提交|送出|预订|預訂|预约|預約|完成|订阅|訂閱|结账|結帳|結賬";
 const CONTACT_VERBS: &str = "confirm|submit|确认|確認|提交";
@@ -124,21 +127,23 @@ fn starts(label: &str, verbs: &'static str) -> bool {
 
 /// Rule 1: a label that commits needs its own kind of card, whatever the worker stated.
 fn label_card(label: &str) -> Option<Card> {
-    let pays = words(label)
+    let mut words = words(label);
+    words.retain(|word| !one_of(FILLERS, word));
+    let phrase = words.join(" ");
+    let pays = words
         .iter()
         .any(|word| list(PAYS).any(|verb| word.starts_with(verb)))
         || any(PAYS_ZH, label);
-    if pays || label.starts_with("place order") || starts(label, PAY_FIRST) {
+    if pays || phrase.starts_with("place order") || starts(label, PAY_FIRST) {
         Some(Card::Payment)
     } else if starts(label, SEND_FIRST) {
         Some(Card::Send)
-    } else if starts(label, DELETE_FIRST)
-        || ["cancel order", "cancel my order"]
-            .iter()
-            .any(|phrase| label.starts_with(phrase))
-    {
+    } else if starts(label, DELETE_FIRST) || phrase.starts_with("cancel order") {
         Some(Card::Delete)
-    } else if starts(label, ACCOUNT_FIRST) {
+    } else if starts(label, ACCOUNT_FIRST)
+        || starts(label, ACCOUNT_ZH)
+        || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start))
+    {
         Some(Card::Account)
     } else {
         None
@@ -356,6 +361,8 @@ mod tests {
             ("Confirm payment", Card::Payment),
             ("Complete purchase", Card::Payment),
             ("Place order", Card::Payment),
+            ("Place an order", Card::Payment),
+            ("Place your order", Card::Payment),
             ("Buy with one click", Card::Payment),
             ("Transfer funds", Card::Payment),
             ("确认支付", Card::Payment),
@@ -366,11 +373,16 @@ mod tests {
             ("Delete account", Card::Delete),
             ("Remove", Card::Delete),
             ("Cancel order", Card::Delete),
+            ("Cancel an order", Card::Delete),
+            ("Cancel my order", Card::Delete),
             ("取消订单", Card::Delete),
             ("Accept", Card::Account),
             ("Agree", Card::Account),
             ("同意", Card::Account),
             ("Save changes", Card::Account),
+            ("Change account settings", Card::Account),
+            ("Change your password", Card::Account),
+            ("修改密码", Card::Account),
         ] {
             for mode in BOTH {
                 assert_eq!(
@@ -387,6 +399,8 @@ mod tests {
         );
         assert_eq!(label_card("display options"), None);
         assert_eq!(label_card("cancel"), None);
+        assert_eq!(label_card("change"), None);
+        assert_eq!(label_card("change quantity"), None);
     }
 
     #[test]
