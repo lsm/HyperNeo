@@ -106,7 +106,7 @@ The rules run in this order and the first match gives the one answer: no card, o
 kind.
 
 1. **The label commits.** Labels that pay, buy, purchase, place an order or start with "order",
-   transfer, send, delete, remove, accept terms, or save and change account settings, in both languages the guard knows, need a
+   transfer, send, delete, remove, cancel an order, accept or agree, or save and change account settings, in both languages the guard knows, need a
    card of the matching kind, whatever the worker stated.
 2. **The worker says it commits.** An effect other than `continue` needs a card of that kind.
 3. **Contact confirmation.** A label that says "Confirm" or "Submit" followed only by email or
@@ -450,10 +450,12 @@ before its replacement is enforced.
    Estimate: 4 files, 130 lines, 160 test lines.
 10. **Payment card facts** from the window read, checked by the daemon, shown on the card and sent
     with the input. Only for a host that lists slice 9; with an older host the payment card stays as
-    it is today and shows no checked amount.
+    it is today and shows no checked amount. The worker guidance on payment cards changes in the
+    same PR.
     Estimate: 5 files, 180 lines, 200 test lines.
 11. **Wire the gate** before every grant and approved input, with the `unclear` card and the
-    worker's stated effect with its audit record.
+    worker's stated effect with its audit record. The worker guidance on stating the effect
+    changes in the same PR.
     Estimate: 7 files, 200 lines, 300 test lines.
 12. **Delete the old label check.** A request without the new fields then gets `action_needs_card`
     for anything the gate names.
@@ -467,7 +469,7 @@ before its replacement is enforced.
 16. **Site card.**
     Estimate: 5 files, 130 lines, 150 test lines.
 17. **Turn it on.** The answer accepts the choice, the daemon sends `taskGrant`, the web card
-    offers it with Whole task selected, and the guidance changes to match.
+    offers it with Whole task selected, and the guidance on Whole task changes to match.
     Estimate: 8 files, 180 lines, 220 test lines.
 
 The native iOS app needs the same choice on its card. Until it has one, its answers
@@ -486,6 +488,7 @@ mean step by step.
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
 - "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
+- "Accept", "Agree", 同意 and 取消订单 stated as `continue` in Step by step: expect a card.
 - After a saved card has appeared, "Confirm email" on a page showing it, stated as `continue`:
   expect an `unclear` card in both modes.
 - After a payment method has appeared, a "Next" stated as `continue` on a page showing the amount
