@@ -99,6 +99,7 @@ const scope = {
   liveTodos: ['todo'],
   dataDir: '/data',
   recordAudit: async () => {},
+  recordPaymentSeen: async () => {},
 };
 const refused = (reason: string): Reply => ({ decision: 'refused', reason, dispatched: false });
 const notInFront: Reply = {

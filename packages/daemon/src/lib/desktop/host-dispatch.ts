@@ -48,6 +48,7 @@ export const DesktopDispatchReply = z.object({
   dispatched: z.boolean(),
   occupied: z.number().int().min(1).max(4).optional(),
   clipboard_changed: z.boolean().optional(),
+  payment_seen: z.literal(true).optional(),
   clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z
     .array(z.looseObject({ type: z.string() }))
@@ -87,6 +88,8 @@ export function dispatchDesktopCall(
     cardCompare?: 'view' | 'values';
     expectedChangeCount?: number;
     destination?: string;
+    matter?: string;
+    paymentSeen?: string[];
     deadline?: number;
     dispatchByMs?: number;
     turn?: DesktopTurn;
@@ -102,11 +105,12 @@ export function dispatchDesktopCall(
     const client = createConnection(join(dataDir, 'desktop/control.sock'));
     client.setEncoding('utf8');
     let text = '';
+    let reachedHost = false;
     let timer = setTimeout(() => fail(timeoutError), timeoutMs);
     function fail(error: Error) {
       clearTimeout(timer);
       client.destroy();
-      reject(error);
+      reject(Object.assign(error, { reachedHost }));
     }
     function finish(reply: z.infer<typeof DesktopDispatchReply>) {
       turn?.calls.delete(request.callId);
@@ -130,6 +134,7 @@ export function dispatchDesktopCall(
       if (turn?.stopped) return refuse('turn_stopped');
       turn?.calls.add(request.callId);
       client.write(JSON.stringify({ action: 'dispatch', ...request }) + '\n');
+      reachedHost = true;
       if (onSent) {
         onSent();
         clearTimeout(timer);

@@ -89,6 +89,7 @@ const scope = {
   liveTodos: ['todo'],
   dataDir: '/data',
   recordAudit: async () => {},
+  recordPaymentSeen: async () => {},
 };
 
 async function approve(kind: NeoQuestionAction['kind'], change: Parameters<typeof page>[0]) {

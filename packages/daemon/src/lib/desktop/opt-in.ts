@@ -1,12 +1,14 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
 import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import type { DesktopPayment } from './call-audit.ts';
 
 export type DesktopTodoRow = {
   worker: string;
   id: string;
   title: string;
   named: string | null;
+  matter?: string;
   apps?: string | null;
   askApps?: string | null;
   ownerSession?: string;
@@ -23,7 +25,7 @@ export function readDesktopTodos(
 ) {
   return db
     .prepare(
-      `SELECT * FROM (SELECT json_extract(s.ref, '$.id') AS worker, t.id, t.title, t.named, t.desktop_apps AS apps,
+      `SELECT * FROM (SELECT json_extract(s.ref, '$.id') AS worker, t.id, t.matter_id AS matter, t.title, t.named, t.desktop_apps AS apps,
         a.desktop_apps AS askApps, a.session_id AS ownerSession,
         (a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked')) AS open,
         (t.state IN ('todo', 'doing', 'blocked') AND t.approved_at IS NOT NULL AND a.status = 'open') AS active,
@@ -42,6 +44,20 @@ export function readDesktopTodos(
 
 export const desktopApps = (row: DesktopTodoRow): string[] =>
   (JSON.parse(row.apps ?? '[]') as NeoDesktopApp[]).map((app) => app.bundleId);
+
+export const desktopPayment = (
+  row: DesktopTodoRow | undefined,
+  record: DesktopPayment['record']
+): DesktopPayment | undefined =>
+  row?.matter
+    ? {
+        matter: row.matter,
+        seen: (JSON.parse(row.askApps ?? '[]') as NeoDesktopApp[])
+          .filter((app) => app.paymentSeen)
+          .map((app) => app.bundleId),
+        record,
+      }
+    : undefined;
 
 export function desktopConsent(row: DesktopTodoRow) {
   const requested = desktopApps(row);

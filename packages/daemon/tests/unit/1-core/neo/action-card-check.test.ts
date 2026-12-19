@@ -103,6 +103,7 @@ describe('checkActionCard', () => {
       liveTodos: [],
       dataDir: '/nonexistent',
       recordAudit: async () => {},
+      recordPaymentSeen: async () => {},
     }));
     expect(await checkActionCard(card(), 2000, open as never, readScope)).toBe('keep');
     expect(readScope).toHaveBeenCalledTimes(1);

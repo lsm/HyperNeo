@@ -43,7 +43,14 @@ let mismatchedReply: boolean;
 let malformedReply: string | null;
 let hostError: string | null;
 let workerB: 'active' | 'archived' | 'ended' | 'deleted';
-let body: { occupied?: number; content?: Record<string, unknown>[]; structuredContent?: unknown };
+let body: {
+  occupied?: number;
+  content?: Record<string, unknown>[];
+  structuredContent?: unknown;
+  bundle_id?: string;
+  payment_seen?: true;
+};
+let features: string[];
 const caller: OperationCaller = {
   source: 'mcp',
   sessionId: 'worker-a',
@@ -59,6 +66,7 @@ beforeEach(async () => {
   hostError = null;
   workerB = 'active';
   body = {};
+  features = [];
   await mkdir(join(root, 'desktop'));
   db = new Database(':memory:');
   db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
@@ -77,6 +85,11 @@ beforeEach(async () => {
       line += chunk;
       if (!line.includes('\n')) return;
       const request = JSON.parse(line);
+      if (request.action === 'build') {
+        const result = { version: '1', commit: '0'.repeat(40), features };
+        socket.end(JSON.stringify({ ok: true, result }) + '\n');
+        return;
+      }
       requests.push(request);
       if (malformedReply !== null) {
         socket.end(`${malformedReply}\n`);
@@ -668,6 +681,44 @@ test('an uncorrelated host reply audits one unknown dispatch with the original c
     dispatched: 'unknown',
     error: 'Desktop host reply does not match this call.',
   });
+});
+
+const matterApps = () =>
+  JSON.parse(
+    (
+      db.prepare("SELECT desktop_apps FROM neo_matters WHERE id='ask'").get() as {
+        desktop_apps: string;
+      }
+    ).desktop_apps
+  );
+
+test('a host that looks for payment methods gets the matter and records a sighting once', async () => {
+  features = ['paymentSeen'];
+  await call();
+  expect(requests[0]).toMatchObject({ matter: 'ask', paymentSeen: [] });
+  expect(matterApps()[0].paymentSeen).toBeUndefined();
+  body = { bundle_id: 'ORG.EXAMPLE.APP', payment_seen: true };
+  await call();
+  expect(matterApps()).toEqual([
+    { bundleId: 'org.example.app', name: 'app', seen: 'all', paymentSeen: true },
+  ]);
+  await call();
+  expect(requests[2]).toMatchObject({ matter: 'ask', paymentSeen: ['org.example.app'] });
+});
+
+test('a host that does not look for payment methods gets no new fields and records nothing', async () => {
+  body = { payment_seen: true };
+  await call();
+  expect(requests[0]).not.toHaveProperty('matter');
+  expect(requests[0]).not.toHaveProperty('paymentSeen');
+  expect(matterApps()[0].paymentSeen).toBeUndefined();
+});
+
+test('a lost reply after the call reached the host counts as a sighting', async () => {
+  features = ['paymentSeen'];
+  malformedReply = 'lost';
+  expect(await call()).toMatchObject({ kind: 'failed' });
+  expect(matterApps()[0].paymentSeen).toBe(true);
 });
 
 test('a malformed host reply does not leak reply bytes into the audit or tool error', async () => {

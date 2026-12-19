@@ -90,6 +90,7 @@ import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs, type DesktopSweepReply } from '../desktop/close-ended.ts';
 import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
+import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
 import {
   prepareWorkerAction,
@@ -2116,6 +2117,8 @@ export class NeoService {
       dataDir: getDataDir(),
       recordAudit: (entry) =>
         this.runDbOp(desktopCallAuditWrite, { ...entry, spaceId: worker?.context?.spaceId }),
+      recordPaymentSeen: ({ matter, bundles }) =>
+        this.db.gateway.call(neoMatterInputWrites, 'markMatterPaymentSeen', matter, bundles),
     };
   }
 

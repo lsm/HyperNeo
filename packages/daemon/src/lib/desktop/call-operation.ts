@@ -8,6 +8,7 @@ import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
 import { observesClipboard } from './clipboard-evidence.ts';
@@ -17,6 +18,7 @@ import {
   desktopAllowedRow,
   desktopApps,
   desktopConsent,
+  desktopPayment,
   desktopTodosRead,
   liveDesktopTodos,
   type DesktopTodoRow,
@@ -139,6 +141,11 @@ export function createDesktopCallOperation(
             ...binding,
             onQueued: options.onQueued,
             todos: liveDesktopTodos(rows, options.getSession),
+            payment: desktopPayment(
+              rows.find((row) => row.id === binding.todo),
+              ({ matter, bundles }) =>
+                gateway.call(neoMatterInputWrites, 'markMatterPaymentSeen', matter, bundles)
+            ),
             tool: input.tool,
             arguments: input.args,
             turn: caller.desktopTurn ?? undefined,
