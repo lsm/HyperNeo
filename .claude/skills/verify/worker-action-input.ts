@@ -522,11 +522,11 @@ try {
       ['queued drift', { not_done: 'context_changed' }, 1],
       ['same target', { done: 'Desktop host confirmed the action.' }, 2],
       ['missing target', { not_done: 'target_changed' }, 1],
-      ['ambiguous target', { not_done: 'target_changed' }, 1],
+      ['ambiguous target', { not_done: 'target_unverified' }, 1],
       ['changed context', { not_done: 'context_changed' }, 1],
       ['stale again', { not_done: 'stale_revision' }, 2],
       ['input may have been sent', { not_done: 'stale_revision' }, 1],
-      ['approved keypress', { not_done: 'stale_revision' }, 1],
+      ['approved keypress', { done: 'Desktop host confirmed the action.' }, 2],
     ] as const;
     for (const [scenario, outcome, expectedAttempts] of outcomes) {
       revision = 6;
@@ -610,7 +610,7 @@ try {
         assert.equal(calls[0].dispatchByMs, expiresAt);
       }
       assert.equal(attempts, expectedAttempts, scenario);
-      assert.equal(dispatched, scenario === 'same target' || scenario === 'queued' || scenario === 'queued read' ? 1 : 0, scenario);
+      assert.equal(dispatched, ['same target', 'queued', 'queued read', 'approved keypress'].includes(scenario) ? 1 : 0, scenario);
       if (scenario === 'same target' || scenario === 'queued') {
         const [read, firstClick, refresh, secondClick] = requests.slice(start);
         assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'click', 'get_window_state', 'click']);
@@ -621,7 +621,7 @@ try {
         assert.deepEqual(secondClick.arguments, { ...windowIdentity, element_token: currentToken, ui_tree_revision: revision, session });
       }
       if (scenario === 'approved keypress')
-        assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'press_key']);
+        assert.deepEqual(requests.slice(start).map(({ tool }) => tool), ['get_window_state', 'press_key', 'get_window_state', 'press_key']);
       console.log(`PASS stale approval ${scenario}: cards=1 attempts=${attempts} confirmed inputs=${dispatched}`);
     }
     beforeEffectReply = undefined;

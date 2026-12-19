@@ -16,6 +16,6 @@ token, revision and session.
 
 Repeat with a missing target, an ambiguous target, changed context, a second
 stale revision and a stale reply that reports dispatch. An approved keypress
-also receives a stale refusal with one attempt. Read each card's outcome through
-the matter RPC. Each refusal records zero confirmed inputs. Keep the wrapper
+with a stale refusal is sent once more, like a click, and completes. Read each
+card's outcome through the matter RPC. Each refusal records zero confirmed inputs. Keep the wrapper
 exit status and `observed.json`.
