@@ -53,10 +53,10 @@ try {
   await page.getByText('Curation fixture').click({ timeout: 30000 });
   const panel = page.getByTestId('visible-models-panel');
   const box = (id) => panel.locator('label', { hasText: id }).locator('input[type=checkbox]');
-  await panel.getByText('3 of 3 visible.').waitFor();
+  await panel.getByText('3 of 3').waitFor();
 
   await box('model-b').uncheck();
-  await panel.getByRole('button', { name: 'Save curation' }).click();
+  await panel.getByRole('button', { name: 'Save', exact: true }).click();
   let models = stored();
   for (let i = 0; i < 20 && models.length !== 2; i++) {
     await page.waitForTimeout(250);
@@ -70,24 +70,16 @@ try {
 
   await box('model-a').uncheck();
   await box('model-c').uncheck();
-  const dialogs = [];
-  page.once('dialog', (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.dismiss();
-  });
-  await panel.getByRole('button', { name: 'Save curation' }).click();
+  const save = panel.getByRole('button', { name: 'Save', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Hide every model?' });
+  await save.click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
   await page.waitForTimeout(500);
-  assert.equal(dialogs.length, 1);
-  assert.match(dialogs[0], /no models selected/);
   assert.equal(stored().length, 2);
 
-  page.once('dialog', (dialog) => {
-    dialogs.push(dialog.message());
-    void dialog.accept();
-  });
-  await panel.getByRole('button', { name: 'Save curation' }).click();
+  await save.click();
+  await dialog.getByRole('button', { name: 'Hide all' }).click();
   for (let i = 0; i < 20 && stored().length !== 0; i++) await page.waitForTimeout(250);
-  assert.equal(dialogs.length, 2);
   assert.deepEqual(stored(), []);
   await page.screenshot({ path: `${evidence}/visible-models-empty.png`, fullPage: true });
   await context.close();
