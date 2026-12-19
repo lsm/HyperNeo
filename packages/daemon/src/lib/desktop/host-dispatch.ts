@@ -84,6 +84,7 @@ export function dispatchDesktopCall(
     callId: string;
     approvedCard?: string;
     stepPlan?: NeoQuestionAction['plan'];
+    cardCompare?: 'view' | 'values';
     expectedChangeCount?: number;
     destination?: string;
     deadline?: number;

@@ -76,7 +76,7 @@ pub(crate) fn inject_accept_failure() {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
-const HOST_FEATURES: &[&str] = &["targetVisible"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView"];
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
@@ -209,6 +209,7 @@ struct Request {
     call_id: Option<String>,
     approved_card: Option<String>,
     step_plan: Option<Value>,
+    card_compare: Option<action_guard::CardCompare>,
     dispatch_by_ms: Option<u64>,
     /// What the approved clipboard card showed; sent by the daemon, never by the worker.
     expected_change_count: Option<isize>,
@@ -1404,7 +1405,7 @@ impl Drivers {
                     let approval = active.approval.take().filter(|_| tool == "click" && request.approved_card.is_some());
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(active, args, approval.as_ref(), by).await {
+                        if let Err(reason) = action_guard::revision(active, args, approval.as_ref(), request.card_compare, by).await {
                             acting.settled = reason == "stale_revision" || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
@@ -1569,7 +1570,7 @@ impl Drivers {
                             let guard = async {
                                 if request.approved_card.is_some() || used_step {
                                     if !arguments["ui_tree_revision"].is_null() {
-                                        action_guard::revision(active, arguments, approval.as_ref(), by).await?;
+                                        action_guard::revision(active, arguments, approval.as_ref(), request.card_compare, by).await?;
                                     }
                                     if !used_step {
                                         return Ok(());
@@ -2234,7 +2235,7 @@ mod peer_tests {
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.77.0");
-        assert_eq!(build["features"], json!(["targetVisible"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));

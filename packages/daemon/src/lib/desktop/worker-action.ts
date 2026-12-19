@@ -11,7 +11,13 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { readDesktopAppBuild } from './app-build.ts';
-import { actionPoint, approvalSnapshot, dialogButton } from './approval-snapshot.ts';
+import {
+  actionPoint,
+  approvalSnapshot,
+  CARD_VIEW_KINDS,
+  dialogButton,
+  sameActionCard,
+} from './approval-snapshot.ts';
 import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
@@ -424,10 +430,28 @@ async function prepareWorkerActionAttempt(
   const scope = await readScope();
   if (expectedWorkDir !== undefined && scope.workDir !== expectedWorkDir)
     return { refused: 'target_changed' };
-  const read = await readWorkerActionSnapshot(action, scope, action.snapshot, deadline).catch(
+  const { tool, args } = action.call;
+  const byView = CARD_VIEW_KINDS.has(action.kind) && typeof args.element_token === 'string';
+  const stored = action.snapshot;
+  const read = await readWorkerActionSnapshot(action, scope, stored, deadline, byView).catch(
     () => 'desktop_host_error'
   );
   if (typeof read === 'string') return { refused: read, workDir: scope.workDir ?? undefined };
+  if (
+    byView &&
+    'token' in read &&
+    'window' in stored &&
+    !sameActionCard(action.kind, stored, read.snapshot)
+  )
+    return { refused: 'context_changed' };
+  const cardCompare =
+    byView &&
+    tool === 'click' &&
+    (await readDesktopAppBuild(scope.dataDir))?.features.includes('approvedCardView')
+      ? action.kind === 'step'
+        ? 'view'
+        : 'values'
+      : undefined;
   const drift = 'token' in read ? null : clipboardDrift(action.snapshot, read.snapshot);
   if (drift) return { refused: drift };
   const session = 'session' in read ? read.session : '';
@@ -441,7 +465,6 @@ async function prepareWorkerActionAttempt(
   if (plan.workDir !== read.plan.workDir) return { refused: 'target_changed' };
   if (Date.now() >= expiresAt) return { refused: 'approval_expired' };
   if (performance.now() >= deadline) return { refused: 'desktop_host_error' };
-  const { tool, args } = action.call;
   const call =
     'token' in read
       ? {
@@ -471,6 +494,7 @@ async function prepareWorkerActionAttempt(
           tool,
           approvedCard,
           ...(action.kind === 'step' && { stepPlan: action.plan }),
+          ...(cardCompare && { cardCompare }),
           deadline,
           dispatchByMs: expiresAt,
           ...call,

@@ -145,6 +145,8 @@ function cardView(window: Window, target: Element): NonNullable<Snapshot['view']
   };
 }
 
+export const CARD_VIEW_KINDS = new Set<NeoQuestionAction['kind']>(['step', 'account', 'delete']);
+
 export function sameActionCard(kind: NeoQuestionAction['kind'], stored: Snapshot, fresh: Snapshot) {
   const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
   const { view } = stored;
