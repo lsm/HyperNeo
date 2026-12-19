@@ -61,6 +61,7 @@ import { readNeoProjectIdentities } from './project-merge.ts';
 import { createNeoProjectSavePipeline } from './project-save.ts';
 import { readWorkspaceIdentity } from '../drivers/code-identity.ts';
 import { createNeoConversationReadOperation } from './conversation-read-operation.ts';
+import { createNeoTimelineReadOperation } from './conversation-timeline-read-operation.ts';
 import { createMemoryOperations } from './memory-operations.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { NeoConversationReader } from '../../storage/repositories/neo-conversation-reader.ts';
@@ -656,6 +657,7 @@ export function createNeoOperations(
     });
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
     readNeoMessageStatuses((refs) => service.db.getNeoMessageStatusFactsAsync(refs), items);
+  const conversationReader = new NeoConversationReader(database, messageStatuses);
   const snapshots = new Map<string, ReturnType<typeof buildSnapshot>>();
   async function snapshot(
     caller: OperationCaller,
@@ -1047,10 +1049,13 @@ export function createNeoOperations(
     ),
     createNeoConversationReadOperation(
       service.repo,
-      new NeoConversationReader(service.db.getDatabase(), messageStatuses),
+      conversationReader,
       (message) => service.messageNames(message),
       service.db.getDatabase(),
       (items) => service.presentPublications(items)
+    ),
+    createNeoTimelineReadOperation(conversationReader, (items) =>
+      service.presentPublications(items)
     ),
     createNeoConversationAskReadOperation(
       service.repo,
