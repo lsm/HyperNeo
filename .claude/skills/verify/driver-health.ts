@@ -155,7 +155,7 @@ try {
     app.jobQueue.enqueue({ queue: 'work.driver.health', payload: { scope: 'local' }, runAt: Date.now() });
     await scheduledEntered;
     const requested = rpc('work.health', { action: 'check' });
-    await requestedEntered;
+    await Promise.race([requestedEntered, Bun.sleep(5_000).then(() => { throw new Error("Forced health RPC did not enter the operation"); })]);
     await new Promise<void>((resolve) => setImmediate(resolve));
     release();
     const fresh = await requested;
