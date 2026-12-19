@@ -541,3 +541,52 @@ test('an unstarted step waits for its covering card and starts after the answer'
     value: { todo: { state: 'doing', startedAt: expect.any(Number) } },
   });
 });
+
+test('tells the worker when a one-card delete cannot prove its list row', async () => {
+  addStep(true);
+  const call = {
+    tool: 'click',
+    args: { pid: 42, window_id: 7, element_token: 's00000005:1', ui_tree_revision: 5 },
+  };
+  const target = { role: 'AXButton', label: 'DELETE', at: [1, 2, 3, 4], scroll_path: [] };
+  const stage = (snapshot: object) =>
+    stageNeoWorkerQuestion(
+      service.todos,
+      service.todoSessions,
+      worker,
+      {
+        todoId,
+        kind: 'blocked',
+        title: 'Delete vehicle ABC123?',
+        options: ['Approve', 'Decline'],
+        language: 'en',
+        report: 'Ready to delete the vehicle.',
+        action: {
+          kind: 'delete',
+          app: 'com.example.browser',
+          summary: 'Delete vehicle ABC123',
+          call,
+          confirm: {
+            item: 'ABC123',
+            texts: ['Delete vehicle ABC123?'],
+            buttons: ['NO', 'YES'],
+            press: 'YES',
+          },
+        },
+      },
+      'en',
+      async () => ({ snapshot: snapshot as never }),
+      () => {}
+    );
+  const unproved = await stage({ window: 'Vehicles', target, rows: [] });
+  expect(unproved).toMatchObject({ ok: false });
+  expect(unproved.ok || unproved.reason).toStartWith('delete_row_unverified:');
+  expect(
+    await stage({
+      window: 'Vehicles',
+      target,
+      rows: [],
+      deleteItem: { role: 'AXGroup', dialogs: [] },
+    })
+  ).toEqual({ ok: true });
+});

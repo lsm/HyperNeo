@@ -126,6 +126,37 @@ describe('approvalSnapshot', () => {
     expect(read.value?.snapshot.deleteItem).toBeUndefined();
   });
 
+  test('binds a delete to the web-table row group that holds the button and the item text', () => {
+    const group = { role: 'AXGroup', scroll_path: [] };
+    const button = (walk_order: number, depth: number, y: number) => ({
+      ...target,
+      walk_order,
+      depth,
+      element_token: `s00000006:${walk_order}`,
+      frame: { x: 300, y, w: 80, h: 20 },
+    });
+    const rowA = { ...group, depth: 2, walk_order: 2, element_token: 's00000006:2' };
+    const rowB = { ...group, depth: 2, walk_order: 6, element_token: 's00000006:6' };
+    const table = {
+      ...dialogWindow,
+      nodes_visited: 9,
+      elements: [rowA, button(5, 4, 400), rowB, button(8, 3, 440)],
+      observations: [
+        root,
+        { ...group, depth: 1, walk_order: 1 },
+        { role: 'AXStaticText', depth: 3, walk_order: 3, value: confirm.item, scroll_path: [] },
+        { ...group, depth: 3, walk_order: 4 },
+        { role: 'AXStaticText', depth: 3, walk_order: 7, value: 'Project Beta', scroll_path: [] },
+      ],
+    };
+    const own = approvalSnapshot({ ...table, located: 5 }, call, undefined, confirm);
+    expect(own.value?.item?.element_token).toBe(rowA.element_token);
+    expect(own.value?.snapshot.deleteItem).toEqual({ role: 'AXGroup', dialogs: [] });
+    const other = approvalSnapshot({ ...table, located: 8 }, call, undefined, confirm);
+    expect(other.value?.token).toBe('s00000006:8');
+    expect(other.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
   test('leaves a plain card if the driver omitted a visited container', () => {
     const read = approvalSnapshot({ ...list, nodes_visited: 4 }, call, undefined, confirm);
     expect(read.value?.token).toBe(target.element_token);
