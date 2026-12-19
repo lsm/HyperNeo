@@ -35,6 +35,24 @@ const cases: Case[] = [
       ],
     },
   },
+  {
+    providerId: 'openrouter',
+    authorization: (key) => `Bearer ${key}`,
+    replies: {
+      'https://openrouter.ai/api/v1/key': {
+        data: { limit: 50, limit_remaining: 20, limit_reset: 'monthly', budgets: [] },
+      },
+      'https://openrouter.ai/api/v1/credits': {
+        data: { total_credits: 25, total_usage: 10.5 },
+      },
+    },
+    expected: {
+      supported: true,
+      provider: 'openrouter',
+      windows: [{ label: 'Monthly key limit', used: 30, limit: 50, resetAt: null }],
+      balances: [{ label: 'Credits', amount: 14.5, currency: 'USD' }],
+    },
+  },
 ];
 
 const run = resolve(process.argv.at(-1)!);
