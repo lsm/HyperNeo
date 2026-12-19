@@ -7,7 +7,7 @@ Status: proposal. Design only; no code in this PR.
 When the phone taps Open on a Claude Desktop worker, HyperNeo needs its saved Desktop helper
 running. Desktop stops idle sessions, and it no longer starts a session HyperNeo opens. A
 running "starter" session can still start one: its existing `send_message` hook does that.
-So HyperNeo keeps one starter running with a tiny turn every 25 minutes, and Open starts the
+So HyperNeo keeps one starter running with a tiny turn 25 minutes after its last one, and Open starts the
 stopped helper through it.
 
 - The human starts the starter once, by sending it one word in Desktop. HyperNeo cannot.
@@ -68,12 +68,20 @@ covers that.
 1. **Start the stopped helper through the starter.** In the helper open path, when the import
    leaves the saved helper not started, call the existing `startSession` with
    `running-starter-only` before giving up. Estimate: 1 file, 15 lines, 40 test lines.
-2. **Keep the starter warm.** One daemon timer, every 25 minutes: if a starter is running and
-   idle, send it "Reply only: ok" through the existing Claude send path. Skip it while busy.
-   Estimate: 2 files, 40 lines, 60 test lines.
+2. **Keep the starter warm.** One daemon check every minute: if a starter is running, idle,
+   and its transcript was last written 25 or more minutes ago, send it "Reply only: ok" through
+   the existing Claude send path. Desktop's idle clock starts when a turn ends, and the
+   transcript is written then, so a starter that was busy gets its turn 25 minutes after it
+   went idle, never later. Estimate: 2 files, 40 lines, 80 test lines, including a busy
+   starter that goes idle just after a check.
 3. **Stop making starters Desktop will not start.** Make a starter only when none is
    unarchived, and put the instruction above in the refusal text. Estimate: 1 file, 30 lines
    changed, 40 test lines.
 
-Each step is one PR. Each is proven on real Desktop with the verify skill: step 1 with the
-live start check above, step 2 with a 24-hour hidden-window run against the final standard.
+Each step is one PR, proven on real Desktop with the verify skill. The measurements above
+prove only the start mechanism; the goal is not met until these pass:
+
+- Step 1: tap Open on the phone for a saved helper that Desktop has stopped, with the Desktop
+  window hidden, and get a Remote Control link that opens.
+- Step 2: the 24-hour hidden-window run against the final standard, with 20 phone Opens spread
+  over the day, and one case where the starter is busy at a check.
