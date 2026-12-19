@@ -141,7 +141,7 @@ describe('useNeo root conversation', () => {
     await waitFor(() =>
       expect(request.mock.calls.filter(([, call]) => call.name === 'neo.open')).toHaveLength(2)
     );
-    for (const [, call] of request.mock.calls) expect(call.input).toEqual({});
+    for (const [, call] of request.mock.calls) expect(call.input).toEqual({ answers: false });
     expect(screen.queryByRole('alert')).toBeNull();
   });
   it('reads one snapshot for a burst of changes, then one more for the latest state', async () => {

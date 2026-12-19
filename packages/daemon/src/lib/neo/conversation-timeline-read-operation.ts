@@ -4,7 +4,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoConversationReader } from '../../storage/repositories/neo-conversation-reader.ts';
 import { NeoTimelineReadInput } from '../../storage/repositories/neo-timeline-page.ts';
-import type { OperationCaller, OperationEntry } from '../operations/registry.ts';
+import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { NeoAnsweredCardsSchema } from './answered-cards.ts';
 import { NeoConversationAskPageSchema } from './conversation-ask-read-operation.ts';
 import { NeoReplyToSchema } from './conversation-ask.ts';
@@ -41,7 +41,7 @@ const resultSchema: z.ZodType<NeoConversationTimelinePage> = z.object({
   hasMore: z.boolean(),
 });
 
-export function createNeoTimelineReadEntry(
+export function createNeoTimelineReadOperation(
   ledger: NeoConversationReader,
   presentPublications: (items: NeoPublication[]) => Promise<NeoPublication[]>
 ) {
@@ -77,12 +77,12 @@ export function createNeoTimelineReadEntry(
     input: Input,
     caller: OperationCaller
   ) => Promise<NeoConversationTimelinePage>;
-  return {
+  return defineOperation({
     name: 'neo.conversation.timeline.read',
     description: 'Read one ordered page of Neo messages and answered cards for the human.',
     policy: { safetyClass: 'read', caller: 'local_user' },
     inputSchema: NeoTimelineReadInput,
     resultSchema,
     execute: read,
-  } satisfies OperationEntry<Input, NeoConversationTimelinePage>;
+  });
 }

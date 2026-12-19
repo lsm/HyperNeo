@@ -50,13 +50,11 @@ const publication = (fields: Partial<NeoPublication> = {}): NeoPublication => ({
 const conversation = (item: NeoPublication) =>
   projectNeoPublicConversation(
     root,
-    { conversationId, status: 'ready', items: [], nextAfter: 0, hasMore: false, hasEarlier: false },
+    { conversationId, status: 'ready', items: [], hasEarlier: false },
     {
       conversationId,
       status: 'ready',
       items: [item],
-      nextAfter: 1,
-      hasMore: false,
       hasEarlier: false,
     }
   );

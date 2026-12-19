@@ -68,16 +68,12 @@ const conversation = (asks = [ask()], publications = [publication()]) =>
       conversationId,
       status: 'ready',
       items: asks,
-      nextAfter: asks.length,
-      hasMore: false,
       hasEarlier: false,
     },
     {
       conversationId,
       status: 'ready',
       items: publications,
-      nextAfter: publications.length,
-      hasMore: false,
       hasEarlier: false,
     }
   );
@@ -998,16 +994,12 @@ describe('durable public conversation presentation', () => {
                 conversationId,
                 status: 'ready',
                 items: [],
-                nextAfter: 0,
-                hasMore: false,
                 hasEarlier: false,
               },
               {
                 conversationId,
                 status: 'ready',
                 items: [],
-                nextAfter: 0,
-                hasMore: false,
                 hasEarlier: false,
               }
             )
@@ -1295,7 +1287,6 @@ describe('session notice rows', () => {
           conversationId: 'c1',
           status: 'ready',
           hasEarlier: false,
-          hasMore: false,
           entries: [
             {
               kind: 'notices',
@@ -1328,7 +1319,6 @@ describe('session notice rows', () => {
           conversationId: 'c1',
           status: 'ready',
           hasEarlier: false,
-          hasMore: false,
           entries: [
             {
               kind: 'notices',
@@ -1360,7 +1350,6 @@ describe('session notice rows', () => {
           conversationId: 'c1',
           status: 'ready',
           hasEarlier: false,
-          hasMore: false,
           entries: [
             {
               kind: 'notices',
@@ -1399,16 +1388,12 @@ it('shows an open card question in the chat, answered and held from there', asyn
       conversationId,
       status: 'ready',
       items: [ask()],
-      nextAfter: 1,
-      hasMore: false,
       hasEarlier: false,
     },
     {
       conversationId,
       status: 'ready',
       items: [publication()],
-      nextAfter: 1,
-      hasMore: false,
       hasEarlier: false,
     },
     [],
@@ -1497,16 +1482,12 @@ describe('card reply inside the card', () => {
         conversationId,
         status: 'ready',
         items: asks,
-        nextAfter: asks.length,
-        hasMore: false,
         hasEarlier: false,
       },
       {
         conversationId,
         status: 'ready',
         items: publications,
-        nextAfter: publications.length,
-        hasMore: false,
         hasEarlier: false,
       },
       [],
@@ -1704,17 +1685,13 @@ describe('card under a Neo publication', () => {
         conversationId,
         status: 'ready',
         items: [ask()],
-        hasMore: false,
         hasEarlier: false,
-        nextAfter: 1,
       },
       {
         conversationId,
         status: 'ready',
         items: publications,
-        hasMore: false,
         hasEarlier: false,
-        nextAfter: publications.length,
       },
       [],
       [],

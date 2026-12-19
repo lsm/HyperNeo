@@ -39,11 +39,7 @@ const view = (content: NeoConversationAskPageItem['content']) => {
     createdAt: '2026-09-30T12:00:00Z',
   };
   const empty = { conversationId, status: 'ready' as const, hasMore: false, hasEarlier: false };
-  return projectNeoPublicConversation(
-    root,
-    { ...empty, items: [ask], nextAfter: 1 },
-    { ...empty, items: [], nextAfter: 0 }
-  );
+  return projectNeoPublicConversation(root, { ...empty, items: [ask] }, { ...empty, items: [] });
 };
 const full = { ok: true, imageId: '1:0', mediaType: 'image/png', data: 'ZnVsbA==' };
 

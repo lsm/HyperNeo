@@ -614,6 +614,19 @@ jobs:
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
+      - name: Gate the Neo timeline RPC at 20 ms p95
+        if: matrix.shard == 'shared'
+        timeout-minutes: 8
+        run: |
+          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/neo-timeline-rpc-gate.sh "$RUNNER_TEMP/neo-timeline-rpc"
+
+      - name: Upload Neo timeline RPC comparison
+        if: always() && matrix.shard == 'shared'
+        uses: actions/upload-artifact@v7
+        with:
+          name: neo-timeline-rpc
+          path: ${{ runner.temp }}/neo-timeline-rpc
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-

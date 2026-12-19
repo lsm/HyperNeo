@@ -29004,6 +29004,1820 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "conversationId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "cursor": {
+            "contentEncoding": "base64url",
+            "format": "base64url",
+            "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$",
+            "type": "string"
+          },
+          "direction": {
+            "default": "older",
+            "enum": [
+              "older",
+              "forward"
+            ],
+            "type": "string"
+          },
+          "limit": {
+            "default": 20,
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversationId"
+        ],
+        "type": "object"
+      },
+      "name": "neo.conversation.timeline.read",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "conversationId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "firstCursor": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64url",
+                "format": "base64url",
+                "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "lastCursor": {
+            "anyOf": [
+              {
+                "contentEncoding": "base64url",
+                "format": "base64url",
+                "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "ask": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "askOrigin": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "messageDbId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "messageId": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "messageId"
+                          ],
+                          "type": "object"
+                        },
+                        "content": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "bytes": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "height": {
+                                    "anyOf": [
+                                      {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991,
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "imageId": {
+                                    "type": "string"
+                                  },
+                                  "mediaType": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "type": {
+                                    "const": "image_ref",
+                                    "type": "string"
+                                  },
+                                  "width": {
+                                    "anyOf": [
+                                      {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991,
+                                        "type": "integer"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "imageId",
+                                  "mediaType",
+                                  "bytes",
+                                  "width",
+                                  "height",
+                                  "thumbnail"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": {},
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "conversationId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        },
+                        "delivery": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "reason": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "const": "failed",
+                              "type": "string"
+                            },
+                            "supersededBy": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        "display": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "media": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "enum": [
+                                      "unchecked",
+                                      "available"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "null"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "const": "unavailable",
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "messageStatus": {
+                          "enum": [
+                            "received",
+                            "queued",
+                            "working",
+                            "read",
+                            "acknowledged",
+                            "answered",
+                            "failed"
+                          ],
+                          "type": "string"
+                        },
+                        "previewContext": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "artifactId": {
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                              "type": "string"
+                            },
+                            "displayName": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "snapshot": {
+                              "pattern": "^[a-f0-9]{64}$",
+                              "type": "string"
+                            },
+                            "state": {
+                              "enum": [
+                                "available",
+                                "unavailable"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "artifactId",
+                            "snapshot",
+                            "displayName",
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        "replyTo": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "author": {
+                              "enum": [
+                                "neo",
+                                "user"
+                              ],
+                              "type": "string"
+                            },
+                            "excerpt": {
+                              "maxLength": 320,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "maxLength": 160,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "question",
+                                "todo",
+                                "message",
+                                "ask"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        "requestId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "retryOf": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "sequence": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "videoAttachments": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "artifactId": {
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                "type": "string"
+                              },
+                              "displayName": {
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "snapshot": {
+                                "pattern": "^[a-f0-9]{64}$",
+                                "type": "string"
+                              },
+                              "state": {
+                                "enum": [
+                                  "available",
+                                  "unavailable"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "artifactId",
+                              "snapshot",
+                              "displayName",
+                              "state"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "conversationId",
+                        "requestId",
+                        "askOrigin",
+                        "content",
+                        "sequence",
+                        "createdAt"
+                      ],
+                      "type": "object"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "human",
+                      "type": "string"
+                    },
+                    "stableId": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "timeMs": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeMs",
+                    "key",
+                    "kind",
+                    "stableId",
+                    "ask"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "publication",
+                      "type": "string"
+                    },
+                    "publication": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "answerInput": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "messageId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "messageId"
+                          ],
+                          "type": "object"
+                        },
+                        "answerOrigin": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "messageId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "messageId"
+                          ],
+                          "type": "object"
+                        },
+                        "artifacts": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "artifactId": {
+                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "daemonId": {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "markdown",
+                                      "html",
+                                      "image",
+                                      "json",
+                                      "log",
+                                      "text",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "title": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "daemonId",
+                                  "artifactId",
+                                  "title",
+                                  "kind",
+                                  "byteLength"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "artifactId": {
+                                    "pattern": "^[a-f0-9]{64}$",
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "daemonId": {
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "maxLength": 128,
+                                    "minLength": 1,
+                                    "pattern": "^[\\w][\\w .-]*$",
+                                    "type": "string"
+                                  },
+                                  "sessionId": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sha256": {
+                                    "pattern": "^[a-f0-9]{64}$",
+                                    "type": "string"
+                                  },
+                                  "type": {
+                                    "const": "handoff",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "artifactId",
+                                  "daemonId",
+                                  "sessionId",
+                                  "name",
+                                  "byteLength",
+                                  "sha256",
+                                  "type"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "maxItems": 16,
+                          "type": "array"
+                        },
+                        "askOrigin": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "messageId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "messageId"
+                          ],
+                          "type": "object"
+                        },
+                        "askSummary": {
+                          "maxLength": 300,
+                          "type": "string"
+                        },
+                        "awaiting": {
+                          "maxLength": 500,
+                          "type": "string"
+                        },
+                        "card": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "askId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "questionId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "questionId",
+                            "askId"
+                          ],
+                          "type": "object"
+                        },
+                        "cardReply": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "askId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "mutationId": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "questionId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "sourceMessageIds": {
+                              "items": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "maxItems": 100,
+                              "minItems": 1,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "sourceMessageIds",
+                            "questionId",
+                            "mutationId"
+                          ],
+                          "type": "object"
+                        },
+                        "conversationId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        },
+                        "deliverable": {
+                          "const": true,
+                          "description": "The publication is a copyable deliverable: fullText is the whole message and may exceed the ordinary reply cap.",
+                          "type": "boolean"
+                        },
+                        "display": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "editedAt": {
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                          "type": "string"
+                        },
+                        "editedBy": {
+                          "maxLength": 160,
+                          "type": "string"
+                        },
+                        "fullText": {
+                          "description": "The details of the topic(s) shortText names, or the whole deliverable.",
+                          "maxLength": 64000,
+                          "type": "string"
+                        },
+                        "languageMismatch": {
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "links": {
+                          "default": [],
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "id": {
+                                "maxLength": 160,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "project",
+                                  "work",
+                                  "consultation"
+                                ],
+                                "type": "string"
+                              },
+                              "label": {
+                                "maxLength": 120,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "kind",
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16,
+                          "type": "array"
+                        },
+                        "media": {
+                          "items": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "enum": [
+                                      "unchecked",
+                                      "available"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "null"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "availability": {
+                                    "const": "unavailable",
+                                    "type": "string"
+                                  },
+                                  "byteLength": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "height": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "image",
+                                      "video"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "type": "string"
+                                  },
+                                  "thumbnail": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "data": {
+                                            "type": "string"
+                                          },
+                                          "mediaType": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "mediaType",
+                                          "data"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "width": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "kind",
+                                  "caption",
+                                  "source",
+                                  "byteLength",
+                                  "width",
+                                  "height",
+                                  "thumbnail",
+                                  "availability",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "type": "array"
+                        },
+                        "producerInput": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "messageId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            },
+                            "sessionId": {
+                              "maxLength": 160,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "sessionId",
+                            "messageId"
+                          ],
+                          "type": "object"
+                        },
+                        "publicationId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "publishedBy": {
+                          "enum": [
+                            "front",
+                            "neo"
+                          ],
+                          "type": "string"
+                        },
+                        "replyTo": {
+                          "items": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "type": "array"
+                        },
+                        "requestedLanguage": {
+                          "maxLength": 60,
+                          "type": "string"
+                        },
+                        "revisionId": {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        "revisions": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "askOrigin": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "messageId": {
+                                    "maxLength": 160,
+                                    "type": "string"
+                                  },
+                                  "sessionId": {
+                                    "maxLength": 160,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sessionId",
+                                  "messageId"
+                                ],
+                                "type": "object"
+                              },
+                              "awaiting": {
+                                "maxLength": 500,
+                                "type": "string"
+                              },
+                              "createdAt": {
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$",
+                                "type": "string"
+                              },
+                              "display": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              },
+                              "fullText": {
+                                "maxLength": 64000,
+                                "type": "string"
+                              },
+                              "media": {
+                                "items": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "availability": {
+                                          "enum": [
+                                            "unchecked",
+                                            "available"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "byteLength": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "caption": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "height": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "video"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "type": "null"
+                                        },
+                                        "source": {
+                                          "type": "string"
+                                        },
+                                        "thumbnail": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "data": {
+                                                  "type": "string"
+                                                },
+                                                "mediaType": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "mediaType",
+                                                "data"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "width": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "caption",
+                                        "source",
+                                        "byteLength",
+                                        "width",
+                                        "height",
+                                        "thumbnail",
+                                        "availability",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "availability": {
+                                          "const": "unavailable",
+                                          "type": "string"
+                                        },
+                                        "byteLength": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "caption": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "height": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        },
+                                        "id": {
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "enum": [
+                                            "image",
+                                            "video"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "reason": {
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "type": "string"
+                                        },
+                                        "thumbnail": {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "data": {
+                                                  "type": "string"
+                                                },
+                                                "mediaType": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "mediaType",
+                                                "data"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "width": {
+                                          "type": [
+                                            "number",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "id",
+                                        "kind",
+                                        "caption",
+                                        "source",
+                                        "byteLength",
+                                        "width",
+                                        "height",
+                                        "thumbnail",
+                                        "availability",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                "type": "array"
+                              },
+                              "producerInput": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "messageId": {
+                                    "maxLength": 160,
+                                    "type": "string"
+                                  },
+                                  "sessionId": {
+                                    "maxLength": 160,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "sessionId",
+                                  "messageId"
+                                ],
+                                "type": "object"
+                              },
+                              "revisionId": {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              "session": {
+                                "maxLength": 500,
+                                "type": "string"
+                              },
+                              "sessionSource": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "adapter": {
+                                        "type": "string"
+                                      },
+                                      "daemon": {
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "type": "string"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "link": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "name": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "provider": {
+                                        "type": "string"
+                                      },
+                                      "remoteControl": {
+                                        "anyOf": [
+                                          {
+                                            "enum": [
+                                              "on",
+                                              "off",
+                                              "connecting",
+                                              "refused"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          }
+                                        ]
+                                      },
+                                      "remoteControlDetail": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "adapter",
+                                      "name",
+                                      "label",
+                                      "provider",
+                                      "link"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "shortText": {
+                                "maxLength": 4000,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "revisionId",
+                              "fullText",
+                              "createdAt"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "sequence": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        },
+                        "session": {
+                          "maxLength": 500,
+                          "type": "string"
+                        },
+                        "sessionSource": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "adapter": {
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "link": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "provider": {
+                                  "type": "string"
+                                },
+                                "remoteControl": {
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "on",
+                                        "off",
+                                        "connecting",
+                                        "refused"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
+                                },
+                                "remoteControlDetail": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "adapter",
+                                "name",
+                                "label",
+                                "provider",
+                                "link"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "shortText": {
+                          "description": "What the human reads first; it must stand alone and summarize the message.",
+                          "maxLength": 4000,
+                          "type": "string"
+                        },
+                        "textCodes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "params"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "triggerId": {
+                          "maxLength": 200,
+                          "type": "string"
+                        },
+                        "verbatim": {
+                          "const": true,
+                          "description": "Send the reply as one field: the full content in fullText with no shortText; a request with both is rejected.",
+                          "type": "boolean"
+                        },
+                        "workOn": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "conversationId",
+                        "publicationId",
+                        "fullText",
+                        "links",
+                        "sequence",
+                        "createdAt"
+                      ],
+                      "type": "object"
+                    },
+                    "replyPreview": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "author": {
+                              "enum": [
+                                "neo",
+                                "user"
+                              ],
+                              "type": "string"
+                            },
+                            "excerpt": {
+                              "maxLength": 320,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "maxLength": 160,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": {
+                              "enum": [
+                                "question",
+                                "todo",
+                                "message",
+                                "ask"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sourceKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "stableId": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "timeMs": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeMs",
+                    "key",
+                    "kind",
+                    "stableId",
+                    "publication",
+                    "sourceKey",
+                    "replyPreview"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "answer": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "answeredAt": {
+                          "type": "number"
+                        },
+                        "answeredBy": {
+                          "enum": [
+                            "button",
+                            "chat"
+                          ],
+                          "type": "string"
+                        },
+                        "askId": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "yesno",
+                            "choice",
+                            "reply",
+                            "start"
+                          ],
+                          "type": "string"
+                        },
+                        "more": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "noLabel": {
+                          "type": "string"
+                        },
+                        "picked": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "params": {
+                                    "additionalProperties": {
+                                      "type": "string"
+                                    },
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "params"
+                                ],
+                                "type": "object"
+                              },
+                              "index": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer"
+                              },
+                              "value": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 5,
+                          "type": "array"
+                        },
+                        "questionId": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "textCodes": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "params": {
+                                "additionalProperties": {
+                                  "type": "string"
+                                },
+                                "propertyNames": {
+                                  "type": "string"
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "params"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "yesLabel": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "questionId",
+                        "answeredAt",
+                        "answeredBy",
+                        "kind",
+                        "text",
+                        "picked",
+                        "more"
+                      ],
+                      "type": "object"
+                    },
+                    "key": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "answer",
+                      "type": "string"
+                    },
+                    "stableId": {
+                      "type": "string"
+                    },
+                    "timeMs": {
+                      "maximum": 9007199254740991,
+                      "minimum": -9007199254740991,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "timeMs",
+                    "key",
+                    "kind",
+                    "stableId",
+                    "answer"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 100,
+            "type": "array"
+          }
+        },
+        "required": [
+          "conversationId",
+          "rows",
+          "firstCursor",
+          "lastCursor",
+          "hasMore"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
           "base": {
             "anyOf": [
               {
@@ -39512,6 +41326,9 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "default": {},
         "properties": {
+          "answers": {
+            "type": "boolean"
+          },
           "projectId": {
             "minLength": 1,
             "type": "string"
@@ -57393,6 +59210,9 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "default": {},
         "properties": {
+          "answers": {
+            "type": "boolean"
+          },
           "cursor": {
             "properties": {
               "id": {

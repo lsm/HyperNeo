@@ -1323,9 +1323,7 @@ export function NeoPublicConversation({
           {t('chat.retryLoad')}
         </button>
       )}
-      {(conversation.hasEarlier || conversation.hasMore) && (
-        <p class="text-xs text-fg-muted">{t('chat.partial')}</p>
-      )}
+      {conversation.hasEarlier && <p class="text-xs text-fg-muted">{t('chat.partial')}</p>}
       {conversation.hasEarlier && onLoadEarlier && (
         <button
           type="button"
@@ -1424,16 +1422,6 @@ export function NeoPublicConversation({
           />
         );
       })}
-      {conversation.hasMore && onRetry && (
-        <button
-          type="button"
-          class="text-sm text-accent hover:underline"
-          disabled={conversation.status !== 'ready'}
-          onClick={onRetry}
-        >
-          {t('chat.loadMore')}
-        </button>
-      )}
     </div>
   );
 }
