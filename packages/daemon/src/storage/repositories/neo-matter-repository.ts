@@ -1401,6 +1401,7 @@ export class NeoMatterRepository {
     const live = this.db
       .prepare('SELECT ref, live_status AS status FROM neo_todo_sessions WHERE todo_id = ?')
       .get(todo.id) as { ref: string | null; status: string | null } | null;
+    const cards = this.todoCards(todo);
     return {
       todo,
       change,
@@ -1412,7 +1413,11 @@ export class NeoMatterRepository {
              WHERE matter_id = ? ORDER BY position, created_at`
         )
         .all(todo.askId) as Pick<NeoTodo, 'id' | 'state' | 'startedAt'>[],
-      cardOpen: neoTodoCovered(todo, this.todoCards(todo)),
+      cardOpen: neoTodoCovered(todo, cards),
+      approvalOpen: neoTodoCovered(
+        todo,
+        cards.filter((card) => card.action)
+      ),
       dispatched: !!live?.ref || todo.startedAt !== null,
       live: live?.status ?? null,
       folder,

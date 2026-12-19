@@ -57,3 +57,8 @@ card and queues exactly one notice. Retain the JSON receipt and wrapper status.
 This is daemon/operation proof. It does not claim browser layout, provider or
 live-database verification. The helper closes its WebSocket and daemon in
 finally; the wrapper retains evidence before removing synthetic data.
+
+Add `--pending-approval` after `verify` to observe a desktop approval on a todo
+whose evidence file already exists. Two rounds of the todo check and pack sweep
+must leave the card open and the todo waiting. Decline the card through the
+answer RPC and run them again; the todo then completes. No desktop host is involved.

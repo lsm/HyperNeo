@@ -107,7 +107,8 @@ export function createQuestionRetirement(
       'result:retired'
     )
     .pipe(
-      (question: NeoQuestion, todo: NeoTodo | null) => question.retireWhen ?? todo?.check ?? null,
+      (question: NeoQuestion, todo: NeoTodo | null) =>
+        question.retireWhen ?? (question.action ? null : todo?.check) ?? null,
       ['question', 'todo'],
       'check'
     )
