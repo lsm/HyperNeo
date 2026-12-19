@@ -1,6 +1,7 @@
 use super::{
     aim::{self, Frame},
     channel::Channel,
+    commitment::payment_facts,
 };
 use core_foundation::base::{CFType, TCFType};
 use platform_macos::{
@@ -12,6 +13,7 @@ use tokio::time::{timeout_at, Instant};
 
 const CARD: &str = "action_needs_card";
 const HIDDEN: &str = "target_not_visible";
+const PAYMENT_CHANGED: &str = "payment_changed";
 const VERBS: &str =
     "pay buy purchase transfer final order send book delete remove confirm submit accept";
 const CHINESE_VERBS: &str = "支付 付款 购买 購買 下单 下單 发送 發送 傳送 预订 預訂 删除 刪除 移除 确认 確認 提交 送出 同意 接受 取消订单 取消訂單";
@@ -443,6 +445,7 @@ pub(super) async fn revision(
     args: &mut Value,
     approval: Option<&Value>,
     compare: Option<CardCompare>,
+    facts: Option<&Value>,
     by: Instant,
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
@@ -457,6 +460,9 @@ pub(super) async fn revision(
             && tree["pid"] == args["pid"]
     });
     let target = approval.and_then(|tree| click_target(tree, args));
+    if facts.is_some() && target.is_none() {
+        return Err(PAYMENT_CHANGED);
+    }
     let mut lookup = json!({"pid": args["pid"], "window_id": args["window_id"]});
     for key in ["query", "max_elements", "max_depth"] {
         if !previous[key].is_null() {
@@ -496,6 +502,25 @@ pub(super) async fn revision(
         }
         *revision = next.clone();
         args["ui_tree_revision"] = next.clone();
+    }
+    if let Some(facts) = facts {
+        let located = current["elements"].as_array().into_iter().flatten().find(|row| {
+            current["located"].is_u64() && row["walk_order"] == current["located"]
+        });
+        let (pid, window) = (args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()), u32::try_from(id).ok());
+        let address = match pid.zip(window) {
+            Some((pid, window)) => timeout_at(by, tokio::task::spawn_blocking(move || document(pid, window)))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten(),
+            None => None,
+        };
+        if !approval_read(previous, current)
+            || located.is_none_or(|row| payment_facts(current, row, address.as_deref()) != *facts)
+        {
+            return Err(PAYMENT_CHANGED);
+        }
     }
     Ok(())
 }

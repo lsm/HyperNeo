@@ -39,6 +39,8 @@ For an approved step, delete or account card whose page changes elsewhere, [chec
 shared comparison](journeys/desktop-approved-card.md).
 For a payment method seen during a desktop matter, check [the matter's
 record](journeys/desktop-payment-seen.md).
+For an approved payment whose page changes before the press, check [the host's
+payment facts](journeys/desktop-payment-facts.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
