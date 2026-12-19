@@ -77,17 +77,39 @@ describe('CommandCodeProvider.getUsage', () => {
     }
   );
 
-  test.each([{ credits: {} }, { credits, windowLimits: { limited: true } }])(
-    'throws when the reply names no known credit or limit',
+  test('keeps the weekly window without credits or a usable five-hour cap', async () => {
+    const { provider } = providerWith(() =>
+      Response.json({ windowLimits: { ...windowLimits, fiveHour: { used: 0, cap: 0 } } })
+    );
+
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [{ label: '7 days', used: 50, limit: 50, resetAt: null }],
+      balances: [],
+    });
+  });
+
+  test('keeps credits when a limited account has no windows', async () => {
+    const { provider } = providerWith(() =>
+      Response.json({ credits: { monthlyCredits: 3 }, windowLimits: { limited: true } })
+    );
+
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [],
+      balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
+    });
+  });
+
+  test.each([{ credits: {} }, { windowLimits: { limited: true, weekly: { used: 0, cap: 0 } } }])(
+    'throws when no balance or window is usable',
     async (body) => {
       const { provider } = providerWith(() => Response.json(body));
 
-      await expect(provider.getUsage()).rejects.toThrow('no known credits or limits');
+      await expect(provider.getUsage()).rejects.toThrow('no usable balances or windows');
     }
   );
 
   test('throws on a malformed body and without a key', async () => {
-    await expect(providerWith(() => Response.json({})).provider.getUsage()).rejects.toThrow(
+    await expect(providerWith(() => Response.json(null)).provider.getUsage()).rejects.toThrow(
       'malformed'
     );
     await expect(new CommandCodeProvider({}).getUsage()).rejects.toThrow('not configured');
