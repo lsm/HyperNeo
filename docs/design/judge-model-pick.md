@@ -68,22 +68,50 @@ routing ([desktop worker model choice](desktop-worker-model-choice.md)).
 
 ### Which model judges
 
-The judge runs on the provider Neo's root session is running on now: that session's
-`config.provider` and `config.model`, which follow a fallback switch. The saved preference
-(`NeoService.modelPreference`, `packages/daemon/src/lib/neo/service.ts:808`) would not follow it,
-because `effectiveNeoPreference` returns the saved entry first
-(`packages/daemon/src/lib/neo/model-preference.ts:110-111`). Every working setup has a running Neo,
-including setups whose workers are all desktop apps. On that provider the judge uses its cheap
-model when it has one (`getCheapTierModel`, `packages/daemon/src/lib/provider-service.ts:286`),
-else Neo's current model. It runs through
-`runOneShotModel` (`packages/daemon/src/lib/agent/one-shot-model.ts:134`) with no tools and
-thinking off. No model name is hard-coded and no setting is added.
+The owner can set the judge model. One new global setting, `judgeModel?: { provider, model }`,
+sits beside the default model (`model`, `modelProvider`) and the desktop control models in
+`GlobalSettings` (`packages/shared/src/types/settings.ts:216-246`). It is edited on Settings →
+Models, in a "Judge model" row under "Default Model" that reuses that row's model picker and its
+`updateGlobalSettings` save (`packages/web/src/components/settings/ModelsSettings.tsx:1242-1252`,
+`1386-1411`, `1615-1625`). A Clear button removes it and returns to the default. It stores no
+thinking level, because the judge always runs with thinking off. No operation is added, so Neo
+does not change it.
 
-The trade-off: today routing needs no model call, and after this change it does. When Neo's
-current provider cannot answer, automatic starts and harder restarts are refused with
-`model_judge_failed` until it can, even if worker providers have room. Neo cannot plan new work
-then either, and a todo that names its model still starts. The design accepts this rather than
-add a second judge provider.
+The judge model is the first of these that exists:
+
+1. The `judgeModel` setting.
+2. The Sonnet or Terra model on the provider Neo's root session is running on now: that
+   session's `config.provider`, which follows a fallback switch. The saved preference
+   (`NeoService.modelPreference`, `packages/daemon/src/lib/neo/service.ts:809`) would not follow
+   it, because `effectiveNeoPreference` returns the saved entry first
+   (`packages/daemon/src/lib/neo/model-preference.ts:110-111`).
+   - On `anthropic`, the catalog entry whose `alias` is `sonnet`. The Claude SDK lists that alias
+     for every account that can use Sonnet and resolves it to the current Sonnet; the catalog
+     keeps the resolved id (`packages/daemon/src/lib/providers/anthropic-provider.ts:517-526`).
+   - On `anthropic-codex` (OpenAI through Codex), the first catalog entry whose id ends in
+     `-terra`, in catalog order. The catalog is the account's discovered model list
+     (`anthropic-to-codex-bridge-provider.ts:840-843`); today the entry is `gpt-5.6-terra`. A
+     later Terra is found the same way.
+   - On any other provider, or when the account's catalog has no such entry, this step gives
+     nothing.
+3. The system default model: `model` and `modelProvider`, resolved in the catalog the way new
+   sessions resolve them (`pickCatalogModel`,
+   `packages/daemon/src/lib/session/new-session-model.ts:78`).
+4. Neo's current model: the root session's `config.provider` and `config.model`. Every working
+   setup has a running Neo, including setups whose workers are all desktop apps, so this always
+   exists.
+
+The steps test only whether a model is set or listed, never whether it answers. The judge runs
+through `runOneShotModel` (`packages/daemon/src/lib/agent/one-shot-model.ts:134`) with no tools and
+thinking off. The names `sonnet` and `terra` are the only hard-coded model names, because the
+owner chose them.
+
+The trade-off: today routing needs no model call, and after this change it does. When the chosen
+judge model cannot answer, automatic starts and harder restarts are refused with
+`model_judge_failed` until it can, even if worker providers have room and a later step's model
+could answer. The refusal names the judge model and the step that chose it, so the owner can
+change the setting. A todo that names its model still starts. The design accepts this rather than
+try the next step or add a second judge.
 
 ### What the judge sees
 
@@ -102,8 +130,9 @@ will finish the work well, and more when the work is ambiguous or high-stakes.
 - Failure. An error, a 10-second timeout or an invalid pick refuses the start with
   `model_judge_failed: <cause>`. The reason goes back through the path `identity_required` already
   uses (`todo-add-operation.ts:314`, `todo-runner.ts:1035`). Neo sees it and can retry or name a
-  model. No fixed rule picks a line in its place.
-- Cost. About 2,000 input and 150 output tokens per automatic start, on Neo's provider.
+  model. No fixed rule picks a line in its place, and no other judge model is tried.
+- Cost. About 2,000 input and 150 output tokens per automatic start, on the judge model's
+  provider.
 - Latency. One one-shot call per automatic start, capped at 10 seconds. Named targets and
   desktop-control todos add nothing.
 
@@ -151,14 +180,16 @@ reported beside the result.
 
 ## Delivery
 
-1. Build. The judge module: model lookup, prompt, numbered list and reply check, and
-   `runOneShotModel` returning the reply's usage. It is tested and exported, but nothing calls it
-   yet. Estimate: 4 files, 125 lines, 150 test lines.
-2. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
+1. Setting. The `judgeModel` field and its "Judge model" row on Settings → Models. Nothing reads
+   it yet. Estimate: 2 files, 60 lines, 70 test lines.
+2. Build. The judge module: the four-step model lookup, prompt, numbered list and reply check,
+   and `runOneShotModel` returning the reply's usage. It is tested and exported, but nothing calls
+   it yet. Estimate: 4 files, 145 lines, 180 test lines.
+3. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
    leads the ranking with its reason, the record gets `judgeTokens`, and a failure refuses the
    start. `neo.model.rank` stops sizing and its prompt sentence goes. The two daemon strings and
    both verify scripts' size checks change with it. From this PR the table no longer decides.
    Estimate: 9 files, 110 lines, 220 test lines.
-3. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
+4. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
    design text listed above. Estimate: 8 files, 15 added and about 200 removed, 120 test lines
    removed.
