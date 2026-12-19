@@ -57,7 +57,8 @@ import {
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { sessionEventSubmission } from '../external-events/session-event-delivery.ts';
 import { neoFrontDeliveryWrites } from '../../storage/repositories/neo-front-input-worker.ts';
-import { replaceHumanCard, requireHumanCard } from './human-card.ts';
+import { checkActionCard } from './action-card-check.ts';
+import { requireHumanCard } from './human-card.ts';
 import {
   createNeoWorkerQuestionWriter,
   expectedReportLanguage,
@@ -216,6 +217,7 @@ import { createNeoTodoRunner, type NeoTodoRunner } from './todo-runner.ts';
 import { breakdownPolicy, planBreakdownSteps } from './plan-breakdown.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import { neoTodoPlaceRefusal, planNeoTodoDraft } from './todo-operations.ts';
+import { neoModelCompaction } from './session-policy.ts';
 import { neoWorkingKey } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
@@ -814,7 +816,7 @@ export class NeoService {
   }
 
   async saveModelPreference(preferences: NeoModelPreference): Promise<NeoModelPreference> {
-    const previous = this.db.getGlobalSettings().neo?.preferences?.thinkingLevel;
+    const before = this.db.getGlobalSettings().neo?.preferences;
     const updated = await gatewayFor(this.db.getDatabase()).call(
       globalSettingsWrites,
       'neoPreferences',
@@ -827,7 +829,7 @@ export class NeoService {
     const session = this.db.getSession(root.sessionId);
     if (
       session &&
-      previous !== saved.thinkingLevel &&
+      before?.thinkingLevel !== saved.thinkingLevel &&
       isNeoPreferenceLimited(saved, session.metadata.modelLimits, Date.now())
     )
       await this.sessions.updateSession(root.sessionId, {
@@ -836,6 +838,18 @@ export class NeoService {
     await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
     });
+    const active = this.db.getSession(root.sessionId)?.config;
+    if (
+      session &&
+      active?.model === session.config.model &&
+      active.provider === session.config.provider &&
+      neoModelCompaction(before, active)?.hardLimitTokens !==
+        neoModelCompaction(saved, active)?.hardLimitTokens
+    )
+      await this.sessions
+        .getSessionForControl(root.sessionId)
+        .then((live) => live?.restartQuery())
+        .catch((error) => this.log.warn('Neo compaction limit not applied', error));
     return saved;
   }
 
@@ -2078,81 +2092,14 @@ export class NeoService {
     const cards = await this.todos.read('openActionCards');
     for (const card of cards) {
       if (this.disposed) return;
-      if (Date.now() >= card.createdAt + ACTION_CARD_LIFETIME_MS) {
-        this.todos.retireActionCard(card, Date.now());
-        continue;
-      }
-      if (
-        card.action?.call.tool !== 'click' ||
-        card.heldAt != null ||
-        this.checkingCards.has(card.id)
-      )
-        continue;
+      if (this.checkingCards.has(card.id)) continue;
       this.checkingCards.add(card.id);
-      void this.checkClickCard(card)
+      void checkActionCard(card, Date.now(), this.todos, ({ todoId, sourceSession }) =>
+        this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
+      )
         .catch((error) => this.log.warn('Desktop approval read failed', error))
         .finally(() => this.checkingCards.delete(card.id));
     }
-  }
-
-  private async checkClickCard(card: NeoQuestion) {
-    const { action, sourceSession, todoId } = card;
-    const stored = action?.snapshot;
-    if (!action || !stored || !('window' in stored) || !sourceSession || !todoId) return;
-    const scope = await this.workerActionScope(
-      todoId,
-      sourceSession.daemon ? undefined : sourceSession.id
-    );
-    const observe = (snapshot?: typeof action.snapshot) =>
-      readWorkerActionSnapshot(
-        action,
-        { ...scope, onQueued: undefined },
-        snapshot,
-        performance.now() + 5000
-      );
-    const changed = (reason: unknown) =>
-      reason === 'target_changed' || reason === 'context_changed';
-    if (!changed(await observe(stored)) || this.disposed) return;
-    const fresh = await observe();
-    const verified = typeof fresh === 'string' ? fresh : await observe(fresh.snapshot);
-    if (typeof verified === 'string' && !changed(verified) && verified !== 'target_unverified')
-      return;
-    if (this.disposed) return;
-    this.todos.inTransaction(() => {
-      const current = this.todos.getQuestion(card.id);
-      if (current?.state !== 'open' || current.heldAt != null) return;
-      const now = Date.now();
-      if (
-        now >= card.createdAt + ACTION_CARD_LIFETIME_MS ||
-        (card.askId &&
-          this.todos
-            .listQuestions(card.askId)
-            .some((previous) => previous.replacedBy === card.id)) ||
-        typeof verified === 'string' ||
-        !('token' in verified) ||
-        verified.snapshot.window !== stored.window ||
-        verified.snapshot.target.role !== stored.target.role ||
-        verified.snapshot.target.label !== stored.target.label ||
-        (action.confirm && !verified.snapshot.deleteItem)
-      ) {
-        this.todos.retireActionCard(card, now);
-        return;
-      }
-      const warning = 'Page changed. Check the page before approving.';
-      const replacement = replaceHumanCard(
-        this.todos,
-        card,
-        crypto.randomUUID(),
-        {
-          ...card,
-          approvalStartedAt: card.createdAt,
-          text: warning + '\n' + card.text,
-          action: { ...action, snapshot: verified.snapshot },
-        },
-        now
-      );
-      if (replacement) this.todos.questionAnswers.bind(replacement.id, todoId, sourceSession);
-    });
   }
 
   private async workerActionScope(

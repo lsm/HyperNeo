@@ -559,7 +559,7 @@ describe('ModelSwitchHandler', () => {
         expect(reevaluateSpy).toHaveBeenCalledTimes(1);
       });
 
-      it('keeps Neo live only when the hard-limit window stays the same', async () => {
+      it('keeps Neo live only when the window and hard limit stay the same', async () => {
         const sqlite = new SQLite(':memory:');
         try {
           createNeoTables(sqlite);
@@ -572,7 +572,7 @@ describe('ModelSwitchHandler', () => {
           const fixture = (id: string, contextWindow: number) => ({
             ...TEST_MODELS[0],
             id,
-            alias: id,
+            alias: `${id}-alias`,
             contextWindow,
           });
           setModelsCache(
@@ -583,12 +583,16 @@ describe('ModelSwitchHandler', () => {
                   fixture('fixture-a', 1_000_000),
                   fixture('fixture-b', 1_000_000),
                   fixture('fixture-c', 200_000),
+                  fixture('fixture-d', 1_000_000),
                 ],
               ],
             ])
           );
           const queryObject = { setModel: setModelSpy } as unknown as Query;
-          queryCompactionSettings.set(queryObject, { autoCompactPercent: undefined });
+          queryCompactionSettings.set(queryObject, {
+            autoCompactPercent: undefined,
+            hardLimitTokens: 250_000,
+          });
           handler = createHandler({
             queryObject,
             db: {
@@ -602,6 +606,11 @@ describe('ModelSwitchHandler', () => {
                     autoCompactPercent: 10,
                     fallbacks: [
                       { model: 'fixture-b', provider: 'anthropic', autoCompactPercent: 60 },
+                      {
+                        model: 'fixture-d',
+                        provider: 'anthropic',
+                        compaction: { hardLimitTokens: 500_000 },
+                      },
                     ],
                   },
                 },
@@ -610,6 +619,8 @@ describe('ModelSwitchHandler', () => {
           });
           expect(await handler.canSwitchLive('fixture-b', 'anthropic')).toBe(true);
           expect(await handler.canSwitchLive('fixture-c', 'anthropic')).toBe(false);
+          expect(await handler.canSwitchLive('fixture-d', 'anthropic')).toBe(false);
+          expect(await handler.canSwitchLive('fixture-d-alias', 'anthropic')).toBe(false);
         } finally {
           sqlite.close();
         }

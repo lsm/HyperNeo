@@ -204,6 +204,7 @@ export function setupAuthHandlers(
 
         return {
           ...authStatus,
+          signIn: provider.getSignInState?.(),
           ...applyRecordedFailureToAuthStatus(provider.id, authStatus),
         };
       })

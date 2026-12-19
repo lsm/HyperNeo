@@ -42,7 +42,11 @@ import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
 import { getProviderCatalogEpoch, resolveSessionContextModelInfo } from '../model-service.ts';
-import { neoCompactionView, neoCoordinatorBinding } from '../neo/session-policy.ts';
+import {
+  neoCompactionView,
+  neoCoordinatorBinding,
+  neoSessionCompaction,
+} from '../neo/session-policy.ts';
 import { getProviderContextManager } from '../providers/factory.ts';
 import { MODEL_SERVER_FAILED, providerHoldReason } from '@hyperneo/shared/provider/error-taxonomy';
 import { isRetryableProviderError } from './transient-error-patterns.ts';
@@ -2105,6 +2109,7 @@ export class SDKMessageHandler {
           if (isRefreshStale()) return;
           const outcome = enforceContextBudget({
             role: coordinator ? 'neo' : worker ? 'todoWorker' : undefined,
+            compaction: neoSessionCompaction(this.ctx.db, session),
             naturalTurnId: typeof trigger === 'string' ? undefined : trigger.naturalTurnId,
             sessionId: session.id,
             providerId: session.config.provider,

@@ -1,4 +1,10 @@
-import type { Session } from '@hyperneo/shared';
+import {
+  findSameModel,
+  NEO_COMPACTION_DEFAULTS,
+  resolveCompactionLimits,
+  type Session,
+} from '@hyperneo/shared';
+import type { NeoCompactionLimits, NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
 import type { OperationCaller } from '../operations/registry.ts';
@@ -69,48 +75,59 @@ export function neoCompactionView<T extends Pick<Session, 'id' | 'config'>>(
     : session;
 }
 
+export function neoModelCompaction(
+  preferences: NeoModelPreference | undefined,
+  { model, provider }: { model?: string; provider?: string }
+): NeoCompactionLimits | undefined {
+  if (!preferences || !model || !provider) return undefined;
+  const saved = [preferences, ...(preferences.fallbacks ?? [])].map((entry) => ({
+    ...entry,
+    id: entry.model,
+    alias: entry.model,
+  }));
+  return findSameModel(saved, { model, provider })?.compaction;
+}
+
+export function neoSessionCompaction(
+  db: Database | undefined,
+  session: Pick<Session, 'id' | 'config'>
+): NeoCompactionLimits | undefined {
+  return db && neoCoordinatorBinding(db, session.id)
+    ? neoModelCompaction(db.getGlobalSettings?.().neo?.preferences, session.config)
+    : undefined;
+}
+
 export function neoSessionHardLimit(
   db: Database | undefined,
-  sessionId: string,
+  session: Pick<Session, 'id' | 'config'>,
   contextWindow: number | undefined
 ): number | undefined {
-  if (!neoCoordinatorBinding(db, sessionId)) return undefined;
-  const policy = resolveCompactionPolicy('neo', contextWindow);
+  if (!neoCoordinatorBinding(db, session.id)) return undefined;
+  const policy = resolveCompactionPolicy(
+    'neo',
+    contextWindow,
+    neoSessionCompaction(db, session),
+    session.config.provider
+  );
   return policy.ok ? policy.value.hardLimitTokens : undefined;
 }
 
 export type CompactionRole = 'neo' | 'todoWorker';
 export type CompactionLimits = { turnEndTokens: number; hardLimitTokens: number };
-export type CompactionPolicy = { turnEndTokens?: number; hardLimitTokens: number };
 
 const COMPACTION_DEFAULTS: Record<CompactionRole, CompactionLimits> = {
-  neo: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
+  neo: NEO_COMPACTION_DEFAULTS,
   todoWorker: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
 };
 
-const positiveTokens = (value: number) => Number.isSafeInteger(value) && value > 0;
-
-export function resolveCompactionPolicy(
+export const resolveCompactionPolicy = (
   role: CompactionRole,
   contextWindow: number | undefined,
-  overrides: Partial<CompactionLimits> = {}
-): { ok: true; value: CompactionPolicy } | { ok: false; reason: 'invalid_compaction_limits' } {
-  const limits = { ...COMPACTION_DEFAULTS[role], ...overrides };
-  if (
-    !positiveTokens(limits.turnEndTokens) ||
-    !positiveTokens(limits.hardLimitTokens) ||
-    limits.turnEndTokens >= limits.hardLimitTokens
-  )
-    return { ok: false, reason: 'invalid_compaction_limits' };
-  const hardLimitTokens =
-    contextWindow !== undefined && positiveTokens(contextWindow)
-      ? Math.min(limits.hardLimitTokens, contextWindow)
-      : limits.hardLimitTokens;
-  return {
-    ok: true,
-    value:
-      limits.turnEndTokens < hardLimitTokens
-        ? { turnEndTokens: limits.turnEndTokens, hardLimitTokens }
-        : { hardLimitTokens },
-  };
-}
+  overrides: Partial<CompactionLimits> = {},
+  providerId?: string
+) =>
+  resolveCompactionLimits(
+    { ...COMPACTION_DEFAULTS[role], ...overrides },
+    contextWindow,
+    providerId
+  );

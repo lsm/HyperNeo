@@ -83,7 +83,8 @@ idle state from `session.updated`, which every driver publishes. Nothing is driv
 ## 2. Compact when the cache is warm
 
 Resolve two independent token counts in core for Neo and for workers inside a todo.
-Start both roles at `turnEndTokens = 150000` and `hardLimitTokens = 300000`. Pass the
+Start both roles at `turnEndTokens = 150000`, with `hardLimitTokens = 250000` for Neo and
+`300000` for todo workers. Pass the
 resolved policy to both decisions. Changing either value must leave the other alone.
 Validate positive integers with the soft threshold below the hard limit. Recompute
 the effective limits on model changes and fallback. Respect a smaller native limit
