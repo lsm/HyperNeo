@@ -1,14 +1,11 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 
-const { mockCreateProvider, mockLoginProvider, mockToastError, mockToastSuccess } = vi.hoisted(
-  () => ({
-    mockCreateProvider: vi.fn(),
-    mockLoginProvider: vi.fn(),
-    mockToastError: vi.fn(),
-    mockToastSuccess: vi.fn(),
-  })
-);
+const { mockCreateProvider, mockLoginProvider, mockToastSuccess } = vi.hoisted(() => ({
+  mockCreateProvider: vi.fn(),
+  mockLoginProvider: vi.fn(),
+  mockToastSuccess: vi.fn(),
+}));
 
 vi.mock('../../../lib/api-helpers.ts', () => ({
   createProvider: (params: unknown, creds?: unknown) => mockCreateProvider(params, creds),
@@ -18,57 +15,20 @@ vi.mock('../../../lib/api-helpers.ts', () => ({
 
 vi.mock('../../../lib/toast.ts', () => ({
   toast: {
-    error: (msg: string) => mockToastError(msg),
+    error: vi.fn(),
     success: (msg: string) => mockToastSuccess(msg),
     info: vi.fn(),
     warning: vi.fn(),
   },
 }));
 
-vi.mock('../OAuthModal.tsx', () => ({
-  OAuthModal: ({ onCancel, onComplete }: { onCancel: () => void; onComplete: () => void }) => (
-    <div data-testid="oauth-modal">
-      <button data-testid="oauth-cancel-btn" onClick={onCancel}>
-        Cancel
-      </button>
-      <button data-testid="oauth-complete-btn" onClick={onComplete}>
-        Complete
-      </button>
-    </div>
-  ),
-}));
-
-vi.mock('../../ui/Button.tsx', () => ({
-  Button: ({
-    children,
-    variant,
-    onClick,
-    disabled,
-    loading,
-    ...rest
-  }: {
-    children: import('preact').ComponentChildren;
-    variant?: string;
-    onClick?: () => void;
-    disabled?: boolean;
-    loading?: boolean;
-    [key: string]: unknown;
-  }) => (
-    <button
-      data-testid={`button-${variant || 'primary'}`}
-      disabled={disabled || loading}
-      onClick={onClick}
-    >
-      {loading && <span data-testid="button-loading">Loading...</span>}
-      {children}
+vi.mock('../CustomEndpointEditor.tsx', () => ({
+  EditorModal: ({ state, onClose }: { state: { id: string }; onClose: () => void }) => (
+    <button type="button" data-testid="editor-modal" onClick={onClose}>
+      {state.id}
     </button>
   ),
-}));
-
-vi.mock('../CustomEndpointEditor.tsx', () => ({
-  EditorModal: () => <div data-testid="editor-modal">Editor</div>,
-  PresetPicker: () => <div data-testid="preset-picker">Presets</div>,
-  presetToEditor: vi.fn(),
+  presetToEditor: (preset: { template: { id?: string } }) => ({ id: preset.template.id }),
   editorToConfig: vi.fn(),
   validateEditor: vi.fn(() => null),
   testCustomEndpoint: vi.fn(),
@@ -76,188 +36,147 @@ vi.mock('../CustomEndpointEditor.tsx', () => ({
 
 import { AddProviderModal } from '../AddProviderModal.tsx';
 
+function open(existingProviderIds: string[] = []) {
+  const handlers = { onClose: vi.fn(), onProviderAdded: vi.fn(), onSignInStarted: vi.fn() };
+  render(<AddProviderModal existingProviderIds={existingProviderIds} {...handlers} />);
+  return handlers;
+}
+
+const button = (name: RegExp | string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+const enterKey = (value: string) =>
+  fireEvent.input(screen.getByLabelText('API key'), { target: { value } });
+
 describe('AddProviderModal', () => {
   beforeEach(() => {
-    cleanup();
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    mockCreateProvider.mockResolvedValue({ success: true, provider: { id: '1' } });
   });
 
-  afterEach(() => {
-    cleanup();
+  afterEach(cleanup);
+
+  it('offers every provider that is not added yet', () => {
+    open(['anthropic']);
+
+    expect(screen.queryByRole('button', { name: /^Anthropic\b(?!-)/ })).toBeNull();
+    expect(screen.getByText('Already added: Anthropic')).toBeTruthy();
+    for (const name of [/OpenAI Codex/, /Kimi/, /MiniMax/, /LM Studio/]) {
+      expect(button(name)).toBeTruthy();
+    }
   });
 
-  it('renders quick-add provider cards', async () => {
-    render(
-      <AddProviderModal existingProviderIds={[]} onClose={() => {}} onProviderAdded={() => {}} />
+  it('finds a provider by name or description', () => {
+    open();
+    const search = screen.getByLabelText('Search providers');
+
+    fireEvent.input(search, { target: { value: 'moonshot' } });
+    expect(button(/Kimi/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /OpenRouter/ })).toBeNull();
+
+    fireEvent.input(search, { target: { value: 'nothing like this' } });
+    expect(screen.getByText('No provider matches “nothing like this”.')).toBeTruthy();
+  });
+
+  it('connects a provider with a key', async () => {
+    const { onClose, onProviderAdded } = open();
+    fireEvent.click(button(/DeepSeek/));
+    expect(button('Connect').disabled).toBe(true);
+
+    enterKey('  sk-test  ');
+    fireEvent.submit(screen.getByLabelText('API key').closest('form')!);
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(mockCreateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'deepseek', kind: 'built_in', authType: 'api_key' }),
+      { apiKey: 'sk-test' }
     );
-    await waitFor(() => {
-      expect(screen.getByText('Anthropic')).toBeTruthy();
-      expect(screen.getByText('OpenAI Codex')).toBeTruthy();
-      expect(screen.getByText('OpenRouter')).toBeTruthy();
-      expect(screen.getByText('Ollama')).toBeTruthy();
-    });
+    expect(onProviderAdded).toHaveBeenCalled();
+    expect(mockToastSuccess).toHaveBeenCalledWith('DeepSeek added');
   });
 
-  it('shows already-added state for existing providers', async () => {
-    render(
-      <AddProviderModal
-        existingProviderIds={['anthropic']}
-        onClose={() => {}}
-        onProviderAdded={() => {}}
-      />
-    );
-    await waitFor(() => {
-      expect(screen.getByText('Already added')).toBeTruthy();
-    });
-  });
+  it('saves the Kimi account region with the key', async () => {
+    open();
+    fireEvent.click(button(/Kimi/));
+    fireEvent.change(screen.getByLabelText('Account region'), { target: { value: 'global' } });
+    enterKey('sk-test');
+    fireEvent.click(button('Connect'));
 
-  it('creates API key provider on add', async () => {
-    mockCreateProvider.mockResolvedValue({
-      success: true,
-      provider: { id: '1', providerId: 'anthropic' },
-    });
-    const onProviderAdded = vi.fn();
-    const onClose = vi.fn();
-
-    render(
-      <AddProviderModal
-        existingProviderIds={[]}
-        onClose={onClose}
-        onProviderAdded={onProviderAdded}
-      />
-    );
-    await waitFor(() => screen.getByText('Anthropic'));
-
-    const input = screen.getAllByPlaceholderText('API key')[0] as HTMLInputElement;
-    fireEvent.input(input, { target: { value: 'sk-test' } });
-
-    const addButton = screen.getAllByText('Add')[0];
-    fireEvent.click(addButton);
-
-    await waitFor(() => {
+    await waitFor(() =>
       expect(mockCreateProvider).toHaveBeenCalledWith(
-        expect.objectContaining({ providerId: 'anthropic', kind: 'built_in' }),
+        expect.objectContaining({ configJson: JSON.stringify({ region: 'global' }) }),
         { apiKey: 'sk-test' }
-      );
-      expect(mockToastSuccess).toHaveBeenCalledWith('Anthropic added');
-      expect(onProviderAdded).toHaveBeenCalled();
-    });
+      )
+    );
   });
 
-  it('shows error when API key is empty for key-based provider', async () => {
-    render(
-      <AddProviderModal existingProviderIds={[]} onClose={() => {}} onProviderAdded={() => {}} />
-    );
-    await waitFor(() => screen.getByText('Anthropic'));
+  it('adds a provider that needs no key', async () => {
+    open();
+    fireEvent.click(button(/^Ollama Models on this computer/));
+    expect(screen.queryByLabelText('API key')).toBeNull();
+    fireEvent.click(button('Add Ollama'));
 
-    const addButton = screen.getAllByText('Add')[0];
-    fireEvent.click(addButton);
-
-    await waitFor(() => {
-      expect(mockToastError).toHaveBeenCalledWith('API key is required');
-    });
-  });
-
-  it('initiates OAuth login before creating provider record', async () => {
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
-    mockCreateProvider.mockResolvedValue({
-      success: true,
-      provider: { id: '1', providerId: 'anthropic' },
-    });
-    const onProviderAdded = vi.fn();
-
-    render(
-      <AddProviderModal
-        existingProviderIds={[]}
-        onClose={() => {}}
-        onProviderAdded={onProviderAdded}
-      />
-    );
-    await waitFor(() => screen.getByText('OpenAI Codex'));
-
-    const connectButton = screen.getAllByText('Connect')[0];
-    fireEvent.click(connectButton);
-
-    await waitFor(() => {
-      expect(mockLoginProvider).toHaveBeenCalledWith('anthropic-codex');
+    await waitFor(() =>
       expect(mockCreateProvider).toHaveBeenCalledWith(
-        expect.objectContaining({
-          providerId: 'anthropic-codex',
-          kind: 'built_in',
-          authType: 'oauth',
-        }),
+        expect.objectContaining({ providerId: 'ollama', authType: 'none' }),
         undefined
-      );
-      expect(onProviderAdded).toHaveBeenCalled();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('oauth-modal')).toBeTruthy();
-    });
-  });
-
-  it('leaves opening the OAuth consent page to the user click in the modal', async () => {
-    const openMock = vi.spyOn(window, 'open').mockImplementation(() => null);
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
-    mockCreateProvider.mockResolvedValue({
-      success: true,
-      provider: { id: '1', providerId: 'anthropic' },
-    });
-
-    render(
-      <AddProviderModal existingProviderIds={[]} onClose={() => {}} onProviderAdded={() => {}} />
+      )
     );
-    await waitFor(() => screen.getByText('OpenAI Codex'));
-    fireEvent.click(screen.getAllByText('Connect')[0]);
-    await waitFor(() => expect(screen.getByTestId('oauth-modal')).toBeTruthy());
-
-    expect(openMock).not.toHaveBeenCalled();
-    openMock.mockRestore();
   });
 
-  it('does not create provider record when OAuth login fails', async () => {
+  it('keeps the key on screen and says why when adding fails', async () => {
+    mockCreateProvider.mockRejectedValue(new Error('Keychain is locked'));
+    const { onClose } = open();
+    fireEvent.click(button(/DeepSeek/));
+    enterKey('sk-test');
+    fireEvent.click(button('Connect'));
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Keychain is locked');
+    expect((screen.getByLabelText('API key') as HTMLInputElement).value).toBe('sk-test');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('hands a started sign-in over without opening the consent page', async () => {
+    const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
+    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.test/oauth' });
+    const { onSignInStarted } = open();
+    fireEvent.click(button(/Anthropic Claude/));
+    expect(screen.getByLabelText('API key')).toBeTruthy();
+    fireEvent.click(button('Sign in with Claude'));
+
+    await waitFor(() =>
+      expect(onSignInStarted).toHaveBeenCalledWith(
+        expect.objectContaining({
+          providerId: 'anthropic',
+          providerName: 'Anthropic',
+          authUrl: 'https://example.test/oauth',
+        })
+      )
+    );
+    expect(mockCreateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ providerId: 'anthropic', authType: 'oauth' }),
+      undefined
+    );
+    expect(openWindow).not.toHaveBeenCalled();
+    openWindow.mockRestore();
+  });
+
+  it('adds nothing when the sign-in cannot start', async () => {
     mockLoginProvider.mockResolvedValue({ success: false, error: 'OAuth denied' });
+    const { onSignInStarted } = open();
+    fireEvent.click(button(/GitHub Copilot/));
+    fireEvent.click(button('Sign in with GitHub'));
 
-    render(
-      <AddProviderModal existingProviderIds={[]} onClose={() => {}} onProviderAdded={() => {}} />
-    );
-    await waitFor(() => screen.getByText('GitHub Copilot'));
-
-    const connectButton = screen.getAllByText('Connect')[1];
-    fireEvent.click(connectButton);
-
-    await waitFor(() => {
-      expect(mockLoginProvider).toHaveBeenCalledWith('anthropic-copilot');
-      expect(mockToastError).toHaveBeenCalledWith('OAuth denied');
-    });
-
+    expect((await screen.findByRole('alert')).textContent).toBe('OAuth denied');
     expect(mockCreateProvider).not.toHaveBeenCalled();
+    expect(onSignInStarted).not.toHaveBeenCalled();
   });
 
-  it('expands more providers section', async () => {
-    render(
-      <AddProviderModal existingProviderIds={[]} onClose={() => {}} onProviderAdded={() => {}} />
-    );
-    await waitFor(() => screen.getByText('More providers'));
-
-    fireEvent.click(screen.getByText('More providers'));
-
-    await waitFor(() => {
-      expect(screen.getByText('Kimi')).toBeTruthy();
-      expect(screen.getByText('MiniMax')).toBeTruthy();
-    });
-  });
-
-  it('opens preset picker for custom endpoint', async () => {
-    render(
-      <AddProviderModal existingProviderIds={[]} onClose={() => {}} onProviderAdded={() => {}} />
-    );
-    await waitFor(() => screen.getByText('Custom endpoint'));
-
-    fireEvent.click(screen.getByText('Custom endpoint'));
-
-    await waitFor(() => {
-      expect(screen.getByTestId('preset-picker')).toBeTruthy();
-    });
+  it('returns to the list from a provider and from a custom endpoint', () => {
+    open(['custom:lmstudio']);
+    fireEvent.click(button(/DeepSeek/));
+    fireEvent.click(button('All providers'));
+    fireEvent.click(button(/LM Studio/));
+    expect(screen.getByTestId('editor-modal').textContent).toBe('lmstudio-2');
+    fireEvent.click(screen.getByTestId('editor-modal'));
+    expect(screen.getByLabelText('Search providers')).toBeTruthy();
   });
 });

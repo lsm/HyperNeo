@@ -31,8 +31,8 @@ try {
   const page = await context.newPage();
   await page.goto(`${base}/settings?tab=providers`);
   await page.getByRole('button', { name: 'Add Provider' }).click();
-  const row = page.locator('div', { hasText: 'OpenAI Codex' }).filter({ has: page.getByRole('button', { name: 'Connect' }) }).last();
-  await row.getByRole('button', { name: 'Connect' }).click();
+  await page.getByRole('button', { name: 'OpenAI Codex' }).click();
+  await page.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
   const open = page.getByRole('button', { name: 'Open Auth URL' });
   await open.waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);

@@ -120,14 +120,22 @@ vi.mock('../AddProviderModal.tsx', () => ({
   AddProviderModal: ({
     onClose,
     onProviderAdded,
+    onSignInStarted,
   }: {
     onClose: () => void;
     onProviderAdded: () => void;
+    onSignInStarted: (flow: { providerId: string; providerName: string }) => void;
   }) => (
     <div data-testid="add-provider-modal">
       <input data-testid="add-modal-input" />
       <button data-testid="add-modal-close" onClick={onClose}>
         Close
+      </button>
+      <button
+        data-testid="add-modal-sign-in"
+        onClick={() => onSignInStarted({ providerId: 'anthropic-codex', providerName: 'Codex' })}
+      >
+        Sign in
       </button>
       <button data-testid="add-modal-refresh" onClick={onProviderAdded}>
         Refresh
@@ -202,7 +210,6 @@ vi.mock('../../ui/Button.tsx', () => ({
 
 vi.mock('../CustomEndpointEditor.tsx', () => ({
   EditorModal: () => <div data-testid="editor-modal">Editor</div>,
-  PresetPicker: () => <div data-testid="preset-picker">Presets</div>,
   presetToEditor: vi.fn(),
   editorToConfig: vi.fn(),
   validateEditor: vi.fn(() => null),
@@ -426,6 +433,23 @@ describe('ProvidersSettings', () => {
     expect((screen.getByTestId('add-modal-input') as HTMLInputElement).value).toBe(
       'oauth in progress'
     );
+  });
+
+  it('replaces the add dialog with the sign-in and closes it once signed in', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [createMockProvider('1', 'anthropic-codex', { authType: 'oauth' })],
+    });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /add provider/i }));
+    fireEvent.click(screen.getByTestId('add-modal-sign-in'));
+
+    expect(screen.queryByTestId('add-provider-modal')).toBeNull();
+    expect(screen.getByTestId('oauth-provider-name').textContent).toBe('Codex');
+
+    mockListProviderAuthStatus.mockResolvedValue({
+      providers: [{ id: 'anthropic-codex', displayName: 'Codex', isAuthenticated: true }],
+    });
+    await waitFor(() => expect(screen.queryByTestId('oauth-modal')).toBeNull(), { timeout: 4000 });
   });
 
   it('silently reconciles provider state after reconnecting', async () => {

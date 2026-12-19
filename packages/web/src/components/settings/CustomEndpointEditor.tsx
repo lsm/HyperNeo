@@ -24,7 +24,7 @@ import {
   formControlClass,
 } from '../ui/FormField.tsx';
 import { Modal } from '../ui/Modal.tsx';
-import { CUSTOM_ENDPOINT_PRESETS, type CustomEndpointPreset } from './customEndpointPresets.ts';
+import type { CustomEndpointPreset } from './customEndpointPresets.ts';
 
 const TYPE_OPTIONS: Array<{ value: CustomEndpointType; label: string }> = [
   { value: 'openai-chat', label: 'OpenAI Chat Completions' },
@@ -680,34 +680,6 @@ export function EditorModal({
             </div>
           )}
         </div>
-      </div>
-    </Modal>
-  );
-}
-
-export interface PresetPickerProps {
-  onPick: (preset: CustomEndpointPreset) => void;
-  onClose: () => void;
-}
-
-export function PresetPicker({ onPick, onClose }: PresetPickerProps) {
-  return (
-    <Modal isOpen onClose={onClose} title="Choose a preset" size="sm">
-      <div class="space-y-1">
-        {CUSTOM_ENDPOINT_PRESETS.map((preset) => (
-          <button
-            key={preset.key}
-            type="button"
-            onClick={() => onPick(preset)}
-            class="w-full text-left px-3 py-2 rounded hover:bg-fill-strong transition-colors"
-          >
-            <div class="text-sm text-fg font-medium">{preset.label}</div>
-            <div class="text-xs text-fg-faint mt-0.5">{preset.description}</div>
-            {preset.apiKeyRequired && (
-              <div class="text-[10px] text-warning mt-0.5">Requires API key</div>
-            )}
-          </button>
-        ))}
       </div>
     </Modal>
   );

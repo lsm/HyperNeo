@@ -1632,6 +1632,11 @@ export function ProvidersSettings() {
           existingProviderIds={providers.map((p) => p.providerId)}
           onClose={() => setShowAddModal(false)}
           onProviderAdded={() => loadProviders(false)}
+          onSignInStarted={(flow) => {
+            setShowAddModal(false);
+            setOauthFlow(flow);
+            void loadProviders(false);
+          }}
         />
       )}
 

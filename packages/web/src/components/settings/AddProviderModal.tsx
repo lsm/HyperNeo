@@ -1,142 +1,114 @@
-import { ChevronRightGlyph } from '../icons/common-glyphs.tsx';
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { createProvider, loginProvider, submitProviderCallback } from '../../lib/api-helpers.ts';
+import { createProvider, loginProvider } from '../../lib/api-helpers.ts';
+import { providerLogoColor } from '../../lib/provider-brand.ts';
 import { toast } from '../../lib/toast.ts';
-import { Button } from '../ui/Button.tsx';
+import { cn } from '../../lib/utils.ts';
+import { ChevronRightGlyph } from '../icons/common-glyphs.tsx';
+import { ProviderLogo } from '../ProviderLogo.tsx';
+import { FORM_CONTROL_CLASS } from '../ui/FormField.tsx';
 import { Modal } from '../ui/Modal.tsx';
-import { OAuthModal, type OAuthFlowState } from './OAuthModal.tsx';
 import {
   EditorModal,
-  PresetPicker,
   presetToEditor,
   editorToConfig,
   validateEditor,
   testCustomEndpoint,
   type EditorState,
 } from './CustomEndpointEditor.tsx';
+import { CUSTOM_ENDPOINT_PRESETS, type CustomEndpointPreset } from './customEndpointPresets.ts';
+import type { OAuthFlowState } from './OAuthModal.tsx';
+import { ProviderConnectForm } from './ProviderConnectForm.tsx';
+import {
+  BUILT_IN_PROVIDERS,
+  type BuiltInProviderPreset,
+  type KimiRegion,
+  matchesQuery,
+} from './provider-catalog.ts';
 import { useFetchModels } from './useFetchModels.ts';
-import type { ProviderAuthResponse } from '@hyperneo/shared/provider';
-
-interface BuiltInProviderPreset {
-  providerId: string;
-  displayName: string;
-  authType: 'api_key' | 'oauth' | 'none';
-  description: string;
-}
-
-const QUICK_ADD_PROVIDERS: BuiltInProviderPreset[] = [
-  {
-    providerId: 'anthropic',
-    displayName: 'Anthropic',
-    authType: 'api_key',
-    description: 'Claude models',
-  },
-  {
-    providerId: 'anthropic-codex',
-    displayName: 'OpenAI Codex',
-    authType: 'oauth',
-    description: 'GPT-4o, Codex via OpenAI',
-  },
-  {
-    providerId: 'anthropic-copilot',
-    displayName: 'GitHub Copilot',
-    authType: 'oauth',
-    description: 'Copilot models',
-  },
-  {
-    providerId: 'openrouter',
-    displayName: 'OpenRouter',
-    authType: 'api_key',
-    description: 'Multi-model hub',
-  },
-  {
-    providerId: 'glm',
-    displayName: 'Z.ai',
-    authType: 'api_key',
-    description: 'Zhipu AI models',
-  },
-  {
-    providerId: 'ollama',
-    displayName: 'Ollama',
-    authType: 'none',
-    description: 'Local models at localhost',
-  },
-];
-
-const MORE_PROVIDERS: BuiltInProviderPreset[] = [
-  {
-    providerId: 'kimi',
-    displayName: 'Kimi',
-    authType: 'api_key',
-    description: 'Moonshot AI models',
-  },
-  {
-    providerId: 'minimax',
-    displayName: 'MiniMax',
-    authType: 'api_key',
-    description: 'MiniMax models',
-  },
-  {
-    providerId: 'opencode',
-    displayName: 'OpenCode Go',
-    authType: 'api_key',
-    description: 'Open coding models routed by OpenCode Go',
-  },
-  {
-    providerId: 'deepseek',
-    displayName: 'DeepSeek',
-    authType: 'api_key',
-    description: 'DeepSeek V4 models',
-  },
-  {
-    providerId: 'ollama-cloud',
-    displayName: 'Ollama Cloud',
-    authType: 'api_key',
-    description: 'Cloud Ollama endpoints',
-  },
-];
 
 interface AddProviderModalProps {
   existingProviderIds: string[];
   onClose: () => void;
   onProviderAdded: () => void;
+  onSignInStarted: (flow: OAuthFlowState) => void;
 }
 
-const KIMI_REGION_OPTIONS = [
-  { value: 'china', label: 'China (api.kimi.com)' },
-  { value: 'global', label: 'Global (api.moonshot.ai)' },
-] as const;
+function Choice({
+  logo,
+  name,
+  description,
+  onPick,
+}: {
+  logo: string;
+  name: string;
+  description: string;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      class="flex min-w-0 items-center gap-3 rounded-lg border border-line px-3 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-fill-soft"
+    >
+      <span
+        class="flex h-8 w-8 flex-shrink-0 items-center justify-center"
+        style={{ color: providerLogoColor(logo) }}
+      >
+        <ProviderLogo provider={logo} class="h-5 w-5" />
+      </span>
+      <span class="min-w-0">
+        <span class="block truncate text-sm font-medium text-fg">{name}</span>
+        <span class="block truncate text-xs text-fg-muted">{description}</span>
+      </span>
+    </button>
+  );
+}
+
+function ChoiceGroup({ title, children }: { title: string; children: ComponentChildren }) {
+  return (
+    <section>
+      <h3 class="mb-2 text-xs font-medium text-fg-muted">{title}</h3>
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">{children}</div>
+    </section>
+  );
+}
 
 export function AddProviderModal({
   existingProviderIds,
   onClose,
   onProviderAdded,
+  onSignInStarted,
 }: AddProviderModalProps) {
-  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
-  const [addingId, setAddingId] = useState<string | null>(null);
-  const [oauthFlow, setOauthFlow] = useState<OAuthFlowState | null>(null);
-  const [showMore, setShowMore] = useState(false);
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<BuiltInProviderPreset | null>(null);
+  const [busy, setBusy] = useState<'key' | 'sign-in' | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [customEditor, setCustomEditor] = useState<EditorState | null>(null);
-  const [showPresets, setShowPresets] = useState(false);
   const [savingCustom, setSavingCustom] = useState(false);
   const [testingCustom, setTestingCustom] = useState(false);
-  const [kimiRegion, setKimiRegion] = useState<'china' | 'global'>('china');
   const { fetchingModels, fetchedModels, fetchModelsError, fetchedAt, handleFetchModels } =
     useFetchModels(customEditor);
 
-  const isAdded = (providerId: string) => existingProviderIds.includes(providerId);
+  const added = BUILT_IN_PROVIDERS.filter((p) => existingProviderIds.includes(p.providerId));
+  const builtIn = BUILT_IN_PROVIDERS.filter(
+    (p) =>
+      !existingProviderIds.includes(p.providerId) &&
+      matchesQuery(query, p.displayName, p.description, p.providerId)
+  );
+  const custom = CUSTOM_ENDPOINT_PRESETS.filter((p) => matchesQuery(query, p.label, p.description));
 
-  const handleApiKeyChange = (providerId: string, value: string) => {
-    setApiKeys((prev) => ({ ...prev, [providerId]: value }));
+  const pick = (preset: BuiltInProviderPreset | null) => {
+    setError(null);
+    setPicked(preset);
   };
 
-  const handleAddBuiltIn = async (preset: BuiltInProviderPreset) => {
-    const key = apiKeys[preset.providerId]?.trim();
-    if (preset.authType === 'api_key' && !key) {
-      toast.error('API key is required');
-      return;
-    }
-    setAddingId(preset.providerId);
+  const connect = async (
+    preset: BuiltInProviderPreset,
+    { apiKey, region }: { apiKey?: string; region?: KimiRegion }
+  ) => {
+    setBusy('key');
+    setError(null);
     try {
       await createProvider(
         {
@@ -145,30 +117,29 @@ export function AddProviderModal({
           kind: 'built_in',
           authType: preset.authType,
           isEnabled: true,
-          configJson:
-            preset.providerId === 'kimi' ? JSON.stringify({ region: kimiRegion }) : undefined,
+          configJson: region ? JSON.stringify({ region }) : undefined,
         },
-        preset.authType === 'api_key' && key ? { apiKey: key } : undefined
+        apiKey ? { apiKey } : undefined
       );
       toast.success(`${preset.displayName} added`);
       onProviderAdded();
-      if (!oauthFlow) onClose();
+      onClose();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to add provider');
+      setError(err instanceof Error ? err.message : 'Could not add this provider');
     } finally {
-      setAddingId(null);
+      setBusy(null);
     }
   };
 
-  const handleOAuthLogin = async (preset: BuiltInProviderPreset) => {
-    setAddingId(preset.providerId);
+  const signIn = async (preset: BuiltInProviderPreset) => {
+    setBusy('sign-in');
+    setError(null);
     try {
-      const response: ProviderAuthResponse = await loginProvider(preset.providerId);
+      const response = await loginProvider(preset.providerId);
       if (!response.success) {
-        toast.error(response.error || 'Failed to start OAuth flow');
+        setError(response.error || 'Could not start the sign-in');
         return;
       }
-
       await createProvider(
         {
           providerId: preset.providerId,
@@ -179,9 +150,7 @@ export function AddProviderModal({
         },
         undefined
       );
-      onProviderAdded();
-
-      setOauthFlow({
+      onSignInStarted({
         providerId: preset.providerId,
         providerName: preset.displayName,
         authUrl: response.authUrl,
@@ -189,25 +158,13 @@ export function AddProviderModal({
         verificationUri: response.verificationUri,
       });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Failed to start login');
+      setError(err instanceof Error ? err.message : 'Could not start the sign-in');
     } finally {
-      setAddingId(null);
+      setBusy(null);
     }
   };
 
-  const handleOAuthCancel = () => {
-    setOauthFlow(null);
-  };
-
-  const handleOAuthComplete = () => {
-    toast.success(`${oauthFlow?.providerName ?? 'Provider'} authenticated successfully`);
-    setOauthFlow(null);
-    onProviderAdded();
-    onClose();
-  };
-
-  const handlePickPreset = (preset: import('./customEndpointPresets.ts').CustomEndpointPreset) => {
-    setShowPresets(false);
+  const handlePickPreset = (preset: CustomEndpointPreset) => {
     let candidateId = preset.template.id ?? 'custom';
     const taken = new Set(existingProviderIds.map((id) => id.replace(/^custom:/, '')));
     let suffix = 1;
@@ -268,209 +225,105 @@ export function AddProviderModal({
     }
   };
 
-  const renderProviderCard = (preset: BuiltInProviderPreset) => {
-    const added = isAdded(preset.providerId);
-    const showRegionPicker = preset.providerId === 'kimi' && !added;
+  if (customEditor) {
     return (
-      <div
-        key={preset.providerId}
-        class={`rounded-lg border border-line-strong bg-surface-overlay p-3 flex flex-col gap-2 ${added ? 'opacity-50' : ''}`}
-      >
-        <div class="flex items-center justify-between">
-          <div>
-            <div class="text-sm font-medium text-fg">{preset.displayName}</div>
-            <div class="text-xs text-fg-faint">{preset.description}</div>
-          </div>
-          <span
-            class={`text-[10px] px-1.5 py-0.5 rounded-full ${
-              preset.authType === 'api_key'
-                ? 'bg-accent/40 text-accent-soft'
-                : preset.authType === 'oauth'
-                  ? 'bg-cat-purple/40 text-cat-purple'
-                  : 'bg-surface-raised text-fg-muted'
-            }`}
-          >
-            {preset.authType === 'api_key'
-              ? 'API Key'
-              : preset.authType === 'oauth'
-                ? 'OAuth'
-                : 'None'}
-          </span>
-        </div>
-
-        {showRegionPicker && (
-          <div class="flex flex-col gap-1">
-            <label
-              for={`kimi-region-${preset.providerId}`}
-              class="text-[10px] uppercase tracking-wider text-fg-faint"
-            >
-              Region
-            </label>
-            <select
-              id={`kimi-region-${preset.providerId}`}
-              value={kimiRegion}
-              onChange={(e) => setKimiRegion(e.currentTarget.value as 'china' | 'global')}
-              class="bg-bg border border-line rounded px-2 py-1 text-xs text-fg focus:outline-none focus:border-accent"
-            >
-              {KIMI_REGION_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {added ? (
-          <div class="text-xs text-fg-faint">Already added</div>
-        ) : preset.authType === 'api_key' ? (
-          <div class="flex flex-col gap-2">
-            <div class="flex gap-2">
-              <input
-                type="password"
-                placeholder="API key"
-                value={apiKeys[preset.providerId] ?? ''}
-                onInput={(e) => handleApiKeyChange(preset.providerId, e.currentTarget.value)}
-                class="flex-1 min-w-0 bg-bg border border-line rounded px-2 py-1 text-xs text-fg focus:outline-none focus:border-accent font-mono"
-              />
-              <Button
-                size="xs"
-                variant="primary"
-                onClick={() => handleAddBuiltIn(preset)}
-                loading={addingId === preset.providerId}
-                disabled={addingId !== null}
-              >
-                Add
-              </Button>
-            </div>
-            {preset.providerId === 'anthropic' && (
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() => handleOAuthLogin(preset)}
-                loading={addingId === preset.providerId}
-                disabled={addingId !== null}
-                fullWidth
-              >
-                Login with Claude subscription
-              </Button>
-            )}
-          </div>
-        ) : preset.authType === 'oauth' ? (
-          <Button
-            size="xs"
-            variant="primary"
-            onClick={() => handleOAuthLogin(preset)}
-            loading={addingId === preset.providerId}
-            disabled={addingId !== null}
-            fullWidth
-          >
-            Connect
-          </Button>
-        ) : (
-          <Button
-            size="xs"
-            variant="primary"
-            onClick={() => handleAddBuiltIn(preset)}
-            loading={addingId === preset.providerId}
-            disabled={addingId !== null}
-            fullWidth
-          >
-            Add
-          </Button>
-        )}
-      </div>
+      <EditorModal
+        state={customEditor}
+        existingIds={existingProviderIds
+          .filter((id) => id.startsWith('custom:'))
+          .map((id) => id.slice(7))}
+        onChange={setCustomEditor}
+        onSave={handleSaveCustom}
+        onClose={() => setCustomEditor(null)}
+        saving={savingCustom}
+        onTest={handleTestCustom}
+        testing={testingCustom}
+        onFetchModels={handleFetchModels}
+        fetchingModels={fetchingModels}
+        fetchedModels={fetchedModels}
+        fetchModelsError={fetchModelsError}
+        fetchedAt={fetchedAt}
+      />
     );
-  };
+  }
+
+  if (picked) {
+    return (
+      <Modal isOpen onClose={onClose} title={`Connect ${picked.displayName}`} size="sm">
+        <ProviderConnectForm
+          key={picked.providerId}
+          preset={picked}
+          busy={busy}
+          error={error}
+          onConnect={(input) => void connect(picked, input)}
+          onSignIn={() => void signIn(picked)}
+        />
+        <button
+          type="button"
+          onClick={() => pick(null)}
+          disabled={busy !== null}
+          class="mt-4 flex items-center gap-1 text-xs text-fg-muted hover:text-fg"
+        >
+          <ChevronRightGlyph
+            class="h-3 w-3 rotate-180"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          />
+          All providers
+        </button>
+      </Modal>
+    );
+  }
 
   return (
-    <>
-      <Modal isOpen onClose={onClose} title="Add Provider" size="lg">
-        <div class="space-y-4">
-          <div>
-            <h4 class="text-xs font-semibold uppercase tracking-wider text-fg-muted mb-2">
-              Quick Add
-            </h4>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {QUICK_ADD_PROVIDERS.map(renderProviderCard)}
-            </div>
-          </div>
-
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowMore((v) => !v)}
-              class="flex items-center gap-1 text-xs font-medium text-fg-muted hover:text-fg-soft transition-colors"
-            >
-              <ChevronRightGlyph
-                class={`w-3 h-3 transition-transform ${showMore ? 'rotate-90' : ''}`}
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
+    <Modal isOpen onClose={onClose} title="Add provider" size="lg">
+      <div class="space-y-5">
+        <input
+          type="search"
+          aria-label="Search providers"
+          placeholder="Search providers"
+          value={query}
+          onInput={(event) => setQuery(event.currentTarget.value)}
+          class={cn(FORM_CONTROL_CLASS, 'py-2')}
+        />
+        {builtIn.length > 0 && (
+          <ChoiceGroup title="Providers">
+            {builtIn.map((preset) => (
+              <Choice
+                key={preset.providerId}
+                logo={preset.providerId}
+                name={preset.displayName}
+                description={preset.description}
+                onPick={() => pick(preset)}
               />
-              More providers
-            </button>
-            {showMore && (
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                {MORE_PROVIDERS.map(renderProviderCard)}
-              </div>
-            )}
-          </div>
-
-          <div class="pt-2 border-t border-line">
-            <button
-              type="button"
-              onClick={() => setShowPresets(true)}
-              class="w-full text-left px-3 py-2.5 rounded-lg border border-dashed border-line-strong hover:border-line-strong hover:bg-fill-soft transition-colors"
-            >
-              <div class="text-sm font-medium text-fg-soft">Custom endpoint</div>
-              <div class="text-xs text-fg-faint mt-0.5">
-                Self-hosted or third-party API (Ollama, LM Studio, LiteLLM...)
-              </div>
-            </button>
-          </div>
-        </div>
-      </Modal>
-
-      {showPresets && (
-        <PresetPicker onPick={handlePickPreset} onClose={() => setShowPresets(false)} />
-      )}
-
-      {customEditor && (
-        <EditorModal
-          state={customEditor}
-          existingIds={existingProviderIds
-            .filter((id) => id.startsWith('custom:'))
-            .map((id) => id.slice(7))}
-          onChange={setCustomEditor}
-          onSave={handleSaveCustom}
-          onClose={() => setCustomEditor(null)}
-          saving={savingCustom}
-          onTest={handleTestCustom}
-          testing={testingCustom}
-          onFetchModels={handleFetchModels}
-          fetchingModels={fetchingModels}
-          fetchedModels={fetchedModels}
-          fetchModelsError={fetchModelsError}
-          fetchedAt={fetchedAt}
-        />
-      )}
-
-      {oauthFlow && (
-        <OAuthModal
-          providerName={oauthFlow.providerName}
-          authUrl={oauthFlow.authUrl}
-          userCode={oauthFlow.userCode}
-          verificationUri={oauthFlow.verificationUri}
-          onCancel={handleOAuthCancel}
-          onComplete={handleOAuthComplete}
-          onSubmitCallback={
-            oauthFlow.providerId === 'anthropic'
-              ? (input) => submitProviderCallback(oauthFlow.providerId, input)
-              : undefined
-          }
-        />
-      )}
-    </>
+            ))}
+          </ChoiceGroup>
+        )}
+        {custom.length > 0 && (
+          <ChoiceGroup title="Your own server">
+            {custom.map((preset) => (
+              <Choice
+                key={preset.key}
+                logo={preset.logo ?? `custom:${preset.key}`}
+                name={preset.label}
+                description={preset.description}
+                onPick={() => handlePickPreset(preset)}
+              />
+            ))}
+          </ChoiceGroup>
+        )}
+        {builtIn.length === 0 && custom.length === 0 && (
+          <p class="py-6 text-center text-sm text-fg-muted">
+            No provider matches “{query.trim()}”.
+          </p>
+        )}
+        {added.length > 0 && !query.trim() && (
+          <p class="text-xs text-fg-faint">
+            Already added: {added.map((p) => p.displayName).join(', ')}
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }
