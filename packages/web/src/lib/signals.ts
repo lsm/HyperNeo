@@ -56,3 +56,4 @@ export type SettingsSection =
   | 'shortcuts'
   | 'about';
 export const settingsSectionSignal = signal<SettingsSection>('preferences');
+export const settingsProviderSignal = signal<string | null>(null);

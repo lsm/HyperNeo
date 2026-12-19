@@ -247,11 +247,6 @@ export async function deleteProvider(id: string): Promise<{ success: boolean }> 
   return await hub.request<{ success: boolean }>('providers.delete', { id });
 }
 
-export async function setDefaultProvider(id: string): Promise<{ success: boolean }> {
-  const hub = getHubOrThrow();
-  return await hub.request<{ success: boolean }>('providers.setDefault', { id });
-}
-
 export async function listProviderRemoteModels(
   id: string,
   options?: { baseUrl?: string; force?: boolean }

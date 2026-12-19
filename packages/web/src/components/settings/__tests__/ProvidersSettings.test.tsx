@@ -10,7 +10,6 @@ const {
   mockListProviderAuthStatus,
   mockUpdateProvider,
   mockDeleteProvider,
-  mockSetDefaultProvider,
   mockTestProvider,
   mockLoginProvider,
   mockLogoutProvider,
@@ -35,7 +34,6 @@ const {
   mockListProviderAuthStatus: vi.fn(),
   mockUpdateProvider: vi.fn(),
   mockDeleteProvider: vi.fn(),
-  mockSetDefaultProvider: vi.fn(),
   mockTestProvider: vi.fn(),
   mockLoginProvider: vi.fn(),
   mockLogoutProvider: vi.fn(),
@@ -55,7 +53,18 @@ const {
   mockRequest: vi.fn(),
 }));
 
-vi.mock('../../../lib/router.ts', () => ({ navigateToSettings: mockNavigateToSettings }));
+vi.mock('../../../lib/router.ts', async () => {
+  const { settingsProviderSignal } = await import('../../../lib/signals.ts');
+  return {
+    navigateToSettings: mockNavigateToSettings,
+    navigateToProviderSettings: (id: string) => {
+      settingsProviderSignal.value = id;
+    },
+    navigateBack: () => {
+      settingsProviderSignal.value = null;
+    },
+  };
+});
 
 vi.mock('../../../lib/api-helpers.ts', () => ({
   updateGlobalSettings: (updates: unknown) => mockUpdateGlobalSettings(updates),
@@ -64,7 +73,6 @@ vi.mock('../../../lib/api-helpers.ts', () => ({
   updateProvider: (id: string, params: unknown, creds?: unknown) =>
     mockUpdateProvider(id, params, creds),
   deleteProvider: (id: string) => mockDeleteProvider(id),
-  setDefaultProvider: (id: string) => mockSetDefaultProvider(id),
   testProvider: (id: string) => mockTestProvider(id),
   loginProvider: (providerId: string) => mockLoginProvider(providerId),
   logoutProvider: (providerId: string) => mockLogoutProvider(providerId),
@@ -203,6 +211,7 @@ vi.mock('../CustomEndpointEditor.tsx', () => ({
   testCustomEndpoint: vi.fn(),
 }));
 
+import { settingsProviderSignal } from '../../../lib/signals.ts';
 import { ProvidersSettings } from '../ProvidersSettings.tsx';
 import { globalStore } from '../../../lib/global-store.ts';
 import { ConnectionTimeoutError } from '../../../lib/errors.ts';
@@ -233,6 +242,7 @@ function createMockProvider(
 describe('ProvidersSettings', () => {
   beforeEach(() => {
     cleanup();
+    settingsProviderSignal.value = null;
     vi.clearAllMocks();
     mockListProviders.mockReset();
     mockListProviders.mockResolvedValue({ providers: [] });
@@ -651,24 +661,21 @@ describe('ProvidersSettings', () => {
     });
   });
 
-  it('expands provider row on click', async () => {
-    const providers = [
-      createMockProvider('1', 'anthropic', { displayName: 'Anthropic', authType: 'api_key' }),
-    ];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-
-    expect(container.textContent).not.toContain('Connection check');
-
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-
-    await waitFor(() => {
-      expect(container.textContent).toContain('Connection check');
+  it('opens a provider on its own page and goes back to the list', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [
+        createMockProvider('1', 'glm', { displayName: 'Z.ai' }),
+        createMockProvider('2', 'kimi', { displayName: 'Kimi' }),
+      ],
     });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kimi' }));
+
+    expect(screen.getByRole('heading', { name: 'Kimi' })).toBeTruthy();
+    expect(screen.queryByText('Z.ai')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'All providers' }));
+    expect(screen.getByRole('button', { name: 'Z.ai' })).toBeTruthy();
   });
 
   it('toggles provider enabled state', async () => {
@@ -696,52 +703,23 @@ describe('ProvidersSettings', () => {
     expect(mockNavigateToSettings).toHaveBeenCalledWith('harness');
   });
 
-  it('sets provider as default', async () => {
-    const providers = [
-      createMockProvider('1', 'anthropic', { displayName: 'Anthropic', isDefault: false }),
-    ];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
-    mockSetDefaultProvider.mockResolvedValue({ success: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Anthropic' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Make default' }));
-
-    await waitFor(() => {
-      expect(mockSetDefaultProvider).toHaveBeenCalledWith('1');
+  it('removes a provider only after a confirmation', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [createMockProvider('1', 'kimi', { displayName: 'Kimi' })],
     });
-  });
-
-  it('deletes provider after confirm', async () => {
-    const providers = [createMockProvider('1', 'anthropic', { displayName: 'Anthropic' })];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
     mockDeleteProvider.mockResolvedValue({ success: true });
-    vi.stubGlobal('confirm', () => true);
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Kimi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(mockDeleteProvider).not.toHaveBeenCalled();
 
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Delete'));
-
-    const deleteButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Delete')
-    );
-    if (deleteButton) fireEvent.click(deleteButton);
-
-    await waitFor(() => {
-      expect(mockDeleteProvider).toHaveBeenCalledWith('1');
-    });
-
-    vi.unstubAllGlobals();
+    mockListProviders.mockResolvedValue({ providers: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove provider' }));
+    await waitFor(() => expect(mockDeleteProvider).toHaveBeenCalledWith('1'));
+    expect(await screen.findByText('No providers configured.')).toBeTruthy();
   });
 
-  it('reloads the list after a client is saved in a provider panel', async () => {
+  it('reloads the list after a client is saved', async () => {
     mockListProviders.mockResolvedValue({
       providers: [createMockProvider('1', 'anthropic-codex', { displayName: 'Codex' })],
     });
@@ -1372,7 +1350,7 @@ describe('ProvidersSettings', () => {
     await waitFor(() => expect((choice as HTMLInputElement).disabled).toBe(false));
     fireEvent.click(choice);
 
-    fireEvent.click(screen.getByText('Kimi'));
+    fireEvent.click(screen.getByRole('button', { name: 'All providers' }));
     expect(screen.queryByTestId('visible-models-panel')).toBeNull();
     fireEvent.click(screen.getByText('Kimi'));
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
@@ -1390,7 +1368,9 @@ describe('ProvidersSettings', () => {
     fireEvent.click(await screen.findByText('Kimi'));
     expect(screen.getByTestId('visible-models-panel')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: 'All providers' }));
     fireEvent.click(screen.getByText('Lab'));
+    expect(screen.getByRole('heading', { name: 'Lab' })).toBeTruthy();
     expect(screen.queryByTestId('visible-models-panel')).toBeNull();
   });
 });
