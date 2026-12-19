@@ -140,7 +140,8 @@ export function useNeoTimeline(rootSessionId: string | null) {
           inFlight = true;
           pending = false;
           const start = value;
-          if (start.status === 'idle') publish({ ...start, status: 'loading' });
+          if (start.status === 'idle' || place === placeTimelineEarlier)
+            publish({ ...start, status: 'loading' });
           const result = await read();
           inFlight = false;
           if (!current() || result.state === 'stale') return;

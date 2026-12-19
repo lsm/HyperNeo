@@ -243,6 +243,25 @@ describe('NeoPublicConversation saved pagination', () => {
     expect(io.request).toHaveBeenCalledTimes(2);
   });
 
+  it('shows a loading state while an earlier page is being read', async () => {
+    render(<Probe />);
+    await screen.findByText('Fictional reply 51');
+    let release: () => void = () => {};
+    io.request.mockImplementationOnce(
+      (_method, args) =>
+        new Promise((resolve) => {
+          release = () => resolve(timeline(args.input));
+        })
+    );
+    const button = (await screen.findByRole('button', {
+      name: 'Load earlier saved conversation',
+    })) as HTMLButtonElement;
+    fireEvent.click(button);
+    await waitFor(() => expect(button.disabled).toBe(true));
+    release();
+    await waitFor(() => expect(button.disabled).toBe(false));
+  });
+
   it('shows earlier history only when the owner can load it', () => {
     const { rerender } = render(
       <NeoPublicConversation conversation={{ ...empty, hasEarlier: true }} onRetry={vi.fn()} />
