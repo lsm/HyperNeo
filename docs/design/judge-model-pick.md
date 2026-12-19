@@ -88,10 +88,15 @@ The judge model is the first of these that exists:
    - On `anthropic`, the catalog entry whose `alias` is `sonnet`. The Claude SDK lists that alias
      for every account that can use Sonnet and resolves it to the current Sonnet; the catalog
      keeps the resolved id (`packages/daemon/src/lib/providers/anthropic-provider.ts:517-526`).
-   - On `anthropic-codex` (OpenAI through Codex), the first catalog entry whose id ends in
-     `-terra`, in catalog order. The catalog is the account's discovered model list
-     (`anthropic-to-codex-bridge-provider.ts:840-843`); today the entry is `gpt-5.6-terra`. A
-     later Terra is found the same way.
+   - On `anthropic-codex` (OpenAI through Codex), the newest Terra: among usable catalog entries
+     (`usableModels`, `packages/daemon/src/lib/usable-models.ts:3`) whose id ends in `-terra`, the
+     one with the highest version. Versions compare as numbers, part by part, so `gpt-6.1-terra`
+     beats `gpt-5.6-terra`, and catalog order does not matter. With a ChatGPT sign-in the catalog
+     is the account's discovered list, which offers `gpt-6.1-terra` and hides `gpt-5.6-terra`.
+     Only the built-in list stops at 5.6 (`packages/daemon/src/lib/providers/codex-models.ts:3-15`),
+     because it is written by hand. It stands in for an API key sign-in, or when discovery fails
+     with no saved list (`anthropic-to-codex-bridge-provider.ts:494-547`, `840-843`); the newest
+     Terra known is then 5.6.
    - On any other provider, or when the account's catalog has no such entry, this step gives
      nothing.
 3. The system default model: `model` and `modelProvider`, resolved in the catalog the way new
@@ -184,7 +189,7 @@ reported beside the result.
    it yet. Estimate: 2 files, 60 lines, 70 test lines.
 2. Build. The judge module: the four-step model lookup, prompt, numbered list and reply check,
    and `runOneShotModel` returning the reply's usage. It is tested and exported, but nothing calls
-   it yet. Estimate: 4 files, 145 lines, 180 test lines.
+   it yet. Estimate: 4 files, 155 lines, 190 test lines.
 3. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
    leads the ranking with its reason, the record gets `judgeTokens`, and a failure refuses the
    start. `neo.model.rank` stops sizing and its prompt sentence goes. The two daemon strings and
