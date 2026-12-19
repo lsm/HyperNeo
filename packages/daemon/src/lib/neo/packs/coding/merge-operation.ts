@@ -49,6 +49,7 @@ const Reviews = z.array(
   z.array(
     z.object({
       state: z.string(),
+      body: z.string().nullish(),
       commit_id: z.string(),
       html_url: z.string().url(),
       user: z.object({ login: z.string(), type: z.string() }).nullable(),

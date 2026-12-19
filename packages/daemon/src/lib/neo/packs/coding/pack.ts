@@ -30,6 +30,7 @@ import { initializeCodingWatches } from './watched-repos.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { captureSignoffFiles, createCodingPrFileOperation } from './pr-file-operation.ts';
 import { runCodingReview } from './review.ts';
+import { codingSignoffReview } from './signoff-review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
 import { createCodingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
@@ -221,7 +222,10 @@ export function createCodingPack(deps: {
       !row ||
       !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)
     )
-      return { reason: row?.state ?? 'design_pr_unobserved' };
+      return {
+        reason: row?.state ?? 'design_pr_unobserved',
+        ...(row && purpose === 'signoff' ? { review: null } : {}),
+      };
     if (health && health.reason !== 'complete') return { reason: health.reason };
     const key = JSON.stringify([row.head, row.state, row.updatedAt, row.stateSince, policy]);
     const now = Date.now();
@@ -246,7 +250,13 @@ export function createCodingPack(deps: {
       },
       true
     );
-    if (!result.value || !facts.ok) return { reason: result.reason ?? 'design_pr_unobserved' };
+    if (!result.value || !facts.ok)
+      return {
+        reason: result.reason ?? 'design_pr_unobserved',
+        ...(purpose === 'signoff' && facts.ok && facts.head === row.head
+          ? { review: codingSignoffReview(facts, policy) }
+          : {}),
+      };
     const manual =
       policy.mergeBy !== 'daemon' ||
       policy.mergePolicy === 'human' ||
@@ -268,13 +278,15 @@ export function createCodingPack(deps: {
       );
       return { reason: signoffScreenshotReason };
     }
-    if (purpose !== 'signoff' || !facts.files) return ready;
+    if (purpose !== 'signoff') return ready;
+    const signoff = { ...ready, review: codingSignoffReview(facts, policy) };
+    if (!facts.files) return signoff;
     const paths = facts.files.filter(
       (path) => /\.(md|markdown)$/i.test(path) && !facts.deletedPaths.includes(path)
     );
-    if (!paths.length) return ready;
+    if (!paths.length) return signoff;
     return {
-      ...ready,
+      ...signoff,
       preview: () =>
         captureSignoffFiles(
           deps.database(),

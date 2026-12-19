@@ -22,8 +22,17 @@ export function createNeoPlanSignoffCard(
     )
     .pipe(
       async (todoId: string, ready: NeoPlanReadiness | null) => {
-        if (!ready || !('ready' in ready) || ready.merged) return;
-        const eligibility = await store.read('planSignoffPreview', todoId);
+        if (!ready) return;
+        if (!('ready' in ready)) {
+          if (
+            ready.review !== undefined &&
+            (await store.write('retireOutdatedSignoff', todoId, ready.review, Date.now()))
+          )
+            changed();
+          return;
+        }
+        if (ready.merged) return;
+        const eligibility = await store.read('planSignoffPreview', todoId, ready.review);
         if (!eligibility) return;
         const preview =
           eligibility.revision === ready.revision
@@ -34,6 +43,7 @@ export function createNeoPlanSignoffCard(
           revision: ready.revision,
           manual: ready.manual === true,
           preview,
+          review: ready.review,
           packIds: packs()
             .filter((pack) => pack.cardPolicy)
             .map((pack) => pack.id),

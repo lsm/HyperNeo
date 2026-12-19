@@ -24,7 +24,13 @@ export type CodingDaemonMergeFacts =
       passingCommitStatus: boolean;
       requiredCi: { head: string; green: boolean; count: number; hasOptionalChecks?: true };
       threads: { head: string; unresolved: number };
-      reviews: readonly { login: string; type?: string; head: string; state: string }[];
+      reviews: readonly {
+        login: string;
+        type?: string;
+        head: string;
+        state: string;
+        body?: string;
+      }[];
       files: readonly string[] | null;
       labels: readonly string[] | null;
     };

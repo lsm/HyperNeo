@@ -996,7 +996,13 @@ try{
      assert.deepEqual(card.todos, [build.id, verify.id]);
      console.log('Sign-off characters', card.text.length, 'attachments', card.artifacts?.length ?? 0);
      assert(card.text.length <= 400 && !card.text.includes('# Expiry design'));
-     assert.deepEqual(card.textCodes, [{ code: 'question.planSignoff', params: { steps: '' } }]);
+     assert.deepEqual(card.textCodes, [
+       { code: 'question.planSignoff', params: { steps: '' } },
+       { code: 'question.planSignoffBotApproved', params: { bot: 'fixture-bot', engine: '' } },
+       { code: 'question.planSignoffCrossNone', params: {} },
+       { code: 'question.planSignoffCiGreen', params: { checks: '1' } },
+     ]);
+     assert(card.text.endsWith(' Review bot fixture-bot approved this commit; no cross-model review on this commit; required checks pass (1).'));
      assert(!card.text.includes(build.title) && !card.text.includes(verify.title));
      assert.match(card.document ?? '', /Preserve cache keys/);
      assert(card.document?.includes(build.title) && card.document.includes(verify.title));
@@ -1015,7 +1021,22 @@ try{
      await runSweep();
      assert.equal(mergeCalls().length, 0);
      assert.equal(starts.length, 3);
-     const signed = await rpc('neo.question.answer', { questionId: card.id, answer: 'Sign' });
+     const openSignoffs = () => neo!.todos.listQuestions('breakdown-ask').filter(({ cause, state }) => cause === 'plan-signoff' && state === 'open');
+     await refresh();
+     assert.deepEqual(openSignoffs().map(({ id }) => id), [card.id], 'unchanged facts keep the same card');
+     const movedPr = { ...pr, headRefOid: next };
+     publish({ pr: movedPr, reviews: [[{ ...review, commit_id: next, state: 'CHANGES_REQUESTED' }]] });
+     db.prepare("UPDATE pack_coding_pr_ledger SET state = 'changes_requested' WHERE number = 7").run();
+     await refresh();
+     assert.equal(openSignoffs().length, 0, 'requested changes retire the open card');
+     publish({ pr: movedPr, reviews: [[{ ...review, commit_id: next, body: 'Engine `codex` (gpt-6.1-terra)' }]] });
+     db.prepare("UPDATE pack_coding_pr_ledger SET state = 'approved_green', updated_at = updated_at + 1 WHERE number = 7").run();
+     await refresh();
+     const [reissued] = openSignoffs();
+     assert(reissued && reissued.id !== card.id && reissued.text.includes('(codex, gpt-6.1-terra)'));
+     assert.equal(reissued.artifacts?.length, 1);
+     evidence.signoffFacts = { retired: card.id, reissued: reissued.id, text: reissued.text };
+     const signed = await rpc('neo.question.answer', { questionId: reissued.id, answer: 'Sign' });
      assert(signed.ok, JSON.stringify(signed));
      for (const [name, input] of [
        ['neo.todo.edit', { todoId: build.id, title: 'Replace checked step' }],

@@ -6,7 +6,9 @@ function neoCodedText(text: string, codes: readonly NeoStatusCode[] = []): strin
   if (!codes.length || !codes.every(({ code }) => isMessageKey(code))) return text;
   return codes
     .map(({ code, params }) => t(code as Parameters<typeof t>[0], params))
-    .join(t('status.separator'));
+    .reduce((text, piece, index) =>
+      index && !/^\s/.test(piece) ? text + t('status.separator') + piece : text + piece
+    );
 }
 
 export function neoTodoStatus(todo: Pick<NeoTodoEntry, 'status' | 'statusCodes'>): string {

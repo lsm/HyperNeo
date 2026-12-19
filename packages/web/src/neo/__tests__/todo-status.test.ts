@@ -77,6 +77,26 @@ describe('neoQuestionText', () => {
     expect(neoQuestionText(plain)).not.toContain('评审');
   });
 
+  it('renders the design sign-off with its review line in each language', () => {
+    const code = (code: string, params: Record<string, string> = {}) => ({ code, params });
+    const card = {
+      text: 'stored text',
+      textCodes: [
+        code('question.planSignoffDesign', { steps: '' }),
+        code('question.planSignoffBotApproved', { bot: 'review-bot', engine: ' (claude-code)' }),
+        code('question.planSignoffCrossNone'),
+        code('question.planSignoffCiGreen', { checks: '12' }),
+      ],
+    };
+    expect(neoQuestionText(card)).toBe(
+      'Sign to merge the design. No implementation follows. Review bot review-bot approved this commit (claude-code); no cross-model review on this commit; required checks pass (12).'
+    );
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(card)).toBe(
+      '签字后合并设计。之后没有实现步骤。 评审机器人 review-bot 批准了这个提交 (claude-code)；这个提交没有跨模型评审；必需检查已通过（12 项）。'
+    );
+  });
+
   it('renders a one-day card in each language', () => {
     const code = (code: string, params: Record<string, string> = {}) => ({ code, params });
     const card = {

@@ -75,8 +75,9 @@ export type NeoPlanReadiness =
       merged?: true;
       manual?: true;
       preview?: () => Promise<ArtifactProjection>;
+      review?: NeoStatusLine;
     }
-  | { reason: string; terminal?: true };
+  | { reason: string; terminal?: true; review?: NeoStatusLine | null };
 
 export type NeoTodoCheckPeer = Pick<NeoTodo, 'id' | 'state' | 'check' | 'title'>;
 
