@@ -71,7 +71,8 @@ const SLOT_POLLS = 15;
 const RC_ON_ATTEMPTS = 2;
 const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
 const approvalPending = Symbol('approvalPending');
-type HelperRejection = Rejected & { [approvalPending]?: true };
+export const starterNotRunning = Symbol('starterNotRunning');
+type HelperRejection = Rejected & { [approvalPending]?: true; [starterNotRunning]?: true };
 const waitingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, string>();
 const reportedRules = new WeakMap<ClaudeDesktopAdapterDeps, string | undefined>();
 
@@ -444,7 +445,7 @@ async function openUsableHelper(
     const opened = running?.live
       ? readyHelper(running.record, live.value, deps)
       : await openHelper(existing, deps, context);
-    if ('value' in opened || opened.reason[approvalPending]) {
+    if ('value' in opened || opened.reason[approvalPending] || opened.reason[starterNotRunning]) {
       failedOpens.delete(deps);
       return opened;
     }
@@ -559,20 +560,32 @@ async function openHelper(
       reason: reject('not_delivered', error instanceof Error ? error.message : String(error)),
     };
   }
-  const live = await waitUntilLive(record.cliSessionId, deps, kept ? 2_000 : undefined);
-  if (!live) {
-    return {
-      reason: reject(
-        'not_delivered',
-        deps.language?.() === 'zh-Hans'
-          ? `Claude Desktop 打开了助手，但助手没有启动。请在 ${HELPER_OPEN_RETRY_MINUTES} 分钟后重试。`
-          : `Claude Desktop opened the helper but did not start it. Try again in ${HELPER_OPEN_RETRY_MINUTES} minutes.`
-      ),
-    };
-  }
+  const waited = await waitUntilLive(record.cliSessionId, deps, kept ? 2_000 : undefined);
+  const live = waited ?? (await startThroughStarter(record.cliSessionId, deps));
+  if ('reason' in live) return { reason: live };
   return kept && (await compacted(record, deps))
     ? rebriefHelper(record, live, deps, context)
     : readyHelper(record, live, deps);
+}
+
+function helperNotStarted(deps: ClaudeDesktopAdapterDeps): HelperRejection {
+  return reject(
+    'not_delivered',
+    deps.language?.() === 'zh-Hans'
+      ? `Claude Desktop 打开了助手，但助手没有启动。请在 ${HELPER_OPEN_RETRY_MINUTES} 分钟后重试。`
+      : `Claude Desktop opened the helper but did not start it. Try again in ${HELPER_OPEN_RETRY_MINUTES} minutes.`
+  );
+}
+
+async function startThroughStarter(
+  cliSessionId: string,
+  deps: ClaudeDesktopAdapterDeps
+): Promise<readonly ClaudeLiveSession[] | HelperRejection> {
+  const started = await deps.startSession?.(cliSessionId, 'running-starter-only');
+  if (!started) return helperNotStarted(deps);
+  if ('value' in started) return started.value;
+  if ((started.reason as HelperRejection)[starterNotRunning]) return started.reason;
+  return helperNotStarted(deps);
 }
 
 export const runClaudeDesktopWake = (superpipe({})('claude-desktop-native-wake') as PipelineAPI)

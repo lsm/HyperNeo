@@ -12,7 +12,7 @@ import {
 } from './claude-desktop-adapter.ts';
 import { DESKTOP_SESSION_SERVER, requireDesktopSendAllowed } from './claude-helper-permissions.ts';
 import { writeAtomic } from './claude-native-writes.ts';
-import { createHelper } from './claude-remote-control.ts';
+import { createHelper, starterNotRunning } from './claude-remote-control.ts';
 import type { Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
 
@@ -82,13 +82,16 @@ async function openStarter(
     unopenedStarters.delete(deps);
     return { value: { folder, live: true } };
   }
-  if (policy === 'running-starter-only')
-    return {
-      reason: reject(
+  if (policy === 'running-starter-only') {
+    const absent: Rejected & { [starterNotRunning]?: true } = {
+      ...reject(
         'not_delivered',
         'The saved Claude Desktop helper is stopped and no Desktop starter is running.'
       ),
+      [starterNotRunning]: true,
     };
+    return { reason: absent };
+  }
   await writeStartHook(folder);
   const id = unopenedStarters.get(deps)?.id ?? known[0];
   return id ? bringStarterLive(id, folder, deps) : { value: { folder, live: false } };
