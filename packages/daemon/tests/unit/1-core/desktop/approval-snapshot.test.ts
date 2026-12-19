@@ -241,7 +241,13 @@ describe('dialogButton', () => {
   });
 
   test('rechecks the item text under an unnamed row group before confirming', () => {
-    const group = { role: 'AXGroup', depth: 1, walk_order: 1, element_token: 's00000007:1' };
+    const group = {
+      role: 'AXGroup',
+      depth: 1,
+      walk_order: 1,
+      scroll_path: [],
+      element_token: 's00000007:1',
+    };
     const label = { role: 'AXStaticText', depth: 2, walk_order: 2, value: confirm.item };
     const rows = (value: string) => ({
       ...after,
