@@ -166,7 +166,8 @@ browse without cards.
 - **How long.** Until the matter closes. After one payment a "Confirm" on another order in the same
   matter asks again, which also covers one-click offers after a purchase.
 - **Incomplete read.** The host reads once more in full. If that fails too, it treats a payment
-  method as seen for this input only, and neither side remembers that.
+  method as seen and remembers it like a sighting, so a later page that hides the method cannot
+  let a "Confirm" through.
 
 ## One button, one card
 
@@ -475,6 +476,8 @@ mean step by step.
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
 - "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
+- Two failed full reads before a "Next", then a page without a payment method and a bare
+  "Confirm": expect an `unclear` card.
 - After a payment method has appeared, type text ending in a line break into a field: expect an
   `unclear` card.
 - A saved card offered below the part of the page the worker read, then "Next" to a page that no
