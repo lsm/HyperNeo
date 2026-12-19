@@ -27,6 +27,7 @@ import { DaemonInventoryRepository } from '../../storage/repositories/daemon-inv
 import { createSessionInspectionOperation } from '../inventory/session-inspection.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { neoFolderPath } from '../neo/folder.ts';
+import { neoRootFolderRead } from '../../storage/repositories/neo-root-folder-worker.ts';
 import { NeoSessionMessageRepository } from '../../storage/repositories/neo-session-message-repository.ts';
 import { planNeoSessionMessage } from '../neo/session-messages.ts';
 import { listSessionMessages } from '../session/space-session-reads.ts';
@@ -73,8 +74,9 @@ export function createDatabaseOperationCatalog(
         db.gateway.call(desktopClipboardReads, 'evidence', worker, recipient),
       isNeo: (sessionId) =>
         new NeoRepository(db.getDatabase()).getBindingBySession(sessionId)?.kind === 'neo',
-      inNeoProject: (sessionId) =>
-        readSessionField(db, 'workspace_path', sessionId) === neoFolderPath(),
+      inNeoProject: async (sessionId) =>
+        readSessionField(db, 'workspace_path', sessionId) ===
+        ((await db.gateway.run(neoRootFolderRead, null)) ?? neoFolderPath()),
       sessionTitle: async (id) => {
         const title = readSessionField(db, 'title', id);
         return title !== null

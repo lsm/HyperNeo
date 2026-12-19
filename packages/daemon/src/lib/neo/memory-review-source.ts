@@ -298,7 +298,9 @@ export function createMemoryReviewDoneOperation({
   scheduler,
   notify,
   reportFolder,
-}: Pick<MemoryReviewDeps, 'db' | 'scheduler' | 'notify'> & { reportFolder: string }) {
+}: Pick<MemoryReviewDeps, 'db' | 'scheduler' | 'notify'> & {
+  reportFolder: string | (() => Promise<string>);
+}) {
   const done = (superpipe({})('memory.review.done') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -345,7 +347,10 @@ export function createMemoryReviewDoneOperation({
           input.details,
           expectedReportLanguage(db.getGlobalSettings().language)
         );
-        const directory = join(reportFolder, conversation);
+        const directory = join(
+          typeof reportFolder === 'function' ? await reportFolder() : reportFolder,
+          conversation
+        );
         const handoff = nightlyHandoffText(
           input.summaries,
           attempt.window.date,

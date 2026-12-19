@@ -40,8 +40,9 @@ CREATE TABLE work_started_sessions(adapter TEXT, id TEXT, started_at INTEGER, un
 CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT, target TEXT);
 CREATE TABLE neo_todos(id TEXT, matter_id TEXT, state TEXT);
 CREATE TABLE neo_matters(id TEXT, status TEXT);
-CREATE TABLE sessions(id TEXT PRIMARY KEY);
-INSERT INTO sessions VALUES ('worker');
+CREATE TABLE sessions(id TEXT PRIMARY KEY, workspace_path TEXT);
+CREATE TABLE neo_session_bindings(session_id TEXT, kind TEXT);
+INSERT INTO sessions (id) VALUES ('worker');
 INSERT INTO neo_project_workspaces VALUES ('tool:synthetic:tool', 'project');
 CREATE VIRTUAL TABLE message_search_fts USING fts5(body);`);
 const gateway = new DbGateway(path, null, observed, () =>

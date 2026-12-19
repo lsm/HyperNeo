@@ -12,8 +12,9 @@ import { HomeSaveInput, HomeSaveResult, requireHomePath } from './save.ts';
 
 export function createNeoHomeOperations(
   service: Pick<NeoService, 'repo' | 'todos' | 'defaultSessionId'>,
-  home: NeoHomeStore
+  home: NeoHomeStore | (() => Promise<NeoHomeStore>)
 ) {
+  const resolveHome = () => (typeof home === 'function' ? home() : Promise.resolve(home));
   const owner = (caller: OperationCaller) =>
     isLocalUser(caller) ||
     (caller.source === 'mcp' &&
@@ -37,7 +38,11 @@ export function createNeoHomeOperations(
       ['input', 'caller'],
       'result:outcome'
     )
-    .pipe((input: { remoteUrl?: string }) => home.init(input.remoteUrl), 'outcome', 'outcome')
+    .pipe(
+      async (input: { remoteUrl?: string }) => (await resolveHome()).init(input.remoteUrl),
+      'outcome',
+      'outcome'
+    )
     .endAsync('outcome') as (input: unknown, caller: OperationCaller) => Promise<HomeResult>;
   const save = (superpipe({})('neo.home.save') as PipelineAPI)
     .input(['input', 'caller'])
@@ -49,12 +54,18 @@ export function createNeoHomeOperations(
       'outcome',
       'result:outcome'
     )
+    .pipe(() => resolveHome(), 'outcome', 'home')
     .pipe(
-      (input) => requireHomeChoice(input, service.todos, service.defaultSessionId(), home.root),
-      'outcome',
+      (input, resolvedHome: NeoHomeStore) =>
+        requireHomeChoice(input, service.todos, service.defaultSessionId(), resolvedHome.root),
+      ['outcome', 'home'],
       'result:outcome'
     )
-    .pipe((input) => home.save(input), 'outcome', 'outcome')
+    .pipe(
+      (input, resolvedHome: NeoHomeStore) => resolvedHome.save(input),
+      ['outcome', 'home'],
+      'outcome'
+    )
     .pipe(
       (result) => reportHomeConflict(result, service.todos, service.defaultSessionId()),
       'outcome',
@@ -68,7 +79,7 @@ export function createNeoHomeOperations(
     .input(['input', 'caller'])
     .pipe(owner, 'caller', 'result:outcome')
     .pipe(requireHomePath, 'input', 'result:outcome')
-    .pipe((input: HomeReadInput) => home.read(input), 'outcome', 'outcome')
+    .pipe(async (input: HomeReadInput) => (await resolveHome()).read(input), 'outcome', 'outcome')
     .pipe(
       (result) => reportHomeConflict(result, service.todos, service.defaultSessionId()),
       'outcome',

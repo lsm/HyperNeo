@@ -188,6 +188,7 @@ import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
 import { createOperationInvoker, invokeOperation } from '../../operations/invoke.ts';
 import type { OperationCaller, OperationDefinition } from '../../operations/registry.ts';
 import { neoFolder } from '../../neo/folder.ts';
+import { neoRootFolderRead } from '../../../storage/repositories/neo-root-folder-worker.ts';
 import { neoStartPlace } from '../../neo/start-place.ts';
 import { createCodingStartPlacePolicy } from '../../neo/packs/coding/start-place.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
@@ -1010,7 +1011,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           jobQueue: context.deps.jobQueue,
         }),
       sessions: hyperneoSessionControl(context),
-      neoFolder,
+      neoFolder: async () =>
+        (await context.deps.db.gateway.run(neoRootFolderRead, null)) ?? neoFolder(),
       folderExists: existsSync,
       makeFolder: (folder: string) => mkdirSync(folder),
       homeDir: homedir(),

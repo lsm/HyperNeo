@@ -353,20 +353,21 @@ export function requireTargetSession(
     : { value: input };
 }
 
-export function requireNeoProjectTarget(
+export async function requireNeoProjectTarget(
   input: SendInput,
   caller: OperationCaller,
-  inNeoProject: (sessionId: string) => boolean
-): { value: SendInput } | { reason: SendResult } {
-  return caller.role === 'neo' && caller.source === 'mcp' && !inNeoProject(input.sessionId)
-    ? {
+  inNeoProject: (sessionId: string) => boolean | Promise<boolean>
+): Promise<{ value: SendInput } | { reason: SendResult }> {
+  if (caller.role !== 'neo' || caller.source !== 'mcp') return { value: input };
+  return (await inNeoProject(input.sessionId))
+    ? { value: input }
+    : {
         reason: {
           kind: 'rejected',
           reason:
             'work_send_required: Neo reaches a session outside its project with work.send and a todoId or notice:true',
         },
-      }
-    : { value: input };
+      };
 }
 
 export const NEO_REPORT_KIND_REQUIRED =
@@ -648,7 +649,7 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   limit: SessionSendLimiter,
   sent: SessionSentObserver,
   report: SessionReportHandler,
-  inNeoProject: (sessionId: string) => boolean,
+  inNeoProject: (sessionId: string) => boolean | Promise<boolean>,
   readClipboardEvidence: ClipboardEvidenceRead,
   isNeo: (sessionId: string) => boolean
 ) => Promise<SendResult>;
@@ -662,7 +663,7 @@ export function createSendMessageOperation(
   sent: SessionSentObserver = () => {},
   isNeo: (sessionId: string) => boolean = () => false,
   report: SessionReportHandler = async () => null,
-  inNeoProject: (sessionId: string) => boolean = () => true,
+  inNeoProject: (sessionId: string) => boolean | Promise<boolean> = () => true,
   readClipboardEvidence: ClipboardEvidenceRead = () => ({ attempts: [] })
 ) {
   const ordinaryLimit = createSessionSendLimiter();
