@@ -24,6 +24,45 @@ chmodSync(join(run, 'bin/gh'), 0o755);
 
 const root = 'neo:10000000-0000-4000-8000-000000000002';
 const conversationId = root.slice(4);
+const base = Date.now() - 3_600_000;
+const seeding = await createDaemonApp({
+  config: {
+    ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
+    disableWorktrees: true,
+    disableGoalProcessing: true,
+  },
+  verbose: false,
+});
+try {
+  await seeding.jobProcessor.stop();
+  const created = new Date().toISOString();
+  await seeding.db.createSession({
+    id: root, title: 'Synthetic Neo', workspacePath: run, createdAt: created, lastActiveAt: created,
+    status: 'active', config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
+  new NeoRepository(seeding.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  const wakeId = crypto.randomUUID();
+  const wakeAt = base + 30 * 20_000 + 12_000;
+  await seeding.db.writeSDKMessage('saveSDKMessage', root, {
+    type: 'user', uuid: wakeId, session_id: root, parent_tool_use_id: null,
+    message: { role: 'user', content: 'Scheduled check-in' },
+  } as never);
+  seeding.db.getDatabase().prepare(
+    'INSERT INTO session_schedule_wakes (session_id, message_id, metadata_json, fired_at) VALUES (?, ?, ?, ?)'
+  ).run(root, wakeId, JSON.stringify({ scheduleId: 'synthetic-schedule', sourceKind: 'schedule', sourceId: 'synthetic-schedule', title: 'Morning check-in' }), wakeAt);
+  const noticeAt = base + 40 * 20_000 + 14_000;
+  await seeding.db.writeSDKMessage('saveSDKMessage', root, {
+    type: 'system', subtype: 'session_notices', uuid: crypto.randomUUID(), session_id: root,
+    content: 'Synthetic worker needs you',
+    group: {
+      id: 'synthetic-group', at: noticeAt, line: 'Synthetic worker needs you', lineCodes: [],
+      notices: [{ key: 'synthetic-notice', ref: { adapter: 'codex', id: 'synthetic-1' }, title: 'Synthetic worker', kind: 'needs_you', at: noticeAt }],
+    },
+  } as never);
+} finally {
+  await seeding.cleanup();
+}
 const app = await createDaemonApp({
   config: {
     ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
@@ -39,13 +78,6 @@ try {
   assert.notEqual(app.server.port, 8399);
   await app.jobProcessor.stop();
   await app.db.updateGlobalSettings({ language: 'en' });
-  const now = new Date().toISOString();
-  await app.db.createSession({
-    id: root, title: 'Synthetic Neo', workspacePath: run, createdAt: now, lastActiveAt: now,
-    status: 'active', config: { queryMode: 'manual' },
-    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
-  });
-  new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const matter = raw.prepare(`INSERT INTO neo_matters (id, session_id, parent_id, title, request, status, created_at, updated_at)
       VALUES (?, ?, NULL, ?, '', 'open', ?, ?)`);
   matter.run('root', root, 'Root ask', 1, 1);
@@ -81,7 +113,6 @@ try {
     assert.equal(sent.ok, true, JSON.stringify(sent));
     return requestId;
   };
-  const base = Date.now() - 3_600_000;
   const insertAsk = raw.prepare(`INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)`);
   const insertPublication = raw.prepare(`INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)`);
   raw.transaction(() => {
@@ -112,6 +143,10 @@ try {
   });
   assert(card.accepted, JSON.stringify(card));
 
+  const snapshot = await local<{ wakes?: unknown[]; sessionNoticeGroups?: unknown[] }>('neo.snapshot', { answers: false });
+  console.log(`snapshot wakes ${snapshot.wakes?.length} notice groups ${snapshot.sessionNoticeGroups?.length}`);
+  assert((snapshot.wakes?.length ?? 0) > 0, 'snapshot carries the wake');
+  assert((snapshot.sessionNoticeGroups?.length ?? 0) > 0, 'snapshot carries the notice group');
   const pair = await local<{ ok: boolean; codeId: string; code: string; approval: string }>(
     'device.pair.create', { kind: 'human', name: 'Synthetic timeline browser' });
   assert.equal(pair.ok, true);

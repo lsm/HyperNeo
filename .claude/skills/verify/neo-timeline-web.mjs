@@ -77,6 +77,18 @@ try {
   await shot('all-middle');
   await jump();
   await shot('all-bottom');
+  const notice = chat.getByText('synthetic-1 needs you').first();
+  await notice.scrollIntoViewIfNeeded();
+  observed.notice = await notice.isVisible();
+  assert(observed.notice, 'session notice is shown in the loaded history');
+  await shot('notice');
+  await page.getByRole('button', { name: 'Scheduled', exact: true }).first().click();
+  const wake = page.getByText('Morning check-in').first();
+  await wake.waitFor();
+  observed.wake = await wake.isVisible();
+  assert(observed.wake, 'wake run is listed under Scheduled');
+  await shot('wake');
+  await page.getByRole('button', { name: 'Inbox', exact: true }).first().click().catch(() => undefined);
   await page.reload();
   await chat.getByText('Reply 55', { exact: true }).waitFor();
   await shot('reloaded');
@@ -98,6 +110,8 @@ try {
   }
   console.log(`${phase}: ${JSON.stringify(observed.entries.all)} answers ${observed.answerCount}`);
 } catch (error) {
+  const failedPage = browser.contexts().at(-1)?.pages().at(-1);
+  writeFileSync(`${evidence}/failed-${phase}.txt`, (await failedPage?.locator('body').innerText().catch(() => '')) ?? '');
   await browser.contexts().at(-1)?.pages().at(-1)?.screenshot({ path: `${evidence}/failed-${phase}.png` });
   throw error;
 } finally {
