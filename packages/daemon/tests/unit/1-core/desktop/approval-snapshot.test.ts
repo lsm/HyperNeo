@@ -164,6 +164,34 @@ describe('approvalSnapshot', () => {
     expect(other.value?.snapshot.deleteItem).toBeUndefined();
   });
 
+  test('stops at the nearest framed row group that shows other text', () => {
+    const frame = { x: 100, y: 380, w: 500, h: 100 };
+    const list = {
+      ...dialogWindow,
+      nodes_visited: 6,
+      located: 5,
+      elements: [
+        { role: 'AXGroup', depth: 1, walk_order: 1, element_token: 's00000006:1', frame },
+        {
+          role: 'AXGroup',
+          depth: 2,
+          walk_order: 3,
+          element_token: 's00000006:3',
+          frame: { ...frame, y: 390, h: 40 },
+        },
+        { ...target, depth: 3, walk_order: 5 },
+      ],
+      observations: [
+        root,
+        { role: 'AXStaticText', depth: 2, walk_order: 2, value: confirm.item },
+        { role: 'AXStaticText', depth: 3, walk_order: 4, value: 'Project Beta' },
+      ],
+    };
+    const read = approvalSnapshot(list, call, undefined, confirm);
+    expect(read.value?.token).toBe(target.element_token);
+    expect(read.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
   test('leaves a plain card if the driver omitted a visited container', () => {
     const read = approvalSnapshot({ ...list, nodes_visited: 4 }, call, undefined, confirm);
     expect(read.value?.token).toBe(target.element_token);
@@ -210,6 +238,32 @@ describe('dialogButton', () => {
         item
       )
     ).toBeUndefined();
+  });
+
+  test('rechecks the item text under an unnamed row group before confirming', () => {
+    const group = { role: 'AXGroup', depth: 1, walk_order: 1, element_token: 's00000007:1' };
+    const label = { role: 'AXStaticText', depth: 2, walk_order: 2, value: confirm.item };
+    const rows = (value: string) => ({
+      ...after,
+      nodes_visited: 8,
+      observations: [
+        root,
+        { ...label, value },
+        { ...dialog, walk_order: 4 },
+        { ...text, walk_order: 5 },
+      ],
+      elements: [
+        group,
+        { ...target, walk_order: 3 },
+        { ...cancel, walk_order: 6 },
+        { ...yes, walk_order: 7 },
+      ],
+    });
+    expect(dialogButton(rows(confirm.item), action, group)).toEqual({
+      element_token: yes.element_token,
+      ui_tree_revision: 7,
+    });
+    expect(dialogButton(rows('Project Beta'), action, group)).toBeUndefined();
   });
 
   test.each([

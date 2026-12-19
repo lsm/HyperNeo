@@ -14,7 +14,8 @@ replay produce two confirmed clicks and two audit entries on one card.
 
 The verbose read counts visited nodes, including nodes missing from the
 published rows. A web-table row, an unnamed group holding the item text and
-the button, confirms like a named row. A gap, an existing dialog or an
+the button, confirms like a named row; if that text changes after DELETE,
+the confirmation is refused. A gap, an existing dialog or an
 ambiguous item makes report refuse with `delete_row_unverified`; the worker's
 resubmission without `confirm` leaves a single-click card. Rename the approved row under the same button before
 DELETE or its stale retry. Neither case confirms any input. After DELETE, a replaced row, different wording or an

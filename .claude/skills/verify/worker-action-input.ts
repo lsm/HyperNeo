@@ -684,7 +684,7 @@ try {
     ]) assert.equal((await report(invalid)).kind, 'failed');
     const plain = ['duplicate item', 'wrong row', 'missing token', 'open sheet', 'no diagnostics',
       'unreadable container', 'hidden row', 'long text', 'many buttons'];
-    const cases = ['host expired', 'changed before delete', 'changed before retry', ...plain, 'exact', 'web table', 'other window root', 'changed label', 'changed role', 'no depth', 'missing text', 'changed value', 'empty token', 'no button', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
+    const cases = ['host expired', 'changed before delete', 'changed before retry', ...plain, 'exact', 'web table', 'web text changed', 'other window root', 'changed label', 'changed role', 'no depth', 'missing text', 'changed value', 'empty token', 'no button', 'stale delete', 'decline', 'broader', 'extra text', 'two sheets',
       'duplicate yes', 'preexisting', 'unknown role', 'truncated', 'degraded', 'no dialog',
       'wrong pid', 'wrong window', 'wrong app', 'outside button', 'reordered', 'replaced',
       'missing located', 'stale locate', 'lost delete', 'lost yes', 'missing dispatch', 'stale yes',
@@ -738,9 +738,9 @@ try {
           { role: 'AXButton', label: 'DELETE', depth: 2, element_token: 's0000000' + reads + ':2',
             frame: { x: 100, y: scenario === 'wrong row' ? 45 : 5, w: 40, h: 20 } },
         ];
-        if (scenario === 'web table') {
+        if (scenario.startsWith('web')) {
           rows[1] = { role: 'AXGroup', depth: 1, frame, element_token: rows[1].element_token };
-          rows.splice(2, 0, { role: 'AXStaticText', depth: 2, value: item });
+          rows.splice(2, 0, { role: 'AXStaticText', depth: 2, value: after && scenario === 'web text changed' ? 'Project Beta' : item });
         }
         if ((scenario === 'changed before delete' && reads === 2) || (scenario === 'changed before retry' && reads === 3))
           rows[1].label = 'Project Beta';
@@ -773,7 +773,7 @@ try {
           window_title: 'Projects', window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
           ui_tree_revision: reads, truncated: after && scenario === 'truncated', degraded: after && scenario === 'degraded',
           nodes_visited: scenario === 'no diagnostics' ? undefined : rows.length + Number(scenario === 'hidden row'),
-          located: reads === 1 ? 2 + Number(scenario === 'web table') : after && !['missing located', 'replaced'].includes(scenario) ? 1 : undefined,
+          located: reads === 1 ? 2 + Number(scenario.startsWith('web')) : after && !['missing located', 'replaced'].includes(scenario) ? 1 : undefined,
           elements: rows.filter(row => row.element_token), observations: rows.filter(row => !row.element_token),
         });
       };

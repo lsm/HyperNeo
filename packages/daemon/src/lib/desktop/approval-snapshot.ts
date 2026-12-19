@@ -130,27 +130,32 @@ function dialogTree(window: Window) {
 }
 
 const ROWS = new Set(['AXRow', 'AXGroup']);
+type Tree = NonNullable<ReturnType<typeof dialogTree>>;
+type TreeRow = Tree['rows'][number];
+
+function inside(tree: Tree, owner: TreeRow) {
+  const after = tree.rows.slice(owner.walk_order + 1);
+  const end = after.findIndex((row) => row.depth <= owner.depth);
+  return end < 0 ? after : after.slice(0, end);
+}
+
+function showsItem(tree: Tree, owner: TreeRow, item: string) {
+  const matches = tree.rows.filter((row) => row.label === item || row.value === item);
+  return matches.length === 1 && (owner === matches[0] || inside(tree, owner).includes(matches[0]));
+}
 
 function deleteItem(window: Window, target: Element, confirm: Confirm) {
   const tree = dialogTree(window);
   if (!tree || tree.containers.length) return;
   for (const list of [confirm.texts, confirm.buttons])
     if (list.length > 6 || list.some((text) => text.length > 200)) return;
-  const matches = tree.rows.filter(
-    (row) => row.label === confirm.item || row.value === confirm.item
-  );
-  if (matches.length !== 1) return;
-  const inside = (owner: Window['observations'][number]) => {
-    const after = tree.rows.slice(owner.walk_order + 1);
-    const end = after.findIndex((row) => row.depth <= owner.depth);
-    return end < 0 ? after : after.slice(0, end);
-  };
+  const own = inside(tree, target);
   let depth = target.depth;
   for (const owner of tree.rows.slice(0, target.walk_order).reverse()) {
     if (owner.depth >= depth) continue;
     depth = owner.depth;
-    const rows = inside(owner);
-    if (owner === matches[0] || rows.includes(matches[0])) {
+    const rows = inside(tree, owner);
+    if (showsItem(tree, owner, confirm.item)) {
       const item = window.elements.find((row) => row === owner);
       const twins = rows.filter((row) => row.role === target.role && row.label === target.label);
       const f = item?.frame;
@@ -161,7 +166,8 @@ function deleteItem(window: Window, target: Element, confirm: Confirm) {
         ? item
         : undefined;
     }
-    if (owner.role === 'AXRow') return;
+    const text = rows.some((row) => row.role === 'AXStaticText' && !own.includes(row));
+    if (owner.role === 'AXRow' || (owner.frame && text)) return;
   }
 }
 
@@ -180,7 +186,8 @@ export function dialogButton(
   if (
     original?.role !== item.role ||
     original.label !== item.label ||
-    original.value !== item.value
+    original.value !== item.value ||
+    !showsItem(tree, original, confirm.item)
   )
     return;
   const [dialog] = tree.containers;
