@@ -25,6 +25,7 @@ import {
   runClaudeDesktopWake,
   runClaudeRemoteControlEnsure,
   runClaudeRemoteControlRequest,
+  starterNotRunning,
   withClaudeRemoteControl,
 } from '../../../../src/lib/drivers/claude-remote-control';
 import type { WorkAdapter, WorkSummary } from '../../../../src/lib/drivers/types';
@@ -79,6 +80,15 @@ describe('findRcToggle', () => {
     });
     expect(findRcToggle([record('other')], [])).toBeNull();
   });
+
+  test('a spare session does not count as a live helper', () => {
+    const records = [record('held', { title: desktopHelperTitle('cli-held') })];
+    expect(
+      findRcToggle(records, [
+        { sessionId: 'cli-held', status: 'idle', owner: 'desktop', pid: 1, spare: true },
+      ])
+    ).toMatchObject({ record: { sessionId: 'local_held' }, live: false });
+  });
 });
 
 describe('requireDisconnectedTarget', () => {
@@ -106,6 +116,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     name?: string;
     pid?: number;
     owner?: 'desktop' | 'cli' | 'unknown';
+    spare?: true;
   }>;
 
   beforeEach(() => {
@@ -781,6 +792,136 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     );
     expect(created()).toBe(1);
     expect(relayed()).toBeUndefined();
+  });
+
+  test('a stopped saved helper is started through the running starter', async () => {
+    helperTranscript();
+    live = [];
+    const starts: Array<[string, string | undefined]> = [];
+    const shared = {
+      ...deps(),
+      startSession: async (id: string, policy?: string) => {
+        starts.push([id, policy]);
+        live = [
+          {
+            sessionId: 'cli-rc',
+            status: 'idle',
+            name: desktopHelperTitle('cli-rc'),
+            pid: 1,
+            owner: 'desktop' as const,
+          },
+        ];
+        return { value: live };
+      },
+    };
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: 'local_rc' } },
+    });
+    expect(starts).toEqual([['cli-rc', 'running-starter-only']]);
+  });
+
+  test('a helper Desktop holds only as a spare is started through the running starter', async () => {
+    helperTranscript();
+    const spare = {
+      sessionId: 'cli-rc',
+      status: 'idle',
+      name: desktopHelperTitle('cli-rc'),
+      pid: 1,
+      owner: 'desktop' as const,
+      spare: true as const,
+    };
+    live = [spare];
+    const starts: Array<[string, string | undefined]> = [];
+    const shared = {
+      ...deps(),
+      startSession: async (id: string, policy?: string) => {
+        starts.push([id, policy]);
+        live = [{ ...spare, spare: undefined }];
+        return { value: live };
+      },
+    };
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: 'local_rc' } },
+    });
+    expect(starts).toEqual([['cli-rc', 'running-starter-only']]);
+  });
+
+  test('a spare helper with no running starter refuses without the retry wait', async () => {
+    helperTranscript();
+    live = [
+      {
+        sessionId: 'cli-rc',
+        status: 'idle',
+        name: desktopHelperTitle('cli-rc'),
+        pid: 1,
+        owner: 'desktop' as const,
+        spare: true as const,
+      },
+    ];
+    const starts: string[] = [];
+    const absent = {
+      ok: false as const,
+      reason: 'not_delivered' as const,
+      detail: 'The saved Claude Desktop helper is stopped and no Desktop starter is running.',
+      [starterNotRunning]: true,
+    };
+    const shared = {
+      ...deps(),
+      startSession: async (id: string) => {
+        starts.push(id);
+        return { reason: absent };
+      },
+    };
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+        reason: { ok: false, reason: 'not_delivered', detail: absent.detail },
+      });
+    expect(starts).toEqual(['cli-rc', 'cli-rc']);
+  });
+
+  test('a stopped helper with no running starter refuses without the retry wait', async () => {
+    helperTranscript();
+    live = [];
+    const starts: string[] = [];
+    const absent = {
+      ok: false as const,
+      reason: 'not_delivered' as const,
+      detail: 'The saved Claude Desktop helper is stopped and no Desktop starter is running.',
+      [starterNotRunning]: true,
+    };
+    const shared = {
+      ...deps(),
+      startSession: async (id: string) => {
+        starts.push(id);
+        return { reason: absent };
+      },
+    };
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+        reason: { ok: false, reason: 'not_delivered', detail: absent.detail },
+      });
+    expect(starts).toEqual(['cli-rc', 'cli-rc']);
+  });
+
+  test('a starter refusal keeps its detail and still arms the retry wait', async () => {
+    helperTranscript();
+    live = [];
+    const shared = {
+      ...deps(),
+      startSession: async () => ({
+        reason: {
+          ok: false as const,
+          reason: 'not_delivered' as const,
+          detail: 'Claude Desktop asks before send_message under an ask rule.',
+        },
+      }),
+    };
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      reason: { detail: 'Claude Desktop asks before send_message under an ask rule.' },
+    });
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      reason: { detail: expect.stringContaining('Try again in 10 minutes') },
+    });
   });
 
   test.each(['auto', 'default', 'acceptEdits', 'bypassPermissions'])(

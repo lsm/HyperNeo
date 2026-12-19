@@ -6,6 +6,8 @@ import type {
   ClaudeDesktopAdapterDeps,
   ClaudeLiveSession,
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
+import type { Rejected } from '../../../../src/lib/drivers/types';
+import { starterNotRunning } from '../../../../src/lib/drivers/claude-remote-control';
 import { createClaudeSessionStarter } from '../../../../src/lib/drivers/claude-session-starter';
 
 let dir: string;
@@ -104,8 +106,24 @@ describe('createClaudeSessionStarter', () => {
     f.addDeadStarter('old');
     const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
     expect(result).toMatchObject({ reason: { reason: 'not_delivered' } });
+    expect(
+      (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
+    ).toBe(true);
     expect(f.opened).toEqual([]);
     expect(f.made).toEqual([]);
+    expect(f.started).toEqual([]);
+  });
+
+  test('a starter Desktop holds only as a spare is not running', async () => {
+    const f = fixture();
+    f.addDeadStarter('idle');
+    f.addSpare('idle');
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    expect(result).toMatchObject({ reason: { reason: 'not_delivered' } });
+    expect(
+      (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
+    ).toBe(true);
+    expect(f.opened).toEqual([]);
     expect(f.started).toEqual([]);
   });
 

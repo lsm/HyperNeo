@@ -182,15 +182,15 @@ try {
   const elapsed = Date.now() - started;
   console.log({ elapsed });
   assert(elapsed < 10000);
-  assert(!stalled.ok && stalled.detail.includes('did not start'), JSON.stringify(stalled));
-  app.db.updateGlobalSettings({ language: 'zh-Hans' });
-  const cooling = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
-  assert(!cooling.ok && cooling.detail.includes('10 分钟'), JSON.stringify(cooling));
-  app.db.updateGlobalSettings({ language: 'en' });
+  assert(!stalled.ok && stalled.detail.includes('no Desktop starter is running'), JSON.stringify(stalled));
+  const retryStarted = Date.now();
+  const immediate = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
+  assert(Date.now() - retryStarted < 10000, 'A stopped helper with no starter must not arm the retry wait');
+  assert(!immediate.ok && immediate.detail.includes('no Desktop starter is running'), JSON.stringify(immediate));
   const attempts = readEvents().slice(start);
-  assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
+  assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId, helperId]);
   assert(!attempts.some(event => event.kind === 'prepare' || event.kind === 'relay'));
-  console.log('Existing helper reopened once; Desktop left it stopped. New helpers: 0. Archive relays: 0.');
+  console.log('Stopped helper, no starter: every tap refuses fast with no retry wait. New helpers: 0. Archive relays: 0.');
   setSession(helperId, { pid: helperPid, status: 'idle' });
 
   const archiveOnDisk = () => writeFileSync(
