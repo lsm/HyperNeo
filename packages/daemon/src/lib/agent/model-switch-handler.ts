@@ -361,7 +361,11 @@ export class ModelSwitchHandler {
           this.ctx.db,
           {
             ...session,
-            config: { ...session.config, model: newModel, provider: newProvider as Provider },
+            config: {
+              ...session.config,
+              model: preserveK3OneMSuffix(newModel, next.modelInfo?.id ?? newModel),
+              provider: newProvider as Provider,
+            },
           },
           nextWindow
         ),

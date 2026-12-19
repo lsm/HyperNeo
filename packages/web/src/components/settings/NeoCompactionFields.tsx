@@ -43,10 +43,15 @@ export function planCompactionEdit(
 function defaultLimit(
   saved: NeoCompactionLimits,
   key: keyof NeoCompactionLimits,
-  contextWindow?: number
+  contextWindow?: number,
+  provider?: string
 ) {
   const { [key]: _saved, ...rest } = saved;
-  const policy = resolveCompactionLimits({ ...NEO_COMPACTION_DEFAULTS, ...rest }, contextWindow);
+  const policy = resolveCompactionLimits(
+    { ...NEO_COMPACTION_DEFAULTS, ...rest },
+    contextWindow,
+    provider
+  );
   return policy.ok ? inThousands(policy.value[key]) || 'off' : '';
 }
 
@@ -54,6 +59,7 @@ export function NeoCompactionFields({
   name,
   compaction = {},
   contextWindow,
+  provider,
   disabled,
   onSave,
   onError,
@@ -61,6 +67,7 @@ export function NeoCompactionFields({
   name: string;
   compaction?: NeoCompactionLimits;
   contextWindow?: number;
+  provider: string;
   disabled: boolean;
   onSave: (compaction: NeoCompactionLimits) => void;
   onError: (message: string) => void;
@@ -93,7 +100,7 @@ export function NeoCompactionFields({
           <input
             type="number"
             aria-label={`${name} ${label.toLowerCase()}`}
-            placeholder={defaultLimit(compaction, key, contextWindow)}
+            placeholder={defaultLimit(compaction, key, contextWindow, provider)}
             value={texts[key]}
             disabled={disabled}
             onInput={(event) => setTexts({ ...texts, [key]: event.currentTarget.value })}

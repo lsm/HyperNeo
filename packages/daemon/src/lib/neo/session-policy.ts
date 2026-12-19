@@ -1,4 +1,9 @@
-import { NEO_COMPACTION_DEFAULTS, resolveCompactionLimits, type Session } from '@hyperneo/shared';
+import {
+  findSameModel,
+  NEO_COMPACTION_DEFAULTS,
+  resolveCompactionLimits,
+  type Session,
+} from '@hyperneo/shared';
 import type { NeoCompactionLimits, NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
@@ -72,14 +77,15 @@ export function neoCompactionView<T extends Pick<Session, 'id' | 'config'>>(
 
 export function neoModelCompaction(
   preferences: NeoModelPreference | undefined,
-  active: { model?: string; provider?: string }
+  { model, provider }: { model?: string; provider?: string }
 ): NeoCompactionLimits | undefined {
-  return (
-    preferences &&
-    [preferences, ...(preferences.fallbacks ?? [])].find(
-      (entry) => entry.model === active.model && entry.provider === active.provider
-    )?.compaction
-  );
+  if (!preferences || !model || !provider) return undefined;
+  const saved = [preferences, ...(preferences.fallbacks ?? [])].map((entry) => ({
+    ...entry,
+    id: entry.model,
+    alias: entry.model,
+  }));
+  return findSameModel(saved, { model, provider })?.compaction;
 }
 
 export function neoSessionCompaction(
@@ -97,7 +103,12 @@ export function neoSessionHardLimit(
   contextWindow: number | undefined
 ): number | undefined {
   if (!neoCoordinatorBinding(db, session.id)) return undefined;
-  const policy = resolveCompactionPolicy('neo', contextWindow, neoSessionCompaction(db, session));
+  const policy = resolveCompactionPolicy(
+    'neo',
+    contextWindow,
+    neoSessionCompaction(db, session),
+    session.config.provider
+  );
   return policy.ok ? policy.value.hardLimitTokens : undefined;
 }
 
@@ -112,5 +123,11 @@ const COMPACTION_DEFAULTS: Record<CompactionRole, CompactionLimits> = {
 export const resolveCompactionPolicy = (
   role: CompactionRole,
   contextWindow: number | undefined,
-  overrides: Partial<CompactionLimits> = {}
-) => resolveCompactionLimits({ ...COMPACTION_DEFAULTS[role], ...overrides }, contextWindow);
+  overrides: Partial<CompactionLimits> = {},
+  providerId?: string
+) =>
+  resolveCompactionLimits(
+    { ...COMPACTION_DEFAULTS[role], ...overrides },
+    contextWindow,
+    providerId
+  );

@@ -140,11 +140,12 @@ test('saves compaction limits on one model and drops them when its primary is re
 });
 
 test('shows the limits a small window really gets', () => {
-  const fields = (contextWindow: number) => {
+  const fields = (contextWindow: number, provider = 'anthropic') => {
     const ui = render(
       <NeoCompactionFields
         name="Neo"
         contextWindow={contextWindow}
+        provider={provider}
         disabled={false}
         onSave={vi.fn()}
         onError={vi.fn()}
@@ -154,7 +155,9 @@ test('shows the limits a small window really gets', () => {
     ui.unmount();
     return shown;
   };
-  expect(fields(128_000)).toEqual(['off', '128']);
+  expect(fields(128_000)).toEqual(['off', '95']);
+  expect(fields(200_000)).toEqual(['150', '167']);
+  expect(fields(200_000, 'kimi')).toEqual(['150', '155']);
   expect(fields(1_000_000)).toEqual(['150', '250']);
 });
 

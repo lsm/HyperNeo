@@ -28,11 +28,21 @@ export const NEO_COMPACTION_BOUNDS = {
   hardLimitTokens: { min: 100_000, max: 2_000_000 },
 };
 
+export function autoCompactReserveTokens(providerId?: string): number {
+  return providerId === 'kimi' ? 45_000 : 33_000;
+}
+
+export function reserveBasedThreshold(contextWindow: number, providerId?: string): number {
+  if (!Number.isFinite(contextWindow) || contextWindow <= 0) return 0;
+  return Math.max(1, contextWindow - autoCompactReserveTokens(providerId));
+}
+
 const positiveTokens = (value: number) => Number.isSafeInteger(value) && value > 0;
 
 export function resolveCompactionLimits(
   limits: { turnEndTokens: number; hardLimitTokens: number },
-  contextWindow: number | undefined
+  contextWindow: number | undefined,
+  providerId?: string
 ):
   | { ok: true; value: { turnEndTokens?: number; hardLimitTokens: number } }
   | { ok: false; reason: 'invalid_compaction_limits' } {
@@ -44,7 +54,7 @@ export function resolveCompactionLimits(
     return { ok: false, reason: 'invalid_compaction_limits' };
   const hardLimitTokens =
     contextWindow !== undefined && positiveTokens(contextWindow)
-      ? Math.min(limits.hardLimitTokens, contextWindow)
+      ? Math.min(limits.hardLimitTokens, reserveBasedThreshold(contextWindow, providerId))
       : limits.hardLimitTokens;
   return {
     ok: true,

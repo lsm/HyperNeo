@@ -572,7 +572,7 @@ describe('ModelSwitchHandler', () => {
           const fixture = (id: string, contextWindow: number) => ({
             ...TEST_MODELS[0],
             id,
-            alias: id,
+            alias: `${id}-alias`,
             contextWindow,
           });
           setModelsCache(
@@ -620,6 +620,7 @@ describe('ModelSwitchHandler', () => {
           expect(await handler.canSwitchLive('fixture-b', 'anthropic')).toBe(true);
           expect(await handler.canSwitchLive('fixture-c', 'anthropic')).toBe(false);
           expect(await handler.canSwitchLive('fixture-d', 'anthropic')).toBe(false);
+          expect(await handler.canSwitchLive('fixture-d-alias', 'anthropic')).toBe(false);
         } finally {
           sqlite.close();
         }

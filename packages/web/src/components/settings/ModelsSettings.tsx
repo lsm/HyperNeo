@@ -752,6 +752,7 @@ function NeoModelSettings({
       name={`Neo model ${index + 1}`}
       compaction={entry.compaction}
       contextWindow={findSameModel(availableModels, entry)?.contextWindow}
+      provider={entry.provider}
       disabled={busy}
       onError={setError}
       onSave={(compaction) =>

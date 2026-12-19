@@ -40,7 +40,7 @@ describe('resolveCompactionPolicy', () => {
   test('a smaller native window caps the hard limit and keeps a safe turn end', () => {
     expect(resolveCompactionPolicy('neo', 200_000)).toEqual({
       ok: true,
-      value: { turnEndTokens: 150_000, hardLimitTokens: 200_000 },
+      value: { turnEndTokens: 150_000, hardLimitTokens: 167_000 },
     });
   });
 
@@ -49,7 +49,7 @@ describe('resolveCompactionPolicy', () => {
     (window) => {
       expect(resolveCompactionPolicy('todoWorker', window)).toEqual({
         ok: true,
-        value: { hardLimitTokens: window },
+        value: { hardLimitTokens: window - 33_000 },
       });
     }
   );
@@ -61,7 +61,7 @@ describe('resolveCompactionPolicy', () => {
       ok: true,
       value: { turnEndTokens: 150_000, hardLimitTokens: 250_000 },
     });
-    expect(fallback).toEqual({ ok: true, value: { hardLimitTokens: 128_000 } });
+    expect(fallback).toEqual({ ok: true, value: { hardLimitTokens: 95_000 } });
   });
 
   test('an unknown or invalid window keeps the configured hard limit', () => {
