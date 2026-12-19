@@ -128,6 +128,7 @@ export class CommandCodeProvider implements Provider {
 
   private credentials: ProviderCredentials | null = null;
   private credentialSignature: string | undefined;
+  private credentialsVersion = 0;
   private verified: { apiKey: string; at: number } | null = null;
   private catalog: { at: number; entries: CatalogEntry[] } | null = null;
   private listFailedAt = 0;
@@ -149,6 +150,7 @@ export class CommandCodeProvider implements Provider {
   setCredentials(credentials: ProviderCredentials): void {
     const signature = JSON.stringify(credentials);
     if (signature !== this.credentialSignature) {
+      this.credentialsVersion++;
       this.stopBridges();
       this.clearModelCache();
     }
@@ -182,6 +184,7 @@ export class CommandCodeProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
+      credentialVersion: this.credentialsVersion,
       error: apiKey ? undefined : 'Set COMMAND_CODE_API_KEY to enable Command Code models.',
     });
   }
@@ -189,12 +192,16 @@ export class CommandCodeProvider implements Provider {
   async getUsage(): Promise<ProviderUsageResult> {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('Command Code API key not configured');
+    const credentialsVersion = this.credentialsVersion;
     const payload = await fetchUsageJson({
       url: CommandCodeProvider.USAGE_URL,
       headers: { Authorization: `Bearer ${apiKey}`, ...CommandCodeProvider.sessionHeaders() },
       providerName: 'Command Code',
       fetchImpl: this.fetchImpl,
     });
+    if (credentialsVersion !== this.credentialsVersion) {
+      throw new Error('Command Code API key changed while reading the usage.');
+    }
     if (payload === null) {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }

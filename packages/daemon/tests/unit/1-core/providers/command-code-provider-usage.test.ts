@@ -41,6 +41,17 @@ describe('CommandCodeProvider.getUsage', () => {
     ]);
   });
 
+  test('refuses usage read with a key that has been replaced since', async () => {
+    const { provider } = providerWith(() => {
+      provider.setCredentials({ type: 'api_key', apiKey: 'synthetic-next-key' });
+      return Response.json({ credits, windowLimits });
+    });
+    const before = (await provider.getAuthStatus()).credentialVersion;
+
+    await expect(provider.getUsage()).rejects.toThrow('key changed');
+    expect((await provider.getAuthStatus()).credentialVersion).not.toBe(before);
+  });
+
   test.each([null, { ...windowLimits, limited: false }])(
     'shows no windows on an account without them',
     async (limits) => {
