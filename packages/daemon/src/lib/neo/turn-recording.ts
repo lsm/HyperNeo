@@ -39,7 +39,6 @@ async function compactLatestTurn(ref: WorkRef, turn: WorkTurnFact, deps: Deps) {
     deps.liveSince === undefined ||
     turn.endedAt < deps.liveSince ||
     !policy.ok ||
-    !policy.value.turnEndTokens ||
     (turn.usage.context.last ?? 0) <= policy.value.turnEndTokens
   )
     return;

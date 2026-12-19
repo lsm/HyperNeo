@@ -37,6 +37,8 @@ export function reserveBasedThreshold(contextWindow: number, providerId?: string
   return Math.max(1, contextWindow - autoCompactReserveTokens(providerId));
 }
 
+const TURN_END_NATIVE_SHARE = 0.9;
+
 const positiveTokens = (value: number) => Number.isSafeInteger(value) && value > 0;
 
 export function resolveCompactionLimits(
@@ -44,7 +46,7 @@ export function resolveCompactionLimits(
   contextWindow: number | undefined,
   providerId?: string
 ):
-  | { ok: true; value: { turnEndTokens?: number; hardLimitTokens: number } }
+  | { ok: true; value: { turnEndTokens: number; hardLimitTokens: number } }
   | { ok: false; reason: 'invalid_compaction_limits' } {
   if (
     !positiveTokens(limits.turnEndTokens) ||
@@ -52,16 +54,18 @@ export function resolveCompactionLimits(
     limits.turnEndTokens >= limits.hardLimitTokens
   )
     return { ok: false, reason: 'invalid_compaction_limits' };
-  const hardLimitTokens =
-    contextWindow !== undefined && positiveTokens(contextWindow)
-      ? Math.min(limits.hardLimitTokens, reserveBasedThreshold(contextWindow, providerId))
-      : limits.hardLimitTokens;
+  if (contextWindow === undefined || !positiveTokens(contextWindow))
+    return { ok: true, value: limits };
+  const nativeTokens = reserveBasedThreshold(contextWindow, providerId);
   return {
     ok: true,
-    value:
-      limits.turnEndTokens < hardLimitTokens
-        ? { turnEndTokens: limits.turnEndTokens, hardLimitTokens }
-        : { hardLimitTokens },
+    value: {
+      turnEndTokens: Math.min(
+        limits.turnEndTokens,
+        Math.floor(nativeTokens * TURN_END_NATIVE_SHARE)
+      ),
+      hardLimitTokens: Math.min(limits.hardLimitTokens, nativeTokens),
+    },
   };
 }
 
