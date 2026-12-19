@@ -29,18 +29,20 @@ one of those lines, with its model and effort. The size rules and the table are 
 beside the judge.
 
 1. Eligible lines. `rankStart` (`packages/daemon/src/lib/neo/packs/model-routing/pack.ts:559`)
-   builds the candidates as today, one per catalog model of the target's harness, at every effort
-   that model publishes and the saved rules allow (`boundedEffort`). A saved route line that
-   names an effort is offered at that effort only (`pack.ts:632-648`). For a local `codex-desktop`
+   walks the same catalog models of the target's harness as today. Today it makes one candidate
+   per model at a single fitted effort (`pack.ts:567`, `pack.ts:641-648`). Instead it makes one
+   candidate per (model, effort) pair, for every effort the model publishes. A saved route line
+   that names an effort gives only that pair (`pack.ts:632-648`). For a local `codex-desktop`
    target, `modelTiers` entries outside the catalog stay candidates once the adapter check accepts
-   them, as today (`size.ts:79-88`, `pack.ts:394-404`). `rankLines` filters and orders them as
-   today: holds, line rules, sign-in, driver health, usage room and saved route order. Every
-   `ranked` line is eligible and goes to the judge; `skipped` lines never do.
-2. Judge. One call with the task and all eligible lines as a numbered list, in `rankLines` order.
-   It returns `{ "line": <number>, "effort": "<level>", "reason": "<one sentence>" }`.
-3. Check. The pick must be one of the numbered lines, and the effort one that line allows. Any
-   other reply is a failure (below). The judge can never add a line, model or effort.
-4. Start. The picked line becomes the start target. It is put first in the ranking with the
+   them, as today (`size.ts:79-88`, `pack.ts:394-404`). `rankLines` then filters and orders the
+   pairs unchanged: holds, line rules (effort limits included), sign-in, driver health, usage room
+   and saved route order. Every `ranked` pair is eligible and goes to the judge; `skipped` pairs
+   never do.
+2. Judge. One call with the task and all eligible pairs as a numbered list, in `rankLines` order.
+   It returns `{ "line": <number>, "reason": "<one sentence>" }`.
+3. Check. The number must be on the list. Any other reply is a failure (below). The judge can
+   never add a line, model or effort.
+4. Start. The picked pair becomes the start target. It is put first in the ranking with the
    judge's sentence as its reason, so the existing routing record stores it as
    `rankedFirst.reason` (`packages/shared/src/usage-routing/record.ts:44-53`). That record, on the
    todo, is where the owner or Neo reads why a model was picked. No new field and no UI change.
@@ -73,8 +75,8 @@ thinking off. No model name is hard-coded and no setting is added.
   and the `plan` and `producesFollowUp` flags as plain facts, and the repository.
 - After a harder report, the line that was not enough and the worker's report. This replaces the
   "one size higher" rule (`size.ts:34-35`, `todo-runner.ts:1018-1019`).
-- Each eligible line: harness, provider, model, its tier label when known (catalog `tier` or the
-  owner's `modelTiers` setting), the efforts it allows, and the reason `rankLines` writes.
+- Each eligible pair: harness, provider, model, its tier label when known (catalog `tier` or the
+  owner's `modelTiers` setting), effort, and the reason `rankLines` writes.
 
 The prompt is one file in `packages/prompts`. It asks for the cheapest line and lowest effort that
 will finish the work well, and more when the work is ambiguous or high-stakes.
