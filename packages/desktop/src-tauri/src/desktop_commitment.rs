@@ -252,8 +252,8 @@ fn money(text: &str) -> Option<Value> {
     let rest = text[at + unit.len()..].trim_start();
     let amount = number(rest).filter(|_| rest.starts_with(|c: char| c.is_ascii_digit()));
     let before = text[..at].trim_end();
-    let tail = before.rfind(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','));
-    let amount = amount.or_else(|| number(&before[tail.map_or(0, |at| at + 1)..]))?;
+    let tail = before.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ',').len();
+    let amount = amount.or_else(|| number(&before[tail..]))?;
     Some(json!([amount, unit]))
 }
 
