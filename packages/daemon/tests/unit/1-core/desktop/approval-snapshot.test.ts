@@ -126,6 +126,102 @@ describe('approvalSnapshot', () => {
     expect(read.value?.snapshot.deleteItem).toBeUndefined();
   });
 
+  test('binds a delete to the web-table row group that holds the button and the item text', () => {
+    const group = { role: 'AXGroup', scroll_path: [] };
+    const button = (walk_order: number, depth: number, y: number) => ({
+      ...target,
+      walk_order,
+      depth,
+      element_token: `s00000006:${walk_order}`,
+      frame: { x: 300, y, w: 80, h: 20 },
+    });
+    const row = (walk_order: number, y: number) => ({
+      ...group,
+      depth: 2,
+      walk_order,
+      element_token: `s00000006:${walk_order}`,
+      frame: { x: 100, y, w: 400, h: 40 },
+    });
+    const rowA = row(2, 390);
+    const rowB = row(6, 430);
+    const table = {
+      ...dialogWindow,
+      nodes_visited: 9,
+      elements: [rowA, button(5, 4, 400), rowB, button(8, 3, 440)],
+      observations: [
+        root,
+        { ...group, depth: 1, walk_order: 1 },
+        { role: 'AXStaticText', depth: 3, walk_order: 3, value: confirm.item, scroll_path: [] },
+        { ...group, depth: 3, walk_order: 4 },
+        { role: 'AXStaticText', depth: 3, walk_order: 7, value: 'Project Beta', scroll_path: [] },
+      ],
+    };
+    const own = approvalSnapshot({ ...table, located: 5 }, call, undefined, confirm);
+    expect(own.value?.item?.element_token).toBe(rowA.element_token);
+    expect(own.value?.snapshot.deleteItem).toEqual({ role: 'AXGroup', dialogs: [] });
+    const other = approvalSnapshot({ ...table, located: 8 }, call, undefined, confirm);
+    expect(other.value?.token).toBe('s00000006:8');
+    expect(other.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
+  test('stops at the nearest framed row group that shows other text', () => {
+    const frame = { x: 100, y: 380, w: 500, h: 100 };
+    const list = {
+      ...dialogWindow,
+      nodes_visited: 6,
+      located: 5,
+      elements: [
+        { role: 'AXGroup', depth: 1, walk_order: 1, element_token: 's00000006:1', frame },
+        {
+          role: 'AXGroup',
+          depth: 2,
+          walk_order: 3,
+          element_token: 's00000006:3',
+          frame: { ...frame, y: 390, h: 40 },
+        },
+        { ...target, depth: 3, walk_order: 5 },
+      ],
+      observations: [
+        root,
+        { role: 'AXStaticText', depth: 2, walk_order: 2, value: confirm.item },
+        { role: 'AXStaticText', depth: 3, walk_order: 4, value: 'Project Beta' },
+      ],
+    };
+    const read = approvalSnapshot(list, call, undefined, confirm);
+    expect(read.value?.token).toBe(target.element_token);
+    expect(read.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
+  test('stops at a named group between the button and the item row', () => {
+    const outer = {
+      role: 'AXGroup',
+      label: confirm.item,
+      depth: 1,
+      walk_order: 1,
+      scroll_path: [],
+      element_token: 's00000006:1',
+      frame: { x: 100, y: 380, w: 500, h: 100 },
+    };
+    const inner = {
+      ...outer,
+      label: 'Project Beta',
+      depth: 2,
+      walk_order: 2,
+      element_token: 's00000006:2',
+      frame: { x: 100, y: 390, w: 500, h: 40 },
+    };
+    const nested = {
+      ...dialogWindow,
+      nodes_visited: 4,
+      located: 3,
+      elements: [outer, inner, { ...target, depth: 3, walk_order: 3 }],
+      observations: [root],
+    };
+    const read = approvalSnapshot(nested, call, undefined, confirm);
+    expect(read.value?.token).toBe(target.element_token);
+    expect(read.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
   test('leaves a plain card if the driver omitted a visited container', () => {
     const read = approvalSnapshot({ ...list, nodes_visited: 4 }, call, undefined, confirm);
     expect(read.value?.token).toBe(target.element_token);
@@ -172,6 +268,64 @@ describe('dialogButton', () => {
         item
       )
     ).toBeUndefined();
+  });
+
+  test('rechecks the item text under an unnamed row group before confirming', () => {
+    const group = {
+      role: 'AXGroup',
+      depth: 1,
+      walk_order: 1,
+      scroll_path: [],
+      element_token: 's00000007:1',
+    };
+    const label = { role: 'AXStaticText', depth: 2, walk_order: 2, value: confirm.item };
+    const rows = (value: string) => ({
+      ...after,
+      nodes_visited: 8,
+      observations: [
+        root,
+        { ...label, value },
+        { ...dialog, walk_order: 4 },
+        { ...text, walk_order: 5 },
+      ],
+      elements: [
+        group,
+        { ...target, walk_order: 3 },
+        { ...cancel, walk_order: 6 },
+        { ...yes, walk_order: 7 },
+      ],
+    });
+    expect(dialogButton(rows(confirm.item), action, group)).toEqual({
+      element_token: yes.element_token,
+      ui_tree_revision: 7,
+    });
+    expect(dialogButton(rows('Project Beta'), action, group)).toBeUndefined();
+    const restated = {
+      ...action,
+      confirm: { ...confirm, texts: ['Delete project?', confirm.item] },
+    };
+    const named = rows(confirm.item);
+    const lines = [
+      { ...text, walk_order: 5, value: 'Delete project?' },
+      { ...text, walk_order: 6, value: confirm.item },
+    ];
+    expect(
+      dialogButton(
+        {
+          ...named,
+          nodes_visited: 9,
+          observations: [...named.observations.slice(0, 3), ...lines],
+          elements: [
+            group,
+            { ...target, walk_order: 3 },
+            { ...cancel, walk_order: 7 },
+            { ...yes, walk_order: 8 },
+          ],
+        },
+        restated,
+        group
+      )
+    ).toEqual({ element_token: yes.element_token, ui_tree_revision: 7 });
   });
 
   test.each([
