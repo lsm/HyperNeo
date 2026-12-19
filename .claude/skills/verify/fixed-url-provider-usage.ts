@@ -100,6 +100,32 @@ const cases: Case[] = [
       ],
     },
   },
+  {
+    providerId: 'command-code',
+    authorization: (key) => `Bearer ${key}`,
+    replies: {
+      'https://api.commandcode.ai/v1/billing/credits': {
+        credits: { monthlyCredits: 12.5, purchasedCredits: 5, freeCredits: 1 },
+        windowLimits: {
+          limited: true,
+          fiveHour: { used: 4, cap: 20, exceeded: false, resetAt: 1797706800000 },
+          weekly: { used: 10, cap: 50, exceeded: false, resetAt: 1798138800000 },
+        },
+      },
+    },
+    expected: {
+      supported: true,
+      provider: 'command-code',
+      windows: [
+        { label: '5 hours', used: 4, limit: 20, resetAt: '2026-12-19T19:00:00.000Z' },
+        { label: '7 days', used: 10, limit: 50, resetAt: '2026-12-24T19:00:00.000Z' },
+      ],
+      balances: [
+        { label: 'Plan credits', amount: 12.5, currency: 'USD' },
+        { label: 'Extra credits', amount: 6, currency: 'USD' },
+      ],
+    },
+  },
 ];
 
 const run = resolve(process.argv.at(-1)!);
@@ -191,6 +217,35 @@ try {
     assert(!JSON.stringify(result).includes(key));
     assert.deepEqual(requests.map(({ url }) => url).sort(), Object.keys(entry.replies).sort());
     assert(requests.every(({ authorization }) => authorization === entry.authorization(key)));
+    if (entry.providerId === 'command-code') {
+      const [url] = Object.keys(entry.replies);
+      replies.set(url, {
+        credits: { monthlyCredits: 3, freeCredits: 1 },
+        windowLimits: { limited: true },
+      });
+      const partial = await usage(entry.providerId);
+      assert.deepEqual(partial, {
+        supported: true,
+        provider: entry.providerId,
+        windows: [],
+        balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
+      });
+      replies.set(url, {
+        windowLimits: {
+          limited: true,
+          fiveHour: { used: 0, cap: 0 },
+          weekly: { used: 10, cap: 50 },
+        },
+      });
+      const weekly = await usage(entry.providerId);
+      assert.deepEqual(weekly, {
+        supported: true,
+        provider: entry.providerId,
+        windows: [{ label: '7 days', used: 10, limit: 50, resetAt: null }],
+        balances: [],
+      });
+      evidence.push({ partial, weekly });
+    }
     refusal = 403;
     const refused = await usage(entry.providerId);
     assert.deepEqual(refused, {
