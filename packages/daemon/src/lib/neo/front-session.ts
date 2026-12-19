@@ -27,7 +27,6 @@ export async function frontSession(
     thinkingLevel: model.thinkingLevel,
     queryMode: 'immediate',
     systemPrompt: NEO_FRONT,
-    autoCompactPercent: model.autoCompactPercent,
     tools: { useClaudeCodePreset: false },
     operationTools: false,
     disallowedTools: ['mcp__exa'],
@@ -140,12 +139,6 @@ async function attachFrontTools(
   await live.updateMetadata({ config });
   if (live.queryObject && previous.thinkingLevel !== config.thinkingLevel)
     await live.applyThinkingLevel();
-  if (live.queryObject && previous.autoCompactPercent !== config.autoCompactPercent) {
-    await live.updateMetadata({
-      config: { ...config, autoCompactPercent: previous.autoCompactPercent },
-    });
-    await live.updateConfig({ autoCompactPercent: config.autoCompactPercent });
-  }
   live.mergeRuntimeMcpServers({
     front: createFrontTools(service, conversationId) as unknown as McpServerConfig,
   });

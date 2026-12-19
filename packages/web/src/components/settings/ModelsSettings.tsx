@@ -10,11 +10,6 @@ import {
 } from '../icons/panel-icons.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
-  AUTO_COMPACT_PERCENT_DEFAULT,
-  AUTO_COMPACT_PERCENT_MIN,
-  AUTO_COMPACT_PERCENT_MAX,
-  resolveAutoCompactPercent,
-  neoCompactPercentFor,
   findSameModel,
   readThinkingLevel,
   PROVIDER_THINKING_MODES,
@@ -54,7 +49,6 @@ interface RawModelEntry {
   description: string;
   alias?: string;
   provider?: string;
-  autoCompactPercent?: number;
 }
 
 interface ModelPickerModalProps {
@@ -457,13 +451,6 @@ interface ModelRowProps {
     capability: ThinkingCapability | null;
     onChange: (level: Thinking | undefined) => void;
   };
-  percent: {
-    label: string;
-    title: string;
-    value: string;
-    onInput: (value: string) => void;
-    onBlur: (value: string) => void;
-  };
 }
 
 function ModelRow({
@@ -474,7 +461,6 @@ function ModelRow({
   disabled,
   onPick,
   thinking,
-  percent,
 }: ModelRowProps) {
   return (
     <div data-model-row class="space-y-4">
@@ -510,25 +496,6 @@ function ModelRow({
             />
           </label>
         )}
-        <label class="flex min-w-0 flex-col items-start gap-2 text-xs text-fg-muted">
-          <span>Auto-compact</span>
-          <span class="flex items-center gap-2">
-            <input
-              type="number"
-              aria-label={percent.label}
-              title={percent.title}
-              min={AUTO_COMPACT_PERCENT_MIN}
-              max={AUTO_COMPACT_PERCENT_MAX}
-              step={1}
-              value={percent.value}
-              disabled={disabled}
-              onInput={(event) => percent.onInput(event.currentTarget.value)}
-              onBlur={(event) => percent.onBlur(event.currentTarget.value)}
-              class="w-20 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
-            />
-            <span>%</span>
-          </span>
-        </label>
       </div>
     </div>
   );
@@ -546,15 +513,11 @@ function FrontModelSettings({
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
-  const [percent, setPercent] = useState('');
   const allModels = [...groupedModels.values()].flat();
   const busy = loading || saving || connectionState.value !== 'connected';
-  const savedPercent = String(preference?.autoCompactPercent ?? AUTO_COMPACT_PERCENT_DEFAULT);
-  useEffect(() => setPercent(savedPercent), [savedPercent]);
   async function save(
     model: Pick<ModelInfo, 'id' | 'provider'>,
     thinkingLevel = preference?.thinkingLevel ?? 'off',
-    autoCompactPercent = preference?.autoCompactPercent,
     nextFallbacks = preference?.fallbacks
   ) {
     if (busy || savingRef.current) return;
@@ -573,13 +536,11 @@ function FrontModelSettings({
           model: model.id,
           provider: model.provider,
           thinkingLevel,
-          ...(autoCompactPercent === undefined ? {} : { autoCompactPercent }),
           ...(nextFallbacks === undefined ? {} : { fallbacks: nextFallbacks }),
         }
       );
       if (!result.ok) throw new Error(result.reason ?? 'Could not save the fast reply model.');
     } catch (cause) {
-      setPercent(savedPercent);
       setError(cause instanceof Error ? cause.message : 'Could not save the fast reply model.');
     } finally {
       savingRef.current = false;
@@ -591,29 +552,7 @@ function FrontModelSettings({
     void save(
       { id: preference.model, provider: preference.provider },
       preference.thinkingLevel,
-      preference.autoCompactPercent,
       next
-    );
-  }
-  function savePercent(text: string) {
-    if (!preference) return;
-    const value = Number(text);
-    if (
-      !text.trim() ||
-      !Number.isInteger(value) ||
-      value < AUTO_COMPACT_PERCENT_MIN ||
-      value > AUTO_COMPACT_PERCENT_MAX
-    ) {
-      setPercent(savedPercent);
-      setError('Enter a whole number from 10 to 100.');
-      return;
-    }
-    setError('');
-    if (String(value) === savedPercent) return;
-    void save(
-      { id: preference.model, provider: preference.provider },
-      preference.thinkingLevel,
-      value
     );
   }
   return (
@@ -639,13 +578,6 @@ function FrontModelSettings({
             onChange: (level) => {
               void save({ id: preference.model, provider: preference.provider }, level);
             },
-          }}
-          percent={{
-            label: 'fast reply model auto-compact percentage',
-            title: 'Applies to fast replies as they run',
-            value: percent,
-            onInput: setPercent,
-            onBlur: savePercent,
           }}
         />
       ) : (
@@ -737,20 +669,6 @@ function FrontModelSettings({
 
 type SettingsModel = ModelInfo;
 type NeoModelEntry = NonNullable<NeoModelPreference['fallbacks']>[number];
-const entryKey = (entry: { provider: string; model: string }) => `${entry.provider}/${entry.model}`;
-function percentTexts(preference?: NeoModelPreference | null): Record<string, string> {
-  if (!preference) return {};
-  return Object.fromEntries(
-    [preference, ...(preference.fallbacks ?? [])].map((entry) => [
-      entryKey(entry),
-      String(neoCompactPercentFor(preference, entry) ?? AUTO_COMPACT_PERCENT_DEFAULT),
-    ])
-  );
-}
-function tokens(count: number): string {
-  if (count >= 1_000_000) return `${Number((count / 1_000_000).toFixed(1))}M`;
-  return count >= 1000 ? `${Math.round(count / 1000)}K` : String(count);
-}
 
 function NeoModelSettings({
   availableModels,
@@ -763,7 +681,6 @@ function NeoModelSettings({
 }) {
   const preference = globalSettings.value?.neo?.preferences;
   const [draft, setDraft] = useState<NeoModelPreference | null>(preference ?? null);
-  const [percents, setPercents] = useState(() => percentTexts(preference));
   const [picker, setPicker] = useState<'add' | 'primary' | null>(null);
   const [pendingPrimary, setPendingPrimary] = useState<NeoModelPreference | null>(null);
   const [saving, setSaving] = useState(false);
@@ -771,23 +688,7 @@ function NeoModelSettings({
   const [error, setError] = useState('');
   useEffect(() => {
     setDraft(preference ?? null);
-    setPercents(percentTexts(preference));
   }, [preference]);
-  const percentText = (entry: { provider: string; model: string }) =>
-    percents[entryKey(entry)] ?? String(AUTO_COMPACT_PERCENT_DEFAULT);
-  function compactSize(entry: Pick<NeoModelEntry, 'provider' | 'model'>): string {
-    const info = findSameModel(availableModels, entry);
-    const typed = Number(percentText(entry));
-    const percent = resolveAutoCompactPercent(
-      typed === AUTO_COMPACT_PERCENT_DEFAULT &&
-        (draft ? neoCompactPercentFor(draft, entry) : undefined) === undefined
-        ? info?.autoCompactPercent
-        : typed
-    );
-    return info?.contextWindow
-      ? `${percent}% ≈ ${tokens(Math.floor((info.contextWindow * percent) / 100))} of ${tokens(info.contextWindow)} tokens`
-      : `${percent}% · context window unknown`;
-  }
   const busy = loading || saving || connectionState.value !== 'connected';
   const list: NeoModelEntry[] = draft
     ? [
@@ -795,9 +696,6 @@ function NeoModelSettings({
           model: draft.model,
           provider: draft.provider,
           thinkingLevel: draft.thinkingLevel,
-          ...(draft.autoCompactPercent === undefined
-            ? {}
-            : { autoCompactPercent: draft.autoCompactPercent }),
         },
         ...(draft.fallbacks ?? []),
       ]
@@ -825,12 +723,10 @@ function NeoModelSettings({
       >(hub, 'neo.preferences.set', next);
       if (!result.ok) throw new Error(result.reason);
       setDraft(result.preferences);
-      setPercents(percentTexts(result.preferences));
     } catch (cause) {
       const currentPreference = globalSettings.value?.neo?.preferences;
       const rollback = currentPreference === preference ? previous : (currentPreference ?? null);
       setDraft(rollback);
-      setPercents(percentTexts(rollback));
       setError(cause instanceof Error ? cause.message : 'Could not save Neo models.');
     } finally {
       savingRef.current = false;
@@ -842,35 +738,8 @@ function NeoModelSettings({
     if (!first) return;
     void save({
       ...first,
-      ...(draft?.autoCompactPercent !== undefined &&
-      first.autoCompactPercent === undefined &&
-      entryKey(first) !== entryKey(draft)
-        ? { autoCompactPercent: draft.autoCompactPercent }
-        : {}),
       ...(draft?.fallbacks === undefined && !rest.length ? {} : { fallbacks: rest }),
     });
-  }
-  function savePercent(index: number, text: string) {
-    const entry = list[index];
-    const value = Number(text);
-    if (
-      !text.trim() ||
-      !Number.isInteger(value) ||
-      value < AUTO_COMPACT_PERCENT_MIN ||
-      value > AUTO_COMPACT_PERCENT_MAX
-    ) {
-      setError('Enter a whole number from 10 to 100.');
-      return;
-    }
-    const inherited =
-      (index > 0 ? draft?.autoCompactPercent : undefined) ?? AUTO_COMPACT_PERCENT_DEFAULT;
-    if (value === (entry.autoCompactPercent ?? inherited)) {
-      setError('');
-      return;
-    }
-    const { autoCompactPercent: _previous, ...other } = entry;
-    const updated = value === inherited ? other : { ...other, autoCompactPercent: value };
-    setList(list.map((item, i) => (i === index ? updated : item)));
   }
   return (
     <section
@@ -915,13 +784,6 @@ function NeoModelSettings({
             label: 'Neo model 1 thinking',
             capability: loading ? null : (findSameModel(availableModels, draft) ?? draft),
             onChange: (level) => void save({ ...draft, thinkingLevel: level ?? 'off' }),
-          }}
-          percent={{
-            label: 'Neo model 1 auto-compact percentage',
-            title: compactSize(draft),
-            value: percentText(draft),
-            onInput: (value) => setPercents({ ...percents, [entryKey(draft)]: value }),
-            onBlur: (value) => savePercent(0, value),
           }}
         />
       ) : (
@@ -989,25 +851,6 @@ function NeoModelSettings({
                     />
                   </label>
                 )}
-                <label class="flex items-center gap-2 text-xs text-fg-muted">
-                  <span>Auto-compact</span>
-                  <input
-                    type="number"
-                    aria-label={`Neo model ${index + 1} auto-compact percentage`}
-                    title={compactSize(entry)}
-                    min={AUTO_COMPACT_PERCENT_MIN}
-                    max={AUTO_COMPACT_PERCENT_MAX}
-                    step={1}
-                    value={percentText(entry)}
-                    disabled={busy}
-                    onInput={(event) =>
-                      setPercents({ ...percents, [entryKey(entry)]: event.currentTarget.value })
-                    }
-                    onBlur={(event) => savePercent(index, event.currentTarget.value)}
-                    class="w-14 rounded border border-line bg-surface px-1.5 py-1 text-xs text-fg"
-                  />
-                  <span>%</span>
-                </label>
               </div>
             )}
           />
@@ -1252,14 +1095,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
         listProviderAuthStatus().catch(() => ({ providers: [] })),
       ]);
 
-      setAvailableModels(
-        mapRawModelsToModelInfos(modelsResponse.models).map((model) => ({
-          ...model,
-          autoCompactPercent: modelsResponse.models.find(
-            (raw) => raw.id === model.id && (raw.provider ?? model.provider) === model.provider
-          )?.autoCompactPercent,
-        }))
-      );
+      setAvailableModels(mapRawModelsToModelInfos(modelsResponse.models));
 
       const authMap = new Map<string, ProviderAuthStatus>();
       for (const p of authResponse.providers) {

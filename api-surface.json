@@ -29057,11 +29057,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "autoCompactPercent": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
           "fallbacks": {
             "items": {
               "additionalProperties": false,
@@ -29146,11 +29141,6 @@
               "preferences": {
                 "additionalProperties": false,
                 "properties": {
-                  "autoCompactPercent": {
-                    "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
-                    "type": "integer"
-                  },
                   "fallbacks": {
                     "items": {
                       "additionalProperties": false,
@@ -39936,20 +39926,10 @@
                   {
                     "additionalProperties": false,
                     "properties": {
-                      "autoCompactPercent": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
-                        "type": "integer"
-                      },
                       "fallbacks": {
                         "items": {
                           "additionalProperties": false,
                           "properties": {
-                            "autoCompactPercent": {
-                              "maximum": 9007199254740991,
-                              "minimum": -9007199254740991,
-                              "type": "integer"
-                            },
                             "model": {
                               "type": "string"
                             },
@@ -44161,19 +44141,9 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
-          "autoCompactPercent": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
           "fallbacks": {
             "items": {
               "properties": {
-                "autoCompactPercent": {
-                  "maximum": 9007199254740991,
-                  "minimum": -9007199254740991,
-                  "type": "integer"
-                },
                 "model": {
                   "maxLength": 200,
                   "minLength": 1,
@@ -44254,18 +44224,10 @@
               "preferences": {
                 "additionalProperties": false,
                 "properties": {
-                  "autoCompactPercent": {
-                    "x-zod-transform-sha256": "a70e65140320a7764b43c8dcd3d38638518932092577be7d239ff99975d8672a",
-                    "x-zod-unrepresentable": "Transforms cannot be represented in JSON Schema"
-                  },
                   "fallbacks": {
                     "items": {
                       "additionalProperties": false,
                       "properties": {
-                        "autoCompactPercent": {
-                          "x-zod-transform-sha256": "a70e65140320a7764b43c8dcd3d38638518932092577be7d239ff99975d8672a",
-                          "x-zod-unrepresentable": "Transforms cannot be represented in JSON Schema"
-                        },
                         "model": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -57348,20 +57310,10 @@
                   {
                     "additionalProperties": false,
                     "properties": {
-                      "autoCompactPercent": {
-                        "maximum": 9007199254740991,
-                        "minimum": -9007199254740991,
-                        "type": "integer"
-                      },
                       "fallbacks": {
                         "items": {
                           "additionalProperties": false,
                           "properties": {
-                            "autoCompactPercent": {
-                              "maximum": 9007199254740991,
-                              "minimum": -9007199254740991,
-                              "type": "integer"
-                            },
                             "model": {
                               "type": "string"
                             },

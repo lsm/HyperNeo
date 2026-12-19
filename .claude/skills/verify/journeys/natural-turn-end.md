@@ -28,4 +28,4 @@ command. The owner moves the rollout during the interrupt. Require a
 `not_delivered` reply with `notSent` true and no follow-up turn.
 
 For the native routes also run [Codex app-server](codex-worker-compaction.md)
-and [Neo SDK compaction](neo-auto-compact-percentage.md) with loopback models.
+and [Neo SDK compaction](neo-hard-limit.md) with loopback models.

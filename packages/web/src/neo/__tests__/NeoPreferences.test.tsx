@@ -157,63 +157,6 @@ describe('Neo preferences', () => {
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
     expect(api.request).not.toHaveBeenCalledWith('session.thinking.set', expect.anything());
   });
-  it.each([60, undefined])('keeps compaction for fallback %s', async (override) => {
-    const fallbacks = [
-      {
-        model: 'haiku',
-        provider: 'anthropic',
-        thinkingLevel: 'off' as const,
-        ...(override === undefined ? {} : { autoCompactPercent: override }),
-      },
-    ];
-    const store = makeStore();
-    alignOnSave(store, (input) => ({ ...input, fallbacks }));
-    render(
-      <NeoPreferences
-        sessionId="neo:root"
-        store={store}
-        onError={vi.fn()}
-        preference={{
-          model: 'sonnet',
-          provider: 'anthropic',
-          thinkingLevel: 'off',
-          autoCompactPercent: 30,
-          fallbacks,
-          saved: true,
-        }}
-      />
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
-    fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '2' } });
-    await waitFor(() =>
-      expect(api.request).toHaveBeenCalledWith('operation.invoke', {
-        name: 'neo.preferences.set',
-        input: {
-          model: 'sonnet',
-          provider: 'anthropic',
-          thinkingLevel: 'medium',
-          autoCompactPercent: 30,
-        },
-      })
-    );
-    await waitFor(() =>
-      expect(
-        (screen.getByRole('button', { name: 'Haiku · Anthropic' }) as HTMLButtonElement).disabled
-      ).toBe(false)
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Haiku · Anthropic' }));
-    await waitFor(() =>
-      expect(api.request).toHaveBeenCalledWith('operation.invoke', {
-        name: 'neo.preferences.set',
-        input: {
-          model: 'haiku',
-          provider: 'anthropic',
-          thinkingLevel: 'medium',
-          autoCompactPercent: override ?? 30,
-        },
-      })
-    );
-  });
   it('a thinking change right after a /neo model pick keeps the picked model', async () => {
     const store = makeStore();
     alignOnSave(store);

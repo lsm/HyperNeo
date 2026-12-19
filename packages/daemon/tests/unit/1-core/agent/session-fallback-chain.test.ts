@@ -14,7 +14,7 @@ const settings = {
       provider: 'anthropic',
       model: 'opus',
       thinkingLevel: 'high' as const,
-      fallbacks: [{ ...neoFallback, autoCompactPercent: 80 }],
+      fallbacks: [neoFallback],
     },
     front: {
       model: {

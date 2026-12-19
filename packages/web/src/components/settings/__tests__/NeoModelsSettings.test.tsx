@@ -116,36 +116,6 @@ test('one list shows the primary first and Make primary moves another model to t
   );
 });
 
-test('saves a percentage per model and shows each against its own context window', async () => {
-  request.mockImplementation(async (method, data) => {
-    if (method === 'models.list')
-      return {
-        models: models.map((model) =>
-          model.id === 'glm-5'
-            ? { ...model, contextWindow: 200_000 }
-            : model.id === 'gpt-5'
-              ? { ...model, contextWindow: 0 }
-              : model
-        ),
-      };
-    if (method === 'operation.invoke') return { ok: true, preferences: data.input };
-    throw new Error(`Unexpected ${method}`);
-  });
-  const ui = await editor();
-  fireEvent.input(ui.getByLabelText('Neo model 2 auto-compact percentage'), {
-    target: { value: '88' },
-  });
-  expect(ui.getByTitle('88% ≈ 176K of 200K tokens')).toBeTruthy();
-  expect(ui.getByTitle('90% · context window unknown')).toBeTruthy();
-  fireEvent.focusOut(ui.getByLabelText('Neo model 2 auto-compact percentage'));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: { ...primary, fallbacks: [{ ...glm, autoCompactPercent: 88 }, copilot] },
-    })
-  );
-});
-
 test('rolls back a refused save and reports the error', async () => {
   const ui = await editor();
   request.mockImplementation(async (method) =>
@@ -210,98 +180,6 @@ test('the first model added to an empty list becomes the primary', async () => {
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
       input: primary,
-    })
-  );
-});
-
-test('saves 70 percent with the model and previews the effective token threshold', async () => {
-  const ui = await editor();
-  fireEvent.input(ui.getByLabelText('Neo model 1 auto-compact percentage'), {
-    target: { value: '70' },
-  });
-  expect(ui.getByTitle('70% ≈ 700K of 1M tokens')).toBeTruthy();
-  fireEvent.focusOut(ui.getByLabelText('Neo model 1 auto-compact percentage'));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: { ...primary, fallbacks: [glm, copilot], autoCompactPercent: 70 },
-    })
-  );
-});
-
-test('90 resets an explicit override to the unchanged provider default', async () => {
-  (globalSettings as { value: GlobalSettings | null }).value = {
-    neo: { preferences: { ...primary, autoCompactPercent: 70 } },
-  } as GlobalSettings;
-  const ui = await editor();
-  expect((ui.getByLabelText('Neo model 1 auto-compact percentage') as HTMLInputElement).value).toBe(
-    '70'
-  );
-  fireEvent.input(ui.getByLabelText('Neo model 1 auto-compact percentage'), {
-    target: { value: '90' },
-  });
-  expect(ui.getByTitle('90% ≈ 900K of 1M tokens')).toBeTruthy();
-  fireEvent.focusOut(ui.getByLabelText('Neo model 1 auto-compact percentage'));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: primary,
-    })
-  );
-});
-
-test('a fallback displays the Neo default until it has its own percentage', async () => {
-  (globalSettings as { value: GlobalSettings | null }).value = {
-    neo: { preferences: { ...primary, autoCompactPercent: 35, fallbacks: [glm] } },
-  } as GlobalSettings;
-  const ui = await editor();
-  const fallback = ui.getByLabelText('Neo model 2 auto-compact percentage') as HTMLInputElement;
-  expect(fallback.value).toBe('35');
-  expect(fallback.title).toBe('35% ≈ 350K of 1M tokens');
-  fireEvent.input(fallback, { target: { value: '90' } });
-  fireEvent.focusOut(fallback);
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: {
-        ...primary,
-        autoCompactPercent: 35,
-        fallbacks: [{ ...glm, autoCompactPercent: 90 }],
-      },
-    })
-  );
-});
-
-test.each(['', '70.5', '1', '101'])(
-  'rejects invalid percentage %s without sending a preference',
-  async (value) => {
-    const ui = await editor();
-    fireEvent.input(ui.getByLabelText('Neo model 1 auto-compact percentage'), {
-      target: { value },
-    });
-    fireEvent.focusOut(ui.getByLabelText('Neo model 1 auto-compact percentage'));
-    expect((await ui.findByRole('alert')).textContent).toContain('whole number');
-    expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
-  }
-);
-
-test('an omitted override keeps model metadata and stays omitted when saving thinking', async () => {
-  request.mockImplementation(async (method, data) => {
-    if (method === 'models.list')
-      return { models: models.map((model) => ({ ...model, autoCompactPercent: 80 })) };
-    if (method === 'operation.invoke') return { ok: true, preferences: data.input };
-    throw new Error(`Unexpected ${method}`);
-  });
-  const ui = await editor();
-  expect((ui.getByLabelText('Neo model 1 auto-compact percentage') as HTMLInputElement).value).toBe(
-    '90'
-  );
-  expect(ui.getAllByTitle('80% ≈ 800K of 1M tokens')).toHaveLength(3);
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'off' } });
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: { ...primary, thinkingLevel: 'off', fallbacks: [glm, copilot] },
     })
   );
 });
@@ -381,22 +259,6 @@ test('offers only what each model supports and keeps an unsupported saved level'
   expect((ui.getByLabelText('Neo model 2 thinking') as HTMLSelectElement).value).toBe('high');
   expect(ui.getAllByText(/not supported by this model/).length).toBe(2);
   expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
-
-  fireEvent.input(ui.getByLabelText('Neo model 1 auto-compact percentage'), {
-    target: { value: '70' },
-  });
-  fireEvent.focusOut(ui.getByLabelText('Neo model 1 auto-compact percentage'));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith(
-      'operation.invoke',
-      expect.objectContaining({
-        input: expect.objectContaining({
-          thinkingLevel: 'xhigh',
-          fallbacks: [expect.objectContaining({ thinkingLevel: 'high' })],
-        }),
-      })
-    )
-  );
 });
 
 test('says nothing about support while the catalog is loading', async () => {
@@ -412,7 +274,6 @@ test('primary and fallback controls are visible without writing', async () => {
   const ui = await editor();
   expect(ui.queryByText('Advanced')).toBeNull();
   expect(ui.getByLabelText('Neo model 1 thinking').closest('details')).toBeNull();
-  expect(ui.getByLabelText('Neo model 1 auto-compact percentage').closest('details')).toBeNull();
   expect(ui.getByLabelText('Neo model 2 thinking').closest('details')).toBeNull();
   expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
 });
@@ -435,25 +296,6 @@ test('automatically saves primary thinking without a disclosure and preserves in
       input: { ...primary, thinkingLevel: 'low' },
     })
   );
-});
-
-test('automatically saves the compact percentage on blur and rejects out-of-range values', async () => {
-  const ui = await editor();
-  const input = ui.getByLabelText('Neo model 1 auto-compact percentage');
-  fireEvent.input(input, { target: { value: '70' } });
-  expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
-  fireEvent.focusOut(input);
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: { ...primary, autoCompactPercent: 70, fallbacks: [glm, copilot] },
-    })
-  );
-  request.mockClear();
-  fireEvent.input(input, { target: { value: '101' } });
-  fireEvent.focusOut(input);
-  expect((await ui.findByRole('alert')).textContent).toContain('10 to 100');
-  expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
 });
 
 test('the primary is not duplicated as a removable fallback', async () => {
@@ -602,31 +444,6 @@ test('keeps a pending confirmation when the connection drops and saves after rec
   );
 });
 
-test('changing primary via picker keeps the configured Neo compaction default', async () => {
-  (globalSettings as { value: GlobalSettings | null }).value = {
-    neo: { preferences: { ...primary, autoCompactPercent: 70, fallbacks: [glm, copilot] } },
-  } as GlobalSettings;
-  const ui = await editor();
-  fireEvent.click(ui.getByRole('button', { name: 'Change Neo primary' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'router/test' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.preferences.set',
-      input: {
-        ...primary,
-        model: 'router/test',
-        provider: 'openrouter',
-        autoCompactPercent: 70,
-        fallbacks: [glm, copilot],
-      },
-    })
-  );
-  expect((ui.getByLabelText('Neo model 1 auto-compact percentage') as HTMLInputElement).value).toBe(
-    '70'
-  );
-});
-
 test.each(['Change Neo primary', 'Add Neo model'])(
   'keeps %s picker open and prevents selection while disconnected',
   async (action) => {
@@ -685,7 +502,7 @@ test('a busy confirmation ignores Escape and backdrop until reconnected', async 
   );
 });
 
-test('explains that actions must be retried while a percent save is pending', async () => {
+test('explains that actions must be retried while a save is pending', async () => {
   const ui = await editor();
   let finish!: (result: { ok: true; preferences: unknown }) => void;
   request.mockImplementation((method) =>
@@ -695,9 +512,7 @@ test('explains that actions must be retried while a percent save is pending', as
         })
       : Promise.resolve({ models })
   );
-  const input = ui.getByLabelText('Neo model 1 auto-compact percentage');
-  fireEvent.input(input, { target: { value: '70' } });
-  fireEvent.focusOut(input);
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   expect(ui.getByText(/wait.*retry/i)).toBeTruthy();
   const clear = ui.getByRole('button', { name: 'Clear saved fallbacks' }) as HTMLButtonElement;
   expect(clear.disabled).toBe(true);
@@ -705,17 +520,17 @@ test('explains that actions must be retried while a percent save is pending', as
   expect(request.mock.calls.filter(([method]) => method === 'operation.invoke')).toHaveLength(1);
   finish({
     ok: true,
-    preferences: { ...primary, autoCompactPercent: 70, fallbacks: [glm, copilot] },
+    preferences: { ...primary, thinkingLevel: 'low', fallbacks: [glm, copilot] },
   });
   await waitFor(() => expect(ui.queryByText(/wait.*retry/i)).toBeNull());
   fireEvent.click(clear);
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
-      input: { ...primary, autoCompactPercent: 70, fallbacks: [] },
+      input: { ...primary, thinkingLevel: 'low', fallbacks: [] },
     })
   );
-  finish({ ok: true, preferences: { ...primary, autoCompactPercent: 70, fallbacks: [] } });
+  finish({ ok: true, preferences: { ...primary, thinkingLevel: 'low', fallbacks: [] } });
 });
 
 test('a failed save retains a newer pushed preference instead of restoring stale data', async () => {
@@ -735,7 +550,6 @@ test('a failed save retains a newer pushed preference instead of restoring stale
         preferences: {
           ...primary,
           thinkingLevel: 'off',
-          autoCompactPercent: 80,
           fallbacks: [glm, copilot],
         },
       },
@@ -747,9 +561,6 @@ test('a failed save retains a newer pushed preference instead of restoring stale
   finish({ ok: false, reason: 'offline' });
   expect((await ui.findByRole('alert')).textContent).toContain('offline');
   expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('off');
-  expect((ui.getByLabelText('Neo model 1 auto-compact percentage') as HTMLInputElement).value).toBe(
-    '80'
-  );
 });
 
 async function frontEditor() {
@@ -829,33 +640,14 @@ test('adds a fast reply fallback through the targeted front operation', async ()
   );
 });
 
-test('the Front compact percentage saves through the targeted front operation', async () => {
-  await frontEditor();
-  const convo = within(screen.getByRole('region', { name: 'Fast reply model' }));
-  const input = convo.getByLabelText(
-    'fast reply model auto-compact percentage'
-  ) as HTMLInputElement;
-  expect(input.value).toBe('90');
-  fireEvent.input(input, { target: { value: '65' } });
-  fireEvent.focusOut(input);
-  await waitFor(() =>
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.front.model.set',
-      input: { ...primary, thinkingLevel: 'high', autoCompactPercent: 65 },
-    })
-  );
-});
-
-test('primary model groups visibly labeled thinking and compaction controls', async () => {
+test('primary model groups visibly labeled thinking controls', async () => {
   const ui = await editor();
   const button = ui.getByRole('button', { name: 'Change Neo primary' });
   const row = button.closest('[data-model-row]');
   expect(row).toBeTruthy();
   expect(row?.contains(ui.getByLabelText('Neo model 1 thinking'))).toBe(true);
-  expect(row?.contains(ui.getByLabelText('Neo model 1 auto-compact percentage'))).toBe(true);
   expect(ui.queryByText('Advanced')).toBeNull();
   expect(ui.getAllByText('Thinking').length).toBeGreaterThan(0);
-  expect(ui.getAllByText('Auto-compact').length).toBeGreaterThan(0);
 });
 
 test('the mode switch sits above the separate Front and Neo sections', async () => {
@@ -881,49 +673,33 @@ test('Neo and Front render the same model row component', async () => {
   expect(neoRow).toBeTruthy();
   expect(convoRow).toBeTruthy();
   expect(convoRow.contains(screen.getByLabelText('fast reply model thinking'))).toBe(true);
-  expect(convoRow.contains(screen.getByLabelText('fast reply model auto-compact percentage'))).toBe(
-    true
-  );
   expect(neoRow.contains(screen.getByLabelText('Neo model 1 thinking'))).toBe(true);
-  expect(neoRow.contains(screen.getByLabelText('Neo model 1 auto-compact percentage'))).toBe(true);
 });
 
 test('all Neo model controls are visible without an Advanced disclosure', async () => {
   const ui = await editor();
   expect(ui.queryByText('Advanced')).toBeNull();
   expect(ui.getByLabelText('Neo model 2 thinking').closest('details')).toBeNull();
-  expect(ui.getByLabelText('Neo model 3 auto-compact percentage').closest('details')).toBeNull();
+  expect(ui.getByLabelText('Neo model 3 thinking').closest('details')).toBeNull();
 });
 
-test.each(['percent', 'thinking'])(
-  'Front saves %s from the saved model when its provider is absent from the authenticated catalog',
-  async (control) => {
-    auth.mockResolvedValue({
-      providers: models.map((model) => ({
-        id: model.provider,
-        isAuthenticated: model.provider !== primary.provider,
-      })),
-    });
-    await frontEditor();
-    const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
-    if (control === 'percent') {
-      const input = front.getByLabelText('fast reply model auto-compact percentage');
-      fireEvent.input(input, { target: { value: '65' } });
-      fireEvent.focusOut(input);
-    } else {
-      fireEvent.change(front.getByLabelText('fast reply model thinking'), {
-        target: { value: 'low' },
-      });
-    }
-    await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('operation.invoke', {
-        name: 'neo.front.model.set',
-        input: {
-          ...primary,
-          ...(control === 'percent' ? { autoCompactPercent: 65 } : { thinkingLevel: 'low' }),
-        },
-      })
-    );
-    expect(globalSettings.value?.neo?.preferences?.model).toBe(primary.model);
-  }
-);
+test('Front saves thinking from the saved model when its provider is absent from the authenticated catalog', async () => {
+  auth.mockResolvedValue({
+    providers: models.map((model) => ({
+      id: model.provider,
+      isAuthenticated: model.provider !== primary.provider,
+    })),
+  });
+  await frontEditor();
+  const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
+  fireEvent.change(front.getByLabelText('fast reply model thinking'), {
+    target: { value: 'low' },
+  });
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.front.model.set',
+      input: { ...primary, thinkingLevel: 'low' },
+    })
+  );
+  expect(globalSettings.value?.neo?.preferences?.model).toBe(primary.model);
+});

@@ -146,11 +146,7 @@ try {
   const call = (name: string, input: unknown = {}) =>
     hub.request<Record<string, unknown>>('operation.invoke', { name, input });
   const [primary, fallback] = models.map((model) => ({ model, provider: 'anthropic', thinkingLevel: 'off' }));
-  assert.equal((await call('neo.preferences.set', {
-    ...primary,
-    autoCompactPercent: 35,
-    fallbacks: [fallback],
-  })).ok, true);
+  assert.equal((await call('neo.preferences.set', { ...primary, fallbacks: [fallback] })).ok, true);
   const sessionId = String((await call('neo.open')).sessionId);
   const live = await app.sessionManager.getSessionForControl(sessionId);
   assert(live);
@@ -189,14 +185,6 @@ try {
   evidence.fallback = { model: usage?.model, threshold: usage?.autoCompactThreshold };
   assert.match(usage?.model ?? '', /sonnet/);
   assert.equal(usage?.autoCompactThreshold, 300_000);
-  assert.equal(
-    (await call('neo.preferences.set', {
-      ...primary,
-      autoCompactPercent: 35,
-      fallbacks: [{ ...fallback, autoCompactPercent: 42 }],
-    })).ok,
-    true
-  );
   assert.equal((await live.requestModelSwitch(primary.model, primary.provider)).success, true);
   assert.equal((await live.requestModelSwitch('sonnet', fallback.provider)).success, true);
   const switchDeadline = Date.now() + 20_000;

@@ -25,7 +25,7 @@ const find = (family) => {
   return model;
 };
 const start = find('sonnet'), picked = find('haiku');
-assert.equal(rpc('neo.preferences.set', { model: start.id, provider: 'anthropic', thinkingLevel: 'high', autoCompactPercent: 30, fallbacks: [{ model: picked.id, provider: 'anthropic', thinkingLevel: 'off' }] }).ok, true);
+assert.equal(rpc('neo.preferences.set', { model: start.id, provider: 'anthropic', thinkingLevel: 'high', fallbacks: [{ model: picked.id, provider: 'anthropic', thinkingLevel: 'off' }] }).ok, true);
 const preference = () => rpc('neo.snapshot').preferences;
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -63,7 +63,7 @@ try {
   });
   await assertEventually(() => preference().thinkingLevel === 'medium');
   evidence.afterThinking = preference();
-  assert.deepEqual([evidence.afterThinking.model, evidence.afterThinking.autoCompactPercent], [start.id, 30]);
+  assert.equal(evidence.afterThinking.model, start.id);
   await option(picked).click();
   await assertEventually(() => preference().model === picked.id);
   evidence.saved = preference();
@@ -72,7 +72,6 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
-    assert.equal(preference().autoCompactPercent, 30);
     await page.getByRole('textbox', { name: 'Message Neo', exact: true }).focus();
     await trigger.getByRole('img', { name: 'Thinking: Medium', exact: true }).waitFor();
     await trigger.click();
@@ -86,12 +85,7 @@ try {
   }
   await option(start).click();
   await assertEventually(() => preference().model === start.id);
-  await page.goto(`${base}/settings?tab=neo-model`);
-  for (const index of [1, 2]) {
-    const field = page.getByLabel(`Neo model ${index} auto-compact percentage`, { exact: true });
-    assert.equal(await field.inputValue(), '30');
-  }
-  console.log('PASS: /neo menu lists models and thinking only, picks save Neo preferences keeping the auto-compact percent on a thinking change, selection survives reload at 1280/390 px.');
+  console.log('PASS: /neo menu lists models and thinking only, picks save Neo preferences, selection survives reload at 1280/390 px.');
 } finally {
   writeFileSync(`${run}/evidence/neo-model-menu.json`, JSON.stringify(evidence, null, 2));
   await browser.close();
