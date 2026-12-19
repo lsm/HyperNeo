@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  attributeStalls,
   readLagEvents,
   renderLagReport,
   summarizeLag,
@@ -39,6 +40,33 @@ describe('daemon lag tally', () => {
     expect(output).toContain('| 2026-10-20 | 1 | 5000 | 5000 | no SQL |');
     expect(output).not.toContain('private');
     expect(output).not.toContain('60080');
+  });
+
+  test('attributes stalls to storage waits or CPU from the archived CPU time and load', () => {
+    const record = (message: string, metadata: Record<string, unknown>, load: number) =>
+      JSON.stringify({
+        timestamp: Date.parse('2026-10-20T00:00:00Z'),
+        message,
+        metadata,
+        machineLoad: { runnable: load, cpus: 8 },
+      });
+    const text = [
+      record('sqlite.query.slow', { durationMs: 2098, cpuMs: 14 }, 5),
+      record('sqlite.query.slow', { durationMs: 900, cpuMs: 850 }, 2),
+      record(
+        'event_loop.lag_activity',
+        { lagMs: 1957, resources: { threadCpuMs: 20, offCpuMs: 1937 } },
+        9
+      ),
+      record('ordinary', { durationMs: 5000, cpuMs: 1 }, 1),
+    ].join('\n');
+    expect(attributeStalls(text)).toEqual([
+      { source: 'block', stalls: 1, offCpu: 1, cpuBound: 0, worstMs: 1957, overloaded: 1 },
+      { source: 'slow query', stalls: 2, offCpu: 1, cpuBound: 1, worstMs: 2098, overloaded: 0 },
+    ]);
+    expect(renderLagReport(summarizeLag([]), attributeStalls(text))).toContain(
+      '| block | 1 | 1 | 0 | 1957 | 1 |'
+    );
   });
 
   test('bounds a last-24-hours report by timestamp and includes a zero-SQL group', () => {
