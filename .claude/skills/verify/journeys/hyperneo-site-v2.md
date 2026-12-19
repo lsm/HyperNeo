@@ -16,7 +16,8 @@ Without an evidence argument it writes to a new temporary directory. It fails
 on any console error, failed request or request that leaves the page's own
 origin, and on a malformed path that does not get a 400. It checks:
 
-- desktop (1440 × 900): the story plays on its own, Pause holds it, each step
+- desktop (1440 × 900): the story plays on its own, Pause holds it (on step 3
+  the drawing stays still too), each step
   button shows its step with one caption at a time, the story resumes on its
   own after a step click, and nothing overflows sideways;
 - phone (iPhone 13): the same steps and no sideways overflow;
