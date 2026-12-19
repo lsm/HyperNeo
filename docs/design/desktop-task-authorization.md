@@ -68,12 +68,14 @@ below, and each card is answered before it expires.
 | Order: a saved card is offered, then "Confirm address", then "Pay" | 3 | 3 |
 
 The goal for an ordinary order is two cards in Whole task and at most five in Step by step. An
-unlisted site can add one. The daemon does not enforce a count.
+unlisted site can add one, and so can a checkout whose card page ends in a button such as "Next".
+The daemon does not enforce a count.
 
 Payment, sending, deleting, account changes and terms ask when the label names them or the worker
-states them. After a payment method has appeared, the buttons of rule 4 ask too. A generic label
-such as "Next" that the worker wrongly states as `continue` is not caught; see "What this does not
-protect against". A later change may let the human set an amount limit on the starting card; it is
+states them. After a payment method has appeared, the buttons of rule 4 ask too, including any
+button on a payment page, so a "Next" that pays asks. A generic label such as "Next" that deletes,
+sends or changes an account and that the worker wrongly states as `continue` is not caught; see
+"What this does not protect against". A later change may let the human set an amount limit on the starting card; it is
 not part of this design.
 
 ## Who decides what a button does
@@ -110,9 +112,10 @@ kind.
    phone number needs no card in Whole task and a `step` card in Step by step. A bare "Confirm" is
    not one of these, even if email is the only field.
 4. **A payment method has appeared.** Then a button with confirm, submit, book, complete, final,
-   reserve, checkout or subscribe in its label, Return in a text field, and typing a one-time code
-   on a payment page need an `unclear` card, because the worker stated `continue`. Return in a
-   search field does not.
+   reserve, checkout or subscribe in its label, any button on a payment page whatever its label,
+   Return in a text field, and typing a one-time code on a payment page need an `unclear` card,
+   because the worker stated `continue`. Return in a search field does not. Choosing a saved card
+   or filling a field is not a button press.
 5. **Anything else** needs no card in Whole task. In Step by step, the buttons of rule 4, Return
    and codes on a payment page need a `step` card.
 
@@ -373,10 +376,10 @@ and the pressing.
   and no page in this task has offered it, the host does not know the site can charge. A button
   such as "Confirm" then rests on the worker's judgement. Buttons that say they pay or place an
   order still ask. This is accepted: asking at every "Confirm" made the tool too tiring to use.
-- A label can lie. A button labelled "Next" that pays, sends, deletes, changes an account or
-  accepts terms is caught only by the worker's stated effect. After a payment method has appeared,
-  a payment button named with one of rule 4's words still asks; a bare "Next" does not. The audit
-  record keeps the label and stated effect so such a miss can be found.
+- A label can lie. A button labelled "Next" that sends, deletes, changes an account or accepts
+  terms is caught only by the worker's stated effect. One that pays is caught once a payment method
+  has appeared and the page shows it or an amount due; before that, only the worker catches it. The
+  audit record keeps the label and stated effect so such a miss can be found.
 - A shop can show one payee or amount and charge another. The card shows what the page shows.
 - A payment method chosen inside a frame the read cannot see can change after approval without
   being noticed. The card says when the method was not shown.
@@ -476,6 +479,8 @@ mean step by step.
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
 - "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
+- After a payment method has appeared, a "Next" stated as `continue` on a page showing the amount
+  due: expect an `unclear` card. The same "Next" on a page with neither: expect no card.
 - Two failed full reads before a "Next", then a page without a payment method and a bare
   "Confirm": expect an `unclear` card.
 - After a payment method has appeared, type text ending in a line break into a field: expect an
