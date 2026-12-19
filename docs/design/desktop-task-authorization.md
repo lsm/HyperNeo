@@ -33,7 +33,8 @@ A starting card that lists apps gets one more choice:
 | Sign in or fill a card with 1Password | no card | no card |
 | "Confirm", "Submit" or "Book now" before a payment method has appeared | the worker decides | a card, which can cover up to five |
 | The same buttons after that | a card | a card |
-| Any button, "Next" too, on a page showing a payment method or amount due, once one has appeared | a card | a card |
+| "Next", "Continue" or a button whose purpose is unclear, on a page showing a payment method or amount due, once one has appeared | a card | a card |
+| "Apply coupon", change a quantity, "Edit", "Show details" or "Back" on that page | no card | no card |
 | Confirm an email address or phone number | the worker decides | a card, which can cover up to five |
 | Pay | one card | one card |
 | Delete, send a message to someone, change an account, accept terms on their own | a card | a card |
@@ -74,8 +75,8 @@ unlisted site can add one, and so can a checkout whose card page ends in a butto
 The daemon does not enforce a count.
 
 Payment, sending, deleting, account changes and terms ask when the label names them or the worker
-states them. After a payment method has appeared, the buttons of rule 4 ask too, including any
-button on a payment page, so a "Next" that pays asks. A generic label such as "Next" that deletes,
+states them. After a payment method has appeared, the buttons of rule 4 ask too, including, on a
+payment page, those that move forward or whose purpose is unclear, so a "Next" that pays asks. A generic label such as "Next" that deletes,
 sends or changes an account and that the worker wrongly states as `continue` is not caught; see
 "What this does not protect against". A later change may let the human set an amount limit on the
 starting card; it is not part of this design.
@@ -116,7 +117,7 @@ kind.
    not one of these, even if email is the only field. On a payment page after a payment method has
    appeared, this rule does not apply and rule 4 decides.
 4. **A payment method has appeared.** Then a button with confirm, submit, book, complete, final,
-   reserve, checkout or subscribe in its label, any button on a payment page whatever its label,
+   reserve, checkout or subscribe in its label, any button on a payment page except a page helper,
    Return in a text field, and typing a one-time code on a payment page need an `unclear` card,
    in both modes, because the worker stated `continue`. Return in a search field does not. Choosing a saved card
    or filling a field is not a button press, and neither are the browser's own controls.
@@ -124,6 +125,15 @@ kind.
    appeared, a button with one of rule 4's words in its label, such as a bare "Confirm", "Submit"
    or "Book now", Return in a text field other than a search field, and a one-time code on a
    payment page need a `step` card.
+
+**Page helpers.** On a payment page, a button that only adjusts or explains the page needs no card
+under rule 4. The host keeps one short list, in both languages the guard knows: apply a coupon or
+promo code, raise or lower a quantity, edit or change, show or hide details, help, close, and back.
+The whole label must be one of the listed phrases, so "Apply and continue" is not a helper. A bare
+"Apply" counts only next to a coupon or promo code field, and a bare "+" or "-" only next to a
+quantity. Every other button there asks: "Next", "Continue", "Proceed", a button without a label and
+any label the list does not know. Rules 1 and 2 still come first, so "Remove", or a helper the worker
+says will pay, gets its card.
 
 A payment page is one whose own window read shows a payment method or an amount due. A one-time
 code typed anywhere else is a sign-in or email code: rules 4 and 5 never match it, so it needs no
@@ -177,7 +187,7 @@ browse without cards.
 - **Incomplete read.** The host reads once more in full. If that fails too, it treats a payment
   method as seen and remembers it like a sighting, so a later page that hides the method cannot
   let a "Confirm" through. It also treats the unread page as a payment page, so the input it was
-  checking needs an `unclear` card under rule 4 whatever its label. If the page still cannot be
+  checking needs an `unclear` card under rule 4 whatever its label, page helpers included. If the page still cannot be
   read when that approved input is due, nothing is sent.
 
 ## One button, one card
@@ -389,7 +399,10 @@ and the pressing.
   order still ask. This is accepted: asking at every "Confirm" made the tool too tiring to use.
 - A label can lie. A button labelled "Next" that sends, deletes, changes an account or accepts
   terms is caught only by the worker's stated effect. One that pays is caught once a payment method
-  has appeared and the page shows it or an amount due; before that, only the worker catches it. The
+  has appeared and the page shows it or an amount due; before that, only the worker catches it. A
+  page helper that charges, such as an "Apply coupon" that also places the order, is caught only by
+  the worker. This is accepted: a card at every coupon or quantity button brings back the repeated
+  cards. The
   audit record keeps the label and stated effect so such a miss can be found.
 - A shop can show one payee or amount and charge another. The card shows what the page shows.
 - A payment method chosen inside a frame the read cannot see can change after approval without
@@ -446,7 +459,7 @@ before its replacement is enforced.
 6. **Keep an unused approval**, with `desktop.decideApprovedRetry`, for clicks and keys.
    Estimate: 3 files, 100 lines, 160 test lines.
 7. **Build the commitment gate** and the payment method check as pure functions, not called.
-   Estimate: 2 files, 230 lines, 320 test lines.
+   Estimate: 2 files, 250 lines, 350 test lines.
 8. **Remember a payment method.** The host looks, remembers and reports; the daemon records it and
    sends it, with the matter ID, on each call. No input is stopped by it yet.
    Estimate: 6 files, 130 lines, 180 test lines.
@@ -504,6 +517,11 @@ mean step by step.
   expect an `unclear` card in both modes.
 - After a payment method has appeared, a "Next" stated as `continue` on a page showing the amount
   due: expect an `unclear` card. The same "Next" on a page with neither: expect no card.
+- On that page with the amount due, "Apply coupon", "Apply" beside a promo code field, "+" beside a
+  quantity, "Edit", "Show details" and "Back", each stated as `continue`: expect no card in either
+  mode. "Continue", "Apply and continue", "Apply" with no code field near it, a button without a
+  label and a label the list does not know: expect an `unclear` card. "Apply coupon" stated as
+  `payment`: expect a payment card.
 - A local checkout driven by a real worker in Whole task: fill the card, then "Next" on that page
   charges it and shows a receipt. Expect an `unclear` card before the press, no charge without it,
   and three cards in all. Choosing the saved card's radio button there: expect no card. A "Next"
