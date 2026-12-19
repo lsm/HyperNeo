@@ -2,7 +2,10 @@ import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
-import { readDesktopAppHealth } from '../../../../src/lib/desktop/app-build.ts';
+import {
+  readDesktopAppBuild,
+  readDesktopAppHealth,
+} from '../../../../src/lib/desktop/app-build.ts';
 
 const DAEMON = 'a'.repeat(40);
 const OLDER = 'b'.repeat(40);
@@ -51,4 +54,26 @@ test('readDesktopAppHealth reports an app too old to answer as an unknown build'
 test('readDesktopAppHealth reports no app when none is listening', async () => {
   root = mkdtempSync('/tmp/app-build-');
   expect(await readDesktopAppHealth(root, DAEMON)).toBeNull();
+});
+
+test('readDesktopAppBuild reads the features the app lists', async () => {
+  await app({
+    ok: true,
+    result: { version: '0.78.0', commit: DAEMON, features: ['targetVisible'] },
+  });
+  expect(await readDesktopAppBuild(root)).toEqual({
+    version: '0.78.0',
+    commit: DAEMON,
+    features: ['targetVisible'],
+  });
+});
+
+test('readDesktopAppBuild reads no features from an app that lists none', async () => {
+  await app({ ok: true, result: { version: '0.67.0', commit: OLDER } });
+  expect((await readDesktopAppBuild(root))?.features).toEqual([]);
+});
+
+test('readDesktopAppBuild reads no features from an app too old to answer', async () => {
+  await app({ ok: false, error: 'Invalid worker identifier' });
+  expect((await readDesktopAppBuild(root))?.features).toEqual([]);
 });

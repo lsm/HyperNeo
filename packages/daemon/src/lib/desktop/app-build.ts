@@ -8,12 +8,14 @@ const Reply = z.object({
     version: z.string(),
     commit: z.string().regex(/^[0-9a-f]{40}$/),
     driverVersion: z.string().optional(),
+    features: z.array(z.string()).default([]),
   }),
 });
 export type DesktopAppBuild = {
   version: string | null;
   commit: string | null;
   driverVersion?: string;
+  features: string[];
 };
 
 const parse = (line: string) => {
@@ -28,7 +30,7 @@ export async function readDesktopAppBuild(dataDir: string): Promise<DesktopAppBu
   const line = await ask(join(dataDir, 'desktop/control.sock'), { action: 'build' }, 500);
   if (line === null) return null;
   const reply = parse(line);
-  return reply?.success ? reply.data.result : { version: null, commit: null };
+  return reply?.success ? reply.data.result : { version: null, commit: null, features: [] };
 }
 
 export async function readDesktopAppHealth(dataDir: string, daemonCommit: string) {
