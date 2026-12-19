@@ -13,6 +13,7 @@ import type { WorkCallContext } from './types.ts';
 
 export const STARTER_KEEPALIVE_AFTER_MS = 25 * 60_000;
 export const STARTER_KEEPALIVE_MESSAGE = 'Reply only: ok';
+export const STARTER_KEEPALIVE_MAX_FAILED_SENDS = 3;
 const CHECK_MS = 60_000;
 const log = new Logger('claude-starter-keepalive');
 
@@ -23,34 +24,56 @@ export type StarterKeepaliveFacts = {
   starters: readonly { record: StarterRecord; transcriptWrittenAt: number | null }[];
 };
 
+export function idleStarterSession(
+  live: readonly ClaudeLiveSession[],
+  cliSessionId: string
+): ClaudeLiveSession | undefined {
+  return live.find(
+    (session) =>
+      session.sessionId === cliSessionId &&
+      session.pid &&
+      session.owner === 'desktop' &&
+      !session.spare &&
+      session.status === 'idle'
+  );
+}
+
 export function decideStarterKeepalive(facts: StarterKeepaliveFacts): readonly StarterRecord[] {
-  const running = (cliSessionId: string) =>
-    facts.live.find(
-      (session) =>
-        session.sessionId === cliSessionId && session.owner === 'desktop' && !session.spare
-    );
-  return facts.starters.flatMap(({ record, transcriptWrittenAt }) => {
-    const session = running(record.cliSessionId);
-    return session &&
-      session.status !== 'busy' &&
-      transcriptWrittenAt !== null &&
-      facts.now - transcriptWrittenAt >= STARTER_KEEPALIVE_AFTER_MS
+  return facts.starters.flatMap(({ record, transcriptWrittenAt }) =>
+    idleStarterSession(facts.live, record.cliSessionId) &&
+    transcriptWrittenAt !== null &&
+    facts.now - transcriptWrittenAt >= STARTER_KEEPALIVE_AFTER_MS
       ? [record]
-      : [];
-  });
+      : []
+  );
 }
 
 export function createStarterKeepalive(effects: {
   read: () => Promise<StarterKeepaliveFacts>;
-  send: (record: StarterRecord) => Promise<void>;
+  send: (record: StarterRecord) => Promise<boolean>;
 }) {
   let checking: Promise<void> | undefined;
   let closed = false;
+  const failures = new Map<string, { count: number; transcriptWrittenAt: number | null }>();
   const check = () =>
     (checking ??= (async () => {
-      for (const record of decideStarterKeepalive(await effects.read())) {
+      const facts = await effects.read();
+      for (const record of decideStarterKeepalive(facts)) {
         if (closed) return;
-        await effects.send(record);
+        const written =
+          facts.starters.find((entry) => entry.record.cliSessionId === record.cliSessionId)
+            ?.transcriptWrittenAt ?? null;
+        const failure = failures.get(record.cliSessionId);
+        if (failure && failure.transcriptWrittenAt !== written)
+          failures.delete(record.cliSessionId);
+        if ((failures.get(record.cliSessionId)?.count ?? 0) >= STARTER_KEEPALIVE_MAX_FAILED_SENDS)
+          continue;
+        if (await effects.send(record)) failures.delete(record.cliSessionId);
+        else
+          failures.set(record.cliSessionId, {
+            count: (failures.get(record.cliSessionId)?.count ?? 0) + 1,
+            transcriptWrittenAt: written,
+          });
       }
     })()
       .catch((error) => log.warn('starter keep-alive check skipped', { error: String(error) }))
@@ -111,13 +134,22 @@ export function startStarterKeepalive(deps: ClaudeDesktopAdapterDeps) {
     read: () => readStarterKeepaliveFacts(deps),
     send: async (record) => {
       const live = await deps.liveSessions();
+      if (!idleStarterSession(live, record.cliSessionId)) {
+        log.info('starter keep-alive skipped: the starter is no longer an idle Desktop session', {
+          title: record.title,
+        });
+        return true;
+      }
       const sent = await sendClaudeMessage(record, live, STARTER_KEEPALIVE_MESSAGE, deps, context);
-      if (!sent.ok)
+      if (!sent.ok) {
         log.warn('starter keep-alive turn not delivered', {
           title: record.title,
           reason: sent.reason,
           detail: sent.detail,
         });
+        return false;
+      }
+      return true;
     },
   }).close;
 }

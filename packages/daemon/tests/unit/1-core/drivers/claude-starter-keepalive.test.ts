@@ -5,6 +5,7 @@ import type {
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import {
   STARTER_KEEPALIVE_AFTER_MS,
+  STARTER_KEEPALIVE_MAX_FAILED_SENDS,
   STARTER_KEEPALIVE_MESSAGE,
   createStarterKeepalive,
   decideStarterKeepalive,
@@ -55,12 +56,13 @@ describe('decideStarterKeepalive', () => {
     ).toEqual([]);
   });
 
-  test('never interrupts a busy starter, however old its transcript is', () => {
-    expect(
-      decideStarterKeepalive(
-        facts({ live: [live({ status: 'busy' })], starters: [{ record, transcriptWrittenAt: 0 }] })
-      )
-    ).toEqual([]);
+  test('never interrupts a busy or waiting starter, however old its transcript is', () => {
+    for (const status of ['busy', 'waiting', 'done'])
+      expect(
+        decideStarterKeepalive(
+          facts({ live: [live({ status })], starters: [{ record, transcriptWrittenAt: 0 }] })
+        )
+      ).toEqual([]);
   });
 
   test('a starter Desktop holds only as a spare, or another owner runs, is not running', () => {
@@ -68,6 +70,7 @@ describe('decideStarterKeepalive', () => {
       { spare: true as const },
       { owner: undefined },
       { owner: 'cli' as const },
+      { pid: undefined },
     ])
       expect(decideStarterKeepalive(facts({ live: [live(change)] }))).toEqual([]);
   });
@@ -109,6 +112,7 @@ describe('createStarterKeepalive', () => {
       send: async (target) => {
         sent.push(`${target.title}@${now / MINUTE}`);
         idleAt = now;
+        return true;
       },
     });
     try {
@@ -128,13 +132,49 @@ describe('createStarterKeepalive', () => {
     }
   });
 
+  test('stops retrying a starter after repeated failed sends until its transcript advances', async () => {
+    let attempts = 0;
+    let delivered = false;
+    let writtenAt = 20 * MINUTE;
+    let now = 60 * MINUTE;
+    const keepalive = createStarterKeepalive({
+      read: async () => ({
+        now,
+        live: [live()],
+        starters: [{ record, transcriptWrittenAt: writtenAt }],
+      }),
+      send: async () => {
+        attempts += 1;
+        if (delivered) writtenAt = now;
+        return delivered;
+      },
+    });
+    try {
+      for (let check = 0; check < 6; check++) {
+        now += MINUTE;
+        await keepalive.check();
+      }
+      expect(STARTER_KEEPALIVE_MAX_FAILED_SENDS).toBe(3);
+      expect(attempts).toBe(3);
+      writtenAt = 40 * MINUTE;
+      delivered = true;
+      now += MINUTE;
+      await keepalive.check();
+      expect(attempts).toBe(4);
+      await keepalive.check();
+      expect(attempts).toBe(4);
+    } finally {
+      await keepalive.close();
+    }
+  });
+
   test('arms a one-minute timer and clears it on close', async () => {
     const timer = 42 as unknown as ReturnType<typeof setInterval>;
     const interval = spyOn(globalThis, 'setInterval').mockReturnValue(timer);
     const clear = spyOn(globalThis, 'clearInterval').mockImplementation(() => {});
     const keepalive = createStarterKeepalive({
       read: async () => facts({ live: [], starters: [] }),
-      send: async () => {},
+      send: async () => true,
     });
     try {
       await keepalive.check();
@@ -155,7 +195,10 @@ describe('createStarterKeepalive', () => {
     const sent: string[] = [];
     const keepalive = createStarterKeepalive({
       read: () => pending,
-      send: async (target) => void sent.push(target.title),
+      send: async (target) => {
+        sent.push(target.title);
+        return true;
+      },
     });
     const checking = keepalive.check();
     let closed = false;
