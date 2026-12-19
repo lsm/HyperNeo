@@ -9,8 +9,11 @@ let mermaidInitializedTheme: 'dark' | 'default' | null = null;
 
 export function getMermaidForTheme(theme: 'dark' | 'default') {
   if (!mermaidModulePromise) {
-    mermaidModulePromise = import('mermaid')
-      .then((module) => module.default)
+    mermaidModulePromise = Promise.all([import('mermaid'), import('@mermaid-js/plugin-math')])
+      .then(async ([{ default: mermaid }, { math }]) => {
+        await mermaid.registerPlugins([math]);
+        return mermaid;
+      })
       .catch((error) => {
         mermaidModulePromise = null;
         throw error;

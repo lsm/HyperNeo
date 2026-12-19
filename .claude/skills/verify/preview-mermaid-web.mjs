@@ -15,6 +15,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert.notEqual(port, '8399');
 
 const diagram = 'flowchart LR\n  A[Document] --> B[Preview]\n  B --> C[Diagram]';
+const math = 'flowchart LR\n  M["$$x^2$$"]';
 const invalid = 'this is not a diagram';
 const tooLarge = `flowchart LR\n  A[Size limit]\n${'%% bounded fixture\n'.repeat(3000)}`;
 const probes = [
@@ -26,6 +27,7 @@ const fence = (source) => `\`\`\`mermaid\n${source}\n\`\`\`\n`;
 const markdown = [
   '# Document preview fixture',
   fence(diagram),
+  fence(math),
   ...probes.map(([name, label]) => fence(`flowchart LR\n  A['${name}'] --> B["${label.replaceAll('"', "'")}"]`)),
   fence(invalid),
   fence(tooLarge),
@@ -75,7 +77,6 @@ try {
     pairCode: (pair.value ?? pair).code,
   });
   for (const width of [1280, 390]) {
-    const initialViolationCount = evidence.violations.length;
     const context = await browser.newContext({ storageState, viewport: { width, height: 900 } });
     await context.route('**/*', (route) => {
       const url = new URL(route.request().url());
@@ -139,16 +140,19 @@ try {
     await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Document]' }).waitFor({ state: 'hidden' });
     if (width === 1280) evidence.hiddenMountRecovered = true;
     for (const [name] of probes) {
-      await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor();
+      await page.locator('pre code.language-mermaid').filter({ hasText: `/mermaid-policy-probe/${name}.` }).waitFor({ state: 'hidden' });
     }
     await page.locator('pre code.language-mermaid').filter({ hasText: invalid }).waitFor();
     await page.locator('pre code.language-mermaid').filter({ hasText: 'A[Size limit]' }).waitFor();
-    await page.waitForFunction(() => document.querySelectorAll('iframe[title="Mermaid diagram"]').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('iframe[title="Mermaid diagram"]').length === 5);
+    for (let index = 0; index < 5; index += 1) {
+      const diagram = diagrams.nth(index).contentFrame();
+      await diagram.locator('svg').waitFor();
+      assert.equal(await diagram.locator('img, image, video, source, foreignObject').count(), 0);
+    }
+    assert.equal(await diagrams.nth(1).contentFrame().locator('svg [role="math"]').count(), 1);
     assert.deepEqual(evidence.requests, []);
-    const violations = evidence.violations.slice(initialViolationCount);
-    assert(violations.some((entry) => entry.includes('img-src') && entry.endsWith('/poster.png')));
-    assert(violations.some((entry) => entry.includes('img-src') && entry.endsWith('/image.png')));
-    assert(violations.some((entry) => entry.includes('media-src') && entry.endsWith('/video.mp4')));
+    assert.deepEqual(evidence.violations, []);
     await page.screenshot({ path: join(run, 'evidence', `mermaid-preview-${width}.png`) });
     await page.getByRole('button', { name: 'Source', exact: true }).click();
     assert.equal(await diagrams.count(), 0);

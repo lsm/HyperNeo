@@ -19,6 +19,7 @@ vi.mock('mermaid', () => ({
   default: {
     initialize: vi.fn(),
     parse: mermaidParseMock,
+    registerPlugins: vi.fn(),
     run: mermaidRunMock,
   },
 }));
