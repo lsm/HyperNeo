@@ -584,8 +584,7 @@ async function startThroughStarter(
   const started = await deps.startSession?.(cliSessionId, 'running-starter-only');
   if (!started) return helperNotStarted(deps);
   if ('value' in started) return started.value;
-  if ((started.reason as HelperRejection)[starterNotRunning]) return started.reason;
-  return helperNotStarted(deps);
+  return started.reason;
 }
 
 export const runClaudeDesktopWake = (superpipe({})('claude-desktop-native-wake') as PipelineAPI)

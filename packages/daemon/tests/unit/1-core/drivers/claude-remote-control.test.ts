@@ -834,6 +834,27 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(starts).toEqual(['cli-rc', 'cli-rc']);
   });
 
+  test('a starter refusal keeps its detail and still arms the retry wait', async () => {
+    helperTranscript();
+    live = [];
+    const shared = {
+      ...deps(),
+      startSession: async () => ({
+        reason: {
+          ok: false as const,
+          reason: 'not_delivered' as const,
+          detail: 'Claude Desktop asks before send_message under an ask rule.',
+        },
+      }),
+    };
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      reason: { detail: 'Claude Desktop asks before send_message under an ask rule.' },
+    });
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      reason: { detail: expect.stringContaining('Try again in 10 minutes') },
+    });
+  });
+
   test.each(['auto', 'default', 'acceptEdits', 'bypassPermissions'])(
     'a live %s target receives directly using fresh mode without a helper',
     async (mode) => {
