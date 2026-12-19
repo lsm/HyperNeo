@@ -8,6 +8,7 @@ import type {
   ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import { z } from 'zod';
 import {
@@ -20,6 +21,8 @@ import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
 import { PROVIDER_DISCOVERY_CACHE_TTL_MS } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
+import { fetchUsageJson } from './shared/usage-request.ts';
+import { commandCodeUsage } from './command-code-usage.ts';
 
 type Wire = 'anthropic-messages' | 'openai-chat';
 type CatalogEntry = { id: string; name: string; contextWindow: number; wire: Wire };
@@ -118,12 +121,14 @@ export class CommandCodeProvider implements Provider {
 
   static readonly BASE_URL = 'https://api.commandcode.ai/provider';
   static readonly MODEL_LIST_URL = `${CommandCodeProvider.BASE_URL}/v1/models`;
+  static readonly USAGE_URL = 'https://api.commandcode.ai/v1/billing/credits';
   static readonly SESSION_TOKEN_PREFIX = 'command-code';
   static readonly DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
   private static readonly DAEMON_SESSION_ID = 'hyperneo-daemon';
 
   private credentials: ProviderCredentials | null = null;
   private credentialSignature: string | undefined;
+  private credentialsVersion = 0;
   private verified: { apiKey: string; at: number } | null = null;
   private catalog: { at: number; entries: CatalogEntry[] } | null = null;
   private listFailedAt = 0;
@@ -145,6 +150,7 @@ export class CommandCodeProvider implements Provider {
   setCredentials(credentials: ProviderCredentials): void {
     const signature = JSON.stringify(credentials);
     if (signature !== this.credentialSignature) {
+      this.credentialsVersion++;
       this.stopBridges();
       this.clearModelCache();
     }
@@ -178,8 +184,28 @@ export class CommandCodeProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
+      credentialVersion: this.credentialsVersion,
       error: apiKey ? undefined : 'Set COMMAND_CODE_API_KEY to enable Command Code models.',
     });
+  }
+
+  async getUsage(): Promise<ProviderUsageResult> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) throw new Error('Command Code API key not configured');
+    const credentialsVersion = this.credentialsVersion;
+    const payload = await fetchUsageJson({
+      url: CommandCodeProvider.USAGE_URL,
+      headers: { Authorization: `Bearer ${apiKey}`, ...CommandCodeProvider.sessionHeaders() },
+      providerName: 'Command Code',
+      fetchImpl: this.fetchImpl,
+    });
+    if (credentialsVersion !== this.credentialsVersion) {
+      throw new Error('Command Code API key changed while reading the usage.');
+    }
+    if (payload === null) {
+      return { supported: false, provider: this.id, reason: 'not_supported' };
+    }
+    return { supported: true, provider: this.id, ...commandCodeUsage(payload) };
   }
 
   private probeModel(): string {
