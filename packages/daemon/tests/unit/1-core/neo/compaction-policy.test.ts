@@ -2,20 +2,20 @@ import { describe, expect, test } from 'bun:test';
 import { resolveCompactionPolicy } from '../../../../src/lib/neo/session-policy';
 
 describe('resolveCompactionPolicy', () => {
-  test.each(['neo', 'todoWorker'] as const)(
-    'starts %s at 150k turn end and 300k hard limit',
-    (role) => {
-      expect(resolveCompactionPolicy(role, 1_000_000)).toEqual({
-        ok: true,
-        value: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
-      });
-    }
-  );
+  test.each([
+    ['neo', 250_000],
+    ['todoWorker', 300_000],
+  ] as const)('starts %s at 150k turn end and %i hard limit', (role, hardLimitTokens) => {
+    expect(resolveCompactionPolicy(role, 1_000_000)).toEqual({
+      ok: true,
+      value: { turnEndTokens: 150_000, hardLimitTokens },
+    });
+  });
 
   test('changing one limit leaves the other alone', () => {
     expect(resolveCompactionPolicy('neo', 1_000_000, { turnEndTokens: 120_000 })).toEqual({
       ok: true,
-      value: { turnEndTokens: 120_000, hardLimitTokens: 300_000 },
+      value: { turnEndTokens: 120_000, hardLimitTokens: 250_000 },
     });
     expect(resolveCompactionPolicy('todoWorker', 1_000_000, { hardLimitTokens: 500_000 })).toEqual({
       ok: true,
@@ -40,7 +40,7 @@ describe('resolveCompactionPolicy', () => {
   test('a smaller native window caps the hard limit and keeps a safe turn end', () => {
     expect(resolveCompactionPolicy('neo', 200_000)).toEqual({
       ok: true,
-      value: { turnEndTokens: 150_000, hardLimitTokens: 200_000 },
+      value: { turnEndTokens: 150_000, hardLimitTokens: 167_000 },
     });
   });
 
@@ -51,7 +51,7 @@ describe('resolveCompactionPolicy', () => {
   ])('a %i window compacts at turn end above %i', (window, turnEndTokens) => {
     expect(resolveCompactionPolicy('todoWorker', window)).toEqual({
       ok: true,
-      value: { turnEndTokens, hardLimitTokens: window },
+      value: { turnEndTokens, hardLimitTokens: window - 33_000 },
     });
   });
 
@@ -60,11 +60,11 @@ describe('resolveCompactionPolicy', () => {
     const fallback = resolveCompactionPolicy('neo', 128_000);
     expect(before).toEqual({
       ok: true,
-      value: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
+      value: { turnEndTokens: 150_000, hardLimitTokens: 250_000 },
     });
     expect(fallback).toEqual({
       ok: true,
-      value: { turnEndTokens: 85_500, hardLimitTokens: 128_000 },
+      value: { turnEndTokens: 85_500, hardLimitTokens: 95_000 },
     });
   });
 
@@ -72,7 +72,7 @@ describe('resolveCompactionPolicy', () => {
     for (const window of [undefined, 0, -5])
       expect(resolveCompactionPolicy('neo', window)).toEqual({
         ok: true,
-        value: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
+        value: { turnEndTokens: 150_000, hardLimitTokens: 250_000 },
       });
   });
 });

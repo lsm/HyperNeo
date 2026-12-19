@@ -5,11 +5,13 @@ import type {
   ProviderCapabilities,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderSignInState,
   ModelTier,
   ProviderAuthStatusInfo,
   ProviderCredentials,
   ProviderOAuthFlowData,
   ListRemoteModelsOptions,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import type { ModelInfo } from '@hyperneo/shared';
 import { type CopilotClient, type ModelInfo as CopilotSdkModelInfo } from '@github/copilot-sdk';
@@ -23,6 +25,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { Logger } from '../../logger.js';
 import { COPILOT_ANTHROPIC_MODELS } from './models.js';
+import { copilotQuotaWindows } from './quota-usage.ts';
 
 const execFileAsync = promisify(execFile);
 const logger = new Logger('anthropic-copilot-provider');
@@ -259,6 +262,23 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
     return this.fetchRemoteModels(options);
   }
 
+  async getUsage(): Promise<ProviderUsageResult> {
+    if (!(await this.isAvailable())) throw new Error('GitHub Copilot is not authenticated');
+    await this.ensureServerStarted();
+    const credentialsVersion = this.credentialsVersion;
+    const client = this.clientCache;
+    if (!client || this.clientCredentialsVersion !== credentialsVersion) {
+      throw new Error('Copilot client unavailable after embedded server startup');
+    }
+    const quota = await client.rpc.account.getQuota({}).catch(() => {
+      throw new Error('GitHub Copilot quota request failed.');
+    });
+    if (credentialsVersion !== this.credentialsVersion || client !== this.clientCache) {
+      throw new Error('GitHub Copilot credentials changed while reading the quota');
+    }
+    return { supported: true, provider: this.id, windows: copilotQuotaWindows(quota) };
+  }
+
   clearModelCache(): void {
     this.dynamicModelsCache = null;
     this.dynamicModelsCacheExpiresAt = 0;
@@ -415,6 +435,13 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
         errorKind: 'transient',
       };
     }
+  }
+
+  getSignInState(): ProviderSignInState | undefined {
+    const flow = this.activeOAuthFlow;
+    if (!flow) return undefined;
+    if (!flow.completed) return 'waiting';
+    return flow.success ? 'done' : 'failed';
   }
 
   async startOAuthFlow(): Promise<ProviderOAuthFlowData> {

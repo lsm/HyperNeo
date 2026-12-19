@@ -3,12 +3,13 @@ import { neoToolDescription } from '@hyperneo/prompts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { ModelLimit } from '@hyperneo/shared';
-import { findSameModel, readThinkingLevel } from '@hyperneo/shared';
+import { findSameModel, NEO_COMPACTION_BOUNDS, readThinkingLevel } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { getAvailableModels } from '../model-service.ts';
 import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { resolveCompactionPolicy } from './session-policy.ts';
 import type { NeoService } from './service.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -20,8 +21,17 @@ export const ModelPreference = z.object({
   provider: z.string().trim().min(1).max(80),
   thinkingLevel: z.string().trim().min(1).max(40),
 });
-const PreferenceInput = ModelPreference.extend({
-  fallbacks: z.array(ModelPreference).max(10).optional(),
+const tokenLimit = ({ min, max }: { min: number; max: number }) =>
+  z.number().int().min(min).max(max).optional();
+export const NeoCompactionSchema = z
+  .object({
+    turnEndTokens: tokenLimit(NEO_COMPACTION_BOUNDS.turnEndTokens),
+    hardLimitTokens: tokenLimit(NEO_COMPACTION_BOUNDS.hardLimitTokens),
+  })
+  .strict();
+const ModelEntry = ModelPreference.extend({ compaction: NeoCompactionSchema.optional() });
+const PreferenceInput = ModelEntry.extend({
+  fallbacks: z.array(ModelEntry).max(10).optional(),
 });
 const PreferenceResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -48,10 +58,18 @@ export function requireNeoPreferenceModel(
     const thinkingLevel = parseThinking(entry.thinkingLevel);
     if (thinkingLevel === undefined)
       return { reason: { ok: false, reason: `unsupported_thinking: ${entry.thinkingLevel}` } };
+    if (!resolveCompactionPolicy('neo', undefined, entry.compaction).ok)
+      return {
+        reason: {
+          ok: false,
+          reason: 'invalid_compaction: the turn-end limit must be below the hard limit.',
+        },
+      };
     entries.push({
       model: model.alias === entry.model ? model.id : entry.model,
       provider: model.provider,
       thinkingLevel,
+      ...(entry.compaction && { compaction: entry.compaction }),
     });
   }
   return {

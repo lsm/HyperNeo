@@ -8,13 +8,13 @@ NODE_PATH=<directory containing playwright> \
 ```
 
 The helper owns a fresh isolated daemon and pairs a headless browser. It opens
-Settings → Providers → Add Provider and clicks Connect on OpenAI Codex. The
+Settings → Providers → Add provider, picks OpenAI Codex and clicks Sign in with ChatGPT. The
 daemon builds the consent URL locally; the browser stubs `auth.openai.com`, so
 nothing leaves the machine and no account is used.
 
 It wraps `window.open` to record each call and whether the page still had user
 activation. `expect-click` requires no open while the modal waits, then exactly
-one open with user activation when the user clicks Open Auth URL, and modal copy
+one open with user activation when the user clicks Open sign-in page, and modal copy
 that does not point at an already opened tab. `expect-auto` records the old
 behavior for a before screenshot: one open right after the awaited login RPC.
 

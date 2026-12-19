@@ -716,7 +716,9 @@ export class QueryLifecycleManager {
   async restartQuery(): Promise<{ blocked: boolean }> {
     const { messageQueue, stateManager } = this.ctx;
 
-    if (!messageQueue.isRunning() || !this.ctx.queryObject) {
+    if (!messageQueue.isRunning()) return { blocked: false };
+    if (!this.ctx.queryObject) {
+      if (this.ctx.queryPromise) this.ctx.pendingRestartReason = 'settings.local.json';
       return { blocked: false };
     }
 

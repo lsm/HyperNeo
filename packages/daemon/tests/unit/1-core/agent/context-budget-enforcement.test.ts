@@ -397,6 +397,15 @@ describe('enforceContextBudget at a natural turn end', () => {
     ).toBe(compacts);
   });
 
+  it('uses the limits saved for the model', () => {
+    const { input } = enforcementHarness({ totalUsed: 190_000 });
+    const end = { ...input, role: 'neo' as const, naturalTurnId: 'one' };
+    expect(
+      enforceContextBudget({ ...end, compaction: { turnEndTokens: 200_000 } }).compactionEnqueued
+    ).toBe(false);
+    expect(enforceContextBudget(end).compactionEnqueued).toBe(true);
+  });
+
   it('leaves interrupted turns and ordinary chats alone', () => {
     const { input, enqueue } = enforcementHarness({
       processingStatus: 'interrupted',

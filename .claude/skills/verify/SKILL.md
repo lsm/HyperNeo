@@ -28,6 +28,7 @@ and the [exact dialog journey](journeys/worker-delete-dialog.md).
 For the Desktop banner on a new approval card, check [the approval banner](journeys/approval-banner.md).
 
 For an open or queued approval, [change the page before the click](journeys/live-click-approval.md).
+For an open card whose page changes, check [the open card check](journeys/desktop-open-card-check.md).
 
 For a revision refusal after approving a desktop click, use the [approved
 click journey](journeys/worker-approved-click-revision.md). If every guard read

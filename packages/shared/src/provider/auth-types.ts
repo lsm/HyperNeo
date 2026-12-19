@@ -1,9 +1,14 @@
-import type { ProviderAuthStatusInfo, ProviderFailureErrorKind } from './types.js';
+import type {
+  ProviderAuthStatusInfo,
+  ProviderFailureErrorKind,
+  ProviderSignInState,
+} from './types.js';
 
 export interface ProviderAuthStatus {
   id: string;
   displayName: string;
   isAuthenticated: boolean;
+  signIn?: ProviderSignInState;
   method?: 'api_key' | 'oauth';
   credentialSource?: ProviderAuthStatusInfo['credentialSource'];
   expiresAt?: number;

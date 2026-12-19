@@ -2152,6 +2152,17 @@ describe('startOAuthFlow()', () => {
     expect(result.userCode).toBe('ABCD-EFGH');
     expect(result.verificationUri).toBe('https://github.com/login/device');
     expect(typeof result.message).toBe('string');
+    expect(p.getSignInState()).toBe('waiting');
+  });
+
+  it('says when the sign-in is done or did not finish', () => {
+    const p = new AnthropicToCopilotBridgeProvider('/tmp', {});
+    expect(p.getSignInState()).toBeUndefined();
+    const state = p as unknown as Record<string, unknown>;
+    state['activeOAuthFlow'] = { completed: true, success: true };
+    expect(p.getSignInState()).toBe('done');
+    state['activeOAuthFlow'] = { completed: true, success: false };
+    expect(p.getSignInState()).toBe('failed');
   });
 
   it('returns cached flow data if an in-progress flow already exists', async () => {

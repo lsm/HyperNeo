@@ -5,15 +5,15 @@ import { Button, type ButtonVariant } from './Button.tsx';
 export const FORM_LABEL_CLASS = 'mb-1 block text-xs font-medium text-fg-muted';
 
 export const FORM_CONTROL_CLASS =
-  'w-full rounded border border-line bg-bg px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-faint focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
+  'w-full rounded border border-line-strong bg-surface px-2.5 py-1.5 text-sm text-fg placeholder:text-fg-faint focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-60';
 
 export const FORM_CHECKBOX_CLASS =
   'h-4 w-4 rounded border-line-strong bg-surface-raised text-accent focus:ring-accent focus:ring-offset-0';
 
 export function formControlClass(invalid = false): string {
   return FORM_CONTROL_CLASS.replace(
-    'border-line',
-    invalid ? 'border-danger' : 'border-line'
+    'border-line-strong',
+    invalid ? 'border-danger' : 'border-line-strong'
   ).replace('focus:border-accent', invalid ? 'focus:border-danger' : 'focus:border-accent');
 }
 

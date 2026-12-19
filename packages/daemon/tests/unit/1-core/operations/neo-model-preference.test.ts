@@ -9,6 +9,7 @@ import {
   planPreferredReturn,
   requireNeoPreferenceModel,
 } from '../../../../src/lib/neo/model-preference.ts';
+import { neoSessionHardLimit } from '../../../../src/lib/neo/session-policy.ts';
 import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
@@ -429,6 +430,42 @@ describe('neo.preferences.set', () => {
     });
     expect(db.getGlobalSettings().neo?.preferences).not.toHaveProperty('autoCompactPercent');
     expect(db.getSession('neo:root')?.config.autoCompactPercent).toBeUndefined();
+  });
+
+  test('keeps compaction limits per model, restarting Neo only when its hard limit changes', async () => {
+    const base = { model: opus.id, provider: opus.provider, thinkingLevel: 'off' };
+    const other = { model: flash.id, provider: flash.provider, thinkingLevel: 'off' };
+    const saved = () => db.getGlobalSettings().neo?.preferences;
+    await invoke('neo.preferences.set', {
+      ...base,
+      compaction: { turnEndTokens: 200_000 },
+      fallbacks: [{ ...other, compaction: { hardLimitTokens: 400_000 } }],
+    });
+    expect(restarted).toEqual([]);
+    await invoke('neo.preferences.set', { ...base, fallbacks: [other] });
+    expect(saved()).toMatchObject({
+      compaction: { turnEndTokens: 200_000 },
+      fallbacks: [{ compaction: { hardLimitTokens: 400_000 } }],
+    });
+    await invoke('neo.preferences.set', { ...base, compaction: { hardLimitTokens: 500_000 } });
+    expect(restarted).toHaveLength(1);
+    expect(neoSessionHardLimit(db, db.getSession('neo:root')!, 1_000_000)).toBe(500_000);
+    await invoke('neo.preferences.set', { ...base, compaction: {} });
+    expect(saved()?.compaction).toBeUndefined();
+    expect(neoSessionHardLimit(db, db.getSession('neo:root')!, 1_000_000)).toBe(250_000);
+  });
+
+  test('refuses a turn-end limit at or above the hard limit', async () => {
+    expect(
+      await invoke('neo.preferences.set', {
+        model: opus.id,
+        provider: opus.provider,
+        thinkingLevel: 'off',
+        compaction: { hardLimitTokens: 150_000 },
+      })
+    ).toMatchObject({
+      value: { ok: false, reason: expect.stringContaining('invalid_compaction') },
+    });
   });
 
   test('saves one preference, shows it in the snapshot and switches idle Neo sessions', async () => {

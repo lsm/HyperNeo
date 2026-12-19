@@ -230,7 +230,8 @@ async function reviewRead(
   reply: Reply,
   session: string,
   stored: NeoQuestionAction['snapshot'],
-  { dataDir }: WorkerActionScope
+  { dataDir }: WorkerActionScope,
+  byLabel?: boolean
 ) {
   if (reply.reason === 'driver_error' && 'locate' in plan.arguments)
     return approvalReadFailure('driver_error: window read with element_token failed', dataDir);
@@ -241,7 +242,13 @@ async function reviewRead(
   if (action.kind === 'clipboard')
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
-  const read = approvalSnapshot(reply.structuredContent, action.call, stored, action.confirm);
+  const read = approvalSnapshot(
+    reply.structuredContent,
+    action.call,
+    stored,
+    action.confirm,
+    byLabel
+  );
   if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
     return approvalReadFailure(read.reason, dataDir);
   if (!read.value) return { reason: read.reason };
@@ -260,7 +267,7 @@ async function reviewRead(
 export const readWorkerActionSnapshot = (
   superpipe({})('desktop.readWorkerActionSnapshot') as PipelineAPI
 )
-  .input(['action', 'scope', 'stored', 'deadline'])
+  .input(['action', 'scope', 'stored', 'deadline', 'byLabel'])
   .pipe(() => `hyperneo-approval-${randomUUID()}`, undefined, 'session')
   .pipe(planActionRead, ['action', 'scope', 'session', 'stored'], 'result:read')
   .pipe((plan: ReadPlan) => plan, 'read', 'plan')
@@ -273,12 +280,17 @@ export const readWorkerActionSnapshot = (
     ['plan', 'scope', 'deadline'],
     'reply'
   )
-  .pipe(reviewRead, ['action', 'plan', 'reply', 'session', 'stored', 'scope'], 'result:read')
+  .pipe(
+    reviewRead,
+    ['action', 'plan', 'reply', 'session', 'stored', 'scope', 'byLabel'],
+    'result:read'
+  )
   .endAsync('read') as (
   action: NeoQuestionAction,
   scope: WorkerActionScope,
   stored?: NeoQuestionAction['snapshot'],
-  deadline?: number
+  deadline?: number,
+  byLabel?: boolean
 ) => Promise<SnapshotRead | ClipboardRead | string>;
 
 export async function prepareWorkerAction(

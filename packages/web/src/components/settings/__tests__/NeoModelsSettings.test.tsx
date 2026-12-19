@@ -1,3 +1,4 @@
+import { NeoCompactionFields } from '../NeoCompactionFields.tsx';
 import { signal } from '@preact/signals';
 import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
@@ -114,6 +115,60 @@ test('one list shows the primary first and Make primary moves another model to t
       input: { ...glm, fallbacks: [primary, copilot] },
     })
   );
+});
+
+test('saves compaction limits on one model and drops them when its primary is replaced', async () => {
+  const ui = await editor();
+  const after = ui.getByLabelText('Neo model 1 compact after a turn above') as HTMLInputElement;
+  expect(after.placeholder).toBe('150');
+  fireEvent.input(after, { target: { value: '200' } });
+  fireEvent.focusOut(after);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.preferences.set',
+      input: { ...primary, compaction: { turnEndTokens: 200_000 }, fallbacks: [glm, copilot] },
+    })
+  );
+  await waitFor(() => expect(after.disabled).toBe(false));
+  fireEvent.click(ui.getByRole('button', { name: 'Change Neo primary' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'router/test' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+  await waitFor(() =>
+    expect(request.mock.lastCall?.[1].input).toMatchObject({ model: 'router/test' })
+  );
+  expect(request.mock.lastCall?.[1].input.compaction).toBeUndefined();
+});
+
+test('shows the limits a small window really gets', () => {
+  const fields = (contextWindow: number, provider = 'anthropic') => {
+    const ui = render(
+      <NeoCompactionFields
+        name="Neo"
+        contextWindow={contextWindow}
+        provider={provider}
+        disabled={false}
+        onSave={vi.fn()}
+        onError={vi.fn()}
+      />
+    );
+    const shown = [...ui.container.querySelectorAll('input')].map((input) => input.placeholder);
+    ui.unmount();
+    return shown;
+  };
+  expect(fields(128_000)).toEqual(['85.5', '95']);
+  expect(fields(200_000)).toEqual(['150', '167']);
+  expect(fields(200_000, 'kimi')).toEqual(['139.5', '155']);
+  expect(fields(1_000_000)).toEqual(['150', '250']);
+});
+
+test('refuses a limit pair out of order without saving', async () => {
+  const ui = await editor();
+  const always = ui.getByLabelText('Neo model 2 always compact at') as HTMLInputElement;
+  fireEvent.input(always, { target: { value: '120' } });
+  fireEvent.focusOut(always);
+  expect((await ui.findByRole('alert')).textContent).toContain('must be below');
+  expect(always.value).toBe('');
+  expect(request.mock.calls.some(([method]) => method === 'operation.invoke')).toBe(false);
 });
 
 test('rolls back a refused save and reports the error', async () => {

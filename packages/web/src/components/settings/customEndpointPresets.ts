@@ -7,9 +7,8 @@ import type {
 export interface CustomEndpointPreset {
   key: string;
   label: string;
+  logo?: string;
   description: string;
-  apiKeyRequired: boolean;
-  docsUrl?: string;
   template: Omit<CustomEndpointConfig, 'models'> & {
     models?: CustomEndpointConfig['models'];
   };
@@ -22,23 +21,10 @@ const TYPE_ANTHROPIC: CustomEndpointType = 'anthropic-messages';
 
 export const CUSTOM_ENDPOINT_PRESETS: CustomEndpointPreset[] = [
   {
-    key: 'blank',
-    label: 'Blank — custom OpenAI-compatible',
-    description: 'Start from scratch (OpenAI Chat Completions).',
-    apiKeyRequired: false,
-    template: {
-      id: 'custom',
-      type: TYPE_OPENAI,
-      name: 'Custom Endpoint',
-      baseUrl: '',
-    },
-  },
-  {
     key: 'ollama',
-    label: 'Ollama (local)',
-    description: 'Local Ollama daemon, native /api/chat surface.',
-    apiKeyRequired: false,
-    docsUrl: 'https://github.com/ollama/ollama',
+    label: 'Ollama server',
+    logo: 'ollama',
+    description: 'Ollama on another computer',
     template: {
       id: 'ollama-local',
       type: TYPE_OLLAMA,
@@ -53,27 +39,9 @@ export const CUSTOM_ENDPOINT_PRESETS: CustomEndpointPreset[] = [
     },
   },
   {
-    key: 'openrouter',
-    label: 'OpenRouter',
-    description: 'Aggregator API — key required.',
-    apiKeyRequired: true,
-    docsUrl: 'https://openrouter.ai/docs',
-    template: {
-      id: 'openrouter',
-      type: TYPE_OPENAI,
-      name: 'OpenRouter',
-      baseUrl: 'https://openrouter.ai/api/v1',
-    },
-    defaultModelCapabilities: {
-      streamUsage: true,
-    },
-  },
-  {
     key: 'lmstudio',
-    label: 'LM Studio (local)',
-    description: 'Local LM Studio OpenAI-compatible server.',
-    apiKeyRequired: false,
-    docsUrl: 'https://lmstudio.ai/docs/local-server',
+    label: 'LM Studio',
+    description: 'Models on this computer',
     template: {
       id: 'lmstudio',
       type: TYPE_OPENAI,
@@ -83,10 +51,8 @@ export const CUSTOM_ENDPOINT_PRESETS: CustomEndpointPreset[] = [
   },
   {
     key: 'litellm',
-    label: 'LiteLLM proxy',
-    description: 'Self-hosted LiteLLM proxy — baseUrl + optional key.',
-    apiKeyRequired: false,
-    docsUrl: 'https://docs.litellm.ai/docs/proxy/quick_start',
+    label: 'LiteLLM',
+    description: 'Your LiteLLM proxy',
     template: {
       id: 'litellm',
       type: TYPE_OPENAI,
@@ -98,10 +64,22 @@ export const CUSTOM_ENDPOINT_PRESETS: CustomEndpointPreset[] = [
     },
   },
   {
+    key: 'blank',
+    label: 'OpenAI-compatible server',
+    logo: 'anthropic-codex',
+    description: 'Any Chat Completions address',
+    template: {
+      id: 'custom',
+      type: TYPE_OPENAI,
+      name: 'Custom Endpoint',
+      baseUrl: '',
+    },
+  },
+  {
     key: 'anthropic-shim',
-    label: 'Anthropic-compatible proxy',
-    description: 'Custom Anthropic Messages API passthrough.',
-    apiKeyRequired: true,
+    label: 'Anthropic-compatible server',
+    logo: 'anthropic',
+    description: 'Any Messages API address',
     template: {
       id: 'anthropic-shim',
       type: TYPE_ANTHROPIC,

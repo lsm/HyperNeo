@@ -163,6 +163,9 @@ export class ProviderService {
     if (providerId === 'deepseek') {
       return process.env.DEEPSEEK_API_KEY;
     }
+    if (providerId === 'command-code') {
+      return process.env.COMMAND_CODE_API_KEY;
+    }
     if (providerId === 'kimi') {
       return process.env.KIMI_API_KEY || process.env.MOONSHOT_API_KEY;
     }

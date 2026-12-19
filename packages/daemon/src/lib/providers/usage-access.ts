@@ -1,5 +1,12 @@
-import type { Provider } from '@hyperneo/shared/provider';
+import type { Provider, UsageBalance } from '@hyperneo/shared/provider';
 import type { Availability } from '@hyperneo/shared/usage-routing';
+import { z } from 'zod';
+
+export const UsageBalanceSchema: z.ZodType<UsageBalance> = z.object({
+  label: z.string(),
+  amount: z.number(),
+  currency: z.string(),
+});
 
 export type Access = {
   availability: Exclude<Availability, `driver ${string}`>;

@@ -1,16 +1,11 @@
-import { OXAP_HARNESSES, isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
-import { invokeOperation, requireAccepted } from '../../lib/operations.ts';
 import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
-import { ChevronDownGlyph } from '../icons/common-glyphs.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useSignalEffect } from '@preact/signals';
-import { GLOBAL_SYSTEM_SNAPSHOT_REQUEST, STATE_CHANNELS } from '@hyperneo/shared';
-import type { CredentialStoreStatus, GlobalSystemSnapshot, GlobalSettings } from '@hyperneo/shared';
-import type { ProviderAuthStatus, CuratedModel } from '@hyperneo/shared/provider';
+import type { CredentialStoreStatus } from '@hyperneo/shared';
+import type { CuratedModel } from '@hyperneo/shared/provider';
 import {
   updateGlobalSettings,
   listProviders,
-  type ListedProvider,
   deleteProvider,
   updateProvider,
   setDefaultProvider,
@@ -39,11 +34,10 @@ import {
   testCustomEndpoint,
   type EditorState,
 } from './CustomEndpointEditor.tsx';
+import { ProviderClient } from './ProviderClient.tsx';
+import { ProviderRow } from './ProviderRow.tsx';
+import { type EnrichedProvider, orderProviders } from './provider-status.ts';
 import { useFetchModels } from './useFetchModels.ts';
-
-interface EnrichedProvider extends ListedProvider {
-  authStatus?: ProviderAuthStatus;
-}
 
 function readKimiRegion(provider: EnrichedProvider): 'china' | 'global' {
   if (!provider.configJson) return 'china';
@@ -224,10 +218,6 @@ export function ProvidersSettings() {
       setSavingAllowlist(false);
     }
   };
-  const [hubBinary, setHubBinary] = useState<GlobalSettings['oxapHub']>();
-  const [harnessDrafts, setHarnessDrafts] = useState<
-    Record<string, { harness: string; executable: string; modelProvider?: string }>
-  >({});
   const [providers, setProviders] = useState<EnrichedProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -264,7 +254,7 @@ export function ProvidersSettings() {
   useSignalEffect(() => {
     setCredentialStore(credentialStoreStatus.value);
   });
-  const { fetchingModels, fetchedModels, fetchModelsError, fetchedAt, handleFetchModels } =
+  const { fetchingModels, fetchedModels, fetchModelsError, handleFetchModels } =
     useFetchModels(customEditor);
 
   const loadProviders = async (showLoading = true) => {
@@ -426,11 +416,15 @@ export function ProvidersSettings() {
       try {
         const response = await listProviderAuthStatus();
         const provider = response.providers.find((p) => p.id === oauthFlow.providerId);
-        if (provider?.isAuthenticated) {
-          setOauthFlow(null);
-          toast.success(`${oauthFlow.providerName} authenticated successfully`);
-          await loadProviders();
+        const signIn = provider?.signIn ?? (provider?.isAuthenticated ? 'done' : 'waiting');
+        if (signIn === 'waiting') return;
+        setOauthFlow(null);
+        if (signIn === 'failed') {
+          toast.error(`${oauthFlow.providerName} sign-in did not finish. Try again.`);
+          return;
         }
+        toast.success(`${oauthFlow.providerName} authenticated successfully`);
+        await loadProviders();
       } catch {}
     }, 2000);
     return () => clearInterval(pollInterval);
@@ -823,51 +817,6 @@ export function ProvidersSettings() {
     setPendingId(null);
   };
 
-  const saveHarness = async (
-    provider: EnrichedProvider,
-    draft: { harness: string; executable: string; modelProvider?: string },
-    hasExecutableField: boolean,
-    hasModelProviderField: boolean
-  ) => {
-    setPendingId(provider.id);
-    try {
-      const hub = connectionManager.getHubIfConnected();
-      if (!hub) throw new Error('Not connected');
-      requireAccepted(
-        await invokeOperation(
-          hub,
-          'oxap.settings.save',
-          {
-            providerId: provider.providerId,
-            harness: draft.harness,
-            settings: {
-              ...(hasExecutableField ? { executable: draft.executable } : {}),
-              ...(hasModelProviderField && draft.modelProvider !== undefined
-                ? { model_provider: draft.modelProvider.trim() }
-                : {}),
-            },
-          },
-          { timeout: 300_000 }
-        )
-      );
-      await loadProviders(false);
-      try {
-        const snapshot = await hub.request<GlobalSystemSnapshot>(
-          STATE_CHANNELS.GLOBAL_SNAPSHOT,
-          GLOBAL_SYSTEM_SNAPSHOT_REQUEST
-        );
-        setHubBinary(snapshot.settings?.settings?.oxapHub);
-      } catch {
-        toast.warning('Client saved. Could not refresh OXAP installation details.');
-      }
-      toast.success('Client saved');
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not save client');
-    } finally {
-      setPendingId(null);
-    }
-  };
-
   const healthDotClass = (status: string) => {
     switch (status) {
       case 'healthy':
@@ -896,10 +845,10 @@ export function ProvidersSettings() {
     <>
       <SettingsSection
         title="Providers"
-        description="Manage AI providers. Enable, disable, and configure authentication."
+        description="The services HyperNeo can use to run models."
         actions={
           <Button size="sm" variant="primary" onClick={() => setShowAddModal(true)}>
-            Add Provider
+            Add provider
           </Button>
         }
       >
@@ -981,69 +930,13 @@ export function ProvidersSettings() {
             </div>
           ) : null}
 
-          <p class="text-xs text-fg-faint">
-            The star sets the default provider. The default model for new sessions is set in{' '}
-            <button
-              type="button"
-              class="text-accent hover:underline"
-              onClick={() => navigateToSettings('harness')}
-            >
-              Sessions &amp; Clients
-            </button>
-            .
-          </p>
-
           {providers.length > 0 && (
             <SettingsGroup>
-              {providers.map((provider) => {
-                const config = (() => {
-                  try {
-                    return JSON.parse(provider.configJson ?? '{}') as {
-                      harness?: string;
-                      harnessSettings?: { executable?: string; model_provider?: string };
-                    };
-                  } catch {
-                    return {};
-                  }
-                })();
-                const eligible = Object.entries(OXAP_HARNESSES).filter(([, row]) =>
-                  (row.providers as readonly string[]).includes(provider.providerId)
-                );
-                const draft = harnessDrafts[provider.id] ?? {
-                  harness: config.harness ?? 'sdk',
-                  executable:
-                    config.harnessSettings?.executable || provider.detectedHarnessExecutable || '',
-                  modelProvider: config.harnessSettings?.model_provider,
-                };
-                const selectedOxap = isOxapHarness(draft.harness)
-                  ? oxapHarness(draft.harness)
-                  : undefined;
-                const executableHarness =
-                  selectedOxap ??
-                  (config.harnessSettings?.executable ? eligible[0]?.[1] : undefined);
-                const hasExecutableField =
-                  executableHarness?.settings.includes('executable') ?? false;
-                const codexExecutable = executableHarness?.adapter === 'codex';
-                const hasModelProviderField =
-                  executableHarness !== undefined && provider.providerId === 'deepseek';
-                const copilotExecutable = executableHarness?.adapter === 'acp';
-                const executableName = codexExecutable
-                  ? 'codex'
-                  : copilotExecutable
-                    ? 'copilot'
-                    : 'dsh';
-                const executableLabel = codexExecutable
-                  ? 'Codex CLI path'
-                  : copilotExecutable
-                    ? 'Copilot CLI path'
-                    : 'DeepSeek harness path';
-                const installedHub = hubBinary ?? globalSettings.value?.oxapHub;
+              {orderProviders(providers).map((provider) => {
                 const isExpanded = expandedId === provider.id;
                 const isPending = pendingId === provider.id;
                 const isCustom = provider.kind === 'custom_endpoint';
                 const auth = provider.authStatus;
-                const authType =
-                  auth?.credentialSource === 'inherited' ? auth.method : provider.authType;
                 const isAuthenticated = provider.available || auth?.isAuthenticated;
                 const needsRefresh = auth?.needsRefresh;
                 const visiblePanel = visibleModelsPanels[provider.id] ?? EMPTY_VISIBLE_MODELS_PANEL;
@@ -1070,243 +963,17 @@ export function ProvidersSettings() {
 
                 return (
                   <div key={provider.id} class="overflow-hidden">
-                    <div
-                      class="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-fill-soft transition-colors"
-                      onClick={() => setExpandedId(isExpanded ? null : provider.id)}
-                    >
-                      <div
-                        class={`w-2 h-2 rounded-full flex-shrink-0 ${healthDotClass(provider.healthStatus)}`}
-                        title={`Health: ${provider.healthStatus}`}
-                      />
-
-                      <div class="flex-1 min-w-0">
-                        <div class="flex items-center gap-2 flex-wrap">
-                          <span class="text-sm font-medium text-fg">{provider.displayName}</span>
-                          <span class="text-[10px] uppercase tracking-wide text-fg-faint px-1.5 py-0.5 rounded bg-surface-raised">
-                            {isCustom ? 'Custom' : 'Built-in'}
-                          </span>
-                          <span
-                            class={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                              authType === 'api_key'
-                                ? 'bg-accent/40 text-accent-soft'
-                                : authType === 'oauth'
-                                  ? 'bg-cat-purple/40 text-cat-purple'
-                                  : 'bg-surface-raised text-fg-muted'
-                            }`}
-                          >
-                            {authType === 'api_key'
-                              ? 'API Key'
-                              : authType === 'oauth'
-                                ? 'OAuth'
-                                : 'None'}
-                          </span>
-                          {needsRefresh && (
-                            <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-warning/15 text-warning-soft">
-                              Refresh Needed
-                            </span>
-                          )}
-                        </div>
-                        <div class="text-xs text-fg-faint font-mono mt-0.5">
-                          {provider.providerId}
-                        </div>
-                        {provider.providerId === 'anthropic' &&
-                          auth?.method === 'oauth' &&
-                          auth.user?.email && (
-                            <div class="text-xs text-fg-muted mt-0.5 break-all">
-                              Signed in as {auth.user.email}
-                            </div>
-                          )}
-                        {auth?.credentialSource && (
-                          <div class="text-xs text-fg-muted mt-0.5">
-                            Credential source:{' '}
-                            {auth.credentialSource === 'hyperneo'
-                              ? 'HyperNeo'
-                              : auth.method === 'oauth'
-                                ? 'Claude Code'
-                                : 'Environment'}
-                          </div>
-                        )}
-                      </div>
-
-                      <div class="flex items-center gap-2 flex-shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSetDefault(provider);
-                          }}
-                          disabled={isPending || provider.isDefault}
-                          class={`p-1 rounded transition-colors ${
-                            provider.isDefault ? 'text-warning' : 'text-fg-faint hover:text-warning'
-                          }`}
-                          title={
-                            provider.isDefault ? 'Default provider' : 'Set as default provider'
-                          }
-                          aria-label={
-                            provider.isDefault
-                              ? 'Default provider'
-                              : `Set ${provider.displayName} as default provider`
-                          }
-                        >
-                          <svg
-                            class="w-4 h-4"
-                            fill={provider.isDefault ? 'currentColor' : 'none'}
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                          >
-                            <path
-                              stroke-linecap="round"
-                              stroke-linejoin="round"
-                              stroke-width={2}
-                              d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
-                            />
-                          </svg>
-                        </button>
-
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={provider.isEnabled}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleToggleEnabled(provider);
-                          }}
-                          disabled={isPending}
-                          class={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full transition-colors ${
-                            provider.isEnabled ? 'bg-accent-hover' : 'bg-fill-strong'
-                          }`}
-                        >
-                          <span
-                            class={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ease-in-out mt-0.5 ml-0.5 ${
-                              provider.isEnabled ? 'translate-x-4' : 'translate-x-0'
-                            }`}
-                          />
-                        </button>
-
-                        <ChevronDownGlyph
-                          class={`w-4 h-4 text-fg-faint transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-                          fill="none"
-                          viewBox="0 0 24 24"
-                          stroke="currentColor"
-                        />
-                      </div>
-                    </div>
+                    <ProviderRow
+                      provider={provider}
+                      expanded={isExpanded}
+                      busy={isPending}
+                      onOpen={() => setExpandedId(isExpanded ? null : provider.id)}
+                      onToggleEnabled={() => handleToggleEnabled(provider)}
+                    />
 
                     {isExpanded && (
                       <div class="px-4 pb-4 border-t border-white/[0.06] space-y-4">
-                        {eligible.length > 0 && (
-                          <div class="pt-3 space-y-2">
-                            <label class="block text-sm">
-                              Client
-                              <select
-                                aria-label="Client"
-                                value={draft.harness}
-                                onChange={(e) =>
-                                  setHarnessDrafts((prev) => ({
-                                    ...prev,
-                                    [provider.id]: { ...draft, harness: e.currentTarget.value },
-                                  }))
-                                }
-                                class="block w-full bg-bg border border-line rounded px-2 py-1.5"
-                              >
-                                <option value="sdk">Claude Code</option>
-                                {eligible.map(([id, row]) => (
-                                  <option value={id}>{row.label}</option>
-                                ))}
-                              </select>
-                            </label>
-                            {hasExecutableField && executableHarness && (
-                              <label class="block text-sm">
-                                {executableLabel}
-                                <input
-                                  aria-label={executableLabel}
-                                  placeholder={`Absolute path to ${executableName}`}
-                                  value={draft.executable}
-                                  onInput={(e) =>
-                                    setHarnessDrafts((prev) => ({
-                                      ...prev,
-                                      [provider.id]: {
-                                        ...draft,
-                                        executable: e.currentTarget.value,
-                                      },
-                                    }))
-                                  }
-                                  class="block w-full bg-bg border border-line rounded px-2 py-1.5"
-                                />
-                                <span class="block text-xs text-fg-muted">
-                                  Use the absolute path returned by{' '}
-                                  <code>which {executableName}</code>.
-                                </span>
-                              </label>
-                            )}
-                            {hasModelProviderField && (
-                              <label class="block text-sm">
-                                Model provider (optional)
-                                <input
-                                  placeholder="opencode-go"
-                                  value={draft.modelProvider ?? ''}
-                                  onInput={(e) =>
-                                    setHarnessDrafts((prev) => ({
-                                      ...prev,
-                                      [provider.id]: {
-                                        ...draft,
-                                        modelProvider: e.currentTarget.value,
-                                      },
-                                    }))
-                                  }
-                                  class="block w-full bg-bg border border-line rounded px-2 py-1.5"
-                                />
-                                <span class="block text-xs text-fg-muted">
-                                  Leave blank for the official DeepSeek endpoint. OpenCode Go uses{' '}
-                                  <code>OPENCODE_API_KEY</code> from the daemon environment.
-                                </span>
-                              </label>
-                            )}
-                            {selectedOxap && (
-                              <div class="text-sm">
-                                <p>OXAP installation</p>
-                                {installedHub ? (
-                                  <dl class="mt-1 space-y-1 text-xs text-fg-muted break-all">
-                                    <div>
-                                      <dt class="inline">Path: </dt>
-                                      <dd class="inline">{installedHub.path}</dd>
-                                    </div>
-                                    <div>
-                                      <dt class="inline">Version: </dt>
-                                      <dd class="inline">{installedHub.version}</dd>
-                                    </div>
-                                    <div>
-                                      <dt class="inline">SHA-256: </dt>
-                                      <dd class="inline">{installedHub.sha256}</dd>
-                                    </div>
-                                  </dl>
-                                ) : (
-                                  <p class="text-xs text-fg-muted">OXAP is not installed</p>
-                                )}
-                              </div>
-                            )}
-                            {(selectedOxap || hasExecutableField) && (
-                              <p class="text-xs text-fg-muted">
-                                Saving restarts OXAP and interrupts active chats using OXAP clients.
-                              </p>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              disabled={isPending}
-                              onClick={() =>
-                                void saveHarness(
-                                  provider,
-                                  draft,
-                                  hasExecutableField,
-                                  hasModelProviderField
-                                )
-                              }
-                            >
-                              Save client
-                            </Button>
-                          </div>
-                        )}
+                        <ProviderClient provider={provider} onSaved={() => loadProviders(false)} />
                         <div class="pt-3 space-y-2">
                           <h5 class="text-xs font-semibold uppercase tracking-wider text-fg-muted mb-2">
                             Authentication
@@ -1597,6 +1264,16 @@ export function ProvidersSettings() {
                         </div>
 
                         <div class="flex gap-2 pt-1">
+                          {!provider.isDefault && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              onClick={() => handleSetDefault(provider)}
+                              disabled={isPending}
+                            >
+                              Make default
+                            </Button>
+                          )}
                           {isCustom && (
                             <Button
                               size="sm"
@@ -1624,6 +1301,18 @@ export function ProvidersSettings() {
               })}
             </SettingsGroup>
           )}
+
+          <p class="px-1 text-xs text-fg-faint">
+            Choose the model new sessions start with in{' '}
+            <button
+              type="button"
+              class="text-accent hover:underline"
+              onClick={() => navigateToSettings('harness')}
+            >
+              Sessions &amp; Clients
+            </button>
+            .
+          </p>
         </div>
       </SettingsSection>
 
@@ -1632,6 +1321,11 @@ export function ProvidersSettings() {
           existingProviderIds={providers.map((p) => p.providerId)}
           onClose={() => setShowAddModal(false)}
           onProviderAdded={() => loadProviders(false)}
+          onSignInStarted={(flow) => {
+            setShowAddModal(false);
+            setOauthFlow(flow);
+            void loadProviders(false);
+          }}
         />
       )}
 
@@ -1675,7 +1369,6 @@ export function ProvidersSettings() {
           fetchingModels={fetchingModels}
           fetchedModels={fetchedModels}
           fetchModelsError={fetchModelsError}
-          fetchedAt={fetchedAt}
         />
       )}
     </>

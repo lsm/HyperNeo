@@ -157,7 +157,7 @@ try {
   const opusUsage = await live.queryObject?.getContextUsage();
   evidence.opus = { model: opusUsage?.model, threshold: opusUsage?.autoCompactThreshold };
   assert.equal(opusUsage?.model, primary.model);
-  assert.equal(opusUsage?.autoCompactThreshold, 300_000);
+  assert.equal(opusUsage?.autoCompactThreshold, 250_000);
   assert.equal((await call('neo.message.send', {
     sessionId,
     requestId: randomUUID(),
@@ -168,7 +168,7 @@ try {
     line.includes('trigger=turn-end') &&
     line.includes('used=190000') &&
     line.includes('threshold=150000') &&
-    line.includes('sdkThreshold=300000') &&
+    line.includes('sdkThreshold=250000') &&
     line.includes('action=compact');
   const compacted = () => decisions.some((line) => line.includes('trigger=compact-boundary'));
   const decisionDeadline = Date.now() + 20_000;
@@ -184,7 +184,7 @@ try {
   const usage = await live.queryObject?.getContextUsage();
   evidence.fallback = { model: usage?.model, threshold: usage?.autoCompactThreshold };
   assert.match(usage?.model ?? '', /sonnet/);
-  assert.equal(usage?.autoCompactThreshold, 300_000);
+  assert.equal(usage?.autoCompactThreshold, 250_000);
   assert.equal((await live.requestModelSwitch(primary.model, primary.provider)).success, true);
   assert.equal((await live.requestModelSwitch('sonnet', fallback.provider)).success, true);
   const switchDeadline = Date.now() + 20_000;
@@ -193,7 +193,7 @@ try {
   const explicit = await live.queryObject?.getContextUsage();
   evidence.explicit = { model: explicit?.model, threshold: explicit?.autoCompactThreshold };
   assert.match(explicit?.model ?? '', /sonnet/);
-  assert.equal(explicit?.autoCompactThreshold, 300_000);
+  assert.equal(explicit?.autoCompactThreshold, 250_000);
   assert(!startupLogs.some((line) => /threshold=(350000|420000)/.test(line)));
   evidence.passed = true;
 } finally {

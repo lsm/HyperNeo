@@ -262,7 +262,6 @@ export type NeoQuestionDraft = Pick<
   Pick<NeoQuestion, 'cause'> & {
     todos?: readonly string[];
     inputMessageId?: string;
-    approvalStartedAt?: number;
   };
 
 export const ACTION_CARD_LIFETIME_MS = 10 * 60_000;
@@ -1992,7 +1991,7 @@ export class NeoMatterRepository {
         draft.retireWhen ? JSON.stringify(draft.retireWhen) : null,
         draft.subject ? JSON.stringify(draft.subject) : null,
         draft.cause ?? null,
-        draft.approvalStartedAt ?? now
+        now
       );
     this.touchMatter(askId, now, true, draft.cause === 'relay-session-proposal');
     const question = this.getQuestion(id);

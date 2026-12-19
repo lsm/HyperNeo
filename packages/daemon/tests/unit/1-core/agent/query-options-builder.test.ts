@@ -1351,7 +1351,7 @@ describe('QueryOptionsBuilder', () => {
             percent: options.env?.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE,
           };
         };
-        expect(await built(neoId, 'fixture-1m')).toEqual({ window: 333_000, percent: undefined });
+        expect(await built(neoId, 'fixture-1m')).toEqual({ window: 283_000, percent: undefined });
         expect(await built(neoId, 'fixture-200k')).toEqual({
           window: 200_000,
           percent: undefined,

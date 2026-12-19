@@ -119,6 +119,7 @@ export type Provider =
   | 'glm'
   | 'minimax'
   | 'opencode'
+  | 'command-code'
   | 'deepseek'
   | 'kimi'
   | 'openrouter'
@@ -153,6 +154,7 @@ export const PROVIDER_THINKING_MODES: Record<Provider, 'off' | 'on' | 'granular'
   kimi: 'on',
   minimax: 'off',
   opencode: 'granular',
+  'command-code': 'granular',
   deepseek: 'granular',
   openrouter: 'granular',
   ollama: 'off',

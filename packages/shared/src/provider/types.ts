@@ -57,6 +57,8 @@ export interface ProviderAuthStatusInfo {
   errorKind?: ProviderFailureErrorKind;
 }
 
+export type ProviderSignInState = 'waiting' | 'done' | 'failed';
+
 export interface ProviderOAuthFlowData {
   type: 'redirect' | 'device';
   authUrl?: string;
@@ -83,8 +85,19 @@ export interface UsageWindow {
   resetAt: string | null;
 }
 
+export interface UsageBalance {
+  label: string;
+  amount: number;
+  currency: string;
+}
+
 export type ProviderUsageResult =
-  | { supported: true; provider: string; windows: UsageWindow[] }
+  | {
+      supported: true;
+      provider: string;
+      windows: UsageWindow[];
+      balances?: UsageBalance[];
+    }
   | { supported: false; provider: string; reason: 'not_supported' };
 
 export type TokenRefreshOutcome = 'refreshed' | 'transient' | 'definitive';
@@ -104,6 +117,8 @@ export interface Provider {
   getModels(): Promise<ModelInfo[]>;
 
   getUsage?(): Promise<ProviderUsageResult>;
+
+  getSignInState?(): ProviderSignInState | undefined;
 
   getCachedModels?(): ModelInfo[] | null;
 

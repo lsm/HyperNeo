@@ -7,9 +7,12 @@ import type {
   ProviderSdkConfig,
   ProviderSessionConfig,
   ModelTier,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import type { ModelInfo } from '@hyperneo/shared';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { openrouterBalances, openrouterUsageWindows } from './openrouter-usage.ts';
+import { fetchUsageJson } from './shared/usage-request.ts';
 
 interface OpenRouterModel {
   id: string;
@@ -83,6 +86,8 @@ export class OpenRouterProvider implements Provider {
 
   static readonly BASE_URL = 'https://openrouter.ai/api';
   static readonly MODELS_URL = 'https://openrouter.ai/api/v1/models/user';
+  static readonly KEY_URL = 'https://openrouter.ai/api/v1/key';
+  static readonly CREDITS_URL = 'https://openrouter.ai/api/v1/credits';
   static readonly DEFAULT_MODEL = 'anthropic/claude-sonnet-4.6';
   static readonly MAX_API_MODELS = 30;
 
@@ -292,6 +297,29 @@ export class OpenRouterProvider implements Provider {
 
   translateModelIdForSdk(_modelId: string): string {
     return 'default';
+  }
+
+  async getUsage(): Promise<ProviderUsageResult> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) throw new Error('OpenRouter API key not configured');
+    const read = (url: string) =>
+      fetchUsageJson({
+        url,
+        headers: { Authorization: `Bearer ${apiKey}` },
+        providerName: 'OpenRouter',
+        fetchImpl: this.fetchImpl,
+      });
+    const [key, credits] = await Promise.all([
+      read(OpenRouterProvider.KEY_URL),
+      read(OpenRouterProvider.CREDITS_URL),
+    ]);
+    if (key === null) return { supported: false, provider: this.id, reason: 'not_supported' };
+    return {
+      supported: true,
+      provider: this.id,
+      windows: openrouterUsageWindows(key),
+      balances: openrouterBalances(credits),
+    };
   }
 
   async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
