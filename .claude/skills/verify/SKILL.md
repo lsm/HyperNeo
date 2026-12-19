@@ -147,8 +147,6 @@ For a desktop call refused after a locked relaunch, follow [Check the paused Loc
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
 
-For a blank page in a covered managed Chrome window, follow [Keep a covered Chrome window rendering](journeys/desktop-chrome-covered-window.md).
-
 For desktop queue notices, follow [Check a waiting worker’s reply](journeys/desktop-queue-notice.md).
 
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
