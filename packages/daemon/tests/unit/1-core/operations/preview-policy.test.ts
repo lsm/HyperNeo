@@ -76,6 +76,31 @@ describe('artifact capture policy', () => {
       ).toEqual({ accepted: false, reason: 'sensitive_path' });
     }
   );
+  test('allows ordinary worker output under the HyperNeo data folder', async () => {
+    const policy = { ...deps, dataDir: '/synthetic/home/.hyperneo' };
+    for (const folder of [
+      'worktrees/fix',
+      'work/builds/hn-1',
+      'work/scratch/hn-1',
+      'work/evidence/t',
+    ])
+      expect(await admit(`/synthetic/home/.hyperneo/${folder}/shot.png`, worker, policy)).toEqual({
+        context,
+        root: `/synthetic/home/.hyperneo/${folder}`,
+        relativePath: 'shot.png',
+      });
+    for (const path of [
+      '/synthetic/home/.hyperneo/daemon.log',
+      '/synthetic/home/.hyperneo/work/gh-config/hn-1/hosts.yml',
+      '/synthetic/home/.hyperneo/work/scratch/hn-1/.env',
+      '/synthetic/home/.hyperneo/worktrees/fix/.git/config',
+      '/synthetic/home/.hyperneo/work/builds/hn-1/app.db',
+    ])
+      expect(await admit(path, worker, policy)).toEqual({
+        accepted: false,
+        reason: 'sensitive_path',
+      });
+  });
   test('denies credential directories even outside home', async () => {
     expect(await admit('/synthetic/backup/.config/gh/report.md')).toEqual({
       accepted: false,
