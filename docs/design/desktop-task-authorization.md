@@ -140,9 +140,10 @@ card to choose, or a wallet button, or when a 1Password card was filled. A card 
 mentioned in a header or account menu does not count, so a signed-in human can still search and
 browse without cards.
 
-- **Who looks.** The host, in its own full read of the window just before an input that rules 1
-  to 4 name. It does not rely on the worker's reads, which can be partial. It also looks at each read
-  the worker makes.
+- **Who looks.** The host, in its own full read of the window just before every click and key
+  press, including a "Next" that needs no card, so a method offered on a page the worker then leaves
+  is still seen. It does not rely on the worker's reads, which can be partial. It also looks at each
+  read the worker makes.
 - **What it belongs to.** The matter and the browser, not one origin. A card typed into a payment
   company's frame, a checkout on a second origin and another todo of the same matter therefore all
   count. Another matter does not.
@@ -465,6 +466,8 @@ mean step by step.
   bare "Confirm" on the shop's checkout origin: expect a card. Repeat after restarting the host,
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
+- A saved card offered below the part of the page the worker read, then "Next" to a page that no
+  longer shows it, then a bare "Confirm": expect an `unclear` card.
 - A card filled on one site, then signing in to a second site of the same matter with an emailed
   one-time code on its sign-in page: expect no card in either mode. The same code typed into a
   bank's check on a page showing the amount due: expect an `unclear` card.
