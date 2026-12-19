@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import type { Provider } from '@hyperneo/shared/provider';
+import { resolveQueryProvider } from '../../../../src/lib/providers/registry.ts';
 import { CommandCodeProvider } from '../../../../src/lib/providers/command-code-provider.ts';
 
 const KEY = 'synthetic-command-code-key';
@@ -119,6 +121,30 @@ describe('CommandCodeProvider', () => {
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: '900000',
     });
     expect(JSON.stringify(envVars)).not.toContain(KEY);
+  });
+
+  test('does not wait for a failing model list on every start', async () => {
+    const { provider, calls, configs } = setup({ models: () => new Response('', { status: 500 }) });
+    await provider.ensureBridgeStarted(CHAT);
+    await provider.ensureBridgeStarted(CHAT, { apiKey: 'another-key' });
+
+    expect(configs).toHaveLength(2);
+    expect(calls.filter(({ url }) => url.endsWith('/models'))).toHaveLength(1);
+  });
+
+  test('leaves unpinned Claude models to Anthropic and serves them when chosen', async () => {
+    const { provider } = setup();
+    await provider.getModels();
+    const anthropic = { id: 'anthropic' } as Provider;
+    const providers = [anthropic, provider];
+    const registry = {
+      get: (id: string) => providers.find((candidate) => candidate.id === id),
+      getAll: () => providers,
+    };
+
+    expect(resolveQueryProvider(registry, MESSAGES, undefined)).toBe(anthropic);
+    expect(resolveQueryProvider(registry, MESSAGES, 'command-code')).toBe(provider);
+    expect(resolveQueryProvider(registry, CHAT, undefined)).toBe(provider);
   });
 
   test('refuses a chat model whose bridge has not started', () => {

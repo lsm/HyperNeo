@@ -33,6 +33,7 @@ export interface CommandCodeProviderOptions {
 
 const DEFAULT_CONTEXT_WINDOW = 200_000;
 const MODEL_LIST_TIMEOUT_MS = 10_000;
+const MODEL_LIST_RETRY_MS = 60_000;
 
 const ModelListSchema = z.object({
   data: z.array(
@@ -125,6 +126,7 @@ export class CommandCodeProvider implements Provider {
   private credentialSignature: string | undefined;
   private verified: { apiKey: string; at: number } | null = null;
   private catalog: { at: number; entries: CatalogEntry[] } | null = null;
+  private listFailedAt = 0;
   private readonly bridges = new Map<string, Bridge>();
   private shutdownStarted = false;
 
@@ -157,6 +159,7 @@ export class CommandCodeProvider implements Provider {
   clearModelCache(): void {
     this.catalog = null;
     this.verified = null;
+    this.listFailedAt = 0;
   }
 
   getApiKey(): string | undefined {
@@ -256,7 +259,11 @@ export class CommandCodeProvider implements Provider {
   }
 
   async ensureBridgeStarted(modelId: string, sessionConfig?: ProviderSessionConfig): Promise<void> {
-    await this.listRemoteModels().catch(() => {});
+    if (!this.catalog && Date.now() - this.listFailedAt >= MODEL_LIST_RETRY_MS) {
+      await this.listRemoteModels().catch(() => {
+        this.listFailedAt = Date.now();
+      });
+    }
     const model = this.entryFor(modelId);
     if (model.wire === 'anthropic-messages') return;
     const key = this.bridgeKey(modelId, sessionConfig);
