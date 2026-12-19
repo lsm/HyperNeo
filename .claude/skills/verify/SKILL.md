@@ -660,6 +660,8 @@ For file preview stalls, follow [slow native open responsiveness](journeys/live-
 
 For file preview metadata, follow [descriptor reads](journeys/live-file-stat.md).
 
+For previews of worker output in the HyperNeo data folder, follow [hidden data folder reads](journeys/hidden-data-folder-preview.md).
+
 For approval policy lookups, follow [approval checks](journeys/approval-policy-reads.md).
 
 For unclaimed issue sweeps, follow [issue card reads](journeys/issue-card-reads.md).

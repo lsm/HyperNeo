@@ -2,6 +2,7 @@ import type { ArtifactRefusal } from '@hyperneo/shared/types/artifact-file';
 import { posix } from 'node:path';
 import { isLocalUser } from '../operations/caller.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import { getDataDir } from '../data-dir.ts';
 import { secretName } from '../secret-file-name.ts';
 
 export interface ArtifactContext {
@@ -22,6 +23,7 @@ export interface ArtifactContextBinding {
 export interface ArtifactPolicyDependencies {
   readonly daemonId: string;
   readonly home: string;
+  readonly dataDir?: string;
   readonly loadBinding: (
     context: ArtifactContext
   ) => ArtifactContextBinding | null | Promise<ArtifactContextBinding | null>;
@@ -141,7 +143,16 @@ export function resolveArtifactSource<
   const path = posix.resolve(binding.workspacePath ?? '/', source);
   if (sensitivePath(path)) return refused('sensitive_path');
   const homeRelative = posix.relative(deps.home.toLowerCase(), path.toLowerCase());
-  if (homeRelative.startsWith('.') && !homeRelative.startsWith('../') && homeRelative.includes('/'))
+  const dataDir = deps.dataDir ?? getDataDir();
+  const workerOutput = ['worktrees', 'work/builds', 'work/scratch', 'work/evidence'].some(
+    (folder) => within(posix.join(dataDir, folder), path)
+  );
+  if (
+    homeRelative.startsWith('.') &&
+    !homeRelative.startsWith('../') &&
+    homeRelative.includes('/') &&
+    !workerOutput
+  )
     return refused('sensitive_path');
   const root =
     binding.workspacePath &&
