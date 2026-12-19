@@ -204,7 +204,9 @@ export function findRcToggle(
   records: readonly ClaudeDesktopRecord[],
   liveSessions: readonly ClaudeLiveSession[]
 ): RcToggle | null {
-  const live = new Set(liveSessions.map((session) => session.sessionId));
+  const live = new Set(
+    liveSessions.filter((session) => !session.spare).map((session) => session.sessionId)
+  );
   const candidates = records
     .filter((record) => isCurrentHelper(record) && !record.isArchived && record.cliSessionId)
     .map((record) => ({
@@ -561,7 +563,11 @@ async function openHelper(
     };
   }
   const waited = await waitUntilLive(record.cliSessionId, deps, kept ? 2_000 : undefined);
-  const live = waited ?? (await startThroughStarter(record.cliSessionId, deps));
+  const live = waited?.some(
+    (session) => session.sessionId === record.cliSessionId && !session.spare
+  )
+    ? waited
+    : await startThroughStarter(record.cliSessionId, deps);
   if ('reason' in live) return { reason: live };
   return kept && (await compacted(record, deps))
     ? rebriefHelper(record, live, deps, context)
