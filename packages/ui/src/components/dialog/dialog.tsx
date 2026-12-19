@@ -14,6 +14,7 @@ import { useInert } from '../../internal/use-inert.ts';
 import { useOutsideClick } from '../../internal/use-outside-click.ts';
 import { useScrollLock } from '../../internal/use-scroll-lock.ts';
 import { useEvent } from '../../internal/use-event.ts';
+import { useIsTopLayer } from '../../internal/use-is-top-layer.ts';
 import { useIsoMorphicEffect } from '../../internal/use-iso-morphic-effect.ts';
 import { stackMachines } from '../../internal/stack-machine.ts';
 
@@ -92,13 +93,7 @@ function DialogFn({
     return () => stackMachine.actions.pop(id);
   }, [stackMachine, id, open]);
 
-  const isTopLayerRef = useRef(true);
-  useIsoMorphicEffect(() => {
-    isTopLayerRef.current = stackMachine.selectors.isTop(stackMachine.state, id);
-  });
-
-  const shouldHandleEvents =
-    open && (isTopLayerRef.current || !stackMachine.selectors.inStack(stackMachine.state, id));
+  const shouldHandleEvents = useIsTopLayer(open, id);
 
   useFocusTrap(panelRef, open && autoFocus && !__demoMode, {
     initialFocus,

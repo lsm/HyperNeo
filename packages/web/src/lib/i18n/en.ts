@@ -609,6 +609,7 @@ export const en = {
   'session.toolStatus.interrupted': 'Interrupted',
   'session.assistant': 'Assistant',
   'session.loadEarlier': 'Load earlier messages',
+  'neo.approvalBanner': 'Approve: {summary}',
   'link.openFailed': 'Could not open the link. You can copy it and open it in your browser.',
   'session.loadFailed': 'This chat didn’t open.',
   'session.followReady': 'Remote Control is on. Tap Open again.',

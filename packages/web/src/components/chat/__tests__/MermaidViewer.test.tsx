@@ -1,18 +1,23 @@
 // @ts-nocheck
 import { render, waitFor } from '@testing-library/preact';
+import { math } from '@mermaid-js/plugin-math';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvedTheme } from '../../../lib/theme.ts';
 import { MermaidFigureToolbar, MermaidViewerOverlay } from '../MermaidViewer';
 
-const { mermaidInitializeMock, mermaidRunMock } = vi.hoisted(() => ({
+const { mermaidInitializeMock, mermaidRunMock, registeredPlugins } = vi.hoisted(() => ({
   mermaidInitializeMock: vi.fn(),
   mermaidRunMock: vi.fn(),
+  registeredPlugins: [],
 }));
 
 vi.mock('mermaid', () => ({
   default: {
     initialize: mermaidInitializeMock,
     parse: vi.fn(),
+    registerPlugins: async (plugins) => {
+      registeredPlugins.push(...plugins);
+    },
     run: mermaidRunMock,
   },
 }));
@@ -191,6 +196,15 @@ describe('MermaidViewer', () => {
       await waitFor(() => {
         expect(getOverlay()).toBeFalsy();
       });
+    });
+
+    it('should render with math support', async () => {
+      const { container } = render(<MermaidFigureToolbar source="graph TD\n  A-->B" />);
+      click(container.querySelector('button[title="Expand diagram"]'));
+      await waitFor(() => {
+        expect(getStage()?.querySelector('svg')).toBeTruthy();
+      });
+      expect(registeredPlugins).toEqual([math]);
     });
 
     it('should re-render the diagram in place when the theme changes', async () => {

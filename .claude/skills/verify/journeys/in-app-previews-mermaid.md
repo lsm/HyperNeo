@@ -46,7 +46,7 @@ At desktop and phone widths it opens the real Preview, observes the diagram in
 an opaque sandbox, and verifies Source still shows the original document.
 At desktop width, hide the preview before Markdown mounts and reveal it after
 the render deadline. The diagram must appear when the panel becomes visible.
-Image, video, and video poster labels use synthetic relative paths. Require a
-CSP refusal for each, zero intercepted requests, and the original code blocks.
-Invalid and over-limit diagrams also stay as source. Inspect both screenshots
+Image, video, and video poster labels use synthetic relative paths. Each still
+draws its diagram, with no media element, CSP refusal or intercepted request.
+A label between `$$` delimiters is drawn as math. Invalid and over-limit diagrams also stay as source. Inspect both screenshots
 and `mermaid-preview.json` before attaching evidence.

@@ -1,12 +1,13 @@
 import bundleUrl from 'mermaid/dist/mermaid.min.js?url';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import frameHtml from './artifact-mermaid-frame.html?raw';
+import mathUrl from './artifact-mermaid-math.ts?worker&url';
 
 const maxTextSize = 50_000;
 const maxFrames = 8;
 const maxHeight = 4096;
 const renderTimeout = 10_000;
-let bundlePromise: Promise<string> | undefined;
+const bundlePromises = new Map<string, Promise<string>>();
 
 type FrameMessage =
   | { kind: 'mermaid-ready' | 'mermaid-error' }
@@ -25,15 +26,19 @@ const readMermaidBundle = (superpipe({})('artifact-mermaid-bundle') as PipelineA
   )
   .endAsync('bundle') as (url: string) => Promise<string>;
 
-function loadBundle() {
-  bundlePromise ??= readMermaidBundle(bundleUrl).catch((error: unknown) => {
-    bundlePromise = undefined;
-    throw error;
-  });
-  return bundlePromise;
+function loadBundle(url: string) {
+  let bundle = bundlePromises.get(url);
+  if (!bundle) {
+    bundle = readMermaidBundle(url).catch((error: unknown) => {
+      bundlePromises.delete(url);
+      throw error;
+    });
+    bundlePromises.set(url, bundle);
+  }
+  return bundle;
 }
 
-function mountDiagram(wrapper: HTMLElement, source: string, bundle: string, theme: string) {
+function mountDiagram(wrapper: HTMLElement, source: string, bundles: string[], theme: string) {
   const frame = document.createElement('iframe');
   frame.title = 'Mermaid diagram';
   frame.sandbox.add('allow-scripts');
@@ -64,7 +69,7 @@ function mountDiagram(wrapper: HTMLElement, source: string, bundle: string, them
     if (!ready || started) return;
     started = true;
     frame.contentWindow?.postMessage(
-      { kind: 'render-mermaid', bundle, source, theme, maxTextSize },
+      { kind: 'render-mermaid', bundles, source, theme, maxTextSize },
       '*'
     );
   }
@@ -125,14 +130,14 @@ export function attachArtifactMermaidDiagrams(container: HTMLElement, theme: str
 
   let cancelled = false;
   const cleanups: Array<() => void> = [];
-  loadBundle()
-    .then((bundle) => {
-      if (cancelled) return;
-      for (const { source, wrapper } of candidates) {
-        cleanups.push(mountDiagram(wrapper, source, bundle, theme));
-      }
-    })
-    .catch(() => undefined);
+  for (const { source, wrapper } of candidates) {
+    const urls = source.includes('$$') ? [bundleUrl, mathUrl] : [bundleUrl];
+    Promise.all(urls.map(loadBundle))
+      .then((bundles) => {
+        if (!cancelled) cleanups.push(mountDiagram(wrapper, source, bundles, theme));
+      })
+      .catch(() => undefined);
+  }
   return () => {
     cancelled = true;
     for (const cleanup of cleanups) cleanup();
