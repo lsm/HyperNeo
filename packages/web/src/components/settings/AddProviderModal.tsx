@@ -249,7 +249,13 @@ export function AddProviderModal({
 
   if (picked) {
     return (
-      <Modal isOpen onClose={onClose} title={`Connect ${picked.displayName}`} size="sm">
+      <Modal
+        key={picked.providerId}
+        isOpen
+        onClose={onClose}
+        title={`Connect ${picked.displayName}`}
+        size="sm"
+      >
         <ProviderConnectForm
           key={picked.providerId}
           preset={picked}
@@ -277,7 +283,7 @@ export function AddProviderModal({
   }
 
   return (
-    <Modal isOpen onClose={onClose} title="Add provider" size="lg">
+    <Modal key="list" isOpen onClose={onClose} title="Add provider" size="lg">
       <div class="space-y-5">
         <input
           type="search"

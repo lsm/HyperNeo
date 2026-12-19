@@ -93,6 +93,19 @@ describe('AddProviderModal', () => {
     expect(mockToastSuccess).toHaveBeenCalledWith('DeepSeek added');
   });
 
+  it('keeps keyboard focus in the dialog on every step', async () => {
+    open();
+    const focusInside = () =>
+      waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true));
+    button(/DeepSeek/).focus();
+    fireEvent.click(button(/DeepSeek/));
+    await focusInside();
+
+    button('All providers').focus();
+    fireEvent.click(button('All providers'));
+    await focusInside();
+  });
+
   it('saves the Kimi account region with the key', async () => {
     open();
     fireEvent.click(button(/Kimi/));
