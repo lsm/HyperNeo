@@ -30,7 +30,7 @@ function resetTime(ms: number | null | undefined): string | null {
 
 function balance(label: string, amounts: readonly (number | undefined)[]): UsageBalance[] {
   const known = amounts.filter((amount) => amount !== undefined);
-  if (known.length === 0) return [];
+  if (known.length !== amounts.length) return [];
   return [{ label, amount: known.reduce((sum, amount) => sum + amount, 0), currency: 'USD' }];
 }
 

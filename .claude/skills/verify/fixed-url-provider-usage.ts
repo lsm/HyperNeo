@@ -217,6 +217,18 @@ try {
     assert(!JSON.stringify(result).includes(key));
     assert.deepEqual(requests.map(({ url }) => url).sort(), Object.keys(entry.replies).sort());
     assert(requests.every(({ authorization }) => authorization === entry.authorization(key)));
+    if (entry.providerId === 'command-code') {
+      const [url] = Object.keys(entry.replies);
+      replies.set(url, { credits: { monthlyCredits: 3, freeCredits: 1 } });
+      const partial = await usage(entry.providerId);
+      assert.deepEqual(partial, {
+        supported: true,
+        provider: entry.providerId,
+        windows: [],
+        balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
+      });
+      evidence.push({ partial });
+    }
     refusal = 403;
     const refused = await usage(entry.providerId);
     assert.deepEqual(refused, {
