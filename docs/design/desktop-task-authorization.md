@@ -78,13 +78,15 @@ limit on the starting card; it is not part of this design.
 ### The worker
 
 With each click, key press or code entry, the worker states the effect it expects:
-`continue`, `payment`, `send`, `delete`, `account` or `terms`. It judges from the pages it has
+`continue`, `payment`, `send`, `delete`, `account` or `terms`. Action cards state it too, through their
+kind. The worker judges from the pages it has
 seen: whether it is signed in, whether a payment method was given, what the page asks and what
 comes next. Anything but `continue` needs a card of that kind. If it cannot tell, it asks. The
 audit record keeps the stated effect and the label, so a wrong judgement can be found.
 
 In Whole task the host accepts `continue` unless one of its own checks below says otherwise. In
-Step by step the statement does not save a card.
+Step by step the statement does not save a card. An input without a statement, as from an older
+worker session, is treated as Step by step.
 
 ### The host
 
@@ -93,29 +95,38 @@ Today a `step` card with the label "Confirm" passes on a checkout page, and othe
 inputs skip the guard. Keys go through the same check as clicks: Return, Enter or Space on a
 button counts as pressing that button.
 
-The rules run in this order and give one answer: no card, or a card of one kind.
+The rules run in this order and the first match gives the one answer: no card, or a card of one
+kind.
 
 1. **The label commits.** Labels that pay, buy, place an order, transfer, send, delete, remove,
    accept terms, or save and change account settings, in both languages the guard knows, need a
    card of the matching kind, whatever the worker stated.
-2. **Contact confirmation.** A label that says "Confirm" or "Submit" followed only by email or
-   phone number is left to the worker. A bare "Confirm" is not, even if email is the only field.
-3. **A payment method has appeared.** Then a button with confirm, submit, book, complete,
+2. **The worker says it commits.** An effect other than `continue` needs a card of that kind.
+3. **Contact confirmation.** A label that says "Confirm" or "Submit" followed only by email or
+   phone number needs no card in Whole task and a `step` card in Step by step. A bare "Confirm" is
+   not one of these, even if email is the only field.
+4. **A payment method has appeared.** Then a button with confirm, submit, book, complete,
    reserve, checkout or subscribe in its label, Return in a text field, and typing a one-time code
-   need a payment card. Return in a search field does not.
-4. **Anything else** needs no card in Whole task. In Step by step, the buttons of rules 2 and 3,
-   Return and codes need a `step` card even when no payment method has appeared.
+   need an `unclear` card, because the worker stated `continue`. Return in a search field does not.
+5. **Anything else** needs no card in Whole task. In Step by step, the buttons of rule 4, Return
+   and codes need a `step` card.
 
-A `step` card covers only rule 4. If an input needs a card of another kind than the one
-approved, the host sends nothing and returns the kind it needs.
+If an input needs a card of another kind than the one approved, the host sends nothing and returns
+the kind it needs. A payment card is also accepted where rule 4 asks for an `unclear` one.
 
-**A button between the card and the payment.** Rule 3 can stop a "Confirm" that is not the last
-step, where no amount can be verified. The worker then asks with an `unclear` card. It names the
-button, page and site, shows any total, and says that pressing the button may place the order and
-charge a saved payment method. It is accepted only for rule 3, for that one input, and only if the
-total it showed is still the same. A button whose label says it pays never gets one. With
-`payment: self` or `fillStop` the daemon refuses both payment and `unclear` cards, and the human
-presses the button.
+**What a `step` card covers.** Up to five inputs, each a click or a plain Return on a named
+element, as today. Space, Enter and code entry get a `step` card for that one input. The first
+input is compared as described below. Later ones are matched by tool, label, page title and site,
+because their pages were not open when the human approved. That is enough: a `step` card never
+covers rules 1, 2 or 4. Return in a form that has a default button is judged by that button too, as
+the guard does today.
+
+**A button between the card and the payment.** Rule 4 can stop a "Confirm" that is not the last
+step. The `unclear` card names the button, page and site, shows any total, and says that pressing
+the button may place the order and charge a saved payment method. It covers that one input. The
+host sends it only if the full address, the frame, the button, any invoice or order number and the
+total it showed are still the same. With `payment: self` or `fillStop` the daemon refuses both
+payment and `unclear` cards, and the human presses the button.
 
 ### When a payment method has appeared
 
@@ -124,19 +135,25 @@ card to choose, or a wallet button, or when a 1Password card was filled. A card 
 mentioned in a header or account menu does not count, so a signed-in human can still search and
 browse without cards.
 
-- **Who looks.** The host, in its own full read of the window just before an input that rules 1 to
-  3 name. It does not rely on the worker's reads, which can be partial. It also looks at each read
+- **Who looks.** The host, in its own full read of the window just before an input that rules 1
+  to 4 name. It does not rely on the worker's reads, which can be partial. It also looks at each read
   the worker makes.
 - **What it belongs to.** The matter and the browser, not one origin. A card typed into a payment
   company's frame, a checkout on a second origin and another todo of the same matter therefore all
   count. Another matter does not.
-- **How it is remembered.** The host reports it in its reply and the daemon records
-  `paymentSeen: true` on the app's entry in `desktop_apps`, then sends it with every later call.
-  It survives a restart of either side. If the reply is lost, the daemon records it as seen.
+- **How it is remembered.** The host remembers it as soon as it sees it, by matter and browser, and
+  reports it in every reply. The daemon records `paymentSeen: true` on the app's entry in
+  `desktop_apps` and sends it with every later call. Either one is enough. The host's memory covers
+  a second todo that acts before the daemon has recorded the reply, and a daemon restart; the
+  record covers a host restart. The record only ever goes from absent to true, in one update of the
+  entry with the same bundle ID, ignoring case.
+- **Which calls count.** All of them: worker calls, reads for a card, approved inputs and the second
+  press of a delete. They already share one dispatch function, which is where the reply is
+  recorded and the field is added. If the reply to an input is lost, the daemon records it as seen.
 - **How long.** Until the matter closes. After one payment a "Confirm" on another order in the same
   matter asks again, which also covers one-click offers after a purchase.
 - **Incomplete read.** The host reads once more in full. If that fails too, it treats a payment
-  method as seen for this input only.
+  method as seen for this input only, and neither side remembers that.
 
 ## One button, one card
 
@@ -148,12 +165,16 @@ These rules apply to both choices. Each removes a cause of the repeated cards.
   kind of card. For a `step` or unclear card it is the page's origin and path, its title, the
   labels of its text fields, and the target's role and label. For Return and code entry the
   target is the field. Field values, other text, positions and the revision number do not
-  count. For an `unclear` card the total it showed counts too. The path and field labels tell one form from another with the same button. The
-  daemon finds the target again by role and label; two matches return `target_unverified`.
+  count. An `unclear` card adds the facts listed above. The path and field labels tell one form
+  from another with the same button. The daemon finds the target again by role and label; two matches return `target_unverified`.
 - **Nothing was sent.** An approval is used up only when an input may have happened. If the
   driver proves that it sent none, the same approval is tried again inside the card's
-  lifetime, for clicks and for keys. The card is still claimed first, so two approvals cannot
-  both send. An unknown outcome is never retried.
+  lifetime, for clicks and for keys. There are two proofs: the host refused before it called the
+  driver, or the driver answered `effect: refused`, which the host already trusts today when it
+  tries again in the foreground. `dispatched: true` alone does not mean an
+  input happened: it only says that the driver was called. An error, a timeout or any other effect is unknown and never
+  retried. The card is claimed once, before the first attempt, and stays claimed, so two approvals
+  cannot both send and the sweep, which looks only at open cards, leaves it alone.
 - **One decision.** Today the host refuses an approved input when the window's revision changed,
   before any finer comparison, and the sweep reopens a card by copying its old text onto a new
   page. For approved inputs the comparison above replaces the revision check. The sweep no longer
@@ -186,14 +207,29 @@ to such a card. The daemon writes it in the transaction that opens the matter, n
 scope of the still-open proposal. Only a human button answer can set it: Neo, a worker or a
 chat reply cannot. If the field is missing, as from an older client or on a matter approved
 earlier, the task is step by step. Proposing the same title again with other sites is
-refused, also when the retry leaves them out, so an old card never stands for a new scope.
+refused, also when the retry leaves them out, so an old card never stands for a new scope. An
+explicit `replaces` still opens a fresh card.
 
 The choice covers every todo in that matter that uses the app, as app consent does. The
-daemon reads it on every call. It ends when the matter closes. When a todo ends or a matter
-closes, the daemon tells the host to end that todo by its ID. The Stop button cancels calls by
-call ID, which misses an approved input: it belongs to no worker turn and can arrive late. The
-host reuses the same cancellation, checks the todo when a call arrives and again just before
-each input, and accepts nothing more for it.
+daemon reads it on every call. It ends when the matter closes.
+
+### When a todo ends
+
+The Stop button cancels calls by call ID, which misses an approved input: it belongs to no worker
+turn, and it can wait in the host with a list of live todos from before the end. A todo can end in
+several ways: its check passes, Neo removes it, or its matter closes by itself or by request. One
+step covers them all:
+
+- The daemon commits the end first. From then on its own check refuses new calls for that todo.
+- It then compares the todos it has sent calls for with the ones still live, and tells the host to
+  end the rest by ID. This runs after each change and on the regular driver tick, so a lost message
+  is sent again until the host confirms it.
+- The host takes the message ahead of waiting work, as it does for Stop, and cancels that todo's
+  calls. It checks the todo when a call arrives, just before the input and before a foreground
+  retry. It also cancels a waiting call when the daemon's connection for it closes, which covers a
+  daemon restart. A restarted host has no waiting calls.
+
+An input already handed to the driver cannot be taken back.
 
 ## What Whole task adds in the host
 
@@ -250,14 +286,15 @@ window read:
 - **Choices.** The state of every radio button, checkbox and menu in the window. The card does
   not list them; they are kept to notice a change.
 
-If the amount is missing or ambiguous, the report returns `payment_not_verified`. The worker
-asks with an `unclear` card if rule 3 stopped the button; otherwise the human makes the final
-press.
+If the amount is missing or ambiguous, the report returns `payment_not_verified` and the human makes
+the final press. A button whose label pays, or that the worker stated as payment, never falls back
+to an `unclear` card.
 
 The daemon sends the same facts with the approved input. The host checks them in its last read
 before the press, and again before a foreground retry. If the full address, including the query
 and fragment, the button, amount, currency, any invoice or order number shown, payee, a visible method or one of the choices differs, the host sends nothing. A
-switch to another saved card is therefore noticed even when its digits are hidden, and so is
+switch to another saved card is therefore noticed even when its digits are hidden, as long as the
+page exposes which choice is selected, and so is
 an added option such as insurance. The old card closes and a
 new one says what changed. A timer, an advertisement or another price on the page does not
 matter. A new fee does, because it changes the amount due.
@@ -280,15 +317,29 @@ superpipe pipelines that already own each path; no second path is added
 
 | Change | Pipeline | Pure functions |
 | --- | --- | --- |
-| Open a payment, `unclear` or `site` card | `neo.workerQuestionReport` | payment facts from a window read; which card is allowed under the preferences |
-| Send an approved input | `neo.question.applyWorkerAction` | card comparison; whether an unused approval can be tried again |
-| Check open cards | new `neo.question.checkActionCard` | the same card comparison |
-| Worker input, `taskGrant` and `paymentSeen` | `desktop.call` | build the grant; merge `paymentSeen` |
-| Propose sites, answer with the choice | `neo.matter.propose`, `neo.question.answer` | same-scope check; scope to store |
+| Check a requested card and stage it | `neo.workerQuestionReport`, which reads through `desktop.readWorkerActionSnapshot` | payment facts from a window read; which card is allowed under the preferences |
+| Show the staged card | `neo.question.relayWorker`, then `neo.question.storeWorkerReport` | none new |
+| Send an approved input | `neo.question.applyWorkerAction` | card comparison |
+| Try an unused approval again | new `desktop.decideApprovedRetry` | whether nothing was sent; whether time is left |
+| Check open cards, close them when expired or changed | new `neo.question.checkActionCard` | the same card comparison |
+| Worker input | `desktop.call` | build the grant |
+| Record `paymentSeen` | new `desktop.recordPaymentSeen`, called from the shared dispatch function | whether the reply is new evidence |
+| End todos in the host | new `desktop.endTodos` | which todos have ended |
+| Propose sites | `neo.matter.propose` | same-scope check |
+| Answer with the choice, or allow one more site | `neo.question.answer` | scope to store, from the matter, browser and card as they are now |
 
 `neo.question.checkActionCard` replaces `checkClickCard`, a hand-written method in `service.ts`. The
-timer only starts it. `prepareWorkerAction` keeps its waiting loop, because it holds a queue place and
-a deadline, but asks a pure function whether to try again.
+timer only starts it.
+
+`prepareWorkerAction` keeps its waiting loop, because it holds a queue place and a deadline, but no
+longer decides. ADR 0004 asks such a loop to consult a pipeline at each decision, so both places that
+try again today call `desktop.decideApprovedRetry`.
+
+Scope checks and the writes that depend on them stay in one transaction. The pure function gets the
+rows read in that transaction; deciding earlier would let another answer slip in between.
+
+The pipeline check in `bun run check` sees only some side effects and cannot tell where a decision
+is made. Review each PR against this table.
 
 The host is Rust, so superpipe does not apply there. Its gate and site check are pure functions that
 take a window read and return one answer. The dispatch loop in `desktop_drivers.rs` does the reading
@@ -306,6 +357,8 @@ and the pressing.
   being noticed. The card says when the method was not shown.
 - An `unclear` card approves one named button without knowing its effect. That button may charge
   a saved payment method; the card says so.
+- If the host and the daemon both stop before a first sighting of a payment method is recorded, the
+  host must see it again.
 - The page can change in the moment between the host's last read and the press.
 - Non-browser apps have no site, so only the commitment gate applies there.
 
@@ -328,42 +381,53 @@ and the pressing.
 ## Change plan
 
 Each slice is one PR from fresh `dev`, merged in this order. The completed-check fix is
-already its own change (#13894). Slices 1 to 9 improve both modes; the choice reaches the
-human in slice 14. Each PR may change only what its line names and stops if it exceeds its
+already its own change (#13894). Slices 1 to 12 improve both modes; the choice reaches the
+human in slice 17. Each PR may change only what its line names and stops if it exceeds its
 estimate by half.
+
+Every slice must be safe to release alone, also when the daemon and HyperNeo Desktop are updated at
+different times. The daemon sends a new field, or relies on a new check, only if the host lists the
+feature. The host keeps today's check for a request without the new field. No check is removed
+before its replacement is enforced.
 
 1. **Visible target** in the host's shared target step.
    Estimate: 3 files, 100 lines, 120 test lines.
-2. **One comparison** for `step`, delete and account cards, with the window's address from the
-   host. It replaces the revision check for approved inputs, and turns the sweep into the
-   `neo.question.checkActionCard` pipeline without the copied card.
-   Estimate: 6 files, 240 lines, 320 test lines.
-3. **Keep an unused approval** when the driver proves that nothing was sent, for clicks and keys.
-   Estimate: 3 files, 80 lines, 140 test lines.
-4. **Origins and focus** from the driver, upstream first, then the pin.
-   Estimate: 3 files, 60 lines, 60 test lines.
-5. **Feature list** in the build reply, read by the daemon.
+2. **Feature list** in the build reply, read by the daemon.
    Estimate: 3 files, 40 lines, 60 test lines.
-6. **Build the commitment gate** as pure functions, not called.
+3. **Origins and focus** from the driver, upstream first, then the pin.
+   Estimate: 3 files, 60 lines, 60 test lines.
+4. **Check open cards** in the `neo.question.checkActionCard` pipeline, with the new comparison and
+   without the copied card.
+   Estimate: 4 files, 150 lines, 200 test lines.
+5. **The same comparison for approved inputs**, in place of the host's revision check, for `step`,
+   delete and account cards.
+   Estimate: 4 files, 120 lines, 160 test lines.
+6. **Keep an unused approval**, with `desktop.decideApprovedRetry`, for clicks and keys.
+   Estimate: 3 files, 100 lines, 160 test lines.
+7. **Build the commitment gate** and the payment method check as pure functions, not called.
    Estimate: 2 files, 230 lines, 320 test lines.
-7. **Record `paymentSeen`** from the host's replies and send it with each call.
-   Estimate: 5 files, 90 lines, 130 test lines.
-8. **Payment card** with its facts, checked by the daemon and by the host's last read.
-   Estimate: 8 files, 290 lines, 330 test lines.
-9. **Wire the gate** before every grant and approved input, with the `unclear` card, and remove
-   the old label check. `step` plans may name a contact confirmation in both languages and lose
-   `leadsTo`, text from the worker that the host never checks.
-   Estimate: 7 files, 170 lines, 260 test lines.
-10. **Record the scope.** Sites on the proposal and its card. The choice is not accepted yet.
+8. **Remember a payment method.** The host looks, remembers and reports; the daemon records it and
+   sends it with each call. No input is stopped by it yet.
+   Estimate: 6 files, 130 lines, 180 test lines.
+9. **Payment card facts** from the window read, checked by the daemon and shown on the card.
+   Estimate: 5 files, 180 lines, 200 test lines.
+10. **Check those facts in the host** just before the press.
+    Estimate: 4 files, 130 lines, 160 test lines.
+11. **Wire the gate** before every grant and approved input, with the `unclear` card and the
+    worker's stated effect with its audit record.
+    Estimate: 7 files, 200 lines, 300 test lines.
+12. **Delete the old label check.** A request without the new fields then gets `action_needs_card`
+    for anything the gate names.
+    Estimate: 2 files, 60 lines removed, 40 test lines.
+13. **Record the scope.** Sites on the proposal and its card. The choice is not accepted yet.
     Estimate: 7 files, 160 lines, 200 test lines.
-11. **Host task grant**: the site check, the focus step and the worker's stated effect with its
-    audit record.
-    Estimate: 6 files, 240 lines, 300 test lines.
-12. **End a todo by ID** in the host, for calls and approved inputs.
-    Estimate: 4 files, 110 lines, 160 test lines.
-13. **Site card.**
+14. **Host task grant**: the site check and the focus step.
+    Estimate: 5 files, 210 lines, 260 test lines.
+15. **End todos in the host** with `desktop.endTodos`, for calls and approved inputs.
+    Estimate: 5 files, 160 lines, 220 test lines.
+16. **Site card.**
     Estimate: 5 files, 130 lines, 150 test lines.
-14. **Turn it on.** The answer accepts the choice, the daemon sends `taskGrant`, the web card
+17. **Turn it on.** The answer accepts the choice, the daemon sends `taskGrant`, the web card
     offers it with Whole task selected, and the guidance changes to match.
     Estimate: 8 files, 180 lines, 220 test lines.
 
@@ -392,19 +456,28 @@ mean step by step.
   and the 1Password suggestion starts out of view.
 - The same page with "Book now" before the card is entered: expect no extra card in Whole task.
 - After the payment card opens, change in turn the amount due, the payee, a
-  visible method and the selected saved card while its digits are hidden: expect
+  visible method and the selected saved card while its digits are hidden but its choice is readable: expect
   no payment from the old card and a new one that names the change. Change an advertised
   price: expect no new card.
 - A page with two different totals and no amount due now, or with two invoices and two payment
   buttons: expect no payment card.
-- "Confirm address" beside a saved card: expect an `unclear` card, and no input with
-  `payment: self`. "Remove item" there: expect a delete card.
+- "Confirm address" beside a saved card, stated as `continue`: expect an `unclear` card, also when
+  the page shows one clear total, and no input with `payment: self`. The same button stated as
+  `payment`: expect a payment card.
+- An approved `unclear` card, then the same page with another invoice in the query: expect no input.
+- Two todos of one matter: the second presses "Confirm" while the first one's reply, the first to
+  show a card field, is still on its way: expect a card.
+- A driver answer of `effect: refused`: expect one more try and one input. A timeout: expect none. "Remove item" there: expect a delete card.
 - An approved `step` or account card on a button that needs a payment card: expect no input.
 - A password field in an unlisted frame inside a listed page: expect no fill.
 - Unrelated text changing beside an open delete or account card: expect the same card.
 - Two pages with the same title and button on different paths: expect no input on the second.
 - A page that redirects to, or embeds, an unlisted origin: expect no typing or button press
   there before its card.
+- Let one todo pass its check while its approved input waits in the host and its matter stays open:
+  expect no input. Repeat with the first end message lost, and with the daemon restarted.
+- An older daemon with a newer host, and the reverse, at slices 5, 10, 11 and 12: expect no input that
+  today's check would stop.
 - Close the matter while a call or an approved input waits in the host, and once before the
   approved input arrives there: expect no input.
 - An answer without `desktopInputs`: expect step by step. An older host: expect step by step and
