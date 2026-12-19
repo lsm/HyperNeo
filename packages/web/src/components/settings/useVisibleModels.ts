@@ -97,12 +97,18 @@ export function useVisibleModels({
   const [attempt, setAttempt] = useState(0);
   const { configJson, baseUrl, available, isEnabled } = provider;
   const key = JSON.stringify([configJson, baseUrl, available, isEnabled]);
+  const source = JSON.stringify([
+    mergeProviderConfig(provider, { models: undefined }),
+    baseUrl,
+    available,
+    isEnabled,
+  ]);
   const draft = stored?.key === key ? stored : undefined;
 
   useEffect(() => {
+    setLoading(isEnabled);
     if (!isEnabled) return;
     let current = true;
-    setLoading(true);
     void discoverModels(provider).then((found) => {
       if (!current) return;
       setDiscovery(found);
@@ -111,10 +117,10 @@ export function useVisibleModels({
     return () => {
       current = false;
     };
-  }, [provider.id, key, attempt]);
+  }, [provider.id, source, attempt]);
 
   const curated = readCuratedModels(provider);
-  const models = mergeModels([discovery?.models ?? curated ?? [], draft?.models ?? []]);
+  const models = mergeModels([discovery?.models ?? [], curated ?? [], draft?.models ?? []]);
   const saved = new Set(
     (curated ?? models.filter(({ id }) => !discovery?.unlistedIds.has(id))).map(({ id }) => id)
   );

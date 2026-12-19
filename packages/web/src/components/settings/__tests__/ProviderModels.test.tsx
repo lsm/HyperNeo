@@ -226,6 +226,28 @@ describe('ProviderModels', () => {
     expect(screen.queryByRole('checkbox', { name: 'old' })).toBeNull();
   });
 
+  it('does not ask the provider again when only the ticked models were saved', async () => {
+    const { rerender } = show(stored({ region: 'china' }));
+    await waitFor(() => expect(box('kimi-k4').disabled).toBe(false));
+
+    rerender(stored({ region: 'china', models: [k3, { id: 'elsewhere' }] }));
+    expect(box('kimi-k4').checked).toBe(false);
+    expect(box('elsewhere').checked).toBe(true);
+    expect(listRemote).toHaveBeenCalledTimes(1);
+
+    rerender(stored({ region: 'global', models: [k3] }));
+    await waitFor(() => expect(listRemote).toHaveBeenCalledTimes(2));
+  });
+
+  it('stops loading when the provider is turned off before the models arrive', async () => {
+    listRemote.mockReturnValue(new Promise(() => {}));
+    const { rerender } = show(stored({ models: [k3] }));
+    expect(box(/Kimi K3/).disabled).toBe(true);
+
+    rerender({ ...stored({ models: [k3] }), isEnabled: false });
+    await waitFor(() => expect(box(/Kimi K3/).disabled).toBe(false));
+  });
+
   it('asks for no models while the provider is off', () => {
     show({ isEnabled: false });
     expect(screen.getByText(/Turn this provider on/)).toBeTruthy();
