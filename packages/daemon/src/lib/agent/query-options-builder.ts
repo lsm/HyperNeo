@@ -480,7 +480,10 @@ export class QueryOptionsBuilder {
     receivedHumanInputs?: ReceivedHumanInputsSource;
     desktopTurn?: () => DesktopTurn | null;
     session?: import('@hyperneo/shared').Session;
-    onCompactionConfigured?: (autoCompactPercent: number | undefined) => void;
+    onCompactionConfigured?: (
+      autoCompactPercent: number | undefined,
+      hardLimitTokens: number | undefined
+    ) => void;
   }): Promise<Options> {
     const session = overrides?.session ?? this.ctx.session;
     const neoCompactPercent = neoSessionCompactPercent(this.ctx.db, session);
@@ -601,7 +604,7 @@ export class QueryOptionsBuilder {
             ...this.buildPluginsFromBuiltinSkills(toolInputs),
           ];
     const declaredWindow = this.routedContextWindow(providerId, modelInfo?.contextWindow);
-    const hardLimit = neoSessionHardLimit(this.ctx.db, session.id, declaredWindow ?? undefined);
+    const hardLimit = neoSessionHardLimit(this.ctx.db, session, declaredWindow ?? undefined);
     const compactConfig =
       hardLimit === undefined
         ? config
@@ -808,7 +811,7 @@ export class QueryOptionsBuilder {
       Object.entries(queryOptions).filter(([, v]) => v !== undefined)
     ) as Options;
 
-    overrides?.onCompactionConfigured?.(neoCompactPercent);
+    overrides?.onCompactionConfigured?.(neoCompactPercent, hardLimit);
     return cleanedOptions;
   }
 

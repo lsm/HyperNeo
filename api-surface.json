@@ -41914,10 +41914,42 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "compaction": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "hardLimitTokens": {
+                            "maximum": 2000000,
+                            "minimum": 100000,
+                            "type": "integer"
+                          },
+                          "turnEndTokens": {
+                            "maximum": 2000000,
+                            "minimum": 50000,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "fallbacks": {
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "compaction": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "hardLimitTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 100000,
+                                  "type": "integer"
+                                },
+                                "turnEndTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 50000,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
                             "model": {
                               "type": "string"
                             },
@@ -46243,9 +46275,41 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "compaction": {
+            "additionalProperties": false,
+            "properties": {
+              "hardLimitTokens": {
+                "maximum": 2000000,
+                "minimum": 100000,
+                "type": "integer"
+              },
+              "turnEndTokens": {
+                "maximum": 2000000,
+                "minimum": 50000,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "fallbacks": {
             "items": {
               "properties": {
+                "compaction": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hardLimitTokens": {
+                      "maximum": 2000000,
+                      "minimum": 100000,
+                      "type": "integer"
+                    },
+                    "turnEndTokens": {
+                      "maximum": 2000000,
+                      "minimum": 50000,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
                 "model": {
                   "maxLength": 200,
                   "minLength": 1,
@@ -46326,10 +46390,42 @@
               "preferences": {
                 "additionalProperties": false,
                 "properties": {
+                  "compaction": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "hardLimitTokens": {
+                        "maximum": 2000000,
+                        "minimum": 100000,
+                        "type": "integer"
+                      },
+                      "turnEndTokens": {
+                        "maximum": 2000000,
+                        "minimum": 50000,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "fallbacks": {
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "compaction": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "hardLimitTokens": {
+                              "maximum": 2000000,
+                              "minimum": 100000,
+                              "type": "integer"
+                            },
+                            "turnEndTokens": {
+                              "maximum": 2000000,
+                              "minimum": 50000,
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
                         "model": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -59814,10 +59910,42 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "compaction": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "hardLimitTokens": {
+                            "maximum": 2000000,
+                            "minimum": 100000,
+                            "type": "integer"
+                          },
+                          "turnEndTokens": {
+                            "maximum": 2000000,
+                            "minimum": 50000,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "fallbacks": {
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "compaction": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "hardLimitTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 100000,
+                                  "type": "integer"
+                                },
+                                "turnEndTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 50000,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
                             "model": {
                               "type": "string"
                             },

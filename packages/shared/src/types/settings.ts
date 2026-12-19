@@ -121,12 +121,19 @@ export type VoiceMode = 'batch' | 'streaming' | 'auto';
 
 export type VoiceStreamProtocol = 'deepgram' | 'openai-realtime';
 
+export interface NeoCompactionLimits {
+  turnEndTokens?: number;
+  hardLimitTokens?: number;
+}
+
 export interface NeoModelPreference {
+  compaction?: NeoCompactionLimits;
   model: string;
   provider: string;
   thinkingLevel: Thinking;
   fallbacks?: (FallbackModelEntry & {
     thinkingLevel: Thinking;
+    compaction?: NeoCompactionLimits;
   })[];
 }
 

@@ -9,6 +9,7 @@ import {
   ModelPencilIcon as PencilIcon,
 } from '../icons/panel-icons.tsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { NeoCompactionFields } from './NeoCompactionFields.tsx';
 import {
   findSameModel,
   readThinkingLevel,
@@ -451,6 +452,7 @@ interface ModelRowProps {
     capability: ThinkingCapability | null;
     onChange: (level: Thinking | undefined) => void;
   };
+  children?: ComponentChildren;
 }
 
 function ModelRow({
@@ -461,6 +463,7 @@ function ModelRow({
   disabled,
   onPick,
   thinking,
+  children,
 }: ModelRowProps) {
   return (
     <div data-model-row class="space-y-4">
@@ -497,6 +500,7 @@ function ModelRow({
           </label>
         )}
       </div>
+      {children && <div class="flex flex-wrap items-center gap-4">{children}</div>}
     </div>
   );
 }
@@ -696,6 +700,7 @@ function NeoModelSettings({
           model: draft.model,
           provider: draft.provider,
           thinkingLevel: draft.thinkingLevel,
+          ...(draft.compaction && { compaction: draft.compaction }),
         },
         ...(draft.fallbacks ?? []),
       ]
@@ -741,6 +746,19 @@ function NeoModelSettings({
       ...(draft?.fallbacks === undefined && !rest.length ? {} : { fallbacks: rest }),
     });
   }
+  const compactionFields = (entry: NeoModelEntry, index: number) => (
+    <NeoCompactionFields
+      key={`${entry.provider}/${entry.model}`}
+      name={`Neo model ${index + 1}`}
+      compaction={entry.compaction}
+      contextWindow={findSameModel(availableModels, entry)?.contextWindow}
+      disabled={busy}
+      onError={setError}
+      onSave={(compaction) =>
+        setList(list.map((item, i) => (i === index ? { ...item, compaction } : item)))
+      }
+    />
+  );
   return (
     <section
       aria-label="Neo models"
@@ -768,7 +786,9 @@ function NeoModelSettings({
       <div class="border-b border-line pb-4">
         <h4 class="text-sm font-semibold text-fg">Neo</h4>
         <p class="mt-1 text-xs leading-relaxed text-fg-muted">
-          Handles work and investigations, and answers you directly.
+          Handles work and investigations, and answers you directly. Compaction limits are in
+          thousands of tokens; an empty field uses the default, and a smaller model window lowers
+          it.
         </p>
       </div>
       {draft ? (
@@ -785,7 +805,9 @@ function NeoModelSettings({
             capability: loading ? null : (findSameModel(availableModels, draft) ?? draft),
             onChange: (level) => void save({ ...draft, thinkingLevel: level ?? 'off' }),
           }}
-        />
+        >
+          {compactionFields(list[0], 0)}
+        </ModelRow>
       ) : (
         <div class="space-y-2">
           <p class="text-xs text-fg-faint">
@@ -851,6 +873,7 @@ function NeoModelSettings({
                     />
                   </label>
                 )}
+                {index > 0 && compactionFields(list[index], index)}
               </div>
             )}
           />
@@ -895,7 +918,12 @@ function NeoModelSettings({
           onSelect={(model) => {
             if (busy || savingRef.current || connectionState.value !== 'connected') return;
             if (picker === 'primary' && draft) {
-              void save({ ...draft, model: model.id, provider: model.provider });
+              void save({
+                ...draft,
+                model: model.id,
+                provider: model.provider,
+                compaction: undefined,
+              });
             } else {
               setList([
                 ...list,

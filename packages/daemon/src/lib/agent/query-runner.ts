@@ -1094,7 +1094,10 @@ export class QueryRunner {
       }
 
       let desktopTurn = new DesktopTurn();
-      let autoCompactPercent: number | undefined;
+      let compactionSettings = {
+        autoCompactPercent: undefined as number | undefined,
+        hardLimitTokens: undefined as number | undefined,
+      };
       const deadline = Date.now() + Math.min(inactivityBackstopMs, 60_000);
       const pendingOptions = runLagPhase('sdk:options_build', () =>
         optionsBuilder.build({
@@ -1104,8 +1107,8 @@ export class QueryRunner {
           receivedHumanInputs,
           desktopTurn: () => (live() ? desktopTurn : null),
           session: providerSession,
-          onCompactionConfigured: (percent) => {
-            autoCompactPercent = percent;
+          onCompactionConfigured: (autoCompactPercent, hardLimitTokens) => {
+            compactionSettings = { autoCompactPercent, hardLimitTokens };
           },
         })
       );
@@ -1291,7 +1294,7 @@ export class QueryRunner {
           options: queryOptions,
         })
       );
-      queryCompactionSettings.set(queryObject, { autoCompactPercent });
+      queryCompactionSettings.set(queryObject, compactionSettings);
       this.ctx.queryObject = queryObject;
 
       if (neoCoordinatorBinding(this.ctx.db, session.id)) {

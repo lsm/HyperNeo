@@ -1,4 +1,5 @@
-import type { Session } from '@hyperneo/shared';
+import { NEO_COMPACTION_DEFAULTS, type Session } from '@hyperneo/shared';
+import type { NeoCompactionLimits, NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
 import type { OperationCaller } from '../operations/registry.ts';
@@ -69,13 +70,34 @@ export function neoCompactionView<T extends Pick<Session, 'id' | 'config'>>(
     : session;
 }
 
+export function neoModelCompaction(
+  preferences: NeoModelPreference | undefined,
+  active: { model?: string; provider?: string }
+): NeoCompactionLimits | undefined {
+  return (
+    preferences &&
+    [preferences, ...(preferences.fallbacks ?? [])].find(
+      (entry) => entry.model === active.model && entry.provider === active.provider
+    )?.compaction
+  );
+}
+
+export function neoSessionCompaction(
+  db: Database | undefined,
+  session: Pick<Session, 'id' | 'config'>
+): NeoCompactionLimits | undefined {
+  return db && neoCoordinatorBinding(db, session.id)
+    ? neoModelCompaction(db.getGlobalSettings?.().neo?.preferences, session.config)
+    : undefined;
+}
+
 export function neoSessionHardLimit(
   db: Database | undefined,
-  sessionId: string,
+  session: Pick<Session, 'id' | 'config'>,
   contextWindow: number | undefined
 ): number | undefined {
-  if (!neoCoordinatorBinding(db, sessionId)) return undefined;
-  const policy = resolveCompactionPolicy('neo', contextWindow);
+  if (!neoCoordinatorBinding(db, session.id)) return undefined;
+  const policy = resolveCompactionPolicy('neo', contextWindow, neoSessionCompaction(db, session));
   return policy.ok ? policy.value.hardLimitTokens : undefined;
 }
 
@@ -84,7 +106,7 @@ export type CompactionLimits = { turnEndTokens: number; hardLimitTokens: number 
 export type CompactionPolicy = { turnEndTokens?: number; hardLimitTokens: number };
 
 const COMPACTION_DEFAULTS: Record<CompactionRole, CompactionLimits> = {
-  neo: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
+  neo: NEO_COMPACTION_DEFAULTS,
   todoWorker: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
 };
 
