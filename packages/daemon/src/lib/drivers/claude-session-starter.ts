@@ -39,6 +39,19 @@ async function writeStartHook(folder: string, cliSessionId?: string) {
 }
 
 const starterTitle = (cliSessionId: string) => `desktop-starter-${cliSessionId}`;
+export const starterFolder = (deps: ClaudeDesktopAdapterDeps) =>
+  join(dirname(deps.helperDir), 'claude-desktop-starter');
+export function isStarterRecord(
+  record: ClaudeDesktopRecord,
+  folder: string
+): record is ClaudeDesktopRecord & { cliSessionId: string } {
+  return (
+    !!record.cliSessionId &&
+    !record.isArchived &&
+    record.cwd === folder &&
+    record.title === starterTitle(record.cliSessionId)
+  );
+}
 type OpenedStarter = { folder: string; live: boolean; tried?: string };
 const unopenedStarters = new WeakMap<
   ClaudeDesktopAdapterDeps,
@@ -46,12 +59,9 @@ const unopenedStarters = new WeakMap<
 >();
 
 const knownStarters = (records: readonly ClaudeDesktopRecord[], folder: string) =>
-  records
-    .filter((record) => !record.isArchived && record.cwd === folder)
+  [...records]
     .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
-    .flatMap(({ cliSessionId, title }) =>
-      cliSessionId && title === starterTitle(cliSessionId) ? [cliSessionId] : []
-    );
+    .flatMap((record) => (isStarterRecord(record, folder) ? [record.cliSessionId] : []));
 
 async function bringStarterLive(
   id: string,
@@ -71,7 +81,7 @@ async function openStarter(
   deps: ClaudeDesktopAdapterDeps,
   policy: StarterPolicy
 ): Promise<Gate<OpenedStarter>> {
-  const folder = join(dirname(deps.helperDir), 'claude-desktop-starter');
+  const folder = starterFolder(deps);
   const live = new Set(
     (await deps.liveSessions())
       .filter((session) => !policy || (session.owner === 'desktop' && !session.spare))

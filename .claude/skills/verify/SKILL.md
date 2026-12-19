@@ -97,6 +97,8 @@ For Open during a Claude CLI turn or a stopped helper, check [retry feedback](jo
 
 For Open starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
 
+For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
