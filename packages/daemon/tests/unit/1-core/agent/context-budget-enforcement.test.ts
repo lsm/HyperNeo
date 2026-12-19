@@ -387,7 +387,17 @@ describe('enforceContextBudget at a natural turn end', () => {
     }
   );
 
-  it('leaves interrupted turns, small windows and ordinary chats alone', () => {
+  it.each([
+    [85_500, false],
+    [85_501, true],
+  ])('a 128k window at %i tokens compacts: %p', (totalUsed, compacts) => {
+    const { input } = enforcementHarness({ totalCapacity: 128_000, totalUsed });
+    expect(
+      enforceContextBudget({ ...input, role: 'neo', naturalTurnId: 'small' }).compactionEnqueued
+    ).toBe(compacts);
+  });
+
+  it('leaves interrupted turns and ordinary chats alone', () => {
     const { input, enqueue } = enforcementHarness({
       processingStatus: 'interrupted',
       totalUsed: 190_000,
@@ -396,11 +406,6 @@ describe('enforceContextBudget at a natural turn end', () => {
       enforceContextBudget({ ...input, role: 'neo', naturalTurnId: 'one' }).compactionEnqueued
     ).toBe(false);
     expect(enqueue).not.toHaveBeenCalled();
-    const small = enforcementHarness({ totalCapacity: 150_000, totalUsed: 155_000 });
-    expect(
-      enforceContextBudget({ ...small.input, role: 'neo', naturalTurnId: 'small' })
-        .compactionEnqueued
-    ).toBe(false);
     const ordinary = enforcementHarness({ totalUsed: 190_000 });
     expect(enforceContextBudget(ordinary.input).compactionEnqueued).toBe(false);
   });

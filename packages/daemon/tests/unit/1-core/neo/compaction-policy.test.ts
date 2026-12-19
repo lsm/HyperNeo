@@ -44,15 +44,16 @@ describe('resolveCompactionPolicy', () => {
     });
   });
 
-  test.each([150_000, 128_000])(
-    'skips the turn end when a %i window leaves no room below the hard limit',
-    (window) => {
-      expect(resolveCompactionPolicy('todoWorker', window)).toEqual({
-        ok: true,
-        value: { hardLimitTokens: window },
-      });
-    }
-  );
+  test.each([
+    [180_000, 132_300],
+    [150_000, 105_300],
+    [128_000, 85_500],
+  ])('a %i window compacts at turn end above %i', (window, turnEndTokens) => {
+    expect(resolveCompactionPolicy('todoWorker', window)).toEqual({
+      ok: true,
+      value: { turnEndTokens, hardLimitTokens: window },
+    });
+  });
 
   test('recomputes from the active model window after a switch or fallback', () => {
     const before = resolveCompactionPolicy('neo', 1_000_000);
@@ -61,7 +62,10 @@ describe('resolveCompactionPolicy', () => {
       ok: true,
       value: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
     });
-    expect(fallback).toEqual({ ok: true, value: { hardLimitTokens: 128_000 } });
+    expect(fallback).toEqual({
+      ok: true,
+      value: { turnEndTokens: 85_500, hardLimitTokens: 128_000 },
+    });
   });
 
   test('an unknown or invalid window keeps the configured hard limit', () => {

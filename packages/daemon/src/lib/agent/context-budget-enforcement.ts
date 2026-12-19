@@ -58,7 +58,7 @@ export function resolveBudgetThresholds(
     ctx.contextInfo.totalCapacity > 0 ? ctx.contextInfo.totalCapacity : ctx.fallbackContextWindow;
   if (ctx.role && !ctx.desktopContextBudget) {
     const policy = resolveCompactionPolicy(ctx.role, effectiveWindow);
-    return { ...ctx, budgetKey: policy.ok ? (policy.value.turnEndTokens ?? 0) : 0 };
+    return { ...ctx, budgetKey: policy.ok ? policy.value.turnEndTokens : 0 };
   }
   return {
     ...ctx,

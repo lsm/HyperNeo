@@ -1,6 +1,7 @@
 import type { Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
+import { reserveBasedThreshold } from '../agent/context-tracker.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { isMainNeoBinding } from './binding-roles.ts';
 
@@ -81,12 +82,13 @@ export function neoSessionHardLimit(
 
 export type CompactionRole = 'neo' | 'todoWorker';
 export type CompactionLimits = { turnEndTokens: number; hardLimitTokens: number };
-export type CompactionPolicy = { turnEndTokens?: number; hardLimitTokens: number };
 
 const COMPACTION_DEFAULTS: Record<CompactionRole, CompactionLimits> = {
   neo: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
   todoWorker: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
 };
+
+const TURN_END_NATIVE_SHARE = 0.9;
 
 const positiveTokens = (value: number) => Number.isSafeInteger(value) && value > 0;
 
@@ -94,7 +96,7 @@ export function resolveCompactionPolicy(
   role: CompactionRole,
   contextWindow: number | undefined,
   overrides: Partial<CompactionLimits> = {}
-): { ok: true; value: CompactionPolicy } | { ok: false; reason: 'invalid_compaction_limits' } {
+): { ok: true; value: CompactionLimits } | { ok: false; reason: 'invalid_compaction_limits' } {
   const limits = { ...COMPACTION_DEFAULTS[role], ...overrides };
   if (
     !positiveTokens(limits.turnEndTokens) ||
@@ -102,15 +104,16 @@ export function resolveCompactionPolicy(
     limits.turnEndTokens >= limits.hardLimitTokens
   )
     return { ok: false, reason: 'invalid_compaction_limits' };
-  const hardLimitTokens =
-    contextWindow !== undefined && positiveTokens(contextWindow)
-      ? Math.min(limits.hardLimitTokens, contextWindow)
-      : limits.hardLimitTokens;
+  if (contextWindow === undefined || !positiveTokens(contextWindow))
+    return { ok: true, value: limits };
   return {
     ok: true,
-    value:
-      limits.turnEndTokens < hardLimitTokens
-        ? { turnEndTokens: limits.turnEndTokens, hardLimitTokens }
-        : { hardLimitTokens },
+    value: {
+      turnEndTokens: Math.min(
+        limits.turnEndTokens,
+        Math.floor(reserveBasedThreshold(contextWindow) * TURN_END_NATIVE_SHARE)
+      ),
+      hardLimitTokens: Math.min(limits.hardLimitTokens, contextWindow),
+    },
   };
 }
