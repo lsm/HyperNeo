@@ -105,7 +105,7 @@ try {
     assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
     assert.equal(await section.getByLabel('Neo model 2 thinking', { exact: true }).inputValue(), 'off');
     assert.equal(await section.getByLabel('Neo model 3 thinking', { exact: true }).inputValue(), 'low');
-    assert((await section.getByTitle('Remove', { exact: true }).first().locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]').innerText()).includes(second.display_name));
+    await section.getByTitle('Remove', { exact: true }).first().locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]').filter({ hasText: second.display_name }).waitFor();
     const overflow = await section.evaluate((element) => [...element.querySelectorAll('select,button')].filter((child) => { const box = child.getBoundingClientRect(); return box.x < 0 || box.right > innerWidth + 1; }).map((child) => child.outerHTML));
     assert.deepEqual(overflow, []);
     await page.screenshot({ path: `${run}/evidence/neo-model-settings-${width}.png`, fullPage: true, animations: 'disabled' });
