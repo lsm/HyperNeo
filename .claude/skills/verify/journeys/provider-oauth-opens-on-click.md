@@ -8,7 +8,7 @@ NODE_PATH=<directory containing playwright> \
 ```
 
 The helper owns a fresh isolated daemon and pairs a headless browser. It opens
-Settings → Providers → Add Provider and clicks Connect on OpenAI Codex. The
+Settings → Providers → Add provider, picks OpenAI Codex and clicks Sign in with ChatGPT. The
 daemon builds the consent URL locally; the browser stubs `auth.openai.com`, so
 nothing leaves the machine and no account is used.
 

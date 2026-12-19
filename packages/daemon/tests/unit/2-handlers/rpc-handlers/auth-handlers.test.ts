@@ -181,6 +181,15 @@ describe('Auth RPC Handlers', () => {
       expect(result.providers[0].isAuthenticated).toBe(true);
     });
 
+    it('reports a running sign-in next to the credential already in use', async () => {
+      getProviderRegistry().register(createMockProvider({ getSignInState: () => 'waiting' }));
+
+      const handler = messageHubData.handlers.get('auth.providers');
+      const result = (await handler!({}, {})) as { providers: unknown[] };
+
+      expect(result.providers[0]).toMatchObject({ isAuthenticated: true, signIn: 'waiting' });
+    });
+
     it('uses isAvailable when getAuthStatus not implemented', async () => {
       const testRegistry = getProviderRegistry();
       const mockProvider = createMockProvider({
