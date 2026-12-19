@@ -29,7 +29,7 @@ A starting card that lists apps gets one more choice:
 | Step | Whole task (default) | Step by step |
 | --- | --- | --- |
 | Fill forms, move between pages, confirm an email address | no card | today's rules |
-| Sign in or fill a card with 1Password | no card | today's rules |
+| Sign in or fill a card with 1Password | no card | no card |
 | Pay | one card | one card |
 | Delete, send a message to someone, change an account, accept terms on their own | a card | a card |
 | Use a site the starting card does not list | a card | today's rules |
@@ -40,6 +40,27 @@ not change.
 
 Payment always asks in this version. A later change may let the human set an amount
 limit on the starting card; it is not part of this design.
+
+Step by step must stay usable too. It asks at the sensitive buttons, so an ordinary
+order takes two or three cards more than Whole task. It must never ask twice for the
+same button because of our own faults; see the next section.
+
+## One button, one card
+
+These rules apply to both choices. Each removes a cause of the repeated cards.
+
+- **Completed check.** A passed todo check no longer closes an open approval (#13894).
+- **Changed page.** The host already matches a `step` card by site, page title and
+  button. The daemon stops comparing the rest of the window for these cards, finds the
+  button again and presses it. If the site, title or button differs, the worker asks
+  again. Confirming an email address, phone number or code uses a `step` card.
+- **Target out of view.** A click on a 1Password suggestion outside the visible part of
+  its popup did nothing, and the approval was spent. Before a card opens, the daemon
+  checks that the target lies inside the visible area. Otherwise it returns
+  `target_not_visible`, and the worker scrolls and reads again. No card is shown.
+- **Filling is not paying.** Choosing a 1Password suggestion commits nothing, so the
+  worker guidance no longer asks for a card there. The human's sign-in and payment
+  preferences still apply.
 
 ## Where the choice is stored
 
@@ -108,8 +129,8 @@ advertisement changed. If one differs, the old card closes and a new one states 
 changed. Comparing every money value, not just the total, means a new fee also asks
 again. Two buttons with the same role and label return `target_unverified`.
 
-This replaces the whole-window comparison for payment cards only. Send, delete and
-account cards keep it. The ten-minute expiry and the rule against retrying an input
+This replaces the whole-window comparison for payment cards. Send, delete and account
+cards keep it. The ten-minute expiry and the rule against retrying an input
 with an unknown outcome do not change.
 
 ## Adding a site during the work
@@ -144,20 +165,23 @@ this card stays rare.
 
 ## Change plan
 
-Each slice is one PR from fresh `dev`. Slice 3 improves payment cards on its own; the
-choice itself reaches the human in slice 5.
+Each slice is one PR from fresh `dev`. Slices 1 and 2 fix repeated cards on their own,
+so they come first. The choice itself reaches the human in slice 6.
 
-1. **Record the choice.** `NeoDesktopApp` fields, `desktopSites` on the proposal, the
+1. **One button, one card.** The `step` comparison, the visible-target check and the
+   1Password guidance.
+   Estimate: 5 files, 150 lines, 190 test lines.
+2. **Payment card.** The `payment` facts, the two checks and the card layout.
+   Estimate: 7 files, 240 lines, 250 test lines.
+3. **Record the choice.** `NeoDesktopApp` fields, `desktopSites` on the proposal, the
    card text, `desktopInputs` on the answer and the write when the matter opens.
    Estimate: 8 files, 190 lines, 220 test lines.
-2. **Host rules.** `desktop_task_grant.rs` and its call from `preflight`; `taskGrant`
+4. **Host rules.** `desktop_task_grant.rs` and its call from `preflight`; `taskGrant`
    in the request. No daemon sends it yet.
    Estimate: 3 files, 270 lines, 280 test lines.
-3. **Payment card.** The `payment` facts, the two checks and the card layout.
-   Estimate: 7 files, 260 lines, 260 test lines.
-4. **Site card.** The `site` action and its write.
+5. **Site card.** The `site` action and its write.
    Estimate: 5 files, 120 lines, 140 test lines.
-5. **Turn it on.** The daemon sends `taskGrant`; the web card offers the choice with
+6. **Turn it on.** The daemon sends `taskGrant`; the web card offers the choice with
    Whole task selected; Neo and worker guidance change to match. The daemon offers the
    choice only when the connected host reports support for `taskGrant`.
    Estimate: 9 files, 180 lines, 200 test lines.
@@ -174,4 +198,6 @@ mean step by step.
 - The same page with a fee added after the payment card opens: expect a new card that
   names the change, and no payment from the old one.
 - The same page redirecting to an unlisted host: expect no input there before its card.
-- An answer without `desktopInputs`: expect today's cards.
+- The same order step by step, with a timer changing the page and the 1Password
+  suggestion out of view at first: expect at most five cards in all, and none repeated.
+- An answer without `desktopInputs`: expect step by step.
