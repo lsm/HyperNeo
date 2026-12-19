@@ -1,3 +1,4 @@
+import { NeoCompactionFields } from '../NeoCompactionFields.tsx';
 import { signal } from '@preact/signals';
 import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
@@ -136,6 +137,25 @@ test('saves compaction limits on one model and drops them when its primary is re
     expect(request.mock.lastCall?.[1].input).toMatchObject({ model: 'router/test' })
   );
   expect(request.mock.lastCall?.[1].input.compaction).toBeUndefined();
+});
+
+test('shows the limits a small window really gets', () => {
+  const fields = (contextWindow: number) => {
+    const ui = render(
+      <NeoCompactionFields
+        name="Neo"
+        contextWindow={contextWindow}
+        disabled={false}
+        onSave={vi.fn()}
+        onError={vi.fn()}
+      />
+    );
+    const shown = [...ui.container.querySelectorAll('input')].map((input) => input.placeholder);
+    ui.unmount();
+    return shown;
+  };
+  expect(fields(128_000)).toEqual(['off', '128']);
+  expect(fields(1_000_000)).toEqual(['150', '300']);
 });
 
 test('refuses a limit pair out of order without saving', async () => {

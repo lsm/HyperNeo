@@ -1,4 +1,4 @@
-import { NEO_COMPACTION_DEFAULTS, type Session } from '@hyperneo/shared';
+import { NEO_COMPACTION_DEFAULTS, resolveCompactionLimits, type Session } from '@hyperneo/shared';
 import type { NeoCompactionLimits, NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
@@ -103,36 +103,14 @@ export function neoSessionHardLimit(
 
 export type CompactionRole = 'neo' | 'todoWorker';
 export type CompactionLimits = { turnEndTokens: number; hardLimitTokens: number };
-export type CompactionPolicy = { turnEndTokens?: number; hardLimitTokens: number };
 
 const COMPACTION_DEFAULTS: Record<CompactionRole, CompactionLimits> = {
   neo: NEO_COMPACTION_DEFAULTS,
   todoWorker: { turnEndTokens: 150_000, hardLimitTokens: 300_000 },
 };
 
-const positiveTokens = (value: number) => Number.isSafeInteger(value) && value > 0;
-
-export function resolveCompactionPolicy(
+export const resolveCompactionPolicy = (
   role: CompactionRole,
   contextWindow: number | undefined,
   overrides: Partial<CompactionLimits> = {}
-): { ok: true; value: CompactionPolicy } | { ok: false; reason: 'invalid_compaction_limits' } {
-  const limits = { ...COMPACTION_DEFAULTS[role], ...overrides };
-  if (
-    !positiveTokens(limits.turnEndTokens) ||
-    !positiveTokens(limits.hardLimitTokens) ||
-    limits.turnEndTokens >= limits.hardLimitTokens
-  )
-    return { ok: false, reason: 'invalid_compaction_limits' };
-  const hardLimitTokens =
-    contextWindow !== undefined && positiveTokens(contextWindow)
-      ? Math.min(limits.hardLimitTokens, contextWindow)
-      : limits.hardLimitTokens;
-  return {
-    ok: true,
-    value:
-      limits.turnEndTokens < hardLimitTokens
-        ? { turnEndTokens: limits.turnEndTokens, hardLimitTokens }
-        : { hardLimitTokens },
-  };
-}
+) => resolveCompactionLimits({ ...COMPACTION_DEFAULTS[role], ...overrides }, contextWindow);

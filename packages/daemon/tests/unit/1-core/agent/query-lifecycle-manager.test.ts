@@ -1558,6 +1558,17 @@ describe('QueryLifecycleManager', () => {
       expect(startStreamingCalled).toBe(false);
     });
 
+    test('defers restart while the query is still starting', async () => {
+      messageQueue.start();
+      mockContext = createMockContext({ queryObject: null, queryPromise: Promise.resolve() });
+      manager = new QueryLifecycleManager(mockContext);
+
+      await manager.restartQuery();
+
+      expect(mockContext.pendingRestartReason).toBe('settings.local.json');
+      expect(startStreamingCalled).toBe(false);
+    });
+
     test('defers restart when processing', async () => {
       messageQueue.start(async function* () {
         yield 'test';

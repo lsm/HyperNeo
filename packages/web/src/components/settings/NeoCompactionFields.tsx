@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import { NEO_COMPACTION_BOUNDS, NEO_COMPACTION_DEFAULTS } from '@hyperneo/shared';
+import {
+  NEO_COMPACTION_BOUNDS,
+  NEO_COMPACTION_DEFAULTS,
+  resolveCompactionLimits,
+} from '@hyperneo/shared';
 import type { NeoCompactionLimits } from '@hyperneo/shared/types/settings';
 
 const FIELDS = [
@@ -34,6 +38,16 @@ export function planCompactionEdit(
     : {
         error: `The after-turn limit (${limits.turnEndTokens / 1000}K) must be below the always limit (${limits.hardLimitTokens / 1000}K).`,
       };
+}
+
+function defaultLimit(
+  saved: NeoCompactionLimits,
+  key: keyof NeoCompactionLimits,
+  contextWindow?: number
+) {
+  const { [key]: _saved, ...rest } = saved;
+  const policy = resolveCompactionLimits({ ...NEO_COMPACTION_DEFAULTS, ...rest }, contextWindow);
+  return policy.ok ? inThousands(policy.value[key]) || 'off' : '';
 }
 
 export function NeoCompactionFields({
@@ -79,9 +93,7 @@ export function NeoCompactionFields({
           <input
             type="number"
             aria-label={`${name} ${label.toLowerCase()}`}
-            placeholder={inThousands(
-              Math.min(NEO_COMPACTION_DEFAULTS[key], contextWindow || Infinity)
-            )}
+            placeholder={defaultLimit(compaction, key, contextWindow)}
             value={texts[key]}
             disabled={disabled}
             onInput={(event) => setTexts({ ...texts, [key]: event.currentTarget.value })}

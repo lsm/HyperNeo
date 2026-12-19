@@ -28,6 +28,33 @@ export const NEO_COMPACTION_BOUNDS = {
   hardLimitTokens: { min: 100_000, max: 2_000_000 },
 };
 
+const positiveTokens = (value: number) => Number.isSafeInteger(value) && value > 0;
+
+export function resolveCompactionLimits(
+  limits: { turnEndTokens: number; hardLimitTokens: number },
+  contextWindow: number | undefined
+):
+  | { ok: true; value: { turnEndTokens?: number; hardLimitTokens: number } }
+  | { ok: false; reason: 'invalid_compaction_limits' } {
+  if (
+    !positiveTokens(limits.turnEndTokens) ||
+    !positiveTokens(limits.hardLimitTokens) ||
+    limits.turnEndTokens >= limits.hardLimitTokens
+  )
+    return { ok: false, reason: 'invalid_compaction_limits' };
+  const hardLimitTokens =
+    contextWindow !== undefined && positiveTokens(contextWindow)
+      ? Math.min(limits.hardLimitTokens, contextWindow)
+      : limits.hardLimitTokens;
+  return {
+    ok: true,
+    value:
+      limits.turnEndTokens < hardLimitTokens
+        ? { turnEndTokens: limits.turnEndTokens, hardLimitTokens }
+        : { hardLimitTokens },
+  };
+}
+
 export const AUTO_COMPACT_PERCENT_DEFAULT = 90;
 export const AUTO_COMPACT_PERCENT_MIN = 10;
 export const AUTO_COMPACT_PERCENT_MAX = 100;
