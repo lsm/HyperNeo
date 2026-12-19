@@ -36,7 +36,10 @@ beside the judge.
    catalog stay candidates once the adapter check accepts them, as today (`size.ts:79-88`,
    `pack.ts:394-404`). `rankLines` filters and orders them as today: holds, line rules, sign-in,
    driver health and usage room. Only `ranked` lines are eligible; `skipped` lines never reach the
-   judge.
+   judge. A saved route keeps its order: the judge sees only the eligible lines at the same route
+   position as the first ranked line (`rank.ts:265-290`). With no saved route every line has the
+   same position, so the judge sees them all. With one, it chooses only among lines the owner
+   ranked equal, and never puts a lower route line ahead of a higher one that can run.
 2. Judge. One call to a cheap model with the task and the eligible lines as a numbered list. It
    returns `{ "line": <number>, "effort": "<level>", "reason": "<one sentence>" }`.
 3. Check. The pick must be one of the numbered lines, and the effort one that line allows. Any
@@ -78,11 +81,13 @@ effort that will finish the work well, more when the work is ambiguous or high-s
 
 - Failure. No cheap provider, an error, a 10-second timeout, or an invalid pick: the start uses the
   first eligible line at medium effort, fitted to the efforts it allows. This is what an
-  untiered provider gets today. After a harder report, the fallback instead keeps the previous
-  line one effort level higher, fitted up to its allowed efforts, or the first eligible stronger
-  tier when that line is already at its highest (the same line when no tier is known). So a failed judge never restarts harder work
-  lower. The record says `by: "fallback"` and why. A start is never refused because the judge
-  failed.
+  untiered provider gets today. After a harder report, the fallback also picks only from the
+  eligible lines, in this order: the previous line one effort level higher; else the first
+  eligible line on a stronger tier than the previous one; else the first eligible line at the
+  highest effort it allows. So a held or excluded previous line is never restarted, and harder work
+  restarts lower only when nothing stronger can run. When no line is eligible at all, the start is
+  refused with `identity_required` as today (`pack.ts:696-699`). The record says
+  `by: "fallback"` and why. A start is never refused because the judge failed.
 - Cost. About 2,000 input and 150 output tokens on the cheap model per automatic start. It is
   billed to that provider's account like the limit-error classifier's calls.
 - Latency. One one-shot call per automatic start, capped at 10 seconds. Named targets and
