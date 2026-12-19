@@ -9,6 +9,7 @@ import {
   sendClaudeMessage,
 } from './claude-desktop-adapter.ts';
 import { isStarterRecord, starterFolder } from './claude-session-starter.ts';
+import type { WorkCallContext } from './types.ts';
 
 export const STARTER_KEEPALIVE_AFTER_MS = 25 * 60_000;
 export const STARTER_KEEPALIVE_MESSAGE = 'Reply only: ok';
@@ -101,11 +102,16 @@ async function readStarterKeepaliveFacts(
 
 export function startStarterKeepalive(deps: ClaudeDesktopAdapterDeps) {
   if (process.env.NODE_ENV === 'test') return async () => {};
+  const context: WorkCallContext = {
+    from: `session:${deps.machine}-starter-keepalive`,
+    caller: { source: 'internal' },
+    noReply: true,
+  };
   return createStarterKeepalive({
     read: () => readStarterKeepaliveFacts(deps),
     send: async (record) => {
       const live = await deps.liveSessions();
-      const sent = await sendClaudeMessage(record, live, STARTER_KEEPALIVE_MESSAGE, deps);
+      const sent = await sendClaudeMessage(record, live, STARTER_KEEPALIVE_MESSAGE, deps, context);
       if (!sent.ok)
         log.warn('starter keep-alive turn not delivered', {
           title: record.title,

@@ -99,11 +99,7 @@ describe('createStarterKeepalive', () => {
     let idleAt: number | null = null;
     let busy = true;
     let now = 30 * MINUTE;
-    const transcriptWrittenAt = () =>
-      idleAt !== null && !busy
-        ? idleAt
-        : // the long turn before it went idle wrote the transcript 30 minutes before the check
-          0;
+    const transcriptWrittenAt = () => (idleAt !== null && !busy ? idleAt : 0);
     const keepalive = createStarterKeepalive({
       read: async () => ({
         now,
@@ -112,14 +108,12 @@ describe('createStarterKeepalive', () => {
       }),
       send: async (target) => {
         sent.push(`${target.title}@${now / MINUTE}`);
-        // the delivered turn ends and rewrites the transcript, restarting the idle clock
         idleAt = now;
       },
     });
     try {
       await keepalive.check();
       expect(sent).toEqual([]);
-      // the turn ends one minute later; Desktop's idle clock and the transcript start now
       busy = false;
       idleAt = 31 * MINUTE;
       for (now = 32 * MINUTE; now <= 55 * MINUTE; now += MINUTE) await keepalive.check();
