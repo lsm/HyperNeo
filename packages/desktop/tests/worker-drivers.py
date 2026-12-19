@@ -107,17 +107,24 @@ with channel.makefile('rb') as stream:
         if name == 'get_window_state' and os.path.exists(scenario):
             revision += 1
             change = open(scenario).read() if arguments.get('session') == 'hyperneo-revision-check' else ''
-            button = {'role': 'AXButton', 'walk_order': 1, 'element_index': 0,
+            button = {'role': 'AXButton', 'walk_order': 1, 'depth': 2, 'element_index': 0,
                       'label': 'Remove' if change == 'target' else 'Confirm',
                       'element_token': f's{revision:08x}:0',
                       'frame': {'x': 110, 'y': 70, 'w': 80, 'h': 30}}
+            field = {'role': 'AXTextField', 'walk_order': 4, 'depth': 2, 'element_index': 1, 'title': 'Email',
+                     'value': 'b@example.com' if change == 'value' else 'a@example.com',
+                     'element_token': f's{revision:08x}:1', 'frame': {'x': 110, 'y': 300, 'w': 200, 'h': 30}}
             tree = {'window_id': arguments['window_id'], 'pid': arguments['pid'], 'window_title': 'Fixture',
                     'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
                     'screenshot_scale': 2, 'screenshot_frame_valid': True,
                     'screenshot_width': 1600, 'screenshot_height': 1200,
                     'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}',
-                    'elements': [button], 'observations': [{'role': 'AXStaticText', 'walk_order': 2,
-                    'value': 'Changed' if change == 'context' else 'Original'}]}
+                    'elements': [button, field], 'observations': [
+                        {'role': 'AXStaticText', 'walk_order': 0, 'depth': 1,
+                         'value': 'Changed' if change == 'context' else 'Original'},
+                        {'role': 'AXStaticText', 'walk_order': 2, 'depth': 2,
+                         'value': 'Wed 09:00' if change == 'section' else 'Tue 10:00'},
+                        {'role': 'AXGroup', 'walk_order': 3, 'depth': 1}]}
             if change == 'retry' and os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                 button['label'] = 'Remove'
             if arguments.get('locate') and change != 'replaced':
@@ -2264,6 +2271,34 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision'] - 1:08x}:0")
         self.assertEqual((calls[1]['x'], calls[1]['y']), (60, 60))
+
+    def test_approved_card_compares_only_what_the_card_showed(self):
+        pid = finder()
+        window = dict(pid=pid, window_id=owned_window(pid))
+        self.call('fixture-admit', tool='click', arguments=window)
+        self.call('fixture-admit', tool='get_window_state', arguments=window)
+        self.start()
+        session = 'hyperneo-approval-fixture'
+        sent = 0
+        cases = [(compare, True, change) for compare in ('view', 'values')
+                 for change in ('context', 'moved', 'value', 'section', 'target', 'replaced', 'partial', '')]
+        for compare, token, change in cases + [('view', False, 'context')]:
+            with self.subTest(compare=compare, token=token, change=change):
+                (self.work / 'click-revision').write_text(change)
+                read = self.dispatch('get_window_state', dict(window, session=session, max_elements=600,
+                                     tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+                target = dict(element_token=read['elements'][0]['element_token']) if token else dict(x=60, y=60)
+                args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'], **target)
+                result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card',
+                                       cardCompare=compare)['result']
+                if token and (change in ('context', 'moved', '') or (change, compare) == ('value', 'view')):
+                    sent += 1
+                    self.assertTrue(result['dispatched'], result)
+                    self.assertEqual(result['structuredContent']['effect'], 'confirmed')
+                else:
+                    self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
+        log = next(self.work.glob('log-*')).read_text()
+        self.assertEqual((log.count('call click '), sent), (7, 7))
 
     def test_revision_refresh_is_bound_to_the_approved_click(self):
         pid = finder()
