@@ -223,6 +223,11 @@ pub(super) fn payment_page(read: &Value) -> bool {
     payment_method_shown(read) || amount_due(read)
 }
 
+/// Page content rather than a browser's own control; a window without web rows is all content.
+fn content(read: &Value, row: &Value) -> bool {
+    row["in_web_content"] == true || !rows(read).iter().any(|row| row["in_web_content"] == true)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Act {
     Press,
@@ -240,10 +245,8 @@ fn judge(row: &Value, act: Act, mode: Mode, seen: bool, read: Option<&Value>) ->
     if button && contact(&label) && !(seen && paying) {
         return (mode == Mode::Step).then_some(Card::Step);
     }
-    let any_button = button
-        && paying
-        && (row["in_web_content"] == true || read.is_none())
-        && read.is_none_or(|read| !helper(read, row));
+    let any_button =
+        button && paying && read.is_none_or(|read| content(read, row) && !helper(read, row));
     if seen && ((button && stops(&label)) || any_button || entry || code) {
         return Some(Card::Unclear);
     }
@@ -324,7 +327,9 @@ mod tests {
     }
 
     fn saved() -> Value {
-        page(&[json!({"role":"AXRadioButton","label":"Visa •••• 4242","walk_order":3})])
+        page(&[
+            json!({"role":"AXRadioButton","label":"Visa •••• 4242","in_web_content":true,"walk_order":3}),
+        ])
     }
 
     fn press(row: &Value, effect: Effect, mode: Mode, seen: bool, read: &Value) -> Option<Card> {
@@ -535,6 +540,20 @@ mod tests {
         for mode in BOTH {
             assert_eq!(press(&radio, Effect::Continue, mode, true, &saved()), None);
             assert_eq!(press(&tab, Effect::Continue, mode, true, &saved()), None);
+        }
+    }
+
+    #[test]
+    fn a_native_window_is_all_content_so_its_buttons_ask_on_a_payment_page() {
+        let next = json!({"role":"AXButton","label":"Next","walk_order":10});
+        let edit = json!({"role":"AXButton","label":"Edit","walk_order":10});
+        for mode in BOTH {
+            assert_eq!(
+                press(&next, Effect::Continue, mode, true, &due()),
+                Some(Card::Unclear)
+            );
+            assert_eq!(press(&edit, Effect::Continue, mode, true, &due()), None);
+            assert_eq!(press(&next, Effect::Continue, mode, true, &plain()), None);
         }
     }
 
