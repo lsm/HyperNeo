@@ -529,9 +529,10 @@ test.each([
       expect(built).toHaveLength(1);
       if (kind === 'neo1m') {
         const debug = await readFile(join(run, 'sdk-debug.log'), 'utf8');
-        const thresholds = [...debug.matchAll(/> threshold (\d+)/g)].map((m) => Number(m[1]));
-        expect(thresholds.length).toBeGreaterThan(0);
-        expect(new Set(thresholds)).toEqual(new Set([300000]));
+        const windows = [...debug.matchAll(/effectiveWindow=(\d+)/g)].map((m) => Number(m[1]));
+        expect(windows.length).toBeGreaterThan(0);
+        expect(new Set(windows)).toEqual(new Set([313000]));
+        expect(debug).toContain('thresholdSource=settings');
       }
       expect(summaryCalls).toBeGreaterThan(0);
       expect(receipts.size).toBe(2);

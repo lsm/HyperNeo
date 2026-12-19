@@ -22,8 +22,6 @@ export type ToolInputSchemas =
   | WebFetchInput
   | WebSearchInput
   | AskUserQuestionInput
-  | SendFeedbackInput
-  | ClaudeDesignInput
   | ProjectsInput
   | EnterPlanModeInput
   | TaskCreateInput
@@ -68,7 +66,6 @@ export type ToolOutputSchemas =
   | WebFetchOutput
   | WebSearchOutput
   | AskUserQuestionOutput
-  | SendFeedbackOutput
   | EnterWorktreeOutput
   | ExitWorktreeOutput
   | TaskCreateOutput
@@ -90,7 +87,6 @@ export type ToolOutputSchemas =
   | CronDeleteOutput
   | CronListOutput
   | PushNotificationOutput
-  | ClaudeDesignOutput
   | ProjectsOutput;
 export type AgentOutput =
   | {
@@ -173,6 +169,7 @@ export type FileReadOutput =
         startLine: number;
         totalLines: number;
         truncatedByTokenCap?: boolean;
+        notText?: "utf16be" | "utf32le" | "not_utf8" | "nul" | "utf16le_odd_length";
       };
       artifactRead?: {
         slug: string;
@@ -198,6 +195,10 @@ export type FileReadOutput =
       file: {
         filePath: string;
         cells: unknown[];
+        part?: {
+          firstCell: number;
+          totalCells: number;
+        };
       };
     }
   | {
@@ -276,6 +277,7 @@ export type ArtifactOutput =
       audience?: string;
       folder_audience?: "others" | "unknown";
       outsiders_invited?: true;
+      created_this_turn?: true;
       seq?: number;
       unchanged?: true;
       liveSubscription?: string;
@@ -302,6 +304,10 @@ export type ArtifactOutput =
       pins_enabled?: boolean;
       scope?: "shared" | "all";
       external_listed?: true;
+      search?: {
+        text?: string;
+        foreign?: true;
+      };
     }
   | {
       read: {
@@ -510,12 +516,14 @@ export type ProjectsOutput =
   | {
       method: "project_info";
       notice?: string;
+      dates_notice?: string;
       name: string;
       description: string;
       instructions: string;
       docs: {
         path: string;
         created_at: string | null;
+        updated_at?: string;
       }[];
       files?: {
         path: string;
@@ -541,6 +549,8 @@ export type ProjectsOutput =
       content?: string;
       local_file?: string;
       created_at: string | null;
+      updated_at?: string;
+      dates_notice?: string;
     }
   | {
       method: "project_search";
@@ -550,6 +560,7 @@ export type ProjectsOutput =
         name?: string;
         doc_uuid?: string;
         text?: string;
+        updated_at?: string;
         image_attached?: boolean;
         page?: number;
       }[];
@@ -610,6 +621,7 @@ export interface BashInput {
   description?: string;
   run_in_background?: boolean;
   dangerouslyDisableSandbox?: boolean;
+  allowed_domains?: string[];
 }
 export interface ExitPlanModeInput {
   allowedPrompts?: {
@@ -694,6 +706,7 @@ export interface ReportFindingsInput {
     failure_scenario: string;
     category?: string;
     severity?: "important" | "pre_existing" | "nit";
+    branch?: string;
     verdict?: "CONFIRMED" | "PLAUSIBLE";
     outcome?: "fixed" | "skipped" | "no_change_needed";
   }[];
@@ -1308,36 +1321,6 @@ export interface AskUserQuestionInput {
     source?: string;
   };
 }
-export interface SendFeedbackInput {
-  type: "bug" | "idea" | "missing_capability";
-  title: string;
-  details: string;
-  area?: string;
-  failure_mode?:
-    | "instruction_following"
-    | "destructive_actions"
-    | "code_quality"
-    | "repetition_and_looping"
-    | "model_regression"
-    | "overconfidence_and_hallucination"
-    | "context_and_memory"
-    | "overeager"
-    | "over_correction"
-    | "stopping_short"
-    | "dispute_or_decline"
-    | "subagent_overspawn"
-    | "tone_or_preachiness"
-    | "excessive_questions"
-    | "unwanted_scope"
-    | "other";
-  task_category?: "code_edit" | "debug" | "explain" | "plan" | "shell" | "search" | "review" | "other";
-}
-export interface ClaudeDesignInput {
-  operation: string;
-  arguments: {
-    [k: string]: unknown;
-  };
-}
 export interface ProjectsInput {
   method:
     | "project_info"
@@ -1426,6 +1409,7 @@ export interface MonitorInput {
   description: string;
   timeout_ms: number;
   command?: string;
+  allowed_domains?: string[];
   ws?: {
     url: string;
     protocols?: string[];
@@ -1572,6 +1556,7 @@ export interface ArtifactInput {
   icon?: string;
   limit?: number;
   page_token?: string;
+  search?: string;
   scope?: "mine" | "shared" | "all";
   title?: string;
   description?: string;
@@ -1584,6 +1569,7 @@ export interface ArtifactInput {
   file_paths?: [string, ...string[]];
   asset_id?: string;
   after?: string;
+  origin?: "person";
   capabilities?: {
     [k: string]: unknown;
   };
@@ -1655,6 +1641,7 @@ export interface BashOutput {
 export interface ExitPlanModeOutput {
   plan: string | null;
   isAgent: boolean;
+  reportsToCaller?: boolean;
   filePath?: string;
   hasTaskTool?: boolean;
   planWasEdited?: boolean;
@@ -1757,6 +1744,7 @@ export interface ReadMcpResourceDirOutput {
     name: string;
     mimeType?: string;
   }[];
+  leftOut?: number;
   error?: string;
 }
 export interface ReadMcpResourceOutput {
@@ -1779,6 +1767,7 @@ export interface ReportFindingsOutput {
     failure_scenario: string;
     category?: string;
     severity?: "important" | "pre_existing" | "nit";
+    branch?: string;
     verdict?: "CONFIRMED" | "PLAUSIBLE";
     outcome?: "fixed" | "skipped" | "no_change_needed";
   }[];
@@ -1895,10 +1884,6 @@ export interface AskUserQuestionOutput {
   };
   afkTimeoutMs?: number;
 }
-export interface SendFeedbackOutput {
-  success: boolean;
-  message: string;
-}
 export interface EnterWorktreeOutput {
   worktreePath: string;
   worktreeBranch?: string;
@@ -1940,6 +1925,7 @@ export interface TaskUpdateOutput {
     from: string;
     to: string;
   };
+  openBlockers?: string[];
 }
 export interface TaskListOutput {
   tasks: {
@@ -1979,12 +1965,14 @@ export interface ScheduleWakeupOutput {
   wasClamped: boolean;
   stopped?: boolean;
   cancelledWakeups?: number;
+  endsTurnWhenAlone?: boolean;
 }
 export interface MonitorOutput {
   taskId: string;
   timeoutMs: number;
   persistent?: boolean;
   keptInSandboxByCheck?: boolean;
+  endsWithFinalResponse?: true;
 }
 export interface ProposeSkillsOutput {
   proposalCount: number;
@@ -2043,11 +2031,4 @@ export interface PushNotificationOutput {
   localSent?: boolean;
   disabledReason?: "config_off" | "user_present" | "no_transport";
   sentAt?: string;
-}
-export interface ClaudeDesignOutput {
-  operation: string;
-  content: {
-    [k: string]: unknown;
-  }[];
-  isError?: boolean;
 }

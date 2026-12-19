@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "dependencies": {
     "get-east-asian-width": "1.7.0",
