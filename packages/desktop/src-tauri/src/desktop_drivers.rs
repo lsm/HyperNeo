@@ -1662,6 +1662,11 @@ impl Drivers {
                             let session = arguments.as_ref().and_then(|args| args["session"].as_str());
                             active.frames.insert((session.unwrap_or_default().to_owned(), window), frame);
                         }
+                        if let Some(read) = active.approval.as_ref() {
+                            if let Some(facts) = action_guard::read_facts(read, deadline.min(Instant::now() + limit)).await {
+                                body["structuredContent"]["payment_facts"] = facts;
+                            }
+                        }
                     }
                     if tool == "bring_to_front" {
                         delivery::raise_receipt(&mut body, &observed);

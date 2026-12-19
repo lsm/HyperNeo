@@ -1,0 +1,149 @@
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { join, resolve } from 'node:path';
+
+const [dataDir, pid, windowId] = process.argv.slice(2);
+assert.equal(dataDir, process.env.HOME);
+assert.match(dataDir, /\/dh-[^/]+$/);
+assert.equal(process.env.NODE_ENV, 'test');
+process.env.HYPERNEO_DATA_DIR = dataDir;
+const evidence = process.env.EVIDENCE;
+assert(evidence, 'Set EVIDENCE to a folder for the screenshots');
+mkdirSync(evidence, { recursive: true });
+const dist = resolve(process.env.VERIFY_WEB_DIST ?? 'packages/web/dist');
+assert(existsSync(join(dist, 'neo/index.html')), 'Build web before this journey');
+writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
+
+const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
+const { getConfig } = await import('../../../packages/daemon/src/config.ts');
+const { readDesktopAppBuild } = await import('../../../packages/daemon/src/lib/desktop/app-build.ts');
+const { sessionDoorPath } = await import('../../../packages/daemon/src/lib/messaging/session-door.ts');
+const { invokeOperation } = await import('../../../packages/daemon/src/lib/operations/invoke.ts');
+const { readLocalCredential } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
+const { createWebSocketHandlers } = await import('../../../packages/daemon/src/routes/setup-websocket.ts');
+const { NeoAskTodoRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts');
+const { NeoRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-repository.ts');
+const { NeoTodoSessionRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts');
+
+const work = join(dataDir, 'work');
+const neo = `neo:${crypto.randomUUID()}`;
+const worker = 'worker-a';
+const askId = 'fixture-ask';
+const finder = 'com.apple.finder';
+const page = (change: string) => writeFileSync(join(work, 'click-revision'), change);
+writeFileSync(join(work, 'payment-page'), '');
+page('');
+
+function send(input: unknown) {
+  return new Promise<unknown>((done, reject) => {
+    const call = request({ socketPath: sessionDoorPath(), path: '/', method: 'POST', agent: false, headers: { authorization: `Bearer ${readLocalCredential()}`, 'content-type': 'application/json', connection: 'close' } }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        const result = JSON.parse(body);
+        done(result.kind === 'completed' ? result.value : result);
+      });
+    });
+    call.on('error', reject);
+    call.end(JSON.stringify({ sender: worker, name: 'message.send', input }));
+  });
+}
+
+const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(dataDir, 'daemon.db'), workspaceRoot: dataDir });
+const app = await createDaemonApp({ config, verbose: false });
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  const checked = (await readDesktopAppBuild(dataDir))?.features.includes('paymentFacts');
+  assert(checked, 'the host lists paymentFacts');
+  const db = app.db.getDatabase();
+  for (const [id, path] of [[neo, dataDir], [worker, work]])
+    db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, ?, ?, '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z', 'active', '{}', '{}')`).run(id, id, path);
+  db.prepare('UPDATE sessions SET session_context = ? WHERE id = ?').run(JSON.stringify({ spaceId: 'fixture-space' }), worker);
+  new NeoRepository(db).reserveBinding({ sessionId: neo, projectId: null, kind: 'neo' });
+  const store = new NeoAskTodoRepository(db);
+  store.openMatter({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Pay the invoice', request: 'Pay the invoice', createdAt: 1 });
+  const grant = JSON.stringify([{ bundleId: finder, name: 'Finder', seen: 'all' }]);
+  db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(grant, askId);
+  const stated = { amount: '42.00', currency: 'USD', method: 'Visa 4242' };
+  const start = (todoId: string) => {
+    store.addTodo(todoId, askId, { title: todoId, doneWhen: 'Paid', instruction: null, check: null, named: null }, 1);
+    new NeoTodoSessionRepository(db).bind(todoId, { adapter: 'hyperneo', id: worker }, 2);
+    db.prepare("UPDATE neo_todos SET state = 'doing', approved_at = 2, desktop_apps = ? WHERE id = ?").run(grant, todoId);
+  };
+  const report = (todoId: string, payment?: object) => {
+    const args = { pid: Number(pid), window_id: Number(windowId), ui_tree_revision: 1, element_token: 's00000001:0' };
+    const action = { kind: 'payment', app: finder, summary: 'Pay invoice 7', call: { tool: 'click', args }, ...(payment && { payment }) };
+    return send({ to: neo, kind: 'question', text: 'Ready to pay.', question: { todoId, title: 'Approve payment?', options: ['Approve', 'Decline'], language: 'en', action } });
+  };
+  const card = async (todoId: string) => {
+    const reported = await report(todoId, stated);
+    assert.equal((reported as { kind: string }).kind, 'accepted', JSON.stringify(reported));
+    const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', { kind: 'relay', todoId, text: 'Approve payment?', options: ['Approve', 'Decline'] }, { source: 'mcp', sessionId: neo, role: 'neo' });
+    assert(relay.kind === 'completed', JSON.stringify(relay));
+    return (relay.value as { question: { id: string } }).question.id;
+  };
+  const outcome = async (id: string) => {
+    for (let tries = 0; tries < 100; tries++) {
+      const saved = store.getQuestion(id)?.action?.outcome;
+      if (saved) return saved;
+      await Bun.sleep(200);
+    }
+    throw new Error(`No outcome: ${JSON.stringify(store.getQuestion(id))}`);
+  };
+
+  start('first');
+  for (const [name, payment, reason] of [
+    ['a card without payment facts', undefined, 'payment_facts_required'],
+    ['a card that states another amount', { ...stated, amount: '24.00' }, 'payment_not_verified'],
+  ] as const) {
+    const reply = JSON.stringify(await report('first', payment));
+    assert(reply.includes(reason), `${name}: ${reply}`);
+    assert.equal(store.listQuestions(askId).length, 0, name);
+    console.log(`${name}: no card (${reason})`);
+  }
+
+  const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req, server) {
+    const path = new URL(req.url).pathname;
+    const refusal = await app.guardRequest(req);
+    if (refusal) return refusal;
+    if (path === '/ws') {
+      const device = await app.authenticateUpgrade(req, '127.0.0.1');
+      if (!device) return new Response('Unauthorized', { status: 401 });
+      if (server.upgrade(req, { data: { connectionSessionId: 'global', device } })) return;
+      return new Response('Upgrade failed', { status: 500 });
+    }
+    const asset = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
+    return await asset.exists() ? new Response(asset) : new Response('Not found', { status: 404 });
+  }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
+  let sent = 0;
+  try {
+    const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: not shown on the page'];
+    for (const [name, todoId, change, dispatched] of [
+      ['other text changes before the press', 'first', 'context', true],
+      ['the amount due changes before the press', 'second', 'amount', false],
+    ] as const) {
+      if (todoId !== 'first') start(todoId);
+      page('');
+      const id = await card(todoId);
+      page(change);
+      const pairing = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic payment browser' })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
+      const pair = JSON.parse(await new Response(pairing.stdout).text()).reply;
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown, shot: join(evidence, `payment-card-${todoId}.png`) };
+      const browser = Bun.spawn(['node', join(import.meta.dir, 'desktop-payment-card-web.mjs')], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
+      assert.equal(await browser.exited, 0, 'Browser journey');
+      const result = await outcome(id);
+      const text = JSON.stringify(result);
+      assert.equal(text, JSON.stringify(dispatched ? { done: 'Desktop host confirmed the action.' } : { not_done: 'payment_changed' }), name);
+      console.log(`${name}: ${dispatched ? 'sent' : 'not sent'} ${text}`);
+      if (dispatched) sent++;
+    }
+  } finally { front.stop(true); }
+  console.log(`sent=${sent}`);
+} finally {
+  await app.cleanup();
+}
+process.exit(0);

@@ -1,5 +1,6 @@
 import type {
   DeleteFollowup,
+  NeoPaymentFacts,
   NeoQuestionAction,
   NeoQuestionClipboardSnapshot,
 } from '@hyperneo/shared/types/neo-ask';
@@ -66,6 +67,71 @@ const Detail = z
   .min(1)
   .max(100)
   .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+export const PaymentStated = z.strictObject({
+  amount: Detail,
+  currency: Detail,
+  method: Detail,
+  payee: Detail.optional(),
+});
+export const PaymentFacts = z.strictObject({
+  address: z.string().nullable(),
+  button: z.tuple([z.string(), z.string()]),
+  amount: z.tuple([z.string(), z.string()]).nullable(),
+  numbers: z.array(z.string()),
+  payee: z.array(z.string()),
+  method: z.array(z.string()),
+  choices: z.array(z.tuple([z.string(), z.unknown()])),
+});
+const CURRENCIES: Record<string, string[]> = {
+  $: ['usd', 'cad', 'aud', 'nzd', 'hkd', 'sgd'],
+  '€': ['eur'],
+  '£': ['gbp'],
+  '¥': ['cny', 'jpy'],
+  '￥': ['cny', 'jpy'],
+  '₹': ['inr'],
+  元: ['cny'],
+};
+const amountValue = (text: string) =>
+  Number(
+    text
+      .replace(/[^\d.,]/g, '')
+      .replace(/[.,](?=\d{1,2}$)/, '#')
+      .replace(/[.,]/g, '')
+      .replace('#', '.')
+  );
+
+export function checkPaymentFacts(
+  stated: NeoQuestionAction['payment'],
+  facts: NeoPaymentFacts | undefined
+): { value: NeoPaymentFacts } | { reason: string } {
+  if (!stated)
+    return {
+      reason:
+        'payment_facts_required: add question.action.payment {amount, currency, method, payee?} as the page shows them.',
+    };
+  const unverified = (what: string) => ({
+    reason: `payment_not_verified: ${what}. Hand the final press to the human.`,
+  });
+  if (!facts?.amount) return unverified('the page shows no single amount due');
+  const [amount, unit] = facts.amount;
+  const currency = stated.currency.toLowerCase();
+  if (amountValue(stated.amount) !== amountValue(amount))
+    return unverified(`the page shows ${amount} ${unit}`);
+  if (currency !== unit && !CURRENCIES[unit]?.includes(currency))
+    return unverified(`the page shows the currency ${unit}`);
+  const shows = (list: string[], text: string) =>
+    list.some((shown) => shown.includes(text.toLowerCase()));
+  if (facts.method.length && !shows(facts.method, stated.method))
+    return unverified(`the page shows the method ${facts.method.join(', ')}`);
+  const host = facts.address ? (URL.parse(facts.address)?.hostname ?? '') : '';
+  if (stated.payee && !shows([...facts.payee, host], stated.payee))
+    return unverified(`the page names the payee ${[host, ...facts.payee].join(', ')}`);
+  return { value: facts };
+}
+
+const approvedPayment = ({ snapshot }: NeoQuestionAction) =>
+  snapshot && 'window' in snapshot ? snapshot.payment : undefined;
+
 const normalizeStepText = (text: string) => text.normalize('NFKC').replaceAll('_', ' ');
 const commitment =
   /\b(pay(?:ment|now)?|buy(?:now)?|purchase|(?:place)?order|delete|remove|send|transfer|final|checkout|terms|agree|subscribe|cancel|save)\b/i;
@@ -96,6 +162,7 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
   WorkerActionBase.extend({
     kind: z.enum(['payment', 'account', 'send', 'delete', 'step']),
     plan: StepPlan.optional(),
+    payment: PaymentStated.optional(),
     confirm: DeleteDialog.optional(),
     call: DesktopCallInput.refine(
       (call) =>
@@ -107,7 +174,8 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
           'An action that needs approval cannot request repeat or copy tracking or use a clipboard tool.',
       }
     ),
-  }).refine(({ confirm, kind, plan, call: { tool, args } }) => {
+  }).refine(({ confirm, kind, plan, payment, call: { tool, args } }) => {
+    if (payment && kind !== 'payment') return false;
     if (kind !== 'step') return !plan && (!confirm || (kind === 'delete' && tool === 'click'));
     return (
       !confirm &&
@@ -266,11 +334,24 @@ async function reviewRead(
     action.call,
     stored,
     action.confirm,
-    byLabel
+    byLabel || (!!stored && !!approvedPayment(action))
   );
   if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
     return approvalReadFailure(read.reason, dataDir);
   if (!read.value) return { reason: read.reason };
+  if (
+    action.kind === 'payment' &&
+    !stored &&
+    (await readDesktopAppBuild(dataDir))?.features.includes('paymentFacts')
+  ) {
+    const shown = z
+      .object({ payment_facts: PaymentFacts.optional().catch(undefined) })
+      .safeParse(reply.structuredContent).data?.payment_facts;
+    const payment = checkPaymentFacts(action.payment, shown);
+    if ('reason' in payment) return payment;
+    const snapshot = { ...read.value.snapshot, payment: payment.value };
+    return { value: { ...read.value, snapshot, plan, session } };
+  }
   if (action.kind === 'step') {
     const first = action.plan?.steps[0];
     if (
@@ -451,7 +532,9 @@ async function prepareWorkerActionAttempt(
   if (expectedWorkDir !== undefined && scope.workDir !== expectedWorkDir)
     return { refused: 'target_changed' };
   const { tool, args } = action.call;
-  const byView = CARD_VIEW_KINDS.has(action.kind) && typeof args.element_token === 'string';
+  const paymentFacts = approvedPayment(action);
+  const byView =
+    !!paymentFacts || (CARD_VIEW_KINDS.has(action.kind) && typeof args.element_token === 'string');
   const stored = action.snapshot;
   const read = await readWorkerActionSnapshot(action, scope, stored, deadline, byView).catch(
     () => 'desktop_host_error'
@@ -464,10 +547,11 @@ async function prepareWorkerActionAttempt(
     !sameActionCard(action.kind, stored, read.snapshot)
   )
     return { refused: 'context_changed' };
-  const cardCompare =
-    byView &&
-    tool === 'click' &&
-    (await readDesktopAppBuild(scope.dataDir))?.features.includes('approvedCardView')
+  const cardCompare = paymentFacts
+    ? 'view'
+    : byView &&
+        tool === 'click' &&
+        (await readDesktopAppBuild(scope.dataDir))?.features.includes('approvedCardView')
       ? action.kind === 'step'
         ? 'view'
         : 'values'
@@ -515,6 +599,7 @@ async function prepareWorkerActionAttempt(
           approvedCard,
           ...(action.kind === 'step' && { stepPlan: action.plan }),
           ...(cardCompare && { cardCompare }),
+          ...(paymentFacts && { paymentFacts }),
           deadline,
           dispatchByMs: expiresAt,
           ...call,

@@ -16,7 +16,9 @@ try:
     host.start()
     proof = subprocess.run(['bun', Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).with_suffix('.ts'),
                             host.root, str(pid), str(window)], stdout=subprocess.PIPE, text=True,
-                           env={'HOME': str(host.root), 'PATH': os.environ['PATH'], 'NODE_ENV': 'test'})
+                           env={'HOME': str(host.root), 'PATH': os.environ['PATH'], 'NODE_ENV': 'test',
+                                **{name: os.environ[name] for name in
+                                   ('NODE_PATH', 'VERIFY_BROWSER', 'VERIFY_WEB_DIST', 'EVIDENCE') if name in os.environ}})
     print(proof.stdout, end='')
     proof.check_returncode()
     clicks = next(host.work.glob('log-*')).read_text().count('call click ')

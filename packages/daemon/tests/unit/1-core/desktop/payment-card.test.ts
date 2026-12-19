@@ -1,0 +1,266 @@
+import type { NeoPaymentFacts, NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { createNeoWorkerQuestionWriter } from '../../../../src/lib/neo/question-operations.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const host = vi.hoisted(() => ({
+  calls: [] as { tool: string; paymentFacts?: unknown; cardCompare?: string }[],
+  timer: '',
+  facts: undefined as unknown,
+  features: [] as string[],
+}));
+vi.mock('../../../../src/lib/desktop/call-audit.ts', () => ({
+  dispatchAuditedDesktopCall: async (
+    _dir: string,
+    request: { tool: string; arguments: { locate?: unknown } }
+  ) => {
+    host.calls.push(request);
+    return {
+      decision: 'allowed',
+      reason: null,
+      dispatched: true,
+      bundle_id: app,
+      structuredContent:
+        request.tool === 'get_window_state'
+          ? {
+              ...page,
+              observations: [
+                ...page.observations,
+                { role: 'AXStaticText', label: host.timer, depth: 1, walk_order: 9 },
+              ],
+              ...(request.arguments.locate !== undefined && { payment_facts: host.facts }),
+            }
+          : { effect: 'confirmed' },
+    };
+  },
+}));
+vi.mock('../../../../src/lib/desktop/app-build.ts', () => ({
+  readDesktopAppBuild: async () => ({ version: '1', commit: null, features: host.features }),
+}));
+
+const { checkPaymentFacts, prepareWorkerAction, readWorkerActionSnapshot, WorkerActionSchema } =
+  await import('../../../../src/lib/desktop/worker-action.ts');
+
+const app = 'com.google.Chrome';
+const page = {
+  pid: 42,
+  window_id: 7,
+  window_title: 'Checkout',
+  window_bounds: { x: 0, y: 0 },
+  screenshot_scale: 2,
+  ui_tree_revision: 6,
+  located: 1,
+  elements: [
+    {
+      role: 'AXButton',
+      label: 'Pay',
+      depth: 2,
+      walk_order: 1,
+      element_token: 's00000006:1',
+      web_origin: 'https://shop.example',
+      frame: { x: 10, y: 50, w: 80, h: 20 },
+    },
+  ],
+  observations: [{ role: 'AXStaticText', label: 'Amount due $42.00', depth: 2, walk_order: 0 }],
+};
+const facts: NeoPaymentFacts = {
+  address: 'https://shop.example/pay?invoice=7',
+  button: ['AXButton', 'pay'],
+  amount: ['42.00', '$'],
+  numbers: ['inv-7'],
+  payee: ['acme store'],
+  method: ['visa ending in 4242'],
+  choices: [['visa ending in 4242', 1]],
+};
+const stated = { amount: '42.00', currency: 'USD', method: '4242', payee: 'Acme Store' };
+const call = {
+  tool: 'click',
+  args: { pid: 42, window_id: 7, element_token: 's00000006:1', ui_tree_revision: 6 },
+};
+const scope = {
+  todo: {
+    id: 'todo',
+    worker: 'worker',
+    title: 'Pay',
+    named: null,
+    apps: JSON.stringify([{ bundleId: app }]),
+    askApps: JSON.stringify([{ bundleId: app, seen: 'all' }]),
+    active: 1,
+  },
+  workDir: '/work',
+  liveTodos: ['todo'],
+  dataDir: '/data',
+  recordAudit: async () => {},
+  recordPaymentSeen: async () => {},
+};
+const action = (payment?: typeof stated) =>
+  ({ kind: 'payment', app, summary: 'Pay the invoice', call, payment }) as NeoQuestionAction;
+
+beforeEach(() => {
+  host.calls = [];
+  host.facts = facts;
+  host.timer = '';
+  host.features = ['paymentFacts'];
+});
+
+describe('checkPaymentFacts', () => {
+  test('accepts what the page shows', () => {
+    expect(checkPaymentFacts(stated, facts)).toEqual({ value: facts });
+    const euro = { ...facts, amount: ['1.234,50', '€'] as [string, string], payee: [] };
+    expect(
+      checkPaymentFacts(
+        { ...stated, amount: '1234.50', currency: 'eur', payee: 'shop.example' },
+        euro
+      )
+    ).toEqual({ value: euro });
+    expect(
+      checkPaymentFacts({ ...stated, method: 'Mastercard' }, { ...facts, method: [] })
+    ).toHaveProperty('value');
+  });
+
+  test.each([
+    ['no stated payment', undefined, facts, 'payment_facts_required'],
+    [
+      'no single amount due',
+      stated,
+      { ...facts, amount: null },
+      'the page shows no single amount due',
+    ],
+    ['another amount', { ...stated, amount: '24.00' }, facts, 'the page shows 42.00 $'],
+    ['another currency', { ...stated, currency: 'EUR' }, facts, 'the currency $'],
+    ['another method', { ...stated, method: '1111' }, facts, 'the method visa ending in 4242'],
+    ['another payee', { ...stated, payee: 'Other' }, facts, 'the payee shop.example, acme store'],
+  ] as const)('refuses %s', (_, given, shown, reason) => {
+    const checked = checkPaymentFacts(given, shown);
+    expect(checked).toHaveProperty('reason');
+    expect('reason' in checked && checked.reason).toContain(reason);
+  });
+
+  test('a stated payment belongs only to a payment card', () => {
+    expect(WorkerActionSchema.safeParse(action(stated)).success).toBe(true);
+    expect(WorkerActionSchema.safeParse({ ...action(stated), kind: 'account' }).success).toBe(
+      false
+    );
+  });
+});
+
+describe('readWorkerActionSnapshot', () => {
+  test('keeps the payment facts the host read on the card', async () => {
+    const read = await readWorkerActionSnapshot(action(stated), scope);
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot.payment).toEqual(facts);
+  });
+
+  test('refuses a payment card the page does not show', async () => {
+    host.facts = { ...facts, amount: null };
+    expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
+    expect(await readWorkerActionSnapshot(action(), scope)).toMatch(/^payment_facts_required/);
+  });
+
+  test('leaves the card as it is with a host that does not list the feature', async () => {
+    host.features = [];
+    host.facts = undefined;
+    const read = await readWorkerActionSnapshot(action(), scope);
+    expect(typeof read !== 'string' && 'token' in read && read.snapshot).not.toHaveProperty(
+      'payment'
+    );
+  });
+});
+
+describe('prepareWorkerAction', () => {
+  test('sends the approved facts with the input', async () => {
+    const read = await readWorkerActionSnapshot(action(stated), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const prepared = await prepareWorkerAction(
+      { ...action(stated), snapshot: read.snapshot },
+      'card',
+      Date.now() + 600000,
+      async () => scope
+    );
+    await prepared.perform?.();
+    expect(host.calls.find((request) => request.tool === 'click')).toMatchObject({
+      paymentFacts: facts,
+      cardCompare: 'view',
+    });
+  });
+
+  test('keeps the card when other text on the page changes', async () => {
+    const read = await readWorkerActionSnapshot(action(stated), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const approved = { ...action(stated), snapshot: read.snapshot };
+    host.timer = 'Offer ends in 09:58';
+    expect(typeof (await readWorkerActionSnapshot(approved, scope, read.snapshot))).toBe('object');
+    const prepared = await prepareWorkerAction(
+      approved,
+      'card',
+      Date.now() + 600000,
+      async () => scope
+    );
+    expect(prepared).toHaveProperty('perform');
+    const older = { ...approved, snapshot: { ...read.snapshot, payment: undefined } };
+    expect(await readWorkerActionSnapshot(older, scope, older.snapshot)).toBe('context_changed');
+  });
+});
+
+describe('createNeoWorkerQuestionWriter', () => {
+  test('shows the site, amount, payee and method on the payment card', async () => {
+    const db = new Database(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    const store = new NeoAskTodoRepository(db);
+    const sessions = new NeoTodoSessionRepository(db);
+    store.openMatter({
+      id: 'ask',
+      sessionId: 'neo',
+      projectId: null,
+      originMessageId: null,
+      title: 'Pay',
+      request: 'Pay',
+      createdAt: 1,
+    });
+    const todo = store.addTodo(
+      'todo',
+      'ask',
+      { title: 'Pay', doneWhen: 'Done', check: null, instruction: null, named: null },
+      1
+    );
+    const ref = { adapter: 'hyperneo', id: 'worker' };
+    sessions.bind(todo.id, ref, 2);
+    store.updateTodo(todo, { state: 'doing', startedAt: 2 }, 2);
+    const read = await readWorkerActionSnapshot(action(stated), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const write = createNeoWorkerQuestionWriter(
+      store,
+      sessions,
+      () => 'en',
+      async (source) => ({ ...source, name: 'W', label: 'W', provider: 'Test', link: null }),
+      undefined,
+      undefined,
+      false,
+      undefined,
+      { ...read.snapshot, payment: { ...facts, method: [] } }
+    );
+    const written = await write(ref, {
+      todoId: 'todo',
+      kind: 'question',
+      title: 'Approve payment',
+      options: ['Approve', 'Decline'],
+      language: 'en',
+      report: 'Pay it',
+      action: action(stated),
+    });
+    expect(written).toMatchObject({ ok: true });
+    expect(store.listQuestions('ask')[0].text).toBe(
+      [
+        `Payment · ${app}`,
+        'https://shop.example',
+        'Amount: 42.00 $',
+        'Payee: shop.example · acme store',
+        'Method: not shown on the page',
+        'Pay the invoice',
+      ].join('\n')
+    );
+  });
+});

@@ -3,8 +3,8 @@
 Use macOS with Finder running and Bun 1.5.0. The daemon's dispatch function
 drives the embedded Desktop host and a fake driver that shows a page with an
 amount due. Finder supplies the process and window identity only. No GUI input
-is sent. The daemon does not send payment facts yet, so the script adds them to
-the request itself.
+is sent. The script adds the payment facts to the request itself; for the daemon's
+own card, see [the payment card](desktop-payment-card.md).
 
 ```sh
 cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \

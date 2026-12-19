@@ -24689,6 +24689,41 @@
                         ],
                         "type": "string"
                       },
+                      "payment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          },
+                          "currency": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          },
+                          "method": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          },
+                          "payee": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "amount",
+                          "currency",
+                          "method"
+                        ],
+                        "type": "object"
+                      },
                       "plan": {
                         "additionalProperties": false,
                         "properties": {
@@ -32645,6 +32680,41 @@
                                   }
                                 ]
                               },
+                              "payment": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "currency": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "method": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "payee": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amount",
+                                  "currency",
+                                  "method"
+                                ],
+                                "type": "object"
+                              },
                               "plan": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -32728,6 +32798,95 @@
                                         "required": [
                                           "role",
                                           "dialogs"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "payment": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "address": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "amount": {
+                                            "anyOf": [
+                                              {
+                                                "items": false,
+                                                "maxItems": 2,
+                                                "minItems": 2,
+                                                "prefixItems": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "string"
+                                                  }
+                                                ],
+                                                "type": "array"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "button": {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          "choices": {
+                                            "items": {
+                                              "items": false,
+                                              "maxItems": 2,
+                                              "minItems": 2,
+                                              "prefixItems": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {}
+                                              ],
+                                              "type": "array"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "method": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "numbers": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "payee": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "address",
+                                          "button",
+                                          "amount",
+                                          "numbers",
+                                          "payee",
+                                          "method",
+                                          "choices"
                                         ],
                                         "type": "object"
                                       },
@@ -37018,6 +37177,41 @@
                                 }
                               ]
                             },
+                            "payment": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "currency": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "method": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                },
+                                "payee": {
+                                  "maxLength": 100,
+                                  "minLength": 1,
+                                  "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "amount",
+                                "currency",
+                                "method"
+                              ],
+                              "type": "object"
+                            },
                             "plan": {
                               "additionalProperties": false,
                               "properties": {
@@ -37101,6 +37295,95 @@
                                       "required": [
                                         "role",
                                         "dialogs"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "payment": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "address": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "amount": {
+                                          "anyOf": [
+                                            {
+                                              "items": false,
+                                              "maxItems": 2,
+                                              "minItems": 2,
+                                              "prefixItems": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "string"
+                                                }
+                                              ],
+                                              "type": "array"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "button": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "string"
+                                            }
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "choices": {
+                                          "items": {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {}
+                                            ],
+                                            "type": "array"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "method": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "numbers": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "payee": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": [
+                                        "address",
+                                        "button",
+                                        "amount",
+                                        "numbers",
+                                        "payee",
+                                        "method",
+                                        "choices"
                                       ],
                                       "type": "object"
                                     },
@@ -42725,6 +43008,41 @@
                             }
                           ]
                         },
+                        "payment": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            },
+                            "currency": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            },
+                            "method": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            },
+                            "payee": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "currency",
+                            "method"
+                          ],
+                          "type": "object"
+                        },
                         "plan": {
                           "additionalProperties": false,
                           "properties": {
@@ -42808,6 +43126,95 @@
                                   "required": [
                                     "role",
                                     "dialogs"
+                                  ],
+                                  "type": "object"
+                                },
+                                "payment": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "address": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "amount": {
+                                      "anyOf": [
+                                        {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "string"
+                                            }
+                                          ],
+                                          "type": "array"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "button": {
+                                      "items": false,
+                                      "maxItems": 2,
+                                      "minItems": 2,
+                                      "prefixItems": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "string"
+                                        }
+                                      ],
+                                      "type": "array"
+                                    },
+                                    "choices": {
+                                      "items": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {}
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "method": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "numbers": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "payee": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "address",
+                                    "button",
+                                    "amount",
+                                    "numbers",
+                                    "payee",
+                                    "method",
+                                    "choices"
                                   ],
                                   "type": "object"
                                 },
@@ -44117,6 +44524,41 @@
                                   }
                                 ]
                               },
+                              "payment": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "currency": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "method": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "payee": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amount",
+                                  "currency",
+                                  "method"
+                                ],
+                                "type": "object"
+                              },
                               "plan": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -44200,6 +44642,95 @@
                                         "required": [
                                           "role",
                                           "dialogs"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "payment": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "address": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "amount": {
+                                            "anyOf": [
+                                              {
+                                                "items": false,
+                                                "maxItems": 2,
+                                                "minItems": 2,
+                                                "prefixItems": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "string"
+                                                  }
+                                                ],
+                                                "type": "array"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "button": {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          "choices": {
+                                            "items": {
+                                              "items": false,
+                                              "maxItems": 2,
+                                              "minItems": 2,
+                                              "prefixItems": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {}
+                                              ],
+                                              "type": "array"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "method": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "numbers": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "payee": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "address",
+                                          "button",
+                                          "amount",
+                                          "numbers",
+                                          "payee",
+                                          "method",
+                                          "choices"
                                         ],
                                         "type": "object"
                                       },
@@ -49414,6 +49945,41 @@
                               }
                             ]
                           },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "method": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "payee": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "amount",
+                              "currency",
+                              "method"
+                            ],
+                            "type": "object"
+                          },
                           "plan": {
                             "additionalProperties": false,
                             "properties": {
@@ -49497,6 +50063,95 @@
                                     "required": [
                                       "role",
                                       "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "payment": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "address": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "button": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "choices": {
+                                        "items": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {}
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "method": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "numbers": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "payee": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "address",
+                                      "button",
+                                      "amount",
+                                      "numbers",
+                                      "payee",
+                                      "method",
+                                      "choices"
                                     ],
                                     "type": "object"
                                   },
@@ -50521,6 +51176,41 @@
                               }
                             ]
                           },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "method": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "payee": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "amount",
+                              "currency",
+                              "method"
+                            ],
+                            "type": "object"
+                          },
                           "plan": {
                             "additionalProperties": false,
                             "properties": {
@@ -50604,6 +51294,95 @@
                                     "required": [
                                       "role",
                                       "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "payment": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "address": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "button": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "choices": {
+                                        "items": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {}
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "method": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "numbers": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "payee": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "address",
+                                      "button",
+                                      "amount",
+                                      "numbers",
+                                      "payee",
+                                      "method",
+                                      "choices"
                                     ],
                                     "type": "object"
                                   },
@@ -52413,6 +53192,41 @@
                           }
                         ]
                       },
+                      "payment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          },
+                          "currency": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          },
+                          "method": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          },
+                          "payee": {
+                            "maxLength": 100,
+                            "minLength": 1,
+                            "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "amount",
+                          "currency",
+                          "method"
+                        ],
+                        "type": "object"
+                      },
                       "plan": {
                         "additionalProperties": false,
                         "properties": {
@@ -52496,6 +53310,95 @@
                                 "required": [
                                   "role",
                                   "dialogs"
+                                ],
+                                "type": "object"
+                              },
+                              "payment": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "address": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "amount": {
+                                    "anyOf": [
+                                      {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "button": {
+                                    "items": false,
+                                    "maxItems": 2,
+                                    "minItems": 2,
+                                    "prefixItems": [
+                                      {
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "string"
+                                      }
+                                    ],
+                                    "type": "array"
+                                  },
+                                  "choices": {
+                                    "items": {
+                                      "items": false,
+                                      "maxItems": 2,
+                                      "minItems": 2,
+                                      "prefixItems": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {}
+                                      ],
+                                      "type": "array"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "method": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "numbers": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "payee": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "address",
+                                  "button",
+                                  "amount",
+                                  "numbers",
+                                  "payee",
+                                  "method",
+                                  "choices"
                                 ],
                                 "type": "object"
                               },
@@ -54322,6 +55225,41 @@
                               }
                             ]
                           },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "method": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "payee": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "amount",
+                              "currency",
+                              "method"
+                            ],
+                            "type": "object"
+                          },
                           "plan": {
                             "additionalProperties": false,
                             "properties": {
@@ -54405,6 +55343,95 @@
                                     "required": [
                                       "role",
                                       "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "payment": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "address": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "button": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "choices": {
+                                        "items": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {}
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "method": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "numbers": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "payee": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "address",
+                                      "button",
+                                      "amount",
+                                      "numbers",
+                                      "payee",
+                                      "method",
+                                      "choices"
                                     ],
                                     "type": "object"
                                   },
@@ -55429,6 +56456,41 @@
                               }
                             ]
                           },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "method": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "payee": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "amount",
+                              "currency",
+                              "method"
+                            ],
+                            "type": "object"
+                          },
                           "plan": {
                             "additionalProperties": false,
                             "properties": {
@@ -55512,6 +56574,95 @@
                                     "required": [
                                       "role",
                                       "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "payment": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "address": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "button": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "choices": {
+                                        "items": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {}
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "method": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "numbers": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "payee": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "address",
+                                      "button",
+                                      "amount",
+                                      "numbers",
+                                      "payee",
+                                      "method",
+                                      "choices"
                                     ],
                                     "type": "object"
                                   },
@@ -56746,6 +57897,41 @@
                               }
                             ]
                           },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "method": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "payee": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "amount",
+                              "currency",
+                              "method"
+                            ],
+                            "type": "object"
+                          },
                           "plan": {
                             "additionalProperties": false,
                             "properties": {
@@ -56829,6 +58015,95 @@
                                     "required": [
                                       "role",
                                       "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "payment": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "address": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "button": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "choices": {
+                                        "items": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {}
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "method": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "numbers": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "payee": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "address",
+                                      "button",
+                                      "amount",
+                                      "numbers",
+                                      "payee",
+                                      "method",
+                                      "choices"
                                     ],
                                     "type": "object"
                                   },
@@ -57853,6 +59128,41 @@
                               }
                             ]
                           },
+                          "payment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "currency": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "method": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              },
+                              "payee": {
+                                "maxLength": 100,
+                                "minLength": 1,
+                                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "amount",
+                              "currency",
+                              "method"
+                            ],
+                            "type": "object"
+                          },
                           "plan": {
                             "additionalProperties": false,
                             "properties": {
@@ -57936,6 +59246,95 @@
                                     "required": [
                                       "role",
                                       "dialogs"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "payment": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "address": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "amount": {
+                                        "anyOf": [
+                                          {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "button": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "string"
+                                          }
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "choices": {
+                                        "items": {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {}
+                                          ],
+                                          "type": "array"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "method": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "numbers": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "payee": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "address",
+                                      "button",
+                                      "amount",
+                                      "numbers",
+                                      "payee",
+                                      "method",
+                                      "choices"
                                     ],
                                     "type": "object"
                                   },
@@ -61099,6 +62498,41 @@
                             }
                           ]
                         },
+                        "payment": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            },
+                            "currency": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            },
+                            "method": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            },
+                            "payee": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "amount",
+                            "currency",
+                            "method"
+                          ],
+                          "type": "object"
+                        },
                         "plan": {
                           "additionalProperties": false,
                           "properties": {
@@ -61182,6 +62616,95 @@
                                   "required": [
                                     "role",
                                     "dialogs"
+                                  ],
+                                  "type": "object"
+                                },
+                                "payment": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "address": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "amount": {
+                                      "anyOf": [
+                                        {
+                                          "items": false,
+                                          "maxItems": 2,
+                                          "minItems": 2,
+                                          "prefixItems": [
+                                            {
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "string"
+                                            }
+                                          ],
+                                          "type": "array"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "button": {
+                                      "items": false,
+                                      "maxItems": 2,
+                                      "minItems": 2,
+                                      "prefixItems": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "string"
+                                        }
+                                      ],
+                                      "type": "array"
+                                    },
+                                    "choices": {
+                                      "items": {
+                                        "items": false,
+                                        "maxItems": 2,
+                                        "minItems": 2,
+                                        "prefixItems": [
+                                          {
+                                            "type": "string"
+                                          },
+                                          {}
+                                        ],
+                                        "type": "array"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "method": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "numbers": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "payee": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "address",
+                                    "button",
+                                    "amount",
+                                    "numbers",
+                                    "payee",
+                                    "method",
+                                    "choices"
                                   ],
                                   "type": "object"
                                 },
@@ -62491,6 +64014,41 @@
                                   }
                                 ]
                               },
+                              "payment": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "currency": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "method": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  },
+                                  "payee": {
+                                    "maxLength": 100,
+                                    "minLength": 1,
+                                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "amount",
+                                  "currency",
+                                  "method"
+                                ],
+                                "type": "object"
+                              },
                               "plan": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -62574,6 +64132,95 @@
                                         "required": [
                                           "role",
                                           "dialogs"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "payment": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "address": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "amount": {
+                                            "anyOf": [
+                                              {
+                                                "items": false,
+                                                "maxItems": 2,
+                                                "minItems": 2,
+                                                "prefixItems": [
+                                                  {
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "string"
+                                                  }
+                                                ],
+                                                "type": "array"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "button": {
+                                            "items": false,
+                                            "maxItems": 2,
+                                            "minItems": 2,
+                                            "prefixItems": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "string"
+                                              }
+                                            ],
+                                            "type": "array"
+                                          },
+                                          "choices": {
+                                            "items": {
+                                              "items": false,
+                                              "maxItems": 2,
+                                              "minItems": 2,
+                                              "prefixItems": [
+                                                {
+                                                  "type": "string"
+                                                },
+                                                {}
+                                              ],
+                                              "type": "array"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "method": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "numbers": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "payee": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "address",
+                                          "button",
+                                          "amount",
+                                          "numbers",
+                                          "payee",
+                                          "method",
+                                          "choices"
                                         ],
                                         "type": "object"
                                       },
