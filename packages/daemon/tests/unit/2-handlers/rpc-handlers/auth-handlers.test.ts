@@ -190,6 +190,19 @@ describe('Auth RPC Handlers', () => {
       expect(result.providers[0]).toMatchObject({ isAuthenticated: true, signIn: 'waiting' });
     });
 
+    it('reports which version of the credential is in use', async () => {
+      getProviderRegistry().register(
+        createMockProvider({
+          getAuthStatus: async () => ({ isAuthenticated: true, credentialVersion: 3 }),
+        })
+      );
+
+      const handler = messageHubData.handlers.get('auth.providers');
+      const result = (await handler!({}, {})) as { providers: unknown[] };
+
+      expect(result.providers[0]).toMatchObject({ credentialVersion: 3 });
+    });
+
     it('uses isAvailable when getAuthStatus not implemented', async () => {
       const testRegistry = getProviderRegistry();
       const mockProvider = createMockProvider({

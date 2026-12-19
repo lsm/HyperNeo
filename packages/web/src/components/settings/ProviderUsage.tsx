@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'preact/hooks';
+import { cn } from '../../lib/utils.ts';
+import { Button } from '../ui/Button.tsx';
+import type { EnrichedProvider } from './provider-status.ts';
+import { readProviderUsage, type UsageView } from './provider-usage.ts';
+import { SettingsGroup, SettingsRow, SettingsSection } from './SettingsSection.tsx';
+
+const NEARLY_USED_PERCENT = 80;
+
+interface Reading {
+  source: string;
+  view?: UsageView;
+  error?: string;
+}
+
+function UsageMeter({ label, percent, reset }: UsageView['limits'][number]) {
+  return (
+    <SettingsRow label={label} description={reset}>
+      <div class="flex items-center gap-3">
+        <div
+          role="meter"
+          aria-label={`${label} used`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          class="h-1.5 w-24 overflow-hidden rounded-full bg-line sm:w-48"
+        >
+          <div
+            class={cn(
+              'h-full rounded-full',
+              percent === 100
+                ? 'bg-danger'
+                : percent >= NEARLY_USED_PERCENT
+                  ? 'bg-warning'
+                  : 'bg-accent'
+            )}
+            style={{ width: `${percent}%` }}
+          />
+        </div>
+        <span class="w-20 text-right text-sm tabular-nums text-fg-muted">{percent}% used</span>
+      </div>
+    </SettingsRow>
+  );
+}
+
+export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
+  const { providerId, configJson, authStatus } = provider;
+  const readable =
+    provider.kind !== 'custom_endpoint' &&
+    provider.isEnabled &&
+    (provider.available || Boolean(authStatus?.isAuthenticated));
+  const source = JSON.stringify([
+    providerId,
+    configJson,
+    authStatus?.credentialVersion,
+    authStatus?.user?.email,
+  ]);
+  const [reading, setReading] = useState<Reading | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!readable) return;
+    let live = true;
+    setLoading(true);
+    readProviderUsage(providerId)
+      .then((view) => live && setReading({ source, view }))
+      .catch(
+        (err) =>
+          live &&
+          setReading({
+            source,
+            error: err instanceof Error ? err.message : 'Could not read the usage',
+          })
+      )
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [readable, source, attempt]);
+
+  const current = reading?.source === source ? reading : null;
+  const view = current?.view;
+  if (!readable || view?.supported === false) return null;
+
+  return (
+    <SettingsSection
+      title="Usage"
+      description="Read from the provider each time you open this page."
+      actions={
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => setAttempt((count) => count + 1)}
+          loading={loading}
+        >
+          Refresh usage
+        </Button>
+      }
+    >
+      {current?.error && (
+        <p role="alert" class="break-words px-1 text-sm text-danger-soft">
+          {current.error}
+        </p>
+      )}
+      {!current && <div class="st-empty">Reading usage…</div>}
+      {view && (
+        <SettingsGroup>
+          {view.limits.map((limit, index) => (
+            <UsageMeter key={`${index}:${limit.label}`} {...limit} />
+          ))}
+          {view.balances.map(({ label, text }, index) => (
+            <SettingsRow key={`${index}:${label}`} label={label}>
+              <span class="text-sm tabular-nums text-fg">{text}</span>
+            </SettingsRow>
+          ))}
+          {view.limits.length + view.balances.length === 0 && (
+            <div class="st-empty">This account has no limit or balance to show.</div>
+          )}
+        </SettingsGroup>
+      )}
+    </SettingsSection>
+  );
+}

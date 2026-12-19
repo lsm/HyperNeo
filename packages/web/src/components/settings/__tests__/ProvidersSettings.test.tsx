@@ -84,6 +84,14 @@ vi.mock('../../../lib/api-helpers.ts', () => ({
   listAvailableModels: () => mockListAvailableModels(),
 }));
 
+vi.mock('../provider-usage.ts', () => ({
+  readProviderUsage: async () => ({
+    supported: true,
+    limits: [{ label: '5 hours', percent: 42 }],
+    balances: [],
+  }),
+}));
+
 vi.mock('../../../lib/toast.ts', () => ({
   toast: {
     error: (msg: string) => mockToastError(msg),
@@ -701,6 +709,15 @@ describe('ProvidersSettings', () => {
     render(<ProvidersSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sessions & Clients' }));
     expect(mockNavigateToSettings).toHaveBeenCalledWith('harness');
+  });
+
+  it("shows how much of the plan is used on a provider's page", async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [createMockProvider('2', 'kimi', { displayName: 'Kimi', available: true })],
+    });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('Kimi'));
+    expect(await screen.findByText('42% used')).toBeTruthy();
   });
 
   it('removes a provider only after a confirmation', async () => {

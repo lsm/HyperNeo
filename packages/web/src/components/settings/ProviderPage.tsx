@@ -10,6 +10,7 @@ import { StatusDot } from '../ui/StatusDot.tsx';
 import { ProviderClient } from './ProviderClient.tsx';
 import { ProviderConnection } from './ProviderConnection.tsx';
 import { ProviderModels } from './ProviderModels.tsx';
+import { ProviderUsage } from './ProviderUsage.tsx';
 import { type EnrichedProvider, providerStatus } from './provider-status.ts';
 import { SettingsDangerGroup, SettingsRow, SettingsToggle } from './SettingsSection.tsx';
 import type { ModelsDraft } from './useVisibleModels.ts';
@@ -105,6 +106,7 @@ export function ProviderPage({
         signingIn={busy}
         onEditServer={onEditServer}
       />
+      <ProviderUsage provider={provider} />
       {!custom && (
         <ProviderModels
           provider={provider}
