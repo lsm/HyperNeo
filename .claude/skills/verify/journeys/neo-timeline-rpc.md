@@ -1,6 +1,6 @@
 # Verify the Neo timeline RPC gate
 
-Use Bun 1.4.4 on the 4-vCPU Linux CI runner. Run from an isolated checkout
+Use the pinned Bun 1.5.0 on the 4-vCPU Linux CI runner. Run from an isolated checkout
 with a fresh absolute evidence directory.
 
 ```sh

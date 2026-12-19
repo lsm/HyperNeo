@@ -8,7 +8,8 @@ patch=$verify/neo-timeline-rpc-baseline.patch
 if [[ "${GITHUB_ACTIONS:-}" = true ]]; then
   [[ "$(uname -s)" = Linux && "$(nproc)" -eq 4 ]] || { echo 'Expected a 4-vCPU Linux runner'; exit 2; }
 fi
-test "$(bun --version)" = 1.4.4
+pinned=${BUN_VERSION:-1.5.0}
+[[ "$(bun --version)" = "$pinned" ]] || { echo "Expected Bun $pinned, found $(bun --version)"; exit 2; }
 mkdir -p "$evidence"
 git rev-parse HEAD > "$evidence/candidate-commit.txt"
 cp "$patch" "$evidence/"
