@@ -10,6 +10,7 @@ import {
 } from '../../../../src/lib/neo/todo-follow-up.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { previewNeoAnsweredCard } from '../../../../src/lib/neo/answered-cards.ts';
+import { codingSignoffReview } from '../../../../src/lib/neo/packs/coding/signoff-review.ts';
 
 const step: NeoTodo = {
   id: 'step',
@@ -295,5 +296,104 @@ describe('planNeoSignoffCard', () => {
       artifacts: policy.artifacts,
       subject: design.subject,
     });
+  });
+});
+
+describe('codingSignoffReview', () => {
+  const head = 'a'.repeat(40);
+  const author = 'Agent: claude-opus-5-5 (effort: high) via Claude';
+  const merge = {
+    ok: true as const,
+    head,
+    body: `Design.\n\n${author}`,
+    state: 'OPEN',
+    draft: false,
+    mergeable: 'MERGEABLE',
+    passingCommitStatus: true,
+    requiredCi: { head, green: true, count: 12 },
+    threads: { head, unresolved: 0 },
+    reviews: [
+      { login: 'review-bot[bot]', type: 'Bot', head: 'b'.repeat(40), state: 'CHANGES_REQUESTED' },
+      {
+        login: 'review-bot[bot]',
+        type: 'Bot',
+        head,
+        state: 'APPROVED',
+        body: 'Approved.\n\nEngine `claude-code` (glm-5.3) · Reviewed commit `aaaaaaa`',
+      },
+      { login: 'someone', type: 'User', head, state: 'CHANGES_REQUESTED' },
+    ],
+    files: null,
+    labels: null,
+  };
+  const review = (verdict: 'pass' | 'fail', model: string, at = head) => ({
+    url: 'https://github.com/o/r/pull/7',
+    head: at,
+    stage: 'review' as const,
+    actor: { kind: 'agent' as const, id: 'r', model, harness: 'Codex' },
+    verdict,
+    acceptanceContract: 'design',
+    evidence: ['read'],
+  });
+
+  test('states the bot verdict with its engine, no cross-model review and CI on this head', () => {
+    const line = codingSignoffReview(merge, { reviewBot: 'review-bot' });
+    expect(line.status).toBe(
+      ' Review bot review-bot approved this commit (claude-code, glm-5.3); no cross-model review on this commit; required checks pass (12).'
+    );
+    const text = planNeoSignoffCard(
+      { ...facts, subject, cards: [] },
+      {
+        kind: 'planSignoff',
+        retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
+        design: '[Read the design](https://example.org/design)',
+      },
+      false,
+      line
+    );
+    expect(text?.text).toBe(
+      'Sign to merge the design. The steps start after it merges. Review bot review-bot approved this commit (claude-code, glm-5.3); no cross-model review on this commit; required checks pass (12).'
+    );
+    const shown = {
+      cause: NEO_PLAN_SIGNOFF,
+      todoId: plan.id,
+      todos: [step.id],
+      text: text?.text ?? '',
+      options: ['Sign'],
+      subject: text?.subject,
+    };
+    expect(neoSystemCardCodes(shown, [plan, step] as NeoTodo[]).textCodes).toEqual([
+      { code: 'question.planSignoff', params: { steps: '' } },
+      ...line.statusCodes,
+    ]);
+  });
+
+  test('names a cross-model review on this head and never claims what was not read', () => {
+    const line = codingSignoffReview(
+      {
+        ...merge,
+        reviews: [],
+        requiredCi: { head, green: true, count: 0 },
+        stageFacts: [
+          review('pass', 'gpt-6.3-terra', 'c'.repeat(40)),
+          review('pass', 'claude-opus-5-5'),
+          review('fail', 'gpt-6.3-terra'),
+        ],
+      },
+      { reviewBot: 'review-bot' }
+    );
+    expect(line.status).toBe(
+      ' No review bot verdict on this commit; cross-model review by gpt-6.3-terra failed; no required checks.'
+    );
+    expect(
+      codingSignoffReview(
+        { ...merge, requiredCi: { head: 'c'.repeat(40), green: true, count: 3 } },
+        {}
+      ).statusCodes.map(({ code }) => code)
+    ).toEqual([
+      'question.planSignoffBotNone',
+      'question.planSignoffCrossNone',
+      'question.planSignoffCiNotGreen',
+    ]);
   });
 });

@@ -494,6 +494,16 @@ export const en = {
   'question.planSignoffManualDesign':
     'Sign, then merge the design pull request. No implementation follows.{steps}',
   'question.planSign': 'Sign',
+  'question.planSignoffBotApproved': ' Review bot {bot} approved this commit{engine}',
+  'question.planSignoffBotChanges': ' Review bot {bot} requested changes on this commit{engine}',
+  'question.planSignoffBotNone': ' No review bot verdict on this commit',
+  'question.planSignoffCrossPass': 'cross-model review by {by} passed',
+  'question.planSignoffCrossFail': 'cross-model review by {by} failed',
+  'question.planSignoffCrossInconclusive': 'cross-model review by {by} was inconclusive',
+  'question.planSignoffCrossNone': 'no cross-model review on this commit',
+  'question.planSignoffCiGreen': 'required checks pass ({checks}).',
+  'question.planSignoffCiNotGreen': 'required checks are not green ({checks}).',
+  'question.planSignoffCiNone': 'no required checks.',
   'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
   'question.proposalSourcePlanApps':

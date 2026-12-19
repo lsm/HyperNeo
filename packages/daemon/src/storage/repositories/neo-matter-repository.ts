@@ -1,4 +1,5 @@
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
+import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
 import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy.ts';
 import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
 import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
@@ -1634,10 +1635,11 @@ export class NeoMatterRepository {
     revision: string;
     manual: boolean;
     preview?: ArtifactProjection;
+    review?: NeoStatusLine;
     packIds: string[];
     now: number;
   }): boolean {
-    const { todoId, revision, manual, preview, packIds, now } = input;
+    const { todoId, revision, manual, preview, review, packIds, now } = input;
     return this.inTransaction(() => {
       const todo = this.getCheckable(todoId);
       if (!todo?.plan || todo.approvedAt === null || todo.blockedBy === 'failure') return false;
@@ -1652,7 +1654,7 @@ export class NeoMatterRepository {
         { kind: 'planSignoff', todo, revision }
       );
       if (policy?.kind !== 'planSignoff') return pruned;
-      const draft = planNeoSignoffCard(facts, { ...policy, ...preview }, manual);
+      const draft = planNeoSignoffCard(facts, { ...policy, ...preview }, manual, review);
       if (!draft) return pruned;
       openDaemonCard(this, crypto.randomUUID(), todo.askId, draft, now);
       return true;

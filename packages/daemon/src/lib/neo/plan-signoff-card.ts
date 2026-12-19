@@ -34,6 +34,7 @@ export function createNeoPlanSignoffCard(
           revision: ready.revision,
           manual: ready.manual === true,
           preview,
+          review: ready.review,
           packIds: packs()
             .filter((pack) => pack.cardPolicy)
             .map((pack) => pack.id),

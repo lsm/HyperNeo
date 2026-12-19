@@ -36,7 +36,10 @@ export function neoPlanSignoffCodes({
   return {
     ...(subject && 'revision' in subject && subject.manual !== undefined
       ? {
-          textCodes: neoPlanSignoffLine(subject.manual, subject.scope === 'design').statusCodes,
+          textCodes: [
+            ...neoPlanSignoffLine(subject.manual, subject.scope === 'design').statusCodes,
+            ...(subject.review ?? []),
+          ],
         }
       : {}),
     ...(options?.join('\n') === NEO_PLAN_SIGN

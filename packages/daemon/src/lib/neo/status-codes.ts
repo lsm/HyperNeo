@@ -10,19 +10,25 @@ export interface NeoStatusLine {
   statusCodes: NeoStatusCode[];
 }
 
+export const neoJoinStatus = (pieces: readonly string[]) =>
+  pieces.reduce(
+    (text, piece, index) => (index && !/^\s/.test(piece) ? `${text}; ${piece}` : text + piece),
+    ''
+  );
+
 export function neoStatusLine(
   english: Readonly<Record<string, string>>,
   codes: readonly NeoStatusCode[]
 ): NeoStatusLine {
   return {
-    status: codes
-      .map(({ code, params }) =>
+    status: neoJoinStatus(
+      codes.map(({ code, params }) =>
         (english[code] ?? code).replace(
           /\{(\w+)\}/g,
           (match, name: string) => params[name] ?? match
         )
       )
-      .join('; '),
+    ),
     statusCodes: [...codes],
   };
 }

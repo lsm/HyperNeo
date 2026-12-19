@@ -75,6 +75,7 @@ export type NeoPlanReadiness =
       merged?: true;
       manual?: true;
       preview?: () => Promise<ArtifactProjection>;
+      review?: NeoStatusLine;
     }
   | { reason: string; terminal?: true };
 

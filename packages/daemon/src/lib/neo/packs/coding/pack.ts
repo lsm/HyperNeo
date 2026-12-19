@@ -30,6 +30,7 @@ import { initializeCodingWatches } from './watched-repos.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { captureSignoffFiles, createCodingPrFileOperation } from './pr-file-operation.ts';
 import { runCodingReview } from './review.ts';
+import { codingSignoffReview } from './signoff-review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
 import { createCodingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
@@ -268,13 +269,15 @@ export function createCodingPack(deps: {
       );
       return { reason: signoffScreenshotReason };
     }
-    if (purpose !== 'signoff' || !facts.files) return ready;
+    if (purpose !== 'signoff') return ready;
+    const signoff = { ...ready, review: codingSignoffReview(facts, policy) };
+    if (!facts.files) return signoff;
     const paths = facts.files.filter(
       (path) => /\.(md|markdown)$/i.test(path) && !facts.deletedPaths.includes(path)
     );
-    if (!paths.length) return ready;
+    if (!paths.length) return signoff;
     return {
-      ...ready,
+      ...signoff,
       preview: () =>
         captureSignoffFiles(
           deps.database(),

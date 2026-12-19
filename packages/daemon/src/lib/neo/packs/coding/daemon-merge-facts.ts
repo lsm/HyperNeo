@@ -167,11 +167,18 @@ const project = ([
       ...(checks.length === 0 && pr.statusCheckRollup?.length ? { hasOptionalChecks: true } : {}),
     },
     threads: { head: threads.headOid, unresolved: threads.unresolvedThreadUrls.length },
-    reviews: reviews
-      .flat()
-      .flatMap((review) =>
-        review.user ? [{ ...review.user, head: review.commit_id, state: review.state }] : []
-      ),
+    reviews: reviews.flat().flatMap((review) =>
+      review.user
+        ? [
+            {
+              ...review.user,
+              head: review.commit_id,
+              state: review.state,
+              ...(review.body ? { body: review.body } : {}),
+            },
+          ]
+        : []
+    ),
     files: complete ? paths : null,
     deletedPaths: nodes.filter((file) => file.changeType === 'DELETED').map((file) => file.path),
     fileScopePaginated: complete && pr.changedFiles > pr.files.length,

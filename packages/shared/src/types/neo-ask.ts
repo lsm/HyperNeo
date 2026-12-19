@@ -116,6 +116,7 @@ export type NeoPlanSubject = {
   fingerprint: string;
   attempt?: string;
   manual?: boolean;
+  review?: NeoStatusCode[];
 };
 
 export type NeoPlanAttempt = {

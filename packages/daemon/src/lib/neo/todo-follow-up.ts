@@ -18,6 +18,7 @@ import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-r
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
+import { neoJoinStatus, type NeoStatusLine } from './status-codes.ts';
 import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
@@ -335,7 +336,8 @@ export function signoffSubject(facts: PlanFacts) {
 export function planNeoSignoffCard(
   facts: PlanFacts,
   policy: NeoPlanSignoffPolicy,
-  manual: boolean
+  manual: boolean,
+  review?: NeoStatusLine
 ): NeoQuestionDraft | null {
   const subject = signoffSubject(facts);
   if (!subject) return null;
@@ -354,9 +356,10 @@ export function planNeoSignoffCard(
       ].join('\n\n')
     ),
   ].join('\n\n');
+  const line = neoPlanSignoffLine(manual, subject.scope === 'design').status;
 
   return {
-    ...choiceCard(neoPlanSignoffLine(manual, subject.scope === 'design').status, [NEO_PLAN_SIGN]),
+    ...choiceCard(review ? neoJoinStatus([line, review.status]) : line, [NEO_PLAN_SIGN]),
     cause: NEO_PLAN_SIGNOFF,
     todoId: todo.id,
     todos: steps.map(({ id }) => id),
@@ -367,6 +370,7 @@ export function planNeoSignoffCard(
       ...subject,
       ...(attempt?.outcome === 'pass' ? { attempt: attempt.id } : {}),
       manual,
+      ...(review ? { review: review.statusCodes } : {}),
     },
   };
 }
