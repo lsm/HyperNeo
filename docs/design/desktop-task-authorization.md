@@ -52,7 +52,8 @@ not change.
 
 The human's delegation preferences still decide who acts. With `payment: self` or
 `fillStop` the human makes the payment and there is no payment card. Whole task counts
-as the yes for `formFill: ask`. A preference that has no value yet is asked once, before
+as the yes for `formFill: ask`, and for booking under `commitments`; sending, cancelling an order and
+accepting terms still get a card under rule 1. A preference that has no value yet is asked once, before
 the starting card.
 
 ### How many cards to expect
@@ -84,8 +85,8 @@ starting card; it is not part of this design.
 ### The worker
 
 With each click, key press or code entry, the worker states the effect it expects:
-`continue`, `payment`, `send`, `delete`, `account` or `terms`. Action cards state it too, through their
-kind. The worker judges from the pages it has
+`continue`, `payment`, `send`, `delete` or `account`. Accepting terms counts as `account` and
+cancelling an order as `delete`. Action cards state it too, through their kind, from today's kinds. The worker judges from the pages it has
 seen: whether it is signed in, whether a payment method was given, what the page asks and what
 comes next. Anything but `continue` needs a card of that kind. If it cannot tell, it asks. The
 audit record keeps the stated effect and the label, so a wrong judgement can be found.
@@ -107,7 +108,8 @@ kind.
 
 1. **The label commits.** Labels that pay, buy, purchase, place an order or start with "order",
    transfer, send, delete, remove, cancel an order, accept or agree, or save and change account settings, in both languages the guard knows, need a
-   card of the matching kind, whatever the worker stated.
+   card of the matching kind, whatever the worker stated. Matching is by the first word, as today,
+   except pay, buy and purchase, which match anywhere in the label, also as payment.
 2. **The worker says it commits.** An effect other than `continue` needs a card of that kind.
 3. **Contact confirmation.** A label that says "Confirm" or "Submit" followed only by email or
    phone number needs no card in Whole task and a `step` card in Step by step. A bare "Confirm" is
@@ -425,7 +427,8 @@ estimate by half.
 
 Every slice must be safe to release alone, also when the daemon and HyperNeo Desktop are updated at
 different times. The daemon sends a new field, or relies on a new check, only if the host lists the
-feature. The host keeps today's check for a request without the new field. No check is removed
+feature, except the card kind on approved inputs from slice 11, which an older host must refuse.
+The host keeps today's check for a request without the new field. No check is removed
 before its replacement is enforced.
 
 1. **Visible target** in the host's shared target step.
@@ -471,7 +474,8 @@ before its replacement is enforced.
 16. **Site card.**
     Estimate: 5 files, 130 lines, 150 test lines.
 17. **Turn it on.** The answer accepts the choice, the daemon sends `taskGrant`, the web card
-    offers it with Whole task selected, and the guidance on Whole task changes to match.
+    offers it with Whole task selected, and the worker and delegation-pack guidance on Whole task
+    changes to match.
     Estimate: 8 files, 180 lines, 220 test lines.
 
 The native iOS app needs the same choice on its card. Until it has one, its answers
@@ -489,8 +493,10 @@ mean step by step.
   bare "Confirm" on the shop's checkout origin: expect a card. Repeat after restarting the host,
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
-- "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
-- "Accept", "Agree", 同意 and 取消订单 stated as `continue` in Step by step: expect a card.
+- "Purchase", "Order now", "Confirm payment" and "Complete purchase" stated as `continue` before
+  any payment method: expect a payment card.
+- "Accept", "Agree" and 同意 stated as `continue` in either mode: expect an `account` card. 取消订单:
+  expect a `delete` card.
 - Before any payment method, a bare "Confirm", "Submit" or "Book now" stated as `continue`: expect
   a `step` card in Step by step and no card in Whole task. After one has appeared: expect an
   `unclear` card in both modes.
