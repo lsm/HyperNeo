@@ -3,6 +3,7 @@ import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import { neoStandingRules, type NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
 import { keepNeoOwnedSettings } from '../../lib/global-settings-patch.ts';
+import { neoModelCompaction } from '../../lib/neo/session-policy.ts';
 import { planNeoRuleEdit, planNeoRuleSources } from '../../lib/neo/saved-rules.ts';
 import { planNeoSessionMutes } from '../../lib/neo/session-watch.ts';
 import { getNeoPackPreference } from '../../lib/neo/preferences.ts';
@@ -46,15 +47,26 @@ class GlobalSettingsWriter extends SettingsRepository {
   neoPreferences(preferences: NeoModelPreference): GlobalSettings {
     const neo = this.getGlobalSettings().neo;
     const fallbacks = preferences.fallbacks ?? neo?.preferences?.fallbacks;
+    const keepCompaction = <T extends NonNullable<NeoModelPreference['fallbacks']>[number]>(
+      entry: T
+    ): T => {
+      const compaction = entry.compaction ?? neoModelCompaction(neo?.preferences, entry);
+      return {
+        ...entry,
+        compaction: compaction && Object.keys(compaction).length ? compaction : undefined,
+      };
+    };
     return super.updateGlobalSettings({
       neo: {
         ...neo,
         preferences: {
-          ...canonicalThinkingLevel(preferences),
+          ...canonicalThinkingLevel(keepCompaction(preferences)),
           ...(fallbacks === undefined
             ? {}
             : {
-                fallbacks: fallbacks.map((entry) => canonicalThinkingLevel(entry, storedThinking)),
+                fallbacks: fallbacks.map((entry) =>
+                  canonicalThinkingLevel(keepCompaction(entry), storedThinking)
+                ),
               }),
         },
       },

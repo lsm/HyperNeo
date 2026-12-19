@@ -27,11 +27,11 @@ tool receipts must succeed, with no user-rejected tool result. Each human input
 must retain one consumed durable row under its original id, and all four queued
 markers must reach an actual model request without another send or restart.
 
-Neo compacts mid-turn only at its 300K hard limit, capped by the model window, so
+Neo compacts mid-turn only at its 250K hard limit, capped by the model window, so
 the 200K Neo and `side` cases cross the native 167K threshold at 190K. The 1M Neo
-case saves a 10% preference, first reports 290K, above the 100K a percentage would
-give and below the hard limit, then reports 310K. The SDK debug log must name only
-threshold 300000.
+case saves a 10% preference, first reports 240K, above the 100K a percentage would
+give and below the hard limit, then reports 260K. The SDK debug log must name only
+threshold 250000.
 
 The daemon and worker cases cover explicit compaction. In the daemon case,
 disable SDK auto-compaction and report usage above the configured daemon budget.

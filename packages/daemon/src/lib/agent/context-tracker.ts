@@ -1,21 +1,10 @@
 import type { ContextInfo } from '@hyperneo/shared';
 
+export { autoCompactReserveTokens, reserveBasedThreshold } from '@hyperneo/shared';
+
 const DEFAULT_COMPACTION_COOLDOWN_MS = 60_000;
 
 export const COMPACTION_THRESHOLD = 0.85;
-
-const SDK_AUTO_COMPACT_RESERVE_TOKENS = 33_000;
-
-const KIMI_RESERVE_TOKENS = 45_000;
-
-export function autoCompactReserveTokens(providerId?: string): number {
-  return providerId === 'kimi' ? KIMI_RESERVE_TOKENS : SDK_AUTO_COMPACT_RESERVE_TOKENS;
-}
-
-export function reserveBasedThreshold(contextWindow: number, providerId?: string): number {
-  if (!Number.isFinite(contextWindow) || contextWindow <= 0) return 0;
-  return Math.max(1, contextWindow - autoCompactReserveTokens(providerId));
-}
 
 export class ContextTracker {
   private currentContextInfo: ContextInfo | null = null;

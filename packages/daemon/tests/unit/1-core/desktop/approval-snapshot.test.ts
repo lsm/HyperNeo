@@ -1,5 +1,10 @@
+import type { NeoQuestionActionSnapshot } from '@hyperneo/shared/types/neo-ask';
 import { describe, expect, test } from 'vitest';
-import { approvalSnapshot, dialogButton } from '../../../../src/lib/desktop/approval-snapshot.ts';
+import {
+  approvalSnapshot,
+  dialogButton,
+  sameActionCard,
+} from '../../../../src/lib/desktop/approval-snapshot.ts';
 
 const call = {
   tool: 'click',
@@ -42,6 +47,7 @@ describe('approvalSnapshot', () => {
   test('keeps the dialog and its button when a long page was read completely', () => {
     expect(approvalSnapshot(dialogWindow, call).value?.snapshot).toEqual({
       window: 'Synthetic page',
+      view: { origin: null, fields: [], values: [], section: [] },
       target: { role: 'AXButton', label: 'Confirm', at: [200, 200, 80, 20], scroll_path: [0] },
       rows: [{ role: 'AXStaticText', label: 'Dialog text' }],
     });
@@ -343,5 +349,135 @@ describe('dialogButton', () => {
     { observations_truncated: true },
   ])('refuses a changed or incomplete dialog %o', (change) => {
     expect(dialogButton({ ...after, ...change }, action, item)).toBeUndefined();
+  });
+});
+
+const site = 'https://clinic.example';
+const text = (walk_order: number, depth: number, label: string) => ({
+  role: 'AXStaticText',
+  label,
+  walk_order,
+  depth,
+});
+const booking = ({
+  timer = 'Offer ends in 09:59',
+  when = 'Tue 3 Feb, 10:00',
+  email = 'ada@example.com',
+  reminder = '0',
+  origin = site,
+  x = 300,
+  twin = false,
+} = {}) => ({
+  ...dialogWindow,
+  located: 5,
+  nodes_visited: 7,
+  elements: [
+    {
+      role: 'AXTextField',
+      title: 'Email',
+      label: 'Email',
+      value: email,
+      depth: 4,
+      walk_order: 1,
+      element_token: 's00000006:1',
+      web_origin: origin,
+      frame: { x: 300, y: 300, w: 200, h: 20 },
+    },
+    {
+      role: 'AXCheckBox',
+      label: 'Remind me',
+      value: reminder,
+      depth: 5,
+      walk_order: 4,
+      element_token: 's00000006:4',
+      web_origin: origin,
+      frame: { x: 300, y: 360, w: 20, h: 20 },
+    },
+    {
+      role: 'AXButton',
+      label: 'Confirm',
+      depth: 5,
+      walk_order: 5,
+      element_token: 's00000006:5',
+      web_origin: origin,
+      frame: { x, y: 400, w: 80, h: 20 },
+    },
+    ...(twin
+      ? [
+          {
+            role: 'AXButton',
+            label: 'Confirm',
+            depth: 5,
+            walk_order: 7,
+            element_token: 's00000006:7',
+            web_origin: origin,
+            frame: { x: 300, y: 500, w: 80, h: 20 },
+          },
+        ]
+      : []),
+  ],
+  observations: [
+    text(0, 3, timer),
+    text(2, 5, when),
+    text(3, 5, 'Example Clinic, Main Street'),
+    text(6, 6, 'Confirm'),
+  ],
+});
+const read = (window: unknown, stored?: NeoQuestionActionSnapshot) =>
+  approvalSnapshot(window, call, stored, undefined, !!stored);
+const card = (window: unknown = booking()) => read(window).value?.snapshot;
+
+describe('approvalSnapshot', () => {
+  test('records the origin, field labels, choices and the text around the target', () => {
+    expect(card()?.view).toEqual({
+      origin: site,
+      fields: ['Email'],
+      values: ['ada@example.com', '0'],
+      section: ['Tue 3 Feb, 10:00', 'Example Clinic, Main Street'],
+    });
+  });
+
+  test('finds the target by role and label and refuses two matches', () => {
+    const stored = card()!;
+    expect(read(booking({ x: 320 }), stored).value?.token).toBe('s00000006:5');
+    expect(read(booking({ twin: true }), stored)).toEqual({ reason: 'target_unverified' });
+  });
+});
+
+describe('sameActionCard', () => {
+  test('keeps a step card when only a timer, a field value or the position changes', () => {
+    const stored = card()!;
+    const fresh = read(
+      booking({ timer: 'Offer ends in 08:12', email: 'b@example.com', x: 320 }),
+      stored
+    );
+    expect(sameActionCard('step', stored, fresh.value!.snapshot)).toBe(true);
+  });
+
+  test.each([
+    ['the booking time', { when: 'Wed 4 Feb, 09:00' }],
+    ['the site', { origin: 'https://other.example' }],
+  ])('closes a step card when %s changes', (_name, change) => {
+    const stored = card()!;
+    const fresh = read(booking(change), stored);
+    expect(sameActionCard('step', stored, fresh.value!.snapshot)).toBe(false);
+  });
+
+  test.each(['account', 'delete'] as const)(
+    'closes a %s card when a field value or a choice changes',
+    (kind) => {
+      const stored = card()!;
+      for (const change of [{ email: 'b@example.com' }, { reminder: '1' }]) {
+        const fresh = read(booking(change), stored);
+        expect(sameActionCard(kind, stored, fresh.value!.snapshot)).toBe(false);
+      }
+      const timer = read(booking({ timer: 'Offer ends in 08:12' }), stored);
+      expect(sameActionCard(kind, stored, timer.value!.snapshot)).toBe(true);
+    }
+  );
+
+  test('closes a card recorded before the view existed', () => {
+    const { view: _view, ...stored } = card()!;
+    expect(sameActionCard('step', stored, card()!)).toBe(false);
   });
 });

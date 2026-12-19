@@ -32783,6 +32783,42 @@
                                         ],
                                         "type": "object"
                                       },
+                                      "view": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "fields": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "origin": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "section": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "values": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "origin",
+                                          "fields",
+                                          "values",
+                                          "section"
+                                        ],
+                                        "type": "object"
+                                      },
                                       "window": {
                                         "type": "string"
                                       }
@@ -37111,6 +37147,42 @@
                                         "role",
                                         "at",
                                         "scroll_path"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "view": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "fields": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "origin": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "section": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        },
+                                        "values": {
+                                          "items": {
+                                            "type": "string"
+                                          },
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": [
+                                        "origin",
+                                        "fields",
+                                        "values",
+                                        "section"
                                       ],
                                       "type": "object"
                                     },
@@ -41914,10 +41986,42 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "compaction": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "hardLimitTokens": {
+                            "maximum": 2000000,
+                            "minimum": 100000,
+                            "type": "integer"
+                          },
+                          "turnEndTokens": {
+                            "maximum": 2000000,
+                            "minimum": 50000,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "fallbacks": {
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "compaction": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "hardLimitTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 100000,
+                                  "type": "integer"
+                                },
+                                "turnEndTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 50000,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
                             "model": {
                               "type": "string"
                             },
@@ -42744,6 +42848,42 @@
                                     "role",
                                     "at",
                                     "scroll_path"
+                                  ],
+                                  "type": "object"
+                                },
+                                "view": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "fields": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "origin": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "section": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "values": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "origin",
+                                    "fields",
+                                    "values",
+                                    "section"
                                   ],
                                   "type": "object"
                                 },
@@ -44094,6 +44234,42 @@
                                           "role",
                                           "at",
                                           "scroll_path"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "view": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "fields": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "origin": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "section": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "values": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "origin",
+                                          "fields",
+                                          "values",
+                                          "section"
                                         ],
                                         "type": "object"
                                       },
@@ -46243,9 +46419,41 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "compaction": {
+            "additionalProperties": false,
+            "properties": {
+              "hardLimitTokens": {
+                "maximum": 2000000,
+                "minimum": 100000,
+                "type": "integer"
+              },
+              "turnEndTokens": {
+                "maximum": 2000000,
+                "minimum": 50000,
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "fallbacks": {
             "items": {
               "properties": {
+                "compaction": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hardLimitTokens": {
+                      "maximum": 2000000,
+                      "minimum": 100000,
+                      "type": "integer"
+                    },
+                    "turnEndTokens": {
+                      "maximum": 2000000,
+                      "minimum": 50000,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
                 "model": {
                   "maxLength": 200,
                   "minLength": 1,
@@ -46326,10 +46534,42 @@
               "preferences": {
                 "additionalProperties": false,
                 "properties": {
+                  "compaction": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "hardLimitTokens": {
+                        "maximum": 2000000,
+                        "minimum": 100000,
+                        "type": "integer"
+                      },
+                      "turnEndTokens": {
+                        "maximum": 2000000,
+                        "minimum": 50000,
+                        "type": "integer"
+                      }
+                    },
+                    "type": "object"
+                  },
                   "fallbacks": {
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "compaction": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "hardLimitTokens": {
+                              "maximum": 2000000,
+                              "minimum": 100000,
+                              "type": "integer"
+                            },
+                            "turnEndTokens": {
+                              "maximum": 2000000,
+                              "minimum": 50000,
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
                         "model": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -49288,6 +49528,42 @@
                                     ],
                                     "type": "object"
                                   },
+                                  "view": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fields": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "section": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "origin",
+                                      "fields",
+                                      "values",
+                                      "section"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "window": {
                                     "type": "string"
                                   }
@@ -50350,6 +50626,42 @@
                                       "role",
                                       "at",
                                       "scroll_path"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "view": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fields": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "section": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "origin",
+                                      "fields",
+                                      "values",
+                                      "section"
                                     ],
                                     "type": "object"
                                   },
@@ -52200,6 +52512,42 @@
                                   "role",
                                   "at",
                                   "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "view": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "fields": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "origin": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "section": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "values": {
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "origin",
+                                  "fields",
+                                  "values",
+                                  "section"
                                 ],
                                 "type": "object"
                               },
@@ -54070,6 +54418,42 @@
                                     ],
                                     "type": "object"
                                   },
+                                  "view": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fields": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "section": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "origin",
+                                      "fields",
+                                      "values",
+                                      "section"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "window": {
                                     "type": "string"
                                   }
@@ -55132,6 +55516,42 @@
                                       "role",
                                       "at",
                                       "scroll_path"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "view": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fields": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "section": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "origin",
+                                      "fields",
+                                      "values",
+                                      "section"
                                     ],
                                     "type": "object"
                                   },
@@ -56410,6 +56830,42 @@
                                     ],
                                     "type": "object"
                                   },
+                                  "view": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fields": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "section": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "origin",
+                                      "fields",
+                                      "values",
+                                      "section"
+                                    ],
+                                    "type": "object"
+                                  },
                                   "window": {
                                     "type": "string"
                                   }
@@ -57472,6 +57928,42 @@
                                       "role",
                                       "at",
                                       "scroll_path"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "view": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "fields": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "section": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "values": {
+                                        "items": {
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "origin",
+                                      "fields",
+                                      "values",
+                                      "section"
                                     ],
                                     "type": "object"
                                   },
@@ -59814,10 +60306,42 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "compaction": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "hardLimitTokens": {
+                            "maximum": 2000000,
+                            "minimum": 100000,
+                            "type": "integer"
+                          },
+                          "turnEndTokens": {
+                            "maximum": 2000000,
+                            "minimum": 50000,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
                       "fallbacks": {
                         "items": {
                           "additionalProperties": false,
                           "properties": {
+                            "compaction": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "hardLimitTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 100000,
+                                  "type": "integer"
+                                },
+                                "turnEndTokens": {
+                                  "maximum": 2000000,
+                                  "minimum": 50000,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
                             "model": {
                               "type": "string"
                             },
@@ -60644,6 +61168,42 @@
                                     "role",
                                     "at",
                                     "scroll_path"
+                                  ],
+                                  "type": "object"
+                                },
+                                "view": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "fields": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "origin": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "section": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "values": {
+                                      "items": {
+                                        "type": "string"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "origin",
+                                    "fields",
+                                    "values",
+                                    "section"
                                   ],
                                   "type": "object"
                                 },
@@ -61994,6 +62554,42 @@
                                           "role",
                                           "at",
                                           "scroll_path"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "view": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "fields": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "origin": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "section": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          },
+                                          "values": {
+                                            "items": {
+                                              "type": "string"
+                                            },
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "origin",
+                                          "fields",
+                                          "values",
+                                          "section"
                                         ],
                                         "type": "object"
                                       },
