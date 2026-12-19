@@ -448,7 +448,6 @@ export const en = {
   'chat.retryLoad': 'Retry saved conversation',
   'chat.partial': 'Showing part of your saved conversation.',
   'chat.loadEarlier': 'Load earlier saved conversation',
-  'chat.loadMore': 'Load more saved conversation',
   'chat.showMore': 'Show more',
   'chat.showLess': 'Show less',
   'composer.quoteContext': 'your quoted reply',

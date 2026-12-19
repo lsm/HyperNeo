@@ -79,7 +79,7 @@ import { neoFileQuestionText } from './neo-file-question.ts';
 import { useNeo } from './useNeo.ts';
 import type { WorkerActivity } from './worker-activity.ts';
 import { useNeoDraftReloadRecovery } from './useNeoDraftReloadRecovery.ts';
-import { publicationConversationId } from './useNeoPublications.ts';
+import { publicationConversationId } from './useNeoTimeline.ts';
 import { useNeoSheetSwipe } from './useNeoSheetSwipe.ts';
 import { useNeoVoiceRecovery } from './useNeoVoiceRecovery.ts';
 import '../../../../docs/branding/hyperneo-visual-identity/brand-tokens.css';
@@ -911,8 +911,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   }
 
   function retryPublicConversation() {
-    neo.asks.retry();
-    neo.publications.refresh();
+    neo.timeline.retry();
   }
 
   const openWork = (anchor: string) => {
@@ -935,14 +934,19 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    const standalone = view?.answeredCards?.find(
-      ({ askId, questionId }) => askId === undefined && anchor === `neo-ref-question-${questionId}`
+    const standaloneId = /^neo-ref-question-(.+)$/.exec(anchor)?.[1];
+    const standalone = neo.answeredCards.find(
+      ({ askId, questionId }) => askId === undefined && questionId === standaloneId
     );
+    const readStandalone = (id: string) =>
+      loadStandaloneQuestion(id).then((question) =>
+        question?.state === 'answered' ? { question } : ('unavailable' as const)
+      );
     const reference = standalone
-      ? loadStandaloneQuestion(standalone.questionId).then((question) =>
-          question?.state === 'answered' ? { question } : ('unavailable' as const)
-        )
-      : resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails);
+      ? readStandalone(standalone.questionId)
+      : resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails).then(async (result) =>
+          result === 'unavailable' && standaloneId ? await readStandalone(standaloneId) : result
+        );
     void reference.then(
       (result) => {
         if (referenceRequest.current !== ticket) return;
@@ -1239,8 +1243,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                   };
                   element.style.overflowAnchor = 'none';
                 }
-                neo.asks.loadEarlier();
-                neo.publications.loadEarlier();
+                neo.timeline.loadEarlier();
               }}
             />
           ) : (

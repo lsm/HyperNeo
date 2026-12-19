@@ -468,9 +468,9 @@ describe('useNeo client build reachability', () => {
     render(<Probe />);
     await waitFor(() => expect(hookRequest).toHaveBeenCalled());
     await waitFor(() =>
-      expect(hookRequest.mock.calls.some((call) => call[1]?.name === 'neo.publication.read')).toBe(
-        true
-      )
+      expect(
+        hookRequest.mock.calls.some((call) => call[1]?.name === 'neo.conversation.timeline.read')
+      ).toBe(true)
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Read publications' }));

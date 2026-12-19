@@ -35,7 +35,6 @@ const conversation: NeoPublicConversation = {
   conversationId,
   status: 'ready',
   hasEarlier: false,
-  hasMore: false,
   entries: [
     {
       kind: 'ask',
