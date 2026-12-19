@@ -97,6 +97,7 @@ export function useNeoTimeline(rootSessionId: string | null) {
   const root = useRef(conversationId);
   root.current = conversationId;
   const earlier = useRef(() => {});
+  const held = useRef<NeoTimelineState | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<NeoTimelineState>(() => empty(conversationId));
 
@@ -104,13 +105,15 @@ export function useNeoTimeline(rootSessionId: string | null) {
     let disposed = false;
     let inFlight = false;
     let pending = false;
-    let value = empty(conversationId);
+    const carried = held.current;
+    let value = carried?.conversationId === conversationId ? carried : empty(conversationId);
     let unsubscribe = () => {};
     let reconnect = () => {};
     const current = () => !disposed && root.current === conversationId;
     const publish = (next: NeoTimelineState) => {
       if (!current()) return;
       value = next;
+      held.current = next;
       setState(next);
     };
     publish(value);

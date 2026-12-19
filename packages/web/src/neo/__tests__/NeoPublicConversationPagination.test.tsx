@@ -194,15 +194,30 @@ describe('NeoPublicConversation saved pagination', () => {
     io.request.mockImplementation(async (_method, args) => timeline(args.input));
     fireEvent.click(screen.getByRole('button', { name: 'Retry saved conversation' }));
     for (const count of [70, 90, 102]) {
-      fireEvent.click(
-        await screen.findByRole('button', {
-          name: 'Load earlier saved conversation',
-        })
-      );
+      const button = await screen.findByRole('button', {
+        name: 'Load earlier saved conversation',
+      });
+      await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(button);
       await waitFor(() =>
         expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(count)
       );
     }
+  });
+
+  it('keeps the loaded pages when a retry fails again', async () => {
+    const { container } = render(<Probe />);
+    await screen.findByText('Fictional reply 51');
+    fireEvent.click(await screen.findByRole('button', { name: 'Load earlier saved conversation' }));
+    await waitFor(() => expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(70));
+    io.request.mockImplementation(async () => {
+      throw new Error('Fictional unavailable read');
+    });
+    for (const listener of io.listeners) listener();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry saved conversation' }));
+    await waitFor(() => expect(io.request).toHaveBeenCalledTimes(3));
+    await screen.findByRole('button', { name: 'Retry saved conversation' });
+    expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(70);
   });
 
   it('shows earlier history only when the owner can load it', () => {
