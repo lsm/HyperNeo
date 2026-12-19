@@ -7,6 +7,10 @@ import {
   DialogDescription,
   DialogPanel,
   DialogTitle,
+  Menu,
+  MenuButton,
+  MenuItem,
+  MenuItems,
 } from '../src/mod.ts';
 
 class RAFQueue {
@@ -105,6 +109,34 @@ describe('Dialog', () => {
     await act(async () => {});
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('should leave Escape to a menu open above it', async () => {
+    const onClose = vi.fn();
+    const view = render(
+      <Dialog open={true} onClose={onClose}>
+        <Menu>
+          <MenuButton>Options</MenuButton>
+          <MenuItems>
+            <MenuItem as="button">Item</MenuItem>
+          </MenuItems>
+        </Menu>
+      </Dialog>
+    );
+    await act(async () => {});
+    await act(async () => {
+      fireEvent.click(view.getByText('Options'));
+    });
+    expect(view.queryByRole('menu')).not.toBeNull();
+
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('should call onClose(false) when clicking DialogBackdrop', async () => {

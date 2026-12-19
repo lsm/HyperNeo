@@ -376,4 +376,41 @@ describe('Popover', () => {
     });
     expect(screen.queryByText('Close with focus')).toBeNull();
   });
+
+  it('should keep the page locked while a plain popover is open inside a modal one', async () => {
+    const view = render(
+      <div>
+        <p data-testid="background">Background</p>
+        <Popover>
+          <PopoverButton>Outer</PopoverButton>
+          <PopoverPanel modal>
+            <Popover>
+              <PopoverButton>Inner</PopoverButton>
+              <PopoverPanel>Inner panel</PopoverPanel>
+            </Popover>
+          </PopoverPanel>
+        </Popover>
+      </div>
+    );
+    await act(async () => {
+      fireEvent.click(view.getByText('Outer'));
+    });
+    const locked = document.querySelectorAll('[inert]').length;
+    const overflow = document.body.style.overflow;
+    expect(locked).toBeGreaterThan(0);
+    expect(overflow).toBe('hidden');
+
+    await act(async () => {
+      fireEvent.click(view.getByText('Inner'));
+    });
+    expect(view.queryByText('Inner panel')).not.toBeNull();
+    expect(document.querySelectorAll('[inert]').length).toBe(locked);
+    expect(document.body.style.overflow).toBe(overflow);
+
+    await act(async () => {
+      fireEvent.keyDown(document, { key: 'Escape' });
+    });
+    expect(view.queryByText('Inner panel')).toBeNull();
+    expect(view.queryByText('Inner')).not.toBeNull();
+  });
 });
