@@ -5,6 +5,7 @@ import {
   McpAuditLogRepository,
   type CreateMcpAuditLogParams,
 } from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { Logger } from '../logger.ts';
 import { readDesktopAppBuild } from './app-build.ts';
 import { type DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
 import {
@@ -77,6 +78,8 @@ function redactDesktopResult(reply: Reply): Reply {
   };
 }
 
+const logger = new Logger('desktop-call-audit');
+
 export type DesktopQueued = (todoId: string, occupied: number) => Promise<void>;
 
 export type PaymentSeenWrite = { matter: string; bundles: string[] };
@@ -106,7 +109,10 @@ export async function dispatchAuditedDesktopCall(
   };
   const observe = async (reported: (string | null)[]) => {
     const bundles = reported.filter((bundle) => bundle !== null);
-    if (watched && bundles.length) await watched.record({ matter: watched.matter, bundles });
+    if (watched && bundles.length)
+      await watched
+        .record({ matter: watched.matter, bundles })
+        .catch((error) => logger.warn('Could not record a payment method sighting', error));
   };
   const copyStep = CopyStep.safeParse(input.arguments.copy_step).data;
   const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>

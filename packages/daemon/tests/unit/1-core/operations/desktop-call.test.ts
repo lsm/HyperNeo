@@ -715,6 +715,34 @@ test('a host that does not look for payment methods gets no new fields and recor
   expect(matterApps()[0].paymentSeen).toBeUndefined();
 });
 
+test('a failed sighting write still returns the dispatched input and its audit', async () => {
+  features = ['paymentSeen'];
+  body = { payment_seen: true };
+  const entries: unknown[] = [];
+  const reply = await dispatchAuditedDesktopCall(
+    root,
+    {
+      worker: 'worker-a',
+      workDir: root,
+      apps: ['org.example.app'],
+      todo: 'todo',
+      todos: ['todo'],
+      tool: 'click',
+      arguments: { pid: 123, window_id: 7 },
+      payment: {
+        matter: 'ask',
+        seen: [],
+        record: () => Promise.reject(new Error('write lane closed')),
+      },
+    },
+    (entry) => {
+      entries.push(entry);
+    }
+  );
+  expect(reply).toMatchObject({ dispatched: true, payment_seen: true });
+  expect(entries).toHaveLength(1);
+});
+
 test('a call that reached the host counts as a sighting when its features cannot be read', async () => {
   features = null;
   await call();
