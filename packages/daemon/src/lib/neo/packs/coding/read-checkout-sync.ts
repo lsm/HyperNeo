@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { getDataDir } from '../../../data-dir.ts';
+import { workerRoot } from '../../../data-dir.ts';
 import { buildGitHubLookupEnv } from '../../../github/gh-lookup-helpers.ts';
 import { Logger } from '../../../logger.ts';
 import { spawnProcess } from '../../../runtime-spawn/index.ts';
@@ -147,7 +147,7 @@ async function readDefaultHead(repository: Repository, request: typeof fetch) {
 
 export function createNeoReadCheckoutSync(
   attend: (event: NeoAttentionEvent) => Promise<unknown>,
-  dataDir = getDataDir()
+  workers = workerRoot()
 ) {
   const heads = new Map<string, string>();
   const inspections = new Map<string, Inspection>();
@@ -171,7 +171,7 @@ export function createNeoReadCheckoutSync(
     .input(['repository', 'request'])
     .pipe(
       (repository: Repository) =>
-        getNeoReadCheckoutPath(repository.owner, repository.repo, dataDir),
+        getNeoReadCheckoutPath(repository.owner, repository.repo, workers),
       'repository',
       'path'
     )
@@ -195,7 +195,7 @@ export function createNeoReadCheckoutSync(
         }
         const parent = dirname(path);
         if (!exists) await mkdir(parent, { recursive: true });
-        if ((await realpath(parent)) !== join(await realpath(dataDir), relative(dataDir, parent)))
+        if ((await realpath(parent)) !== join(await realpath(workers), relative(workers, parent)))
           throw new Error('Neo read checkout must be inside its managed directory');
         if (inspect) await removeAbandonedClones(parent, Date.now() - INSPECT_INTERVAL_MS);
         if (!exists) {

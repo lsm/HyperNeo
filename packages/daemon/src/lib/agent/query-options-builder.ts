@@ -43,7 +43,7 @@ import type { AppMcpServerRepository } from '../../storage/repositories/app-mcp-
 import type { McpEnablementRepository } from '../../storage/repositories/mcp-enablement-repository.ts';
 import { NON_DELEGATING_GENERAL_AGENT } from './non-delegating-agent.ts';
 import { PROVIDER_KEY_ENV_VARS } from '../credential-discovery.ts';
-import { getDataDir } from '../data-dir.ts';
+import { getDataDir, workerRoot } from '../data-dir.ts';
 import { readClaudeWorkerSandbox } from '../drivers/claude-native-writes.ts';
 import { handoffDraftDirectory } from '../handoffs/outbox.ts';
 import { Logger } from '../logger.ts';
@@ -581,7 +581,7 @@ export class QueryOptionsBuilder {
     const additionalDirectories = neo ? [] : this.getAdditionalDirectories();
     const handoffDirectory = neo
       ? undefined
-      : handoffDraftDirectory(getDataDir(), this.ctx.session.id);
+      : handoffDraftDirectory(workerRoot(), this.ctx.session.id);
     if (handoffDirectory) additionalDirectories?.push(handoffDirectory);
     if (handoffDirectory) workerSandbox?.sandbox.filesystem.allowWrite.push(handoffDirectory);
     const rootNeo = neo?.projectId === null;
@@ -1151,6 +1151,7 @@ export class QueryOptionsBuilder {
     const dataDir = getDataDir();
     directories.push(join(homedir(), '.claude'));
     directories.push(dataDir);
+    directories.push(workerRoot());
 
     if (this.ctx.session.worktree) {
       const uid = typeof process.getuid === 'function' ? process.getuid() : 501;

@@ -1,7 +1,7 @@
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import { join } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
-import { getDataDir } from '../data-dir.ts';
+import { getDataDir, workerRoot } from '../data-dir.ts';
 import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
 import { cleanupOwnedWorktree, worktreeUnverified } from '../drivers/work-placement.ts';
 import {
@@ -728,7 +728,12 @@ export class SessionLifecycle {
       };
     const receipt = await cleanupOwnedWorktree(
       directory,
-      [lookupWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
+      [
+        lookupWorktreeBaseDir(project, join(workerRoot(), 'projects')),
+        lookupWorktreeBaseDir(project, join(getDataDir(), 'projects')),
+        join(workerRoot(), 'worktrees'),
+        join(getDataDir(), 'worktrees'),
+      ],
       {
         protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
         exclusive,

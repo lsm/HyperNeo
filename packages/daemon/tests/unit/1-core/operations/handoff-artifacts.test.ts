@@ -54,6 +54,7 @@ describe('worker handoff artifact operation contract', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'handoff-contract-')));
     before = process.env.HYPERNEO_DATA_DIR;
     process.env.HYPERNEO_DATA_DIR = root;
+    process.env.HYPERNEO_WORKER_ROOT = root;
     mailbox = createMailboxTestDb();
     status = 'active';
     mkdirSync(drafts(), { recursive: true });
@@ -63,6 +64,7 @@ describe('worker handoff artifact operation contract', () => {
     mailbox.close();
     if (before === undefined) delete process.env.HYPERNEO_DATA_DIR;
     else process.env.HYPERNEO_DATA_DIR = before;
+    delete process.env.HYPERNEO_WORKER_ROOT;
     rmSync(root, { recursive: true, force: true });
   });
 

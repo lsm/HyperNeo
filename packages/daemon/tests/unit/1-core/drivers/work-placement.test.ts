@@ -157,8 +157,10 @@ describe('submodule archive retention', () => {
 
 describe('legacy worktree archive preserves worker files', () => {
   const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  const priorWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
   afterEach(() => {
     process.env.HYPERNEO_DATA_DIR = priorDataDir;
+    process.env.HYPERNEO_WORKER_ROOT = priorWorkerRoot;
   });
 
   const locationsWithLegacyEvidence = (root: string) => ({
@@ -170,6 +172,7 @@ describe('legacy worktree archive preserves worker files', () => {
     const run = realpathSync(mkdtempSync(join(tmpdir(), `worker-folders-${label}-`)));
     runs.push(run);
     process.env.HYPERNEO_DATA_DIR = join(run, 'data');
+    process.env.HYPERNEO_WORKER_ROOT = join(run, 'worker-root');
     const parent = createPushedWorkerRepo(run);
     const workers = join(run, 'workers');
     const folder = join(workers, 'worker');
@@ -280,9 +283,11 @@ describe('legacy worktree archive preserves worker files', () => {
 
 describe('cleanup of a worker folder HyperNeo made', () => {
   const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  const priorWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
   const priorPath = process.env.PATH;
   afterEach(() => {
     process.env.HYPERNEO_DATA_DIR = priorDataDir;
+    process.env.HYPERNEO_WORKER_ROOT = priorWorkerRoot;
     process.env.PATH = priorPath;
   });
 
@@ -290,6 +295,7 @@ describe('cleanup of a worker folder HyperNeo made', () => {
     const run = realpathSync(mkdtempSync(join(tmpdir(), 'worker-exclusive-')));
     runs.push(run);
     process.env.HYPERNEO_DATA_DIR = join(run, 'data');
+    process.env.HYPERNEO_WORKER_ROOT = join(run, 'worker-root');
     const parent = createPushedWorkerRepo(run);
     writeFileSync(join(parent.git('rev-parse', '--absolute-git-dir'), 'info/exclude'), 'dist/\n');
     const root = exclusiveWorkerRoot();

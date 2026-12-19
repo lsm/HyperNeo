@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { getDataDir } from './data-dir.ts';
+import { getDataDir, workerRoot } from './data-dir.ts';
 
 interface WorkerWorkLocations {
   worktrees: string;
@@ -19,11 +19,12 @@ export const workerWorkKey = (root: string) =>
 
 export function workerWorkLocations(root: string): WorkerWorkLocations {
   const dataDir = getDataDir();
+  const workers = workerRoot();
   const key = workerWorkKey(root);
-  const scratch = join(dataDir, 'work', 'scratch', key);
+  const scratch = join(workers, 'work', 'scratch', key);
   return {
-    worktrees: join(dataDir, 'worktrees'),
-    builds: join(dataDir, 'work', 'builds', key),
+    worktrees: join(workers, 'worktrees'),
+    builds: join(workers, 'work', 'builds', key),
     scratch,
     cache: join(scratch, 'cache'),
     ghConfig: join(dataDir, 'work', 'gh-config', key),

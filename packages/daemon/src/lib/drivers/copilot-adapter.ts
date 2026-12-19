@@ -23,6 +23,7 @@ import { errorMessage } from '../utils/error-message.ts';
 import { copilotOwnsSession, createCopilotFind } from './copilot-find.ts';
 import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observations.ts';
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
+import { workerRoot } from '../data-dir.ts';
 import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type * as W from './types.ts';
 import { Logger } from '../logger.ts';
@@ -186,7 +187,7 @@ export function createCopilotAdapter(
     const prepared = await prepareWorkerFolder(
       directory,
       {
-        worktreesDir: deps.worktreesDir ?? join(deps.directory, 'worktrees'),
+        worktreesDir: deps.worktreesDir ?? join(workerRoot(), 'copilot-worktrees'),
         newId: () => id,
         gitCheckout: deps.gitCheckout ?? (async () => null),
         spawn: deps.spawn ?? spawnProcess,
@@ -613,7 +614,10 @@ export function createCopilotAdapter(
     live.delete(record.work.ref.id);
     const worktree = await cleanupOwnedWorktree(
       record.directory,
-      [deps.worktreesDir ?? join(deps.directory, 'worktrees')],
+      [
+        deps.worktreesDir ?? join(workerRoot(), 'copilot-worktrees'),
+        join(deps.directory, 'worktrees'),
+      ],
       { protection }
     );
     return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };

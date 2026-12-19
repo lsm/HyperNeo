@@ -2,7 +2,8 @@
 
 A worker that checks Desktop or Remote Control behaviour opens throwaway
 sessions. Open them in a folder under the Scratch path from the worker's
-Runtime Location brief (`<data>/work/scratch/hn-<key>/...`) or its Build output
+Runtime Location brief (`<workers>/work/scratch/hn-<key>/...` under
+`~/HyperNeo/Workers`) or its Build output
 path. When the worker's todo finishes and the release sweep archives the worker,
 it finds open sessions in those folders, records each as a released worker owned
 by the todo and archives it before the worker. A probe its adapter cannot

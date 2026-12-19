@@ -16,8 +16,8 @@ worker policy and return success. Two further `work.start` calls with `inPlace`
 must succeed in that same prepared worktree; both sessions must stay in that
 worktree and the sandbox policy must remain intact.
 
-The worker runtime roots live under the run's `HYPERNEO_DATA_DIR` with the
-production data-root layout. It uses the shared refusing GitHub stub and a closed
+The worker runtime roots live under the run's `$HOME/HyperNeo/Workers` with the
+production worker-root layout. It uses the shared refusing GitHub stub and a closed
 loopback provider endpoint; it does not claim a successful model response, browser
 rendering or native OS enforcement. It closes the WebSocket and isolated daemon
 in `finally`; the wrapper preserves `observed.json` and `proof.log` then removes

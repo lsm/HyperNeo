@@ -65,6 +65,7 @@ import {
   codexWorkerHome,
   copilotWorkerDirectory,
 } from '../../drivers/worker-directories.ts';
+import { workerRoot } from '../../data-dir.ts';
 import { ensureCodexDesktopProject } from '../../drivers/codex-desktop-project.ts';
 import { neoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { withdrawOwnedInput } from '../../drivers/owned-input-withdrawal.ts';
@@ -639,7 +640,7 @@ function copilotAdapters(
     projectFolder: gitWorktreeProject,
     gitCheckout: readGitCheckout,
     spawn: spawnProcess,
-    worktreesDir: join(directory, 'worktrees'),
+    worktreesDir: join(workerRoot(), 'copilot-worktrees'),
     machine: hostname(),
     env: process.env,
     homeDir: homedir(),

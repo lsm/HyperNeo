@@ -1,4 +1,3 @@
-import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   mkdirSync,
@@ -10,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import type { AppMcpServer, AppSkill, Session } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
@@ -39,13 +39,12 @@ import {
 } from '../../../../src/lib/model-service';
 import { neoPrompt } from '../../../../src/lib/neo/prompt';
 import { neoSecretReadRules } from '../../../../src/lib/neo/secret-read-rules';
-
-import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/providers/registry';
-import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
 import {
   CustomEndpointProvider,
   customProviderIdFor,
 } from '../../../../src/lib/providers/custom-endpoint-provider';
+import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
+import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/providers/registry';
 import type { SettingsManager } from '../../../../src/lib/settings-manager';
 import type { SkillsManager } from '../../../../src/lib/skills-manager';
 import type { AppMcpServerRepository } from '../../../../src/storage/repositories/app-mcp-server-repository';
@@ -57,6 +56,7 @@ import { noOpReactiveDb } from '../../../helpers/reactive-database';
 
 let handoffDataDir: string;
 let previousDataDir: string | undefined;
+const workersRoot = () => join(homedir(), 'HyperNeo', 'Workers');
 beforeEach(() => {
   previousDataDir = process.env.HYPERNEO_DATA_DIR;
   handoffDataDir = join(
@@ -343,7 +343,7 @@ describe('QueryOptionsBuilder', () => {
         allowUnsandboxedCommands: false,
         excludedCommands: [],
       });
-      const draft = handoffDraftDirectory(handoffDataDir, mockSession.id);
+      const draft = handoffDraftDirectory(workersRoot(), mockSession.id);
       expect(options.env?.HYPERNEO_HANDOFF_DIR).toBe(draft);
       expect(options.sandbox?.filesystem?.allowWrite).toContain(draft);
       expect(options.env?.TMPDIR).toBe(workerSandboxPaths(root).TMPDIR);
@@ -381,9 +381,9 @@ describe('QueryOptionsBuilder', () => {
 
     it('gives workers location hints without enabling a sandbox or changing temp', async () => {
       const options = await builder.build();
-      expect(options.env?.HYPERNEO_WORKTREES).toBe(join(handoffDataDir, 'worktrees'));
+      expect(options.env?.HYPERNEO_WORKTREES).toBe(join(workersRoot(), 'worktrees'));
       expect(options.env?.HYPERNEO_EVIDENCE).toBeUndefined();
-      expect(options.env?.HYPERNEO_BUILDS).toContain(join(handoffDataDir, 'work/builds'));
+      expect(options.env?.HYPERNEO_BUILDS).toContain(join(workersRoot(), 'work/builds'));
       expect(options.sandbox?.enabled).not.toBe(true);
       expect(JSON.stringify(options.systemPrompt)).toContain('HYPERNEO_WORKTREES');
       expect(JSON.stringify(options.systemPrompt)).not.toContain('(sandbox TMPDIR)');
@@ -2894,7 +2894,7 @@ describe('QueryOptionsBuilder', () => {
       const options = await newBuilder.build();
 
       expect(options.systemPrompt).toBeUndefined();
-      expect(options.env?.HYPERNEO_WORKTREES).toBe(join(handoffDataDir, 'worktrees'));
+      expect(options.env?.HYPERNEO_WORKTREES).toBe(join(workersRoot(), 'worktrees'));
     });
   });
 
@@ -3070,7 +3070,7 @@ describe('QueryOptionsBuilder', () => {
             }
           } else {
             expect(options.env?.HYPERNEO_HANDOFF_DIR).toBe(
-              join(handoffDataDir, 'handoffs', encodeURIComponent(mockSession.id), 'drafts')
+              handoffDraftDirectory(workersRoot(), mockSession.id)
             );
             expect(options.disallowedTools).toBeUndefined();
           }
@@ -3398,16 +3398,16 @@ describe('QueryOptionsBuilder', () => {
       });
       const options = await newBuilder.build();
 
-      const expected = [homedir() + '/.claude', handoffDataDir];
+      const expected = [homedir() + '/.claude', handoffDataDir, workersRoot()];
       expected.push('/tmp', '/tmp/claude', expect.stringContaining('/tmp/zsh-'));
-      expected.push(join(handoffDataDir, 'handoffs', mockSession.id, 'drafts'));
+      expected.push(handoffDraftDirectory(workersRoot(), mockSession.id));
       expect(options.additionalDirectories).toEqual(expected);
     });
 
     it('should include home directories when no worktree', async () => {
       const options = await builder.build();
-      const expected = [homedir() + '/.claude', handoffDataDir];
-      expected.push(join(handoffDataDir, 'handoffs', mockSession.id, 'drafts'));
+      const expected = [homedir() + '/.claude', handoffDataDir, workersRoot()];
+      expected.push(handoffDraftDirectory(workersRoot(), mockSession.id));
       expect(options.additionalDirectories).toEqual(expected);
       expect(options.env?.HYPERNEO_HANDOFF_DIR).toBe(expected.at(-1));
       expect(statSync(expected.at(-1)!).mode & 0o777).toBe(0o700);

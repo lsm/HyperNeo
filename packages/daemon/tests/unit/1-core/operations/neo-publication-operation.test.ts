@@ -277,6 +277,7 @@ describe('Neo publication without runtime input attribution', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'publication-handoff-')));
     const prior = process.env.HYPERNEO_DATA_DIR;
     process.env.HYPERNEO_DATA_DIR = dir;
+    process.env.HYPERNEO_WORKER_ROOT = dir;
     try {
       const drafts = join(dir, 'handoffs', 'worker', 'drafts');
       mkdirSync(drafts, { recursive: true });
@@ -319,6 +320,7 @@ describe('Neo publication without runtime input attribution', () => {
     } finally {
       if (prior === undefined) delete process.env.HYPERNEO_DATA_DIR;
       else process.env.HYPERNEO_DATA_DIR = prior;
+      delete process.env.HYPERNEO_WORKER_ROOT;
       rmSync(dir, { recursive: true, force: true });
     }
   });

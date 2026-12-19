@@ -28,6 +28,7 @@ const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const uid = Object.getOwnPropertyDescriptor(process, 'getuid')!;
 let root: string;
 let dataDir: string;
+let workers: string;
 afterEach(async () => {
   rmSync(dataDir, { recursive: true, force: true });
   Object.defineProperty(process, 'platform', platform);
@@ -41,7 +42,9 @@ function fixture(target: string, sharedModes = true) {
   root = mkdtempSync(join(tmpdir(), 'worker-portability-'));
   mkdirSync(join(root, '.git'));
   dataDir = mkdtempSync(join(tmpdir(), 'worker-data-'));
+  workers = join(dataDir, 'worker-root');
   vi.stubEnv('HYPERNEO_DATA_DIR', dataDir);
+  vi.stubEnv('HYPERNEO_WORKER_ROOT', workers);
   vi.stubEnv('HOME', join(dataDir, 'home'));
   Object.defineProperty(process, 'platform', { value: target, configurable: true });
   if (sharedModes) {
@@ -62,13 +65,13 @@ function fixture(target: string, sharedModes = true) {
   return dataDir;
 }
 
-test('worker output locations are derived from the data root', async () => {
-  const data = fixture('darwin', false);
+test('worker output locations are derived from the worker root', async () => {
+  fixture('darwin', false);
   const env = workerSandboxPaths(root) as Record<string, string>;
-  expect(env.HYPERNEO_WORKTREES).toBe(join(data, 'worktrees'));
+  expect(env.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
   expect(env.HYPERNEO_EVIDENCE).toBeUndefined();
-  expect(env.HYPERNEO_BUILDS.startsWith(join(data, 'work', 'builds'))).toBe(true);
-  expect(env.TMPDIR.startsWith(join(data, 'work', 'scratch'))).toBe(true);
+  expect(env.HYPERNEO_BUILDS.startsWith(join(workers, 'work', 'builds'))).toBe(true);
+  expect(env.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
   expect(env.TMP).toBe(env.TMPDIR);
   expect(env.TEMP).toBe(env.TMPDIR);
   expect(env.CLAUDE_CODE_TMPDIR).toBe(env.TMPDIR);
@@ -120,13 +123,13 @@ test('worker gh configuration preserves public settings without copying host cre
 });
 
 test('runtime preparation tolerates shared work locations with ordinary modes', async () => {
-  const data = fixture('darwin', false);
-  const shared = join(data, 'worktrees', 'acme', 'demo');
+  fixture('darwin', false);
+  const shared = join(workers, 'worktrees', 'acme', 'demo');
   mkdirSync(shared, { recursive: true });
   chmodSync(shared, 0o755);
   const env = (await prepareWorkerSandbox(root)) as Record<string, string>;
-  expect(env.HYPERNEO_WORKTREES).toBe(join(data, 'worktrees'));
-  expect(env.TMPDIR.startsWith(join(data, 'work', 'scratch'))).toBe(true);
+  expect(env.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
+  expect(env.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
 });
 
 test('repairs existing owned scratch and cache modes without losing their contents', async () => {
@@ -145,9 +148,9 @@ test('repairs existing owned scratch and cache modes without losing their conten
 });
 
 test('Windows workers accept synthesized NTFS modes under the data root', async () => {
-  const data = fixture('win32');
+  fixture('win32');
   const paths = workerSandboxPaths(root) as Record<string, string>;
-  expect(paths.TMPDIR.startsWith(join(data, 'work', 'scratch'))).toBe(true);
+  expect(paths.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
   const env = (await prepareWorkerSandbox(root)) as Record<string, string>;
   await writeFile(join(env.TMPDIR, 'probe'), 'synthetic');
   expect(await readFile(join(env.TMPDIR, 'probe'), 'utf8')).toBe('synthetic');

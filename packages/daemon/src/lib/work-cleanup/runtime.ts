@@ -14,7 +14,7 @@ import {
 } from '../../storage/repositories/work-cleanup-worker.ts';
 import { neoTodoSessionWrites } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
-import { getDataDir } from '../data-dir.ts';
+import { getDataDir, workerRoot } from '../data-dir.ts';
 import {
   folderInUse,
   prunePublishedWorkerHistory,
@@ -254,14 +254,25 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           join(codexWorkerHome(), 'worktrees'),
           ...repos.map((repo) => join(repo, '.claude', 'worktrees')),
         ];
-        const projects = await list(join(data, 'projects'));
-        const claude = await list(join(data, 'claude-worktrees'));
+        const workers = workerRoot();
+        const projects = [
+          ...(await list(join(data, 'projects'))),
+          ...(await list(join(workers, 'projects'))),
+        ];
+        const claude = [
+          ...(await list(join(data, 'claude-worktrees'))),
+          ...(await list(join(workers, 'claude-worktrees'))),
+        ];
         const codex = await list(shared[0]);
-        const copilot = await list(join(copilotWorkerDirectory(config.dbPath), 'worktrees'));
-        const exclusive = exclusiveWorkerRoot(data);
+        const copilot = [
+          ...(await list(join(copilotWorkerDirectory(config.dbPath), 'worktrees'))),
+          ...(await list(join(workers, 'copilot-worktrees'))),
+        ];
+        const exclusive = [exclusiveWorkerRoot(), join(data, 'worktrees', 'exclusive')];
         const roots = [
           join(data, 'worktrees'),
-          exclusive,
+          join(workers, 'worktrees'),
+          ...exclusive,
           ...projects.map((project) => join(project, 'worktrees')),
           ...claude,
           ...codex,
@@ -269,7 +280,9 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...shared.slice(1),
         ];
         const folders = [
-          ...(await Promise.all(roots.map(list))).flat().filter((folder) => folder !== exclusive),
+          ...(await Promise.all(roots.map(list)))
+            .flat()
+            .filter((folder) => !exclusive.includes(folder)),
           ...owned
             .filter(
               ({ owner, path }) => owner.kind === 'finished_worker' && path && existsSync(path)

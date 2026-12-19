@@ -73,6 +73,7 @@ describe('claude-desktop start', () => {
     inbox = [];
     handoffs = 0;
     vi.stubEnv('HYPERNEO_DATA_DIR', join(dir, 'data'));
+    vi.stubEnv('HYPERNEO_WORKER_ROOT', join(dir, 'workers'));
     mkdirSync(join(dir, 'prepared/.git/info'), { recursive: true });
   });
 
@@ -317,7 +318,7 @@ describe('claude-desktop start', () => {
     );
     expect(started.ok).toBe(true);
     const settings = JSON.parse(readFileSync(path, 'utf8'));
-    expect(settings.env.HYPERNEO_WORKTREES).toBe(join(dir, 'data/worktrees'));
+    expect(settings.env.HYPERNEO_WORKTREES).toBe(join(dir, 'workers/worktrees'));
     expect(settings.env.CUSTOM_SETTING).toBe('retained');
     expect(settings.permissions).toEqual(retained.permissions);
     expect(settings.sandbox).toBeUndefined();
@@ -443,7 +444,7 @@ describe('claude-desktop start', () => {
     const persisted = JSON.parse(
       readFileSync(join(directory, '.claude/settings.local.json'), 'utf8')
     );
-    expect(persisted.env.HYPERNEO_WORKTREES).toBe(join(dir, 'data/worktrees'));
+    expect(persisted.env.HYPERNEO_WORKTREES).toBe(join(dir, 'workers/worktrees'));
     expect(persisted.sandbox).toBeUndefined();
     const opening = spawned.find((args) => args.includes('--session-id'))!;
     const inline = JSON.parse(opening[opening.indexOf('--settings') + 1]);
@@ -479,7 +480,7 @@ describe('claude-desktop start', () => {
       expect(lstatSync(link).isSymbolicLink()).toBe(true);
       const persisted = JSON.parse(readFileSync(settings, 'utf8'));
       expect(persisted.env.CUSTOM).toBe('retained');
-      expect(persisted.env.HYPERNEO_WORKTREES).toBe(join(dir, 'data/worktrees'));
+      expect(persisted.env.HYPERNEO_WORKTREES).toBe(join(dir, 'workers/worktrees'));
       expect(persisted.permissions).toEqual({ deny: ['Bash(rm *)'] });
       expect(persisted.sandbox).toBeUndefined();
     }
@@ -714,7 +715,7 @@ describe('claude-desktop start', () => {
         return destination;
       };
       const first = await start('First worker');
-      expect(first).toBe(join(dir, 'data/claude-worktrees/source/u1'));
+      expect(first).toBe(join(dir, 'workers/claude-worktrees/source/u1'));
       const settingsPath = join(first, '.claude/settings.local.json');
       const initial = readFileSync(settingsPath, 'utf8');
       expect(JSON.parse(initial).sandbox).toMatchObject({
@@ -729,7 +730,7 @@ describe('claude-desktop start', () => {
         deny: expect.arrayContaining([`Edit(/${main}/**)`]),
         disableBypassPermissionsMode: 'disable',
       });
-      const sibling = join(dir, 'data/claude-worktrees/source/second');
+      const sibling = join(dir, 'workers/claude-worktrees/source/second');
       mkdirSync(join(sibling, '.git/info'), { recursive: true });
       const retained = JSON.parse(initial);
       retained.env.SYNTHETIC_WORKER_HINT = 'keep';
