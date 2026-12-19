@@ -12,8 +12,8 @@ export const FORM_CHECKBOX_CLASS =
 
 export function formControlClass(invalid = false): string {
   return FORM_CONTROL_CLASS.replace(
-    'border-line',
-    invalid ? 'border-danger' : 'border-line'
+    'border-line-strong',
+    invalid ? 'border-danger' : 'border-line-strong'
   ).replace('focus:border-accent', invalid ? 'focus:border-danger' : 'focus:border-accent');
 }
 
