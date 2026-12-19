@@ -10,7 +10,7 @@ an id is not confirmed.
 RUN=$(mktemp -d /private/tmp/hn-codex-start-turn-XXXXXX)
 mkdir -p "$RUN/home" "$RUN/bin"
 env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" \
-  DB_PATH="$RUN/data/test.db" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" \
+  DB_PATH="$RUN/data/daemon.db" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" \
   bun .claude/skills/verify/codex-start-turn-id.ts 9391 "$RUN"
 ```
 
