@@ -10,14 +10,12 @@ export function useFetchModels(editor: EditorState | null) {
     null
   );
   const [fetchModelsError, setFetchModelsError] = useState<string | null>(null);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
 
   const activeRequestRef = useRef(0);
 
   const clearFetchState = useCallback(() => {
     setFetchedModels(null);
     setFetchModelsError(null);
-    setFetchedAt(null);
   }, []);
 
   useEffect(() => {
@@ -56,7 +54,6 @@ export function useFetchModels(editor: EditorState | null) {
       });
       if (reqId !== activeRequestRef.current) return;
       setFetchedModels(models);
-      setFetchedAt(Date.now());
       if (models.length === 0) {
         toast.info('No models found — you can still enter one manually');
       }
@@ -65,7 +62,6 @@ export function useFetchModels(editor: EditorState | null) {
       const msg = e instanceof Error ? e.message : 'Failed to fetch models';
       setFetchModelsError(msg);
       setFetchedModels(null);
-      setFetchedAt(null);
     } finally {
       if (reqId === activeRequestRef.current) {
         setFetchingModels(false);
@@ -77,7 +73,6 @@ export function useFetchModels(editor: EditorState | null) {
     fetchingModels,
     fetchedModels,
     fetchModelsError,
-    fetchedAt,
     handleFetchModels,
     clearFetchState,
   };

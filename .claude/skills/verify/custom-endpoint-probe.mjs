@@ -77,10 +77,10 @@ try {
     await page.getByText(`Synthetic ${id} endpoint`, { exact: true }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Base URL', { exact: true }).fill(`http://127.0.0.1:${endpointPort}/${id}/v1/${id === 'anthropic' ? 'messages' : 'chat/completions'}?editor=1`);
+    await dialog.getByLabel('Server address', { exact: true }).fill(`http://127.0.0.1:${endpointPort}/${id}/v1/${id === 'anthropic' ? 'messages' : 'chat/completions'}?editor=1`);
     const start = requests.length;
-    await dialog.getByRole('button', { name: 'Fetch models', exact: true }).click();
-    await dialog.getByText('1 model found', { exact: false }).waitFor();
+    await dialog.getByRole('button', { name: 'Find models', exact: true }).click();
+    await dialog.getByText('1 of 1', { exact: true }).waitFor();
     const discovery = requests.slice(start).find(request => request.method === 'GET');
     assert(discovery, 'discovery did not reach the fixture');
     await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();

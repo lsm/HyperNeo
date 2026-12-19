@@ -10,7 +10,7 @@ synthetic HTTP endpoint; it closes them in finally. No provider keys are inherit
 and no real account, model turn or human app is used.
 
 On the actual built Providers page, edit unsaved OpenAI and Anthropic URLs ending
-in their inference paths. Fetch models succeeds against a fixture with no CORS
+in their inference paths. Find models succeeds against a fixture with no CORS
 headers. Editor Test connection must also succeed, with exactly the same normalized
 URL and headers as discovery, including Anthropic x-api-key/version and header
 overrides. Endpoint requests must have no browser Origin. After discovery warms
