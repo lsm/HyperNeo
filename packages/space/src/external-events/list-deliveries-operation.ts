@@ -52,8 +52,7 @@ const DeliverySchema = z.object({
 type Input = z.infer<typeof inputSchema>;
 type Rejection = EventCallerRejection | 'run_unresolved';
 type Result =
-  | { deliveries: z.infer<typeof DeliverySchema>[]; scope: { spaceId: string } }
-  | Rejection;
+  { deliveries: z.infer<typeof DeliverySchema>[]; scope: { spaceId: string } } | Rejection;
 
 export interface ListDeliveriesDependencies extends EventCallerDependencies {
   eventStore: Pick<ExternalEventStore, 'listDeliveryLog'>;

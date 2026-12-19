@@ -2,13 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { cn } from '../../lib/utils';
 
 type StatusBadgeTone =
-  | 'neutral'
-  | 'info'
-  | 'progress'
-  | 'success'
-  | 'warning'
-  | 'danger'
-  | 'special';
+  'neutral' | 'info' | 'progress' | 'success' | 'warning' | 'danger' | 'special';
 
 const toneSoftClasses: Record<StatusBadgeTone, string> = {
   neutral: 'border-fg-faint/30 bg-fg-faint/10 text-fg-muted',

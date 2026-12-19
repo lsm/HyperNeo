@@ -91,13 +91,7 @@ export interface GitBranchesResponse {
 export type GitSessionMode = 'worktree' | 'direct' | 'none';
 
 export type GitFileStatusKind =
-  | 'modified'
-  | 'added'
-  | 'deleted'
-  | 'renamed'
-  | 'untracked'
-  | 'conflicted'
-  | 'other';
+  'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted' | 'other';
 
 export interface GitChangedFile {
   path: string;
@@ -199,8 +193,7 @@ export interface ArchiveSessionResponse {
 }
 
 export type UnarchiveSessionResponse =
-  | { success: true; worktreeBaseBranch?: string }
-  | { success: false; reason: string };
+  { success: true; worktreeBaseBranch?: string } | { success: false; reason: string };
 
 export interface DeleteSessionResponse {
   success: boolean;

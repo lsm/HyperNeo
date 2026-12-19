@@ -41,8 +41,7 @@ type Page = z.infer<typeof NeoConversationPageInput>;
 type Failure = { ok: false; reason: 'human_only' | 'conversation_not_found' };
 type Gate = { value: Page } | { reason: Failure };
 type Result =
-  | Failure
-  | { ok: true; conversationId: string; items: NeoPublication[]; nextAfter: number };
+  Failure | { ok: true; conversationId: string; items: NeoPublication[]; nextAfter: number };
 
 export function isNeoConversationSession(
   caller: OperationCaller,

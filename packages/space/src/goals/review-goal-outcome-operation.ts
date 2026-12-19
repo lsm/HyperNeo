@@ -77,8 +77,7 @@ type Claim = {
 };
 
 export type ListOutcomeNotificationsResult =
-  | { accepted: true; notifications: SpaceGoalOutcomeNotification[] }
-  | GoalRejection;
+  { accepted: true; notifications: SpaceGoalOutcomeNotification[] } | GoalRejection;
 
 export type ReviewGoalOutcomeResult =
   | {

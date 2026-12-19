@@ -55,8 +55,7 @@ type Plan = {
   desktopTarget?: NeoTodoTarget;
 };
 type Outcome =
-  | { ok: false; reason: string }
-  | { ok: true; todo: NeoTodo; todos: NeoTodo[]; records?: string[] };
+  { ok: false; reason: string } | { ok: true; todo: NeoTodo; todos: NeoTodo[]; records?: string[] };
 
 class NeoTodoMutationPlanner {
   private readonly todos: NeoAskTodoRepository;

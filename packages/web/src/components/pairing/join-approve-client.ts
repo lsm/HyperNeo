@@ -7,9 +7,7 @@ export type JoinRequest = {
   expiresAt: number;
 };
 export type JoinListing =
-  | { kind: 'list'; requests: JoinRequest[] }
-  | { kind: 'not_paired' }
-  | { kind: 'refused' };
+  { kind: 'list'; requests: JoinRequest[] } | { kind: 'not_paired' } | { kind: 'refused' };
 export type JoinApproveOutcome = 'approved' | 'denied' | 'gone' | 'not_paired' | 'failed';
 
 type Reply = {

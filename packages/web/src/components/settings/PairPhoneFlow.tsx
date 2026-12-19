@@ -15,8 +15,7 @@ interface Device {
 }
 type Refused = { ok: false; reason: string };
 type Created =
-  | { ok: true; code: string; expiresAt: number; approval: 'approved' | 'pending' }
-  | Refused;
+  { ok: true; code: string; expiresAt: number; approval: 'approved' | 'pending' } | Refused;
 type Listed = { ok: true; devices: Device[] } | Refused;
 type Made = { requestId: string; ticket: string; expiresAt: number; firstDevice: boolean };
 type Seen = { state: string; name: string | null };

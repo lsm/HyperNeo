@@ -41,10 +41,7 @@ export interface AnthropicTool {
 }
 
 export type ToolChoice =
-  | { type: 'auto' }
-  | { type: 'none' }
-  | { type: 'any' }
-  | { type: 'tool'; name: string };
+  { type: 'auto' } | { type: 'none' } | { type: 'any' } | { type: 'tool'; name: string };
 
 export interface AnthropicRequest {
   model: string;

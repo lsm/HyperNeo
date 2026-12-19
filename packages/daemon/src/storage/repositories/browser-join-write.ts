@@ -28,8 +28,7 @@ type ApproveDraft = { requestId: string; approver: string; typedCode: string; no
 type Approved = 'approved' | 'denied' | 'not_pending' | 'not_allowed';
 type CompleteDraft = { requestId: string; secret: string; signature: string; now: number };
 type Completed =
-  | { ok: true; deviceId: string; credential: string }
-  | { ok: false; reason: JoinCompleteRefusal };
+  { ok: true; deviceId: string; credential: string } | { ok: false; reason: JoinCompleteRefusal };
 
 const createJoin = (superpipe({})('pairing.join.create') as PipelineAPI)
   .input(['db', 'draft'])

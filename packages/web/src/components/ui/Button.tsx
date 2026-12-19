@@ -2,13 +2,7 @@ import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { cn } from '../../lib/utils.ts';
 
 export type ButtonVariant =
-  | 'primary'
-  | 'secondary'
-  | 'ghost'
-  | 'danger'
-  | 'warning'
-  | 'approve'
-  | 'interrupt';
+  'primary' | 'secondary' | 'ghost' | 'danger' | 'warning' | 'approve' | 'interrupt';
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 export interface ButtonProps

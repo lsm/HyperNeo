@@ -14,10 +14,7 @@ export function awaitsWorkerHandoff(
 }
 
 export type TaskRejectionKind =
-  | 'task_not_found'
-  | 'invalid_transition'
-  | 'checkpoint_not_refreshable'
-  | 'direct_start_queued';
+  'task_not_found' | 'invalid_transition' | 'checkpoint_not_refreshable' | 'direct_start_queued';
 
 export class TaskRejection extends Error {
   constructor(

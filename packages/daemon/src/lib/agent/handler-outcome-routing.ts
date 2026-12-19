@@ -1,9 +1,7 @@
 import type { DeliveryOutcome } from './message-delivery.ts';
 
 export type HandlerJobResult =
-  | { outcome: 'completed' }
-  | { outcome: 'aborted' }
-  | { parked: string; retryAt: number };
+  { outcome: 'completed' } | { outcome: 'aborted' } | { parked: string; retryAt: number };
 
 export type HandlerOutcomeRoute =
   | { deadLetter: string }

@@ -14,8 +14,7 @@ import {
 } from './entry.ts';
 
 export type MailboxHandoffOutcome =
-  | { kind: 'enqueued'; id: string }
-  | { kind: 'rejected'; reason: string };
+  { kind: 'enqueued'; id: string } | { kind: 'rejected'; reason: string };
 
 export const rejected = (outcome?: MailboxHandoffOutcome): boolean => outcome?.kind === 'rejected';
 

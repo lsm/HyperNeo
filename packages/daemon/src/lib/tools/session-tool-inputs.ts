@@ -21,8 +21,7 @@ export type SessionToolInputs =
       choices: ResolvedSessionToolChoice[];
     };
 export type InitialSessionToolSelection =
-  | Unsupported
-  | { ok: true; selection: SessionToolSelection };
+  Unsupported | { ok: true; selection: SessionToolSelection };
 type SelectionGate = { value: SessionToolSelection } | { reason: Unsupported };
 
 function gateVersion(selection: SessionToolSelection): SelectionGate {

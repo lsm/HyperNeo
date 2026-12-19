@@ -6,10 +6,7 @@ import {
 } from './template-ownership-evidence.ts';
 
 export type TemplateAttributionRung =
-  | 'synthesized-from-agent'
-  | 'workflow-slot-reference'
-  | 'sole-space'
-  | 'unattributed';
+  'synthesized-from-agent' | 'workflow-slot-reference' | 'sole-space' | 'unattributed';
 
 export interface TemplateRungClaim {
   spaceIds: string[];

@@ -26,8 +26,7 @@ export interface FlushSkipEntry {
 }
 
 export type FlushDeliveryPlan =
-  | { action: 'noop' }
-  | { action: 'each'; deliver: string[]; skip: FlushSkipEntry[] };
+  { action: 'noop' } | { action: 'each'; deliver: string[]; skip: FlushSkipEntry[] };
 
 export function planFlushDelivery(args: {
   messages: FlushMessage[];

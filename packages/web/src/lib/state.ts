@@ -291,12 +291,7 @@ export const recentSessions = computed<Session[]>(() => {
 });
 
 export type ConnectionState =
-  | 'connecting'
-  | 'connected'
-  | 'disconnected'
-  | 'error'
-  | 'reconnecting'
-  | 'failed';
+  'connecting' | 'connected' | 'disconnected' | 'error' | 'reconnecting' | 'failed';
 export const connectionState = signal<ConnectionState>('connecting');
 
 export const reconnectAttemptCount = signal<number>(0);

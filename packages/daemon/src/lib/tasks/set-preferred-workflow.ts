@@ -23,9 +23,7 @@ export const SetPreferredWorkflowInputSchema = z
 export type SetPreferredWorkflowInput = z.infer<typeof SetPreferredWorkflowInputSchema>;
 
 export type SetPreferredWorkflowRejection =
-  | 'workflow_locked'
-  | 'workflow_not_found'
-  | 'workflow_disabled';
+  'workflow_locked' | 'workflow_not_found' | 'workflow_disabled';
 
 type In = SetPreferredWorkflowInput;
 type Result = TaskCore | SetPreferredWorkflowRejection | TaskMutationDenial | null;

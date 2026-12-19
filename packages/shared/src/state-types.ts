@@ -45,10 +45,7 @@ export interface SystemState {
 }
 
 export type CredentialStoreBackend =
-  | 'keychain'
-  | 'keychain-unavailable'
-  | 'keychain-fallback'
-  | 'database';
+  'keychain' | 'keychain-unavailable' | 'keychain-fallback' | 'database';
 
 export interface CredentialStoreStatus {
   backend: CredentialStoreBackend;

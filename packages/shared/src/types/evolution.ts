@@ -29,16 +29,10 @@ export type TaskProposalStatus = 'proposed' | 'accepted' | 'dismissed' | 'create
 export type MetricDirection = 'increase' | 'decrease' | 'target' | 'maintain';
 export type EvolutionFindingDomain = 'workflow' | 'target_artifact' | 'hyperneo_product';
 export type EvolutionFindingKind =
-  | 'friction'
-  | 'bug'
-  | 'optimization'
-  | 'missing_capability'
-  | 'new_opportunity';
+  'friction' | 'bug' | 'optimization' | 'missing_capability' | 'new_opportunity';
 export type EvolutionImpact = 'low' | 'medium' | 'high';
 export type GoalEvolutionAutomationTriggerKind =
-  | 'completed_task_threshold'
-  | 'self_nag'
-  | 'external_event';
+  'completed_task_threshold' | 'self_nag' | 'external_event';
 
 export interface GoalEvolutionAutomationEventSubscription {
   topic: string;

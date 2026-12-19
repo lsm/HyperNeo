@@ -3,8 +3,7 @@ import { invokeOperation } from './invoke.ts';
 import { resolveOperationRegistry, type OperationRegistrySource } from './registry.ts';
 
 export type OperationRejectionEnvelope =
-  | { accepted: false; message?: string }
-  | { rejected: true; message?: string };
+  { accepted: false; message?: string } | { rejected: true; message?: string };
 
 export type OperationAcceptanceEnvelope = { accepted: true };
 

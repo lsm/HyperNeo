@@ -2,12 +2,7 @@ import { useMemo } from 'preact/hooks';
 import type { ChatMessage } from '@hyperneo/shared';
 
 export type BackgroundTaskStatus =
-  | 'pending'
-  | 'running'
-  | 'paused'
-  | 'completed'
-  | 'failed'
-  | 'killed';
+  'pending' | 'running' | 'paused' | 'completed' | 'failed' | 'killed';
 
 export interface BackgroundTask {
   id: string;

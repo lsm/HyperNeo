@@ -150,8 +150,7 @@ export type NeoPackPreferenceLabel = { en: string; 'zh-Hans': string };
 
 type WorkerStartExclusions = { value: readonly WorkRef[] } | { reason: string };
 export type NeoWorkerTargetDecision =
-  | { value: NeoTodoTarget | null; note?: string }
-  | { reason: string };
+  { value: NeoTodoTarget | null; note?: string } | { reason: string };
 
 export interface NeoPackPreferenceDeclaration {
   label: NeoPackPreferenceLabel;

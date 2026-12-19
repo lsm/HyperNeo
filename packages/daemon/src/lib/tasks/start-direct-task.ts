@@ -48,8 +48,7 @@ export interface DirectTaskStartInput {
   note?: string;
 }
 export type DirectTaskStartResult =
-  | { started: true; attempt: DirectTaskAttempt }
-  | { started: false; reason: string };
+  { started: true; attempt: DirectTaskAttempt } | { started: false; reason: string };
 
 export function directTaskStartIdentity(input: DirectTaskStartInput) {
   const id = createHash('sha256')

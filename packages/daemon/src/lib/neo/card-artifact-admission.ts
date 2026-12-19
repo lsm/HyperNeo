@@ -9,8 +9,7 @@ import { PublicHandoffReference, readPublicHandoff } from '../handoffs/outbox.ts
 type Handoff = z.infer<typeof PublicHandoffReference>;
 type CardArtifact = ArtifactRef | Handoff;
 type Fact =
-  | { kind: 'handoff'; verified: boolean }
-  | { kind: 'saved'; reference: ArtifactRef | null };
+  { kind: 'handoff'; verified: boolean } | { kind: 'saved'; reference: ArtifactRef | null };
 
 export async function readCardArtifactFacts(
   refs: readonly CardArtifact[],

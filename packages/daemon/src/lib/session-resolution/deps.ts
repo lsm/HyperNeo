@@ -7,12 +7,7 @@ export interface WorkerExecutionSession {
 }
 
 export type WorkerTaskPhase =
-  | 'run_active'
-  | 'done'
-  | 'routing'
-  | 'post_approval'
-  | 'post_approval_done'
-  | 'terminal';
+  'run_active' | 'done' | 'routing' | 'post_approval' | 'post_approval_done' | 'terminal';
 
 export function workerTaskPhaseOf(
   status: SpaceTaskStatus,

@@ -132,10 +132,7 @@ function markersIn(text: string): string[] {
 }
 
 type BuiltSystemPrompt =
-  | string
-  | { type?: string; preset?: string; append?: string; prompt?: string }
-  | undefined
-  | null;
+  string | { type?: string; preset?: string; append?: string; prompt?: string } | undefined | null;
 
 function describeSystemPrompt(prompt: BuiltSystemPrompt): { shape: string; says: string[] } {
   if (prompt === undefined || prompt === null) return { shape: 'none', says: [] };

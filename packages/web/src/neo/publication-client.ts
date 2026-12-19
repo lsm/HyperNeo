@@ -27,9 +27,7 @@ type Cursor = Required<Omit<PublicationPage, 'before'>> & { before?: number };
 type Unavailable = { state: 'unavailable' };
 type Stale = { state: 'stale' };
 export type PublicationRead =
-  | { state: 'ready'; items: readonly NeoPublication[]; nextAfter: number }
-  | Unavailable
-  | Stale;
+  { state: 'ready'; items: readonly NeoPublication[]; nextAfter: number } | Unavailable | Stale;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const object = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === 'object' && !Array.isArray(value)

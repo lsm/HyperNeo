@@ -62,9 +62,7 @@ export function isCustomEndpointProviderId(providerId: string): boolean {
 }
 
 type SessionThinking =
-  | { type: 'enabled'; budget_tokens: number }
-  | { type: 'disabled' }
-  | undefined;
+  { type: 'enabled'; budget_tokens: number } | { type: 'disabled' } | undefined;
 
 interface CustomEndpointBridge {
   port: number;

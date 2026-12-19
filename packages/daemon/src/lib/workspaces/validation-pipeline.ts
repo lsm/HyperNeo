@@ -53,8 +53,7 @@ export interface WorkspaceValidationRejection {
 }
 
 export type WorkspaceValidationVerdict =
-  | { accepted: true; canonicalPath: string }
-  | WorkspaceValidationRejection;
+  { accepted: true; canonicalPath: string } | WorkspaceValidationRejection;
 
 interface WorkspaceValidationCtx extends WorkspaceRegistrationInput {
   io: WorkspaceValidationIo;

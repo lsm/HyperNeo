@@ -15,8 +15,7 @@ import {
 export const MAILBOX_LANE = 'mailbox';
 
 export type MailboxEnqueueOutcome =
-  | { kind: 'enqueued'; id: string }
-  | { kind: 'rejected'; reason: string };
+  { kind: 'enqueued'; id: string } | { kind: 'rejected'; reason: string };
 
 function materializedComparisonKey(message: MailboxMessage, origin: string): string | null {
   const projected = toMailboxMessage(message);

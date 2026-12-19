@@ -6,8 +6,7 @@ import type { Database } from '../sqlite-compat.ts';
 import { SpaceWorkflowRepository } from './space-workflow-repository.ts';
 
 export type WorkflowDeleteResult =
-  | { deleted: boolean }
-  | { blocked: { message: string; workflowId: string } };
+  { deleted: boolean } | { blocked: { message: string; workflowId: string } };
 
 class WorkflowDeleteWriter {
   constructor(

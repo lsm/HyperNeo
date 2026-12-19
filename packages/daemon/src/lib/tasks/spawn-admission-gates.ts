@@ -1,10 +1,7 @@
 import type { SpaceTaskStatus } from '@hyperneo/shared';
 
 export type SpawnExecutionPermanentRejectReason =
-  | 'task_archived'
-  | 'task_cancelled'
-  | 'workflow_invalid'
-  | 'slot_unresolvable';
+  'task_archived' | 'task_cancelled' | 'workflow_invalid' | 'slot_unresolvable';
 
 export type SpawnExecutionTransientRejectReason = 'task_rate_or_usage_limited' | 'task_blocked';
 

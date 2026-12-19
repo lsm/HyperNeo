@@ -2,9 +2,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { DriverHealth } from '@hyperneo/shared/types/settings';
 
 export type LimitedTodoStep =
-  | { kind: 'wait'; until: number; reason: string }
-  | { kind: 'resume' }
-  | { kind: 'none' };
+  { kind: 'wait'; until: number; reason: string } | { kind: 'resume' } | { kind: 'none' };
 
 export function planLimitedTodo(
   todo: Pick<NeoTodo, 'state' | 'blockedBy' | 'wait'>,

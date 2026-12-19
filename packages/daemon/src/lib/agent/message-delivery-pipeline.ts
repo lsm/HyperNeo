@@ -9,10 +9,7 @@ import type { FlushDeliveryPlan, FlushMessage, FlushSkipEntry } from './message-
 import { decideDeferAdmission, planFlushDelivery } from './message-ownership-gates.ts';
 
 export type InjectDeliveryDecision =
-  | { action: 'noop' }
-  | { action: 'defer' }
-  | InjectContextResetPlan
-  | { action: 'deliver' };
+  { action: 'noop' } | { action: 'defer' } | InjectContextResetPlan | { action: 'deliver' };
 
 export interface InjectDeliveryInput {
   existingSendStatus: SendStatus | null;

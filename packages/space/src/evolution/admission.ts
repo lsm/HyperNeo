@@ -11,8 +11,7 @@ export type EvolutionDenial<Reason extends string> = {
 };
 
 export type EvolutionGate<Value, Reason extends string> =
-  | { value: Value }
-  | { reason: EvolutionDenial<Reason> };
+  { value: Value } | { reason: EvolutionDenial<Reason> };
 
 export function denyEvolution<Reason extends string>(
   reason: Reason,

@@ -10,11 +10,7 @@ export interface PersistedAgentChild {
 }
 
 export type OrphanSkipReason =
-  | 'own_record'
-  | 'own_child'
-  | 'not_running'
-  | 'start_time_mismatch'
-  | 'command_mismatch';
+  'own_record' | 'own_child' | 'not_running' | 'start_time_mismatch' | 'command_mismatch';
 
 export const ORPHAN_START_TIME_TOLERANCE_MS = 10_000;
 

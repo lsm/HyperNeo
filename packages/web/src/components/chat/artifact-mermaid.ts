@@ -10,8 +10,7 @@ const renderTimeout = 10_000;
 const bundlePromises = new Map<string, Promise<string>>();
 
 type FrameMessage =
-  | { kind: 'mermaid-ready' | 'mermaid-error' }
-  | { kind: 'mermaid-size'; height: number };
+  { kind: 'mermaid-ready' | 'mermaid-error' } | { kind: 'mermaid-size'; height: number };
 
 const readMermaidBundle = (superpipe({})('artifact-mermaid-bundle') as PipelineAPI)
   .input(['url'])

@@ -14,8 +14,7 @@ interface Model {
   isDefault?: boolean;
 }
 type Gate<T> =
-  | { value: T }
-  | { reason: { ok: false; reason: z.infer<typeof RefusalSchema>; detail: string } };
+  { value: T } | { reason: { ok: false; reason: z.infer<typeof RefusalSchema>; detail: string } };
 const normalized = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
 const refuse = (reason: z.infer<typeof RefusalSchema>, detail: string): Gate<never> => ({
@@ -125,8 +124,7 @@ const requireIdentity = (superpipe({})('work-start-identity') as PipelineAPI)
 ) => Identity | { ok: false; reason: z.infer<typeof RefusalSchema>; detail: string };
 
 type Receipt =
-  | { ok: true; value: Request }
-  | { ok: false; reason: 'not_delivered'; detail: string };
+  { ok: true; value: Request } | { ok: false; reason: 'not_delivered'; detail: string };
 
 function confirmField(
   field: keyof Request,

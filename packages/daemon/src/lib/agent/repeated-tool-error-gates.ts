@@ -12,9 +12,7 @@ export interface ToolResultError {
 }
 
 export type ToolResultContentClassification =
-  | { kind: 'reset' }
-  | { kind: 'ignore' }
-  | { kind: 'errors'; errors: ToolResultError[] };
+  { kind: 'reset' } | { kind: 'ignore' } | { kind: 'errors'; errors: ToolResultError[] };
 
 export interface ErrorObservationState {
   lastError: RepeatedToolErrorKey | null;

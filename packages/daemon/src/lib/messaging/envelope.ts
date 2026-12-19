@@ -5,10 +5,7 @@ import {
   MESSAGING_REPLY_TO_TASK,
 } from '@hyperneo/prompts';
 export type AgentMessageLevel =
-  | 'long-horizon-agent'
-  | 'task-agent'
-  | 'node-agent'
-  | 'session-agent';
+  'long-horizon-agent' | 'task-agent' | 'node-agent' | 'session-agent';
 
 export interface FormatAgentMessageOptions {
   fromLevel: AgentMessageLevel;

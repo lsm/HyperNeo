@@ -8,13 +8,9 @@ export function planCodingPrCaretaker({ todoClaim, owner }: CodingPrCaretakerFac
 }
 
 export type CodingReminderState =
-  | { state: 'got'; at: number }
-  | { state: 'waiting' }
-  | { state: 'lost' };
+  { state: 'got'; at: number } | { state: 'waiting' } | { state: 'lost' };
 export type CodingReminderPlan =
-  | { send: 'reminder'; identityText: string }
-  | { send: 'card' }
-  | { send: null; at?: number };
+  { send: 'reminder'; identityText: string } | { send: 'card' } | { send: null; at?: number };
 
 const HOUR = 3_600_000;
 export const CODING_PR_REMINDER_GAPS = [2 * HOUR, 4 * HOUR, 18 * HOUR] as const;

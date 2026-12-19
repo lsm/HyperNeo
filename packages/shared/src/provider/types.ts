@@ -90,9 +90,7 @@ export type ProviderUsageResult =
 export type TokenRefreshOutcome = 'refreshed' | 'transient' | 'definitive';
 
 export type TokenRefreshResult =
-  | TokenRefreshOutcome
-  | 'superseded'
-  | { outcome: 'transient' | 'definitive'; oauthError: string };
+  TokenRefreshOutcome | 'superseded' | { outcome: 'transient' | 'definitive'; oauthError: string };
 
 export interface Provider {
   readonly id: ProviderId;

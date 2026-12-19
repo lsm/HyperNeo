@@ -3,11 +3,7 @@ import { longTermAgentSessionId } from './legacy-agent-session-id';
 import type { SpaceMcpSessionPolicyContext } from '../../../src/lib/session-resolution/space-mcp-session-policy.ts';
 
 export type SessionKind =
-  | 'agent_card'
-  | 'unowned_space'
-  | 'workflow_worker'
-  | 'direct_task_worker'
-  | 'non_space';
+  'agent_card' | 'unowned_space' | 'workflow_worker' | 'direct_task_worker' | 'non_space';
 
 export const SESSION_KINDS: readonly SessionKind[] = [
   'agent_card',

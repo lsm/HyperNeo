@@ -37,11 +37,7 @@ export type LineHold = {
 };
 export type UsageReading = { result: ProviderUsageResult; readAt: number; note?: string };
 export type Availability =
-  | 'ready'
-  | 'not configured'
-  | 'not signed in'
-  | 'availability unknown'
-  | `driver ${string}`;
+  'ready' | 'not configured' | 'not signed in' | 'availability unknown' | `driver ${string}`;
 
 export const USAGE_STALE_MS = 15 * 60 * 1000;
 const FIVE_HOUR_FULL_PERCENT = 90;

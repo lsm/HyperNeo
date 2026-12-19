@@ -4,8 +4,7 @@ import type { SessionInputDraftSnapshot } from '../../storage/repositories/sessi
 import type { SessionCache } from './session-cache.ts';
 
 export type SessionInputDraftCommitOutcome =
-  | { kind: 'won'; notified: boolean }
-  | { kind: 'superseded' | 'invalid' };
+  { kind: 'won'; notified: boolean } | { kind: 'superseded' | 'invalid' };
 
 type DraftDatabase = Pick<Database, 'casSessionInputDraft'>;
 type DraftCache = Pick<SessionCache, 'has' | 'get'>;

@@ -43,8 +43,7 @@ const log = new Logger('DirectStartJobs');
 import { DIRECT_ACTIVATION_WAITS } from './activate-direct-attempt.ts';
 
 export type DirectStartAcknowledgement =
-  | { accepted: true; jobId: string | null }
-  | { accepted: false; reason: string };
+  { accepted: true; jobId: string | null } | { accepted: false; reason: string };
 export function acknowledgeDirectStart(
   db: Database,
   claim: ReturnType<typeof claimDirectStart>
@@ -157,8 +156,7 @@ function readStartFollowUp(
 }
 
 type StartFollowUp =
-  | { kind: 'retire'; current: DirectTaskAttempt }
-  | { kind: 'requeue'; cleanup: boolean };
+  { kind: 'retire'; current: DirectTaskAttempt } | { kind: 'requeue'; cleanup: boolean };
 
 export function decideStartFollowUp(
   evidence: StartFollowUpEvidence,

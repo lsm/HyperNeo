@@ -56,8 +56,7 @@ export function countRunningModels(input: {
 }
 
 export type ModelPoolApplication =
-  | { slot: WorkflowNodeAgent; model: string; provider?: string }
-  | { deferred: true };
+  { slot: WorkflowNodeAgent; model: string; provider?: string } | { deferred: true };
 
 export function applyModelPoolToSlot(input: {
   slot: WorkflowNodeAgent;

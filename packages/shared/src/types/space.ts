@@ -401,13 +401,7 @@ export type SpaceGoalEventType =
   | 'journal_compacted';
 
 export type SpaceGoalEventSource =
-  | 'rpc'
-  | 'space_agent_tool'
-  | 'workflow_node_agent'
-  | 'scheduler'
-  | 'system'
-  | 'neo'
-  | 'human';
+  'rpc' | 'space_agent_tool' | 'workflow_node_agent' | 'scheduler' | 'system' | 'neo' | 'human';
 
 export type SpaceGoalEventSnapshot = Partial<{
   title: string;
@@ -637,10 +631,7 @@ export interface PaginatedSpaceTaskResult {
 }
 
 export type SpaceGoalOutcomeNotificationStatus =
-  | 'pending'
-  | 'superseded'
-  | 'acknowledged'
-  | 'rejected';
+  'pending' | 'superseded' | 'acknowledged' | 'rejected';
 
 export interface SpaceGoalOutcomeNotification {
   id: string;
@@ -776,12 +767,7 @@ export interface InternalUpdateSpaceTaskParams extends UpdateSpaceTaskParams {
 }
 
 export type NodeExecutionStatus =
-  | 'pending'
-  | 'in_progress'
-  | 'idle'
-  | 'waiting_rebind'
-  | 'blocked'
-  | 'cancelled';
+  'pending' | 'in_progress' | 'idle' | 'waiting_rebind' | 'blocked' | 'cancelled';
 
 export interface NodeExecution {
   id: string;
@@ -1057,10 +1043,7 @@ export interface Channel {
 }
 
 export type WorkflowRunFailureReason =
-  | 'humanRejected'
-  | 'maxIterationsReached'
-  | 'nodeTimeout'
-  | 'agentCrash';
+  'humanRejected' | 'maxIterationsReached' | 'nodeTimeout' | 'agentCrash';
 
 export interface WorkflowNodeAgentOverride {
   value: string;

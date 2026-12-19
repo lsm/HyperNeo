@@ -23,11 +23,7 @@ export async function drainDeliveryWaitersOnTerminalSDKMessage(
 }
 
 export type MessageDeliveryOrigin =
-  | 'chat'
-  | 'space_inject'
-  | 'space_agent'
-  | 'long_term_agent'
-  | 'recovery';
+  'chat' | 'space_inject' | 'space_agent' | 'long_term_agent' | 'recovery';
 
 export type MessageDeliveryPayload = {
   sessionId: string;
@@ -540,8 +536,7 @@ export async function withContextClearBoundary<T>(
 }
 
 export type ContextClearBoundaryAdmission<T> =
-  | { kind: 'admitted'; result: T }
-  | { kind: 'boundary_wait' };
+  { kind: 'admitted'; result: T } | { kind: 'boundary_wait' };
 
 export async function admitAcrossContextClearBoundary<T>(
   sessionId: string,

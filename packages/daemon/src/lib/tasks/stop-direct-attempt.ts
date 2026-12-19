@@ -176,8 +176,7 @@ export interface VerifiedDirectStop {
 }
 
 export type DirectStopVerificationResult =
-  | { value: VerifiedDirectStop }
-  | { reason: DirectAttemptStopResult };
+  { value: VerifiedDirectStop } | { reason: DirectAttemptStopResult };
 
 type StopProof = { token: string | null; generation: number | null } | null;
 type StopVerificationGate =

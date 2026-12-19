@@ -10,11 +10,7 @@ export interface PairApprovalFacts {
 }
 
 export type PairApprovalStep =
-  | 'approve'
-  | 'wrong_fingerprint'
-  | 'not_pending'
-  | 'not_paired'
-  | 'not_requested';
+  'approve' | 'wrong_fingerprint' | 'not_pending' | 'not_paired' | 'not_requested';
 
 export function decidePairApproval(facts: PairApprovalFacts): PairApprovalStep {
   const { code } = facts;

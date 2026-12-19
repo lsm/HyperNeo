@@ -23,8 +23,7 @@ type Stream = {
 };
 
 type SubmitBlock =
-  | { type: 'text'; text: string }
-  | { type: 'image'; image: { data: string; media_type: string } };
+  { type: 'text'; text: string } | { type: 'image'; image: { data: string; media_type: string } };
 
 function messageContent(message: SDKUserMessage, images: boolean): string | SubmitBlock[] {
   const content: unknown = message.message.content;

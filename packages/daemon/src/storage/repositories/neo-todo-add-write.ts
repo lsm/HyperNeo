@@ -32,8 +32,7 @@ type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
   userFolder?: string;
 };
 type Receipt =
-  | { ok: false; reason: string }
-  | { ok: true; todo?: NeoTodo; start?: string; records?: string[] };
+  { ok: false; reason: string } | { ok: true; todo?: NeoTodo; start?: string; records?: string[] };
 type Plan = {
   ask: NeoAsk;
   opens: boolean;

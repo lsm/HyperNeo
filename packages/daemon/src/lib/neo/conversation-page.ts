@@ -70,8 +70,7 @@ export type ImageFailure = {
   reason: 'human_only' | 'conversation_not_found' | 'image_not_found';
 };
 export type ImageResult =
-  | ImageFailure
-  | { ok: true; imageId: string; mediaType: string; data: string };
+  ImageFailure | { ok: true; imageId: string; mediaType: string; data: string };
 
 export function readNeoConversationImage(
   input: ImageInput,

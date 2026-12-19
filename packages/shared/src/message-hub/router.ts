@@ -35,8 +35,7 @@ export type SendToClientResult =
     };
 
 export type SubscriptionCapacityResult =
-  | { ok: true }
-  | { ok: false; reason: 'too_many_subscriptions'; limit: number; current: number };
+  { ok: true } | { ok: false; reason: 'too_many_subscriptions'; limit: number; current: number };
 
 interface ClientInfo {
   clientId: string;

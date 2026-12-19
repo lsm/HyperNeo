@@ -1,6 +1,5 @@
 export type GoalOwnershipAdmissionDecision =
-  | { action: 'allow' }
-  | { action: 'deny'; reason: 'not_space_agent_or_human'; message: string };
+  { action: 'allow' } | { action: 'deny'; reason: 'not_space_agent_or_human'; message: string };
 
 export interface GoalOwnershipAdmissionInput {
   hasSpaceAuthority: boolean;

@@ -2,8 +2,7 @@ import type { ArtifactLimits, ArtifactRefusal } from '@hyperneo/shared/types/art
 import type { PipelineAPI, SuperPipeFactory } from 'superpipe';
 
 type Gate =
-  | { value: number }
-  | { reason: ArtifactRefusal & { actualBytes?: number; limitBytes?: number } };
+  { value: number } | { reason: ArtifactRefusal & { actualBytes?: number; limitBytes?: number } };
 
 export function gateArtifactSize(byteLength: number, limits: ArtifactLimits): Gate {
   return Number.isSafeInteger(byteLength) && byteLength >= 0 && byteLength <= limits.artifactBytes

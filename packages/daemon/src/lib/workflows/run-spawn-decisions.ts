@@ -19,10 +19,7 @@ export function isParkedAwaitingApproval(
 }
 
 export type SpawnAdmissionSkipReason =
-  | 'canonical_task_terminal'
-  | 'task_blocked'
-  | 'parked_awaiting_approval'
-  | 'space_missing';
+  'canonical_task_terminal' | 'task_blocked' | 'parked_awaiting_approval' | 'space_missing';
 
 export type SpawnAdmissionDecision =
   | { action: 'skipSpawn'; reason: SpawnAdmissionSkipReason }
@@ -66,10 +63,7 @@ export function selectPromotablePendingExecutions(
 }
 
 export type SpawnFailureClassification =
-  | 'cancel_permanent'
-  | 'defer_transient'
-  | 'preserve_stale_terminal'
-  | 'reset_retry';
+  'cancel_permanent' | 'defer_transient' | 'preserve_stale_terminal' | 'reset_retry';
 
 export interface SpawnFailureClassificationInput {
   isPermanent: boolean;

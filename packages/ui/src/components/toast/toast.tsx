@@ -355,12 +355,7 @@ ToastActionFn.displayName = 'ToastAction';
 export const ToastAction = ToastActionFn;
 
 type ToasterPosition =
-  | 'top-right'
-  | 'top-left'
-  | 'bottom-right'
-  | 'bottom-left'
-  | 'top-center'
-  | 'bottom-center';
+  'top-right' | 'top-left' | 'bottom-right' | 'bottom-left' | 'top-center' | 'bottom-center';
 
 interface ToasterProps {
   position?: ToasterPosition;

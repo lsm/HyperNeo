@@ -33,8 +33,7 @@ interface DirectOutcomeDependencies extends DirectTaskFinalizerDependencies {
 
 export const DIRECT_TASK_OUTCOME = 'direct_task_outcome';
 export type DirectOutcomeAcknowledgement =
-  | { accepted: true; jobId: string | null }
-  | { accepted: false; reason: string };
+  { accepted: true; jobId: string | null } | { accepted: false; reason: string };
 
 function receipt(
   db: Database,

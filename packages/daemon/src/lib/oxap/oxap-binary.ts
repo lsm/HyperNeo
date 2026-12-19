@@ -13,8 +13,7 @@ export interface BinaryIdentity {
 }
 
 export type BinaryCheck =
-  | { ok: true }
-  | { ok: false; reason: 'version_mismatch' | 'sha256_mismatch' };
+  { ok: true } | { ok: false; reason: 'version_mismatch' | 'sha256_mismatch' };
 
 export function decideBinaryCheck(expected: BinaryIdentity, actual: BinaryIdentity): BinaryCheck {
   if (expected.sha256.toLowerCase() !== actual.sha256.toLowerCase()) {
@@ -53,8 +52,7 @@ const checkSnapshot = (superpipe({})('check-oap-binary') as PipelineAPI)
   .endAsync('result') as (path: string, expected: BinaryIdentity) => Promise<BinaryCheck>;
 
 export type PreparedOxapBinary =
-  | { ok: true; path: string; cleanup(): Promise<void> }
-  | Extract<BinaryCheck, { ok: false }>;
+  { ok: true; path: string; cleanup(): Promise<void> } | Extract<BinaryCheck, { ok: false }>;
 
 export async function prepareOxapBinary(
   path: string,

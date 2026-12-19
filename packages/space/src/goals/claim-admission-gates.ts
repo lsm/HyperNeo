@@ -2,14 +2,10 @@ import type { SpaceGoalOutcomeNotificationStatus } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 
 export type ClaimAdmissionDenyReason =
-  | 'unauthorized'
-  | 'superseded'
-  | 'identity_mismatch'
-  | 'stale_revision';
+  'unauthorized' | 'superseded' | 'identity_mismatch' | 'stale_revision';
 
 export type ClaimAdmissionDecision =
-  | { action: 'admit' }
-  | { action: 'deny'; reason: ClaimAdmissionDenyReason };
+  { action: 'admit' } | { action: 'deny'; reason: ClaimAdmissionDenyReason };
 
 export interface ClaimAdmissionInput {
   actorAgentId: string | null;

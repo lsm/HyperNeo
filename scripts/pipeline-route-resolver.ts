@@ -10,8 +10,7 @@ import { createPipelineBuilderResolver } from './pipeline-builder-factory.ts';
 import { serializedPipelineCallback } from './pipeline-serial-callback.ts';
 
 export type LocalPipelineResolution =
-  | { kind: 'named'; name: string; terminal?: boolean }
-  | { kind: 'unknown' };
+  { kind: 'named'; name: string; terminal?: boolean } | { kind: 'unknown' };
 
 export function unwrapPipelineExpression(expression: ts.Expression): ts.Expression {
   while (

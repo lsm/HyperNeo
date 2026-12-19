@@ -23,9 +23,7 @@ export interface TurnEndExecutionRef {
 }
 
 export type TurnEndDeliveryTerminalReason =
-  | 'ttl_expired'
-  | 'subscription_no_longer_active'
-  | 'task_terminal';
+  'ttl_expired' | 'subscription_no_longer_active' | 'task_terminal';
 
 export interface RenderPendingDigestLedgerMark {
   eventId: string;

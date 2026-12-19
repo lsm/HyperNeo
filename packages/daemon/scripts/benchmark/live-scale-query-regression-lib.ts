@@ -55,8 +55,7 @@ export interface LiveScaleQueryOptions {
 }
 
 export type LiveScaleQueryParseResult =
-  | { ok: true; options: LiveScaleQueryOptions }
-  | { ok: false; error: string };
+  { ok: true; options: LiveScaleQueryOptions } | { ok: false; error: string };
 
 export interface LiveScaleQueryStatementReport {
   fingerprint: string;

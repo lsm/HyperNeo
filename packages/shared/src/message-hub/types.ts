@@ -41,12 +41,7 @@ export interface EventContext {
 }
 
 export type ConnectionState =
-  | 'connecting'
-  | 'connected'
-  | 'disconnected'
-  | 'error'
-  | 'reconnecting'
-  | 'failed';
+  'connecting' | 'connected' | 'disconnected' | 'error' | 'reconnecting' | 'failed';
 
 export interface QueryOptions {
   timeout?: number;
