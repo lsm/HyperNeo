@@ -761,3 +761,5 @@ For starts in the same matter, check [paired worker selection](journeys/paired-m
 For GitHub token status and removal, check [webhook registration counts](journeys/github-hook-count.md).
 
 For a card a human message made unnecessary, check [the one-shot reminder](journeys/stale-card-reminder.md).
+
+For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
