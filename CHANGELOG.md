@@ -9,6 +9,7 @@ All notable changes to HyperNeo will be documented in this file.
 ### Desktop
 - Pages keep drawing under the Locked Use cover, so the screen no longer goes blank while a worker holds the desktop (#13998).
 - An unused approval is kept for clicks and keys. A desktop card closes when its page path changes or its inputs change, and approved inputs are compared by what the card showed (#13977, #13982, #13984, #13991).
+- The bundled computer-use driver now reports web page paths in window reads, so the card's page-path check takes effect (#14004).
 
 ### Providers and Settings
 - Settings lists each provider with its state. You add a provider by picking it and then connecting, each provider opens on its own page, and connection settings sit in aligned rows (#13946, #13951, #13972, #13993, #13997).
