@@ -88,7 +88,9 @@ Start both roles at `turnEndTokens = 150000`, with `hardLimitTokens = 250000` fo
 resolved policy to both decisions. Changing either value must leave the other alone.
 Validate positive integers with the soft threshold below the hard limit. Recompute
 the effective limits on model changes and fallback. Respect a smaller native limit
-and skip soft compaction if the model has no safe interval between the two limits.
+and cap the soft threshold at 90% of the point where the SDK compacts by itself (the
+window minus its reserve). A 128k model then compacts at turn end above 85.5k and a
+200k Kimi model above 139.5k. Other 200k and larger models keep 150k.
 
 - **Soft threshold.** Crossing it during work does nothing. If the turn continues
   from 150k to 190k, compact once at the natural turn end if the session is idle

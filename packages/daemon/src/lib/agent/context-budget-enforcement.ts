@@ -68,7 +68,7 @@ export function resolveBudgetThresholds(
       ctx.compaction,
       ctx.providerId
     );
-    return { ...ctx, budgetKey: policy.ok ? (policy.value.turnEndTokens ?? 0) : 0 };
+    return { ...ctx, budgetKey: policy.ok ? policy.value.turnEndTokens : 0 };
   }
   return {
     ...ctx,

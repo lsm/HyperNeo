@@ -155,9 +155,9 @@ test('shows the limits a small window really gets', () => {
     ui.unmount();
     return shown;
   };
-  expect(fields(128_000)).toEqual(['off', '95']);
+  expect(fields(128_000)).toEqual(['85.5', '95']);
   expect(fields(200_000)).toEqual(['150', '167']);
-  expect(fields(200_000, 'kimi')).toEqual(['150', '155']);
+  expect(fields(200_000, 'kimi')).toEqual(['139.5', '155']);
   expect(fields(1_000_000)).toEqual(['150', '250']);
 });
 

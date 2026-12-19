@@ -52,7 +52,7 @@ function defaultLimit(
     contextWindow,
     provider
   );
-  return policy.ok ? inThousands(policy.value[key]) || 'off' : '';
+  return policy.ok ? inThousands(policy.value[key]) : '';
 }
 
 export function NeoCompactionFields({
