@@ -70,6 +70,37 @@ const cases: Case[] = [
     },
   },
   {
+    providerId: 'glm',
+    authorization: (key) => key,
+    replies: {
+      'https://open.bigmodel.cn/api/monitor/usage/quota/limit': {
+        code: 200,
+        success: true,
+        data: {
+          limits: [
+            {
+              type: 'TOKENS_LIMIT',
+              unit: 3,
+              number: 5,
+              percentage: 12,
+              nextResetTime: 1797706800000,
+            },
+            { type: 'TOKENS_LIMIT', unit: 6, number: 1, percentage: 40 },
+            { type: 'TIME_LIMIT', unit: 5, number: 1, percentage: 99 },
+          ],
+        },
+      },
+    },
+    expected: {
+      supported: true,
+      provider: 'glm',
+      windows: [
+        { label: '5 hours', used: 12, limit: 100, resetAt: '2026-12-19T19:00:00.000Z' },
+        { label: '7 days', used: 40, limit: 100, resetAt: null },
+      ],
+    },
+  },
+  {
     providerId: 'command-code',
     authorization: (key) => `Bearer ${key}`,
     replies: {

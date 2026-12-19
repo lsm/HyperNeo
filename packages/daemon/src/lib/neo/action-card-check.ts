@@ -4,7 +4,7 @@ import {
   ACTION_CARD_LIFETIME_MS,
   type NeoMatterRepository,
 } from '../../storage/repositories/neo-matter-repository.ts';
-import { sameActionCard } from '../desktop/approval-snapshot.ts';
+import { CARD_VIEW_KINDS, sameActionCard } from '../desktop/approval-snapshot.ts';
 import { readWorkerActionSnapshot, type WorkerActionScope } from '../desktop/worker-action.ts';
 
 type Plan = 'retire' | 'keep' | 'read';
@@ -12,7 +12,6 @@ type Read = Awaited<ReturnType<typeof readWorkerActionSnapshot>> | undefined;
 type Store = Pick<NeoMatterRepository, 'inTransaction' | 'getQuestion' | 'retireActionCard'>;
 
 const CHANGED = new Set(['target_changed', 'context_changed', 'target_unverified']);
-const BY_LABEL = new Set(['step', 'account', 'delete']);
 
 export function planCardCheck(card: NeoQuestion, now: number): Plan {
   if (now >= card.createdAt + ACTION_CARD_LIFETIME_MS) return 'retire';
@@ -28,7 +27,7 @@ export function cardVerdict(plan: Plan, card: NeoQuestion, read: Read): 'retire'
   const stored = card.action?.snapshot;
   if (!read || !('token' in read) || !card.action || !stored || !('window' in stored))
     return 'keep';
-  if (!BY_LABEL.has(card.action.kind)) return 'keep';
+  if (!CARD_VIEW_KINDS.has(card.action.kind)) return 'keep';
   return sameActionCard(card.action.kind, stored, read.snapshot) ? 'keep' : 'retire';
 }
 
@@ -49,7 +48,7 @@ export const checkActionCard = (superpipe({})('neo.question.checkActionCard') as
         scope,
         action.snapshot,
         performance.now() + 5000,
-        BY_LABEL.has(action.kind)
+        CARD_VIEW_KINDS.has(action.kind)
       );
     },
     ['plan', 'card', 'readScope'],

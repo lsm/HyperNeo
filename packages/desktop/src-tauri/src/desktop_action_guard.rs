@@ -336,12 +336,116 @@ fn unchanged(before: &Value, current: &Value, target: &Value) -> bool {
         })
 }
 
+/// Which part of the page a step, delete or account card approved, as the daemon compares it.
+#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum CardCompare {
+    View,
+    Values,
+}
+
+const FIELDS: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
+const CHOICES: [&str; 4] = [
+    "AXRadioButton",
+    "AXCheckBox",
+    "AXPopUpButton",
+    "AXMenuButton",
+];
+
+fn card_view(tree: &Value, target: &Value, compare: CardCompare) -> Option<Value> {
+    let elements = tree["elements"].as_array()?;
+    let mut rows: Vec<&Value> = elements
+        .iter()
+        .chain(tree["observations"].as_array()?)
+        .collect();
+    rows.sort_by_key(|row| row["walk_order"].as_i64());
+    let at = rows.iter().position(|row| std::ptr::eq(*row, target))?;
+    let depth = |row: &Value| row["depth"].as_i64().filter(|d| *d >= 0).unwrap_or(-1);
+    let span = |level: i64| {
+        let (mut start, mut end) = (at, at);
+        while start > 0 && depth(rows[start - 1]) > level {
+            start -= 1;
+        }
+        while end + 1 < rows.len() && depth(rows[end + 1]) > level {
+            end += 1;
+        }
+        (start, end + 1)
+    };
+    let own_end = span(depth(target)).1;
+    let mut section = Vec::new();
+    let mut level = depth(target) - 1;
+    while level >= 0 && section.is_empty() {
+        let (start, end) = span(level);
+        section = rows[start..at]
+            .iter()
+            .chain(&rows[own_end..end])
+            .filter(|row| row["role"] == "AXStaticText")
+            .map(|row| {
+                row["value"]
+                    .as_str()
+                    .or(row["label"].as_str())
+                    .unwrap_or("")
+            })
+            .collect();
+        level -= 1;
+    }
+    let role_in = |row: &Value, roles: &[&str]| roles.iter().any(|role| row["role"] == *role);
+    let fields: Vec<_> = elements
+        .iter()
+        .filter(|row| role_in(row, &FIELDS))
+        .map(|row| {
+            ["title", "description", "placeholder", "automation_id"]
+                .iter()
+                .find_map(|key| row[*key].as_str())
+                .unwrap_or("")
+        })
+        .collect();
+    let values = (compare == CardCompare::Values).then(|| {
+        rows.iter()
+            .filter(|row| role_in(row, &FIELDS) || role_in(row, &CHOICES))
+            .map(|row| row["value"].as_str().unwrap_or(""))
+            .collect::<Vec<_>>()
+    });
+    Some(json!({
+        "window": tree["window_title"], "role": target["role"], "label": target["label"],
+        "origin": target["web_origin"], "fields": fields, "section": section, "values": values,
+    }))
+}
+
+/// The located control must be the only one with the target's role and label, on the same view.
+fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompare) -> bool {
+    let Some(rows) = current["elements"].as_array() else {
+        return false;
+    };
+    let twins: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            row["role"] == target["role"]
+                && row["label"] == target["label"]
+                && row["element_token"].is_string()
+                && ["w", "h"]
+                    .iter()
+                    .all(|key| row["frame"][*key].as_f64().is_some_and(|size| size > 0.0))
+        })
+        .collect();
+    let [located] = twins[..] else {
+        return false;
+    };
+    current["located"].is_u64()
+        && located["walk_order"] == current["located"]
+        && card_view(before, target, compare).is_some_and(|view| {
+            card_view(current, located, compare).is_some_and(|fresh| fresh == view)
+        })
+}
+
 pub(super) async fn revision(
     worker: &mut super::Worker,
     args: &mut Value,
     approval: Option<&Value>,
+    compare: Option<CardCompare>,
     by: Instant,
 ) -> Result<(), &'static str> {
+    let compare = compare.filter(|_| args["element_token"].is_string());
     let id = args["window_id"].as_u64().ok_or("stale_revision")?;
     let (revision, previous) = worker.views.get_mut(&id).ok_or("stale_revision")?;
     if *revision != args["ui_tree_revision"] {
@@ -383,7 +487,10 @@ pub(super) async fn revision(
             .zip(revision.as_u64())
             .is_some_and(|(new, old)| new > old)
             || !approval_read(previous, current)
-            || !unchanged(before, current, row)
+            || !match compare {
+                Some(compare) => same_card(before, current, row, compare),
+                None => unchanged(before, current, row),
+            }
         {
             return Err("stale_revision");
         }

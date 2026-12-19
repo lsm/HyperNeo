@@ -298,6 +298,7 @@ export class KimiProvider implements Provider {
 
   private readonly env: NodeJS.ProcessEnv;
   private credentials: ProviderCredentials | null = null;
+  private credentialsVersion = 0;
   private defaultRegion: KimiRegion = 'china';
   private curatedModels: CuratedModel[] | undefined;
 
@@ -314,6 +315,7 @@ export class KimiProvider implements Provider {
   }
 
   setCredentials(credentials: ProviderCredentials): void {
+    if (JSON.stringify(credentials) !== JSON.stringify(this.credentials)) this.credentialsVersion++;
     this.credentials = credentials;
     this.probeCache.clear();
     this.discoveryCache.clear();
@@ -578,6 +580,7 @@ export class KimiProvider implements Provider {
     }
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('Kimi API key is not configured.');
+    const credentialsVersion = this.credentialsVersion;
     const url = `${normalizeBaseUrl(this.resolveModelListBaseUrl())}/usages`;
     let response: Response;
     try {
@@ -595,6 +598,9 @@ export class KimiProvider implements Provider {
       payload = await response.json();
     } catch {
       throw new Error('Kimi usage response was malformed.');
+    }
+    if (credentialsVersion !== this.credentialsVersion) {
+      throw new Error('Kimi API key changed while reading the usage.');
     }
     return {
       supported: true,
@@ -1059,6 +1065,7 @@ export class KimiProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
+      credentialVersion: this.credentialsVersion,
       error: apiKey ? undefined : 'Set KIMI_API_KEY or MOONSHOT_API_KEY to enable Kimi models.',
     });
   }

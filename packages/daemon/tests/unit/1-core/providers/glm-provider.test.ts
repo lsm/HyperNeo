@@ -81,6 +81,7 @@ describe('GlmProvider', () => {
       expect(status).toEqual({
         isAuthenticated: true,
         method: 'api_key',
+        credentialVersion: 0,
         error: undefined,
       });
     });
@@ -97,6 +98,7 @@ describe('GlmProvider', () => {
       expect(status).toEqual({
         isAuthenticated: false,
         method: 'api_key',
+        credentialVersion: 0,
         error: 'Z.ai API key rejected (HTTP 401)',
         errorKind: 'credential',
       });
@@ -114,6 +116,7 @@ describe('GlmProvider', () => {
       expect(status).toEqual({
         isAuthenticated: true,
         method: 'api_key',
+        credentialVersion: 0,
         error: 'Z.ai probe timed out after 5000ms',
         errorKind: 'transient',
       });

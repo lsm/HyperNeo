@@ -155,6 +155,7 @@ export class OpencodeProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
+      credentialVersion: this.credentialEpoch,
       error: apiKey
         ? undefined
         : 'Set OPENCODE_API_KEY with an OpenCode Go key to enable OpenCode Go models.',
@@ -348,12 +349,16 @@ export class OpencodeProvider implements Provider {
   async getUsage(): Promise<ProviderUsageResult> {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('OpenCode Go API key not configured');
+    const credentialEpoch = this.credentialEpoch;
     const payload = await fetchUsageJson({
       url: OpencodeProvider.USAGE_URL,
       headers: { Authorization: `Bearer ${apiKey}`, ...OpencodeProvider.clientHeaders() },
       providerName: 'OpenCode Go',
       fetchImpl: this.fetchImpl,
     });
+    if (credentialEpoch !== this.credentialEpoch) {
+      throw new Error('OpenCode Go API key changed while reading the usage.');
+    }
     if (payload === null) {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }

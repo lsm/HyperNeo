@@ -231,7 +231,13 @@ type NeoQuestionActionRow = { role: string; label?: string; value?: string };
 
 export interface NeoQuestionActionSnapshot {
   window: string;
-  view?: { origin: string | null; fields: string[]; values: string[]; section: string[] };
+  view?: {
+    origin: string | null;
+    path?: string | null;
+    fields: string[];
+    values: string[];
+    section: string[];
+  };
   target: Pick<NeoQuestionActionRow, 'role' | 'label'> & { at: number[]; scroll_path: number[] };
   rows: NeoQuestionActionRow[];
   deleteItem?: NeoQuestionActionRow & { dialogs: [] };

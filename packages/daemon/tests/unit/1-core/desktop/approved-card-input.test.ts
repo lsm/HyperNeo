@@ -1,0 +1,151 @@
+import type { NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+
+const host = vi.hoisted(() => ({
+  calls: [] as { tool: string; cardCompare?: string }[],
+  window: {} as unknown,
+  features: [] as string[],
+}));
+vi.mock('../../../../src/lib/desktop/call-audit.ts', () => ({
+  dispatchAuditedDesktopCall: async (
+    _dir: string,
+    request: { tool: string; cardCompare?: string }
+  ) => {
+    host.calls.push(request);
+    return {
+      decision: 'allowed',
+      reason: null,
+      dispatched: true,
+      bundle_id: app,
+      structuredContent:
+        request.tool === 'get_window_state' ? host.window : { effect: 'confirmed' },
+    };
+  },
+}));
+vi.mock('../../../../src/lib/desktop/app-build.ts', () => ({
+  readDesktopAppBuild: async () => ({ version: '1', commit: null, features: host.features }),
+}));
+
+const { approvalSnapshot } = await import('../../../../src/lib/desktop/approval-snapshot.ts');
+const { prepareWorkerAction } = await import('../../../../src/lib/desktop/worker-action.ts');
+
+const app = 'com.google.Chrome';
+const origin = 'https://clinic.example';
+const frame = { w: 80, h: 20 };
+const page = ({ timer = 'Ends in 09:59', when = 'Tue 10:00', email = 'ada@example.com' } = {}) => ({
+  pid: 42,
+  window_id: 7,
+  window_title: 'Booking',
+  window_bounds: { x: 0, y: 0 },
+  screenshot_scale: 2,
+  ui_tree_revision: 6,
+  located: 3,
+  elements: [
+    {
+      role: 'AXTextField',
+      title: 'Email',
+      value: email,
+      depth: 2,
+      walk_order: 1,
+      element_token: 's6:1',
+      web_origin: origin,
+      frame: { ...frame, x: 10, y: 10 },
+    },
+    {
+      role: 'AXButton',
+      label: 'Confirm',
+      depth: 2,
+      walk_order: 3,
+      element_token: 's6:3',
+      web_origin: origin,
+      frame: { ...frame, x: 10, y: 50 },
+    },
+  ],
+  observations: [
+    { role: 'AXStaticText', label: timer, depth: 1, walk_order: 0 },
+    { role: 'AXStaticText', label: when, depth: 2, walk_order: 2 },
+  ],
+});
+const call = {
+  tool: 'click',
+  args: { pid: 42, window_id: 7, element_token: 's6:3', ui_tree_revision: 6 },
+};
+const plan = {
+  site: origin,
+  steps: [{ tool: 'click', label: 'Confirm', page: 'Booking', leadsTo: 'Booked' }],
+};
+const todo = {
+  id: 'todo',
+  worker: 'worker',
+  title: 'Book',
+  named: null,
+  apps: JSON.stringify([{ bundleId: app }]),
+  askApps: JSON.stringify([{ bundleId: app, seen: 'all' }]),
+  active: 1,
+};
+const scope = {
+  todo,
+  workDir: '/work',
+  liveTodos: ['todo'],
+  dataDir: '/data',
+  recordAudit: async () => {},
+};
+
+async function approve(kind: NeoQuestionAction['kind'], change: Parameters<typeof page>[0]) {
+  const snapshot = approvalSnapshot(page(), call)?.value?.snapshot;
+  const action = {
+    kind,
+    app,
+    summary: 'Book Tuesday',
+    call,
+    snapshot,
+    ...(kind === 'step' && { plan }),
+  } as NeoQuestionAction;
+  host.window = page(change);
+  const prepared = await prepareWorkerAction(
+    action,
+    'card',
+    Date.now() + 600000,
+    async () => scope
+  );
+  if (!prepared.perform) return prepared.refused;
+  await prepared.perform();
+  return host.calls.find((request) => request.tool === 'click');
+}
+
+beforeEach(() => {
+  host.calls = [];
+  host.features = ['approvedCardView'];
+});
+
+describe('prepareWorkerAction', () => {
+  test('sends a step input when only a timer or a field value changed', async () => {
+    const click = await approve('step', { timer: 'Ends in 08:12', email: 'b@example.com' });
+    expect(click).toMatchObject({ tool: 'click', cardCompare: 'view' });
+  });
+
+  test.each(['account', 'delete'] as const)(
+    'asks the host to compare values for %s',
+    async (kind) => {
+      const click = await approve(kind, { timer: 'Ends in 08:12' });
+      expect(click).toMatchObject({ tool: 'click', cardCompare: 'values' });
+    }
+  );
+
+  test('leaves the comparison to an older host that does not list it', async () => {
+    host.features = [];
+    const click = await approve('step', { timer: 'Ends in 08:12' });
+    expect(click).toMatchObject({ tool: 'click' });
+    expect(click).not.toHaveProperty('cardCompare');
+  });
+
+  test.each([
+    ['step', { when: 'Wed 09:00' }],
+    ['account', { email: 'b@example.com' }],
+    ['delete', { email: 'b@example.com' }],
+    ['send', { timer: 'Ends in 08:12' }],
+  ] as const)('sends no %s input when %o changed', async (kind, change) => {
+    expect(await approve(kind, change)).toBe('context_changed');
+    expect(host.calls.some((request) => request.tool === 'click')).toBe(false);
+  });
+});
