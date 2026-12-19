@@ -95,20 +95,21 @@ worker session, is treated as Step by step.
 
 The host checks facts, in both modes, before any grant and also for an input a card approved.
 Today a `step` card with the label "Confirm" passes on a checkout page, and other approved
-inputs skip the guard. Keys go through the same check as clicks: Return, Enter or Space on a
+inputs skip the guard. Typed text that contains a line break counts as Return in that field, as
+today. Keys go through the same check as clicks: Return, Enter or Space on a
 button counts as pressing that button.
 
 The rules run in this order and the first match gives the one answer: no card, or a card of one
 kind.
 
-1. **The label commits.** Labels that pay, buy, place an order, transfer, send, delete, remove,
-   accept terms, or save and change account settings, in both languages the guard knows, need a
+1. **The label commits.** Labels that pay, buy, purchase, place an order or start with "order",
+   transfer, send, delete, remove, accept terms, or save and change account settings, in both languages the guard knows, need a
    card of the matching kind, whatever the worker stated.
 2. **The worker says it commits.** An effect other than `continue` needs a card of that kind.
 3. **Contact confirmation.** A label that says "Confirm" or "Submit" followed only by email or
    phone number needs no card in Whole task and a `step` card in Step by step. A bare "Confirm" is
    not one of these, even if email is the only field.
-4. **A payment method has appeared.** Then a button with confirm, submit, book, complete,
+4. **A payment method has appeared.** Then a button with confirm, submit, book, complete, final,
    reserve, checkout or subscribe in its label, Return in a text field, and typing a one-time code
    on a payment page need an `unclear` card, because the worker stated `continue`. Return in a
    search field does not.
@@ -150,7 +151,8 @@ browse without cards.
 - **What it belongs to.** The matter and the browser, not one origin. A card typed into a payment
   company's frame, a checkout on a second origin and another todo of the same matter therefore all
   count. Another matter does not.
-- **How it is remembered.** The host remembers it as soon as it sees it, by matter and browser, and
+- **How it is remembered.** The daemon sends the call's matter ID with each call, next to the todo.
+  The host remembers a sighting as soon as it sees it, by that matter and the browser, and
   reports it in every reply. The daemon records `paymentSeen: true` on the app's entry in
   `desktop_apps` and sends it with every later call. Either one is enough. The host's memory covers
   a second todo that acts before the daemon has recorded the reply, and a daemon restart; the
@@ -430,7 +432,7 @@ before its replacement is enforced.
 7. **Build the commitment gate** and the payment method check as pure functions, not called.
    Estimate: 2 files, 230 lines, 320 test lines.
 8. **Remember a payment method.** The host looks, remembers and reports; the daemon records it and
-   sends it with each call. No input is stopped by it yet.
+   sends it, with the matter ID, on each call. No input is stopped by it yet.
    Estimate: 6 files, 130 lines, 180 test lines.
 9. **Check payment facts in the host** just before the press and before a foreground retry, when a
    request carries them. Nothing sends them yet.
@@ -472,6 +474,9 @@ mean step by step.
   bare "Confirm" on the shop's checkout origin: expect a card. Repeat after restarting the host,
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
+- "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
+- After a payment method has appeared, type text ending in a line break into a field: expect an
+  `unclear` card.
 - A saved card offered below the part of the page the worker read, then "Next" to a page that no
   longer shows it, then a bare "Confirm": expect an `unclear` card.
 - A card filled on one site, then signing in to a second site of the same matter with an emailed
