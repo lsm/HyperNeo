@@ -93,6 +93,8 @@ For web conversation media tiles, check [media-list tiles](journeys/web-conversa
 
 For Open during a Claude CLI turn or a stopped helper, check [retry feedback](journeys/claude-open-feedback.md).
 
+For Open starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
