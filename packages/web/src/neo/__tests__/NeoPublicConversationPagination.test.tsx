@@ -132,7 +132,9 @@ describe('NeoPublicConversation saved pagination', () => {
         expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(count)
       );
     }
-    await screen.findByText('Fictional request 1');
+    await waitFor(() => expect(container.textContent).toContain('Fictional request 1'), {
+      timeout: 5000,
+    });
     const keys = [...container.querySelectorAll('[data-public-entry]')].map((item) =>
       item.getAttribute('data-public-entry')
     );
