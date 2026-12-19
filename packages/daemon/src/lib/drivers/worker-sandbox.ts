@@ -52,7 +52,9 @@ export function workerSandboxPaths(root: string) {
 
 export async function releaseWorkerSandbox(root: string | null | undefined) {
   if (!root) return;
+  const key = workerWorkKey(root);
   await removeWorkFolder(workerWorkLocations(root).scratch);
+  await removeWorkFolder(join(getDataDir(), 'work', 'scratch', key));
 }
 
 export async function releaseWorkerWorkFolders(root: string) {

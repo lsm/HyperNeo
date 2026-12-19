@@ -56,7 +56,9 @@ import { noOpReactiveDb } from '../../../helpers/reactive-database';
 
 let handoffDataDir: string;
 let previousDataDir: string | undefined;
-const workersRoot = () => join(homedir(), 'HyperNeo', 'Workers');
+let workersRootDir: string;
+let previousWorkerRoot: string | undefined;
+const workersRoot = () => workersRootDir;
 beforeEach(() => {
   previousDataDir = process.env.HYPERNEO_DATA_DIR;
   handoffDataDir = join(
@@ -65,12 +67,18 @@ beforeEach(() => {
   );
   mkdirSync(handoffDataDir);
   process.env.HYPERNEO_DATA_DIR = handoffDataDir;
+  previousWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
+  workersRootDir = realpathSync(mkdtempSync(join(tmpdir(), 'query-options-workers-')));
+  process.env.HYPERNEO_WORKER_ROOT = workersRootDir;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(dirname(handoffDataDir), { recursive: true, force: true });
   if (previousDataDir === undefined) delete process.env.HYPERNEO_DATA_DIR;
   else process.env.HYPERNEO_DATA_DIR = previousDataDir;
+  rmSync(workersRootDir, { recursive: true, force: true });
+  if (previousWorkerRoot === undefined) delete process.env.HYPERNEO_WORKER_ROOT;
+  else process.env.HYPERNEO_WORKER_ROOT = previousWorkerRoot;
 });
 
 describe('QueryOptionsBuilder', () => {
