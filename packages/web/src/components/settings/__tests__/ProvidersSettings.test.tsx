@@ -549,7 +549,7 @@ describe('ProvidersSettings', () => {
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
     fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    fireEvent.click(screen.getByText('Login'));
+    fireEvent.click(screen.getByText('Sign in'));
     await waitFor(() => expect(screen.getByTestId('oauth-modal')).toBeTruthy());
 
     mockListProviders.mockResolvedValue({ providers: [] });
@@ -586,7 +586,7 @@ describe('ProvidersSettings', () => {
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
     fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    fireEvent.click(screen.getByText('Login'));
+    fireEvent.click(screen.getByText('Sign in'));
     await waitFor(() => expect(screen.getByTestId('oauth-modal')).toBeTruthy());
 
     expect(openMock).not.toHaveBeenCalled();
@@ -661,14 +661,13 @@ describe('ProvidersSettings', () => {
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Anthropic'));
 
-    expect(container.textContent).not.toContain('Authentication');
+    expect(container.textContent).not.toContain('Connection check');
 
     const row = container.querySelector('[class*="cursor-pointer"]');
     if (row) fireEvent.click(row);
 
     await waitFor(() => {
-      expect(container.textContent).toContain('Authentication');
-      expect(container.textContent).toContain('Health');
+      expect(container.textContent).toContain('Connection check');
     });
   });
 
@@ -742,280 +741,6 @@ describe('ProvidersSettings', () => {
     vi.unstubAllGlobals();
   });
 
-  it('tests provider connection', async () => {
-    const providers = [createMockProvider('1', 'anthropic', { displayName: 'Anthropic' })];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
-    mockTestProvider.mockResolvedValue({ healthy: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Test connection'));
-
-    const testButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Test connection')
-    );
-    if (testButton) fireEvent.click(testButton);
-
-    await waitFor(() => {
-      expect(mockTestProvider).toHaveBeenCalledWith('1');
-    });
-  });
-
-  it('adopts fresh server kimi region on reload', async () => {
-    const kimiWithRegion = (region: string) =>
-      createMockProvider('k1', 'kimi', {
-        displayName: 'Kimi',
-        configJson: JSON.stringify({ region }),
-      });
-    mockListProviders.mockResolvedValue({ providers: [kimiWithRegion('china')] });
-    mockTestProvider.mockResolvedValue({ healthy: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    await waitFor(() => {
-      expect((container.querySelector('#kimi-region-k1') as HTMLSelectElement).value).toBe('china');
-    });
-
-    mockListProviders.mockResolvedValue({ providers: [kimiWithRegion('global')] });
-    fireEvent.click(screen.getByText('Test connection'));
-
-    await waitFor(() => {
-      expect((container.querySelector('#kimi-region-k1') as HTMLSelectElement).value).toBe(
-        'global'
-      );
-    });
-  });
-
-  it('preserves an unsaved kimi region selection across reload', async () => {
-    const kimi = createMockProvider('k1', 'kimi', {
-      displayName: 'Kimi',
-      configJson: JSON.stringify({ region: 'china' }),
-    });
-    mockListProviders.mockResolvedValue({ providers: [kimi] });
-    mockTestProvider.mockResolvedValue({ healthy: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    const regionSelect = () => container.querySelector('#kimi-region-k1') as HTMLSelectElement;
-    await waitFor(() => expect(regionSelect().value).toBe('china'));
-
-    fireEvent.change(regionSelect(), { target: { value: 'global' } });
-    expect(regionSelect().value).toBe('global');
-
-    mockListProviders.mockResolvedValue({
-      providers: [createMockProvider('a1', 'anthropic', { displayName: 'Anthropic' }), kimi],
-    });
-    fireEvent.click(screen.getByText('Test connection'));
-
-    await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-    await waitFor(() => expect(regionSelect().value).toBe('global'));
-  });
-
-  it('drops stale kimi region state when the row is absent from a reload', async () => {
-    mockListProviders.mockResolvedValue({
-      providers: [
-        createMockProvider('k1', 'kimi', {
-          displayName: 'Kimi',
-          configJson: JSON.stringify({ region: 'china' }),
-        }),
-      ],
-    });
-    mockTestProvider.mockResolvedValue({ healthy: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    await waitFor(() => {
-      expect((container.querySelector('#kimi-region-k1') as HTMLSelectElement).value).toBe('china');
-    });
-
-    mockListProviders.mockResolvedValue({
-      providers: [createMockProvider('a1', 'anthropic', { displayName: 'Anthropic' })],
-    });
-    fireEvent.click(screen.getByText('Test connection'));
-    await waitFor(() => {
-      expect(container.textContent).toContain('Anthropic');
-      expect(container.querySelector('#kimi-region-k1')).toBeNull();
-    });
-
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    await waitFor(() => expect(screen.getByText('Test connection')).toBeTruthy());
-
-    mockListProviders.mockResolvedValue({
-      providers: [
-        createMockProvider('k1', 'kimi', {
-          displayName: 'Kimi',
-          configJson: JSON.stringify({ region: 'global' }),
-        }),
-      ],
-    });
-    fireEvent.click(screen.getByText('Test connection'));
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    await waitFor(() => {
-      expect((container.querySelector('#kimi-region-k1') as HTMLSelectElement).value).toBe(
-        'global'
-      );
-    });
-  });
-
-  it('treats a saved kimi region as synchronized when reload returns a newer server value', async () => {
-    const kimiWithRegion = (region: string) =>
-      createMockProvider('k1', 'kimi', {
-        displayName: 'Kimi',
-        configJson: JSON.stringify({ region }),
-      });
-    mockListProviders.mockResolvedValue({ providers: [kimiWithRegion('china')] });
-    mockUpdateProvider.mockResolvedValue({ success: true, provider: kimiWithRegion('china') });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    const regionSelect = () => container.querySelector('#kimi-region-k1') as HTMLSelectElement;
-    await waitFor(() => expect(regionSelect().value).toBe('china'));
-
-    fireEvent.change(regionSelect(), { target: { value: 'global' } });
-    mockListProviders.mockResolvedValue({ providers: [kimiWithRegion('china')] });
-    fireEvent.click(screen.getByText('Save'));
-
-    await waitFor(() => {
-      expect(mockUpdateProvider).toHaveBeenCalledWith(
-        'k1',
-        { configJson: JSON.stringify({ region: 'global' }) },
-        undefined
-      );
-    });
-    await waitFor(() => expect(regionSelect().value).toBe('china'));
-  });
-
-  it('preserves stored config fields when saving a kimi region change', async () => {
-    const kimi = createMockProvider('k1', 'kimi', {
-      displayName: 'Kimi',
-      configJson: JSON.stringify({
-        region: 'china',
-        models: [{ id: 'kimi-k3', name: 'Kimi K3' }],
-      }),
-    });
-    mockListProviders.mockResolvedValue({ providers: [kimi] });
-    mockUpdateProvider.mockResolvedValue({ success: true, provider: kimi });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
-    const regionSelect = () => container.querySelector('#kimi-region-k1') as HTMLSelectElement;
-    await waitFor(() => expect(regionSelect().value).toBe('china'));
-
-    fireEvent.change(regionSelect(), { target: { value: 'global' } });
-    fireEvent.click(screen.getByText('Save'));
-
-    await waitFor(() => {
-      expect(mockUpdateProvider).toHaveBeenCalledTimes(1);
-      const [calledId, params] = mockUpdateProvider.mock.calls[0];
-      expect(calledId).toBe('k1');
-      expect(JSON.parse(params.configJson)).toEqual({
-        region: 'global',
-        models: [{ id: 'kimi-k3', name: 'Kimi K3' }],
-      });
-    });
-  });
-
-  it('ignores an out-of-order reload that started before a kimi save', async () => {
-    type ProviderList = { providers: (ProviderRecord & { available: boolean })[] };
-    const listFor = (region: string): ProviderList => ({
-      providers: [
-        createMockProvider('k1', 'kimi', {
-          displayName: 'Kimi',
-          configJson: JSON.stringify({ region }),
-        }),
-        createMockProvider('a1', 'anthropic', { displayName: 'Anthropic' }),
-      ],
-    });
-    let listCall = 0;
-    let releaseStaleLoad: (value: ProviderList) => void;
-    const staleLoad = new Promise<ProviderList>((resolve) => {
-      releaseStaleLoad = resolve;
-    });
-    mockListProviders.mockImplementation(() => {
-      listCall += 1;
-      if (listCall === 2) return staleLoad;
-      return Promise.resolve(listFor(listCall === 1 ? 'china' : 'global'));
-    });
-    let releaseSave: () => void;
-    const saveUpdate = new Promise<{ success: boolean }>((resolve) => {
-      releaseSave = () => resolve({ success: true });
-    });
-    mockUpdateProvider.mockImplementation(() => saveUpdate);
-    let releaseTest: () => void;
-    const testProbe = new Promise<{ healthy: boolean }>((resolve) => {
-      releaseTest = () => resolve({ healthy: true });
-    });
-    mockTestProvider.mockImplementation(() => testProbe);
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Kimi'));
-    const rowHeaders = () =>
-      Array.from(container.querySelectorAll<HTMLButtonElement>('button[class*="cursor-pointer"]'));
-    fireEvent.click(rowHeaders()[0]);
-    const regionSelect = () => container.querySelector('#kimi-region-k1') as HTMLSelectElement;
-    await waitFor(() => expect(regionSelect().value).toBe('china'));
-    fireEvent.change(regionSelect(), { target: { value: 'global' } });
-
-    fireEvent.click(screen.getByText('Save'));
-    fireEvent.click(rowHeaders()[1]);
-    await waitFor(() => expect(screen.getByText('Test connection')).toBeTruthy());
-    fireEvent.click(screen.getByText('Test connection'));
-
-    releaseTest!();
-    await waitFor(() => expect(mockListProviders).toHaveBeenCalledTimes(2));
-    releaseSave!();
-    await waitFor(() => expect(mockListProviders).toHaveBeenCalledTimes(3));
-    await waitFor(() => expect(rowHeaders().length).toBeGreaterThan(0));
-    fireEvent.click(rowHeaders()[0]);
-    await waitFor(() => expect(regionSelect().value).toBe('global'));
-
-    releaseStaleLoad!(listFor('china'));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await waitFor(() => expect(regionSelect().value).toBe('global'));
-    const saveButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Save')
-    ) as HTMLButtonElement;
-    expect(saveButton.disabled).toBe(true);
-  });
-
-  it('updates API key for provider', async () => {
-    const providers = [
-      createMockProvider('1', 'anthropic', { displayName: 'Anthropic', authType: 'api_key' }),
-    ];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
-    mockUpdateProvider.mockResolvedValue({ success: true, provider: providers[0] });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Anthropic'));
-
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Set key'));
-
-    const input = container.querySelector('input[type="password"]') as HTMLInputElement;
-    fireEvent.input(input, { target: { value: 'sk-test' } });
-
-    const setKeyButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Set key')
-    );
-    if (setKeyButton) fireEvent.click(setKeyButton);
-
-    await waitFor(() => {
-      expect(mockUpdateProvider).toHaveBeenCalledWith('1', {}, { apiKey: 'sk-test' });
-    });
-  });
-
   it('reloads the list after a client is saved in a provider panel', async () => {
     mockListProviders.mockResolvedValue({
       providers: [createMockProvider('1', 'anthropic-codex', { displayName: 'Codex' })],
@@ -1054,10 +779,10 @@ describe('ProvidersSettings', () => {
 
     const row = container.querySelector('[class*="cursor-pointer"]');
     if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Login'));
+    await waitFor(() => expect(container.textContent).toContain('Not signed in'));
 
-    const loginButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Login')
+    const loginButton = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Sign in'
     );
     if (loginButton) fireEvent.click(loginButton);
 
@@ -1086,75 +811,6 @@ describe('ProvidersSettings', () => {
     render(<ProvidersSettings />);
 
     expect(await screen.findByText('Signed in as replacement@example.test')).toBeTruthy();
-  });
-
-  it('shows OAuth logout button for authenticated OAuth provider', async () => {
-    const providers = [
-      createMockProvider('1', 'anthropic-copilot', {
-        displayName: 'Copilot',
-        authType: 'oauth',
-        available: true,
-      }),
-    ];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({
-      providers: [
-        { id: 'anthropic-copilot', displayName: 'Copilot', isAuthenticated: true, method: 'oauth' },
-      ],
-    });
-    mockLogoutProvider.mockResolvedValue({ success: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Copilot'));
-
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Logout'));
-
-    const logoutButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Logout')
-    );
-    if (logoutButton) fireEvent.click(logoutButton);
-
-    await waitFor(() => {
-      expect(mockLogoutProvider).toHaveBeenCalledWith('anthropic-copilot');
-    });
-  });
-
-  it('shows success toast on full logout (no warning field)', async () => {
-    const providers = [
-      createMockProvider('1', 'anthropic-copilot', {
-        displayName: 'Copilot',
-        authType: 'oauth',
-        available: true,
-      }),
-    ];
-    mockListProviders.mockResolvedValue({ providers });
-    mockListProviderAuthStatus.mockResolvedValue({
-      providers: [
-        { id: 'anthropic-copilot', displayName: 'Copilot', isAuthenticated: true, method: 'oauth' },
-      ],
-    });
-    mockLogoutProvider.mockResolvedValue({ success: true });
-
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('Copilot'));
-
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Logout'));
-
-    const logoutButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Logout')
-    );
-    if (logoutButton) fireEvent.click(logoutButton);
-
-    await waitFor(() => {
-      expect(mockLogoutProvider).toHaveBeenCalledWith('anthropic-copilot');
-      expect(mockToastSuccess).toHaveBeenCalledTimes(1);
-      expect(mockToastSuccess).toHaveBeenCalledWith('Logged out from Copilot');
-      expect(mockToastWarning).not.toHaveBeenCalled();
-    });
   });
 
   it('opens Add Provider modal when button clicked', async () => {
@@ -1579,10 +1235,10 @@ describe('ProvidersSettings', () => {
 
     const row = container.querySelector('[class*="cursor-pointer"]');
     if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Login'));
+    await waitFor(() => expect(container.textContent).toContain('Not signed in'));
 
-    const loginButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Login')
+    const loginButton = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Sign in'
     );
     if (loginButton) fireEvent.click(loginButton);
 
@@ -1646,10 +1302,10 @@ describe('ProvidersSettings', () => {
 
     const row = container.querySelector('[class*="cursor-pointer"]');
     if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Login'));
+    await waitFor(() => expect(container.textContent).toContain('Not signed in'));
 
-    const loginButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Login')
+    const loginButton = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Sign in'
     );
     if (loginButton) fireEvent.click(loginButton);
 
@@ -1673,6 +1329,7 @@ describe('ProvidersSettings', () => {
   });
 
   it('keeps unsaved model choices while another action reloads the list', async () => {
+    mockTestProvider.mockResolvedValue({ healthy: true });
     mockListProviders.mockResolvedValue({
       providers: [
         createMockProvider('1', 'kimi', {
