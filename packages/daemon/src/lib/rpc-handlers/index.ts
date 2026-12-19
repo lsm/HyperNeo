@@ -17,6 +17,7 @@ import { createNeoHomeOperations } from '../neo/home/operations.ts';
 import { createNeoHomeGithubOperation } from '../neo/packs/coding/home/github.ts';
 import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
 import { neoFolderPath } from '../neo/folder.ts';
+import { neoRootFolderRead } from '../../storage/repositories/neo-root-folder-worker.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
 import type { AttendSessionAttention } from '../neo/attention/tell.ts';
@@ -76,7 +77,7 @@ import {
   scheduleCodexFeed,
   WORK_FEED_CODEX,
 } from '../drivers/codex-feed.ts';
-import { ensureNeoProject, fileNeoSessions } from '../neo/folder.ts';
+import { ensureNeoProject, fileNeoSessions, neoFolder } from '../neo/folder.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { CLAUDE_DESKTOP_SESSIONS, ownClaudeSessions } from './family-operations/drivers.ts';
@@ -526,7 +527,12 @@ export async function setupRPCHandlers<SpaceServices = never>(
       warn: (id, error) => log.warn(`Neo file pack ${id} was not loaded`, error),
     })
   );
-  const neoHome = new NeoHomeRepository(neoFolderPath(), neoService.repo, neoService.todos);
+  const storedRootFolder = await deps.db.gateway.run(neoRootFolderRead, null);
+  const neoHome = new NeoHomeRepository(
+    storedRootFolder ?? neoFolderPath(),
+    neoService.repo,
+    neoService.todos
+  );
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
@@ -575,7 +581,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     createDaemonExtensionsOperation(deps.extensions),
     createMemoryReviewDoneOperation({
       ...memoryReview,
-      reportFolder: join(neoFolderPath(), 'morning-reviews'),
+      reportFolder: join(storedRootFolder ?? neoFolderPath(), 'morning-reviews'),
     }),
     ...createNeoOperations(
       neoService,
@@ -671,8 +677,11 @@ export async function setupRPCHandlers<SpaceServices = never>(
   }
 
   if (process.env.NODE_ENV !== 'test') {
-    const neoFolder = ensureNeoProject(deps.db.workspaceHistory);
-    void fileNeoSessions(deps.db, neoService.repo, neoFolder)
+    const rootFolder = ensureNeoProject(
+      deps.db.workspaceHistory,
+      () => storedRootFolder ?? neoFolder()
+    );
+    void fileNeoSessions(deps.db, neoService.repo, rootFolder)
       .catch((error) => log.warn('Neo sessions not filed', error))
       .then(() => neoService.openDefault())
       .catch((error) => log.warn('Neo default session not opened', error));

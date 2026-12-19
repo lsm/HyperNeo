@@ -17,6 +17,7 @@ import { isTempCwd } from '../../../drivers/claude-feed.ts';
 import type { Place, PlaceGroup } from '../../../drivers/types.ts';
 import { placeKey } from '../../../drivers/places.ts';
 import { neoFolderPath } from '../../folder.ts';
+import { readNeoRootFolder } from '../../../../storage/repositories/neo-root-folder-worker.ts';
 import { repoNameFromRemote } from '../../../drivers/code-identity.ts';
 import { runLagPhase } from '../../../event-loop-activity.ts';
 
@@ -182,10 +183,10 @@ const readNeoWorkspaceChanges = (db: Database, projects: readonly NeoWorkspacePr
 export const mirrorNeoWorkspaceProjects = (superpipe({})('neo-project-mirror') as PipelineAPI)
   .input(['db', 'groups'])
   .pipe(
-    (groups: readonly PlaceGroup[]) => {
+    (groups: readonly PlaceGroup[], db: Database) => {
       const local = {
         machine: hostname(),
-        neoFolder: neoFolderPath(),
+        neoFolder: readNeoRootFolder(db) ?? neoFolderPath(),
         isTemp: isTempCwd,
         exists: existsSync,
       };
@@ -193,7 +194,7 @@ export const mirrorNeoWorkspaceProjects = (superpipe({})('neo-project-mirror') a
         planNeoWorkspaceProjects(groups, (place) => isNeoPlumbingFolder(place, local))
       );
     },
-    'groups',
+    ['groups', 'db'],
     'projects'
   )
   .pipe(
