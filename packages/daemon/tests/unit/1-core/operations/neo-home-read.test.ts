@@ -231,8 +231,14 @@ describe('Neo home read', () => {
   });
   test('resolves the current home root on each operation call', async () => {
     await writeFile(join(root, 'direction.md'), 'First home.\n');
+    const relocated = join(fixture, 'RelocatedNeo');
+    await mkdir(relocated);
+    await git('-C', relocated, 'init', '--quiet');
+    await git('-C', relocated, 'config', 'user.name', 'Verify Neo');
+    await git('-C', relocated, 'config', 'user.email', 'verify@example.invalid');
+    await git('-C', relocated, 'config', 'commit.gpgsign', 'false');
     const relocatedHome = new NeoHomeRepository(
-      join(fixture, 'RelocatedNeo'),
+      relocated,
       repo,
       new NeoAskTodoRepository(db.getDatabase())
     );
