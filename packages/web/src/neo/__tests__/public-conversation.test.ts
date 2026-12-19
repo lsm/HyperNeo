@@ -318,36 +318,39 @@ describe('durable public conversation projection', () => {
     expect(projectNeoPublicConversation(root, a, p).entries).toEqual([]);
   });
 
-  it.each([
-    'duplicate-id',
-    'duplicate-sequence',
-    'foreign',
-    'invalid-date',
-    'zero-sequence',
-    'oversize',
-  ])('refuses %s rows in either ledger at the identity gate', (kind) => {
-    const variants = <T extends NeoConversationAsk | NeoPublication>(one: T, two: T): T[] => {
-      if (kind === 'duplicate-id') return [one, { ...one, sequence: 2 }];
-      if (kind === 'duplicate-sequence') return [one, { ...two, sequence: 1 }];
-      if (kind === 'foreign') return [{ ...one, conversationId: 'other' }];
-      if (kind === 'invalid-date') return [{ ...one, createdAt: 'not-a-time' }];
-      if (kind === 'zero-sequence') return [{ ...one, sequence: 0 }];
-      return Array.from({ length: 501 }, (_, i) => ({
-        ...one,
-        sequence: i + 1,
-        ...('requestId' in one
-          ? { requestId: `ask-${i}`, askOrigin: { ...one.askOrigin, messageId: `ask-${i}` } }
-          : { publicationId: `publication-${i}` }),
-      }));
-    };
-    const a = asks(variants(ask(), ask(2)));
-    const p = publications(variants(publication(), publication(2)));
-    expect(requireNeoPublicIdentities({ asks: a, publications: publications() })).toHaveProperty(
-      'reason'
-    );
-    expect(requireNeoPublicIdentities({ asks: asks(), publications: p })).toHaveProperty('reason');
-    expect(projectNeoPublicConversation(root, a, publications()).entries).toEqual([]);
-    expect(projectNeoPublicConversation(root, asks(), p).entries).toEqual([]);
+  it.each(['duplicate-id', 'duplicate-sequence', 'foreign', 'invalid-date', 'zero-sequence'])(
+    'refuses %s rows in either ledger at the identity gate',
+    (kind) => {
+      const variants = <T extends NeoConversationAsk | NeoPublication>(one: T, two: T): T[] => {
+        if (kind === 'duplicate-id') return [one, { ...one, sequence: 2 }];
+        if (kind === 'duplicate-sequence') return [one, { ...two, sequence: 1 }];
+        if (kind === 'foreign') return [{ ...one, conversationId: 'other' }];
+        if (kind === 'invalid-date') return [{ ...one, createdAt: 'not-a-time' }];
+        return [{ ...one, sequence: 0 }];
+      };
+      const a = asks(variants(ask(), ask(2)));
+      const p = publications(variants(publication(), publication(2)));
+      expect(requireNeoPublicIdentities({ asks: a, publications: publications() })).toHaveProperty(
+        'reason'
+      );
+      expect(requireNeoPublicIdentities({ asks: asks(), publications: p })).toHaveProperty(
+        'reason'
+      );
+      expect(projectNeoPublicConversation(root, a, publications()).entries).toEqual([]);
+      expect(projectNeoPublicConversation(root, asks(), p).entries).toEqual([]);
+    }
+  );
+
+  it('accepts a long loaded history of more than 500 rows', () => {
+    const many = Array.from({ length: 501 }, (_, i) => ({
+      ...ask(),
+      sequence: i + 1,
+      requestId: `ask-${i}`,
+      askOrigin: { ...ask().askOrigin, messageId: `ask-${i}` },
+    }));
+    expect(
+      requireNeoPublicIdentities({ asks: asks(many), publications: publications() })
+    ).toHaveProperty('value');
   });
 
   it('allows identical raw ids across the two ledger namespaces without key collisions', () => {

@@ -91,25 +91,22 @@ export function requireNeoPublicIdentities(sources: Sources): Gate {
   ) => {
     const ids = new Set<string>();
     const sequences = new Set<number>();
-    return (
-      items.length <= 500 &&
-      items.every((item) => {
-        const key = identity(item);
-        if (
-          !key ||
-          item.conversationId !== id ||
-          !Number.isSafeInteger(item.sequence) ||
-          item.sequence < 1 ||
-          !Number.isFinite(Date.parse(item.createdAt)) ||
-          ids.has(key) ||
-          sequences.has(item.sequence)
-        )
-          return false;
-        ids.add(key);
-        sequences.add(item.sequence);
-        return true;
-      })
-    );
+    return items.every((item) => {
+      const key = identity(item);
+      if (
+        !key ||
+        item.conversationId !== id ||
+        !Number.isSafeInteger(item.sequence) ||
+        item.sequence < 1 ||
+        !Number.isFinite(Date.parse(item.createdAt)) ||
+        ids.has(key) ||
+        sequences.has(item.sequence)
+      )
+        return false;
+      ids.add(key);
+      sequences.add(item.sequence);
+      return true;
+    });
   };
   return valid(sources.asks.items, (ask) =>
     ask.requestId === ask.askOrigin.messageId ? ask.requestId : ''

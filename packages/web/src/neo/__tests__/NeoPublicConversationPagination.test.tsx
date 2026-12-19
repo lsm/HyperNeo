@@ -10,12 +10,14 @@ import { useNeoTimeline } from '../useNeoTimeline.ts';
 const io = vi.hoisted(() => ({
   request: vi.fn(),
   listeners: new Set<() => void>(),
+  names: [] as string[],
 }));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHub: async () => ({
       request: io.request,
-      onEvent: (_name: string, callback: () => void) => {
+      onEvent: (name: string, callback: () => void) => {
+        io.names.push(name);
         io.listeners.add(callback);
         return () => io.listeners.delete(callback);
       },
@@ -102,6 +104,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   expect(io.listeners.size).toBe(0);
+  io.names.length = 0;
   vi.resetAllMocks();
 });
 
@@ -148,6 +151,31 @@ describe('NeoPublicConversation saved pagination', () => {
       ['neo.conversation.timeline.read', 'older', 20, false],
       ['neo.conversation.timeline.read', 'older', 20, false],
     ]);
+  });
+
+  it('refreshes on a publication edit and re-reads rows below the newest page', async () => {
+    const { container } = render(<Probe />);
+    await screen.findByText('Fictional reply 51');
+    for (const count of [70, 90, 102]) {
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Load earlier saved conversation' })
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(count)
+      );
+    }
+    expect(io.names).toContain('neo.publications.changed');
+    const edited = rows.findIndex((row) => row.key.includes(id(1)) && row.kind === 'publication');
+    const original = rows[edited];
+    rows[edited] = {
+      ...original,
+      publication: { ...original.publication, shortText: 'Edited reply 1' },
+    } as typeof original;
+    io.request.mockClear();
+    for (const listener of io.listeners) listener();
+    await screen.findByText('Edited reply 1');
+    expect(io.request.mock.calls.length).toBeGreaterThan(1);
+    rows[edited] = original;
   });
 
   it('retains entries after a failed earlier page and loads it once ready again', async () => {

@@ -157,9 +157,31 @@ export function useNeoTimeline(rootSessionId: string | null) {
             async () => hub,
             current
           );
+        const readWindow = async (): Promise<TimelineRead> => {
+          const oldest = value.rows[0];
+          const head = await request(Math.min(100, Math.max(HEAD, value.rows.length)));
+          if (head.state !== 'ready' || !oldest) return head;
+          let page = head.page;
+          while (
+            page.hasMore &&
+            page.firstCursor &&
+            page.rows[0] &&
+            before(page.rows[0], oldest) > 0
+          ) {
+            const older = await request(100, page.firstCursor);
+            if (older.state !== 'ready') return older;
+            page = {
+              ...page,
+              rows: [...older.page.rows, ...page.rows],
+              firstCursor: older.page.firstCursor,
+              hasMore: older.page.hasMore,
+            };
+          }
+          return { state: 'ready', page };
+        };
         const refresh = (reset = false) =>
           run(
-            () => request(reset ? HEAD : Math.min(100, Math.max(HEAD, value.rows.length))),
+            reset ? () => request(HEAD) : readWindow,
             reset ? placeTimelineReset : placeTimelineHead
           );
         earlier.current = () => {
@@ -167,7 +189,17 @@ export function useNeoTimeline(rootSessionId: string | null) {
           const cursor = value.firstCursor;
           void run(() => request(20, cursor), placeTimelineEarlier);
         };
-        unsubscribe = hub.onEvent('neo.changed', () => void refresh());
+        const offChanged = hub.onEvent('neo.changed', () => void refresh());
+        const offEdited = hub.onEvent(
+          'neo.publications.changed',
+          (event: { conversationId?: unknown } | undefined) => {
+            if (event?.conversationId === conversationId) void refresh();
+          }
+        );
+        unsubscribe = () => {
+          offChanged();
+          offEdited();
+        };
         reconnect = hub.onConnection((connection) => {
           if (connection === 'connected') void refresh(true);
         });
