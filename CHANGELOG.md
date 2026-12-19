@@ -4,6 +4,31 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-19
+
+### Desktop
+- Pages keep drawing under the Locked Use cover, so the screen no longer goes blank while a worker holds the desktop (#13998).
+- An unused approval is kept for clicks and keys. A desktop card closes when its page path changes or its inputs change, and approved inputs are compared by what the card showed (#13977, #13982, #13984, #13991).
+- The bundled computer-use driver now reports web page paths in window reads, so the card's page-path check takes effect (#14004).
+
+### Providers and Settings
+- Settings lists each provider with its state. You add a provider by picking it and then connecting, each provider opens on its own page, and connection settings sit in aligned rows (#13946, #13951, #13972, #13993, #13997).
+- The sign-in dialog says one thing at a time, and a custom server asks for its address and models first (#13953, #13955).
+- Command Code is a new provider (#13943).
+- Usage and balances are read for Command Code, GitHub Copilot, OpenCode Go, Z.ai, DeepSeek and OpenRouter. Cached usage is dropped when a key changes, and a provider's models are listed when it is opened (#13933, #13935, #13937, #13960, #13962, #13964, #13970, #13974, #13987).
+
+### Neo
+- Compaction limits are set per model, and Neo compacts at the end of a turn on small-window models (#13949, #13956).
+- Neo's folder is read from its root session row (#13979).
+
+### Interface
+- Form fields look editable in the light theme (#13958).
+
+### API compatibility
+- Compared with v0.70.0, the report lists 3 breaking, 0 risky and 18 safe changes. The pinned phone inventory (0.9.23) has 2 breaking operations and 2 safe ones.
+- The question alternatives returned by `neo.question.answer`, `neo.question.hold` and `neo.question.retire` changed. Questions that carry a desktop action now include its page view.
+- `session.runtimeSettings.update` accepts the `command-code` provider. `settings.provider.usage` and `work.adapters` report balances, and `neo.snapshot` reports compaction preferences.
+
 ## [0.70.0] - 2026-12-16
 
 ### Chat and approvals
