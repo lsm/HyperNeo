@@ -136,7 +136,9 @@ try {
   version('Codex', '1.0.1');
   const gateway = app.db.gateway;
   const call = gateway.call;
-  const registry = app.sessionManager.getOperationRegistry();
+  const getOperationRegistry = app.sessionManager.getOperationRegistry;
+  const registry = getOperationRegistry.call(app.sessionManager);
+  app.sessionManager.getOperationRegistry = () => registry;
   const get = registry.get.bind(registry);
   let release = () => {};
   let scheduledStarted = () => {};
@@ -155,12 +157,12 @@ try {
     app.jobQueue.enqueue({ queue: 'work.driver.health', payload: { scope: 'local' }, runAt: Date.now() });
     await scheduledEntered;
     const requested = rpc('work.health', { action: 'check' });
-    await requestedEntered;
+    await Promise.race([requestedEntered, Bun.sleep(5_000).then(() => { throw new Error("Forced health RPC did not enter the operation"); })]);
     await new Promise<void>((resolve) => setImmediate(resolve));
     release();
     const fresh = await requested;
     assert.equal(fresh.health['codex-desktop'].clientVersions.desktop, '1.0.1', 'Forced RPC must not return the scheduled run\'s cached version');
-  } finally { release(); gateway.call = call; registry.get = get; }
+  } finally { release(); gateway.call = call; registry.get = get; app.sessionManager.getOperationRegistry = getOperationRegistry; }
   await until(async () => (await notices()).length === 1, 'Neo must receive the initial unverified-version notice');
   renameSync(state, `${state}.backup`);
   const missing = await rpc('work.health', { action: 'check' });
@@ -203,6 +205,7 @@ try {
   if (process.argv.includes('--browser')) {
     if (process.argv.includes('--slow-check')) {
       const registry = app.sessionManager.getOperationRegistry();
+      app.sessionManager.getOperationRegistry = () => registry;
       const get = registry.get.bind(registry);
       const operation = get('work.health')!;
       registry.get = (name) => name !== 'work.health' ? get(name) : { ...operation, execute: async (input, caller) => {
