@@ -10,7 +10,7 @@ import { FORM_CONTROL_CLASS } from '../ui/FormField.tsx';
 import { ModelChecklist } from './ModelChecklist.tsx';
 import type { EnrichedProvider } from './provider-status.ts';
 import { SettingsGroup, SettingsRow, SettingsSection } from './SettingsSection.tsx';
-import { useVisibleModels } from './useVisibleModels.ts';
+import { type ModelsDraft, useVisibleModels } from './useVisibleModels.ts';
 
 const savedAllowlist = () =>
   (globalSettings.value?.providerModelAllowlists?.openrouter ?? []).join('\n');
@@ -68,14 +68,14 @@ function OpenRouterAllowlist() {
   );
 }
 
-export function ProviderModels({
-  provider,
-  onSaved,
-}: {
+export function ProviderModels(props: {
   provider: EnrichedProvider;
+  draft: ModelsDraft | undefined;
+  onDraft: (draft: ModelsDraft | undefined) => void;
   onSaved: () => Promise<void>;
 }) {
-  const visible = useVisibleModels(provider, onSaved);
+  const { provider } = props;
+  const visible = useVisibleModels(props);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const { models, checked, dirty, loading, saving, error } = visible;
 
@@ -128,7 +128,7 @@ export function ProviderModels({
             <Button size="sm" variant="ghost" onClick={visible.discard} disabled={saving}>
               Discard
             </Button>
-            <Button size="sm" onClick={save} loading={saving}>
+            <Button size="sm" onClick={save} loading={saving} disabled={loading}>
               Save
             </Button>
           </div>

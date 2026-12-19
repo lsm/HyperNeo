@@ -1700,6 +1700,28 @@ describe('ProvidersSettings', () => {
     expect((screen.getByRole('checkbox', { name: /k2/ }) as HTMLInputElement).checked).toBe(false);
   });
 
+  it('keeps unsaved model choices while the provider is closed', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [
+        createMockProvider('1', 'kimi', {
+          displayName: 'Kimi',
+          configJson: JSON.stringify({ models: [{ id: 'k3' }, { id: 'k2' }] }),
+        }),
+      ],
+    });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('Kimi'));
+    const choice = await screen.findByRole('checkbox', { name: /k2/ });
+    await waitFor(() => expect((choice as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(choice);
+
+    fireEvent.click(screen.getByText('Kimi'));
+    expect(screen.queryByTestId('visible-models-panel')).toBeNull();
+    fireEvent.click(screen.getByText('Kimi'));
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: /k2/ }) as HTMLInputElement).checked).toBe(false);
+  });
+
   it('shows the models of an opened provider, except for a custom server', async () => {
     mockListProviders.mockResolvedValue({
       providers: [

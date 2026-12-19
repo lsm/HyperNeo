@@ -1,9 +1,9 @@
 import { MODEL_LIST_REQUEST_TIMEOUT_MS, type CuratedModel } from '@hyperneo/shared/provider';
 import { useEffect, useState } from 'preact/hooks';
-import { listProviderRemoteModels, updateProvider } from '../../lib/api-helpers.ts';
+import { listProviderRemoteModels } from '../../lib/api-helpers.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { toast } from '../../lib/toast.ts';
-import { mergeProviderConfig, readCuratedModels } from './provider-config.ts';
+import { mergeProviderConfig, readCuratedModels, saveProviderConfig } from './provider-config.ts';
 import type { EnrichedProvider } from './provider-status.ts';
 
 const CONFIG_LIMIT = 64 * 1024;
@@ -12,6 +12,12 @@ interface ListedModel {
   id?: unknown;
   display_name?: unknown;
   provider?: unknown;
+}
+
+export interface ModelsDraft {
+  key: string;
+  models: CuratedModel[];
+  ids: ReadonlySet<string>;
 }
 
 interface Discovery {
@@ -74,16 +80,26 @@ async function discoverModels(provider: EnrichedProvider): Promise<Discovery> {
   }
 }
 
-export function useVisibleModels(provider: EnrichedProvider, onSaved: () => Promise<void>) {
+export function useVisibleModels({
+  provider,
+  draft: stored,
+  onDraft,
+  onSaved,
+}: {
+  provider: EnrichedProvider;
+  draft: ModelsDraft | undefined;
+  onDraft: (draft: ModelsDraft | undefined) => void;
+  onSaved: () => Promise<void>;
+}) {
   const [discovery, setDiscovery] = useState<Discovery | null>(null);
-  const [draft, setDraft] = useState<ReadonlySet<string> | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const { configJson, baseUrl, available, isEnabled } = provider;
+  const key = JSON.stringify([configJson, baseUrl, available, isEnabled]);
+  const draft = stored?.key === key ? stored : undefined;
 
   useEffect(() => {
-    setDraft(null);
     if (!isEnabled) return;
     let current = true;
     setLoading(true);
@@ -95,14 +111,14 @@ export function useVisibleModels(provider: EnrichedProvider, onSaved: () => Prom
     return () => {
       current = false;
     };
-  }, [provider.id, configJson, baseUrl, available, isEnabled, attempt]);
+  }, [provider.id, key, attempt]);
 
   const curated = readCuratedModels(provider);
-  const models = discovery?.models ?? curated ?? [];
+  const models = mergeModels([discovery?.models ?? curated ?? [], draft?.models ?? []]);
   const saved = new Set(
     (curated ?? models.filter(({ id }) => !discovery?.unlistedIds.has(id))).map(({ id }) => id)
   );
-  const checked = draft ?? saved;
+  const checked = draft?.ids ?? saved;
   const dirty = checked.size !== saved.size || [...checked].some((id) => !saved.has(id));
 
   const choose = (ids: readonly string[], visible: boolean) => {
@@ -111,19 +127,19 @@ export function useVisibleModels(provider: EnrichedProvider, onSaved: () => Prom
       if (visible) next.add(id);
       else next.delete(id);
     }
-    setDraft(next);
+    onDraft({ key, models, ids: next });
   };
 
   const save = async () => {
     const chosen = models.filter(({ id }) => checked.has(id));
-    const nextConfig = mergeProviderConfig(provider, { models: chosen });
-    if (nextConfig.length > CONFIG_LIMIT) {
+    if (mergeProviderConfig(provider, { models: chosen }).length > CONFIG_LIMIT) {
       toast.error('Too many models to save. Choose fewer.');
       return;
     }
     setSaving(true);
     try {
-      await updateProvider(provider.id, { configJson: nextConfig });
+      await saveProviderConfig(provider.id, { models: chosen });
+      onDraft(undefined);
       const shown = await listDaemonModels(provider.providerId, {}).catch(() => null);
       const shownIds = new Set(shown?.map(({ id }) => id));
       const applied =
@@ -148,7 +164,7 @@ export function useVisibleModels(provider: EnrichedProvider, onSaved: () => Prom
     saving,
     error: discovery?.error ?? null,
     choose,
-    discard: () => setDraft(null),
+    discard: () => onDraft(undefined),
     refresh: () => setAttempt((count) => count + 1),
     save,
   };

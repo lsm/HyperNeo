@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnrichedProvider } from '../provider-status.ts';
 import { providerFixture } from './provider-fixture.ts';
 
-const { listRemote, update, updateSettings, request, toast } = vi.hoisted(() => ({
+const { list, listRemote, update, updateSettings, request, toast } = vi.hoisted(() => ({
+  list: vi.fn(),
   listRemote: vi.fn(),
   update: vi.fn(),
   updateSettings: vi.fn(),
@@ -11,6 +13,7 @@ const { listRemote, update, updateSettings, request, toast } = vi.hoisted(() => 
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
 }));
 vi.mock('../../../lib/api-helpers.ts', () => ({
+  listProviders: list,
   listProviderRemoteModels: listRemote,
   updateProvider: update,
   updateGlobalSettings: updateSettings,
@@ -21,7 +24,9 @@ vi.mock('../../../lib/connection-manager.ts', () => ({
 vi.mock('../../../lib/toast.ts', () => ({ toast }));
 
 import { globalStore } from '../../../lib/global-store.ts';
+import { saveProviderConfig } from '../provider-config.ts';
 import { ProviderModels } from '../ProviderModels.tsx';
+import type { ModelsDraft } from '../useVisibleModels.ts';
 
 const k3 = { id: 'kimi-k3', name: 'Kimi K3' };
 const k4 = { id: 'kimi-k4' };
@@ -32,9 +37,17 @@ const savedConfig = () => JSON.parse(update.mock.calls[0][1].configJson);
 
 function show(overrides: Partial<EnrichedProvider> = {}) {
   const onSaved = vi.fn(async () => {});
-  const at = (next: Partial<EnrichedProvider>) => (
-    <ProviderModels provider={providerFixture(next)} onSaved={onSaved} />
-  );
+  const Held = ({ provider }: { provider: EnrichedProvider }) => {
+    const [draft, setDraft] = useState<ModelsDraft>();
+    return (
+      <ProviderModels provider={provider} draft={draft} onDraft={setDraft} onSaved={onSaved} />
+    );
+  };
+  const at = (next: Partial<EnrichedProvider>) => {
+    const provider = providerFixture(next);
+    list.mockResolvedValue({ providers: [provider] });
+    return <Held provider={provider} />;
+  };
   const view = render(at(overrides));
   return { onSaved, rerender: (next: Partial<EnrichedProvider>) => view.rerender(at(next)) };
 }
@@ -140,6 +153,24 @@ describe('ProviderModels', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(toast.warning).toHaveBeenCalledTimes(1);
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('keeps another setting that is saved at the same time', async () => {
+    let config = JSON.stringify({ region: 'china' });
+    show({ configJson: config });
+    list.mockImplementation(async () => ({ providers: [providerFixture({ configJson: config })] }));
+    update.mockImplementation(async (_id: string, next: { configJson: string }) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      config = next.configJson;
+    });
+    await waitFor(() => expect(box('kimi-k4').disabled).toBe(false));
+    fireEvent.click(box('kimi-k4'));
+
+    const region = saveProviderConfig('p1', { region: 'global' });
+    fireEvent.click(button('Save'));
+    await region;
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(JSON.parse(config)).toEqual({ region: 'global', models: [k3] }));
   });
 
   it('asks before hiding every model', async () => {

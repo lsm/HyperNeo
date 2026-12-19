@@ -30,12 +30,13 @@ import {
   testCustomEndpoint,
   type EditorState,
 } from './CustomEndpointEditor.tsx';
-import { mergeProviderConfig } from './provider-config.ts';
+import { saveProviderConfig } from './provider-config.ts';
 import { ProviderClient } from './ProviderClient.tsx';
 import { ProviderModels } from './ProviderModels.tsx';
 import { ProviderRow } from './ProviderRow.tsx';
 import { type EnrichedProvider, orderProviders } from './provider-status.ts';
 import { useFetchModels } from './useFetchModels.ts';
+import type { ModelsDraft } from './useVisibleModels.ts';
 
 function readKimiRegion(provider: EnrichedProvider): 'china' | 'global' {
   if (!provider.configJson) return 'china';
@@ -57,6 +58,7 @@ const CONNECTION_GATE_TIMEOUT_MS = 10000;
 export function ProvidersSettings() {
   const [providers, setProviders] = useState<EnrichedProvider[]>([]);
   const [loading, setLoading] = useState(true);
+  const [modelDrafts, setModelDrafts] = useState<Record<string, ModelsDraft | undefined>>({});
   const [loadError, setLoadError] = useState(false);
   const [gateTimeout, setGateTimeout] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(
@@ -303,9 +305,7 @@ export function ProvidersSettings() {
     const region = kimiRegions[provider.id] ?? 'china';
     setPendingId(provider.id);
     try {
-      await updateProvider(provider.id, {
-        configJson: mergeProviderConfig(provider, { region }),
-      });
+      await saveProviderConfig(provider.id, { region });
       lastSyncedKimiRegions.current = {
         ...lastSyncedKimiRegions.current,
         [provider.id]: region,
@@ -699,6 +699,10 @@ export function ProvidersSettings() {
                         {!isCustom && (
                           <ProviderModels
                             provider={provider}
+                            draft={modelDrafts[provider.id]}
+                            onDraft={(draft) =>
+                              setModelDrafts((drafts) => ({ ...drafts, [provider.id]: draft }))
+                            }
                             onSaved={() => loadProviders(false)}
                           />
                         )}
