@@ -15,6 +15,14 @@ const Row = z.object({
 });
 export const DesktopApprovalSnapshot = z.strictObject({
   window: z.string(),
+  view: z
+    .strictObject({
+      origin: z.string().nullable(),
+      fields: z.array(z.string()),
+      values: z.array(z.string()),
+      section: z.array(z.string()),
+    })
+    .optional(),
   deleteItem: Row.pick({ role: true, label: true, value: true })
     .extend({ dialogs: z.tuple([]) })
     .optional(),
@@ -42,7 +50,16 @@ const Window = z.object({
   screenshot_scale: z.number().positive(),
   ui_tree_revision: z.number().int().nonnegative(),
   located: z.number().int().optional(),
-  elements: z.array(Row.extend({ element_token: z.string().optional() })),
+  elements: z.array(
+    Row.extend({
+      element_token: z.string().optional(),
+      web_origin: z.string().optional(),
+      title: z.string().optional(),
+      description: z.string().optional(),
+      placeholder: z.string().optional(),
+      automation_id: z.string().optional(),
+    })
+  ),
   observations: z.array(Row),
 });
 type Window = z.infer<typeof Window>;
@@ -77,14 +94,71 @@ function pointTarget(call: Call, window: Window, elements: Element[]) {
   return smallest && (!next || area(smallest) < area(next)) ? smallest : undefined;
 }
 
-function matchTarget(stored: Snapshot['target'], window: Window, elements: Element[]) {
+function matchTarget(
+  stored: Snapshot['target'],
+  window: Window,
+  elements: Element[],
+  byLabel: boolean
+) {
   const matches = elements.filter(
     (element) =>
       element.role === stored.role &&
       element.label === stored.label &&
-      frameAt(element, window).every((part, index) => part === stored.at[index])
+      (byLabel || frameAt(element, window).every((part, index) => part === stored.at[index]))
   );
-  return matches.length === 1 ? matches[0] : undefined;
+  return matches.length === 1 ? matches[0] : byLabel && matches.length ? null : undefined;
+}
+
+const CHOICES = new Set(['AXRadioButton', 'AXCheckBox', 'AXPopUpButton', 'AXMenuButton']);
+
+function cardView(window: Window, target: Element): NonNullable<Snapshot['view']> {
+  const rows: (Element | Window['observations'][number])[] = [
+    ...window.elements,
+    ...window.observations,
+  ].sort((left, right) => left.walk_order - right.walk_order);
+  const at = rows.indexOf(target);
+  const text = (row: (typeof rows)[number]) =>
+    row.role === 'AXStaticText' ? [row.value ?? row.label ?? ''] : [];
+  const span = (depth: number) => {
+    let start = at;
+    let end = at;
+    while (start > 0 && rows[start - 1].depth > depth) start--;
+    while (end < rows.length - 1 && rows[end + 1].depth > depth) end++;
+    return [start, end + 1];
+  };
+  const [, ownEnd] = span(target.depth);
+  let section: string[] = [];
+  for (let depth = target.depth - 1; depth >= 0 && !section.length; depth--) {
+    const [start, end] = span(depth);
+    section = [...rows.slice(start, at), ...rows.slice(ownEnd, end)].flatMap(text);
+  }
+  const fields = window.elements.filter(({ role }) => FIELDS.has(role));
+  return {
+    origin: target.web_origin ?? null,
+    fields: fields.map(
+      (row) => row.title ?? row.description ?? row.placeholder ?? row.automation_id ?? ''
+    ),
+    values: rows
+      .filter(({ role }) => FIELDS.has(role) || CHOICES.has(role))
+      .map(({ value }) => value ?? ''),
+    section,
+  };
+}
+
+export function sameActionCard(kind: NeoQuestionAction['kind'], stored: Snapshot, fresh: Snapshot) {
+  const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+  const { view } = stored;
+  if (!view || !fresh.view) return false;
+  return (
+    stored.window === fresh.window &&
+    stored.target.role === fresh.target.role &&
+    stored.target.label === fresh.target.label &&
+    view.origin === fresh.view.origin &&
+    same(view.fields, fresh.view.fields) &&
+    same(view.section, fresh.view.section) &&
+    ((kind !== 'delete' && kind !== 'account') ||
+      (same(view.values, fresh.view.values) && same(stored.deleteItem, fresh.deleteItem)))
+  );
 }
 
 function hitLimit(structured: unknown) {
@@ -217,7 +291,8 @@ export function approvalSnapshot(
   structured: unknown,
   call: Call,
   stored?: Snapshot,
-  confirm?: Confirm
+  confirm?: Confirm,
+  byLabel = false
 ) {
   const limit = hitLimit(structured);
   if (limit !== undefined) return { reason: `context_incomplete: ${limit}` };
@@ -232,11 +307,12 @@ export function approvalSnapshot(
   const tokenCall = typeof call.args.element_token === 'string';
   const point = tokenCall ? undefined : pointTarget(call, window, elements);
   const target = stored
-    ? matchTarget(stored.target, window, elements)
+    ? matchTarget(stored.target, window, elements, byLabel)
     : tokenCall
       ? elements.find((row) => row.walk_order === window.located)
       : point;
-  if (!target || (!tokenCall && target !== point))
+  if (target === null) return { reason: 'target_unverified' };
+  if (!target || (!tokenCall && !byLabel && target !== point))
     return { reason: stored ? 'target_changed' : 'target_unverified' };
   const rows = [...window.elements, ...window.observations]
     .sort((left, right) => left.walk_order - right.walk_order)
@@ -250,6 +326,7 @@ export function approvalSnapshot(
   const item = confirm && deleteItem(window, target, confirm);
   if (
     stored &&
+    !byLabel &&
     confirm &&
     (!item ||
       item.role !== stored.deleteItem?.role ||
@@ -262,6 +339,7 @@ export function approvalSnapshot(
       deleteItem: { role: item.role, label: item.label, value: item.value, dialogs: [] },
     }),
     window: window.window_title,
+    view: cardView(window, target),
     target: {
       role: target.role,
       label: target.label,
@@ -272,6 +350,7 @@ export function approvalSnapshot(
   };
   if (
     stored &&
+    !byLabel &&
     (stored.window !== snapshot.window || JSON.stringify(stored.rows) !== JSON.stringify(rows))
   )
     return { reason: 'context_changed' };

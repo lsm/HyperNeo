@@ -636,38 +636,42 @@ try {
     const notices = () => db.prepare("SELECT sequence FROM neo_publications WHERE payload_json LIKE '%already using the desktop%'").all().length;
     const initialNotices = notices();
     assert(initialNotices > 0);
-    currentDraft = 'Updated message';
-    await new Promise<void>((resolve, reject) => {
-      const guard = setTimeout(() => reject(new Error('No replacement observed')), 15000);
-      let reads = 0;
-      beforeReadReply = () => {
-        reads++;
-        hostRefusal = reads === 2 ? 'desktop_queued' : reads === 5 ? 'desktop_host_error' : null;
-        if (store.getQuestion(question.id)?.replacedBy) {
-          assert(reads >= 9);
-          clearTimeout(guard);
-          beforeReadReply = undefined;
-          resolve();
-        }
-      };
+    let reads = 0;
+    const sweeps = (count: number, check: () => boolean) => new Promise<void>((resolve, reject) => {
+      const guard = setTimeout(() => reject(new Error(`Sweep stalled after ${reads} reads`)), 15000);
+      const target = reads + count;
+      const poll = setInterval(() => {
+        if (reads < target && !check()) return;
+        clearInterval(poll);
+        clearTimeout(guard);
+        resolve();
+      }, 50);
     });
+    beforeReadReply = () => {
+      reads++;
+      hostRefusal = reads === 2 ? 'desktop_queued' : reads === 3 ? 'desktop_host_error' : null;
+    };
+    const retired = () => store.getQuestion(question.id)?.state === 'retired';
+    currentRecipient = 'To: Example Recipient (online)';
+    await sweeps(4, retired);
+    assert.equal(store.getQuestion(question.id)?.state, 'open');
+    console.log(`PASS unrelated text: card open after ${reads} sweep reads, two of them refused`);
+    currentRecipient = recipient;
+    currentDraft = 'Updated message';
+    await sweeps(Number.POSITIVE_INFINITY, retired);
+    beforeReadReply = undefined;
+    hostRefusal = null;
     const old = (await rpc('neo.question.get', { questionId: question.id })).question;
     assert.equal(old.state, 'retired');
+    assert.equal(old.retiredReason, 'page changed, the worker will ask again');
+    assert.equal(old.replacedBy ?? null, null);
     const matter = await rpc('neo.matter.read', { questionId: question.id });
     const open = matter.entry.questions.filter((card: { state: string; todoId: string }) => card.state === 'open' && card.todoId === live.id);
-    assert.equal(open.length, 1);
+    assert.equal(open.length, 0);
     assert.equal(notices(), initialNotices);
-    assert.equal(open[0].createdAt, store.getQuestion(question.id)!.createdAt);
-    assert.equal(open[0].id, old.replacedBy);
-    assert.equal(open[0].action.snapshot.rows.at(-1).value, currentDraft);
-    assert.equal(store.questionAnswers.list(old.replacedBy).length, 1);
-    db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?').run(Date.now() - 600000, old.replacedBy);
-    await rpc('neo.question.answer', { questionId: old.replacedBy, answer: ['Approve'] });
-    const expired = (await rpc('neo.question.get', { questionId: old.replacedBy })).question;
-    assert.equal(expired.state, 'retired');
-    assert.equal(expired.retiredReason, 'page changed, the worker will ask again');
+    await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] }).catch(() => undefined);
     assert.equal(requests.slice(start).filter(read => read.approvedCard).length, 0);
-    console.log('PASS changed page: replacements=1 expired=1 inputs=0');
+    console.log(`PASS changed page: retired=1 copies=0 open=0 inputs=0 reads=${reads}`);
   }
   const deleteWeb = process.argv.includes('--delete-web');
   if (deleteWeb || process.argv.includes('--delete-dialog')) {
