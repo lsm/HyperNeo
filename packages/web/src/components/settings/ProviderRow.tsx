@@ -44,6 +44,7 @@ export function ProviderRow({
             type="button"
             aria-expanded={expanded}
             onClick={onOpen}
+            title={status.text}
             class={cn(
               'min-w-0 cursor-pointer truncate text-left text-sm font-medium after:absolute after:inset-0',
               provider.isEnabled ? 'text-fg' : 'text-fg-muted'
@@ -55,9 +56,7 @@ export function ProviderRow({
         </div>
         <div class="mt-0.5 flex min-w-0 items-center gap-1.5">
           <StatusDot tone={status.tone} size="xs" />
-          <span class={cn('truncate text-xs', STATUS_TEXT[status.tone])} title={status.text}>
-            {status.text}
-          </span>
+          <span class={cn('truncate text-xs', STATUS_TEXT[status.tone])}>{status.text}</span>
         </div>
       </div>
 

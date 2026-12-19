@@ -12,7 +12,7 @@ export interface ProviderStatus {
 
 function connectedText(provider: EnrichedProvider): string {
   const auth = provider.authStatus;
-  const method = auth?.method ?? provider.authType;
+  const method = provider.authType === 'none' ? 'none' : (auth?.method ?? provider.authType);
   if (provider.kind === 'custom_endpoint' && provider.baseUrl) return provider.baseUrl;
   if (auth?.credentialSource === 'inherited') {
     return method === 'oauth'
@@ -35,6 +35,9 @@ export function providerStatus(provider: EnrichedProvider): ProviderStatus {
       tone: 'warning',
       text: provider.authType === 'oauth' ? 'Not signed in' : 'Needs an API key',
     };
+  }
+  if (provider.authType === 'none' && !provider.available) {
+    return { tone: 'danger', text: 'Not reachable' };
   }
   if (provider.healthStatus === 'unhealthy') {
     return { tone: 'danger', text: 'Last connection check failed' };

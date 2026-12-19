@@ -35,6 +35,18 @@ describe('providerStatus', () => {
     ['a missing sign-in', { available: false, authType: 'oauth' }, 'warning', 'Not signed in'],
     ['a provider without sign-in', { authType: 'none' }, 'success', 'No sign-in needed'],
     [
+      'a local server that reports itself as using a key',
+      { authType: 'none', authStatus: auth({ method: 'api_key' }) },
+      'success',
+      'No sign-in needed',
+    ],
+    [
+      'a local server that is stopped',
+      { authType: 'none', available: false, authStatus: auth({ method: 'api_key' }) },
+      'danger',
+      'Not reachable',
+    ],
+    [
       'a custom endpoint',
       { kind: 'custom_endpoint', authType: 'none', baseUrl: 'http://localhost:1234/v1' },
       'success',
