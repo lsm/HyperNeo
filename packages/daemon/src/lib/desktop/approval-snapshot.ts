@@ -139,8 +139,10 @@ function inside(tree: Tree, owner: TreeRow) {
   return end < 0 ? after : after.slice(0, end);
 }
 
-function showsItem(tree: Tree, owner: TreeRow, item: string) {
-  const matches = tree.rows.filter((row) => row.label === item || row.value === item);
+function showsItem(tree: Tree, owner: TreeRow, item: string, skip: TreeRow[] = []) {
+  const matches = tree.rows.filter(
+    (row) => (row.label === item || row.value === item) && !skip.includes(row)
+  );
   return matches.length === 1 && (owner === matches[0] || inside(tree, owner).includes(matches[0]));
 }
 
@@ -167,7 +169,7 @@ function deleteItem(window: Window, target: Element, confirm: Confirm) {
         : undefined;
     }
     const text = rows.some((row) => row.role === 'AXStaticText' && !own.includes(row));
-    if (owner.role === 'AXRow' || (owner.frame && text)) return;
+    if (owner.role === 'AXRow' || owner.label || owner.value || (owner.frame && text)) return;
   }
 }
 
@@ -186,8 +188,7 @@ export function dialogButton(
   if (
     original?.role !== item.role ||
     original.label !== item.label ||
-    original.value !== item.value ||
-    !showsItem(tree, original, confirm.item)
+    original.value !== item.value
   )
     return;
   const [dialog] = tree.containers;
@@ -196,6 +197,7 @@ export function dialogButton(
   const children = tree.rows.slice(dialog.walk_order + 1);
   const end = children.findIndex((row) => row.depth <= dialog.depth);
   const contents = end < 0 ? children : children.slice(0, end);
+  if (!showsItem(tree, original, confirm.item, [dialog, ...contents])) return;
   const texts = contents.filter((row) => row.role === 'AXStaticText');
   const buttons = contents.filter((row) => row.role === 'AXButton');
   if (

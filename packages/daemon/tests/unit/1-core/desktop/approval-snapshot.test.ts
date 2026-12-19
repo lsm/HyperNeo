@@ -192,6 +192,36 @@ describe('approvalSnapshot', () => {
     expect(read.value?.snapshot.deleteItem).toBeUndefined();
   });
 
+  test('stops at a named group between the button and the item row', () => {
+    const outer = {
+      role: 'AXGroup',
+      label: confirm.item,
+      depth: 1,
+      walk_order: 1,
+      scroll_path: [],
+      element_token: 's00000006:1',
+      frame: { x: 100, y: 380, w: 500, h: 100 },
+    };
+    const inner = {
+      ...outer,
+      label: 'Project Beta',
+      depth: 2,
+      walk_order: 2,
+      element_token: 's00000006:2',
+      frame: { x: 100, y: 390, w: 500, h: 40 },
+    };
+    const nested = {
+      ...dialogWindow,
+      nodes_visited: 4,
+      located: 3,
+      elements: [outer, inner, { ...target, depth: 3, walk_order: 3 }],
+      observations: [root],
+    };
+    const read = approvalSnapshot(nested, call, undefined, confirm);
+    expect(read.value?.token).toBe(target.element_token);
+    expect(read.value?.snapshot.deleteItem).toBeUndefined();
+  });
+
   test('leaves a plain card if the driver omitted a visited container', () => {
     const read = approvalSnapshot({ ...list, nodes_visited: 4 }, call, undefined, confirm);
     expect(read.value?.token).toBe(target.element_token);
@@ -270,6 +300,32 @@ describe('dialogButton', () => {
       ui_tree_revision: 7,
     });
     expect(dialogButton(rows('Project Beta'), action, group)).toBeUndefined();
+    const restated = {
+      ...action,
+      confirm: { ...confirm, texts: ['Delete project?', confirm.item] },
+    };
+    const named = rows(confirm.item);
+    const lines = [
+      { ...text, walk_order: 5, value: 'Delete project?' },
+      { ...text, walk_order: 6, value: confirm.item },
+    ];
+    expect(
+      dialogButton(
+        {
+          ...named,
+          nodes_visited: 9,
+          observations: [...named.observations.slice(0, 3), ...lines],
+          elements: [
+            group,
+            { ...target, walk_order: 3 },
+            { ...cancel, walk_order: 7 },
+            { ...yes, walk_order: 8 },
+          ],
+        },
+        restated,
+        group
+      )
+    ).toEqual({ element_token: yes.element_token, ui_tree_revision: 7 });
   });
 
   test.each([
