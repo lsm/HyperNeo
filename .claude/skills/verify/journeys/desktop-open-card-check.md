@@ -10,9 +10,10 @@ VERIFY_PROOF_PREFIX=p bash .claude/skills/verify/proof-run.sh \
 Open a delete card, then change a line of text outside the button's section.
 Refuse two of the sweep's reads as busy and failed. Expect the card to stay open.
 
-Then change the field value. Expect the card retired with "page changed, the
-worker will ask again", no replacement card, no open card for the todo, no
-desktop wait notice and no input after a later Approve.
+Then change the page path the host reports for the target, with the same
+title and button. Expect the card retired with "page changed, the worker will
+ask again", no replacement card, no open card for the todo, no desktop wait
+notice and no input after a later Approve.
 
 Run the same proof on `dev` from before this change: the unrelated text step
 fails, because the old sweep replaced the card.
