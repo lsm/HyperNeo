@@ -23,5 +23,9 @@ the same fixture and requires p95 of 20 ms or less (informational on a laptop;
 CI owns the gate in [timeline RPC](neo-timeline-rpc.md)). Compare the paired
 screenshots; the chat column must match.
 
-Wakes and session notices are not in this fixture. Their placement code is
-unchanged and covered by the Web unit tests.
+The fixture also holds one session wake and one session notice. A first
+daemon start seeds them, then stops, because notices load only at startup. The
+`notice` shot shows the "needs you" notice row in the chat. The `wake` shot
+shows the wake under Recent runs in the Scheduled tab; wakes are not in the
+chat column. Both must match between before and after. A running spinner can
+differ by animation frame only.
