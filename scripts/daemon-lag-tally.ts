@@ -142,7 +142,75 @@ export function summarizeLag(events: LagEvent[], window: Window = {}): Report {
   };
 }
 
-export function renderLagReport(report: Report): string {
+export interface StallAttribution {
+  source: 'block' | 'slow query';
+  stalls: number;
+  offCpu: number;
+  cpuBound: number;
+  worstMs: number;
+  overloaded: number;
+}
+
+const OFF_CPU_SHARE = 0.8;
+
+export function attributeStalls(text: string, window: Window = {}): StallAttribution[] {
+  const rows = new Map<StallAttribution['source'], StallAttribution>();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue;
+    let record: {
+      timestamp?: number;
+      message?: string;
+      metadata?: {
+        lagMs?: number;
+        durationMs?: number;
+        cpuMs?: number;
+        resources?: { threadCpuMs?: number };
+      };
+      machineLoad?: { runnable?: number; cpus?: number };
+    };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const at = timestampOf(record.timestamp);
+    if (at === undefined || at < (window.since ?? -Infinity) || at >= (window.until ?? Infinity))
+      continue;
+    const meta = record.metadata ?? {};
+    let source: StallAttribution['source'];
+    let wallMs: number;
+    let cpuMs: number;
+    if (record.message === 'event_loop.lag_activity') {
+      source = 'block';
+      wallMs = Number(meta.lagMs);
+      cpuMs = Number(meta.resources?.threadCpuMs);
+    } else if (record.message === 'sqlite.query.slow') {
+      source = 'slow query';
+      wallMs = Number(meta.durationMs);
+      cpuMs = Number(meta.cpuMs);
+    } else continue;
+    if (!Number.isFinite(wallMs) || !Number.isFinite(cpuMs) || wallMs <= 0) continue;
+    const row = rows.get(source) ?? {
+      source,
+      stalls: 0,
+      offCpu: 0,
+      cpuBound: 0,
+      worstMs: 0,
+      overloaded: 0,
+    };
+    rows.set(source, row);
+    row.stalls++;
+    if (1 - cpuMs / wallMs >= OFF_CPU_SHARE) row.offCpu++;
+    else row.cpuBound++;
+    row.worstMs = Math.max(row.worstMs, Math.round(wallMs));
+    const { runnable, cpus } = record.machineLoad ?? {};
+    if (typeof runnable === 'number' && typeof cpus === 'number' && runnable > cpus)
+      row.overloaded++;
+  }
+  return [...rows.values()].sort((a, b) => a.source.localeCompare(b.source));
+}
+
+export function renderLagReport(report: Report, attribution: StallAttribution[] = []): string {
   return [
     '| Day (UTC) | Blocks | Unresponsive | Worst block (ms) |',
     '| --- | ---: | ---: | ---: |',
@@ -154,6 +222,13 @@ export function renderLagReport(report: Report): string {
     ...report.groups.map(
       (g) =>
         `| ${g.day} | ${g.blocks} | ${g.totalMs} | ${g.worstMs} | ${g.sql.replaceAll('|', '\\|')} |`
+    ),
+    '',
+    '| Stall | Count | Off-CPU (>=80% waiting) | CPU-bound | Worst (ms) | Load above CPUs |',
+    '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ...attribution.map(
+      (a) =>
+        `| ${a.source} | ${a.stalls} | ${a.offCpu} | ${a.cpuBound} | ${a.worstMs} | ${a.overloaded} |`
     ),
     '',
     `Undated events excluded: ${report.undated.blocks} blocks, ${report.undated.unresponsive} unresponsive.`,
@@ -190,14 +265,15 @@ if (import.meta.main) {
     if ((window.since ?? -Infinity) >= (window.until ?? Infinity)) {
       throw new Error('--since must precede --until');
     }
+    const text = positionals.map((path) => readFileSync(path, 'utf8')).join('\n');
     const events = readLagEvents(
-      positionals.map((path) => readFileSync(path, 'utf8')).join('\n'),
+      text,
       values.timestamps === undefined ? undefined : readFileSync(values.timestamps, 'utf8')
     );
     console.log(
       `Window (UTC): ${values.since ?? 'unbounded'} <= timestamp < ${values.until ?? 'unbounded'}`
     );
-    console.log(renderLagReport(summarizeLag(events, window)));
+    console.log(renderLagReport(summarizeLag(events, window), attributeStalls(text, window)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

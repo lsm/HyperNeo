@@ -15,7 +15,7 @@ The helper boots an isolated test daemon on a fresh synthetic DB. It uses a
 one recursive-CTE query over 250 ms. Then it writes enough filler to rotate the
 block out of the log. End state: the rotated logs no longer contain the block,
 the archive holds one block and at least one slow query, and the tally exits 0
-with a dated row. Exit status is non-zero on any miss.
+with a dated row and a stall table that attributes the block and the slow query to waiting or CPU. The archive also holds the block's CPU report (`event_loop.lag_activity`) and each record carries the machine load. Exit status is non-zero on any miss.
 
 For a real daemon, read the archive with the tally (read-only):
 
@@ -23,6 +23,6 @@ For a real daemon, read the archive with the tally (read-only):
 bun scripts/daemon-lag-tally.ts <log dir>/lag-archive/*.jsonl --since <ISO> --until <ISO>
 ```
 
-It prints daily block count and worst block. Count slow queries per day with
+It prints daily block count, worst block and, per stall, how many waited off-CPU (80% or more), how many were CPU-bound and how many ran with load above the CPU count. Count slow queries per day with
 `grep -c '"message":"sqlite.query.slow"' <log dir>/lag-archive/<day>.jsonl`.
 Synthetic CI coverage: `tests/unit/1-core/core/lag-event-archive.test.ts`.
