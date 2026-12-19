@@ -149,6 +149,8 @@ For a desktop call refused after a locked relaunch, follow [Check the paused Loc
 
 For worker window ownership, follow [Check window leases and Chrome cleanup](journeys/desktop-window-leases.md).
 
+For blank pages while Locked Use covers the Mac, follow [Read a page under the Locked Use cover](journeys/locked-use-cover-visible.md).
+
 For desktop queue notices, follow [Check a waiting worker’s reply](journeys/desktop-queue-notice.md).
 
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).

@@ -73,7 +73,7 @@ static NSMutableArray<FixtureWindow *> *visibleWindows;
     if (!NSThread.isMainThread || visibleWindows.count != screens.count) exit(5);
     for (NSUInteger index = 0; index < screens.count; index++) {
         FixtureWindow *window = visibleWindows[index];
-        if (!window.opaque || window.backgroundColor.alphaComponent != 1 || window.alphaValue != 1
+        if (window.opaque || window.backgroundColor.alphaComponent < 0.99 || window.alphaValue != 1
             || !NSEqualRects(window.frame, screens[index].frame)) exit(5);
     }
     return screen.wallpaperURL;
@@ -126,9 +126,9 @@ static BOOL fullFrames(const char *phase) {
         printf("%s display %lu frame %.0f,%.0f %.0fx%.0f expected %.0f,%.0f %.0fx%.0f\n", phase,
                (unsigned long)(i + 1), actual.origin.x, actual.origin.y, actual.size.width, actual.size.height,
                expected.origin.x, expected.origin.y, expected.size.width, expected.size.height);
-        BOOL opaque = visibleWindows[i].opaque && visibleWindows[i].backgroundColor.alphaComponent == 1;
-        if (!opaque) printf("%s display %lu is not opaque\n", phase, (unsigned long)(i + 1));
-        full &= NSEqualRects(actual, expected) && opaque;
+        BOOL covers = !visibleWindows[i].opaque && visibleWindows[i].backgroundColor.alphaComponent > 0.99;
+        if (!covers) printf("%s display %lu hides apps or shows them\n", phase, (unsigned long)(i + 1));
+        full &= NSEqualRects(actual, expected) && covers;
     }
     return full;
 }
@@ -149,7 +149,7 @@ static BOOL wallpaperFinished(void) {
 
 static BOOL bothBlue(void) {
     for (FixtureWindow *window in visibleWindows) {
-        if (((CoverView *)window.contentView).wallpaper || !window.opaque || window.alphaValue != 1) return NO;
+        if (((CoverView *)window.contentView).wallpaper || window.opaque || window.alphaValue != 1) return NO;
     }
     return YES;
 }
