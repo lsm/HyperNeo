@@ -81,7 +81,12 @@ pub(super) fn launch(home: &Path) -> Option<Value> {
     owner(&data, &hostname()?).ok()?.is_none().then(|| {
         json!({
             "bundle_id": BUNDLE,
-            "additional_arguments": [format!("--user-data-dir={}", data.display())]
+            "additional_arguments": [
+                format!("--user-data-dir={}", data.display()),
+                // Workers read windows that other apps cover; without this
+                // Chrome stops painting them and drops the page's AX tree.
+                "--disable-backgrounding-occluded-windows"
+            ]
         })
     })
 }
